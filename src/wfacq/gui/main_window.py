@@ -651,10 +651,17 @@ class MainWindow(QtWidgets.QMainWindow):
         before = self.engine.state
         self.engine.poll()
         state = self.engine.state
-        try:
-            self.optics.update_live(self.engine.light_state())
-        except Exception as error:  # the display must never stop the acquisition loop
-            self._flash(f"Light path: {error}") if hasattr(self, "_flash") else None
+        # The light path is refreshed only when the configuration changes: acquisition starts or
+        # stops, or a light source or shutter is switched by hand. Never per frame.
+        static = self.engine.board_static or {}
+        key = (state, len(self.engine.channels), repr(static.get("leds")), bool(static.get("laser")),
+               repr(sorted((static.get("shutters") or {}).items())))
+        if key != getattr(self, "_light_key", None):
+            self._light_key = key
+            try:
+                self.optics.update_live(self.engine.light_state())
+            except Exception as error:  # the display must never stop the acquisition loop
+                self._flash(f"Light path: {error}")
         for i, p in enumerate(self.panels):
             got = self.engine.latest_frame(i)
             if got is not None:

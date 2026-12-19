@@ -514,9 +514,10 @@ class Engine:
         """What is lit and what is acquiring right now, for the light-path display.
 
         leds[j], laser: off | on (static, for aiming or testing) | pulsed (timed by the board) |
-        armed (a stimulation plan will fire during this recording) | firing (inside a planned pulse train);
-        "blocked" is True when a closed shutter covers the source. cameras[i]: idle | live | recording |
-        calibrating. Board progress arrives a few times a second, so "firing" is approximate.
+        armed (a stimulation plan will fire during this recording); "blocked" is True when a closed
+        shutter covers the source. cameras[i]: idle | live | recording | calibrating.
+        It describes the configuration of the current run, not individual pulses or frames: the GUI
+        asks for it only when the run starts or stops or a source or shutter is switched.
         """
         n_led = len(self.cfg["leds"])
         shutters = self.shutters()
@@ -546,10 +547,6 @@ class Engine:
             table = getattr(gen, "table", None)
             if gen is not None and table is not None and len(table.laser_on):
                 laser = "armed"
-                t = int(self.board_progress.get("ticks", 0)) - gen.preroll
-                k = int(np.searchsorted(table.laser_on, t, side="right")) - 1
-                if k >= 0 and t < int(table.laser_off[k]) + int(0.3 * sched.sample_rate_hz):
-                    laser = "firing"
             elif getattr(gen, "laser_static_on", False):
                 laser = "on"
         else:

@@ -147,11 +147,12 @@ Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
   current channels, dashed otherwise) and every element shows its transmission curve. Clicking
   an element opens it in the spectrum explorer. The LED combiner and the laser coupling optic are
   drawn but not modelled.
-- Live state (default on): the diagram follows `Engine.light_state()` on every display tick and redraws
-  when something changes: which LEDs are on (static) or pulsed by the board, whether the laser is
-  off, on, armed (a stimulation plan will fire) or firing (inside a planned pulse, approximate,
-  board progress arrives about 4 times a second), each shutter's state, and which cameras are
-  live, recording or calibrating. Fluorescence to each camera is drawn only when a lit source
+- Live state (default on): the diagram shows the configuration of the current run: which LEDs are
+  on (static) or pulsed by the board, whether the laser is off, on or armed (a stimulation plan will
+  fire), each shutter's state, and which cameras are live, recording or calibrating. It is
+  refreshed only when that configuration changes (a run starts or stops, a source or shutter is
+  switched by hand), never per frame or per pulse: a 5 s recording redraws it twice (start, stop).
+  It runs in the GUI process only and cannot slow the camera or board processes. Fluorescence to each camera is drawn only when a lit source
   excites a chosen fluorophore whose emission reaches that camera (`optics.emission_at_cameras`).
   Off: the plan view (what the chosen channels would use).
 - Shutters (`shutters:` in config/widefield.yaml, none by default): a board DO line each, high =
