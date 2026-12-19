@@ -138,8 +138,13 @@ class OpticsTab(QtWidgets.QWidget):
         self.shutter_row = QtWidgets.QHBoxLayout()
         row.addLayout(self.shutter_row)
         lpl.addLayout(row)
+        self.reset_layout = QtWidgets.QPushButton("Reset layout")
+        self.reset_layout.setToolTip("Put every element of this microscope's diagram back where it started")
+        self.reset_layout.clicked.connect(self._reset_layout)
+        row.addWidget(self.reset_layout)
         self.lightpath = LightPathView()
         self.lightpath.element_clicked.connect(self._element_clicked)
+        self.lightpath.layout_moved.connect(self._layout_moved)
         lpl.addWidget(self.lightpath, 1)
         self.view_stack.addWidget(lp_page)
         self._live_state = None
@@ -549,6 +554,18 @@ class OpticsTab(QtWidgets.QWidget):
         else:
             self.live_label.setText(self._describe(state))
         self.lightpath.set_state(state)
+
+    def _layout_moved(self, key, x, y):
+        """An element was dragged in the light-path diagram: keep its place for this microscope."""
+        self.scope.setdefault("layout", {})[key] = [round(x, 1), round(y, 1)]
+        om.save_optics(self.cfg, self.optics)
+        QtCore.QTimer.singleShot(0, lambda: self.lightpath.set_state(
+            self._live_state if self.live_box.isChecked() else None))
+
+    def _reset_layout(self):
+        if self.scope.pop("layout", None) is not None:
+            om.save_optics(self.cfg, self.optics)
+        self.lightpath.set_state(self._live_state if self.live_box.isChecked() else None)
 
     def _describe(self, state):
         names = [led["name"] for led in self.cfg["leds"]]

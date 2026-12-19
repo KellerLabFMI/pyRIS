@@ -161,7 +161,11 @@ Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
   main dichroic, objective and sample, laser and galvo scan head, camera splitter, emission
   filters, cameras). Beams are drawn in the colour of the light they carry (solid when used by the
   current channels, dashed otherwise) and every element shows its transmission curve. Clicking
-  an element opens it in the spectrum explorer. The LED combiner and the laser coupling optic are
+  an element opens it in the spectrum explorer. The diagram is drawn upright (all lab microscopes
+  are upright): cameras at the top, the objective looking down at the sample at the bottom. Every
+  element can be dragged to match the real set-up; positions are saved per microscope in
+  config/optics.yaml under `layout` (element key -> [x, y]) and the beams are re-routed to follow.
+  "Reset layout" removes them. The LED combiner and the laser coupling optic are
   drawn but not modelled.
 - Live state (default on): the diagram shows the configuration of the current run: which LEDs are
   on (static) or pulsed by the board, whether the laser is off, on or armed (a stimulation plan will
