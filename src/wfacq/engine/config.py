@@ -38,7 +38,7 @@ DEFAULTS: dict = {
         "width": 2048,
         "height": 2048,
         "line_time_us": 9.76,  # fast scan (272 MHz), about 100 Hz full frame
-        "dual_half_readout": True,  # edge 4.2 reads the two sensor halves in parallel from the middle
+        "dual_half_readout": True,  # edge 4.2 reads the two sensor halves in parallel, outer rows first
         "roi_x_step": 4,  # pco.edge horizontal ROI step (sensor pixels)
         "roi_y_step": 2,
         "roi_symmetric_vertical": True,  # CL dual readout needs a ROI symmetric about the sensor middle
@@ -112,6 +112,9 @@ DEFAULTS: dict = {
         "binning": 1,
         "roi": None,  # [x0, y0, width, height] in sensor pixels, None = full sensor
         "simultaneous_led": "continuous",  # continuous | global
+        # minimal crosstalk: global = LED only while all rows expose | full = LED from the first row
+        # starting to the last row finishing | auto = global when exposure > readout, else full
+        "illumination": "auto",
         "duration_s": 60.0,
         "cameras_enabled": [True, True],
         "blank_laser_during_led": False,
@@ -119,7 +122,7 @@ DEFAULTS: dict = {
     "storage": {
         "online_compression": False,  # compress in a background process that follows the raw file
         "codec": "zstd",  # zstd (Blosc2) | gzip (readable by plain MATLAB h5read)
-        "level": 3,
+        "level": 1,  # higher levels gained 0-3 % on real recordings and are much slower
         "delete_raw_after_verify": False,
     },
     "calibration": {

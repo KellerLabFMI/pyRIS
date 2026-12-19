@@ -68,8 +68,32 @@ class OutputLines:
         ms = [float(sh.get("open_ms", 0)) for sh in self.shutters.values() if sh["mode"] == "auto"]
         return (max(ms) + 5.0) / 1000.0 if ms else 0.0
 
+    def check(self) -> None:
+        """Every output needs its own line of the hardware-timed port (two outputs on one line would
+        switch each other, for example an LED and the laser)."""
+        used = {}
+        named = [(f"camera {i} trigger", b) for i, b in enumerate(self.camera_trigger)]
+        named += [(f"LED {j}", b) for j, b in enumerate(self.led)]
+        named += [("laser", self.laser), ("frame marker", self.marker), ("acquisition active", self.active)]
+        named += [(f"shutter {n}", sh["bit"]) for n, sh in self.shutters.items()]
+        for name, bit in named:
+            if bit is None:
+                continue
+            if not 0 <= bit < 32:
+                raise ValueError(f"{name}: line {bit} is not on the board's port0 (lines 0-31).")
+            if bit in used:
+                raise ValueError(f"{name} and {used[bit]} are both on port0/line{bit}: give each its own line.")
+            used[bit] = name
+
     @classmethod
     def from_config(cls, cfg: dict) -> "OutputLines":
+        b = cfg["board"]
+        out = cls._from_config(cfg)
+        out.check()
+        return out
+
+    @classmethod
+    def _from_config(cls, cfg: dict) -> "OutputLines":
         b = cfg["board"]
         return cls(
             camera_trigger=[line_bit(x) for x in b["camera_trigger_lines"]],
@@ -221,6 +245,8 @@ class Generator:
                 do[end] = 0
                 ao[0, end] = self.park[0]
                 ao[1, end] = self.park[1]
+                if self.power_analog:
+                    ao[2, end] = 0.0
         do |= np.uint32(self.auto_shutter_word | self.manual_shutter_word)
         return do, ao
 

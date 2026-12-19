@@ -334,9 +334,11 @@ class NiBoard(Board):
     def _hw_static(self, word, galvo):
         nidaqmx = self.nidaqmx
         with nidaqmx.Task() as ao:
-            for name in self._ao_names()[:2]:
+            names = self._ao_names()
+            for name in names:
                 ao.ao_channels.add_ao_voltage_chan(name, min_val=-10.0, max_val=10.0)
-            ao.write([float(galvo[0]), float(galvo[1])], auto_start=True)
+            # galvos, and the laser power command (if analog) at 0 V whenever no run is playing
+            ao.write([float(galvo[0]), float(galvo[1])] + [0.0] * (len(names) - 2), auto_start=True)
         from nidaqmx.constants import LineGrouping
         with nidaqmx.Task() as do:
             do.do_channels.add_do_chan(f"{self.dev}/port0", line_grouping=LineGrouping.CHAN_FOR_ALL_LINES)

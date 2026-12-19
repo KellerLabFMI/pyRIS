@@ -119,6 +119,9 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
                      write_wii, exposure_queue)
         except Exception as error:
             send("error", f"Camera {index}: {error}\n{traceback.format_exc()}")
+            # the engine waits for a result from every camera: tell it this one has ended
+            kind = "record_done" if job.get("record") else "calib_done" if job.get("calib") else "live_done"
+            send(kind, {"error": str(error), "received": 0, "written": 0, "spots": []})
         finally:
             try:
                 cam.stop()
@@ -186,11 +189,23 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     rows = [[] for _ in range(n_out)]  # frames csv rows per channel
     blank = np.zeros(cam.frame_shape, dtype=np.uint16)
 
+    def to_writer(item):
+        # blocks only if ~4 GB are waiting (the driver FIFO keeps buffering meanwhile); if the
+        # writer has failed (disk full, folder gone) nothing drains the queue: stop the run
+        while True:
+            if write_error:
+                raise RuntimeError(f"writing failed: {write_error[0]}")
+            try:
+                write_q.put(item, timeout=0.5)
+                return
+            except queue.Full:
+                continue
+
     def emit(k, fr, row):
         if fr is None:
-            write_q.put((k, blank))
+            to_writer((k, blank))
         else:
-            write_q.put((k, fr))
+            to_writer((k, fr))
             if assigner is not None and time.perf_counter() - last_preview[k] > 1 / 30:
                 previews[k].put(fr, row["counter"], row["frame"] + 1)
                 last_preview[k] = time.perf_counter()
@@ -206,6 +221,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
 
     spots = []
     background = None
+    loop_error = None
     cam.start()
     send("armed", {"frames": n_target})
     t0 = time.perf_counter()
@@ -213,75 +229,83 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     last_status = 0.0
     received = 0
     stop_requested = False
-    while True:
-        if assigner is not None:
-            pull_log()
-            for k, fr, row in assigner.ready(time.perf_counter() - t0):
-                emit(k, fr, row)
-            if assigner.complete():
-                break
-        if n_target is not None and received >= n_target:
-            break
-        # commands without blocking the frame loop
-        try:
-            cmd = cmd_q.get_nowait()
-            if cmd is None or cmd[0] in ("stop", "quit"):
-                stop_requested = True
-                if cmd is not None and cmd[0] == "quit":
-                    cmd_q.put(("quit",))
-            elif cmd[0] == "target_mode" and hasattr(cam, "target_mode"):
-                cam.target_mode = bool(cmd[1])
-        except queue.Empty:
-            pass
-        if stop_requested:
-            # drain what the driver already has, briefly
-            got = cam.read(timeout_s=0.05) if record else None
-            if got is None:
-                break
-        else:
-            got = cam.read(timeout_s=0.2)
-            if got is None:
-                continue
-        frame, counter = got
-        received += 1
-        counters.append(int(counter))
-        out_k = (received - 1) % n_out
-        if record:
-            arrival.append(time.perf_counter() - t0)
+    stop_at = None
+    try:
+        while True:
             if assigner is not None:
-                assigner.add_frame(frame, counter, arrival[-1])
+                pull_log()
+                for k, fr, row in assigner.ready(time.perf_counter() - t0):
+                    emit(k, fr, row)
+                if assigner.complete():
+                    break
+            if n_target is not None and received >= n_target:
+                break
+            # commands without blocking the frame loop
+            try:
+                cmd = cmd_q.get_nowait()
+                if cmd is None or cmd[0] in ("stop", "quit"):
+                    stop_requested = True
+                    if cmd is not None and cmd[0] == "quit":
+                        cmd_q.put(("quit",))
+                elif cmd[0] == "target_mode" and hasattr(cam, "target_mode"):
+                    cam.target_mode = bool(cmd[1])
+            except queue.Empty:
+                pass
+            if stop_requested:
+                # drain what the driver already has, briefly (at most 2 s, also if triggers go on)
+                if stop_at is None:
+                    stop_at = time.perf_counter() + 2.0
+                got = cam.read(timeout_s=0.05) if record and time.perf_counter() < stop_at else None
+                if got is None:
+                    break
             else:
-                # blocks only if ~4 GB are waiting; the driver FIFO keeps buffering
-                emit(out_k, frame, {"frame": (received - 1) // n_out, "counter": int(counter),
-                                    "arrival": arrival[-1], "status": "ok"})
-        if calib:
-            if received == 1:
-                background = frame.astype(np.float32)
-            else:
-                s = find_spot(frame, background)
-                sx, sy = image_to_sensor(s["x"], s["y"], job["roi"], job["binning"])
-                spots.append({"sx": float(sx), "sy": float(sy), "snr": float(s["snr"]), "peak": s["peak"]})
-        now = time.perf_counter()
-        if assigner is None and now - last_preview[out_k] > 1 / 30:
-            previews[out_k].put(frame, counter, (received - 1) // n_out + 1)
-            last_preview[out_k] = now
-        if now - last_status > 0.25:
-            send("progress", {"received": received, "written": min(written), "queue": write_q.qsize() if write_q else 0,
-                              "target": n_target})
-            last_status = now
+                got = cam.read(timeout_s=0.2)
+                if got is None:
+                    continue
+            frame, counter = got
+            received += 1
+            counters.append(int(counter))
+            out_k = (received - 1) % n_out
+            if record:
+                arrival.append(time.perf_counter() - t0)
+                if assigner is not None:
+                    assigner.add_frame(frame, counter, arrival[-1])
+                else:
+                    # blocks only if ~4 GB are waiting; the driver FIFO keeps buffering
+                    emit(out_k, frame, {"frame": (received - 1) // n_out, "counter": int(counter),
+                                        "arrival": arrival[-1], "status": "ok"})
+            if calib:
+                if received == 1:
+                    background = frame.astype(np.float32)
+                else:
+                    s = find_spot(frame, background)
+                    sx, sy = image_to_sensor(s["x"], s["y"], job["roi"], job["binning"])
+                    spots.append({"sx": float(sx), "sy": float(sy), "snr": float(s["snr"]), "peak": s["peak"]})
+            now = time.perf_counter()
+            if assigner is None and now - last_preview[out_k] > 1 / 30:
+                previews[out_k].put(frame, counter, (received - 1) // n_out + 1)
+                last_preview[out_k] = now
+            if now - last_status > 0.25:
+                send("progress", {"received": received, "written": min(written), "queue": write_q.qsize() if write_q else 0,
+                                  "target": n_target})
+                last_status = now
 
-    if assigner is not None:
-        # place what is left: wait briefly for the board's last exposures, then pad the end
-        t_end = time.perf_counter() + 3.0
-        while assigner.log_total is None and time.perf_counter() < t_end:
+        if assigner is not None:
+            # place what is left: wait briefly for the board's last exposures, then pad the end
+            t_end = time.perf_counter() + 3.0
+            while assigner.log_total is None and time.perf_counter() < t_end:
+                pull_log()
+                for k, fr, row in assigner.ready(time.perf_counter() - t0):
+                    emit(k, fr, row)
+                time.sleep(0.01)
             pull_log()
-            for k, fr, row in assigner.ready(time.perf_counter() - t0):
+            for k, fr, row in assigner.ready(time.perf_counter() - t0, flush=True) + assigner.pad_end():
                 emit(k, fr, row)
-            time.sleep(0.01)
-        pull_log()
-        for k, fr, row in assigner.ready(time.perf_counter() - t0, flush=True) + assigner.pad_end():
-            emit(k, fr, row)
-    result = {"received": received, "target": n_target, "stopped_early": bool(stop_requested)}
+    except Exception as error:
+        # camera or disk error: keep what was recorded, close the files, report
+        loop_error = f"{type(error).__name__}: {error}"
+        send("error", f"Camera {index}: {loop_error}")
+    result = {"received": received, "target": n_target, "stopped_early": bool(stop_requested), "error": loop_error}
     if assigner is not None:
         result["exposure_log"] = {"exposures": assigner.log_total, "blank_per_channel": list(assigner.blanks),
                                   "placed_without_log": assigner.fallback, "notes": assigner.notes[:20]}
@@ -290,10 +314,20 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         if p is not preview:
             p.close()
     if record:
-        write_q.put(None)
-        wt.join()
+        if wt.is_alive():
+            while True:
+                try:
+                    write_q.put(None, timeout=0.5)
+                    break
+                except queue.Full:
+                    if not wt.is_alive():
+                        break
+            wt.join()
         for w in writers:
-            w.close()
+            try:
+                w.close()
+            except Exception as error:
+                write_error.append(str(error))
         result["written"] = sum(written)
         result["written_per_channel"] = list(written)
         result["max_queue"] = max_fill[0]

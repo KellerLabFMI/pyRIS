@@ -38,23 +38,30 @@ GUI process (PyQt6, pyqtgraph)            engine/ has no Qt; usable from scripts
 
 All times are ticks of the board sample clock (default 100 kHz, 10 µs). One cycle = one frame per camera.
 
-Rolling shutter: `readout = ceil(rows/2) x line_time` (the edge 4.2 reads both sensor halves in parallel
-from the middle; line time 9.76 µs in fast scan, read from the camera at start). All rows expose
-together only in `[readout, exposure]` after the trigger. A camera accepts the next trigger after
+Rolling shutter: `readout = ceil(rows/2) x line_time` (the edge 4.2 reads both sensor halves in parallel,
+outer rows first (manual 6.1); for a ROI that is not centred the larger half counts; line time 9.76 µs in
+fast scan, read from the camera at start). The exposure starts on the camera's line clock, up to one line
+time after the trigger. All rows expose together only in `[readout + one line, exposure]` after the trigger. A camera accepts the next trigger after
 `max(exposure, readout) + overhead`.
 
 | Mode | Camera B trigger | LED of each camera | Shortest cycle |
 |---|---|---|---|
 | simultaneous | with camera A | continuous, or only in the all-rows window | max(exp, readout) + overhead |
 | sequential | half a cycle after A | from its trigger to just before the other camera's trigger | 2 x (exp + LED min off) |
-| minimal crosstalk | half a cycle after A | only in the all-rows window | 2 x (exp + guard) |
+| minimal crosstalk, illumination global | half a cycle after A | only in the all-rows window; light per row = exp - readout - one line | 2 x (exp + guard) |
+| minimal crosstalk, illumination full | half a cycle after A | first row start to last row end, `[0, exp + readout + one line]`; light per row = exp | 2 x (exp + readout + one line + guard) |
 
 Acquisition-active output (`board.acquisition_active_line`, default port0/line5): high from the
 first camera trigger until the last frame of the last camera has been read out, then low. It is low
 during Live (unless `acquisition_active_in_live`), calibration, after Stop and after any error.
 
-In minimal-crosstalk mode no row of a camera is exposing while the other LED is on (tested in
-`tests/test_timing.py`). Further limits: LED pulse rate ≤ `led_limits.max_rate_hz` (1 kHz), LED on and
+In minimal-crosstalk mode no row of a camera is exposing while the other LED is on, and every row
+gets the same light. `acquisition.illumination`: `global` needs exposure > readout (a full frame at
+9 ms does not: readout 10 ms); `full` works for any exposure; `auto` (default) uses global when it
+lights all rows and full otherwise. For the same light per row both give the same frame rate; global
+puts less light on the sample, full keeps the camera exposure short. Every schedule is checked row by
+row against the LED windows before it is played (`timing.row_light`), and refused if any row would
+differ (also tested in `tests/test_timing.py` with the trigger jitter). Further limits: LED pulse rate ≤ `led_limits.max_rate_hz` (1 kHz), LED on and
 off times ≥ 100 µs.
 
 Enforce: with "exposure" the frame rate is set to the highest that fits; with "frame rate" the exposure

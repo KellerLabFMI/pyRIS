@@ -115,6 +115,7 @@ acquisition:
   binning: 1
   roi: null
   simultaneous_led: continuous
+  illumination: auto            # minimal crosstalk: auto | global (LED only while all rows expose) | full (first row start to last row end)
   duration_s: 60.0
   cameras_enabled:
   - true
@@ -123,7 +124,7 @@ acquisition:
 storage:
   online_compression: false
   codec: zstd
-  level: 3
+  level: 1
   delete_raw_after_verify: false
 calibration:
   file: config/galvo_calibration.yaml

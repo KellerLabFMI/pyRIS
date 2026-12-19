@@ -119,12 +119,18 @@ class Engine:
             elif kind == "progress":
                 self.cam_progress[i] = data
             elif kind in ("record_done", "calib_done", "live_done"):
-                if self.job is not None:
+                # only the result of this job: a camera still finishing the previous run (live view
+                # stopped just before Record) must not end the new one
+                want = {"record": "record_done", "calibration": "calib_done", "live": "live_done"}
+                if self.job is not None and want.get(self.job["kind"]) == kind and i in self.job.get("armed", ()):
                     self.job.setdefault("results", {})[i] = data
             elif kind == "error":
                 self._msg(str(data), "ERROR")
-                if self.job is not None:
+                if self.job is not None and i in self.job.get("cams", ()):
                     self.job["error"] = str(data)
+                    self.job["armed"].add(i)  # its failure result counts
+                    if not self.job.get("stop_requested"):
+                        self.stop()  # one camera failed: end the run, files stay valid
         elif src == "board":
             if kind == "opened":
                 self.board_ok = True
@@ -139,10 +145,17 @@ class Engine:
                     self.job["board_done"] = data
                 if data.get("error"):
                     self._msg(f"Board stopped with an error: {data['error']}", "ERROR")
+            elif kind == "running":
+                if self.job is not None:
+                    self.job["waiting_board"] = False
             elif kind == "error":
                 self._msg(f"Board: {data}", "ERROR")
                 if self.job is not None and self.job.get("waiting_board"):
+                    # the board did not start the run: no trigger will come
                     self.job["error"] = str(data)
+                    self.job["board_done"] = {"error": str(data), "ticks": 0, "total": None, "exposures": {}}
+                    if not self.job.get("stop_requested"):
+                        self.stop()
         elif src == "compression":
             self._msg(data["message"])
         if self.state == "starting" and all(self.cam_info) and self.board_ok:
@@ -251,7 +264,7 @@ class Engine:
         by_cam = self.channels_by_camera(chans)
         self.channels = chans
         self.job = {"kind": "live", "cams": list(by_cam), "schedule": sched, "channels": chans, "armed": set(),
-                    "gen": gen}
+                    "gen": gen, "waiting_board": True}
         for c, es in by_cam.items():
             job = dict(common)
             job["n_outputs"] = len(es)
@@ -278,12 +291,8 @@ class Engine:
         table, errors = self.expand_opto(sched, duration_s)
         if errors:
             raise ValueError("Stimulation plan:\n" + "\n".join(errors))
-        if len(table.laser_on):
-            if not self.laser.connected:
-                raise RuntimeError("The stimulation plan needs the laser, but it is not connected.")
-            if table.powers_used and self._power_analog() is None:
-                self.laser.set_power(table.powers_used[0])
-            self.laser.set_emission(True)
+        if len(table.laser_on) and not self.laser.connected:
+            raise RuntimeError("The stimulation plan needs the laser, but it is not connected.")
         chans = self.channel_list(sched)
         suffixes = [e["suffix"] for e in chans]
         if len(set(suffixes)) < len(suffixes):
@@ -300,6 +309,11 @@ class Engine:
         if err:
             raise RuntimeError(err)
 
+        OutputLines.from_config(self.cfg)  # line assignments are checked before anything is switched
+        if len(table.laser_on):  # every check has passed: only now the laser may emit
+            if table.powers_used and self._power_analog() is None:
+                self.laser.set_power(table.powers_used[0])
+            self.laser.set_emission(True)
         stack = next_stack_id(resolve_path(self.cfg, self.cfg["stack_id_file"]))
         names = recording_names(self.cfg, stack, suffixes)
         names["folder"].mkdir(parents=True, exist_ok=True)
@@ -343,7 +357,6 @@ class Engine:
         self.state = "recording"
         self._wait_armed()
         self.board_cmd.put(("run", gen))
-        self.job["waiting_board"] = False
         if self.cfg["storage"]["online_compression"]:
             self._start_compressors(names, [e["channel"] for e in chans])
         self._msg(f"Recording {names['base']}: {n_cycles} frames per channel ({', '.join(suffixes)}), "
@@ -362,12 +375,17 @@ class Engine:
                     self.job["armed"].add(int(src[3:]))
                 else:
                     self._handle(src, kind, data)
-            if self.job.get("error"):
-                self.stop()
-                raise RuntimeError(self.job["error"])
-            if self.job["armed"] >= set(self.job["cams"]):
+            job = self.job
+            if job is None:  # stopped by an error while waiting (live view)
+                raise RuntimeError(self.messages[-1] if self.messages else "Stopped.")
+            if job.get("error"):
+                if not job.get("stop_requested"):
+                    self.stop()
+                raise RuntimeError(job["error"])
+            if job["armed"] >= set(job["cams"]):
                 return
             if time.time() - t > timeout_s:
+                job["error"] = "The cameras did not get ready."
                 self.stop()
                 raise TimeoutError("The cameras did not get ready.")
 
@@ -401,7 +419,21 @@ class Engine:
         job = self.job
         if job is None:
             return
-        results = job.get("results", {})
+        results = job.setdefault("results", {})
+        for c in job.get("cams", []):
+            if c not in results and not self.cam_proc[c].is_alive():
+                results[c] = {"error": "the camera process ended", "received": 0, "written": 0, "spots": []}
+                self._msg(f"Camera {c}: its process ended unexpectedly. Restart the program.", "ERROR")
+                if not job.get("stop_requested"):
+                    self.stop()
+        job = self.job
+        if job is None:
+            return
+        if job.get("stop_requested") and time.time() - job["stop_requested"] > 15:
+            for c in job.get("cams", []):  # a camera that does not answer Stop must not block the program
+                if c not in results:
+                    results[c] = {"error": "the camera did not answer Stop", "received": 0, "written": 0, "spots": []}
+                    self._msg(f"Camera {c} did not answer Stop.", "ERROR")
         if job["kind"] == "record":
             if job.get("board_done") and set(results) < set(job["cams"]):
                 # All triggers were sent. A camera that stops receiving frames for 3 s
@@ -448,6 +480,8 @@ class Engine:
                 problems.append(f"camera {c}: {r['missing']} frames missing in the camera counter")
             if r.get("write_error"):
                 problems.append(f"write error: {r['write_error']}")
+            if r.get("error"):
+                problems.append(f"camera {c}: {r['error']}")
             el = r.get("exposure_log")
             if el:
                 for i, e in enumerate(by_cam.get(c, [])):
@@ -658,7 +692,6 @@ class Engine:
         self.state = "calibrating"
         self._wait_armed()
         self.board_cmd.put(("run", gen))
-        self.job["waiting_board"] = False
         return {"points": len(volts), "seconds": n_frames * sched.cycle_s}
 
     def set_target_mode(self, on: bool) -> None:
@@ -697,7 +730,13 @@ class Engine:
     def shutdown(self) -> None:
         try:
             if self.state != "idle":
+                was_saving = self.state in ("recording", "calibrating")
                 self.stop()
+                # let the cameras write out what they hold and close their files before they are told to quit
+                t = time.time()
+                while was_saving and self.state != "idle" and time.time() - t < 60:
+                    self.poll()
+                    time.sleep(0.05)
             self.board_cmd.put(("safe",))
             self.board_cmd.put(("quit",))
             for q in self.cam_cmd:

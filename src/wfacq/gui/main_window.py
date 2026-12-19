@@ -326,6 +326,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sim_led.addItem("LEDs only while all rows expose", "global")
         self.sim_led.setCurrentIndex(0 if a["simultaneous_led"] == "continuous" else 1)
         f.addRow("Simultaneous LEDs", self.sim_led)
+        self.illum = QtWidgets.QComboBox()
+        self.illum.addItem("Auto", "auto")
+        self.illum.addItem("Only while all rows expose", "global")
+        self.illum.addItem("First row start to last row end", "full")
+        self.illum.setCurrentIndex(max(0, self.illum.findData(a.get("illumination", "auto"))))
+        self.illum.setToolTip(
+            "Minimal crosstalk, rolling shutter. Both ways give every row the same light and no row the other LED.\n"
+            "Only while all rows expose: least light on the sample; needs exposure longer than the readout.\n"
+            "First row start to last row end: every row is lit for its whole exposure, for any exposure.\n"
+            "Auto: the first when the exposure is longer than the readout, else the second.")
+        f.addRow("LED illumination", self.illum)
         self.binning = QtWidgets.QComboBox()
         for b in (1, 2, 4):
             self.binning.addItem(f"{b} x {b}", b)
@@ -343,7 +354,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.diag.hideAxis("left")
         self.diag.setMouseEnabled(x=True, y=False)
         f.addRow(self.diag)
-        for w in (self.mode, self.sim_led, self.binning):
+        for w in (self.mode, self.sim_led, self.illum, self.binning):
             w.currentIndexChanged.connect(self._update_timing)
         for w in (self.exp, self.fps, self.guard):
             w.editingFinished.connect(self._update_timing)
@@ -460,6 +471,7 @@ class MainWindow(QtWidgets.QMainWindow):
         a["fps"] = self.fps.value()
         a["guard_ms"] = self.guard.value()
         a["simultaneous_led"] = self.sim_led.currentData()
+        a["illumination"] = self.illum.currentData()
         a["binning"] = self.binning.currentData()
         cm = self.ch_mode.currentData()
         a["channel_mode"] = cm
@@ -508,6 +520,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._label_panels(sched)
         self.guard.setEnabled(params.mode == "minimal_crosstalk")
         self.sim_led.setEnabled(params.mode == "simultaneous")
+        self.illum.setEnabled(params.mode == "minimal_crosstalk")
         html = theme.secondary(sched.describe().replace("\n", "<br>"))
         if sched.errors:
             html += "<br>" + theme.span("error", "<br>".join(sched.errors))

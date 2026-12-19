@@ -237,10 +237,18 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
                           f"({galvo_cfg['settle_us']} us settle per point). Use fewer points or longer pulses.")
             continue
         powers.add(ev.power_mw)
+        # points that fit in one pulse; with a fixed dwell that is too long for all of them, the next
+        # pulse goes on with the next point, so every point is visited over the train
+        per_pulse = n if n == 1 or ev.dwell_us <= 0 else max(1, min(n, plen // (settle + dwell)))
+        if n > 1 and per_pulse < n and per_pulse * ev.n_pulses < n:
+            errors.append(f"{tag}: {n} points with {ev.dwell_us:.0f} us dwell need more than "
+                          f"{ev.n_pulses} pulses of {ev.pulse_ms} ms. Use more pulses, a shorter dwell or fewer points.")
+            continue
         for r in range(max(1, ev.repeats)):
             t0 = ev.start_s + r * ev.repeat_interval_s
             first = int(round(t0 * rate_hz))
             last_end = first
+            i = 0
             for p in range(ev.n_pulses):
                 ps = first + int(round(p * period))
                 pe = ps + plen
@@ -251,10 +259,11 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
                     off.append(pe)
                     log.append((ps, pe, tag, r, p, pts_px[0][0], *pts_px[0][1], *volts[0], ev.power_mw))
                 else:
-                    # hop through the points until the pulse is over; laser blanked while moving
+                    # hop through the points; laser blanked while moving. Every point gets the same
+                    # time: no extra, shorter visit to the first points at the end of the pulse.
                     t = ps - settle
-                    i = 0
-                    while t + settle < pe:
+                    stop_at = i + per_pulse
+                    while t + settle < pe and i < stop_at:
                         seg_on = t + settle
                         seg_off = min(seg_on + dwell, pe)
                         gt.append(t)
@@ -272,6 +281,8 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
             if analog:
                 pt.append(first - settle)
                 pp.append(ev.power_mw)
+                pt.append(last_end + 1)  # power command back to zero between events
+                pp.append(0.0)
     if len(powers) > 1 and not analog:
         errors.append(f"Events use different powers ({sorted(powers)} mW) but the laser power is set over USB "
                       "once per recording. Use one power, or analog power control (laser.power_control: analog).")
@@ -290,7 +301,8 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
         laser_on=np.asarray(on, dtype=np.int64)[order], laser_off=np.asarray(off, dtype=np.int64)[order],
         galvo_t=np.asarray(gt, dtype=np.int64)[g_order],
         galvo_v=np.asarray(gv, dtype=float).reshape(-1, 2)[g_order],
-        power_t=np.asarray(pt, dtype=np.int64), power_mw=np.asarray(pp, dtype=float),
+        power_t=np.asarray(pt, dtype=np.int64)[np.argsort(np.asarray(pt, dtype=np.int64), kind="stable")],
+        power_mw=np.asarray(pp, dtype=float)[np.argsort(np.asarray(pt, dtype=np.int64), kind="stable")],
         log=[log[i] for i in order], powers_used=sorted(powers))
     return table, errors
 

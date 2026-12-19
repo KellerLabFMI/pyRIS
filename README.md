@@ -91,7 +91,10 @@ Times are per camera; the frame rate is the rate of each channel.
 - **Minimal crosstalk**: cameras alternate, each LED lights only while *all* rows of its camera are
   exposing, and a guard time (default 1 ms) lets one LED switch off and the next stabilise before the
   other camera starts. No row of either camera sees the wrong LED. Cycle = 2 x (exposure + guard):
-  9 ms + 1 ms gives 50 Hz per channel.
+  9 ms + 1 ms gives 50 Hz per channel. This needs an exposure longer than the readout. When it is not
+  (full frame: readout 10 ms), "LED illumination" switches to lighting from the first row starting to
+  the last row finishing: every row is lit for its whole exposure, still with no light from the other
+  LED. Cycle = 2 x (exposure + readout + guard). Auto picks between the two; either can be forced.
 
 The pco.edge 4.2 is a rolling-shutter camera: its rows start one after the other, over the readout time
 (about 5.4 ms for 1108 rows, 10 ms for the full chip). All rows expose together only for
