@@ -1,0 +1,18 @@
+# Widefield acquisition
+
+Dual pco.edge 4.2 widefield acquisition with alternating LEDs and galvo-targeted optogenetics.
+Design and decisions: `docs/specification.md`. Read the relevant section before changing a module.
+
+## Environment
+
+- uv, Python 3.12 (the `pco` package supports up to 3.12). `uv sync`, `uv run wfacq`, `uv run pytest`.
+- Rig: `uv sync --extra hardware`. Never use the conda `defaults` channel (no license); conda-forge/bioconda only if conda is ever needed.
+
+## Rules
+
+- `src/wfacq/engine/` has no Qt imports (tested). The GUI only shows engine data and sends commands.
+- The board is the only clock. Never time triggers, LEDs or laser pulses with sleeps or Qt timers.
+- Frames go camera → queue → file in the camera process. Only the display may skip frames.
+- `.wid` files must stay byte-compatible with the lab format (see `engine/widfile.py`). Never modify raw data in `D:\RawData`.
+- Laser off and galvos parked on stop, error and close. Never exceed `laser.max_power_mw`; refuse, do not clip.
+- Every device has a simulated version; keep them in step with the real ones.

@@ -1,0 +1,121 @@
+# Widefield acquisition settings. Plain text: edit by hand, or let the app save them on close.
+# Relative paths are taken from this repository's folder.
+#
+# To run on the rig, change the 'hardware' block:
+#   camera: pco        (needs `uv sync --extra hardware`, the pco.sdk and the Camera Link ME4 runtime)
+#   board:  ni         (needs the NI-DAQmx driver; check device and line names below)
+#   laser:  obis       (set laser.com_port), or gate_only for a laser whose power is set by hand
+# Laser power per event needs laser.power_control: analog, laser.analog_line (e.g. ao2) and
+# laser.analog_v_per_mw; with usb (default) one power is used for the whole recording.
+# Points marked CHECK in the code still have to be confirmed on the rig.
+save_folder: data
+stack_id_file: data/stackid.txt
+file_prefix: S1-T
+min_free_disk_gb: 20
+hardware:
+  camera: simulated
+  board: simulated
+  laser: simulated
+cameras:
+- suffix: ch525
+  serial: 0
+  interface: Camera Link ME4
+  led: 0
+  flip_x: false
+  flip_y: false
+- suffix: ch610
+  serial: 0
+  interface: Camera Link ME4
+  led: 1
+  flip_x: false
+  flip_y: false
+sensor:
+  width: 2048
+  height: 2048
+  line_time_us: 9.76
+  dual_half_readout: true
+  roi_x_step: 4
+  roi_y_step: 2
+  roi_symmetric_vertical: true
+  pixel_rate_hz: 272250000
+  timestamp: binary
+  frame_overhead_us: 20
+  trigger_delay_us: 0
+  fifo_frames: 2000
+leds:
+- name: LED 470
+  do_line: port0/line2
+- name: LED 565
+  do_line: port0/line3
+led_limits:
+  max_rate_hz: 1000
+  min_on_us: 100
+  min_off_us: 100
+board:
+  device: Dev1
+  sample_rate_hz: 100000
+  camera_trigger_lines:
+  - port0/line0
+  - port0/line1
+  trigger_pulse_us: 100
+  laser_line: port0/line4
+  frame_marker_line: ''
+  galvo_x: ao0
+  galvo_y: ao1
+  buffer_s: 2.0
+  chunk_s: 0.1
+galvo:
+  limit_v: 10.0
+  park_v:
+  - 8.0
+  - 8.0
+  settle_us: 300
+  max_step_v: 20.0
+laser:
+  name: OBIS 594
+  com_port: ''
+  power_control: usb  # usb | analog
+  analog_line: ''
+  analog_v_per_mw: 0.1
+  max_power_mw: 50.0
+  min_pulse_us: 20
+acquisition:
+  mode: minimal_crosstalk
+  enforce: exposure
+  exposure_ms: 9.0
+  fps: 50.0
+  guard_ms: 1.0
+  binning: 1
+  roi: null
+  simultaneous_led: continuous
+  duration_s: 60.0
+  cameras_enabled:
+  - true
+  - true
+  blank_laser_during_led: false
+storage:
+  online_compression: false
+  codec: zstd
+  level: 3
+  delete_raw_after_verify: false
+calibration:
+  file: config/galvo_calibration.yaml
+  camera: 0
+  center_v:
+  - 0.0
+  - 0.0
+  half_range_v: 2.0
+  grid_points: 7
+  laser_power_mw: 1.0
+  exposure_ms: 10.0
+  min_snr: 8.0
+  model: poly2
+simulation:
+  true_volts_to_px:
+  - - 180.0
+    - 8.0
+    - 1024.0
+  - - -6.0
+    - 175.0
+    - 1024.0
+  spot_sigma_px: 6.0

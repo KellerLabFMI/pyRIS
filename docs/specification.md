@@ -1,0 +1,123 @@
+# Widefield acquisition: design
+
+Version 0.1, 19 December 2026. Built from Shreyas's request; structure follows the lab's FiberQuest
+(KellerLabFMI/i-fiberquest), which was used read-only as a reference.
+
+Status: everything runs and is tested with simulated devices. Nothing has run on the rig yet; the
+places to check there are marked `CHECK` in the code and listed in section 9.
+
+## 1. Hardware
+
+| Device | Role | Control |
+|---|---|---|
+| 2 x pco.edge 4.2 CL | one camera per emission channel (ch525, ch610) | `pco` Python package, fifo recorder, trigger mode "external exposure start & software trigger" |
+| 2 x LED | excitation, one per camera | TTL from the board, high = on, up to 1 kHz |
+| Opto laser (OBIS or other) | stimulation | TTL from the board; power over USB (OBIS) or analog output |
+| Thorlabs galvo scan head | aims the laser | 2 analog outputs of the board |
+| NI X-series board | master clock | `nidaqmx`; AO task + DO task (port0) on the AO sample clock |
+
+## 2. Architecture
+
+```
+GUI process (PyQt6, pyqtgraph)            engine/ has no Qt; usable from scripts
+  └─ Engine: planning, laser over USB, job control, result files
+       ├─ camera process 0: read thread → queue (≤4 GB) → write thread → .wid ; newest frame → shared memory
+       ├─ camera process 1: same
+       ├─ board process: streams the Generator to the board in chunks (no regeneration)
+       └─ compression processes (optional, low priority): follow the growing .wid → .h5
+```
+
+- Raw data first: cameras and file writing are in their own high-priority processes; the display only
+  reads the newest frame from shared memory and may skip frames. A busy GUI cannot cost frames.
+- The pco driver FIFO (2000 frames, `sensor.fifo_frames`) and the write queue (about 4 GB) absorb short
+  disk stalls. The pco image counter in each frame's time stamp is checked for gaps; the result is in
+  the `.wii`, `_frames.csv` and `_acq.json`, and shown after the recording.
+- Every device has a simulated version with the same interface.
+
+## 3. Timing (engine/timing.py)
+
+All times are ticks of the board sample clock (default 100 kHz, 10 µs). One cycle = one frame per camera.
+
+Rolling shutter: `readout = ceil(rows/2) x line_time` (the edge 4.2 reads both sensor halves in parallel
+from the middle; line time 9.76 µs in fast scan, read from the camera at start). All rows expose
+together only in `[readout, exposure]` after the trigger. A camera accepts the next trigger after
+`max(exposure, readout) + overhead`.
+
+| Mode | Camera B trigger | LED of each camera | Shortest cycle |
+|---|---|---|---|
+| simultaneous | with camera A | continuous, or only in the all-rows window | max(exp, readout) + overhead |
+| sequential | half a cycle after A | from its trigger to just before the other camera's trigger | 2 x (exp + LED min off) |
+| minimal crosstalk | half a cycle after A | only in the all-rows window | 2 x (exp + guard) |
+
+In minimal-crosstalk mode no row of a camera is exposing while the other LED is on (tested in
+`tests/test_timing.py`). Further limits: LED pulse rate ≤ `led_limits.max_rate_hz` (1 kHz), LED on and
+off times ≥ 100 µs.
+
+Enforce: with "exposure" the frame rate is set to the highest that fits; with "frame rate" the exposure
+is set to the longest that fits. The cycle is a whole number of ticks, so the frame rate shown is the
+exact rate played.
+
+ROI: drawn in sensor pixels, then grown to the pco steps (x step 4, y step 2, times binning) and kept
+symmetric about the sensor middle (dual readout on Camera Link). Binning does not shorten the readout.
+
+## 4. Files
+
+See the README table. The `.wid` layout was checked on the existing recordings in
+`D:\RawData\mirashre\SM_*` and `MH_*` (read only): no file header; per frame `uint16 line_length,
+uint16 n_lines` then the pixels line by line (1200, 1107 → 2,656,804 bytes per record); pco BCD time
+stamp in the first 14 pixels (counter, date, time with µs). The `.wii` keeps the existing first lines
+(`FrameRate`, `ExpTime (90% duty cycle)`, `ROI_Constant`, `ROI_height`, `ROI_width`, the last three
+written as 0 as in the existing files) and adds new keys after them.
+
+Board time of a frame: `preroll + frame x cycle_ticks + camera trigger offset` (in `_acq.json`).
+
+## 5. Compression
+
+The `.wid` is always written. Online compression is a separate low-priority process that reads the
+growing file from disk; if the CPU cannot keep up it simply finishes later, so it can never drop
+frames. Output HDF5, one chunk per frame, Blosc2-zstd with bit shuffle (about 2x on simulated data;
+real data will differ) or gzip (readable by plain MATLAB). Each copy is verified byte for byte
+against the `.wid` before the raw file may be deleted (off by default).
+
+## 6. Opto stimulation (engine/opto.py)
+
+- Targets: point, circle or rectangle in sensor pixels of the calibration camera. Circles and
+  rectangles are filled with points (spiral or serpentine grid, set spacing).
+- Events: start time, targets, pulse width, frequency, number of pulses, power, repeats and interval,
+  dwell per point. A generator makes one event per target per block, in order or shuffled (seeded).
+- With several points in one pulse the galvos hop from point to point; the laser is blanked for the
+  galvo settle time (300 µs) at each hop.
+- Checks before the start: targets exist, galvo volts within limits, power ≤ `laser.max_power_mw`,
+  pulses fit the train, events do not overlap and end inside the recording, a calibration exists.
+  Different powers per event need analog power control; over USB one power is set per recording.
+- Option `blank_laser_during_led`: laser pulses only while no LED is on.
+- The pulses are part of the board stream, so every pulse is at a known tick and frame (`_stim.csv`).
+
+## 7. Galvo calibration (engine/calibration.py)
+
+A fluorescent slide in the imaging plane. Frame 0 with the laser closed is the background; then one
+frame per grid point (default 7 x 7, ±2 V), the laser open from the trigger until the last row has
+finished, the galvos moving after that. Each camera finds the spot (box blur, peak, centroid, SNR).
+Fit volts → sensor pixels and back (2nd order polynomial by default, takes up scan lens distortion;
+affine with fewer than 8 points), plus an affine map camera B → camera A from the same spots. Saved to
+`config/galvo_calibration.yaml` and copied with every recording that stimulates.
+Simulated test: 25 points, 0.04 px rms error.
+
+## 8. Safety
+
+- All TTLs low and galvos parked on stop, on errors (board thread `finally`), and on close.
+- Laser emission off at stop and close. Power above `laser.max_power_mw` is refused, never clipped.
+- Manual laser TTL in the calibration tab is off by default and marked CAUTION.
+
+## 9. To check on the rig
+
+1. pco: ROI coordinates with binning 2 and 4 (`PcoCamera.configure`), that `image(0)` in fifo mode
+   removes the oldest image, the real line time and trigger delay (`sensor.trigger_delay_us`), and the
+   minimum time between triggers (`sensor.frame_overhead_us`).
+2. NI board: model, port0 width, line wiring (`board.*`), and that 100 kHz streaming has no underflow
+   with the PC busy (raise `board.buffer_s` if needed).
+3. LED rise/fall times against `led_limits.min_on_us` and the guard time.
+4. OBIS: digital modulation mode and the commands in `ObisLaser.COMMANDS`.
+5. Galvo scale and limits (`galvo.limit_v`, `galvo.park_v`, `galvo.settle_us`).
+6. Write speed of the data disk: 2 cameras x 1200 x 1108 x 2 bytes x 100 Hz = 530 MB/s.
+7. Meaning of `ROI_Constant`, `ROI_height`, `ROI_width` in the existing `.wii` files.

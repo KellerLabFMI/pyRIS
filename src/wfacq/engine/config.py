@@ -1,0 +1,167 @@
+"""Settings: one YAML file, merged over built-in defaults.
+
+Everything that differs between rigs (line names, COM ports, camera serials, limits)
+lives in config/widefield.yaml. The defaults below make the program run fully simulated.
+"""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "widefield.yaml"
+
+DEFAULTS: dict = {
+    "save_folder": "data",
+    "stack_id_file": "data/stackid.txt",
+    "file_prefix": "S1-T",
+    "min_free_disk_gb": 20,
+    "hardware": {
+        "camera": "simulated",  # simulated | pco
+        "board": "simulated",  # simulated | ni
+        "laser": "simulated",  # simulated | obis | gate_only
+    },
+    # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
+    # 'led' is the index of the LED that excites the fluorophore this camera records.
+    "cameras": [
+        {"suffix": "ch525", "serial": 0, "interface": "Camera Link ME4", "led": 0,
+         "flip_x": False, "flip_y": False},
+        {"suffix": "ch610", "serial": 0, "interface": "Camera Link ME4", "led": 1,
+         "flip_x": False, "flip_y": False},
+    ],
+    # pco.edge 4.2 CL sensor model. The line time is read from the camera when it opens;
+    # the value here is used by the simulator and for planning without a camera.
+    "sensor": {
+        "width": 2048,
+        "height": 2048,
+        "line_time_us": 9.76,  # fast scan (272 MHz), about 100 Hz full frame
+        "dual_half_readout": True,  # edge 4.2 reads the two sensor halves in parallel from the middle
+        "roi_x_step": 4,  # pco.edge horizontal ROI step (sensor pixels)
+        "roi_y_step": 2,
+        "roi_symmetric_vertical": True,  # CL dual readout needs a ROI symmetric about the sensor middle
+        "pixel_rate_hz": 272250000,
+        "timestamp": "binary",  # pco BCD time stamp in the first 14 pixels, as in the existing .wid files
+        "frame_overhead_us": 20,  # extra time per frame on top of max(exposure, readout)
+        "trigger_delay_us": 0,  # measured camera trigger delay, shifts LED windows
+        "fifo_frames": 2000,  # frames buffered in the driver
+    },
+    "leds": [
+        {"name": "LED 470", "do_line": "port0/line2"},
+        {"name": "LED 565", "do_line": "port0/line3"},
+    ],
+    "led_limits": {
+        "max_rate_hz": 1000,
+        "min_on_us": 100,
+        "min_off_us": 100,
+    },
+    "board": {
+        "device": "Dev1",
+        "sample_rate_hz": 100000,  # 10 us resolution for every TTL and galvo sample
+        "camera_trigger_lines": ["port0/line0", "port0/line1"],
+        "trigger_pulse_us": 100,
+        "laser_line": "port0/line4",
+        "frame_marker_line": "",  # optional copy of 'any camera exposing' for aux recorders
+        "galvo_x": "ao0",
+        "galvo_y": "ao1",
+        "buffer_s": 2.0,
+        "chunk_s": 0.1,
+    },
+    "galvo": {
+        "limit_v": 10.0,
+        "park_v": [8.0, 8.0],  # outside the field of view
+        "settle_us": 300,  # small step settle time; laser is blanked during moves
+        "max_step_v": 20.0,
+    },
+    "laser": {
+        "name": "OBIS 594",
+        "com_port": "",
+        "max_power_mw": 50.0,
+        "min_pulse_us": 20,
+    },
+    "acquisition": {
+        "mode": "minimal_crosstalk",  # simultaneous | sequential | minimal_crosstalk
+        "enforce": "exposure",  # exposure | fps
+        "exposure_ms": 9.0,
+        "fps": 50.0,
+        "guard_ms": 1.0,
+        "binning": 1,
+        "roi": None,  # [x0, y0, width, height] in sensor pixels, None = full sensor
+        "simultaneous_led": "continuous",  # continuous | global
+        "duration_s": 60.0,
+        "cameras_enabled": [True, True],
+        "blank_laser_during_led": False,
+    },
+    "storage": {
+        "online_compression": False,  # compress in a background process that follows the raw file
+        "codec": "zstd",  # zstd (Blosc2) | gzip (readable by plain MATLAB h5read)
+        "level": 3,
+        "delete_raw_after_verify": False,
+    },
+    "calibration": {
+        "file": "config/galvo_calibration.yaml",
+        "camera": 0,
+        "center_v": [0.0, 0.0],
+        "half_range_v": 2.0,
+        "grid_points": 7,
+        "laser_power_mw": 1.0,
+        "exposure_ms": 10.0,
+        "min_snr": 8.0,
+        "model": "poly2",  # affine | poly2
+    },
+    "simulation": {
+        "true_volts_to_px": [[180.0, 8.0, 1024.0], [-6.0, 175.0, 1024.0]],
+        "spot_sigma_px": 6.0,
+    },
+}
+
+
+def _merge(base: dict, extra: dict) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in (extra or {}).items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def load_config(path: str | Path | None = None) -> dict:
+    path = Path(path) if path else DEFAULT_CONFIG_PATH
+    data = {}
+    if path.exists():
+        with open(path, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+    cfg = _merge(DEFAULTS, data)
+    session = path.with_name("session.yaml")  # last values used in the app (written on close)
+    if session.exists():
+        with open(session, "r", encoding="utf-8") as f:
+            cfg = _merge(cfg, yaml.safe_load(f) or {})
+    cfg["_path"] = str(path)
+    return cfg
+
+
+SESSION_KEYS = ("save_folder", "acquisition", "storage")
+
+
+def save_session(cfg: dict) -> None:
+    """Keep the app's last settings in config/session.yaml; widefield.yaml (with its comments) is not touched."""
+    path = Path(cfg.get("_path") or DEFAULT_CONFIG_PATH).with_name("session.yaml")
+    with open(path, "w", encoding="utf-8") as f:
+        yaml.safe_dump({k: cfg[k] for k in SESSION_KEYS}, f, sort_keys=False)
+
+
+def save_config(cfg: dict, path: str | Path | None = None) -> None:
+    path = Path(path or cfg.get("_path") or DEFAULT_CONFIG_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {k: v for k, v in cfg.items() if not k.startswith("_")}
+    with open(path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(data, f, sort_keys=False)
+
+
+def resolve_path(cfg: dict, value: str) -> Path:
+    """Relative paths in the config are taken from the repository root."""
+    p = Path(value)
+    return p if p.is_absolute() else REPO_ROOT / p

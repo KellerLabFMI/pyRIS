@@ -1,0 +1,43 @@
+[project]
+name = "wfacq"
+version = "0.1.0"
+description = "High speed dual-camera widefield acquisition with LED alternation and galvo-targeted optogenetics"
+readme = "README.md"
+# The official pco package supports Python up to 3.12.
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy",
+    "pyqt6",
+    "pyqtgraph",
+    "pyyaml",
+    "pyserial>=3.5",
+    "nidaqmx",
+    "h5py",
+    "hdf5plugin",
+]
+
+[project.optional-dependencies]
+# Only needed on the rig. Also needs the pco.sdk / Camera Link (Silicon Software ME4) runtime
+# and the NI-DAQmx driver installed on the computer.
+hardware = [
+    "pco",
+]
+
+[project.scripts]
+wfacq = "wfacq.gui.app:main"
+wfacq-compress = "wfacq.engine.compression:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/wfacq"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

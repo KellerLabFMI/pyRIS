@@ -1,0 +1,515 @@
+"""Engine: the one object the GUI (or a script) talks to. No Qt in here.
+
+It starts the acquisition processes (two cameras, one board), keeps the laser link,
+plans timing and stimulation, and runs live view, recordings and the galvo calibration.
+Call poll() regularly (the GUI does it 20 times a second); it handles messages from the
+processes and returns them for display.
+
+Script use:
+    eng = Engine(load_config()); eng.wait_ready()
+    eng.start_recording(duration_s=10); eng.wait_idle(); eng.shutdown()
+"""
+
+from __future__ import annotations
+
+import json
+import multiprocessing as mp
+import queue
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+
+from . import opto as opto_mod
+from .calibration import GalvoCalibration, calibrate, grid_points
+from .config import resolve_path, save_session
+from .files import check_disk, next_stack_id, recording_names
+from .laser import create_laser
+from .timing import AcqParams, Roi, SensorModel, Schedule, build_schedule, full_roi, snap_roi, solve
+from .waveforms import Generator, OutputLines, calibration_generator
+from .workers import Preview, board_worker, camera_worker
+
+
+class Engine:
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.ctx = mp.get_context("spawn")
+        self.status_q = self.ctx.Queue()
+        self.sensor = SensorModel.from_config(cfg)
+        self.n_cams = len(cfg["cameras"])
+        self.state = "starting"  # starting | idle | live | recording | calibrating
+        self.messages: list[str] = []
+        self.cam_info: list[dict | None] = [None] * self.n_cams
+        self.cam_progress = [{} for _ in range(self.n_cams)]
+        self.board_progress: dict = {}
+        self.board_label = ""
+        self.board_static = {}
+        self.board_ok = False
+        self.job: dict | None = None
+        self.last_result: dict | None = None
+        self.opto_plan = opto_mod.OptoPlan()
+        self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"]))
+
+        max_px = self.sensor.width * self.sensor.height
+        self.previews = [Preview(None, max_px, create=True) for _ in range(self.n_cams)]
+        self._preview_seq = [-1] * self.n_cams
+        sim = cfg["hardware"]["camera"] == "simulated" or cfg["hardware"]["board"] == "simulated"
+        self.trigger_queues = [self.ctx.Queue() for _ in range(self.n_cams)] if sim else [None] * self.n_cams
+        self.static_state = self.ctx.Array("d", [0.0, 0.0, 0.0, *cfg["galvo"]["park_v"]], lock=False)
+        self.cam_cmd = [self.ctx.Queue() for _ in range(self.n_cams)]
+        self.cam_proc = []
+        for i in range(self.n_cams):
+            p = self.ctx.Process(target=camera_worker, name=f"wfacq-cam{i}", daemon=True,
+                                 args=(cfg, i, self.cam_cmd[i], self.status_q, self.previews[i].name, max_px,
+                                       self.trigger_queues[i], self.static_state))
+            p.start()
+            self.cam_proc.append(p)
+        self.board_cmd = self.ctx.Queue()
+        self.board_proc = self.ctx.Process(target=board_worker, name="wfacq-board", daemon=True,
+                                           args=(cfg, self.board_cmd, self.status_q,
+                                                 self.trigger_queues if sim else [], self.static_state))
+        self.board_proc.start()
+
+        self.laser = create_laser(cfg)
+        try:
+            self.laser.open()
+        except Exception as error:
+            self.laser.message = f"Laser not connected: {error}"
+            self._msg(self.laser.message)
+        self.compressors = []
+
+    # ------------------------------------------------------------------ status
+    def _msg(self, text: str) -> None:
+        self.messages.append(f"{time.strftime('%H:%M:%S')}  {text}")
+
+    def poll(self) -> list[tuple]:
+        out = []
+        while True:
+            try:
+                item = self.status_q.get_nowait()
+            except queue.Empty:
+                break
+            out.append(item)
+            self._handle(*item)
+        self._check_job()
+        return out
+
+    def _handle(self, src: str, kind: str, data) -> None:
+        if src.startswith("cam"):
+            i = int(src[3:])
+            if kind == "opened":
+                self.cam_info[i] = data
+                if i == 0 and data.get("line_time_s"):
+                    self.sensor = SensorModel.from_config(self.cfg, line_time_s=data["line_time_s"])
+                    self.sensor.width, self.sensor.height = data["sensor"]
+                self._msg(f"Camera {i} ({self.cfg['cameras'][i]['suffix']}): {data['model']}")
+            elif kind == "progress":
+                self.cam_progress[i] = data
+            elif kind in ("record_done", "calib_done", "live_done"):
+                if self.job is not None:
+                    self.job.setdefault("results", {})[i] = data
+            elif kind == "error":
+                self._msg(str(data))
+                if self.job is not None:
+                    self.job["error"] = str(data)
+        elif src == "board":
+            if kind == "opened":
+                self.board_ok = True
+                self.board_label = data
+                self._msg(f"Board: {data}")
+            elif kind == "progress":
+                self.board_progress = data
+            elif kind == "static":
+                self.board_static = data
+            elif kind == "run_done":
+                if self.job is not None:
+                    self.job["board_done"] = data
+                if data.get("error"):
+                    self._msg(f"Board stopped with an error: {data['error']}")
+            elif kind == "error":
+                self._msg(f"Board: {data}")
+                if self.job is not None and self.job.get("waiting_board"):
+                    self.job["error"] = str(data)
+        elif src == "compression":
+            self._msg(data["message"])
+        if self.state == "starting" and all(self.cam_info) and self.board_ok:
+            self.state = "idle"
+
+    def wait_ready(self, timeout_s: float = 60) -> None:
+        t = time.time()
+        while self.state == "starting":
+            self.poll()
+            if time.time() - t > timeout_s:
+                raise TimeoutError("The cameras or the board did not start: " + "; ".join(self.messages[-3:]))
+            time.sleep(0.05)
+
+    def wait_idle(self, timeout_s: float | None = None) -> dict | None:
+        t = time.time()
+        while self.state not in ("idle",):
+            self.poll()
+            if timeout_s and time.time() - t > timeout_s:
+                raise TimeoutError("Still running.")
+            time.sleep(0.05)
+        return self.last_result
+
+    def latest_frame(self, i: int):
+        got = self.previews[i].get(self._preview_seq[i])
+        if got is None:
+            return None
+        self._preview_seq[i] = got[0]
+        return got[1], got[2]
+
+    # ------------------------------------------------------------------ planning
+    def params(self) -> AcqParams:
+        return AcqParams.from_config(self.cfg)
+
+    def plan(self, params: AcqParams | None = None) -> Schedule:
+        return solve(params or self.params(), self.sensor)
+
+    def roi_from_drawing(self, x0, y0, w, h, binning=None) -> Roi:
+        return snap_roi(x0, y0, w, h, self.sensor, binning or self.cfg["acquisition"]["binning"])
+
+    def expand_opto(self, schedule: Schedule, duration_s: float | None):
+        lc = dict(self.cfg["laser"])
+        return opto_mod.expand(self.opto_plan, self.calibration, schedule.sample_rate_hz, self.cfg["galvo"], lc,
+                               duration_s=duration_s)
+
+    def _job_common(self, params: AcqParams, sched: Schedule, mode="external") -> dict:
+        roi = (params.roi or full_roi(self.sensor)).as_list()
+        return {"roi": roi, "binning": params.binning, "exposure_s": sched.exposure_s, "mode": mode,
+                "fps": sched.fps}
+
+    def _power_analog(self):
+        lc = self.cfg["laser"]
+        if lc.get("power_control") == "analog":
+            return {"v_per_mw": float(lc.get("analog_v_per_mw", 5.0 / max(1e-9, float(lc["max_power_mw"]))))}
+        return None
+
+    # ------------------------------------------------------------------ actions
+    def _require_idle(self):
+        if self.state != "idle":
+            raise RuntimeError(f"Busy ({self.state}). Stop first.")
+
+    def start_live(self, params: AcqParams | None = None) -> Schedule:
+        """Live view with the real timing (board triggers, LEDs) but nothing saved."""
+        self._require_idle()
+        params = params or self.params()
+        sched = solve(params, self.sensor)
+        if not sched.ok:
+            raise ValueError("\n".join(sched.errors))
+        gen = Generator(sched, OutputLines.from_config(self.cfg), None, park_v=self.cfg["galvo"]["park_v"])
+        common = self._job_common(params, sched)
+        self.job = {"kind": "live", "cams": [c["camera"] for c in sched.cameras], "schedule": sched}
+        for c in self.job["cams"]:
+            self.cam_cmd[c].put(("start", dict(common)))
+        self.board_cmd.put(("run", gen))
+        self.state = "live"
+        return sched
+
+    def start_recording(self, params: AcqParams | None = None, duration_s: float | None = None,
+                        notes: str = "") -> dict:
+        self._require_idle()
+        params = params or self.params()
+        duration_s = float(duration_s if duration_s is not None else self.cfg["acquisition"]["duration_s"])
+        sched = solve(params, self.sensor)
+        if not sched.ok:
+            raise ValueError("\n".join(sched.errors))
+        n_cycles = int(round(duration_s * sched.fps))
+        if n_cycles < 1:
+            raise ValueError("The recording is shorter than one frame.")
+        table, errors = self.expand_opto(sched, duration_s)
+        if errors:
+            raise ValueError("Stimulation plan:\n" + "\n".join(errors))
+        if len(table.laser_on):
+            if not self.laser.connected:
+                raise RuntimeError("The stimulation plan needs the laser, but it is not connected.")
+            if table.powers_used and self._power_analog() is None:
+                self.laser.set_power(table.powers_used[0])
+            self.laser.set_emission(True)
+        cams = [c["camera"] for c in sched.cameras]
+        roi = (params.roi or full_roi(self.sensor))
+        frame_bytes = (roi.width // params.binning) * (roi.height // params.binning) * 2 + 4
+        need = frame_bytes * n_cycles * len(cams)
+        err = check_disk(resolve_path(self.cfg, self.cfg["save_folder"]), need, float(self.cfg["min_free_disk_gb"]))
+        if err:
+            raise RuntimeError(err)
+
+        stack = next_stack_id(resolve_path(self.cfg, self.cfg["stack_id_file"]))
+        names = recording_names(self.cfg, stack)
+        names["folder"].mkdir(parents=True, exist_ok=True)
+        gen = Generator(sched, OutputLines.from_config(self.cfg), n_cycles, table, park_v=self.cfg["galvo"]["park_v"],
+                        blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
+                        power_analog=self._power_analog())
+        common = self._job_common(params, sched)
+        for c in cams:
+            cam_cfg = self.cfg["cameras"][c]
+            job = dict(common)
+            job["record"] = {
+                "wid": str(names[f"wid{c}"]), "wii": str(names[f"wii{c}"]), "frames_csv": str(names[f"frames{c}"]),
+                "n_frames": n_cycles, "done_marker": bool(self.cfg["storage"]["online_compression"]),
+                "wii_extra": {
+                    "Mode": sched.mode, "Binning": params.binning, "Exposure_ms": f"{sched.exposure_s * 1e3:.4f}",
+                    "Readout_ms": f"{sched.readout_s * 1e3:.4f}", "LED": self.cfg["leds"][cam_cfg["led"]]["name"],
+                    "LED_lit_ms": f"{sched.lit_ticks.get(c, 0) / sched.sample_rate_hz * 1e3:.4f}",
+                    "Trigger_offset_ms": f"{next(x['trigger'] for x in sched.cameras if x['camera'] == c) / sched.sample_rate_hz * 1e3:.4f}",
+                    "Camera": (self.cam_info[c] or {}).get("model", ""),
+                    "Frames_planned": n_cycles, "StackID": stack,
+                },
+            }
+            self.cam_cmd[c].put(("start", job))
+        self.job = {"kind": "record", "cams": cams, "armed": set(), "names": names, "stack": stack, "gen": gen,
+                    "schedule": sched, "params": params, "table": table, "n_frames": n_cycles, "notes": notes,
+                    "duration_s": duration_s, "t_start": time.time(), "waiting_board": True}
+        self.state = "recording"
+        self._wait_armed()
+        self.board_cmd.put(("run", gen))
+        self.job["waiting_board"] = False
+        if self.cfg["storage"]["online_compression"]:
+            self._start_compressors(names, cams)
+        self._msg(f"Recording {names['base']}: {n_cycles} frames per camera, {duration_s:.1f} s, {sched.mode}")
+        return {"stack": stack, "names": {k: str(v) for k, v in names.items()}, "frames": n_cycles}
+
+    def _wait_armed(self, timeout_s=20):
+        t = time.time()
+        while True:
+            try:
+                src, kind, data = self.status_q.get(timeout=0.1)
+            except queue.Empty:
+                src = kind = None
+            if src is not None:
+                if kind == "armed" and src.startswith("cam"):
+                    self.job["armed"].add(int(src[3:]))
+                else:
+                    self._handle(src, kind, data)
+            if self.job.get("error"):
+                self.stop()
+                raise RuntimeError(self.job["error"])
+            if self.job["armed"] >= set(self.job["cams"]):
+                return
+            if time.time() - t > timeout_s:
+                self.stop()
+                raise TimeoutError("The cameras did not get ready.")
+
+    def _start_compressors(self, names, cams):
+        from .compression import online_worker
+        st = self.cfg["storage"]
+        for c in cams:
+            wid = str(names[f"wid{c}"])
+            p = self.ctx.Process(target=online_worker, daemon=False, name=f"wfacq-compress{c}",
+                                 args=(wid, wid + ".done", st["codec"], int(st["level"]),
+                                       bool(st["delete_raw_after_verify"]), self.status_q))
+            p.start()
+            self.compressors.append(p)
+
+    def stop(self) -> None:
+        """Stop live view, a recording or a calibration. Files stay valid."""
+        self.board_cmd.put(("stop",))
+        if self.job is not None:
+            for c in self.job.get("cams", []):
+                self.cam_cmd[c].put(("stop",))
+            self.job["stop_requested"] = time.time()
+        if self.state == "live":
+            self.job = None
+            self.state = "idle"
+        try:
+            self.laser.set_emission(False)
+        except Exception:
+            pass
+
+    def _check_job(self) -> None:
+        job = self.job
+        if job is None:
+            return
+        results = job.get("results", {})
+        if job["kind"] == "record":
+            if job.get("board_done") and set(results) < set(job["cams"]):
+                # All triggers were sent. A camera that stops receiving frames for 3 s
+                # will not get more: finish it (its file is complete up to there).
+                now = time.time()
+                seen = job.setdefault("seen", {})
+                for c in job["cams"]:
+                    if c in results:
+                        continue
+                    got = self.cam_progress[c].get("received", 0)
+                    if seen.get(c, (None, 0))[0] != got:
+                        seen[c] = (got, now)
+                    elif now - seen[c][1] > 3 and not job.get(f"stop_sent{c}"):
+                        self.cam_cmd[c].put(("stop",))
+                        job[f"stop_sent{c}"] = True
+            if set(results) >= set(job["cams"]):
+                self._finish_recording()
+        elif job["kind"] == "calibration":
+            if set(results) >= set(job["cams"]) or (job.get("error") and job.get("stop_requested")):
+                self._finish_calibration()
+
+    def _finish_recording(self) -> None:
+        job = self.job
+        names, sched, gen = job["names"], job["schedule"], job["gen"]
+        try:
+            self.laser.set_emission(False)
+        except Exception:
+            pass
+        results = job["results"]
+        summary = {"stack": job["stack"], "frames_planned": job["n_frames"], "cameras": {}}
+        problems = []
+        for c, r in results.items():
+            summary["cameras"][self.cfg["cameras"][c]["suffix"]] = r
+            if r.get("written", 0) != job["n_frames"]:
+                problems.append(f"{self.cfg['cameras'][c]['suffix']}: {r.get('written', 0)} of {job['n_frames']} frames saved")
+            if r.get("missing"):
+                problems.append(f"{self.cfg['cameras'][c]['suffix']}: {r['missing']} frames missing in the camera counter")
+            if r.get("write_error"):
+                problems.append(f"write error: {r['write_error']}")
+        bd = job.get("board_done") or {}
+        if bd.get("error"):
+            problems.append(f"board: {bd['error']}")
+        summary["problems"] = problems
+        rate = sched.sample_rate_hz
+        if len(job["table"].laser_on):
+            opto_mod.write_log(job["table"], names["stim"], rate, frame_of=lambda t: gen.frame_at(t))
+            self.opto_plan.save(names["opto"])
+            if self.calibration:
+                self.calibration.save(names["calibration"])
+        meta = {
+            "stack_id": job["stack"], "base": names["base"], "notes": job["notes"],
+            "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(job["t_start"])),
+            "duration_s": job["duration_s"], "frames_per_camera": job["n_frames"],
+            "schedule": sched.to_dict(), "schedule_text": sched.describe(),
+            "board": {"label": self.board_label, "sample_rate_hz": rate, "preroll_ticks": gen.preroll,
+                      "frame_tick": "preroll + frame * cycle_ticks + camera trigger offset"},
+            "roi_sensor": (job["params"].roi or full_roi(self.sensor)).as_list(), "binning": job["params"].binning,
+            "cameras": [dict(self.cfg["cameras"][c], info=self.cam_info[c]) for c in job["cams"]],
+            "leds": self.cfg["leds"], "laser": self.laser.status(),
+            "opto_events": len(self.opto_plan.events), "laser_segments": int(len(job["table"].laser_on)),
+            "calibration": self.calibration.summary() if self.calibration else None,
+            "result": summary,
+        }
+        with open(names["json"], "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2, default=str)
+        self._msg(f"Saved {names['base']}" + (": " + "; ".join(problems) if problems else ": all frames saved"))
+        self.last_result = summary
+        self.job = None
+        self.state = "idle"
+
+    # ------------------------------------------------------------------ galvo, laser, LEDs
+    def set_static(self, leds=None, laser=None, galvo=None) -> None:
+        if self.state in ("recording", "calibrating"):
+            raise RuntimeError("Not during a recording or calibration.")
+        d = {}
+        if leds is not None:
+            d["leds"] = leds
+        if laser is not None:
+            d["laser"] = laser
+        if galvo is not None:
+            d["galvo"] = galvo
+        self.board_cmd.put(("static", d))
+
+    def aim_pixel(self, sx: float, sy: float, laser: bool = False) -> tuple[float, float]:
+        if self.calibration is None:
+            raise RuntimeError("No galvo calibration yet.")
+        v = self.calibration.pixel_to_volts(sx, sy)
+        self.set_static(galvo=v, laser=laser)
+        return v
+
+    def make_safe(self) -> None:
+        self.board_cmd.put(("safe",))
+        try:
+            self.laser.set_emission(False)
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------------ calibration
+    def run_calibration(self, camera: int | None = None, center_v=None, half_range_v=None, n=None,
+                        exposure_ms=None, power_mw=None) -> dict:
+        """Step the galvos over a grid with the laser on a fluorescent target and find the spots."""
+        self._require_idle()
+        cc = self.cfg["calibration"]
+        camera = cc["camera"] if camera is None else camera
+        volts = grid_points(center_v or cc["center_v"], half_range_v or cc["half_range_v"], n or cc["grid_points"])
+        if np.any(np.abs(volts) > float(self.cfg["galvo"]["limit_v"])):
+            raise ValueError("The calibration grid goes outside the galvo limits.")
+        if not self.laser.connected:
+            raise RuntimeError("The laser is not connected.")
+        self.laser.set_power(power_mw if power_mw is not None else cc["laser_power_mw"])
+        self.laser.set_emission(True)
+        params = self.params()
+        params = replace(params, mode="simultaneous", simultaneous_led="continuous", enforce="exposure",
+                         exposure_s=float(exposure_ms or cc["exposure_ms"]) * 1e-3)
+        rate = params.sample_rate_hz
+        settle = int(round(float(self.cfg["galvo"]["settle_us"]) * 1e-6 * rate)) + int(1e-3 * rate)
+        exp = int(round(params.exposure_s * rate))
+        base = build_schedule(params, self.sensor, exp, 10 ** 9)
+        cycle = exp + base.readout_ticks + settle + int(round(self.sensor.frame_overhead_s * rate)) + 1
+        sched = build_schedule(params, self.sensor, exp, cycle)
+        sched.errors = [e for e in sched.errors if "LED" not in e]
+        if not sched.ok:
+            raise ValueError("\n".join(sched.errors))
+        gen, n_frames = calibration_generator(sched, OutputLines.from_config(self.cfg), volts,
+                                              self.cfg["galvo"]["park_v"], settle)
+        common = self._job_common(params, sched)
+        cams = [c["camera"] for c in sched.cameras]
+        for c in cams:
+            job = dict(common)
+            job["calib"] = {"n_frames": n_frames}
+            self.cam_cmd[c].put(("start", job))
+        self.job = {"kind": "calibration", "cams": cams, "armed": set(), "volts": volts, "camera": camera,
+                    "schedule": sched, "waiting_board": True}
+        self.state = "calibrating"
+        self._wait_armed()
+        self.board_cmd.put(("run", gen))
+        self.job["waiting_board"] = False
+        return {"points": len(volts), "seconds": n_frames * sched.cycle_s}
+
+    def set_target_mode(self, on: bool) -> None:
+        """Simulator only: show a fluorescent slide instead of a brain."""
+        for q in self.cam_cmd:
+            q.put(("target_mode", bool(on)))
+
+    def _finish_calibration(self) -> None:
+        job = self.job
+        try:
+            self.laser.set_emission(False)
+        except Exception:
+            pass
+        self.job = None
+        self.state = "idle"
+        results = job.get("results", {})
+        spots = [results.get(c, {}).get("spots", []) for c in range(self.n_cams)]
+        n = len(job["volts"])
+        spots = [(s + [None] * n)[:n] for s in spots]
+        cc = self.cfg["calibration"]
+        try:
+            cal = calibrate(job["volts"], spots, camera=job["camera"], model=cc["model"], min_snr=float(cc["min_snr"]))
+        except Exception as error:
+            self._msg(f"Calibration failed: {error}")
+            self.last_result = {"calibration": None, "error": str(error), "spots": spots, "volts": job["volts"].tolist()}
+            return
+        self.calibration = cal
+        cal.save(resolve_path(self.cfg, cc["file"]))
+        self._msg("Calibration saved: " + cal.summary())
+        self.last_result = {"calibration": cal, "spots": spots, "volts": job["volts"].tolist()}
+
+    # ------------------------------------------------------------------ shutdown
+    def save_settings(self) -> None:
+        save_session(self.cfg)
+
+    def shutdown(self) -> None:
+        try:
+            if self.state != "idle":
+                self.stop()
+            self.board_cmd.put(("safe",))
+            self.board_cmd.put(("quit",))
+            for q in self.cam_cmd:
+                q.put(("quit",))
+            for p in self.cam_proc + [self.board_proc]:
+                p.join(timeout=5)
+                if p.is_alive():
+                    p.terminate()
+        finally:
+            try:
+                self.laser.close()
+            except Exception:
+                pass
+            for pv in self.previews:
+                pv.close(unlink=True)

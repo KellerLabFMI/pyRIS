@@ -1,0 +1,49 @@
+import numpy as np
+
+from wfacq.engine.calibration import GalvoCalibration, fit_map
+from wfacq.engine.config import load_config
+from wfacq.engine.opto import OptoPlan, OptoTarget, StimEvent, expand
+from wfacq.engine.timing import AcqParams, Roi, SensorModel, solve
+from wfacq.engine.waveforms import Generator, OutputLines
+
+CFG = load_config("does-not-exist.yaml")
+
+
+def _cal():
+    v = np.array([[x, y] for x in (-1, 0, 1) for y in (-1, 0, 1)], float)
+    p = v * 200 + 1024
+    return GalvoCalibration(volts_to_px=fit_map(v, p, "affine"), px_to_volts=fit_map(p, v, "affine"))
+
+
+def test_expand_and_play():
+    plan = OptoPlan(targets=[OptoTarget("A", "point", 1024, 1024), OptoTarget("B", "circle", 1100, 1000, radius=30,
+                                                                                   fill="spiral", spacing_px=10)],
+                    events=[StimEvent(0.5, ["A"], pulse_ms=5, freq_hz=20, n_pulses=4, power_mw=2),
+                            StimEvent(1.0, ["A", "B"], pulse_ms=10, freq_hz=10, n_pulses=2, power_mw=2)])
+    table, errors = expand(plan, _cal(), 1e5, CFG["galvo"], CFG["laser"], duration_s=2)
+    assert not errors, errors
+    assert table.laser_on[0] == 50000 and table.laser_off[0] == 50500
+    s = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=Roi(424, 470, 1200, 1108)), SensorModel())
+    lines = OutputLines.from_config(CFG)
+    gen = Generator(s, lines, 100, table, park_v=CFG["galvo"]["park_v"])
+    do, ao = gen.chunk(0, gen.total_ticks)
+    trig0 = (do >> lines.camera_trigger[0]) & 1
+    assert np.count_nonzero(np.diff(trig0.astype(int)) == 1) == 100
+    laser = (do >> lines.laser) & 1
+    assert laser[gen.preroll + 50000] == 1 and laser[gen.preroll + 50500] == 0
+    assert np.allclose(ao[:, gen.preroll + 50000], [0, 0], atol=1e-6)  # pixel 1024,1024 -> 0 V
+    assert np.allclose(ao[:, -1], CFG["galvo"]["park_v"])
+    led0 = (do >> lines.led[0]) & 1
+    led1 = (do >> lines.led[1]) & 1
+    assert not np.any(led0 & led1)
+
+
+def test_plan_errors():
+    plan = OptoPlan(targets=[OptoTarget("A", "point", 1024, 1024)],
+                    events=[StimEvent(0.5, ["A"], power_mw=2), StimEvent(0.6, ["A"], power_mw=3),
+                            StimEvent(1.0, ["missing"])])
+    _, errors = expand(plan, _cal(), 1e5, CFG["galvo"], CFG["laser"], duration_s=2)
+    text = " ".join(errors)
+    assert "overlap" in text and "does not exist" in text and "different powers" in text
+    _, errors = expand(plan, None, 1e5, CFG["galvo"], CFG["laser"])
+    assert "calibration" in errors[0]
