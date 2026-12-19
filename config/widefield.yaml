@@ -70,6 +70,13 @@ board:
   acquisition_active_in_live: false
   galvo_x: ao0
   galvo_y: ao1
+  # Exposure output of each camera ("Status Expos", set by the program) wired to a board counter input,
+  # e.g. [PFI0, PFI1]; '' = not wired. Every frame is then matched to the trigger that started it:
+  # a trigger the camera ignored or a lost frame gets a blank frame (marked in the frames csv), so
+  # frames keep their time and, when multiplexed, their channel.
+  camera_exposure_in: ['', '']
+  exposure_counters: [ctr0, ctr1]
+  exposure_match_us: 500
   buffer_s: 2.0
   chunk_s: 0.1
 galvo:

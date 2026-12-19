@@ -77,6 +77,7 @@ JetBrains Mono fonts; where they are not installed the program falls back to Seg
 | The light path follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters open or closed (optional automatic or manual shutters on board lines), cameras live or recording | "Light path", `shutters:` in `config/widefield.yaml` |
 | Graphite and Carbon themes (lab Scope Control design), switchable while running; grey or magma image colour map | Settings → Display |
 | Session details saved with every recording; today's recordings | Session page |
+| Every frame matched to the trigger that started it, from the cameras' exposure outputs counted by the board: an ignored trigger or a lost frame gets a marked blank frame, so frames keep their time and multiplexed channels never swap | `board.camera_exposure_in` |
 | Device status and the log | Devices page |
 
 ## Imaging modes

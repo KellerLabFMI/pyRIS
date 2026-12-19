@@ -75,6 +75,18 @@ written as 0 as in the existing files) and adds new keys after them.
 
 Board time of a frame: `preroll + frame x cycle_ticks + camera trigger offset` (in `_acq.json`).
 
+Exposure log (engine/exposure_log.py, optional, `board.camera_exposure_in`): each camera's
+"Status Expos" output goes to a board counter input; the counter is sampled on the AO clock, so
+every exposure has a board tick and is matched to the trigger that started it (within
+`exposure_match_us` after the trigger delay). The camera process then writes every frame to the
+channel and frame number of its trigger. A trigger that started no exposure, or a frame lost on
+the way (camera image counter), gets a blank frame (all zeros, status `blank` in
+`*_frames.csv`, `Frames_blank` in the `.wii`), so frame n is always cycle n and multiplexed
+channels never swap. Without the log the camera counter still shows lost frames, but an ignored
+trigger is invisible and, when multiplexed, swaps the channels of every later frame. Exposures
+without a trigger are reported. A log that is empty or runs short (output not wired) falls back
+to arrival order and says so.
+
 ## 5. Compression
 
 The `.wid` is always written. Online compression is a separate low-priority process that reads the
@@ -206,3 +218,5 @@ after a restart because devices are opened at start.
 5. Galvo scale and limits (`galvo.limit_v`, `galvo.park_v`, `galvo.settle_us`).
 6. Write speed of the data disk: 2 cameras x 1200 x 1108 x 2 bytes x 100 Hz = 530 MB/s.
 7. Meaning of `ROI_Constant`, `ROI_height`, `ROI_width` in the existing `.wii` files.
+8. Exposure outputs: which pco connector carries "Status Expos" (`PcoCamera._set_exposure_output`),
+   the PFI wiring, and whether counter sample 0 is board tick 0 or 1 (`NiBoard._hw_play`).

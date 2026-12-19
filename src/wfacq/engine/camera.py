@@ -253,9 +253,32 @@ class PcoCamera(Camera):
             self.line_time_s = float(self.cam.sdk.get_cmos_line_timing()["line time"]) or self.line_time_s
         except Exception:
             pass  # CHECK: line timing may only be reported in lightsheet mode; config value is used then
-        return {"model": f"{self.cam.camera_name}", "sensor": (self.sensor_width, self.sensor_height),
+        info = {"model": f"{self.cam.camera_name}", "sensor": (self.sensor_width, self.sensor_height),
                 "line_time_s": self.line_time_s, "serial": self.cam.camera_serial,
                 "roi_steps": desc.get("roi steps"), "roi_symmetric": desc.get("roi is vert symmetric")}
+        ins = self.cfg["board"].get("camera_exposure_in") or []
+        if self.index < len(ins) and ins[self.index]:
+            info["exposure_output"] = self._set_exposure_output()
+        return info
+
+    def _set_exposure_output(self) -> str:
+        """Put 'Status Expos' (high while exposing) on a status output, for the board's exposure log.
+        CHECK on the rig: which connector carries it (Camware shows the same setting)."""
+        sdk = self.cam.sdk
+        try:
+            n = sdk.get_hwio_signal_count()
+            n = int(n.get("signal count", n.get("count", 0)) if isinstance(n, dict) else n)
+            for i in range(n):
+                names = sdk.get_hwio_signal_descriptor(i).get("signal name", [])
+                for sel, name in enumerate(names):
+                    if "expos" in name.lower() and "status" in name.lower():
+                        cur = sdk.get_hwio_signal(i)
+                        sdk.set_hwio_signal(i, "on", "TTL", "high level", "off", sel,
+                                            cur.get("parameter", [0, 0, 0, 0]))
+                        return f"signal {i} set to '{name}'"
+            return "no 'Status Expos' signal found: set it in Camware"
+        except Exception as error:
+            return f"could not set the exposure output ({error}): set 'Status Expos' in Camware"
 
     def configure(self, roi, binning, exposure_s, mode, fps=20.0) -> None:
         self.roi = [int(v) for v in roi]

@@ -82,7 +82,8 @@ class Preview:
             pass
 
 
-def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger_queue=None, static_state=None):
+def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger_queue=None, static_state=None,
+                  exposure_queue=None):
     from .calibration import find_spot, image_to_sensor
     from .camera import create_camera
     from .widfile import WidWriter, check_counters, write_wii
@@ -115,7 +116,7 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
         job = cmd[1]
         try:
             _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, WidWriter, check_counters,
-                     write_wii)
+                     write_wii, exposure_queue)
         except Exception as error:
             send("error", f"Camera {index}: {error}\n{traceback.format_exc()}")
         finally:
@@ -130,7 +131,10 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
         send("closed")
 
 
-def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, WidWriter, check_counters, write_wii):
+def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, WidWriter, check_counters, write_wii,
+             exposure_queue=None):
+    from .exposure_log import FrameAssigner
+
     cam.configure(job["roi"], job["binning"], job["exposure_s"], job["mode"], job.get("fps", 20.0))
     record = job.get("record")
     calib = job.get("calib")
@@ -169,6 +173,37 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         wt = threading.Thread(target=write_loop, name=f"writer{index}", daemon=True)
         wt.start()
 
+    # exposure log (board.camera_exposure_in wired): frames go to the channel and time of the trigger
+    # that started them; otherwise in arrival order (frame i -> channel i % n_out)
+    assigner = None
+    if record and job.get("exposure_log") and exposure_queue is not None:
+        while True:  # anything left from an earlier run
+            try:
+                exposure_queue.get_nowait()
+            except queue.Empty:
+                break
+        assigner = FrameAssigner(n_out, int(record["frames_per_channel"]))
+    rows = [[] for _ in range(n_out)]  # frames csv rows per channel
+    blank = np.zeros(cam.frame_shape, dtype=np.uint16)
+
+    def emit(k, fr, row):
+        if fr is None:
+            write_q.put((k, blank))
+        else:
+            write_q.put((k, fr))
+            if assigner is not None and time.perf_counter() - last_preview[k] > 1 / 30:
+                previews[k].put(fr, row["counter"], row["frame"] + 1)
+                last_preview[k] = time.perf_counter()
+        rows[k].append(row)
+        max_fill[0] = max(max_fill[0], write_q.qsize())
+
+    def pull_log():
+        while True:
+            try:
+                assigner.add_log(exposure_queue.get_nowait())
+            except queue.Empty:
+                return
+
     spots = []
     background = None
     cam.start()
@@ -179,6 +214,12 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     received = 0
     stop_requested = False
     while True:
+        if assigner is not None:
+            pull_log()
+            for k, fr, row in assigner.ready(time.perf_counter() - t0):
+                emit(k, fr, row)
+            if assigner.complete():
+                break
         if n_target is not None and received >= n_target:
             break
         # commands without blocking the frame loop
@@ -207,8 +248,12 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         out_k = (received - 1) % n_out
         if record:
             arrival.append(time.perf_counter() - t0)
-            write_q.put((out_k, frame))  # blocks only if ~4 GB are waiting; the driver FIFO keeps buffering
-            max_fill[0] = max(max_fill[0], write_q.qsize())
+            if assigner is not None:
+                assigner.add_frame(frame, counter, arrival[-1])
+            else:
+                # blocks only if ~4 GB are waiting; the driver FIFO keeps buffering
+                emit(out_k, frame, {"frame": (received - 1) // n_out, "counter": int(counter),
+                                    "arrival": arrival[-1], "status": "ok"})
         if calib:
             if received == 1:
                 background = frame.astype(np.float32)
@@ -217,7 +262,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 sx, sy = image_to_sensor(s["x"], s["y"], job["roi"], job["binning"])
                 spots.append({"sx": float(sx), "sy": float(sy), "snr": float(s["snr"]), "peak": s["peak"]})
         now = time.perf_counter()
-        if now - last_preview[out_k] > 1 / 30:
+        if assigner is None and now - last_preview[out_k] > 1 / 30:
             previews[out_k].put(frame, counter, (received - 1) // n_out + 1)
             last_preview[out_k] = now
         if now - last_status > 0.25:
@@ -225,7 +270,21 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                               "target": n_target})
             last_status = now
 
+    if assigner is not None:
+        # place what is left: wait briefly for the board's last exposures, then pad the end
+        t_end = time.perf_counter() + 3.0
+        while assigner.log_total is None and time.perf_counter() < t_end:
+            pull_log()
+            for k, fr, row in assigner.ready(time.perf_counter() - t0):
+                emit(k, fr, row)
+            time.sleep(0.01)
+        pull_log()
+        for k, fr, row in assigner.ready(time.perf_counter() - t0, flush=True) + assigner.pad_end():
+            emit(k, fr, row)
     result = {"received": received, "target": n_target, "stopped_early": bool(stop_requested)}
+    if assigner is not None:
+        result["exposure_log"] = {"exposures": assigner.log_total, "blank_per_channel": list(assigner.blanks),
+                                  "placed_without_log": assigner.fallback, "notes": assigner.notes[:20]}
     result.update(check_counters(counters))
     for p in previews:
         if p is not preview:
@@ -241,12 +300,16 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         result["write_error"] = write_error[0] if write_error else None
         for k, o in enumerate(outputs):
             with open(o["frames_csv"], "w", encoding="utf-8") as f:
-                f.write("frame,camera_counter,arrival_s\n")
-                rows = list(zip(counters, arrival))[k::n_out]
-                for i, (c, a) in enumerate(rows):
-                    f.write(f"{i},{c},{a:.6f}\n")
+                # status: ok, or blank = all-zero frame put where a trigger gave no frame (exposure log)
+                f.write("frame,camera_counter,arrival_s,status\n")
+                for r in rows[k]:
+                    a = f"{r['arrival']:.6f}" if r["arrival"] != "" else ""
+                    f.write(f"{r['frame']},{r['counter']},{a},{r['status']}\n")
             extra = dict(o.get("wii_extra", {}))
             extra["Frames_saved"] = written[k]
+            if assigner is not None:
+                extra["Frames_blank"] = assigner.blanks[k]
+                extra["Exposure_log"] = "camera exposure output"
             extra["Frames_missing_camera_counter"] = result["missing"]
             write_wii(o["wii"], job["fps"], job["exposure_s"] * 1e3, job["roi"], cam.frame_shape, extra)
             if record.get("done_marker"):  # tells the online compressor that the file is complete
@@ -260,11 +323,12 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         send("live_done", result)
 
 
-def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state):
+def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_queues=None):
     from .board import create_board
 
     _high_priority()
-    board = create_board(cfg, trigger_queues=trigger_queues, static_state=static_state)
+    board = create_board(cfg, trigger_queues=trigger_queues, static_state=static_state,
+                         exposure_queues=exposure_queues)
 
     def send(kind, data=None):
         status_q.put(("board", kind, data))
@@ -277,7 +341,8 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state):
         ok = False
 
     def done(error):
-        send("run_done", {"error": error, "ticks": board.ticks_done, "total": board.total})
+        send("run_done", {"error": error, "ticks": board.ticks_done, "total": board.total,
+                          "exposures": dict(board.exposure_report)})
         send("static", dict(board.static))
 
     last = 0.0

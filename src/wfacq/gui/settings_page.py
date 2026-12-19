@@ -168,6 +168,10 @@ def _sections(cfg):
             _Field(("board", "acquisition_active_line"), "Acquisition-active output (empty: none)"),
             _Field(("board", "acquisition_active_in_live"), "Acquisition-active also during live view", "bool"),
             _Field(("board", "frame_marker_line"), "Frame marker output (empty: none)"),
+            _Field(("board", "camera_exposure_in"), "Camera exposure outputs in (counter inputs, e.g. PFI0, PFI1)",
+                   "list", tip="Each camera's 'Status Expos' output, wired to the board. Frames are then "
+                   "matched to their triggers; empty: frames are placed in arrival order."),
+            _Field(("board", "exposure_counters"), "Counters for them", "list"),
             _Field(("board", "buffer_s"), "Output buffer", "float", lo=0.1, hi=60, suffix=" s"),
             _Field(("board", "chunk_s"), "Write chunk", "float", lo=0.01, hi=10, decimals=3, suffix=" s"),
         ]),

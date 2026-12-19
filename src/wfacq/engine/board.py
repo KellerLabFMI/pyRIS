@@ -7,6 +7,9 @@ NiBoard (NI X-series, e.g. PCIe-6321/6343 via nidaqmx):
   - no regeneration: the samples are streamed in chunks from the Generator while the
     board plays them (buffer of a few seconds), so any recording length works
   - any underflow is an error: outputs are made safe and the run is reported as failed
+  - optional: one counter per camera counts the rising edges of the camera's exposure output
+    (board.camera_exposure_in), sampled on the same clock, so every exposure gets a board tick
+    and is matched to the trigger that started it (exposure_log.py)
 SimulatedBoard plays the same Generator in real time and tells the simulated cameras
 what light each frame saw.
 """
@@ -18,12 +21,22 @@ import time
 
 import numpy as np
 
+from .exposure_log import ExposureMatcher, edge_ticks
 from .waveforms import Generator, OutputLines
 
 
+def exposure_inputs(cfg: dict) -> list[str]:
+    """Counter input terminal of each camera's exposure output ('' = not wired)."""
+    ins = list(cfg["board"].get("camera_exposure_in") or [])
+    return [str(ins[i]).strip() if i < len(ins) and ins[i] else "" for i in range(len(cfg["cameras"]))]
+
+
 class Board:
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict, exposure_queues=None):
         self.cfg = cfg
+        self.exposure_queues = list(exposure_queues or [])
+        self.exposure_report = {}
+        self._matchers = {}
         self.lines = OutputLines.from_config(cfg)
         self.rate = float(cfg["board"]["sample_rate_hz"])
         self.park = tuple(float(v) for v in cfg["galvo"]["park_v"])
@@ -64,6 +77,7 @@ class Board:
         self.running = True
         gen.manual_shutter_word = self.lines.shutter_word([n for n, o in self.static["shutters"].items() if o])
         self._gen = gen
+        self._exp_start(gen)
 
         def target():
             try:
@@ -71,6 +85,10 @@ class Board:
             except Exception as error:  # report, then make safe
                 self.error = f"{type(error).__name__}: {error}"
             finally:
+                try:
+                    self._exp_end(gen)
+                except Exception as error:
+                    self.error = (self.error or "") + f" / exposure log: {error}"
                 self.running = False
                 self._gen = None
                 try:
@@ -83,6 +101,41 @@ class Board:
 
         self._thread = threading.Thread(target=target, name="board", daemon=True)
         self._thread.start()
+
+    # --- exposure log ---------------------------------------------------------
+    def _exp_start(self, gen: Generator) -> None:
+        """Matchers for the cameras whose exposure output is wired, for runs that ask for it."""
+        self._matchers = {}
+        self.exposure_report = {}
+        wanted = getattr(gen, "exposure_log", ()) or ()
+        ins = exposure_inputs(self.cfg)
+        tol = int(round(float(self.cfg["board"].get("exposure_match_us", 500)) * 1e-6 * self.rate))
+        delay = int(round(float(self.cfg["sensor"].get("trigger_delay_us", 0)) * 1e-6 * self.rate))
+        for cam in wanted:
+            if cam < len(ins) and ins[cam] and cam < len(self.exposure_queues) and self.exposure_queues[cam]:
+                self._matchers[cam] = ExposureMatcher(gen, cam, tol, delay)
+
+    def _exp_edges(self, cam: int, ticks) -> None:
+        m = self._matchers.get(cam)
+        if m is None or not len(ticks):
+            return
+        pairs = m.match(ticks)
+        if pairs:
+            self.exposure_queues[cam].put(("exp", pairs))
+
+    def _exp_end(self, gen: Generator) -> None:
+        done = self.ticks_done
+        for cam, m in self._matchers.items():
+            o_max = int(m.offsets.max()) if len(m.offsets) else 0
+            cycles = max(0, (done - gen.preroll - o_max + gen.s.cycle_ticks - 1) // gen.s.cycle_ticks)
+            if gen.n_cycles is not None:
+                cycles = min(cycles, gen.n_cycles)
+            sent = cycles * len(m.offsets)
+            missed = m.missed(sent)
+            self.exposure_report[cam] = {"exposures": m.matched, "triggers": sent, "missed": missed[:200],
+                                         "n_missed": len(missed), "unexpected": len(m.unexpected)}
+            self.exposure_queues[cam].put(("end", {"exposures": m.matched, "cycles": int(cycles)}))
+        self._matchers = {}
 
     def stop(self) -> None:
         self._stop.set()
@@ -159,10 +212,13 @@ class Board:
 class SimulatedBoard(Board):
     label = "simulated board"
 
-    def __init__(self, cfg: dict, trigger_queues=None, static_state=None):
-        super().__init__(cfg)
+    def __init__(self, cfg: dict, trigger_queues=None, static_state=None, exposure_queues=None):
+        super().__init__(cfg, exposure_queues)
         self.trigger_queues = trigger_queues or []
         self.static_state = static_state
+        # triggers the simulated cameras ignore, to test the exposure log: {camera: [trigger numbers]}
+        sim = (cfg.get("simulation") or {}).get("missed_triggers") or {}
+        self.sim_missed = {int(k): set(int(x) for x in v) for k, v in sim.items()}
 
     def _hw_static(self, word, galvo):
         if self.static_state is not None:
@@ -216,6 +272,8 @@ class SimulatedBoard(Board):
         total = gen.total_ticks
         trig_bits = {c["camera"]: self.lines.camera_trigger[c["camera"]] for c in gen.s.cameras}
         prev = {c: False for c in trig_bits}
+        n_trig = {c: 0 for c in trig_bits}
+        delay = int(round(float(self.cfg["sensor"].get("trigger_delay_us", 0)) * 1e-6 * self.rate))
         while not self._stop.is_set():
             n = chunk if total is None else min(chunk, total - pos)
             if n <= 0:
@@ -227,9 +285,16 @@ class SimulatedBoard(Board):
                 hi = ((do >> bit) & 1).astype(bool)
                 rising = np.flatnonzero(hi & ~np.concatenate(([prev[cam]], hi[:-1])))
                 prev[cam] = bool(hi[-1])
+                edges = []
                 for r in rising:
+                    k = n_trig[cam]
+                    n_trig[cam] += 1
+                    if k in self.sim_missed.get(cam, ()):
+                        continue  # the camera ignores this trigger: no frame, no exposure edge
                     if cam < len(self.trigger_queues):
                         self.trigger_queues[cam].put(self._light(gen, cam, pos + int(r)))
+                    edges.append(pos + int(r) + delay + 1)  # counted at the next sample clock
+                self._exp_edges(cam, edges)
             pos += n
             self.ticks_done = pos
             wait = t_start + pos / self.rate - time.perf_counter()
@@ -242,8 +307,8 @@ class NiBoard(Board):
 
     label = "NI board"
 
-    def __init__(self, cfg: dict, **_):
-        super().__init__(cfg)
+    def __init__(self, cfg: dict, exposure_queues=None, **_):
+        super().__init__(cfg, exposure_queues)
         self.nidaqmx = None
         self.dev = str(cfg["board"]["device"])
         lp = cfg["laser"]
@@ -288,6 +353,37 @@ class NiBoard(Board):
         total = gen.total_ticks
         ao = nidaqmx.Task("wfacq_ao")
         do = nidaqmx.Task("wfacq_do")
+        # exposure outputs: one buffered edge counter per wired camera, sampled on the AO clock, so
+        # sample i of a counter is board tick i (CHECK on the rig: first sample at tick 0 or 1)
+        counters = {}
+        ctr_names = list(b.get("exposure_counters") or ["ctr0", "ctr1", "ctr2", "ctr3"])
+        try:
+            from nidaqmx.constants import Edge
+            for i, cam in enumerate(sorted(self._matchers)):
+                t = nidaqmx.Task(f"wfacq_exp{cam}")
+                ch = t.ci_channels.add_ci_count_edges_chan(f"{self.dev}/{ctr_names[i]}", edge=Edge.RISING,
+                                                           initial_count=0)
+                ch.ci_count_edges_term = f"/{self.dev}/{exposure_inputs(self.cfg)[cam]}"
+                t.timing.cfg_samp_clk_timing(self.rate, source=f"/{self.dev}/ao/SampleClock",
+                                             sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=buf)
+                counters[cam] = [t, 0, 0]  # task, samples read, last count
+        except Exception:
+            for t, _, _ in counters.values():
+                t.close()
+            ao.close()
+            do.close()
+            raise
+
+        def read_counters():
+            for cam, st in counters.items():
+                t = st[0]
+                n = t.in_stream.avail_samp_per_chan
+                if n <= 0:
+                    continue
+                counts = np.asarray(t.read(number_of_samples_per_channel=n), dtype=np.int64)
+                ticks, st[2] = edge_ticks(counts, st[1], st[2])
+                st[1] += len(counts)
+                self._exp_edges(cam, ticks)
         try:
             for name in self._ao_names():
                 ao.ao_channels.add_ao_voltage_chan(name, min_val=-10.0, max_val=10.0)
@@ -313,11 +409,14 @@ class NiBoard(Board):
                 pos += n
 
             write(buf)  # pre-fill; the tail of a finite run is safe samples (all low, parked)
+            for t, _, _ in counters.values():
+                t.start()  # waits for the AO sample clock
             do.start()  # waits for the AO sample clock
             ao.start()
             while not self._stop.is_set():
                 generated = ao.out_stream.total_samp_per_chan_generated
                 self.ticks_done = min(generated, total) if total is not None else generated
+                read_counters()
                 if total is not None and generated >= total:
                     break
                 space = ao.out_stream.space_avail
@@ -325,8 +424,10 @@ class NiBoard(Board):
                     write(chunk)
                 else:
                     time.sleep(chunk / self.rate / 4)
+            time.sleep(0.01)
+            read_counters()  # the last exposures
         finally:
-            for task in (ao, do):
+            for task in (ao, do, *[st[0] for st in counters.values()]):
                 try:
                     task.stop()
                 except Exception:
@@ -334,7 +435,8 @@ class NiBoard(Board):
                 task.close()
 
 
-def create_board(cfg: dict, trigger_queues=None, static_state=None) -> Board:
+def create_board(cfg: dict, trigger_queues=None, static_state=None, exposure_queues=None) -> Board:
     if cfg["hardware"]["board"] == "ni":
-        return NiBoard(cfg)
-    return SimulatedBoard(cfg, trigger_queues=trigger_queues, static_state=static_state)
+        return NiBoard(cfg, exposure_queues=exposure_queues)
+    return SimulatedBoard(cfg, trigger_queues=trigger_queues, static_state=static_state,
+                          exposure_queues=exposure_queues)

@@ -72,6 +72,13 @@ DEFAULTS: dict = {
         "acquisition_active_in_live": False,  # also high during Live view
         "galvo_x": "ao0",
         "galvo_y": "ao1",
+        # Exposure output of each camera (pco "Status Expos" on the camera's status output), wired to a
+        # counter input (PFI) of the board, one per camera; '' = not wired. With it every frame is matched
+        # to the trigger that started it: ignored triggers and lost frames get a blank frame, so frames
+        # stay at their time and in the right channel when multiplexed.
+        "camera_exposure_in": ["", ""],
+        "exposure_counters": ["ctr0", "ctr1"],
+        "exposure_match_us": 500,  # an exposure edge must follow its trigger within this (+ trigger delay)
         "buffer_s": 2.0,
         "chunk_s": 0.1,
     },
@@ -134,6 +141,7 @@ DEFAULTS: dict = {
         "colormap": "grey",  # grey | magma
     },
     "simulation": {
+        "missed_triggers": {},  # {camera: [trigger numbers]} the simulated camera ignores (tests)
         "true_volts_to_px": [[180.0, 8.0, 1024.0], [-6.0, 175.0, 1024.0]],
         "spot_sigma_px": 6.0,
     },

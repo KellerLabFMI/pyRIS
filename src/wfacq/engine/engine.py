@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from . import opto as opto_mod
+from .board import exposure_inputs
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .config import resolve_path, save_session
 from .files import check_disk, next_stack_id, recording_names
@@ -62,18 +63,21 @@ class Engine:
         sim = cfg["hardware"]["camera"] == "simulated" or cfg["hardware"]["board"] == "simulated"
         self.trigger_queues = [self.ctx.Queue() for _ in range(self.n_cams)] if sim else [None] * self.n_cams
         self.static_state = self.ctx.Array("d", [0.0, 0.0, 0.0, *cfg["galvo"]["park_v"]], lock=False)
+        # board -> camera: which trigger started each exposure (only for wired exposure outputs)
+        self.exposure_queues = [self.ctx.Queue() for _ in range(self.n_cams)]
         self.cam_cmd = [self.ctx.Queue() for _ in range(self.n_cams)]
         self.cam_proc = []
         for i in range(self.n_cams):
             p = self.ctx.Process(target=camera_worker, name=f"wfacq-cam{i}", daemon=True,
                                  args=(cfg, i, self.cam_cmd[i], self.status_q, self.previews[i].name, max_px,
-                                       self.trigger_queues[i], self.static_state))
+                                       self.trigger_queues[i], self.static_state, self.exposure_queues[i]))
             p.start()
             self.cam_proc.append(p)
         self.board_cmd = self.ctx.Queue()
         self.board_proc = self.ctx.Process(target=board_worker, name="wfacq-board", daemon=True,
                                            args=(cfg, self.board_cmd, self.status_q,
-                                                 self.trigger_queues if sim else [], self.static_state))
+                                                 self.trigger_queues if sim else [], self.static_state,
+                                                 self.exposure_queues))
         self.board_proc.start()
 
         self.laser = create_laser(cfg)
@@ -110,7 +114,8 @@ class Engine:
                 if i == 0 and data.get("line_time_s"):
                     self.sensor = SensorModel.from_config(self.cfg, line_time_s=data["line_time_s"])
                     self.sensor.width, self.sensor.height = data["sensor"]
-                self._msg(f"Camera {i} ({self.cfg['cameras'][i]['suffix']}): {data['model']}")
+                self._msg(f"Camera {i} ({self.cfg['cameras'][i]['suffix']}): {data['model']}"
+                          + (f", exposure output: {data['exposure_output']}" if data.get("exposure_output") else ""))
             elif kind == "progress":
                 self.cam_progress[i] = data
             elif kind in ("record_done", "calib_done", "live_done"):
@@ -303,6 +308,8 @@ class Engine:
                         power_analog=self._power_analog(), active_signal=True)
         common = self._job_common(params, sched)
         channel_mode = self.cfg["acquisition"].get("channel_mode", "separate")
+        wired = exposure_inputs(self.cfg)
+        gen.exposure_log = tuple(c for c in by_cam if wired[c])
         rate = sched.sample_rate_hz
         for c, es in by_cam.items():
             job = dict(common)
@@ -324,7 +331,8 @@ class Engine:
                         "Acquisition_active_line": self.cfg["board"].get("acquisition_active_line", ""),
                     },
                 })
-            job["record"] = {"outputs": outputs, "n_frames": n_cycles * len(es),
+            job["exposure_log"] = bool(wired[c])
+            job["record"] = {"outputs": outputs, "n_frames": n_cycles * len(es), "frames_per_channel": n_cycles,
                              "done_marker": bool(self.cfg["storage"]["online_compression"])}
             self.cam_cmd[c].put(("start", job))
         self.channels = chans
@@ -440,9 +448,28 @@ class Engine:
                 problems.append(f"camera {c}: {r['missing']} frames missing in the camera counter")
             if r.get("write_error"):
                 problems.append(f"write error: {r['write_error']}")
+            el = r.get("exposure_log")
+            if el:
+                for i, e in enumerate(by_cam.get(c, [])):
+                    nb = el["blank_per_channel"][i] if i < len(el["blank_per_channel"]) else 0
+                    summary["channels"][e["suffix"]]["blank"] = nb
+                    if nb:
+                        problems.append(f"{e['suffix']}: {nb} blank frames where a trigger gave no frame "
+                                        "(marked in the frames csv)")
+                if el.get("placed_without_log"):
+                    problems.append(f"camera {c}: {el['placed_without_log']} frames placed in arrival order, "
+                                    "the exposure log did not cover them (exposure output wired?)")
         bd = job.get("board_done") or {}
         if bd.get("error"):
             problems.append(f"board: {bd['error']}")
+        for c, rep in (bd.get("exposures") or {}).items():
+            summary["cameras"].setdefault(f"camera{c}", {})["exposure_log"] = rep
+            if rep.get("n_missed"):
+                first = ", ".join(f"cycle {k} slot {j}" for k, j in rep["missed"][:5])
+                problems.append(f"camera {c}: {rep['n_missed']} of {rep['triggers']} triggers started no "
+                                f"exposure ({first}{'…' if rep['n_missed'] > 5 else ''})")
+            if rep.get("unexpected"):
+                problems.append(f"camera {c}: {rep['unexpected']} exposures without a trigger")
         summary["problems"] = problems
         rate = sched.sample_rate_hz
         if len(job["table"].laser_on):
