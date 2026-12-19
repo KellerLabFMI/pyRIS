@@ -54,12 +54,13 @@ THEMES = {
                     text="#B4B4B8", text2="#8E8E94", accent="#9A86E0", accent_hover="#B3A3EC",
                     accent_pressed="#806BCB", on_accent="#120A2A", disabled_bg="#161617", disabled_fg="#58585C",
                     ok="#5FB887", warning="#D9B54A", error="#E57373", idle="#58585C"),
-    "graphite": Theme("graphite", "Graphite", window="#131518", panel="#1E2126", control="#2A2E35", border="#3C424B",
-                      text="#E8EAED", text2="#A3ABB6", accent="#3DD6F5", accent_hover="#7BE4F9",
-                      accent_pressed="#22B5D3", on_accent="#04222A", disabled_bg="#23262B", disabled_fg="#666D77",
-                      ok="#7BD88F", warning="#F0B429", error="#FF7A7A", idle="#666D77"),
+    # colours as rendered in the Scope Control screenshots (Graphite style)
+    "graphite": Theme("graphite", "Graphite", window="#141518", panel="#1F2126", control="#2C2E34", border="#3F424A",
+                      text="#E9EAED", text2="#A6ABB5", accent="#95CFF2", accent_hover="#B0DEF7",
+                      accent_pressed="#7BB1D3", on_accent="#0F1F2A", disabled_bg="#24262B", disabled_fg="#666B74",
+                      ok="#A9CE95", warning="#DAB647", error="#D68E7D", on_error="#2A0F0A", idle="#80848C"),
 }
-DEFAULT = "carbon"
+DEFAULT = "graphite"
 
 # Phosphor icons (regular weight, 256 x 256 view box)
 ICONS = {
@@ -76,6 +77,21 @@ ICONS = {
                  "0-16H48.4A80.15,80.15,0,0,1,120,48.4V56a8,8,0,0,0,16,0V48.4A80.15,80.15,0,0,1,207.6,120H200a8,8,0,"
                  "0,0,0,16h7.6A80.15,80.15,0,0,1,136,207.6ZM128,88a40,40,0,1,0,40,40A40,40,0,0,0,128,88Zm0,64a24,24,"
                  "0,1,1,24-24A24,24,0,0,1,128,152Z",
+    "camera": "M208,56H180.28L166.65,35.56A8,8,0,0,0,160,32H96a8,8,0,0,0-6.65,3.56L75.71,56H48A24,24,0,0,0,24,80V192"
+              "a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V80A24,24,0,0,0,208,56Zm8,136a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V80"
+              "a8,8,0,0,1,8-8H80a8,8,0,0,0,6.66-3.56L100.28,48h55.43l13.63,20.44A8,8,0,0,0,176,72h32a8,8,0,0,1,8,8Z"
+              "M128,88a44,44,0,1,0,44,44A44.05,44.05,0,0,0,128,88Zm0,72a28,28,0,1,1,28-28A28,28,0,0,1,128,160Z",
+    "warning": "M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,"
+               "24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,"
+               "203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,"
+               "8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,"
+               "0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z",
+    "floppy": "M219.31,72,184,36.69A15.86,15.86,0,0,0,172.69,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,"
+              "16,0,0,0,16-16V83.31A15.86,15.86,0,0,0,219.31,72ZM168,208H88V152h80Zm40,0H184V152a16,16,0,0,0-16-16H88"
+              "a16,16,0,0,0-16,16v56H48V48H172.69L208,83.31ZM160,72a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h56A8,8,0,0,1,"
+              "160,72Z",
+    "plug": "M184,72V48a8,8,0,0,0-16,0V72H88V48a8,8,0,0,0-16,0V72H56a8,8,0,0,0-8,8v32a80.11,80.11,0,0,0,72,79.6V232a8,"
+            "8,0,0,0,16,0V191.6A80.11,80.11,0,0,0,208,112V80a8,8,0,0,0-8-8Zm8,40a64,64,0,0,1-128,0V88H192Z",
     "folder": "M245,110.64A16,16,0,0,0,232,104H216V88a16,16,0,0,0-16-16H130.67L102.94,51.2a16.14,16.14,0,0,0-9.6-3.2H40A"
               "16,16,0,0,0,24,64V208h0a8,8,0,0,0,8,8H211.1a8,8,0,0,0,7.59-5.47l28.49-85.47A16.05,16.05,0,0,0,245,"
               "110.64ZM93.34,64,123.2,86.4A8,8,0,0,0,128,88h72v16H69.77a16,16,0,0,0-15.18,10.94L40,158.7V64Zm112,136"
@@ -194,6 +210,7 @@ QLabel#panelTitle {{ background: {t.control}; color: {t.text}; font-size: 14px; 
 QWidget#panelBody, QFrame#panel QLabel, QFrame#panel QCheckBox, QFrame#panel QRadioButton {{
     background: transparent; }}
 QFrame#panel QLabel#panelTitle {{ background: {t.control}; }}
+QFrame#panel QStackedWidget, QFrame#panel QStackedWidget > QWidget {{ background: transparent; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: {t.window}; border: none; }}
 QSplitter::handle {{ background: {t.window}; width: 8px; }}
 
@@ -263,6 +280,19 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 QMenu {{ background: {t.control}; border: 1px solid {t.border}; }}
 QMenu::item:selected {{ background: {t.border}; }}
 QDialog, QMessageBox {{ background: {t.panel}; }}
+QFrame#dialogCard {{ background: {t.panel}; border: 1px solid {t.border}; border-radius: 4px; }}
+QLabel[role="field"] {{ color: {t.text2}; font-size: 12px; }}
+QLabel[role="fieldError"] {{ color: {t.error}; font-size: 12px; font-weight: 600; }}
+QLabel[role="cardTitle"] {{ font-weight: 600; }}
+QFrame#card {{ background: {t.control}; border-radius: 4px; }}
+QFrame#card QLabel {{ background: transparent; }}
+
+/* side list where there are many sections */
+QListWidget#sideNav {{ background: {t.panel}; border: none; border-radius: 4px; padding: 6px; outline: none; }}
+QListWidget#sideNav::item {{ padding: 8px 12px; border-radius: 4px; color: {t.text2}; border-left: 3px solid transparent; }}
+QListWidget#sideNav::item:selected {{ background: {t.control}; color: {t.text}; font-weight: 600;
+    border-left: 3px solid {t.accent}; }}
+QListWidget#sideNav::item:hover:!selected {{ color: {t.text}; }}
 QStatusBar {{ background: {t.panel}; color: {t.text2}; }}
 """
 
@@ -384,3 +414,34 @@ def repolish(w: QtWidgets.QWidget) -> None:
     """Re-apply the style sheet after changing a dynamic property."""
     w.style().unpolish(w)
     w.style().polish(w)
+
+
+def form_field(label: str, widget, error: QtWidgets.QLabel | None = None) -> QtWidgets.QWidget:
+    """A form field: small secondary label above the input (and an optional error line below)."""
+    w = QtWidgets.QWidget()
+    w.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground, True)
+    w.setStyleSheet("background: transparent;")
+    lay = QtWidgets.QVBoxLayout(w)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(4)
+    lab = QtWidgets.QLabel(label)
+    lab.setProperty("role", "field")
+    lay.addWidget(lab)
+    if isinstance(widget, QtWidgets.QLayout):
+        lay.addLayout(widget)
+    else:
+        lay.addWidget(widget)
+    if error is not None:
+        error.setProperty("role", "fieldError")
+        lay.addWidget(error)
+    return w
+
+
+def set_error(widget: QtWidgets.QWidget, on: bool) -> None:
+    widget.setProperty("error", "true" if on else "false")
+    repolish(widget)
+
+
+def status_html(kind: str, word: str) -> str:
+    """Coloured dot plus a word in the normal text colour (Scope Control status style)."""
+    return f"<span style='color:{color(kind)}'>&#9679;</span>&nbsp;<b>{word}</b>"

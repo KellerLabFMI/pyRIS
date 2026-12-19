@@ -41,6 +41,9 @@ class Engine:
         self.n_cams = len(cfg["cameras"])
         self.state = "starting"  # starting | idle | live | recording | calibrating
         self.messages: list[str] = []
+        self.log: list[tuple] = []  # (HH:MM:SS, INFO | WARN | ERROR, text)
+        self.session: dict = {}  # mouse, experimenter, project ... (Session page), saved with each recording
+        self.recordings: list[dict] = []  # recordings of this run of the program
         self.cam_info: list[dict | None] = [None] * self.n_cams
         self.cam_progress = [{} for _ in range(self.n_cams)]
         self.board_progress: dict = {}
@@ -78,12 +81,14 @@ class Engine:
             self.laser.open()
         except Exception as error:
             self.laser.message = f"Laser not connected: {error}"
-            self._msg(self.laser.message)
+            self._msg(self.laser.message, "WARN")
         self.compressors = []
 
     # ------------------------------------------------------------------ status
-    def _msg(self, text: str) -> None:
-        self.messages.append(f"{time.strftime('%H:%M:%S')}  {text}")
+    def _msg(self, text: str, level: str = "INFO") -> None:
+        now = time.strftime('%H:%M:%S')
+        self.messages.append(f"{now}  {text}")
+        self.log.append((now, level, str(text)))
 
     def poll(self) -> list[tuple]:
         out = []
@@ -112,7 +117,7 @@ class Engine:
                 if self.job is not None:
                     self.job.setdefault("results", {})[i] = data
             elif kind == "error":
-                self._msg(str(data))
+                self._msg(str(data), "ERROR")
                 if self.job is not None:
                     self.job["error"] = str(data)
         elif src == "board":
@@ -128,9 +133,9 @@ class Engine:
                 if self.job is not None:
                     self.job["board_done"] = data
                 if data.get("error"):
-                    self._msg(f"Board stopped with an error: {data['error']}")
+                    self._msg(f"Board stopped with an error: {data['error']}", "ERROR")
             elif kind == "error":
-                self._msg(f"Board: {data}")
+                self._msg(f"Board: {data}", "ERROR")
                 if self.job is not None and self.job.get("waiting_board"):
                     self.job["error"] = str(data)
         elif src == "compression":
@@ -448,6 +453,7 @@ class Engine:
                 self.calibration.save(names["calibration"])
         meta = {
             "stack_id": job["stack"], "base": names["base"], "notes": job["notes"],
+            "session": dict(self.session),
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(job["t_start"])),
             "duration_s": job["duration_s"], "frames_per_channel": job["n_frames"],
             "channel_mode": self.cfg["acquisition"].get("channel_mode", "separate"),
@@ -466,7 +472,14 @@ class Engine:
         }
         with open(names["json"], "w", encoding="utf-8") as f:
             json.dump(meta, f, indent=2, default=str)
-        self._msg(f"Saved {names['base']}" + (": " + "; ".join(problems) if problems else ": all frames saved"))
+        self._msg(f"Saved {names['base']}" + (": " + "; ".join(problems) if problems else ": all frames saved"),
+                  "WARN" if problems else "INFO")
+        self.recordings.append({
+            "base": names["base"], "folder": str(names["folder"]), "started": meta["started"],
+            "duration_s": job["duration_s"], "channels": [e["suffix"] for e in job["channels"]],
+            "frames": min((c.get("written", 0) for c in summary.get("channels", {}).values()), default=0),
+            "frames_planned": job["n_frames"], "mouse": self.session.get("mouse_id", ""),
+            "status": "Incomplete" if problems else "Done", "problems": problems})
         self.last_result = summary
         self.job = None
         self.state = "idle"
@@ -642,7 +655,7 @@ class Engine:
         try:
             cal = calibrate(job["volts"], spots, camera=job["camera"], model=cc["model"], min_snr=float(cc["min_snr"]))
         except Exception as error:
-            self._msg(f"Calibration failed: {error}")
+            self._msg(f"Calibration failed: {error}", "ERROR")
             self.last_result = {"calibration": None, "error": str(error), "spots": spots, "volts": job["volts"].tolist()}
             return
         self.calibration = cal

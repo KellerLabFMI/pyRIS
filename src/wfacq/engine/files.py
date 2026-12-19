@@ -76,6 +76,37 @@ def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None)
     return out
 
 
+def recordings_today(cfg: dict) -> list[dict]:
+    """Recordings saved today in the save folder (from their _acq.json), oldest first."""
+    import datetime
+    import json
+
+    folder = resolve_path(cfg, cfg["save_folder"])
+    today = datetime.date.today()
+    out = []
+    try:
+        files = sorted(folder.glob("*_acq.json"), key=lambda p: p.stat().st_mtime)
+    except OSError:
+        return out
+    for p in files:
+        try:
+            if datetime.date.fromtimestamp(p.stat().st_mtime) != today:
+                continue
+            m = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        res = m.get("result") or {}
+        chans = res.get("channels") or {}
+        probs = res.get("problems") or []
+        out.append({"base": m.get("base", p.stem), "folder": str(folder), "started": m.get("started", ""),
+                    "duration_s": m.get("duration_s", 0), "channels": list(chans),
+                    "frames": min((c.get("written", 0) for c in chans.values()), default=0),
+                    "frames_planned": m.get("frames_per_channel", 0),
+                    "mouse": (m.get("session") or {}).get("mouse_id", ""),
+                    "status": "Incomplete" if probs else "Done", "problems": probs})
+    return out
+
+
 def check_disk(folder, need_bytes: float, min_free_gb: float) -> str | None:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)

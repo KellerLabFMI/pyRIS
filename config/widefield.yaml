@@ -131,7 +131,7 @@ calibration:
   min_snr: 8.0
   model: poly2
 display:
-  theme: carbon  # carbon | graphite; also switchable in the window header
+  theme: graphite  # graphite | carbon; also in Settings → Display
   colormap: grey  # grey | magma
 simulation:
   true_volts_to_px:

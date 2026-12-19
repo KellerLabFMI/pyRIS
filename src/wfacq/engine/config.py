@@ -126,8 +126,11 @@ DEFAULTS: dict = {
         "min_snr": 8.0,
         "model": "poly2",  # affine | poly2
     },
+    # Session page: saved into every recording's _acq.json
+    "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
+                     "state": "awake", "notes": ""},
     "display": {
-        "theme": "carbon",  # carbon | graphite (switch in the window header)
+        "theme": "graphite",  # carbon | graphite (switch in the window header)
         "colormap": "grey",  # grey | magma
     },
     "simulation": {
@@ -154,6 +157,10 @@ def load_config(path: str | Path | None = None) -> dict:
         with open(path, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
     cfg = _merge(DEFAULTS, data)
+    overrides = path.with_name("settings.yaml")  # written by the Settings page
+    if overrides.exists():
+        with open(overrides, "r", encoding="utf-8") as f:
+            cfg = _merge(cfg, yaml.safe_load(f) or {})
     session = path.with_name("session.yaml")  # last values used in the app (written on close)
     if session.exists():
         with open(session, "r", encoding="utf-8") as f:
@@ -162,7 +169,33 @@ def load_config(path: str | Path | None = None) -> dict:
     return cfg
 
 
-SESSION_KEYS = ("save_folder", "acquisition", "storage", "display")
+SESSION_KEYS = ("save_folder", "acquisition", "storage", "display", "session_info")
+
+
+def save_overrides(cfg: dict, sections: dict) -> Path:
+    """Settings page: keep edited sections in config/settings.yaml, merged over widefield.yaml at start.
+    widefield.yaml (with its comments) is not touched. sections: top-level key -> new value."""
+    path = Path(cfg.get("_path") or DEFAULT_CONFIG_PATH).with_name("settings.yaml")
+    data = {}
+    if path.exists():
+        with open(path, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+    data.update(copy.deepcopy(sections))
+    with open(path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(data, f, sort_keys=False)
+    return path
+
+
+def clear_overrides(cfg: dict, keys) -> None:
+    path = Path(cfg.get("_path") or DEFAULT_CONFIG_PATH).with_name("settings.yaml")
+    if not path.exists():
+        return
+    with open(path, "r", encoding="utf-8") as f:
+        data = yaml.safe_load(f) or {}
+    for k in keys:
+        data.pop(k, None)
+    with open(path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(data, f, sort_keys=False)
 
 
 def save_session(cfg: dict) -> None:
