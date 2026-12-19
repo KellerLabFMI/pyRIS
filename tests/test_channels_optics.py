@@ -92,3 +92,37 @@ def test_spectrum_csv_import(tmp_path):
     p.write_text("wavelength,Dye ex,Dye em\n" + "\n".join(f"{w},{a:.4f},{b:.4f}" for w, a, b in zip(wl, ex, em)))
     d = om.dye_from_csv(p, "Dye")
     assert abs(d.ex_peak - 488) <= 1 and abs(d.em_peak - 510) <= 1
+
+
+def test_shutters_in_waveform():
+    from wfacq.engine.waveforms import Generator, OutputLines
+    cfg = cfg_with("separate")
+    cfg["shutters"] = [{"name": "Laser shutter", "line": "port0/line6", "mode": "auto", "covers": ["laser"],
+                        "open_ms": 30},
+                       {"name": "LED shutter", "line": "port0/line7", "mode": "manual", "covers": ["led:0"]}]
+    lines = OutputLines.from_config(cfg)
+    s = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=ROI), SENSOR)
+    gen = Generator(s, lines, 5)
+    assert gen.preroll >= int(0.03 * s.sample_rate_hz)  # first trigger waits for the auto shutter
+    do, _ = gen.chunk(0, gen.total_ticks)
+    assert ((do >> 6) & 1).all()  # auto: open for the whole run
+    assert not ((do >> 7) & 1).any()  # manual: closed unless opened
+    gen.manual_shutter_word = lines.shutter_word(["LED shutter"])
+    do, _ = gen.chunk(0, 100)
+    assert ((do >> 7) & 1).all()
+
+
+def test_simulated_board_shutter_blocks_light():
+    from wfacq.engine.board import SimulatedBoard
+    from wfacq.engine.waveforms import Generator
+    cfg = cfg_with("separate")
+    cfg["shutters"] = [{"name": "LED shutter", "line": "port0/line7", "mode": "manual", "covers": ["led:0"]}]
+    b = SimulatedBoard(cfg)
+    s = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=ROI), SENSOR)
+    gen = Generator(s, b.lines, 5)
+    cam0 = s.cameras[0]
+    closed = b._light(gen, 0, gen.preroll + cam0["trigger"])
+    assert closed["led"][0] == 0.0
+    gen.manual_shutter_word = b.lines.shutter_word(["LED shutter"])
+    opened = b._light(gen, 0, gen.preroll + cam0["trigger"])
+    assert opened["led"][0] > 0.2

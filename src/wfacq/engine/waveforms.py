@@ -9,7 +9,9 @@ chunk while the previous ones play.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+import re
 
 import numpy as np
 
@@ -24,6 +26,22 @@ def line_bit(line: str) -> int | None:
     return int(str(line).lower().split("line")[-1])
 
 
+def shutters_from_config(cfg: dict) -> dict:
+    out = {}
+    for sh in cfg.get("shutters") or []:
+        name = str(sh["name"])
+        mode = str(sh.get("mode", "auto"))
+        if mode not in ("auto", "manual"):
+            raise ValueError(f"Shutter {name}: mode must be auto or manual, not {mode}.")
+        covers = [str(c) for c in sh.get("covers", [])]
+        for c in covers:
+            if not (c == "laser" or re.fullmatch(r"led:\d+", c)):
+                raise ValueError(f"Shutter {name}: covers entries are led:<index> or laser, not {c}.")
+        out[name] = {"bit": line_bit(sh.get("line", "")), "mode": mode, "covers": covers,
+                     "open_ms": float(sh.get("open_ms", 20.0))}
+    return out
+
+
 @dataclass
 class OutputLines:
     camera_trigger: list  # bit per camera index
@@ -31,6 +49,24 @@ class OutputLines:
     laser: int | None
     marker: int | None = None
     active: int | None = None
+    # shutters: name -> {"bit", "mode" (auto | manual), "covers" [led:j | laser], "open_ms"}
+    shutters: dict = field(default_factory=dict)
+
+    def shutter_word(self, names) -> int:
+        w = 0
+        for n in names:
+            sh = self.shutters.get(n)
+            if sh is not None and sh["bit"] is not None:
+                w |= 1 << sh["bit"]
+        return w
+
+    def auto_shutters(self) -> list:
+        return [n for n, sh in self.shutters.items() if sh["mode"] == "auto"]
+
+    def shutter_preroll_s(self) -> float:
+        """Auto shutters open at the start of the run: the first trigger waits until they are open."""
+        ms = [float(sh.get("open_ms", 0)) for sh in self.shutters.values() if sh["mode"] == "auto"]
+        return (max(ms) + 5.0) / 1000.0 if ms else 0.0
 
     @classmethod
     def from_config(cls, cfg: dict) -> "OutputLines":
@@ -41,6 +77,7 @@ class OutputLines:
             laser=line_bit(b["laser_line"]),
             marker=line_bit(b.get("frame_marker_line", "")),
             active=line_bit(b.get("acquisition_active_line", "")),
+            shutters=shutters_from_config(cfg),
         )
 
 
@@ -54,8 +91,14 @@ class Generator:
     def __init__(self, schedule: Schedule, lines: OutputLines, n_cycles: int | None,
                  table: PulseTable | None = None, park_v=(0.0, 0.0), preroll_s: float = 0.02,
                  tail_s: float = 0.02, leds_enabled: bool = True, blank_laser_during_led: bool = False,
-                 power_analog: dict | None = None, laser_static_on: bool = False, active_signal: bool = False):
+                 power_analog: dict | None = None, laser_static_on: bool = False, active_signal: bool = False,
+                 manual_shutters_open=()):
         self.s = schedule
+        # auto shutters: open for the whole run (the preroll covers their opening time);
+        # manual shutters: as set by the user, may be changed while the run plays
+        self.auto_shutter_word = lines.shutter_word(lines.auto_shutters())
+        self.manual_shutter_word = lines.shutter_word(manual_shutters_open)
+        preroll_s = max(preroll_s, lines.shutter_preroll_s())
         self.lines = lines
         self.n_cycles = n_cycles
         self.table = table or PulseTable.empty()
@@ -178,6 +221,7 @@ class Generator:
                 do[end] = 0
                 ao[0, end] = self.park[0]
                 ao[1, end] = self.park[1]
+        do |= np.uint32(self.auto_shutter_word | self.manual_shutter_word)
         return do, ao
 
 

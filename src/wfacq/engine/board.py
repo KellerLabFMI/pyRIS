@@ -34,7 +34,12 @@ class Board:
         self.error = None
         self._stop = threading.Event()
         self._thread = None
-        self.static = {"leds": [False] * len(self.lines.led), "laser": False, "galvo": self.park}
+        self.static = {"leds": [False] * len(self.lines.led), "laser": False, "galvo": self.park,
+                       "shutters": self._closed_shutters()}
+        self._gen = None
+
+    def _closed_shutters(self) -> dict:
+        return {n: False for n, sh in self.lines.shutters.items() if sh["mode"] == "manual"}
 
     # --- common -----------------------------------------------------------
     def open(self) -> str:
@@ -57,6 +62,8 @@ class Board:
         self.error = None
         self._stop.clear()
         self.running = True
+        gen.manual_shutter_word = self.lines.shutter_word([n for n, o in self.static["shutters"].items() if o])
+        self._gen = gen
 
         def target():
             try:
@@ -65,8 +72,10 @@ class Board:
                 self.error = f"{type(error).__name__}: {error}"
             finally:
                 self.running = False
+                self._gen = None
                 try:
-                    self.make_safe()
+                    # a normal end keeps the manual shutters as the user set them; an error closes them
+                    self.make_safe(keep_shutters=self.error is None)
                 except Exception as error:
                     self.error = (self.error or "") + f" / make_safe failed: {error}"
                 if on_done:
@@ -96,10 +105,28 @@ class Board:
             self.static["galvo"] = (x, y)
         self._hw_static(self._static_word(), self.static["galvo"])
 
-    def make_safe(self) -> None:
-        """All TTLs low (LEDs and laser off), galvos parked."""
-        self.static = {"leds": [False] * len(self.lines.led), "laser": False, "galvo": self.park}
-        self._hw_static(0, self.park)
+    def set_shutters(self, states: dict) -> None:
+        """Open (True) or close manual shutters. While a run plays, the change reaches the outputs
+        with the next chunk of samples written to the board (within board.buffer_s)."""
+        for name, on in states.items():
+            sh = self.lines.shutters.get(name)
+            if sh is None:
+                raise ValueError(f"No shutter called {name}.")
+            if sh["mode"] != "manual":
+                raise ValueError(f"Shutter {name} opens automatically during acquisition.")
+            self.static["shutters"][name] = bool(on)
+        if self.running and self._gen is not None:
+            self._gen.manual_shutter_word = self.lines.shutter_word(
+                [n for n, o in self.static["shutters"].items() if o])
+        else:
+            self._hw_static(self._static_word(), self.static["galvo"])
+
+    def make_safe(self, keep_shutters: bool = False) -> None:
+        """All TTLs low (LEDs and laser off, shutters closed unless kept), galvos parked."""
+        shutters = dict(self.static.get("shutters", {})) if keep_shutters else self._closed_shutters()
+        self.static = {"leds": [False] * len(self.lines.led), "laser": False, "galvo": self.park,
+                       "shutters": shutters}
+        self._hw_static(self._static_word(), self.park)
 
     def _static_word(self) -> int:
         word = 0
@@ -108,6 +135,13 @@ class Board:
                 word |= 1 << self.lines.led[i]
         if self.static["laser"] and self.lines.laser is not None:
             word |= 1 << self.lines.laser
+        word |= self.lines.shutter_word([n for n, o in self.static.get("shutters", {}).items() if o])
+        # an automatic shutter also opens for a source switched on by hand (aiming, LED test)
+        on = {f"led:{j}" for j, v in enumerate(self.static["leds"]) if v}
+        if self.static["laser"]:
+            on.add("laser")
+        word |= self.lines.shutter_word([n for n, sh in self.lines.shutters.items()
+                                         if sh["mode"] == "auto" and on.intersection(sh["covers"])])
         return word
 
     # --- hardware -------------------------------------------------------
@@ -134,6 +168,14 @@ class SimulatedBoard(Board):
         if self.static_state is not None:
             leds = [(word >> b) & 1 if b is not None else 0 for b in self.lines.led]
             laser = (word >> self.lines.laser) & 1 if self.lines.laser is not None else 0
+            for sh in self.lines.shutters.values():
+                if sh["bit"] is None or (word >> sh["bit"]) & 1:
+                    continue
+                for c in sh["covers"]:
+                    if c == "laser":
+                        laser = 0
+                    elif int(c.split(":")[1]) < len(leds):
+                        leds[int(c.split(":")[1])] = 0
             self.static_state[0] = float(leds[0]) if leds else 0.0
             self.static_state[1] = float(leds[1]) if len(leds) > 1 else 0.0
             self.static_state[2] = float(laser)
@@ -149,6 +191,17 @@ class SimulatedBoard(Board):
             leds.append(float(((do >> b) & 1).mean()) * n / max(1, s.exposure_ticks) if b is not None else 0.0)
         leds = [min(1.0, v) for v in leds]
         laser_on = ((do >> self.lines.laser) & 1).astype(bool) if self.lines.laser is not None else np.zeros(n, bool)
+        for sh in self.lines.shutters.values():  # a closed shutter blocks the light it covers
+            if sh["bit"] is None:
+                continue
+            is_open = ((do >> sh["bit"]) & 1).astype(bool)
+            for c in sh["covers"]:
+                if c == "laser":
+                    laser_on &= is_open
+                else:
+                    j = int(c.split(":")[1])
+                    if j < len(leds):
+                        leds[j] *= float(is_open.mean())
         frac = float(laser_on.mean()) * n / max(1, s.exposure_ticks)
         if laser_on.any():
             g = (float(ao[0][laser_on].mean()), float(ao[1][laser_on].mean()))

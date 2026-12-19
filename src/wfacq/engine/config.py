@@ -81,6 +81,10 @@ DEFAULTS: dict = {
         "settle_us": 300,  # small step settle time; laser is blanked during moves
         "max_step_v": 20.0,
     },
+    # Optional shutters on board DO lines (high = open). mode auto: open during live view, recording and
+    # calibration (the first trigger waits open_ms), closed otherwise; manual: opened and closed by the user,
+    # also during a run. covers: what the shutter blocks (led:<index> or laser).
+    "shutters": [],
     "laser": {
         "name": "OBIS 594",
         "com_port": "",

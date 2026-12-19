@@ -79,6 +79,15 @@ galvo:
   - 8.0
   settle_us: 300
   max_step_v: 20.0
+# Shutters on board DO lines (high = open). Leave the list empty if the rig has none.
+#   mode auto: open during live view, recording and calibration, closed otherwise
+#   mode manual: opened and closed from the Light path view (also during a run)
+#   covers: led:<index> and/or laser; open_ms: opening time, the first trigger waits for it
+# shutters:
+#   - {name: Laser shutter, line: port0/line6, mode: auto, covers: [laser], open_ms: 20}
+#   - {name: LED shutter, line: port0/line7, mode: manual, covers: ["led:0", "led:1"], open_ms: 20}
+shutters: []
+
 laser:
   name: OBIS 594
   com_port: ''

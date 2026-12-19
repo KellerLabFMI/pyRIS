@@ -240,7 +240,8 @@ class Engine:
             raise ValueError("Not enough display slots for these channels.")
         by_cam = self.channels_by_camera(chans)
         self.channels = chans
-        self.job = {"kind": "live", "cams": list(by_cam), "schedule": sched, "channels": chans, "armed": set()}
+        self.job = {"kind": "live", "cams": list(by_cam), "schedule": sched, "channels": chans, "armed": set(),
+                    "gen": gen}
         for c, es in by_cam.items():
             job = dict(common)
             job["n_outputs"] = len(es)
@@ -483,6 +484,87 @@ class Engine:
             d["galvo"] = galvo
         self.board_cmd.put(("static", d))
 
+    # ------------------------------------------------------------------ shutters and light state
+    def shutters(self) -> dict:
+        """name -> {"mode", "covers", "open"} for every configured shutter."""
+        lines = OutputLines.from_config(self.cfg).shutters
+        running = self.state in ("live", "recording", "calibrating")
+        static = self.board_static or {}
+        manual = static.get("shutters", {})
+        on = {f"led:{j}" for j, v in enumerate(static.get("leds", [])) if v}
+        if static.get("laser"):
+            on.add("laser")
+        return {n: {"mode": sh["mode"], "covers": sh["covers"], "line": sh["bit"],
+                    "open": (running or bool(on.intersection(sh["covers"]))) if sh["mode"] == "auto"
+                    else bool(manual.get(n, False))}
+                for n, sh in lines.items()}
+
+    def set_shutter(self, name: str, is_open: bool) -> None:
+        """Open or close a manual shutter (also during live view and recording)."""
+        sh = OutputLines.from_config(self.cfg).shutters.get(name)
+        if sh is None:
+            raise ValueError(f"No shutter called {name}.")
+        if sh["mode"] != "manual":
+            raise ValueError(f"Shutter {name} is automatic: it is open during live view, recording and "
+                             "calibration and closed otherwise.")
+        self.board_cmd.put(("shutters", {name: bool(is_open)}))
+        self._msg(f"Shutter {name} {'opened' if is_open else 'closed'}")
+
+    def light_state(self) -> dict:
+        """What is lit and what is acquiring right now, for the light-path display.
+
+        leds[j], laser: off | on (static, for aiming or testing) | pulsed (timed by the board) |
+        armed (a stimulation plan will fire during this recording) | firing (inside a planned pulse train);
+        "blocked" is True when a closed shutter covers the source. cameras[i]: idle | live | recording |
+        calibrating. Board progress arrives a few times a second, so "firing" is approximate.
+        """
+        n_led = len(self.cfg["leds"])
+        shutters = self.shutters()
+        blocked = {f"led:{j}": False for j in range(n_led)}
+        blocked["laser"] = False
+        for sh in shutters.values():
+            if not sh["open"]:
+                for c in sh["covers"]:
+                    blocked[c] = True
+        leds = ["off"] * n_led
+        laser = "off"
+        cams = {i: "idle" for i in range(self.n_cams)}
+        static = self.board_static or {}
+        job = self.job
+        running = self.state in ("live", "recording", "calibrating") and job is not None
+        if running:
+            gen = job.get("gen")
+            sched = gen.s if gen is not None else job.get("schedule")
+            if sched is not None:
+                simultaneous = sched.mode == "simultaneous"
+                for j, wins in sched.led_windows.items():
+                    if j < n_led and wins:
+                        leds[j] = "on" if simultaneous and sum(b - a for a, b in wins) >= sched.cycle_ticks else "pulsed"
+            kind = {"live": "live", "record": "recording", "calibration": "calibrating"}[job["kind"]]
+            for c in job.get("cams", []):
+                cams[c] = kind
+            table = getattr(gen, "table", None)
+            if gen is not None and table is not None and len(table.laser_on):
+                laser = "armed"
+                t = int(self.board_progress.get("ticks", 0)) - gen.preroll
+                k = int(np.searchsorted(table.laser_on, t, side="right")) - 1
+                if k >= 0 and t < int(table.laser_off[k]) + int(0.3 * sched.sample_rate_hz):
+                    laser = "firing"
+            elif getattr(gen, "laser_static_on", False):
+                laser = "on"
+        else:
+            for j, on in enumerate(static.get("leds", [])[:n_led]):
+                if on:
+                    leds[j] = "on"
+            if static.get("laser"):
+                laser = "on"
+        return {"state": self.state,
+                "leds": [{"status": s, "blocked": blocked[f"led:{j}"]} for j, s in enumerate(leds)],
+                "laser": {"status": laser, "blocked": blocked["laser"]},
+                "cameras": cams,
+                "channels": [dict(c) for c in (self.channels if running else [])],
+                "shutters": shutters}
+
     def aim_pixel(self, sx: float, sy: float, laser: bool = False) -> tuple[float, float]:
         if self.calibration is None:
             raise RuntimeError("No galvo calibration yet.")
@@ -490,8 +572,10 @@ class Engine:
         self.set_static(galvo=v, laser=laser)
         return v
 
-    def make_safe(self) -> None:
-        self.board_cmd.put(("safe",))
+    def make_safe(self, keep_shutters: bool = True) -> None:
+        """LEDs and laser off, galvos parked. Manual shutters stay as the user set them unless
+        keep_shutters is False (errors and closing the program close them)."""
+        self.board_cmd.put(("safe", keep_shutters))
         try:
             self.laser.set_emission(False)
         except Exception:
@@ -532,7 +616,7 @@ class Engine:
             job = dict(common)
             job["calib"] = {"n_frames": n_frames}
             self.cam_cmd[c].put(("start", job))
-        self.job = {"kind": "calibration", "cams": cams, "armed": set(), "volts": volts, "camera": camera,
+        self.job = {"kind": "calibration", "cams": cams, "armed": set(), "gen": gen, "volts": volts, "camera": camera,
                     "schedule": sched, "waiting_board": True}
         self.state = "calibrating"
         self._wait_armed()

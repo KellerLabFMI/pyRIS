@@ -147,6 +147,21 @@ Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
   current channels, dashed otherwise) and every element shows its transmission curve. Clicking
   an element opens it in the spectrum explorer. The LED combiner and the laser coupling optic are
   drawn but not modelled.
+- Live state (default on): the diagram follows `Engine.light_state()` on every display tick and redraws
+  when something changes: which LEDs are on (static) or pulsed by the board, whether the laser is
+  off, on, armed (a stimulation plan will fire) or firing (inside a planned pulse, approximate,
+  board progress arrives about 4 times a second), each shutter's state, and which cameras are
+  live, recording or calibrating. Fluorescence to each camera is drawn only when a lit source
+  excites a chosen fluorophore whose emission reaches that camera (`optics.emission_at_cameras`).
+  Off: the plan view (what the chosen channels would use).
+- Shutters (`shutters:` in config/widefield.yaml, none by default): a board DO line each, high =
+  open, covering `led:<index>` and/or `laser`. `auto` shutters are open for the whole board run
+  (live, recording, calibration; the first trigger waits `open_ms`) and when a covered source is
+  switched on by hand (aiming), closed otherwise. `manual` shutters are opened and closed from the
+  Light path view (button or click on the blade), also during a run: the change reaches the
+  outputs with the next chunk written to the board (within `board.buffer_s` on the NI board).
+  A normal Stop keeps manual shutters as set; a board error and closing the program close them.
+  The simulated board blocks the covered light, so closed shutters give dark simulated frames.
 - Spectrum explorer: tick any fluorophore, opsin, LED (bare or as delivered at the sample), filter,
   dichroic (T and R), camera detection path or the laser; linear or log scale (blocking), with a
   readout of every ticked curve at the cursor (values below 1 % also as OD).

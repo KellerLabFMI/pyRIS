@@ -651,6 +651,10 @@ class MainWindow(QtWidgets.QMainWindow):
         before = self.engine.state
         self.engine.poll()
         state = self.engine.state
+        try:
+            self.optics.update_live(self.engine.light_state())
+        except Exception as error:  # the display must never stop the acquisition loop
+            self._flash(f"Light path: {error}") if hasattr(self, "_flash") else None
         for i, p in enumerate(self.panels):
             got = self.engine.latest_frame(i)
             if got is not None:

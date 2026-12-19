@@ -169,14 +169,55 @@ class LightPathView(QtWidgets.QGraphicsView):
         return it
 
     # ------------------------------------------------------------------ main
-    def show_setup(self, cfg, scope, sample, channels, dyes):
-        self._args = (cfg, scope, sample, channels, dyes)
+    def show_setup(self, cfg, scope, sample, channels, dyes, state=None):
+        """channels: the planned channels. state: engine.light_state() to show what is lit right now,
+        or None to show the plan (what the planned channels would use)."""
+        self._args = (cfg, scope, sample, channels, dyes, state)
         self._draw()
+
+    def set_state(self, state):
+        if self._args is not None:
+            self._args = (*self._args[:5], state)
+            self._draw()
+
+    def _shutter(self, x, y, name, sh, vertical_beam=False):
+        """A shutter blade across the beam at (x, y): solid when closed, swung aside when open."""
+        t = theme.current()
+        sc = self.scene()
+        col = QtGui.QColor(t.text if not sh["open"] else t.text2)
+        if sh["open"]:
+            # blade swung aside, parallel to the beam
+            r = QtCore.QRectF(x - 14, y - 22, 28, 6) if not vertical_beam else QtCore.QRectF(x + 16, y - 14, 6, 28)
+            blade = sc.addRect(r, QtGui.QPen(col, 1), QtGui.QBrush(QtCore.Qt.BrushStyle.NoBrush))
+        else:
+            r = QtCore.QRectF(x - 4, y - 17, 8, 34) if not vertical_beam else QtCore.QRectF(x - 17, y - 4, 34, 8)
+            blade = sc.addRect(r, QtGui.QPen(col, 1), QtGui.QBrush(col))
+        blade.setZValue(3.5)
+        state = "open" if sh["open"] else "closed"
+        tip = f"{name}: {state} ({sh['mode']}" + (", click to toggle)" if sh["mode"] == "manual" else
+                                                   ", open during acquisition)")
+        hit = sc.addRect(QtCore.QRectF(x - 22, y - 30, 44, 60), QtGui.QPen(QtCore.Qt.PenStyle.NoPen))
+        hit.setZValue(5)
+        hit.setToolTip(tip)
+        hit.setData(0, f"shutter:{name}" if sh["mode"] == "manual" else None)
+        if sh["mode"] == "manual":
+            hit.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        lab = self._text(x, y + 22, f"{name}\n{state}", color=t.warning if not sh["open"] else t.text2, size=7.5,
+                         anchor="center")
+        lab.setData(0, hit.data(0))
+
+    def mousePressEvent(self, e):
+        for it in self.items(e.position().toPoint()):
+            key = it.data(0)
+            if isinstance(key, str) and key.startswith("shutter:"):
+                self.element_clicked.emit(key)
+                return
+        super().mousePressEvent(e)
 
     def _draw(self):
         if self._args is None:
             return
-        cfg, scope, sample, channels, dyes = self._args
+        cfg, scope, sample, channels, dyes, state = self._args
         t = theme.current()
         sc = self.scene()
         sc.clear()
@@ -184,10 +225,34 @@ class LightPathView(QtWidgets.QGraphicsView):
         paths = om.light_paths(cfg, scope)
         comps = paths.components
         main = comps.get(scope.get("main_dichroic") or "")
-        used_leds = sorted({c["led"] for c in channels})
-        used_cams = sorted({c["camera"] for c in channels})
+        n_led = len(cfg["leds"])
+        n_cam = len(cfg["cameras"])
+        live = state is not None
+        dim = t.border
+        shutters = (state or {}).get("shutters") or {}
 
-        AX = 470  # optical axis x
+        # --- what is lit / acquiring
+        if live:
+            led_st = [state["leds"][j]["status"] if j < len(state["leds"]) else "off" for j in range(n_led)]
+            led_blk = [state["leds"][j]["blocked"] if j < len(state["leds"]) else False for j in range(n_led)]
+            led_lit = [led_st[j] in ("on", "pulsed") and not led_blk[j] for j in range(n_led)]
+            las = state["laser"]
+            laser_lit = las["status"] in ("on", "firing") and not las["blocked"]
+            laser_armed = las["status"] == "armed" and not las["blocked"]
+            cam_st = {i: state["cameras"].get(i, "idle") for i in range(n_cam)}
+            chans = state.get("channels") or []
+        else:
+            used = {c["led"] for c in channels}
+            led_st = ["planned" if j in used else "unused" for j in range(n_led)]
+            led_blk = [False] * n_led
+            led_lit = [j in used for j in range(n_led)]
+            laser_lit, laser_armed = False, True
+            cam_st = {i: ("planned" if any(c["camera"] == i for c in channels) else "unused") for i in range(n_cam)}
+            chans = channels
+        cam_on = {i: cam_st[i] not in ("idle", "unused") for i in range(n_cam)}
+        any_light = any(led_lit) or laser_lit
+
+        AX = 470
         Y_SAMPLE, Y_OBJ, Y_LASER, Y_DICH = 30, 105, 180, 290
         Y_SPLIT, Y_EM, Y_CAM = 405, 500, 595
 
@@ -203,94 +268,151 @@ class LightPathView(QtWidgets.QGraphicsView):
         o.setZValue(2)
         self._text(AX - 52, Y_OBJ - 8, "objective", anchor="right")
 
-        # --- excitation: LEDs -> filters -> combine -> main dichroic -> objective -> sample
-        n = max(1, len(cfg["leds"]))
-        x_led, x_filt, x_join = 70, 225, 340
+        # shutters by position
+        sh_led = {}  # led j -> [(name, sh)] on that LED's own beam
+        sh_all = []  # on the combined LED beam
+        sh_laser = []
+        for name, sh in shutters.items():
+            led_cov = sorted(int(c.split(":")[1]) for c in sh["covers"] if c.startswith("led:"))
+            if "laser" in sh["covers"]:
+                sh_laser.append((name, sh))
+            if len(led_cov) > 1 and len(led_cov) == n_led:
+                sh_all.append((name, sh))
+            else:
+                for j in led_cov:
+                    sh_led.setdefault(j, []).append((name, sh))
+
+        # --- excitation: LEDs -> (shutter) -> filters -> combine -> (shutter) -> main dichroic -> sample
+        x_led, x_filt, x_join = 60, 255, 360
+        all_open = all(sh["open"] for _, sh in sh_all)
         for j, led in enumerate(cfg["leds"]):
-            y = Y_DICH + (j - (n - 1) / 2) * 82
+            y = Y_DICH + (j - (n_led - 1) / 2) * 82
             col = om.wavelength_color(float(led.get("center_nm") or 470))
-            active = j in used_leds
-            spec = om.led_spectrum(led)
-            sc.addItem(_Node(self, x_led, y, led["name"], f"{led.get('center_nm', '?')} nm, FWHM "
-                                                           f"{led.get('fwhm_nm', '?')} nm" +
-                             ("" if active else " (unused)"), spec, "", key=f"led:{j}", w=120,
-                             tooltip="LED spectrum (Gaussian from centre and FWHM)"))
+            src_on = led_st[j] in ("on", "pulsed", "planned")
+            status = {"pulsed": "pulsed by the board", "on": "on", "off": "off", "planned": "used by the plan",
+                      "unused": "not used by the plan"}[led_st[j]]
+            if live and led_blk[j] and src_on:
+                status += ", blocked by a shutter"
+            node = _Node(self, x_led, y, led["name"], status, om.led_spectrum(led), "", key=f"led:{j}", w=120,
+                         tooltip=f"{led.get('center_nm', '?')} nm, FWHM {led.get('fwhm_nm', '?')} nm")
+            if live and src_on:
+                node.setPen(QtGui.QPen(QtGui.QColor(col), 2))
+            sc.addItem(node)
             fname = scope.get("led_filters", {}).get(str(j)) or ""
             fc = comps.get(fname)
             sc.addItem(_Node(self, x_filt, y, fname or "no excitation filter", fc.describe() if fc else "",
                              fc.transmission() if fc else None, "T", key=f"component:{fname}" if fc else None,
                              w=130, tooltip="Excitation filter"))
-            delivered = paths.excitation[j]
-            self._beam([(x_led + 60, y), (x_filt - 65, y)], col, 3 if active else 1.5, dash=not active, arrow=False)
-            if delivered.max() > 1e-3:
-                self._beam([(x_filt + 65, y), (x_join, y), (x_join, Y_DICH), (AX, Y_DICH)], col,
-                           3 if active else 1.5, dash=not active, offset=(j - (n - 1) / 2) * 4)
-                # after the dichroic, up to the sample
-                self._beam([(AX, Y_DICH), (AX, Y_SAMPLE + 20)], col, 3 if active else 1.5, dash=not active,
-                           offset=-(14 + j * 5), arrow=j == 0)
-        if n > 1:
+            own = sh_led.get(j, [])
+            through_own = src_on and all(sh["open"] for _, sh in own)
+            x_sh = (x_led + 60 + x_filt - 65) / 2
+            self._beam([(x_led + 60, y), (x_sh if own else x_filt - 65, y)], col if src_on else dim,
+                       3 if src_on else 1.5, dash=not src_on, arrow=False)
+            for name, sh in own:
+                self._shutter(x_sh, y, name, sh)
+            if own:
+                self._beam([(x_sh, y), (x_filt - 65, y)], col if through_own else dim, 3 if through_own else 1.5,
+                           dash=not through_own, arrow=False)
+            lit_here = through_own and paths.excitation[j].max() > 1e-3
+            self._beam([(x_filt + 65, y), (x_join, y), (x_join, Y_DICH), (AX - 60 if sh_all else AX, Y_DICH)],
+                       col if lit_here else dim, 3 if lit_here else 1.5, dash=not lit_here,
+                       offset=(j - (n_led - 1) / 2) * 4)
+            to_sample = lit_here and all_open
+            if sh_all:
+                self._beam([(AX - 60, Y_DICH), (AX, Y_DICH)], col if to_sample else dim,
+                           3 if to_sample else 1.5, dash=not to_sample, arrow=False, offset=(j - (n_led - 1) / 2) * 4)
+            if to_sample:
+                self._beam([(AX, Y_DICH), (AX, Y_SAMPLE + 22)], col, 3, offset=-(14 + j * 5), arrow=j == 0)
+        for name, sh in sh_all:
+            self._shutter(AX - 62, Y_DICH, name, sh)
+        if n_led > 1:
             self._text(x_join - 6, Y_DICH + 8, "combiner", size=8, anchor="right")
 
         # --- main dichroic
-        curve, _ = self._mirror(AX, Y_DICH, "", main, "R", None, angle=45)
+        self._mirror(AX, Y_DICH, "", main, "R", None, angle=45)
         sc.addItem(_Node(self, AX + 150, Y_DICH + 15, scope.get("main_dichroic") or "no main dichroic",
-                         main.describe() if main else "",
-                         main.transmission() if main else None, "T", key=(
-                             f"component:{scope.get('main_dichroic')}" if main else None), w=175,
+                         main.describe() if main else "", main.transmission() if main else None, "T",
+                         key=f"component:{scope.get('main_dichroic')}" if main else None, w=175,
                          tooltip="Main dichroic: excitation is reflected up to the sample, emission transmitted down"))
 
         # --- opto laser
         lnm = om.laser_nm(cfg, scope)
         if lnm:
             lcol = om.wavelength_color(lnm)
-            sc.addItem(_Node(self, AX + 330, Y_LASER, cfg["laser"].get("name", "Opto laser"), f"{lnm:.0f} nm",
-                             key="laser", w=130, h=40, tooltip="Opto-stimulation laser"))
+            if live:
+                lstat = {"off": "off", "on": "on (static)", "armed": "armed: plan will fire",
+                         "firing": "firing (stimulation)"}[state["laser"]["status"]]
+                if state["laser"]["blocked"] and state["laser"]["status"] != "off":
+                    lstat += ", blocked"
+            else:
+                lstat = "fires during planned stimulation"
+            node = _Node(self, AX + 360, Y_LASER, cfg["laser"].get("name", "Opto laser"), f"{lnm:.0f} nm, {lstat}",
+                         key="laser", w=150, h=44, tooltip="Opto-stimulation laser")
+            if live and state["laser"]["status"] != "off":
+                node.setPen(QtGui.QPen(QtGui.QColor(lcol), 2))
+            sc.addItem(node)
             sc.addItem(_Node(self, AX + 165, Y_LASER, "Galvo scan head", "targets ROIs", w=120, h=40))
-            self._beam([(AX + 265, Y_LASER), (AX + 225, Y_LASER)], lcol, 2.5, arrow=False)
-            self._beam([(AX + 105, Y_LASER), (AX, Y_LASER), (AX, Y_SAMPLE + 20)], lcol, 2.5, dash=True,
-                       offset=0, arrow=True)
+            src = live and state["laser"]["status"] != "off" or not live
+            x_sh = AX + 260
+            self._beam([(AX + 285, Y_LASER), (x_sh if sh_laser else AX + 225, Y_LASER)], lcol if src else dim,
+                       2.5 if src else 1.5, dash=not (live and src and laser_lit), arrow=False)
+            for name, sh in sh_laser:
+                self._shutter(x_sh, Y_LASER, name, sh)
+            through = src and all(sh["open"] for _, sh in sh_laser)
+            if sh_laser:
+                self._beam([(x_sh, Y_LASER), (AX + 225, Y_LASER)], lcol if through else dim,
+                           2.5 if through else 1.5, dash=not (through and laser_lit), arrow=False)
+            beam_lit = through and (laser_lit or laser_armed)
+            self._beam([(AX + 105, Y_LASER), (AX, Y_LASER), (AX, Y_SAMPLE + 22)], lcol if beam_lit else dim,
+                       3 if (through and laser_lit) else 2 if beam_lit else 1.5, dash=not (through and laser_lit))
             self._text(AX + 8, Y_LASER + 4, "laser coupling", size=8)
 
         # --- emission: sample -> objective -> main dichroic -> splitter -> filters -> cameras
         cps = scope.get("camera_paths", {})
-        split_name = next((cps.get(str(i), {}).get("splitter") for i in range(len(cfg["cameras"]))
+        split_name = next((cps.get(str(i), {}).get("splitter") for i in range(n_cam)
                            if cps.get(str(i), {}).get("splitter")), "")
         split = comps.get(split_name or "")
-        cams = list(range(len(cfg["cameras"])))
         branch = {}
-        for i in cams:
+        for i in range(n_cam):
             cp = cps.get(str(i), {})
             if split is not None and cp.get("splitter") == split_name:
                 branch[i] = "reflect" if cp.get("splitter_use") == "reflect" else "transmit"
             else:
                 branch[i] = "direct"
         det_col = {}
-        for i in cams:
+        for i in range(n_cam):
             c = om.band_center(paths.detection[i])
             det_col[i] = om.wavelength_color(c) if c else t.text2
+        # live: fluorescence of the chosen fluorophores excited by what is lit now and reaching each camera;
+        # plan: towards the planned cameras
+        if live:
+            chosen = [dyes[n] for n in (sample.get("fluorophores") or {}).values() if n and n in dyes]
+            lit_leds = [j for j in range(n_led) if led_lit[j]]
+            reach = om.emission_at_cameras(cfg, scope, chosen, lit_leds, laser_lit)
+            em_on = {i: reach.get(i, 0.0) > 0.02 for i in range(n_cam)}
+        else:
+            em_on = {i: cam_on[i] for i in range(n_cam)}
 
-        # beam from sample to the dichroic: all emission colours, side by side
         k = 0
-        for i in cams:
-            if i in used_cams:
-                self._beam([(AX, Y_SAMPLE + 20), (AX, Y_DICH)], det_col[i], 2.5, offset=14 + k * 5, arrow=k == 0)
+        for i in range(n_cam):
+            if em_on[i]:
+                self._beam([(AX, Y_SAMPLE + 22), (AX, Y_DICH)], det_col[i], 2.5, offset=14 + k * 5, arrow=k == 0)
                 k += 1
-
         if split is not None:
-            yb = Y_SPLIT
-            self._mirror(AX, yb, "", split, "T", None, angle=45)
-            sc.addItem(_Node(self, AX - 150, yb, split_name, split.describe(), split.transmission(), "T",
+            self._mirror(AX, Y_SPLIT, "", split, "T", None, angle=45)
+            sc.addItem(_Node(self, AX - 150, Y_SPLIT, split_name, split.describe(), split.transmission(), "T",
                              key=f"component:{split_name}", w=170, tooltip="Camera splitter dichroic"))
             k = 0
-            for i in cams:
-                if i in used_cams:
-                    self._beam([(AX, Y_DICH), (AX, yb)], det_col[i], 2.5, offset=k * 5, arrow=k == 0)
+            for i in range(n_cam):
+                if em_on[i]:
+                    self._beam([(AX, Y_DICH), (AX, Y_SPLIT)], det_col[i], 2.5, offset=k * 5, arrow=k == 0)
                     k += 1
+            if k == 0:
+                self._beam([(AX, Y_DICH), (AX, Y_SPLIT)], dim, 1.5, dash=True, arrow=False)
 
-        # position of each camera branch
-        pos = {}
         x_direct = AX
-        for i in cams:
+        pos = {}
+        for i in range(n_cam):
             if branch[i] == "reflect":
                 pos[i] = ("h", AX + 200, Y_SPLIT)
             elif branch[i] == "transmit":
@@ -298,44 +420,49 @@ class LightPathView(QtWidgets.QGraphicsView):
             else:
                 pos[i] = ("v", x_direct, Y_CAM)
                 x_direct += 200
-        for i in cams:
+        for i in range(n_cam):
             cp = cps.get(str(i), {})
             em = comps.get(cp.get("emission") or "")
-            used = i in used_cams
-            col = det_col[i]
-            cam_ch = [c["suffix"] for c in channels if c["camera"] == i]
-            mode, x, y = pos[i]
-            w_ = 3 if used else 1.5
+            on = em_on[i]
+            col = det_col[i] if on else dim
+            w_ = 3 if on else 1.5
+            mode, x, _y = pos[i]
             if mode == "h":
                 xf, xc = AX + 175, AX + 360
-                self._beam([(AX, Y_SPLIT), (xf - 70, Y_SPLIT)], col, w_, dash=not used)
-                self._beam([(xf + 70, Y_SPLIT), (xc - 70, Y_SPLIT)], col, w_, dash=not used, arrow=False)
+                self._beam([(AX, Y_SPLIT), (xf - 70, Y_SPLIT)], col, w_, dash=not on)
+                self._beam([(xf + 70, Y_SPLIT), (xc - 70, Y_SPLIT)], col, w_, dash=not on, arrow=False)
                 fpos, cpos = (xf, Y_SPLIT), (xc, Y_SPLIT)
             else:
                 ystart = Y_SPLIT if branch[i] == "transmit" else Y_DICH
                 if branch[i] == "direct" and x != AX:
-                    self._beam([(AX, ystart), (AX, ystart + 40), (x, ystart + 40), (x, Y_EM - 32)], col, w_,
-                               dash=not used)
+                    self._beam([(AX, ystart), (AX, ystart + 40), (x, ystart + 40), (x, Y_EM - 35)], col, w_,
+                               dash=not on)
                 else:
-                    self._beam([(AX, ystart), (AX, Y_EM - 32)], col, w_, dash=not used)
-                self._beam([(x, Y_EM + 32), (x, Y_CAM - 32)], col, w_, dash=not used, arrow=False)
+                    self._beam([(AX, ystart), (AX, Y_EM - 35)], col, w_, dash=not on)
+                self._beam([(x, Y_EM + 35), (x, Y_CAM - 35)], col, w_, dash=not on, arrow=False)
                 fpos, cpos = (x, Y_EM), (x, Y_CAM)
             sc.addItem(_Node(self, *fpos, cp.get("emission") or "no emission filter", em.describe() if em else "",
                              em.transmission() if em else None, "T",
                              key=f"component:{cp.get('emission')}" if em else None, w=140,
                              tooltip="Emission filter"))
-            sub = ", ".join(cam_ch) if cam_ch else "not recording"
-            if len(cam_ch) > 1:
-                sub += " (multiplexed)"
-            sc.addItem(_Node(self, *cpos, f"Camera {i} · {cfg['cameras'][i]['suffix']}", sub, paths.detection[i],
-                             "", key=f"camera:{i}", w=140,
-                             tooltip="Camera; curve = everything this camera can see (all filters in its path)"))
+            cam_ch = [c["suffix"] for c in chans if c["camera"] == i]
+            st = cam_st[i]
+            sub = {"idle": "idle", "unused": "not used by the plan"}.get(st, st)
+            if cam_ch:
+                sub += ": " + ", ".join(cam_ch) + (" (multiplexed)" if len(cam_ch) > 1 else "")
+            node = _Node(self, *cpos, f"Camera {i} · {cfg['cameras'][i]['suffix']}", sub, paths.detection[i], "",
+                         key=f"camera:{i}", w=150,
+                         tooltip="Camera; curve = everything this camera can see (all filters in its path)")
+            if cam_on[i] and live:
+                node.setPen(QtGui.QPen(QtGui.QColor(t.error if st == "recording" else t.accent), 2))
+            sc.addItem(node)
 
-        # legend
-        note = QtWidgets.QGraphicsTextItem("Solid beams: light used by the current channels; dashed: unused "
-                                           "path or the opto laser. Curves: transmission (T) of each element, "
-                                           "380-750 nm, coloured by wavelength. Click an element to open it in "
-                                           "the spectrum explorer.")
+        note = QtWidgets.QGraphicsTextItem(
+            ("Live: coloured beams carry light now; grey dashed paths are dark. Pulsed LEDs alternate faster than "
+             "the display, so both show while they run. Click a manual shutter to open or close it. "
+             if live else "Plan: coloured beams are used by the chosen channels. ")
+            + "Curves: transmission (T) of each element, 380-750 nm. Click an element to open it in the "
+              "spectrum explorer.")
         fnote = QtGui.QFont()
         fnote.setPointSizeF(9)
         note.setFont(fnote)

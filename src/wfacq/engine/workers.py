@@ -278,6 +278,7 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state):
 
     def done(error):
         send("run_done", {"error": error, "ticks": board.ticks_done, "total": board.total})
+        send("static", dict(board.static))
 
     last = 0.0
     while True:
@@ -297,14 +298,18 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state):
             if cmd[0] == "run":
                 board.run(cmd[1], on_done=done)
                 send("running", {"total": board.total})
+                send("static", dict(board.static))
             elif cmd[0] == "stop":
                 board.stop()
             elif cmd[0] == "static":
                 board.set_static(**cmd[1])
                 send("static", dict(board.static))
+            elif cmd[0] == "shutters":
+                board.set_shutters(cmd[1])
+                send("static", dict(board.static))
             elif cmd[0] == "safe":
                 board.stop()
-                board.make_safe()
+                board.make_safe(keep_shutters=bool(cmd[1]) if len(cmd) > 1 else False)
                 send("static", dict(board.static))
         except Exception as error:
             send("error", str(error))

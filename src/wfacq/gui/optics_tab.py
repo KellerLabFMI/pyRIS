@@ -121,9 +121,31 @@ class OpticsTab(QtWidgets.QWidget):
             self.view_bar.addTab(name)
         self.view_stack = QtWidgets.QStackedWidget()
         self.view_stack.addWidget(self.plot)
+        lp_page = QtWidgets.QWidget()
+        lpl = QtWidgets.QVBoxLayout(lp_page)
+        lpl.setContentsMargins(0, 0, 0, 0)
+        lpl.setSpacing(4)
+        row = QtWidgets.QHBoxLayout()
+        self.live_box = QtWidgets.QCheckBox("Live state")
+        self.live_box.setChecked(True)
+        self.live_box.setToolTip("On: show what is lit and acquiring right now. Off: show what the planned "
+                                 "channels would use.")
+        self.live_box.toggled.connect(lambda _on: self._apply_live(force=True))
+        row.addWidget(self.live_box)
+        self.live_label = QtWidgets.QLabel("")
+        self.live_label.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        row.addWidget(self.live_label, 1)
+        self.shutter_row = QtWidgets.QHBoxLayout()
+        row.addLayout(self.shutter_row)
+        lpl.addLayout(row)
         self.lightpath = LightPathView()
         self.lightpath.element_clicked.connect(self._element_clicked)
-        self.view_stack.addWidget(self.lightpath)
+        lpl.addWidget(self.lightpath, 1)
+        self.view_stack.addWidget(lp_page)
+        self._live_state = None
+        self._live_key = None
+        self._shutter_buttons = {}
+        self._build_shutter_buttons()
         self.explorer = SpectrumExplorer()
         self.view_stack.addWidget(self.explorer)
         self.view_bar.currentChanged.connect(self.view_stack.setCurrentIndex)
@@ -476,7 +498,80 @@ class OpticsTab(QtWidgets.QWidget):
         self._fill_sample()
         self.refresh()
 
+    # ------------------------------------------------------------------ live state
+    def _build_shutter_buttons(self):
+        for b in self._shutter_buttons.values():
+            b.deleteLater()
+        self._shutter_buttons = {}
+        for name, sh in self.engine.shutters().items():
+            if sh["mode"] != "manual":
+                continue
+            b = QtWidgets.QPushButton(name)
+            b.setCheckable(True)
+            b.setToolTip(f"Manual shutter on {', '.join(sh['covers'])}: checked = open")
+            b.clicked.connect(lambda on, n=name: self._set_shutter(n, on))
+            self.shutter_row.addWidget(b)
+            self._shutter_buttons[name] = b
+
+    def _set_shutter(self, name, is_open):
+        try:
+            self.engine.set_shutter(name, is_open)
+        except Exception as error:
+            self.live_label.setText(theme.span("error", str(error)))
+
+    def update_live(self, state):
+        """Called by the main window on every tick with engine.light_state()."""
+        self._live_state = state
+        self._apply_live()
+
+    @staticmethod
+    def _summary(state):
+        leds = [f"{j}:{d['status']}:{d['blocked']}" for j, d in enumerate(state["leds"])]
+        sh = [f"{n}:{v['open']}" for n, v in state["shutters"].items()]
+        cams = [f"{i}:{v}" for i, v in sorted(state["cameras"].items())]
+        ch = [f"{c['camera']}{c['suffix']}" for c in state.get("channels", [])]
+        return "|".join(leds + sh + cams + ch + [state["laser"]["status"], str(state["laser"]["blocked"]),
+                                                  state["state"]])
+
+    def _apply_live(self, force=False):
+        state = self._live_state if self.live_box.isChecked() else None
+        key = self._summary(state) if state is not None else "plan"
+        for name, b in self._shutter_buttons.items():
+            o = bool(((self._live_state or {}).get("shutters") or {}).get(name, {}).get("open"))
+            if b.isChecked() != o:
+                b.setChecked(o)
+            b.setText(f"{name}: {'open' if o else 'closed'}")
+        if key == self._live_key and not force:
+            return
+        self._live_key = key
+        if state is None:
+            self.live_label.setText(theme.secondary("Showing the planned channels."))
+        else:
+            self.live_label.setText(self._describe(state))
+        self.lightpath.set_state(state)
+
+    def _describe(self, state):
+        names = [led["name"] for led in self.cfg["leds"]]
+        lit = [f"{names[j]} {d['status']}" + (" (blocked)" if d["blocked"] else "")
+               for j, d in enumerate(state["leds"]) if d["status"] != "off"]
+        if state["laser"]["status"] != "off":
+            lit.append(f"laser {state['laser']['status']}" + (" (blocked)" if state["laser"]["blocked"] else ""))
+        cams = [f"camera {i} {v}" for i, v in sorted(state["cameras"].items()) if v != "idle"]
+        head = {"idle": "Idle", "live": "Live view", "recording": "Recording", "calibrating": "Calibrating",
+                "starting": "Starting"}.get(state["state"], state["state"])
+        body = ", ".join(lit) if lit else "all light sources off"
+        if cams:
+            body += "; " + ", ".join(cams)
+        kind = "warning" if state["state"] == "recording" else "ok" if lit else "idle"
+        return theme.dot(kind, f"{head}: {body}")
+
     def _element_clicked(self, key):
+        if key.startswith("shutter:"):
+            name = key.split(":", 1)[1]
+            sh = (self._live_state or {}).get("shutters", {}).get(name)
+            if sh is not None:
+                self._set_shutter(name, not sh["open"])
+            return
         self.explorer.show_key(key)
         self.view_bar.setCurrentIndex(2)
 
@@ -525,7 +620,8 @@ class OpticsTab(QtWidgets.QWidget):
 
         sample = self.optics.get("sample", {})
         try:
-            self.lightpath.show_setup(self.cfg, self.scope, sample, self.channels(), res["dyes"])
+            self.lightpath.show_setup(self.cfg, self.scope, sample, self.channels(), res["dyes"],
+                                      self._live_state if self.live_box.isChecked() else None)
         except Exception as error:  # a drawing problem must not hide the assessment
             self.lightpath.scene().clear()
             self.lightpath.scene().addSimpleText(f"Cannot draw the light path: {error}")

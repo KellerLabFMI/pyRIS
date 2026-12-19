@@ -528,5 +528,27 @@ def evaluate(cfg: dict, optics: dict, channels: list[dict], simultaneous: bool =
             "present": present}
 
 
+def emission_at_cameras(cfg: dict, scope: dict, dyes: list, lit_leds: list, laser_lit: bool) -> dict:
+    """Relative fluorescence each camera receives from the given light sources (for the live light
+    path): max over dyes of excitation fraction x collected fraction. dyes: Dye objects; without
+    dyes, any light counts as 1."""
+    paths = light_paths(cfg, scope)
+    lights = [paths.excitation[j] for j in lit_leds if paths.excitation[j].max() > 1e-6]
+    lnm = laser_nm(cfg, scope)
+    if laser_lit and lnm:
+        lights.append(np.where(np.abs(WL - lnm) < 0.5, 1.0, 0.0))
+    out = {}
+    for i in range(len(cfg["cameras"])):
+        if not lights:
+            out[i] = 0.0
+        elif not dyes:
+            out[i] = 1.0
+        else:
+            out[i] = max(_excitation(lt, d.ex) * _collection(d.em, paths.detection[i])
+                         for lt in lights for d in dyes if d.em is not None) if any(
+                d.em is not None for d in dyes) else 1.0
+    return out
+
+
 def best_led_nm(dye: Dye) -> float:
     return dye.ex_peak
