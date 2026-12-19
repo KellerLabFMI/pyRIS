@@ -66,7 +66,7 @@ JetBrains Mono fonts; where they are not installed the program falls back to Seg
 | Live view with the real timing (board-triggered, LEDs alternating) | Live |
 | Recording to the lab `.wid` / `.wii` format, no frame drops, checked by the camera frame counter | Record |
 | Online compression in the background (never slows acquisition), or afterwards | "Recording" |
-| Opto targets (point, circle, rectangle) drawn on the live image | "Opto stimulation" tab |
+| Opto targets (point, circle, rectangle) drawn on the camera image on the Opto page: live frame, or a max / mean projection of the last seconds (Hold keeps it while placing) | "Opto stimulation" page |
 | Stimulation sequence planned before the start: times, targets, pulses, power, repeats; sequence generator (sequential or random blocks) | "Opto stimulation" tab |
 | Digital output high while a recording acquires, low once it is complete (or stopped) | `board.acquisition_active_line` |
 | Galvo calibration with a fluorescent slide: galvo volts ↔ camera pixels, plus camera-to-camera registration | "Calibration" page |

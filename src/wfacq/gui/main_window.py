@@ -104,6 +104,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.opto = OptoTab(engine)
         self.opto.changed.connect(self._draw_targets)
         self.opto.place_requested.connect(self._start_placing)
+        self.opto.image.clicked.connect(self._image_clicked)
+        self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
         self.pages.addWidget(self.opto)
         self.calib = CalibTab(engine)
         self.pages.addWidget(self.calib)
@@ -270,7 +272,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _set_colormap(self, name):
         self.cfg["display"]["colormap"] = name
-        for p in self.panels:
+        for p in self.panels + [self.opto.image]:
             p.set_colormap(theme.colormap(name))
 
     def _flash(self, msg, ms=8000):
@@ -647,22 +649,23 @@ class MainWindow(QtWidgets.QMainWindow):
             QtCore.QTimer.singleShot(300, self._live)
 
     def _start_placing(self, shape):
+        """Place with the next click, on the Opto page image (or on the first camera on Acquire)."""
         self._placing = shape
-        self.nav.setCurrentIndex(0)
-        self._flash(f"Click on the {self.cfg['cameras'][0]['suffix']} image to place a {shape}.", 60000)
+        self.opto.hint.setText(theme.span("accent", f"Click on the image to place the {shape}."))
 
     def _image_clicked(self, x, y):
         if self._placing:
             self.opto.add_target(self._placing, x, y)
             self._placing = None
-            self.state_label.clear()
+            self.opto.hint.setText("Drag targets to move them; select a row to highlight it.")
         elif self.calib.click_aim.isChecked():
             self.calib.aim_at(x, y)
             self.panels[0].set_aim((x, y))
 
     def _draw_targets(self):
-        self.panels[0].set_targets(self.engine.opto_plan.targets, self.opto.selected_target(), editable=True,
-                                   on_moved=self.opto.target_moved)
+        for panel in (self.panels[0], self.opto.image):
+            panel.set_targets(self.engine.opto_plan.targets, self.opto.selected_target(), editable=True,
+                              on_moved=self.opto.target_moved)
 
     # ------------------------------------------------------------------ run
     def _browse(self):
@@ -764,6 +767,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._flash(f"Light path: {error}")
         now = time.time()
         running = state in ("live", "recording")
+        if running != getattr(self, "_opto_running", None):
+            self._opto_running = running
+            self.opto.set_running(running)
         if running and (not getattr(self, "_trace_running", False) or state != getattr(self, "_trace_kind", "")):
             self._trace = {}  # a new run starts a new trace (start_live / start_recording switch state at once)
             self._trace_t0 = now
@@ -776,6 +782,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._last_frames[i] = frame
                 roi = self.cfg["acquisition"].get("roi") or full_roi(self.engine.sensor).as_list()
                 p.show_frame(frame, roi, self.cfg["acquisition"]["binning"], info)
+                if i == 0:  # targets are in camera 0 coordinates
+                    self.opto.add_frame(frame, roi, self.cfg["acquisition"]["binning"], info,
+                                        state in ("live", "recording"))
                 if state in ("live", "recording"):
                     d = self._trace.setdefault(i, deque())
                     d.append((now - self._trace_t0, float(frame[::8, ::8].mean())))

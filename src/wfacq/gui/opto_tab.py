@@ -1,7 +1,13 @@
-"""Opto tab: targets drawn on the live image, and the stimulation sequence."""
+"""Opto tab: the camera image (live, or a max / mean projection of the last seconds) with the
+targets drawn on it, the target list and the stimulation sequence.
+
+The image here uses only the preview frames the display already gets (never the camera queues
+or the files), so looking at it cannot slow or change an acquisition."""
 
 from __future__ import annotations
 
+import time
+from collections import deque
 from dataclasses import asdict, fields
 
 import numpy as np
@@ -9,7 +15,7 @@ import pyqtgraph as pg
 from PyQt6 import QtCore, QtWidgets
 
 from ..engine import opto as opto_mod
-from .image_panel import TARGET_COLORS
+from .image_panel import TARGET_COLORS, ImagePanel
 from . import theme
 
 T_COLS = ["name", "shape", "x", "y", "radius", "width", "height", "fill", "spacing_px"]
@@ -21,14 +27,72 @@ class OptoTab(QtWidgets.QWidget):
     changed = QtCore.pyqtSignal()  # targets changed (redraw overlays)
     place_requested = QtCore.pyqtSignal(str)  # shape to place with the next click on camera 1
 
+    live_requested = QtCore.pyqtSignal(bool)  # True: start Live view, False: stop it
+
     def __init__(self, engine, parent=None):
         super().__init__(parent)
         self.engine = engine
         self._busy = False
-        lay = QtWidgets.QVBoxLayout(self)
+        outer = QtWidgets.QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(8)
+
+        # --- image to place targets on
+        ip = theme.Panel("Camera image")
+        il = theme.body_layout(ip)
+        bar = QtWidgets.QHBoxLayout()
+        self.live_btn = QtWidgets.QPushButton("Live")
+        self.live_btn.setCheckable(True)
+        self.live_btn.setToolTip("Start or stop Live view (the same as Live on the Acquire page)")
+        self.live_btn.clicked.connect(lambda on: self.live_requested.emit(on))
+        self.view_mode = QtWidgets.QComboBox()
+        self.view_mode.addItem("Live frame", "live")
+        self.view_mode.addItem("Max projection", "max")
+        self.view_mode.addItem("Mean projection", "mean")
+        self.view_mode.setCurrentIndex(1)
+        self.view_mode.setToolTip("Max projection shows every place that lit up in the last seconds")
+        self.window_s = QtWidgets.QDoubleSpinBox()
+        self.window_s.setRange(0.5, 30.0)
+        self.window_s.setValue(3.0)
+        self.window_s.setSuffix(" s")
+        self.window_s.setDecimals(1)
+        self.window_s.setToolTip("Projection over the frames shown in this many seconds")
+        self.freeze = QtWidgets.QCheckBox("Hold")
+        self.freeze.setToolTip("Keep the current image while you place targets")
+        self.clear_btn = QtWidgets.QPushButton("Clear")
+        self.clear_btn.setToolTip("Start the projection again")
+        self.clear_btn.clicked.connect(self.clear_stack)
+        for w in (self.live_btn, self.view_mode, self.window_s, self.freeze, self.clear_btn):
+            bar.addWidget(w)
+        bar.addStretch(1)
+        self.stack_label = QtWidgets.QLabel("")
+        self.stack_label.setProperty("role", "secondary")
+        bar.addWidget(self.stack_label)
+        il.addLayout(bar)
+        sensor = (engine.sensor.width, engine.sensor.height)
+        cam0 = engine.cfg["cameras"][0]
+        self.image = ImagePanel(f"{cam0['suffix']} · camera 0", sensor)
+        il.addWidget(self.image, 1)
+        self.hint = QtWidgets.QLabel("Start Live, then add a target and click on the image. Drag targets to "
+                                     "move them.")
+        self.hint.setProperty("role", "secondary")
+        self.hint.setWordWrap(True)
+        il.addWidget(self.hint)
+        outer.addWidget(ip, 3)
+        self._stack = deque()  # (time, frame) of recent preview frames
+        self._roi = None
+        self._last_draw = 0.0
+        self.view_mode.currentIndexChanged.connect(self._redraw)
+        self.window_s.valueChanged.connect(self._redraw)
+
+        right = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(right)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        outer.addWidget(right, 2)
 
         # --- targets
-        tg = theme.Panel("Targets (click on the camera image to place; drag to move)")
+        tg = theme.Panel("Targets (click on the image to place; drag to move)")
         tl = theme.body_layout(tg)
         row = QtWidgets.QHBoxLayout()
         for shape, text in (("point", "Add point"), ("circle", "Add circle"), ("rect", "Add rectangle")):
@@ -86,6 +150,61 @@ class OptoTab(QtWidgets.QWidget):
         el.addWidget(self.plot)
         lay.addWidget(eg, 3)
         self.refresh()
+
+    # ------------------------------------------------------------ image
+    def add_frame(self, frame, roi, binning, info, running: bool):
+        """A preview frame of the targeting camera (called by the window's display timer)."""
+        if self.freeze.isChecked():
+            return
+        now = time.perf_counter()
+        key = (tuple(roi), binning, frame.shape)
+        if key != self._roi:  # region or binning changed: a projection over both would be wrong
+            self._stack.clear()
+            self._roi = key
+            x0, y0 = roi[0], roi[1]
+            w, h = frame.shape[1] * binning, frame.shape[0] * binning
+            self.image.vb.setRange(QtCore.QRectF(x0, y0, w, h), padding=0.02)  # zoom to the recorded region
+        self._stack.append((now, frame))
+        while self._stack and now - self._stack[0][0] > float(self.window_s.value()):
+            self._stack.popleft()
+        self._info = info
+        if self.isVisible() and now - self._last_draw > (0.05 if self.view_mode.currentData() == "live" else 0.25):
+            self._redraw()
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self._redraw()
+
+    def _redraw(self):
+        if not self._stack or self._roi is None:
+            return
+        self._last_draw = time.perf_counter()
+        mode = self.view_mode.currentData()
+        frames = [f for _, f in self._stack]
+        if mode == "live" or len(frames) == 1:
+            img = frames[-1]
+        elif mode == "max":
+            img = np.maximum.reduce(frames)
+        else:
+            img = np.mean(np.stack(frames), axis=0).astype(np.float32)
+        roi, binning, _ = self._roi
+        self.image.show_frame(img, list(roi), binning, getattr(self, "_info", None))
+        n = len(frames)
+        self.stack_label.setText("live frame" if mode == "live" else
+                                 f"{mode} of {n} frames, {self._stack[-1][0] - self._stack[0][0]:.1f} s")
+
+    def clear_stack(self):
+        if self._stack:
+            last = self._stack[-1]
+            self._stack.clear()
+            self._stack.append(last)
+        self._redraw()
+
+    def set_running(self, running: bool):
+        self.live_btn.blockSignals(True)
+        self.live_btn.setChecked(running)
+        self.live_btn.setText("Stop" if running else "Live")
+        self.live_btn.blockSignals(False)
 
     # ------------------------------------------------------------ helpers
     @property
