@@ -6,9 +6,11 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6 import QtCore, QtGui, QtWidgets
 
+from . import theme
+
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
 
-TARGET_COLORS = ["#4fc3f7", "#ffb74d", "#ba68c8", "#81c784", "#e57373", "#fff176", "#4db6ac", "#f06292"]
+TARGET_COLORS = theme.SET2
 
 
 class ImagePanel(QtWidgets.QWidget):
@@ -24,9 +26,13 @@ class ImagePanel(QtWidgets.QWidget):
         self.sensor_size = sensor_size
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
         top = QtWidgets.QHBoxLayout()
-        self.title = QtWidgets.QLabel(f"<b>{title}</b>")
+        self.title = QtWidgets.QLabel(title)
+        self.title.setProperty("role", "title")
         self.info = QtWidgets.QLabel("")
+        self.info.setProperty("role", "mono")
+        self.info.setTextFormat(QtCore.Qt.TextFormat.RichText)
         self.auto = QtWidgets.QCheckBox("Auto contrast")
         self.auto.setChecked(True)
         top.addWidget(self.title)
@@ -34,6 +40,7 @@ class ImagePanel(QtWidgets.QWidget):
         top.addWidget(self.auto)
         lay.addLayout(top)
         self.glw = pg.GraphicsLayoutWidget()
+        self.glw.setStyleSheet(f"border: 1px solid {theme.current().border}; border-radius: 4px;")
         self.vb = self.glw.addViewBox()
         self.vb.setAspectLocked(True)
         self.vb.invertY(True)
@@ -42,21 +49,32 @@ class ImagePanel(QtWidgets.QWidget):
         self.hist = pg.HistogramLUTItem(image=self.img)
         self.glw.addItem(self.hist)
         lay.addWidget(self.glw, 1)
+        theme.register_plot(self.glw, background="#000000")
         self.sensor_rect = QtWidgets.QGraphicsRectItem(0, 0, *sensor_size)
         self.sensor_rect.setPen(pg.mkPen("#666", width=1, style=QtCore.Qt.PenStyle.DotLine))
         self.vb.addItem(self.sensor_rect)
         self.roi_rect = QtWidgets.QGraphicsRectItem(0, 0, 1, 1)
-        self.roi_rect.setPen(pg.mkPen("#ffeb3b", width=2, style=QtCore.Qt.PenStyle.DashLine))
+        self.roi_rect.setPen(pg.mkPen(theme.current().accent, width=2, style=QtCore.Qt.PenStyle.DashLine))
         self.roi_rect.setVisible(False)
         self.vb.addItem(self.roi_rect)
         self.draw_roi = None
         self.overlays = []
-        self.aim = pg.ScatterPlotItem(size=18, pen=pg.mkPen("#2196f3", width=2), brush=None, symbol="o")
+        self.aim = pg.ScatterPlotItem(size=18, pen=pg.mkPen(theme.current().accent, width=2), brush=None,
+                                      symbol="o")
         self.vb.addItem(self.aim)
         self.vb.setRange(QtCore.QRectF(0, 0, *sensor_size))
         self.vb.scene().sigMouseClicked.connect(self._on_click)
         self._frame_rect = None
         self.saturated = 0
+        theme.on_change(self._theme_changed)
+
+    def _theme_changed(self, t):
+        self.roi_rect.setPen(pg.mkPen(t.accent, width=2, style=QtCore.Qt.PenStyle.DashLine))
+        self.aim.setPen(pg.mkPen(t.accent, width=2))
+        self.glw.setStyleSheet(f"border: 1px solid {t.border}; border-radius: 4px;")
+
+    def set_colormap(self, cmap):
+        self.hist.gradient.setColorMap(cmap)
 
     def _on_click(self, ev):
         if ev.button() != QtCore.Qt.MouseButton.LeftButton:
@@ -80,9 +98,9 @@ class ImagePanel(QtWidgets.QWidget):
             self._frame_rect = rect
         if info is not None:
             sat = info.get("saturated", 0)
-            txt = f"frame {info.get('frame', 0)}  counter {info.get('counter', 0)}"
+            txt = theme.secondary(f"frame {info.get('frame', 0)}&nbsp;&nbsp;counter {info.get('counter', 0)}")
             if sat:
-                txt += f"  <span style='color:#ffb300'>{sat} saturated px</span>"
+                txt += "&nbsp;&nbsp;" + theme.span("warning", f"{sat} saturated px")
             self.info.setText(txt)
 
     def show_roi(self, roi):
@@ -96,7 +114,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.stop_roi_drawing()
         x0, y0, w, h = roi or (self.sensor_size[0] / 4, self.sensor_size[1] / 4, self.sensor_size[0] / 2,
                                self.sensor_size[1] / 2)
-        self.draw_roi = pg.RectROI([x0, y0], [w, h], pen=pg.mkPen("#00e676", width=2))
+        self.draw_roi = pg.RectROI([x0, y0], [w, h], pen=pg.mkPen(theme.current().ok, width=2))
         self.draw_roi.addScaleHandle([0, 0], [1, 1])
         self.draw_roi.addScaleHandle([1, 0], [0, 1])
         self.draw_roi.addScaleHandle([0, 1], [1, 0])

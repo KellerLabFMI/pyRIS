@@ -19,9 +19,11 @@ def main(argv=None) -> int:
     from ..engine.engine import Engine
     from .main_window import MainWindow
 
+    from . import theme
+
     app = QtWidgets.QApplication(sys.argv[:1])
-    app.setStyle("Fusion")
     cfg = load_config(a.config)
+    theme.apply(cfg.get("display", {}).get("theme", theme.DEFAULT), app)
     engine = Engine(cfg)
     win = MainWindow(engine)
     win.show()

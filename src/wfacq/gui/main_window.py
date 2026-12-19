@@ -1,7 +1,11 @@
-"""Main window: acquisition settings on the left, cameras / opto / calibration on the right."""
+"""Main window: header with page tabs, settings panels on the left, toolbar and pages on the right, status footer.
+
+Layout and colours follow the lab's Scope Control design (Carbon and Graphite themes, see theme.py).
+"""
 
 from __future__ import annotations
 
+import shutil
 import time
 from dataclasses import replace
 
@@ -13,10 +17,11 @@ from ..engine.timing import MODES, Roi, diagram, full_roi
 from .calib_tab import CalibTab
 from .image_panel import ImagePanel
 from .opto_tab import OptoTab
+from . import theme
 
 MODE_LABELS = {"simultaneous": "Simultaneous", "sequential": "Sequential (alternating)",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)"}
-LED_COLORS = ["#29b6f6", "#c0ca33", "#ef5350", "#ab47bc"]
+LED_COLORS = theme.SET2
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -28,45 +33,75 @@ class MainWindow(QtWidgets.QMainWindow):
         self.resize(1700, 1000)
         self._placing = None
         self._sched = None
+        self._rec_t0 = None
+        self._disk_t = 0.0
+        self._last_dropped = None
+        self.cfg.setdefault("display", {"theme": theme.DEFAULT, "colormap": "grey"})
+
+        central = QtWidgets.QWidget()
+        self.setCentralWidget(central)
+        outer = QtWidgets.QVBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(self._build_header())
 
         split = QtWidgets.QSplitter()
-        self.setCentralWidget(split)
+        split.setContentsMargins(8, 8, 8, 8)
+        body = QtWidgets.QWidget()
+        bl = QtWidgets.QVBoxLayout(body)
+        bl.setContentsMargins(8, 8, 8, 8)
+        bl.addWidget(split)
+        outer.addWidget(body, 1)
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
         left = QtWidgets.QWidget()
         scroll.setWidget(left)
-        scroll.setMinimumWidth(480)
+        scroll.setMinimumWidth(440)
         split.addWidget(scroll)
         self.left = QtWidgets.QVBoxLayout(left)
+        self.left.setContentsMargins(0, 0, 4, 0)
+        self.left.setSpacing(8)
         self._build_hardware()
         self._build_timing()
         self._build_roi()
         self._build_recording()
         self.left.addStretch(1)
 
-        self.tabs = QtWidgets.QTabWidget()
-        split.addWidget(self.tabs)
+        right = QtWidgets.QWidget()
+        rl = QtWidgets.QVBoxLayout(right)
+        rl.setContentsMargins(4, 0, 0, 0)
+        rl.setSpacing(8)
+        rl.addWidget(self._build_toolbar())
+        self.pages = QtWidgets.QStackedWidget()
+        rl.addWidget(self.pages, 1)
+        split.addWidget(right)
         split.setStretchFactor(1, 3)
-        split.setSizes([520, 1400])
+        split.setSizes([480, 1400])
         cams = QtWidgets.QWidget()
         cl = QtWidgets.QHBoxLayout(cams)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(8)
         sensor = (self.engine.sensor.width, self.engine.sensor.height)
         self.panels = [ImagePanel(f"{c['suffix']} ({self.cfg['leds'][c['led']]['name']})", sensor)
                        for c in self.cfg["cameras"]]
         for p in self.panels:
             cl.addWidget(p)
         self.panels[0].clicked.connect(self._image_clicked)
-        self.tabs.addTab(cams, "Cameras")
+        self.pages.addWidget(cams)
         self.opto = OptoTab(engine)
         self.opto.changed.connect(self._draw_targets)
         self.opto.place_requested.connect(self._start_placing)
-        self.tabs.addTab(self.opto, "Opto stimulation")
+        self.pages.addWidget(self.opto)
         self.calib = CalibTab(engine)
-        self.tabs.addTab(self.calib, "Galvo calibration")
+        self.pages.addWidget(self.calib)
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.tabs.addTab(self.log, "Messages")
+        self.pages.addWidget(self.log)
+        self.nav.currentChanged.connect(self.pages.setCurrentIndex)
+        outer.addWidget(self._build_footer())
 
+        theme.on_change(self._theme_changed)
+        self._set_colormap(self.cfg["display"].get("colormap", "grey"))
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(33)
@@ -74,32 +109,155 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_timing()
         self._draw_targets()
 
+    # ------------------------------------------------------------------ header, toolbar, footer
+    def _build_header(self):
+        h = QtWidgets.QWidget(objectName="header")
+        h.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        lay = QtWidgets.QHBoxLayout(h)
+        lay.setContentsMargins(12, 0, 12, 0)
+        lay.setSpacing(12)
+        lay.addWidget(QtWidgets.QLabel("Widefield acquisition", objectName="appTitle"))
+        self.nav = QtWidgets.QTabBar()
+        self.nav.setDrawBase(False)
+        self.nav.setExpanding(False)
+        self.nav.setUsesScrollButtons(False)
+        self.nav.setElideMode(QtCore.Qt.TextElideMode.ElideNone)
+        for name in ("Cameras", "Opto stimulation", "Galvo calibration", "Messages"):
+            self.nav.addTab(name)
+        lay.addWidget(self.nav)
+        lay.addStretch(1)
+        lay.addWidget(self._secondary("Theme"))
+        self.theme_box = QtWidgets.QComboBox()
+        for key, t in theme.THEMES.items():
+            self.theme_box.addItem(t.name, key)
+        self.theme_box.setCurrentIndex(max(0, self.theme_box.findData(theme.current().key)))
+        self.theme_box.currentIndexChanged.connect(lambda: self._set_theme(self.theme_box.currentData()))
+        lay.addWidget(self.theme_box)
+        self.state_dot = QtWidgets.QLabel("")
+        self.state_dot.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        lay.addWidget(self.state_dot)
+        self.clock = QtWidgets.QLabel("00:00:00", objectName="clock")
+        lay.addWidget(self.clock)
+        return h
+
+    @staticmethod
+    def _secondary(text):
+        lab = QtWidgets.QLabel(text)
+        lab.setProperty("role", "secondary")
+        return lab
+
+    def _build_toolbar(self):
+        w = QtWidgets.QWidget()
+        lay = QtWidgets.QHBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        self.rec_btn = QtWidgets.QPushButton("Record")
+        self.rec_btn.setProperty("kind", "primary")
+        self.live_btn = QtWidgets.QPushButton("Live")
+        self.stop_btn = QtWidgets.QPushButton("Stop")
+        self.rec_btn.clicked.connect(self._record)
+        self.live_btn.clicked.connect(self._live)
+        self.stop_btn.clicked.connect(self._stop)
+        for b in (self.rec_btn, self.live_btn, self.stop_btn):
+            lay.addWidget(b)
+        self.state_label = QtWidgets.QLabel("")
+        self.state_label.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        lay.addWidget(self.state_label, 1)
+        lay.addWidget(self._secondary("Colour map"))
+        self.cmap_box = QtWidgets.QComboBox()
+        for key, name in theme.COLORMAPS.items():
+            self.cmap_box.addItem(name, key)
+        self.cmap_box.setCurrentIndex(max(0, self.cmap_box.findData(self.cfg["display"].get("colormap", "grey"))))
+        self.cmap_box.currentIndexChanged.connect(lambda: self._set_colormap(self.cmap_box.currentData()))
+        lay.addWidget(self.cmap_box)
+        self._set_icons(theme.current())
+        return w
+
+    def _build_footer(self):
+        f = QtWidgets.QWidget(objectName="footer")
+        f.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        lay = QtWidgets.QHBoxLayout(f)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(18)
+
+        def pair(name):
+            box = QtWidgets.QHBoxLayout()
+            box.setSpacing(5)
+            box.addWidget(QtWidgets.QLabel(name))
+            val = QtWidgets.QLabel("–")
+            val.setProperty("role", "value")
+            box.addWidget(val)
+            lay.addLayout(box)
+            return val
+
+        self.f_frames = pair("Frame")
+        self.progress = QtWidgets.QProgressBar()
+        self.progress.setTextVisible(False)
+        self.progress.setMinimumWidth(160)
+        lay.addWidget(self.progress, 1)
+        self.f_rate = pair("Rate")
+        self.f_queue = pair("Write queue")
+        self.f_dropped = pair("Dropped")
+        self.f_disk = pair("Disk free")
+        self.f_msg = QtWidgets.QLabel("")
+        self.f_msg.setMaximumWidth(520)
+        lay.addWidget(self.f_msg)
+        return f
+
+    def _set_icons(self, t):
+        self.rec_btn.setIcon(theme.icon("record", t.on_accent))
+        self.live_btn.setIcon(theme.icon("play", t.text))
+        self.stop_btn.setIcon(theme.icon("stop", t.text))
+        for b in (self.rec_btn, self.live_btn, self.stop_btn):
+            b.setIconSize(QtCore.QSize(16, 16))
+
+    def _set_theme(self, key):
+        self.cfg["display"]["theme"] = key
+        theme.apply(key)
+
+    def _theme_changed(self, t):
+        self._set_icons(t)
+        self._update_timing()
+        self._draw_targets()
+
+    def _set_colormap(self, name):
+        self.cfg["display"]["colormap"] = name
+        for p in self.panels:
+            p.set_colormap(theme.colormap(name))
+
+    def _flash(self, msg, ms=8000):
+        self.f_msg.setText(msg)
+        QtCore.QTimer.singleShot(ms, lambda m=msg: self.f_msg.text() == m and self.f_msg.clear())
+
     # ------------------------------------------------------------------ left panel
     def _group(self, title):
-        g = QtWidgets.QGroupBox(title)
+        g = theme.Panel(title)
         self.left.addWidget(g)
         return g
 
     def _build_hardware(self):
         g = self._group("Hardware")
-        f = QtWidgets.QFormLayout(g)
+        f = theme.body_layout(g, QtWidgets.QFormLayout)
         hw = self.cfg["hardware"]
         self.hw_cams = QtWidgets.QLabel("starting…")
         self.hw_board = QtWidgets.QLabel("starting…")
         self.hw_laser = QtWidgets.QLabel("")
+        for lab in (self.hw_cams, self.hw_board, self.hw_laser):
+            lab.setTextFormat(QtCore.Qt.TextFormat.RichText)
+            lab.setWordWrap(True)
         f.addRow("Cameras", self.hw_cams)
         f.addRow("Board", self.hw_board)
         f.addRow("Laser", self.hw_laser)
         if "simulated" in hw.values():
-            note = QtWidgets.QLabel("<i>Simulated devices: " + ", ".join(k for k, v in hw.items() if v == "simulated")
-                                    + " (config/widefield.yaml → hardware)</i>")
+            note = self._secondary("Simulated devices: " + ", ".join(k for k, v in hw.items() if v == "simulated")
+                                   + " (config/widefield.yaml → hardware)")
             note.setWordWrap(True)
             f.addRow(note)
 
     def _build_timing(self):
         a = self.cfg["acquisition"]
         g = self._group("Imaging timing")
-        f = QtWidgets.QFormLayout(g)
+        f = theme.body_layout(g, QtWidgets.QFormLayout)
         self.mode = QtWidgets.QComboBox()
         for m in MODES:
             self.mode.addItem(MODE_LABELS[m], m)
@@ -153,6 +311,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.timing_text.setTextFormat(QtCore.Qt.TextFormat.RichText)
         f.addRow(self.timing_text)
         self.diag = pg.PlotWidget()
+        theme.register_plot(self.diag)
         self.diag.setMaximumHeight(150)
         self.diag.setLabel("bottom", "ms")
         self.diag.hideAxis("left")
@@ -166,8 +325,8 @@ class MainWindow(QtWidgets.QMainWindow):
             w.toggled.connect(self._update_timing)
 
     def _build_roi(self):
-        g = self._group("Recording region (drawn on the first camera)")
-        v = QtWidgets.QVBoxLayout(g)
+        g = self._group("Recording region")
+        v = theme.body_layout(g, QtWidgets.QVBoxLayout)
         self.roi_label = QtWidgets.QLabel("")
         v.addWidget(self.roi_label)
         row = QtWidgets.QHBoxLayout()
@@ -179,9 +338,9 @@ class MainWindow(QtWidgets.QMainWindow):
         row.addWidget(self.draw_btn)
         row.addWidget(full)
         v.addLayout(row)
-        hint = QtWidgets.QLabel("<i>Drag the green box, then press the button again to use it. The region grows to "
-                                "steps the camera accepts and is kept symmetric about the sensor middle "
-                                "(dual readout). A shorter region reads out faster.</i>")
+        hint = self._secondary("Drawn on the first camera. Drag the box, then press the button again to use it. "
+                               "The region grows to steps the camera accepts and is kept symmetric about the "
+                               "sensor middle (dual readout). A shorter region reads out faster.")
         hint.setWordWrap(True)
         v.addWidget(hint)
 
@@ -189,10 +348,13 @@ class MainWindow(QtWidgets.QMainWindow):
         a = self.cfg["acquisition"]
         st = self.cfg["storage"]
         g = self._group("Recording")
-        f = QtWidgets.QFormLayout(g)
+        f = theme.body_layout(g, QtWidgets.QFormLayout)
         self.folder = QtWidgets.QLineEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
-        browse = QtWidgets.QPushButton("…")
-        browse.setMaximumWidth(30)
+        browse = QtWidgets.QPushButton()
+        browse.setIcon(theme.icon("folder", theme.current().text))
+        browse.setToolTip("Choose folder")
+        browse.setMaximumWidth(40)
+        self._browse_btn = browse
         browse.clicked.connect(self._browse)
         row = QtWidgets.QHBoxLayout()
         row.addWidget(self.folder)
@@ -220,24 +382,6 @@ class MainWindow(QtWidgets.QMainWindow):
         f.addRow(self.delete_raw)
         self.notes = QtWidgets.QLineEdit()
         f.addRow("Notes", self.notes)
-        row = QtWidgets.QHBoxLayout()
-        self.live_btn = QtWidgets.QPushButton("Live")
-        self.rec_btn = QtWidgets.QPushButton("Record")
-        self.stop_btn = QtWidgets.QPushButton("Stop")
-        self.live_btn.setStyleSheet("background:#2e7d32;color:white;font-weight:bold;padding:6px")
-        self.rec_btn.setStyleSheet("background:#c62828;color:white;font-weight:bold;padding:6px")
-        self.stop_btn.setStyleSheet("font-weight:bold;padding:6px")
-        self.live_btn.clicked.connect(self._live)
-        self.rec_btn.clicked.connect(self._record)
-        self.stop_btn.clicked.connect(self._stop)
-        for b in (self.live_btn, self.rec_btn, self.stop_btn):
-            row.addWidget(b)
-        f.addRow(row)
-        self.state_label = QtWidgets.QLabel("")
-        self.state_label.setWordWrap(True)
-        f.addRow(self.state_label)
-        self.progress = QtWidgets.QProgressBar()
-        f.addRow(self.progress)
 
     # ------------------------------------------------------------------ settings → params
     def _params(self):
@@ -275,17 +419,19 @@ class MainWindow(QtWidgets.QMainWindow):
             self.fps.setValue(sched.fps)
         self.exp.blockSignals(False)
         self.fps.blockSignals(False)
-        self.exp.setReadOnly(params.enforce == "fps")
-        self.fps.setReadOnly(params.enforce == "exposure")
         for w, ro in ((self.exp, params.enforce == "fps"), (self.fps, params.enforce == "exposure")):
-            w.setStyleSheet("color:#9e9e9e" if ro else "")
+            w.setReadOnly(ro)
+            w.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons if ro
+                               else QtWidgets.QAbstractSpinBox.ButtonSymbols.UpDownArrows)
+            w.setToolTip("Computed maximum (the other value is enforced)" if ro else "")
+            theme.repolish(w)
         self.guard.setEnabled(params.mode == "minimal_crosstalk")
         self.sim_led.setEnabled(params.mode == "simultaneous")
-        html = sched.describe().replace("\n", "<br>")
+        html = theme.secondary(sched.describe().replace("\n", "<br>"))
         if sched.errors:
-            html += "<br><span style='color:#e53935'>" + "<br>".join(sched.errors) + "</span>"
+            html += "<br>" + theme.span("error", "<br>".join(sched.errors))
         if sched.warnings:
-            html += "<br><span style='color:#ffa000'>" + "<br>".join(sched.warnings) + "</span>"
+            html += "<br>" + theme.span("warning", "<br>".join(sched.warnings))
         self.timing_text.setText(html)
         self._draw_diagram(sched)
         roi = params.roi or full_roi(self.engine.sensor)
@@ -303,6 +449,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _draw_diagram(self, sched):
         self.diag.clear()
+        t = theme.current()
         if not sched.cameras:
             return
         d = diagram(sched, 2)
@@ -313,10 +460,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 poly = pg.QtWidgets.QGraphicsPolygonItem(QtGui.QPolygonF([
                     QtCore.QPointF(t0, y), QtCore.QPointF(t_first_end, y), QtCore.QPointF(t_end, y + 0.7),
                     QtCore.QPointF(t_all, y + 0.7)]))
-                poly.setPen(pg.mkPen("#bdbdbd"))
-                poly.setBrush(pg.mkBrush(150, 150, 150, 60))
+                poly.setPen(pg.mkPen(t.text2))
+                c = QtGui.QColor(t.text2)
+                c.setAlpha(50)
+                poly.setBrush(pg.mkBrush(c))
                 self.diag.addItem(poly)
-            label = pg.TextItem(f"cam {self.cfg['cameras'][cam['camera']]['suffix']}", color="#bdbdbd", anchor=(1, 0))
+            label = pg.TextItem(f"cam {self.cfg['cameras'][cam['camera']]['suffix']}", color=t.text2, anchor=(1, 0))
             label.setPos(0, y)
             self.diag.addItem(label)
             y += 1
@@ -364,14 +513,14 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _start_placing(self, shape):
         self._placing = shape
-        self.tabs.setCurrentIndex(0)
-        self.statusBar().showMessage(f"Click on the {self.cfg['cameras'][0]['suffix']} image to place a {shape}.")
+        self.nav.setCurrentIndex(0)
+        self._flash(f"Click on the {self.cfg['cameras'][0]['suffix']} image to place a {shape}.", 60000)
 
     def _image_clicked(self, x, y):
         if self._placing:
             self.opto.add_target(self._placing, x, y)
             self._placing = None
-            self.statusBar().clearMessage()
+            self.f_msg.clear()
         elif self.calib.click_aim.isChecked():
             self.calib.aim_at(x, y)
             self.panels[0].set_aim((x, y))
@@ -408,6 +557,8 @@ class MainWindow(QtWidgets.QMainWindow):
             info = self.engine.start_recording(self._params(), self.duration.value(), self.notes.text())
             self.state_label.setText(f"Recording {info['names']['base']}…")
             self.progress.setMaximum(info["frames"])
+            self.progress.setValue(0)
+            self._rec_t0 = time.time()
         except Exception as error:
             self._error(error)
 
@@ -443,33 +594,75 @@ class MainWindow(QtWidgets.QMainWindow):
             prog = [self.engine.cam_progress[c].get("written", 0) for c in self.engine.job.get("cams", [])] \
                 if self.engine.job else []
             if prog:
+                n = self.engine.job["n_frames"]
+                self.progress.setMaximum(n)
                 self.progress.setValue(min(prog))
                 q = max(self.engine.cam_progress[c].get("queue", 0) for c in self.engine.job["cams"])
-                self.state_label.setText(f"Recording {self.engine.job['names']['base']}: {min(prog)} of "
-                                         f"{self.engine.job['n_frames']} frames written, write queue {q}")
+                self.f_frames.setText(f"{min(prog):,} / {n:,}")
+                self.f_queue.setText(str(q))
+                self.state_label.setText(f"Recording {self.engine.job['names']['base']}")
         elif before == "recording" and state == "idle":
             r = self.engine.last_result or {}
             probs = r.get("problems")
-            self.state_label.setText("<span style='color:%s'>%s</span>" % (
-                "#ffa000" if probs else "#43a047", "; ".join(probs) if probs else "Saved, all frames complete."))
+            cams = (r.get("cameras") or {}).values()
+            self._last_dropped = sum(int(c.get("gaps", 0)) + int(c.get("missing", 0)) for c in cams)
+            written = [int(c.get("written", 0)) for c in cams]
+            if written:
+                self.progress.setValue(min(min(written), self.progress.maximum()))
+                self.f_frames.setText(f"{min(written):,} / {int(r.get('frames_planned', min(written))):,}")
+            self.f_dropped.setText(str(self._last_dropped))
+            self.f_queue.setText("0")
+            self._rec_t0 = None
+            self.state_label.setText(theme.span("warning", "; ".join(probs)) if probs
+                                     else theme.span("ok", "Saved, all frames complete."))
         elif state == "live":
-            self.state_label.setText("Live (nothing is saved)")
+            self.state_label.setText(theme.secondary("Live, nothing is saved"))
         elif before == "live" and state == "idle":
-            self.state_label.setText("Stopped.")
+            self.state_label.setText(theme.secondary("Stopped."))
+        self._update_header(state)
         cams = [c for c in self.engine.cam_info if c]
-        self.hw_cams.setText(", ".join(c["model"] for c in cams) if cams else "starting…")
-        self.hw_board.setText(self.engine.board_label or "starting…")
+        self._set_hw(self.hw_cams, ("ok", "Connected") if cams else ("idle", "Starting"),
+                     ", ".join(c["model"] for c in cams))
+        self._set_hw(self.hw_board, ("ok", "Connected") if self.engine.board_label else ("idle", "Starting"),
+                     self.engine.board_label or "")
         ls = self.engine.laser.status()
-        self.hw_laser.setText(f"{ls['label']}: {'connected' if ls['connected'] else 'not connected'}, "
-                              f"{'EMISSION ON' if ls['emission'] else 'emission off'}, {ls['power_mw']:.1f} mW "
-                              f"(max {ls['max_mw']:.0f})")
+        status = ("warning", "Emission on") if ls["emission"] else \
+            (("ok", "Connected") if ls["connected"] else ("error", "Not connected"))
+        self._set_hw(self.hw_laser, status, f"{ls['label']}, {ls['power_mw']:.1f} mW (max {ls['max_mw']:.0f})")
         if len(self.engine.messages) != self._n_msgs:
             for m in self.engine.messages[self._n_msgs:]:
-                self.log.appendPlainText(m)
-                self.statusBar().showMessage(m.split("\n")[0], 8000)
+                self.log.appendPlainText(time.strftime("%H:%M:%S  ") + m)
+                self._flash(m.split("\n")[0])
             self._n_msgs = len(self.engine.messages)
         if state == "idle" and before == "starting":
             self._update_timing()
+
+    def _set_hw(self, label, status, detail):
+        text = theme.dot(*status) + (f"&nbsp;&nbsp;{theme.secondary(detail)}" if detail else "")
+        if label.text() != text:
+            label.setText(text)
+
+    def _update_header(self, state):
+        kinds = {"recording": ("ok", "Recording"), "live": ("accent", "Live"), "calibrating": ("warning", "Calibrating"),
+                 "starting": ("idle", "Starting"), "idle": ("idle", "Idle")}
+        kind, word = kinds.get(state, ("idle", state.capitalize()))
+        text = theme.dot(kind, word)
+        if self.state_dot.text() != text:
+            self.state_dot.setText(text)
+        el = int(time.time() - self._rec_t0) if (self._rec_t0 and state == "recording") else 0
+        self.clock.setText(f"{el // 3600:02d}:{el // 60 % 60:02d}:{el % 60:02d}")
+        if self._sched is not None:
+            self.f_rate.setText(f"{self._sched.fps:.1f} Hz")
+        if state != "recording" and self._last_dropped is None:
+            self.f_dropped.setText("–")
+        now = time.time()
+        if now - self._disk_t > 2:
+            self._disk_t = now
+            try:
+                free = shutil.disk_usage(self.folder.text()).free
+                self.f_disk.setText(f"{free / 1e9:,.0f} GB")
+            except OSError:
+                self.f_disk.setText("–")
 
     def closeEvent(self, ev):
         if self.engine.state == "recording":

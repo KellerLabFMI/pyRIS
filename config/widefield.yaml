@@ -112,6 +112,9 @@ calibration:
   exposure_ms: 10.0
   min_snr: 8.0
   model: poly2
+display:
+  theme: carbon  # carbon | graphite; also switchable in the window header
+  colormap: grey  # grey | magma
 simulation:
   true_volts_to_px:
   - - 180.0

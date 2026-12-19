@@ -107,6 +107,17 @@ affine with fewer than 8 points), plus an affine map camera B → camera A from 
 `config/galvo_calibration.yaml` and copied with every recording that stimulates.
 Simulated test: 25 points, 0.04 px rms error.
 
+## 7a. Look (gui/theme.py)
+
+Follows the lab's Scope Control style sheets. One `Theme` per palette (Carbon: near-black with a
+violet accent; Graphite: dark grey with a cyan accent), applied as one Qt style sheet plus a
+re-colour of every registered pyqtgraph widget, so the theme switches while running. Rules taken
+from the design: 13 px text, numbers in a monospaced font, 4 px corners, 32 px controls, filled
+panels with the title in a strip, one filled main button (Record), underline tabs, status as a dot
+plus a word, a thin progress bar, ColorBrewer Set2 for plot lines and targets, grey or magma for
+images (images sit on black), Phosphor icons. Status colours come from `theme.span()` and
+`theme.dot()`; no colour is written in the other GUI files.
+
 ## 8. Safety
 
 - All TTLs low and galvos parked on stop, on errors (board thread `finally`), and on close.

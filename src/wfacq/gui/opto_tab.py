@@ -10,6 +10,7 @@ from PyQt6 import QtCore, QtWidgets
 
 from ..engine import opto as opto_mod
 from .image_panel import TARGET_COLORS
+from . import theme
 
 T_COLS = ["name", "shape", "x", "y", "radius", "width", "height", "fill", "spacing_px"]
 E_COLS = ["start_s", "targets", "pulse_ms", "freq_hz", "n_pulses", "power_mw", "repeats", "repeat_interval_s",
@@ -27,8 +28,8 @@ class OptoTab(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
 
         # --- targets
-        tg = QtWidgets.QGroupBox("Targets (click on the camera image to place; drag to move)")
-        tl = QtWidgets.QVBoxLayout(tg)
+        tg = theme.Panel("Targets (click on the camera image to place; drag to move)")
+        tl = theme.body_layout(tg)
         row = QtWidgets.QHBoxLayout()
         for shape, text in (("point", "Add point"), ("circle", "Add circle"), ("rect", "Add rectangle")):
             b = QtWidgets.QPushButton(text)
@@ -52,8 +53,8 @@ class OptoTab(QtWidgets.QWidget):
         lay.addWidget(tg, 2)
 
         # --- events
-        eg = QtWidgets.QGroupBox("Stimulation sequence (times from the first frame)")
-        el = QtWidgets.QVBoxLayout(eg)
+        eg = theme.Panel("Stimulation sequence (times from the first frame)")
+        el = theme.body_layout(eg)
         row = QtWidgets.QHBoxLayout()
         add = QtWidgets.QPushButton("Add event")
         add.clicked.connect(self._add_event)
@@ -78,6 +79,7 @@ class OptoTab(QtWidgets.QWidget):
         self.result.setWordWrap(True)
         el.addWidget(self.result)
         self.plot = pg.PlotWidget()
+        theme.register_plot(self.plot)
         self.plot.setLabel("bottom", "time from first frame (s)")
         self.plot.setLabel("left", "target")
         self.plot.setMaximumHeight(170)
@@ -162,7 +164,7 @@ class OptoTab(QtWidgets.QWidget):
             else:
                 setattr(t, k, float(value))
         except ValueError as error:
-            self.result.setText(f"<span style='color:#e53935'>{error}</span>")
+            self.result.setText(theme.span("error", str(error)))
         self.refresh()
 
     def _delete_target(self):
@@ -205,7 +207,7 @@ class OptoTab(QtWidgets.QWidget):
             else:
                 setattr(e, k, float(text))
         except ValueError as error:
-            self.result.setText(f"<span style='color:#e53935'>{error}</span>")
+            self.result.setText(theme.span("error", str(error)))
         self.refresh()
 
     def _generate(self):
@@ -244,7 +246,7 @@ class OptoTab(QtWidgets.QWidget):
             v = self.engine.aim_pixel(t.x, t.y)
             self.result.setText(f"Galvos at {v[0]:.3f}, {v[1]:.3f} V (laser closed).")
         except Exception as error:
-            self.result.setText(f"<span style='color:#e53935'>{error}</span>")
+            self.result.setText(theme.span("error", str(error)))
 
     def _test_pulse(self):
         i = self.selected_target()
@@ -255,7 +257,7 @@ class OptoTab(QtWidgets.QWidget):
             self.engine.aim_pixel(t.x, t.y, laser=True)
             QtCore.QTimer.singleShot(50, lambda: self.engine.set_static(laser=False))
         except Exception as error:
-            self.result.setText(f"<span style='color:#e53935'>{error}</span>")
+            self.result.setText(theme.span("error", str(error)))
 
     def check(self, duration_s=None):
         sched = self.engine.plan()
@@ -275,13 +277,13 @@ class OptoTab(QtWidgets.QWidget):
                 ys += [k, k + 0.8, k + 0.8, k, np.nan]
             self.plot.plot(xs, ys, pen=pg.mkPen(TARGET_COLORS[k % len(TARGET_COLORS)], width=1.5), connect="finite")
         if errors:
-            self.result.setText("<span style='color:#e53935'>" + "<br>".join(errors) + "</span>")
+            self.result.setText(theme.span("error", "<br>".join(errors)))
         elif self.plan.events:
             self.result.setText(
-                f"<span style='color:#43a047'>OK: {len(self.plan.events)} events, {len(table.log)} laser segments, "
+                theme.span("ok", f"OK: {len(self.plan.events)} events, {len(table.log)} laser segments, "
                 f"power {table.powers_used} mW, last pulse at "
                 f"{(table.laser_off.max() / rate if len(table.laser_off) else 0):.2f} s "
-                f"(recording {duration_s:.1f} s at {sched.fps:.2f} Hz).</span>")
+                f"(recording {duration_s:.1f} s at {sched.fps:.2f} Hz)."))
         else:
             self.result.setText("No stimulation planned.")
         return errors

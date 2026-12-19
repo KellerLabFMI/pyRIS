@@ -23,6 +23,17 @@ the Silicon Software (Basler) ME4 Camera Link runtime, and the NI-DAQmx driver.
 Then set `hardware:` in [config/widefield.yaml](config/widefield.yaml) to `pco`, `ni` and `obis`,
 and check the line names and COM port there.
 
+## Look
+
+The window follows the lab's Scope Control design: page tabs in the header with the run state and
+elapsed time, settings panels on the left, Record / Live / Stop above the pages, and a status footer
+(frames, rate, write queue, dropped frames, free disk). Two themes, Carbon and Graphite, are in
+`src/wfacq/gui/theme.py`; pick one in the header (remembered in `config/session.yaml`, default in
+`display.theme`). The design uses the Source Sans 3 and JetBrains Mono fonts; where they are not
+installed the program falls back to Segoe UI and Consolas.
+
+![Cameras, Carbon](docs/screenshots/cameras.png)
+
 ## What it does
 
 | Feature | Where |
@@ -39,6 +50,7 @@ and check the line names and COM port there.
 | Digital output high while a recording acquires, low once it is complete (or stopped) | `board.acquisition_active_line` |
 | Galvo calibration with a fluorescent slide: galvo volts ↔ camera pixels, plus camera-to-camera registration | "Galvo calibration" tab |
 | Click on the image to aim the galvos; test pulse on a target | both tabs |
+| Carbon and Graphite themes (lab Scope Control design), switchable while running; grey or magma image colour map | window header, toolbar |
 
 ## Imaging modes
 

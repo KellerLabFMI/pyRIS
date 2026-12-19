@@ -7,6 +7,7 @@ import pyqtgraph as pg
 from PyQt6 import QtCore, QtWidgets
 
 from ..engine.calibration import apply_map
+from . import theme
 
 
 class CalibTab(QtWidgets.QWidget):
@@ -20,12 +21,15 @@ class CalibTab(QtWidgets.QWidget):
         left = QtWidgets.QVBoxLayout(holder)
         lay.addWidget(holder, 1)
 
-        g = QtWidgets.QGroupBox("Automatic calibration")
-        f = QtWidgets.QFormLayout(g)
-        f.addRow(QtWidgets.QLabel(
+        g = theme.Panel("Automatic calibration")
+        f = theme.body_layout(g, QtWidgets.QFormLayout)
+        intro = QtWidgets.QLabel(
             "Put a thin fluorescent slide in the imaging plane and focus on it. The galvos step over a grid, the "
             "laser flashes once per frame, and the cameras find the spot. Positions are stored in sensor pixels, "
-            "so the calibration holds for any ROI and binning."))
+            "so the calibration holds for any ROI and binning.")
+        intro.setWordWrap(True)
+        intro.setProperty("role", "secondary")
+        f.addRow(intro)
         self.camera = QtWidgets.QComboBox()
         self.camera.addItems([c["suffix"] for c in engine.cfg["cameras"]])
         self.camera.setCurrentIndex(int(cc["camera"]))
@@ -53,12 +57,13 @@ class CalibTab(QtWidgets.QWidget):
         if engine.cfg["hardware"]["camera"] == "simulated":
             f.addRow(self.slide)
         self.run = QtWidgets.QPushButton("Run calibration")
+        self.run.setProperty("kind", "primary")
         self.run.clicked.connect(self._run)
         f.addRow(self.run)
         left.addWidget(g)
 
-        m = QtWidgets.QGroupBox("Manual galvo control (laser closed unless ticked)")
-        mf = QtWidgets.QFormLayout(m)
+        m = theme.Panel("Manual galvo control (laser closed unless ticked)")
+        mf = theme.body_layout(m, QtWidgets.QFormLayout)
         self.gx = self._spin(0, -10, 10)
         self.gy = self._spin(0, -10, 10)
         self.laser_on = QtWidgets.QCheckBox("Laser TTL open (CAUTION)")
@@ -82,6 +87,7 @@ class CalibTab(QtWidgets.QWidget):
         left.addStretch(1)
 
         self.plot = pg.PlotWidget(title="Spots (sensor px): measured o, fit +")
+        theme.register_plot(self.plot)
         self.plot.invertY(True)
         self.plot.setAspectLocked(True)
         lay.addWidget(self.plot, 2)
@@ -104,13 +110,13 @@ class CalibTab(QtWidgets.QWidget):
             self.engine.cfg["calibration"]["model"] = self.model.currentText()
             self.status.setText(f"Calibrating: {info['points']} points, about {info['seconds']:.1f} s…")
         except Exception as error:
-            self.status.setText(f"<span style='color:#e53935'>{error}</span>")
+            self.status.setText(theme.span("error", str(error)))
 
     def _move(self):
         try:
             self.engine.set_static(galvo=(self.gx.value(), self.gy.value()), laser=self.laser_on.isChecked())
         except Exception as error:
-            self.status.setText(f"<span style='color:#e53935'>{error}</span>")
+            self.status.setText(theme.span("error", str(error)))
 
     def _park(self):
         self.laser_on.setChecked(False)
@@ -123,13 +129,13 @@ class CalibTab(QtWidgets.QWidget):
             self.gy.setValue(v[1])
             self.status.setText(f"Aimed at sensor px {sx:.0f}, {sy:.0f}: {v[0]:.3f}, {v[1]:.3f} V")
         except Exception as error:
-            self.status.setText(f"<span style='color:#e53935'>{error}</span>")
+            self.status.setText(theme.span("error", str(error)))
 
     def calibration_finished(self, result):
         if result is None:
             return
         if result.get("calibration") is None:
-            self.status.setText(f"<span style='color:#e53935'>Calibration failed: {result.get('error')}</span>")
+            self.status.setText(theme.span("error", f"Calibration failed: {result.get('error')}"))
         self.show_calibration(result)
 
     def show_calibration(self, result=None):
@@ -143,14 +149,14 @@ class CalibTab(QtWidgets.QWidget):
                 pts = [s for s in spots if s]
                 if pts:
                     self.plot.plot([s["sx"] for s in pts], [s["sy"] for s in pts], pen=None, symbol="o", symbolSize=6,
-                                   symbolBrush=None, symbolPen=["#4fc3f7", "#ffb74d"][c % 2])
+                                   symbolBrush=None, symbolPen=theme.SET2[c % 2])
         if cal is not None:
             pts = np.array(cal.points)
             if len(pts):
                 fit = apply_map(cal.volts_to_px, pts[:, :2])
                 self.plot.plot(pts[:, 2], pts[:, 3], pen=None, symbol="o", symbolSize=8, symbolBrush=None,
-                               symbolPen="#4fc3f7")
-                self.plot.plot(fit[:, 0], fit[:, 1], pen=None, symbol="+", symbolSize=10, symbolPen="#e0e0e0")
+                               symbolPen=theme.SET2[0])
+                self.plot.plot(fit[:, 0], fit[:, 1], pen=None, symbol="+", symbolSize=10, symbolPen=theme.current().text)
             if not (result and result.get("error")):
                 self.status.setText(cal.summary())
         elif not result:

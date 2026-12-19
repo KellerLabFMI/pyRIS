@@ -115,6 +115,10 @@ DEFAULTS: dict = {
         "min_snr": 8.0,
         "model": "poly2",  # affine | poly2
     },
+    "display": {
+        "theme": "carbon",  # carbon | graphite (switch in the window header)
+        "colormap": "grey",  # grey | magma
+    },
     "simulation": {
         "true_volts_to_px": [[180.0, 8.0, 1024.0], [-6.0, 175.0, 1024.0]],
         "spot_sigma_px": 6.0,
@@ -147,7 +151,7 @@ def load_config(path: str | Path | None = None) -> dict:
     return cfg
 
 
-SESSION_KEYS = ("save_folder", "acquisition", "storage")
+SESSION_KEYS = ("save_folder", "acquisition", "storage", "display")
 
 
 def save_session(cfg: dict) -> None:
