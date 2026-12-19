@@ -57,15 +57,18 @@ def _unlock(f):
         fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
-def recording_names(cfg: dict, stack_id: int) -> dict:
+def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None) -> dict:
+    """File names of one recording. suffixes: one per channel (default: one per camera)."""
     folder = resolve_path(cfg, cfg["save_folder"])
     base = f"{cfg['file_prefix']}{stack_id}"
     out = {"folder": folder, "base": base}
-    for i, cam in enumerate(cfg["cameras"]):
-        stem = folder / f"{base}_{cam['suffix']}"
+    if suffixes is None:
+        suffixes = [cam["suffix"] for cam in cfg["cameras"]]
+    for i, suffix in enumerate(suffixes):
+        stem = folder / f"{base}_{suffix}"
         out[f"wid{i}"] = stem.with_suffix(".wid")
         out[f"wii{i}"] = stem.with_suffix(".wii")
-        out[f"frames{i}"] = folder / f"{base}_{cam['suffix']}_frames.csv"
+        out[f"frames{i}"] = folder / f"{base}_{suffix}_frames.csv"
     out["json"] = folder / f"{base}_acq.json"
     out["stim"] = folder / f"{base}_stim.csv"
     out["opto"] = folder / f"{base}_opto.yaml"

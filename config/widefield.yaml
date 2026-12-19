@@ -42,11 +42,17 @@ sensor:
   frame_overhead_us: 20
   trigger_delay_us: 0
   fifo_frames: 2000
-leds:
+leds:  # suffix: file name of this LED's channel when multiplexed on one camera; center/fwhm: LED spectrum
 - name: LED 470
   do_line: port0/line2
+  suffix: ch525
+  center_nm: 470
+  fwhm_nm: 25
 - name: LED 565
   do_line: port0/line3
+  suffix: ch610
+  center_nm: 565
+  fwhm_nm: 30
 led_limits:
   max_rate_hz: 1000
   min_on_us: 100
@@ -82,6 +88,9 @@ laser:
   max_power_mw: 50.0
   min_pulse_us: 20
 acquisition:
+  channel_mode: separate  # separate (one channel per camera) | single | multiplexed (one camera, LEDs alternate)
+  single: {camera: 0, led: 0}
+  multiplexed: {camera: 0, leds: [0, 1]}
   mode: minimal_crosstalk
   enforce: exposure
   exposure_ms: 9.0

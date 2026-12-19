@@ -1,0 +1,498 @@
+"""Spectra and filters: does a microscope set-up suit the fluorophores and opsin being used?
+
+Model (all curves on a 1 nm grid, 300-900 nm):
+  LED            Gaussian (centre, FWHM) from config `leds`
+  filter         band-pass, long-pass, short-pass or multi-band: transmission `t_max` in the
+                 bands with soft edges (`edge_nm` wide), `od` blocking outside; or measured
+                 transmission imported from a CSV
+  dichroic       long-pass edge: transmits above the edge, reflects below (or measured)
+  fluorophore    excitation and emission spectra (approximate built-in ones, or measured
+                 spectra imported from a CSV, for example exported from FPbase)
+  opsin          activation spectrum
+
+Light paths of one microscope:
+  excitation of LED j  = LED_j x excitation filter_j x main dichroic (reflect)
+  camera c detection   = main dichroic (transmit) x [camera splitter (transmit or reflect)]
+                         x emission filter_c
+  laser                = a line at laser.wavelength_nm
+
+For each channel (camera + LED + fluorophore) the report gives:
+  excitation   how well the delivered LED light matches the fluorophore's excitation
+               (1 = all light at the excitation peak)
+  collection   fraction of the emitted light that reaches the camera
+  crosstalk    signal from every other fluorophore in this channel, relative to the
+               channel's own signal (equal brightness and expression assumed)
+  bleed-through of the excitation light and of the opto laser into the camera (as OD)
+  opsin        activation of the opsin by the imaging light (should be low) and by the laser
+               (should be high)
+
+The built-in spectra are approximations from published peak wavelengths and shapes; they are
+good for choosing filters, not for quantitative unmixing. Import measured spectra for that.
+No Qt here (engine rule).
+"""
+
+from __future__ import annotations
+
+import copy
+import csv
+import math
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+WL = np.arange(300.0, 901.0, 1.0)
+
+# ---------------------------------------------------------------------------- built-in spectra
+# name: (kind, excitation peak, (ex sigma blue side, red side), emission peak, (em sigma blue, red),
+#        extra excitation peaks [(nm, relative height, sigma)], note)
+_LIB = {
+    # green
+    "EGFP": ("fluorophore", 488, (28, 12), 507, (10, 28), [(400, 0.08, 20)], "Patterson 2001"),
+    "GCaMP6s / 6f (Ca-bound)": ("fluorophore", 497, (30, 12), 515, (10, 28), [(400, 0.15, 18)], "Chen 2013"),
+    "jGCaMP7 / 8": ("fluorophore", 497, (30, 12), 515, (10, 28), [(400, 0.15, 18)], "Dana 2019, Zhang 2023"),
+    "GCaMP isosbestic (405 nm)": ("fluorophore", 410, (20, 25), 515, (10, 28), [], "Ca-independent excitation"),
+    "iGluSnFR": ("fluorophore", 493, (30, 12), 516, (10, 28), [], "Marvin 2013"),
+    "GRAB-DA / GRAB-NE (GFP based)": ("fluorophore", 495, (30, 12), 515, (10, 28), [], "Sun 2018"),
+    "Flavoprotein autofluorescence": ("fluorophore", 450, (35, 30), 530, (25, 45), [], "broad, weak"),
+    "YFP / Venus": ("fluorophore", 515, (28, 12), 528, (10, 28), [], ""),
+    # red
+    "jRGECO1a": ("fluorophore", 562, (35, 14), 589, (12, 35), [(450, 0.12, 25)], "Dana 2016"),
+    "jRCaMP1b": ("fluorophore", 570, (35, 14), 600, (12, 35), [], "Dana 2016"),
+    "tdTomato": ("fluorophore", 554, (30, 14), 581, (12, 35), [(520, 0.6, 12)], "Shaner 2004"),
+    "mCherry": ("fluorophore", 587, (35, 14), 610, (14, 40), [], "Shaner 2004"),
+    "mScarlet": ("fluorophore", 569, (30, 14), 594, (12, 35), [], "Bindels 2017"),
+    "jRGECO / R-CaMP isosbestic": ("fluorophore", 520, (30, 25), 590, (12, 35), [], ""),
+    # opsins (activation spectra)
+    "ChR2 (H134R)": ("opsin", 470, (40, 35), None, None, [], "Nagel 2003; activates 400-520 nm"),
+    "Chronos": ("opsin", 500, (45, 35), None, None, [], "Klapoetke 2014"),
+    "CoChR": ("opsin", 480, (45, 40), None, None, [], "Klapoetke 2014"),
+    "ChrimsonR": ("opsin", 590, (55, 35), None, None, [(470, 0.3, 40)], "Klapoetke 2014; blue shoulder"),
+    "ChRmine": ("opsin", 520, (50, 50), None, None, [], "Marshel 2019; broad"),
+    "ReaChR": ("opsin", 590, (55, 35), None, None, [], "Lin 2013"),
+    "GtACR1": ("opsin", 515, (45, 35), None, None, [], "Govorunova 2015 (inhibitory)"),
+    "GtACR2 / stGtACR2": ("opsin", 470, (40, 30), None, None, [], "Govorunova 2015 (inhibitory)"),
+    "eNpHR3.0": ("opsin", 590, (45, 30), None, None, [], "Gradinaru 2010 (inhibitory)"),
+    "ArchT / eArch3.0": ("opsin", 566, (45, 30), None, None, [], "Han 2011 (inhibitory)"),
+    "Jaws": ("opsin", 600, (50, 40), None, None, [], "Chuong 2014 (inhibitory)"),
+}
+
+
+def _skew_gauss(peak, sig):
+    left, right = sig
+    s = np.where(WL < peak, left, right)
+    return np.exp(-0.5 * ((WL - peak) / s) ** 2)
+
+
+@dataclass
+class Dye:
+    name: str
+    kind: str  # fluorophore | opsin
+    ex: np.ndarray
+    em: np.ndarray | None
+    source: str = "built-in (approximate)"
+    note: str = ""
+
+    @property
+    def ex_peak(self) -> float:
+        return float(WL[int(np.argmax(self.ex))])
+
+    @property
+    def em_peak(self) -> float | None:
+        return None if self.em is None else float(WL[int(np.argmax(self.em))])
+
+
+def builtin_dyes() -> dict[str, Dye]:
+    out = {}
+    for name, (kind, exp, exs, emp, ems, extra, note) in _LIB.items():
+        ex = _skew_gauss(exp, exs)
+        for nm, rel, sg in extra:
+            ex = np.maximum(ex, rel * _skew_gauss(nm, (sg, sg)))
+        em = _skew_gauss(emp, ems) if emp else None
+        out[name] = Dye(name, kind, ex / ex.max(), None if em is None else em / em.max(), note=note)
+    return out
+
+
+def _resample(wl, values) -> np.ndarray:
+    wl = np.asarray(wl, float)
+    v = np.asarray(values, float)
+    order = np.argsort(wl)
+    out = np.interp(WL, wl[order], v[order], left=0.0, right=0.0)
+    if np.nanmax(out) > 1.5:  # given in percent
+        out = out / 100.0
+    return np.clip(np.nan_to_num(out), 0, None)
+
+
+def read_spectrum_csv(path) -> dict[str, np.ndarray]:
+    """Columns: wavelength, then one or more curves. Returns {column name: values on WL}.
+
+    Works with the CSV the FPbase spectra viewer exports ("wavelength, X ex, X em, ...") and with
+    filter transmission files from Chroma / Semrock (wavelength, transmission in 0-1 or %).
+    """
+    rows = []
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        sample = f.read(4096)
+        f.seek(0)
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t ") if sample else csv.excel
+        for r in csv.reader(f, dialect):
+            rows.append([c.strip() for c in r if c.strip() != ""])
+    header = None
+    data = []
+    for r in rows:
+        try:
+            data.append([float(x) for x in r])
+        except ValueError:
+            if not data:
+                header = r
+    if not data:
+        raise ValueError(f"{path}: no numbers found")
+    width = min(len(r) for r in data)
+    arr = np.array([r[:width] for r in data], float)
+    names = (header or [])[:width]
+    names = names + [f"col{i}" for i in range(len(names), width)]
+    return {names[i] or f"col{i}": _resample(arr[:, 0], arr[:, i]) for i in range(1, width)}
+
+
+def dye_from_csv(path, name: str | None = None, kind: str = "fluorophore") -> Dye:
+    cols = read_spectrum_csv(path)
+    ex = em = None
+    for col, v in cols.items():
+        low = col.lower()
+        if re.search(r"\b(ex|exc|excitation|abs|absorption|action|activation)\b", low) and "2p" not in low:
+            ex = v if ex is None else ex
+        elif re.search(r"\b(em|emission)\b", low):
+            em = v if em is None else em
+    vals = list(cols.values())
+    if ex is None:
+        ex = vals[0]
+    if em is None and kind == "fluorophore" and len(vals) > 1:
+        em = vals[1]
+    ex = ex / max(ex.max(), 1e-12)
+    if em is not None:
+        em = em / max(em.max(), 1e-12)
+    return Dye(name or Path(path).stem, kind, ex, em, source=f"imported from {Path(path).name}")
+
+
+# ---------------------------------------------------------------------------- filters
+@dataclass
+class Component:
+    name: str
+    type: str  # bandpass | longpass | shortpass | multiband | dichroic | measured
+    bands: list = field(default_factory=list)  # [[lo, hi], ...] for bandpass / multiband
+    edge: float | None = None  # long/short pass edge, dichroic edge (transmits above)
+    t_max: float = 0.95
+    od: float = 6.0
+    edge_nm: float = 2.0  # 10-90 % edge width
+    measured: list | None = None  # [[nm, T], ...] for type measured (or dichroic with data)
+
+    def transmission(self) -> np.ndarray:
+        floor = 10.0 ** (-self.od)
+        k = max(self.edge_nm, 0.2) / 4.4  # logistic: 10-90 % over edge_nm
+
+        def rise(at):
+            return 1.0 / (1.0 + np.exp(np.clip(-(WL - at) / k, -60, 60)))
+
+        if self.measured:
+            m = np.asarray(self.measured, float)
+            return np.clip(_resample(m[:, 0], m[:, 1]), floor, 1.0)
+        if self.type in ("longpass", "dichroic"):
+            t = rise(float(self.edge))
+        elif self.type == "shortpass":
+            t = 1.0 - rise(float(self.edge))
+        else:
+            t = np.zeros_like(WL)
+            for lo, hi in self.bands:
+                t = np.maximum(t, rise(float(lo)) * (1.0 - rise(float(hi))))
+        return np.clip(self.t_max * t, floor, 1.0)
+
+    def reflection(self) -> np.ndarray:
+        """Dichroics: what is not transmitted is reflected (losses ignored)."""
+        t = self.transmission() / max(self.t_max, 1e-9)
+        return np.clip(0.98 * (1.0 - t), 10.0 ** (-self.od) if self.type != "dichroic" else 1e-3, 1.0)
+
+    def describe(self) -> str:
+        if self.measured:
+            return f"measured ({len(self.measured)} points)"
+        if self.type in ("longpass", "shortpass", "dichroic"):
+            return f"{self.type} {self.edge:g} nm"
+        return f"{self.type} " + ", ".join(f"{lo:g}-{hi:g}" for lo, hi in self.bands)
+
+    def to_dict(self) -> dict:
+        d = {"name": self.name, "type": self.type, "t_max": self.t_max, "od": self.od, "edge_nm": self.edge_nm}
+        if self.bands:
+            d["bands"] = [[float(a), float(b)] for a, b in self.bands]
+        if self.edge is not None:
+            d["edge"] = float(self.edge)
+        if self.measured:
+            d["measured"] = [[float(a), round(float(b), 5)] for a, b in self.measured]
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Component":
+        return cls(name=d["name"], type=d.get("type", "bandpass"), bands=[list(b) for b in d.get("bands", [])],
+                   edge=d.get("edge"), t_max=float(d.get("t_max", 0.95)), od=float(d.get("od", 6.0)),
+                   edge_nm=float(d.get("edge_nm", 2.0)), measured=d.get("measured"))
+
+
+def parse_bands(text: str) -> list:
+    """'500-550, 600-650' or '525/50' (centre/width) -> [[lo, hi], ...]."""
+    out = []
+    for part in re.split(r"[,;]", text):
+        part = part.strip()
+        if not part:
+            continue
+        m = re.match(r"^(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)$", part)
+        if m:
+            c, w = float(m.group(1)), float(m.group(2))
+            out.append([c - w / 2, c + w / 2])
+            continue
+        m = re.match(r"^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$", part)
+        if not m:
+            raise ValueError(f"Cannot read band {part!r}: use 500-550 or 525/50.")
+        lo, hi = sorted((float(m.group(1)), float(m.group(2))))
+        out.append([lo, hi])
+    return out
+
+
+# ---------------------------------------------------------------------------- microscope set-up
+DEFAULT_OPTICS = {
+    "current": "Widefield dual camera",
+    "microscopes": [{
+        "name": "Widefield dual camera",
+        "notes": "Example set-up: edit to match the rig (Optics tab or config/optics.yaml).",
+        "components": [
+            {"name": "ET470/40x", "type": "bandpass", "bands": [[450, 490]]},
+            {"name": "ET560/40x", "type": "bandpass", "bands": [[540, 580]]},
+            {"name": "Dual-band dichroic 495/580", "type": "multiband", "bands": [[503, 548], [590, 800]],
+             "t_max": 0.93, "od": 2.0, "edge_nm": 3.0},
+            {"name": "Camera splitter 565 LP", "type": "dichroic", "edge": 565, "t_max": 0.95, "od": 2.5,
+             "edge_nm": 4.0},
+            {"name": "ET525/50m", "type": "bandpass", "bands": [[500, 550]]},
+            {"name": "ET630/75m", "type": "bandpass", "bands": [[592.5, 667.5]]},
+            {"name": "Dual-band emitter 525/50 + 630/75", "type": "multiband", "bands": [[500, 550], [592.5, 667.5]]},
+        ],
+        "led_filters": {"0": "ET470/40x", "1": "ET560/40x"},
+        "main_dichroic": "Dual-band dichroic 495/580",
+        "camera_paths": {
+            "0": {"splitter": "Camera splitter 565 LP", "splitter_use": "reflect", "emission": "ET525/50m"},
+            "1": {"splitter": "Camera splitter 565 LP", "splitter_use": "transmit", "emission": "ET630/75m"},
+        },
+        "laser_nm": 594,
+    }],
+    "sample": {"fluorophores": {"ch525": "GCaMP6s / 6f (Ca-bound)", "ch610": "jRGECO1a"}, "opsin": "ChrimsonR"},
+    "imported_spectra": [],  # [{name, kind, file}] measured spectra, files under config/spectra/
+}
+
+
+def optics_path(cfg: dict) -> Path:
+    from .config import resolve_path
+    return resolve_path(cfg, cfg.get("optics_file", "config/optics.yaml"))
+
+
+def load_optics(cfg: dict) -> dict:
+    p = optics_path(cfg)
+    if p.exists():
+        with open(p, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+        out = copy.deepcopy(DEFAULT_OPTICS)
+        out.update(data)
+        return out
+    return copy.deepcopy(DEFAULT_OPTICS)
+
+
+def save_optics(cfg: dict, optics: dict) -> None:
+    p = optics_path(cfg)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("# Microscopes, filters and dichroics for the Optics tab (edited there; hand edits are fine too).\n"
+                "# Bands in nm. type: bandpass | multiband | longpass | shortpass | dichroic (transmits above\n"
+                "# 'edge', reflects below) | measured. od = blocking outside the bands.\n")
+        yaml.safe_dump(optics, f, sort_keys=False, allow_unicode=True)
+
+
+def microscope(optics: dict, name: str | None = None) -> dict:
+    name = name or optics.get("current")
+    for m in optics["microscopes"]:
+        if m["name"] == name:
+            return m
+    return optics["microscopes"][0]
+
+
+def all_dyes(cfg: dict, optics: dict) -> dict[str, Dye]:
+    from .config import resolve_path
+    dyes = builtin_dyes()
+    for item in optics.get("imported_spectra", []):
+        try:
+            d = dye_from_csv(resolve_path(cfg, item["file"]), item["name"], item.get("kind", "fluorophore"))
+            dyes[d.name] = d
+        except Exception:
+            continue
+    return dyes
+
+
+def led_spectrum(led: dict) -> np.ndarray:
+    c = float(led.get("center_nm") or _nm_from_name(led.get("name", "")) or 470)
+    fwhm = float(led.get("fwhm_nm", 25))
+    s = fwhm / 2.355
+    return np.exp(-0.5 * ((WL - c) / s) ** 2)
+
+
+def _nm_from_name(name: str) -> float | None:
+    m = re.search(r"(\d{3})", str(name))
+    return float(m.group(1)) if m else None
+
+
+def laser_nm(cfg: dict, scope: dict) -> float | None:
+    v = scope.get("laser_nm") or cfg["laser"].get("wavelength_nm") or _nm_from_name(cfg["laser"].get("name", ""))
+    return float(v) if v else None
+
+
+@dataclass
+class Paths:
+    excitation: dict  # led -> delivered spectrum (unnormalised)
+    detection: dict  # camera -> transmission to the camera
+    components: dict
+
+
+def light_paths(cfg: dict, scope: dict) -> Paths:
+    comps = {c["name"]: Component.from_dict(c) for c in scope.get("components", [])}
+    ones = np.ones_like(WL)
+    main = comps.get(scope.get("main_dichroic") or "")
+    exc = {}
+    for j, led in enumerate(cfg["leds"]):
+        s = led_spectrum(led)
+        f = comps.get(scope.get("led_filters", {}).get(str(j)) or "")
+        if f is not None:
+            s = s * f.transmission()
+        if main is not None:
+            s = s * main.reflection()
+        exc[j] = s
+    det = {}
+    for i in range(len(cfg["cameras"])):
+        t = main.transmission() if main is not None else ones.copy()
+        cp = scope.get("camera_paths", {}).get(str(i), {})
+        sp = comps.get(cp.get("splitter") or "")
+        if sp is not None:
+            t = t * (sp.reflection() if cp.get("splitter_use", "transmit") == "reflect" else sp.transmission())
+        em = comps.get(cp.get("emission") or "")
+        if em is not None:
+            t = t * em.transmission()
+        det[i] = t
+    return Paths(exc, det, comps)
+
+
+# ---------------------------------------------------------------------------- evaluation
+def _excitation(light: np.ndarray, ex: np.ndarray) -> float:
+    tot = float(light.sum())
+    return float((light * ex).sum() / tot) if tot > 0 else 0.0
+
+
+def _collection(em: np.ndarray, det: np.ndarray) -> float:
+    tot = float(em.sum())
+    return float((em * det).sum() / tot) if tot > 0 else 0.0
+
+
+def _od(x: float) -> float:
+    return -math.log10(max(x, 1e-12))
+
+
+def evaluate(cfg: dict, optics: dict, channels: list[dict], simultaneous: bool = False) -> dict:
+    """Score the current set-up for the channels being recorded.
+
+    channels: [{camera, led, suffix}] (timing.channels_from_config). simultaneous: all LEDs are on
+    during every frame (simultaneous mode), otherwise each frame sees only its channel's LED.
+    Returns {"channels": [...], "notes": [(kind, text)], "paths": Paths}.
+    """
+    scope = microscope(optics)
+    dyes = all_dyes(cfg, optics)
+    paths = light_paths(cfg, scope)
+    sample = optics.get("sample", {})
+    fl = sample.get("fluorophores", {})
+    present = {}
+    for ch in channels:
+        name = fl.get(ch["suffix"])
+        if name in dyes:
+            present[name] = dyes[name]
+    opsin = dyes.get(sample.get("opsin") or "")
+    lnm = laser_nm(cfg, scope)
+    notes: list[tuple[str, str]] = []
+    out = []
+    cams = [ch["camera"] for ch in channels]
+    for ch in channels:
+        c, j = ch["camera"], ch["led"]
+        det = paths.detection[c]
+        leds = list(paths.excitation) if simultaneous else [j]
+        light = sum(paths.excitation[k] for k in leds)
+        row = {"suffix": ch["suffix"], "camera": c, "led": j, "led_name": cfg["leds"][j]["name"],
+               "dye": fl.get(ch["suffix"]), "items": []}
+        dye = dyes.get(row["dye"] or "")
+        if dye is None or dye.em is None:
+            row["items"].append(("idle", "No fluorophore chosen for this channel."))
+            out.append(row)
+            continue
+        exc = _excitation(light, dye.ex)
+        col = _collection(dye.em, det)
+        sig = exc * col
+        row.update(excitation=exc, collection=col, signal=sig)
+        row["items"].append(("ok" if exc >= 0.5 else "warning" if exc >= 0.2 else "error",
+                             f"Excitation {100 * exc:.0f}% of peak ({row['led_name']} on {dye.name}, "
+                             f"peak {dye.ex_peak:.0f} nm)"))
+        row["items"].append(("ok" if col >= 0.4 else "warning" if col >= 0.15 else "error",
+                             f"Collection {100 * col:.0f}% of the emission (peak {dye.em_peak:.0f} nm)"))
+        cross = {}
+        for other in present.values():
+            if other.name == dye.name or other.em is None:
+                continue
+            x = _excitation(light, other.ex) * _collection(other.em, det)
+            cross[other.name] = x / sig if sig > 0 else float("inf")
+        row["crosstalk"] = cross
+        for name, x in cross.items():
+            kind = "ok" if x < 0.05 else "warning" if x < 0.2 else "error"
+            row["items"].append((kind, f"Crosstalk from {name}: {100 * x:.1f}% of this channel's signal"))
+        leak = float((light * det).sum() / max(light.sum(), 1e-12))
+        row["excitation_leak_od"] = _od(leak)
+        row["items"].append(("ok" if leak < 1e-5 else "warning" if leak < 1e-3 else "error",
+                             f"Excitation light reaching the camera: OD {_od(leak):.1f}"
+                             + (" (fine)" if leak < 1e-5 else " (scattered LED light will add background)")))
+        if lnm:
+            k = int(round(lnm - WL[0]))
+            lk = float(det[k]) if 0 <= k < len(WL) else 0.0
+            row["laser_leak_od"] = _od(lk)
+            row["items"].append(("ok" if lk < 1e-4 else "warning" if lk < 1e-2 else "error",
+                                 f"Opto laser {lnm:.0f} nm reaching this camera: OD {_od(lk):.1f}"
+                                 + ("" if lk < 1e-4 else " (laser flashes will show in the frames)")))
+        if cams.count(c) > 1:
+            row["items"].append(("warning", "Multiplexed: this camera's emission filter is shared with "
+                                            + ", ".join(o["suffix"] for o in channels
+                                                        if o["camera"] == c and o is not ch)
+                                            + "; it must pass both emissions."))
+        out.append(row)
+    if opsin is not None:
+        for j in sorted({ch["led"] for ch in channels}):
+            a = _excitation(paths.excitation[j], opsin.ex)
+            kind = "ok" if a < 0.05 else "warning" if a < 0.2 else "error"
+            notes.append((kind, f"{opsin.name} activation by imaging {cfg['leds'][j]['name']}: "
+                                f"{100 * a:.0f}% of peak"
+                                + ("" if a < 0.05 else " (imaging light may drive the opsin)")))
+        if lnm:
+            k = int(round(lnm - WL[0]))
+            a = float(opsin.ex[k]) if 0 <= k < len(WL) else 0.0
+            notes.append(("ok" if a >= 0.5 else "warning" if a >= 0.2 else "error",
+                          f"{opsin.name} activation by the {lnm:.0f} nm laser: {100 * a:.0f}% of peak "
+                          f"(peak {opsin.ex_peak:.0f} nm)"))
+        for d in present.values():
+            k = int(round((lnm or 0) - WL[0]))
+            if lnm and 0 <= k < len(WL) and d.ex[k] > 0.2:
+                notes.append(("warning", f"The {lnm:.0f} nm laser also excites {d.name} ({100 * d.ex[k]:.0f}% of "
+                                         f"peak): stimulation will show as fluorescence."))
+    if any(d.source.startswith("built-in") for d in present.values()) or (opsin and opsin.source.startswith("built-in")):
+        notes.append(("idle", "Built-in spectra are approximate (from published peaks). Import measured "
+                              "spectra (CSV, for example from the FPbase spectra viewer) for exact numbers."))
+    return {"channels": out, "notes": notes, "paths": paths, "dyes": dyes, "opsin": opsin, "laser_nm": lnm,
+            "present": present}
+
+
+def best_led_nm(dye: Dye) -> float:
+    return dye.ex_peak

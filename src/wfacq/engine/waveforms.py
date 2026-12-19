@@ -87,13 +87,13 @@ class Generator:
             return None
         return self.preroll + self.n_cycles * self.s.cycle_ticks + self.tail
 
-    def frame_tick(self, camera: int, frame: int) -> int:
-        """Board tick of a camera's trigger for one frame (frame counted from 0)."""
-        off = next(c["trigger"] for c in self.s.cameras if c["camera"] == camera)
+    def frame_tick(self, channel: int, frame: int) -> int:
+        """Board tick of a channel's trigger for one frame (frame counted from 0)."""
+        off = self.s.cameras[channel]["trigger"]
         return self.preroll + frame * self.s.cycle_ticks + off
 
     def frame_at(self, tick_from_first_trigger: int) -> list:
-        """Frame number per camera that is being exposed (or last started) at a tick."""
+        """Frame number per channel that is being exposed (or last started) at a tick."""
         out = []
         for c in self.s.cameras:
             out.append(int((tick_from_first_trigger - c["trigger"]) // self.s.cycle_ticks))

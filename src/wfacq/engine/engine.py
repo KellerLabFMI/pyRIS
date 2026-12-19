@@ -26,7 +26,8 @@ from .calibration import GalvoCalibration, calibrate, grid_points
 from .config import resolve_path, save_session
 from .files import check_disk, next_stack_id, recording_names
 from .laser import create_laser
-from .timing import AcqParams, Roi, SensorModel, Schedule, build_schedule, full_roi, snap_roi, solve
+from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, channels_from_config, full_roi,
+                     snap_roi, solve)
 from .waveforms import Generator, OutputLines, calibration_generator
 from .workers import Preview, board_worker, camera_worker
 
@@ -47,6 +48,7 @@ class Engine:
         self.board_static = {}
         self.board_ok = False
         self.job: dict | None = None
+        self.channels: list[dict] = []  # channels of the last live view or recording (for the display)
         self.last_result: dict | None = None
         self.opto_plan = opto_mod.OptoPlan()
         self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"]))
@@ -175,6 +177,38 @@ class Engine:
         return opto_mod.expand(self.opto_plan, self.calibration, schedule.sample_rate_hz, self.cfg["galvo"], lc,
                                duration_s=duration_s)
 
+    def channel_list(self, sched: Schedule) -> list[dict]:
+        """One entry per recorded channel: channel, camera, led, suffix, trigger and display slot.
+
+        The display slot is the camera's own preview for its first channel; further channels of a
+        multiplexed camera use the preview of a camera that is not recording.
+        """
+        cfg_ch = channels_from_config(self.cfg)
+        out = []
+        for e in sched.cameras:
+            k = e.get("channel", e["camera"])
+            c = cfg_ch[k] if k < len(cfg_ch) else None
+            suffix = c["suffix"] if c and (c["camera"], c["led"]) == (e["camera"], e["led"]) \
+                else self.cfg["cameras"][e["camera"]]["suffix"]
+            out.append({"channel": k, "camera": e["camera"], "led": e["led"], "suffix": suffix,
+                        "trigger": e["trigger"], "led_name": self.cfg["leds"][e["led"]]["name"]})
+        used = {e["camera"] for e in out}
+        free = [i for i in range(self.n_cams) if i not in used]
+        taken = set()
+        for e in out:
+            if e["camera"] not in taken:
+                e["slot"] = e["camera"]
+                taken.add(e["camera"])
+            else:
+                e["slot"] = free.pop(0) if free else None
+        return out
+
+    def channels_by_camera(self, chans: list[dict]) -> dict:
+        by = {}
+        for e in chans:
+            by.setdefault(e["camera"], []).append(e)
+        return by
+
     def _job_common(self, params: AcqParams, sched: Schedule, mode="external") -> dict:
         roi = (params.roi or full_roi(self.sensor)).as_list()
         return {"roi": roi, "binning": params.binning, "exposure_s": sched.exposure_s, "mode": mode,
@@ -201,11 +235,22 @@ class Engine:
         gen = Generator(sched, OutputLines.from_config(self.cfg), None, park_v=self.cfg["galvo"]["park_v"],
                         active_signal=bool(self.cfg["board"].get("acquisition_active_in_live")))
         common = self._job_common(params, sched)
-        self.job = {"kind": "live", "cams": [c["camera"] for c in sched.cameras], "schedule": sched}
-        for c in self.job["cams"]:
-            self.cam_cmd[c].put(("start", dict(common)))
-        self.board_cmd.put(("run", gen))
+        chans = self.channel_list(sched)
+        if any(e["slot"] is None for e in chans):
+            raise ValueError("Not enough display slots for these channels.")
+        by_cam = self.channels_by_camera(chans)
+        self.channels = chans
+        self.job = {"kind": "live", "cams": list(by_cam), "schedule": sched, "channels": chans, "armed": set()}
+        for c, es in by_cam.items():
+            job = dict(common)
+            job["n_outputs"] = len(es)
+            job["preview_names"] = [self.previews[e["slot"]].name for e in es]
+            self.cam_cmd[c].put(("start", job))
         self.state = "live"
+        # cameras must be armed before the first trigger, otherwise a multiplexed camera would
+        # start on the wrong LED (frame i belongs to channel i % n)
+        self._wait_armed()
+        self.board_cmd.put(("run", gen))
         return sched
 
     def start_recording(self, params: AcqParams | None = None, duration_s: float | None = None,
@@ -228,39 +273,57 @@ class Engine:
             if table.powers_used and self._power_analog() is None:
                 self.laser.set_power(table.powers_used[0])
             self.laser.set_emission(True)
-        cams = [c["camera"] for c in sched.cameras]
+        chans = self.channel_list(sched)
+        suffixes = [e["suffix"] for e in chans]
+        if len(set(suffixes)) < len(suffixes):
+            raise ValueError(f"Two channels would write the same file suffix ({', '.join(suffixes)}). "
+                             "Give each LED its own 'suffix' in config/widefield.yaml.")
+        if any(e["slot"] is None for e in chans):
+            raise ValueError("Not enough display slots for these channels.")
+        by_cam = self.channels_by_camera(chans)
+        cams = list(by_cam)
         roi = (params.roi or full_roi(self.sensor))
         frame_bytes = (roi.width // params.binning) * (roi.height // params.binning) * 2 + 4
-        need = frame_bytes * n_cycles * len(cams)
+        need = frame_bytes * n_cycles * len(chans)
         err = check_disk(resolve_path(self.cfg, self.cfg["save_folder"]), need, float(self.cfg["min_free_disk_gb"]))
         if err:
             raise RuntimeError(err)
 
         stack = next_stack_id(resolve_path(self.cfg, self.cfg["stack_id_file"]))
-        names = recording_names(self.cfg, stack)
+        names = recording_names(self.cfg, stack, suffixes)
         names["folder"].mkdir(parents=True, exist_ok=True)
         gen = Generator(sched, OutputLines.from_config(self.cfg), n_cycles, table, park_v=self.cfg["galvo"]["park_v"],
                         blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
                         power_analog=self._power_analog(), active_signal=True)
         common = self._job_common(params, sched)
-        for c in cams:
-            cam_cfg = self.cfg["cameras"][c]
+        channel_mode = self.cfg["acquisition"].get("channel_mode", "separate")
+        rate = sched.sample_rate_hz
+        for c, es in by_cam.items():
             job = dict(common)
-            job["record"] = {
-                "wid": str(names[f"wid{c}"]), "wii": str(names[f"wii{c}"]), "frames_csv": str(names[f"frames{c}"]),
-                "n_frames": n_cycles, "done_marker": bool(self.cfg["storage"]["online_compression"]),
-                "wii_extra": {
-                    "Mode": sched.mode, "Binning": params.binning, "Exposure_ms": f"{sched.exposure_s * 1e3:.4f}",
-                    "Readout_ms": f"{sched.readout_s * 1e3:.4f}", "LED": self.cfg["leds"][cam_cfg["led"]]["name"],
-                    "LED_lit_ms": f"{sched.lit_ticks.get(c, 0) / sched.sample_rate_hz * 1e3:.4f}",
-                    "Trigger_offset_ms": f"{next(x['trigger'] for x in sched.cameras if x['camera'] == c) / sched.sample_rate_hz * 1e3:.4f}",
-                    "Camera": (self.cam_info[c] or {}).get("model", ""),
-                    "Frames_planned": n_cycles, "StackID": stack,
-                    "Acquisition_active_line": self.cfg["board"].get("acquisition_active_line", ""),
-                },
-            }
+            job["preview_names"] = [self.previews[e["slot"]].name for e in es]
+            outputs = []
+            for e in es:
+                k = e["channel"]
+                outputs.append({
+                    "wid": str(names[f"wid{k}"]), "wii": str(names[f"wii{k}"]), "frames_csv": str(names[f"frames{k}"]),
+                    "wii_extra": {
+                        "Mode": sched.mode, "Channel_mode": channel_mode, "Channel": e["suffix"],
+                        "Binning": params.binning, "Exposure_ms": f"{sched.exposure_s * 1e3:.4f}",
+                        "Readout_ms": f"{sched.readout_s * 1e3:.4f}", "LED": e["led_name"],
+                        "LED_lit_ms": f"{sched.lit_ticks.get(k, 0) / rate * 1e3:.4f}",
+                        "Trigger_offset_ms": f"{e['trigger'] / rate * 1e3:.4f}",
+                        "Camera_index": c, "Camera": (self.cam_info[c] or {}).get("model", ""),
+                        "Multiplexed_with": ";".join(x["suffix"] for x in es if x is not e),
+                        "Frames_planned": n_cycles, "StackID": stack,
+                        "Acquisition_active_line": self.cfg["board"].get("acquisition_active_line", ""),
+                    },
+                })
+            job["record"] = {"outputs": outputs, "n_frames": n_cycles * len(es),
+                             "done_marker": bool(self.cfg["storage"]["online_compression"])}
             self.cam_cmd[c].put(("start", job))
+        self.channels = chans
         self.job = {"kind": "record", "cams": cams, "armed": set(), "names": names, "stack": stack, "gen": gen,
+                    "channels": chans,
                     "schedule": sched, "params": params, "table": table, "n_frames": n_cycles, "notes": notes,
                     "duration_s": duration_s, "t_start": time.time(), "waiting_board": True}
         self.state = "recording"
@@ -268,8 +331,9 @@ class Engine:
         self.board_cmd.put(("run", gen))
         self.job["waiting_board"] = False
         if self.cfg["storage"]["online_compression"]:
-            self._start_compressors(names, cams)
-        self._msg(f"Recording {names['base']}: {n_cycles} frames per camera, {duration_s:.1f} s, {sched.mode}")
+            self._start_compressors(names, [e["channel"] for e in chans])
+        self._msg(f"Recording {names['base']}: {n_cycles} frames per channel ({', '.join(suffixes)}), "
+                  f"{duration_s:.1f} s, {sched.mode}")
         return {"stack": stack, "names": {k: str(v) for k, v in names.items()}, "frames": n_cycles}
 
     def _wait_armed(self, timeout_s=20):
@@ -293,10 +357,10 @@ class Engine:
                 self.stop()
                 raise TimeoutError("The cameras did not get ready.")
 
-    def _start_compressors(self, names, cams):
+    def _start_compressors(self, names, channels):
         from .compression import online_worker
         st = self.cfg["storage"]
-        for c in cams:
+        for c in channels:
             wid = str(names[f"wid{c}"])
             p = self.ctx.Process(target=online_worker, daemon=False, name=f"wfacq-compress{c}",
                                  args=(wid, wid + ".done", st["codec"], int(st["level"]),
@@ -353,14 +417,21 @@ class Engine:
         except Exception:
             pass
         results = job["results"]
-        summary = {"stack": job["stack"], "frames_planned": job["n_frames"], "cameras": {}}
+        summary = {"stack": job["stack"], "frames_planned": job["n_frames"], "cameras": {}, "channels": {}}
         problems = []
+        by_cam = self.channels_by_camera(job["channels"])
         for c, r in results.items():
-            summary["cameras"][self.cfg["cameras"][c]["suffix"]] = r
-            if r.get("written", 0) != job["n_frames"]:
-                problems.append(f"{self.cfg['cameras'][c]['suffix']}: {r.get('written', 0)} of {job['n_frames']} frames saved")
+            cam_name = f"camera{c}"
+            summary["cameras"][cam_name] = r
+            per = r.get("written_per_channel") or [r.get("written", 0)]
+            for i, e in enumerate(by_cam.get(c, [])):
+                w = per[i] if i < len(per) else 0
+                summary["channels"][e["suffix"]] = {"camera": c, "led": e["led_name"], "written": w,
+                                                    "gaps": r.get("gaps", 0), "missing": r.get("missing", 0)}
+                if w != job["n_frames"]:
+                    problems.append(f"{e['suffix']}: {w} of {job['n_frames']} frames saved")
             if r.get("missing"):
-                problems.append(f"{self.cfg['cameras'][c]['suffix']}: {r['missing']} frames missing in the camera counter")
+                problems.append(f"camera {c}: {r['missing']} frames missing in the camera counter")
             if r.get("write_error"):
                 problems.append(f"write error: {r['write_error']}")
         bd = job.get("board_done") or {}
@@ -369,19 +440,22 @@ class Engine:
         summary["problems"] = problems
         rate = sched.sample_rate_hz
         if len(job["table"].laser_on):
-            opto_mod.write_log(job["table"], names["stim"], rate, frame_of=lambda t: gen.frame_at(t))
+            opto_mod.write_log(job["table"], names["stim"], rate, frame_of=lambda t: gen.frame_at(t),
+                               frame_names=[e["suffix"] for e in job["channels"]])
             self.opto_plan.save(names["opto"])
             if self.calibration:
                 self.calibration.save(names["calibration"])
         meta = {
             "stack_id": job["stack"], "base": names["base"], "notes": job["notes"],
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(job["t_start"])),
-            "duration_s": job["duration_s"], "frames_per_camera": job["n_frames"],
+            "duration_s": job["duration_s"], "frames_per_channel": job["n_frames"],
+            "channel_mode": self.cfg["acquisition"].get("channel_mode", "separate"),
+            "channels": [{k: v for k, v in e.items() if k != "slot"} for e in job["channels"]],
             "schedule": sched.to_dict(), "schedule_text": sched.describe(),
             "board": {"label": self.board_label, "sample_rate_hz": rate, "preroll_ticks": gen.preroll,
                       "acquisition_active_line": self.cfg["board"].get("acquisition_active_line", ""),
                       "acquisition_active_ticks": [gen.preroll, gen.preroll + gen.active_end],
-                      "frame_tick": "preroll + frame * cycle_ticks + camera trigger offset"},
+                      "frame_tick": "preroll + frame * cycle_ticks + channel trigger offset"},
             "roi_sensor": (job["params"].roi or full_roi(self.sensor)).as_list(), "binning": job["params"].binning,
             "cameras": [dict(self.cfg["cameras"][c], info=self.cam_info[c]) for c in job["cams"]],
             "leds": self.cfg["leds"], "laser": self.laser.status(),
@@ -439,7 +513,8 @@ class Engine:
         self.laser.set_emission(True)
         params = self.params()
         params = replace(params, mode="simultaneous", simultaneous_led="continuous", enforce="exposure",
-                         exposure_s=float(exposure_ms or cc["exposure_ms"]) * 1e-3)
+                         exposure_s=float(exposure_ms or cc["exposure_ms"]) * 1e-3,
+                         channels=tuple((i, int(c["led"])) for i, c in enumerate(self.cfg["cameras"])))
         rate = params.sample_rate_hz
         settle = int(round(float(self.cfg["galvo"]["settle_us"]) * 1e-6 * rate)) + int(1e-3 * rate)
         exp = int(round(params.exposure_s * rate))

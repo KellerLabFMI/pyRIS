@@ -1,4 +1,11 @@
-"""Frame timing for two rolling-shutter cameras and two LEDs.
+"""Frame timing for rolling-shutter cameras and TTL LEDs.
+
+A recording has one or more channels; a channel is one camera and one LED and becomes one
+.wid file. Channel set-ups (acquisition.channel_mode):
+  separate   one channel per camera (two cameras, each with its own LED and filter)
+  single     one camera, one LED
+  multiplexed  one camera, two LEDs alternating frame by frame (both channels share the
+             camera's emission filter, which must pass both emissions)
 
 Everything is computed in ticks of the board sample clock (default 100 kHz = 10 us),
 because the board produces every camera trigger, LED TTL, laser TTL and galvo sample
@@ -10,7 +17,7 @@ Rolling shutter (pco.edge 4.2): row k starts exposing k * line_time after the tr
   every row is exposing at the same time only in [t_read, exposure]  ("global window")
   a camera accepts a new trigger after max(exposure, t_read) + overhead
 
-Imaging modes (one frame per camera per cycle; fps is the rate of each channel):
+Imaging modes (one frame per channel per cycle; fps is the rate of each channel):
 
   simultaneous       both cameras are triggered together; both LEDs on together
                      (continuously, or only in the global window).
@@ -31,6 +38,30 @@ import math
 from dataclasses import asdict, dataclass, field
 
 MODES = ("simultaneous", "sequential", "minimal_crosstalk")
+CHANNEL_MODES = ("separate", "single", "multiplexed")
+
+
+def channels_from_config(cfg: dict) -> list[dict]:
+    """The recording channels for the configured channel mode: [{camera, led, suffix}]."""
+    a = cfg["acquisition"]
+    cams = cfg["cameras"]
+    leds = cfg["leds"]
+    mode = a.get("channel_mode", "separate")
+
+    def led_suffix(j):
+        return leds[j].get("suffix") or f"led{j}"
+
+    if mode == "single":
+        sc = a.get("single", {})
+        c, j = int(sc.get("camera", 0)), int(sc.get("led", cams[int(sc.get("camera", 0))]["led"]))
+        return [{"camera": c, "led": j, "suffix": cams[c]["suffix"]}]
+    if mode == "multiplexed":
+        mc = a.get("multiplexed", {})
+        c = int(mc.get("camera", 0))
+        return [{"camera": c, "led": int(j), "suffix": led_suffix(int(j))} for j in mc.get("leds", [0, 1])]
+    enabled = a.get("cameras_enabled", [True] * len(cams))
+    return [{"camera": i, "led": int(c["led"]), "suffix": c["suffix"]} for i, c in enumerate(cams)
+            if i >= len(enabled) or enabled[i]]
 
 
 @dataclass
@@ -121,6 +152,7 @@ class AcqParams:
     simultaneous_led: str = "continuous"
     cameras_enabled: tuple = (True, True)
     camera_leds: tuple = (0, 1)
+    channels: tuple = ()  # ((camera, led), ...); empty = one channel per enabled camera
     sample_rate_hz: float = 100000.0
     trigger_pulse_s: float = 100e-6
     led_max_rate_hz: float = 1000.0
@@ -138,6 +170,7 @@ class AcqParams:
             simultaneous_led=a["simultaneous_led"],
             cameras_enabled=tuple(bool(x) for x in a["cameras_enabled"]),
             camera_leds=tuple(int(c["led"]) for c in cfg["cameras"]),
+            channels=tuple((ch["camera"], ch["led"]) for ch in channels_from_config(cfg)),
             sample_rate_hz=float(cfg["board"]["sample_rate_hz"]),
             trigger_pulse_s=float(cfg["board"]["trigger_pulse_us"]) * 1e-6,
             led_max_rate_hz=float(cfg["led_limits"]["max_rate_hz"]),
@@ -155,9 +188,9 @@ class Schedule:
     exposure_ticks: int
     readout_ticks: int
     trigger_ticks: int
-    cameras: list = field(default_factory=list)  # [{'camera': i, 'trigger': tick, 'led': j}]
+    cameras: list = field(default_factory=list)  # one per channel: [{'channel': k, 'camera': i, 'trigger': tick, 'led': j}]
     led_windows: dict = field(default_factory=dict)  # led index -> [(on, off)] within [0, cycle]
-    lit_ticks: dict = field(default_factory=dict)  # camera index -> ticks of its LED while all rows expose
+    lit_ticks: dict = field(default_factory=dict)  # channel index -> ticks of its LED while all rows expose
     crosstalk_fraction: float = 0.0
     errors: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
@@ -203,8 +236,10 @@ class Schedule:
             f"{self.mode}: {self.fps:.3f} Hz per channel, cycle {self.cycle_ticks / r:.3f} ms",
             f"exposure {self.exposure_ticks / r:.3f} ms, readout {self.readout_ticks / r:.3f} ms",
         ]
-        for cam, lit in self.lit_ticks.items():
-            lines.append(f"camera {cam}: LED light on all rows {lit / r:.3f} ms per frame")
+        for ch, lit in self.lit_ticks.items():
+            c = next((x for x in self.cameras if x.get("channel", x["camera"]) == ch), None)
+            where = f" (camera {c['camera']}, LED {c['led']})" if c else ""
+            lines.append(f"channel {ch}{where}: LED light on all rows {lit / r:.3f} ms per frame")
         if self.crosstalk_fraction > 0:
             lines.append(f"rows that may see the other LED: {100 * self.crosstalk_fraction:.0f}%")
         return "\n".join(lines)
@@ -215,12 +250,20 @@ def _ticks(seconds: float, rate: float, up: bool = True) -> int:
     return int(math.ceil(x - 1e-9)) if up else int(math.floor(x + 1e-9))
 
 
-def _active(params: AcqParams) -> list:
-    return [i for i, on in enumerate(params.cameras_enabled) if on]
+def _channels(params: AcqParams) -> list:
+    """[(camera, led)] in trigger order."""
+    if params.channels:
+        return [(int(c), int(j)) for c, j in params.channels]
+    return [(i, int(params.camera_leds[i])) for i, on in enumerate(params.cameras_enabled) if on]
+
+
+def _multiplexed(params: AcqParams) -> bool:
+    ch = _channels(params)
+    return len({c for c, _ in ch}) < len(ch)
 
 
 def _alternating(params: AcqParams) -> bool:
-    return params.mode in ("sequential", "minimal_crosstalk") and len(_active(params)) == 2
+    return params.mode in ("sequential", "minimal_crosstalk") and len(_channels(params)) >= 2
 
 
 def _roi_rows(params: AcqParams, sensor: SensorModel) -> int:
@@ -238,7 +281,12 @@ def min_cycle_ticks(params: AcqParams, sensor: SensorModel, exposure_ticks: int)
     guard = _ticks(params.guard_s, rate)
     led_period = _ticks(1.0 / params.led_max_rate_hz, rate)
     camera = max(exposure_ticks, read) + ovh
-    limits = [("camera exposure + readout", max(camera, 2 * trig))]
+    n_ch = max(1, len(_channels(params)))
+    if _multiplexed(params):
+        # one camera takes n_ch frames per cycle, spaced cycle / n_ch apart
+        limits = [("one camera, several frames per cycle", n_ch * max(camera, 2 * trig))]
+    else:
+        limits = [("camera exposure + readout", max(camera, 2 * trig))]
     leds_pulse = True
     if params.mode == "simultaneous" or not _alternating(params):
         if params.mode == "simultaneous" and params.simultaneous_led == "continuous":
@@ -249,9 +297,9 @@ def min_cycle_ticks(params: AcqParams, sensor: SensorModel, exposure_ticks: int)
             lit = exposure_ticks - read
             limits.append(("LED off time", lit + min_off))
     elif params.mode == "sequential":
-        limits.append(("two exposures + LED switch", 2 * (exposure_ticks + min_off)))
+        limits.append((f"{n_ch} exposures + LED switch", n_ch * (exposure_ticks + min_off)))
     else:
-        limits.append(("two exposures + guard", 2 * (exposure_ticks + max(guard, min_off))))
+        limits.append((f"{n_ch} exposures + guard", n_ch * (exposure_ticks + max(guard, min_off))))
     if leds_pulse:
         limits.append(("LED max rate", led_period))
     best = max(v for _, v in limits)
@@ -300,9 +348,14 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
     if params.mode not in MODES:
         sched.errors.append(f"Unknown mode {params.mode!r}.")
         return sched
-    active = _active(params)
+    active = _channels(params)
     if not active:
-        sched.errors.append("No camera is enabled.")
+        sched.errors.append("No channel is selected.")
+        return sched
+    multiplexed = _multiplexed(params)
+    if multiplexed and params.mode == "simultaneous":
+        sched.errors.append("One camera cannot record two LED channels at once: use sequential or minimal "
+                            "crosstalk for multiplexed recording.")
         return sched
 
     need, reasons = min_cycle_ticks(params, sensor, exposure_ticks)
@@ -311,13 +364,13 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
             f"{params.mode}: {rate / cycle_ticks:.2f} Hz is too fast for {exposure_ticks / rate * 1e3:.3f} ms exposure; "
             f"max {rate / need:.2f} Hz (limited by {', '.join(reasons)}).")
 
-    half = cycle_ticks // 2
+    n_ch = len(active)
+    half = cycle_ticks // n_ch if n_ch > 1 else cycle_ticks
     alternating = _alternating(params)
     windows: dict[int, list] = {}
-    for n, cam in enumerate(active):
-        led = params.camera_leds[cam]
-        start = half if (alternating and n == 1) else 0
-        sched.cameras.append({"camera": cam, "trigger": start, "led": led})
+    for n, (cam, led) in enumerate(active):
+        start = (n * cycle_ticks) // n_ch if alternating else 0
+        sched.cameras.append({"channel": n, "camera": cam, "trigger": start, "led": led})
         if params.mode == "simultaneous":
             if params.simultaneous_led == "continuous":
                 win = (0, cycle_ticks)
@@ -328,7 +381,7 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
         elif params.mode == "sequential":
             min_off = _ticks(params.led_min_off_s, rate)
             if alternating:
-                on = half - min_off  # on until just before the other camera starts
+                on = half - min_off  # on until just before the next channel starts
                 lit = max(0, min(exposure_ticks, on - read))  # light that even the last row gets
             else:
                 on = min(exposure_ticks + read, cycle_ticks - min_off)
@@ -337,10 +390,10 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
         else:  # minimal_crosstalk
             win = (start + delay + read, start + delay + exposure_ticks)
             lit = exposure_ticks - read
-        sched.lit_ticks[cam] = int(max(0, lit))
+        sched.lit_ticks[n] = int(max(0, lit))
         if win[1] - win[0] <= 0:
             sched.errors.append(
-                f"Camera {cam}: the LED would never light all rows (exposure {exposure_ticks / rate * 1e3:.3f} ms "
+                f"Channel {n} (camera {cam}): the LED would never light all rows (exposure {exposure_ticks / rate * 1e3:.3f} ms "
                 f"is not longer than the readout {read / rate * 1e3:.3f} ms). Use a longer exposure or a smaller ROI height.")
             continue
         windows.setdefault(led, []).append(win)
@@ -360,8 +413,15 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
                                     f"of {params.led_max_rate_hz:.0f} Hz.")
     sched.led_windows = windows
 
-    if alternating and len(set(params.camera_leds[c] for c in active)) < 2:
-        sched.warnings.append("Both cameras use the same LED; alternating gives no crosstalk benefit.")
+    if alternating and len({j for _, j in active}) < 2:
+        sched.warnings.append("All channels use the same LED; alternating gives no crosstalk benefit.")
+    if multiplexed:
+        if len({j for _, j in active}) < n_ch:
+            sched.errors.append("Multiplexed recording needs a different LED for every channel.")
+        sched.warnings.append(
+            "Multiplexed on one camera: every channel goes through the same emission filter, so it must pass "
+            "each fluorophore's emission (a multi-band filter), and each channel also collects whatever its LED "
+            "excites in the other fluorophore. Check the set-up in the Optics tab.")
     if params.mode == "sequential" and alternating and read > 0:
         gap = half - exposure_ticks
         sched.crosstalk_fraction = max(0.0, min(1.0, 1 - gap / read))
@@ -369,12 +429,12 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
             sched.warnings.append(
                 f"Sequential mode: about {100 * sched.crosstalk_fraction:.0f}% of the rows (read out last) "
                 f"also see the other LED, and light per row is not uniform. Use minimal crosstalk for quantitative work.")
-    if params.mode == "simultaneous" and len(active) == 2:
+    if params.mode == "simultaneous" and len(active) >= 2:
         sched.warnings.append("Simultaneous mode: both LEDs light both cameras; spectral crosstalk depends only on the filters.")
-    for cam, lit in sched.lit_ticks.items():
+    for ch, lit in sched.lit_ticks.items():
         if 0 < lit < 0.3 * exposure_ticks and params.mode != "sequential":
             sched.warnings.append(
-                f"Camera {cam}: only {lit / rate * 1e3:.2f} of {exposure_ticks / rate * 1e3:.2f} ms is lit "
+                f"Channel {ch}: only {lit / rate * 1e3:.2f} of {exposure_ticks / rate * 1e3:.2f} ms is lit "
                 f"(readout {read / rate * 1e3:.2f} ms). A smaller ROI height shortens the readout.")
     return sched
 
@@ -414,7 +474,8 @@ def diagram(sched: Schedule, n_cycles: int = 2) -> dict:
             spans.append((t0 / rate, (t0 + sched.readout_ticks) / rate,
                           (t0 + sched.exposure_ticks) / rate,
                           (t0 + sched.exposure_ticks + sched.readout_ticks) / rate))
-        out["cameras"].append({"camera": cam["camera"], "led": cam["led"], "spans": spans})
+        out["cameras"].append({"channel": cam.get("channel", cam["camera"]), "camera": cam["camera"],
+                               "led": cam["led"], "spans": spans})
     for led, wins in sched.led_windows.items():
         spans = []
         for k in range(n_cycles + 1):

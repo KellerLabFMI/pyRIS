@@ -49,8 +49,10 @@ DEFAULTS: dict = {
         "fifo_frames": 2000,  # frames buffered in the driver
     },
     "leds": [
-        {"name": "LED 470", "do_line": "port0/line2"},
-        {"name": "LED 565", "do_line": "port0/line3"},
+        # 'suffix' names the file of this LED's channel in multiplexed (one camera) recordings;
+        # 'center_nm' / 'fwhm_nm' are used for the spectra in the Optics tab.
+        {"name": "LED 470", "do_line": "port0/line2", "suffix": "ch525", "center_nm": 470, "fwhm_nm": 25},
+        {"name": "LED 565", "do_line": "port0/line3", "suffix": "ch610", "center_nm": 565, "fwhm_nm": 30},
     ],
     "led_limits": {
         "max_rate_hz": 1000,
@@ -86,6 +88,11 @@ DEFAULTS: dict = {
         "min_pulse_us": 20,
     },
     "acquisition": {
+        # separate: one channel per camera | single: one camera + one LED |
+        # multiplexed: one camera, LEDs alternating frame by frame
+        "channel_mode": "separate",
+        "single": {"camera": 0, "led": 0},
+        "multiplexed": {"camera": 0, "leds": [0, 1]},
         "mode": "minimal_crosstalk",  # simultaneous | sequential | minimal_crosstalk
         "enforce": "exposure",  # exposure | fps
         "exposure_ms": 9.0,

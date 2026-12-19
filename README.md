@@ -50,6 +50,8 @@ installed the program falls back to Segoe UI and Consolas.
 | Digital output high while a recording acquires, low once it is complete (or stopped) | `board.acquisition_active_line` |
 | Galvo calibration with a fluorescent slide: galvo volts ↔ camera pixels, plus camera-to-camera registration | "Galvo calibration" tab |
 | Click on the image to aim the galvos; test pulse on a target | both tabs |
+| Channels: separate cameras (one channel each), a single channel, or one camera with LEDs multiplexed frame by frame (one .wid per channel, with a warning about the shared emission filter) | "Channels" in "Imaging timing" |
+| Optics: filters and dichroics of each microscope (bands, edges, blocking, or measured CSV), light paths per LED and camera, fluorophore / opsin spectra (built-in approximations or imported CSV, for example from FPbase) and an assessment of excitation, collection, crosstalk, excitation and laser bleed-through, and opsin activation | "Optics" tab, `config/optics.yaml` |
 | Carbon and Graphite themes (lab Scope Control design), switchable while running; grey or magma image colour map | window header, toolbar |
 
 ## Imaging modes

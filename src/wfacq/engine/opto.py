@@ -298,10 +298,11 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
 LOG_HEADER = "on_tick,off_tick,on_s,off_s,event,repeat,pulse,target,x_px,y_px,galvo_x_v,galvo_y_v,power_mw"
 
 
-def write_log(table: PulseTable, path, rate_hz: float, frame_of=None) -> None:
-    """One row per laser segment. frame_of(tick) -> list of frame numbers per camera (optional)."""
+def write_log(table: PulseTable, path, rate_hz: float, frame_of=None, frame_names=None) -> None:
+    """One row per laser segment. frame_of(tick) -> list of frame numbers per channel (optional)."""
     with open(path, "w", encoding="utf-8") as f:
-        extra = ",frame_ch0,frame_ch1" if frame_of else ""
+        names = frame_names or ["ch0", "ch1"]
+        extra = "".join(f",frame_{n}" for n in names) if frame_of else ""
         f.write(LOG_HEADER + extra + "\n")
         for row in table.log:
             on, off, tag, r, p, name, x, y, vx, vy, mw = row

@@ -107,6 +107,38 @@ affine with fewer than 8 points), plus an affine map camera B → camera A from 
 `config/galvo_calibration.yaml` and copied with every recording that stimulates.
 Simulated test: 25 points, 0.04 px rms error.
 
+## 6a. Channels (engine/timing.py, engine/engine.py)
+
+A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
+`acquisition.channel_mode`:
+
+- `separate`: one channel per camera (the original dual-camera set-up), file suffix from the camera.
+- `single`: one camera and one LED.
+- `multiplexed`: one camera, two LEDs alternating frame by frame. The board triggers the camera
+  once per channel per cycle (`cycle / n` apart) and the LEDs follow the chosen mode
+  (sequential or minimal crosstalk; simultaneous is refused). The camera process sends frame `i`
+  to channel `i % n`, each into its own file named by the LED's `suffix`. This relies on the
+  camera being armed before the first trigger, so the engine waits for "armed" in live view too.
+  A dropped frame shows as a gap in the camera counter (`_frames.csv`) and would shift the
+  assignment, so check the counters after a multiplexed recording. The rate limit adds
+  `n x (max(exposure, readout) + overhead)` for the one camera. Both channels go through the
+  same emission filter: it must pass both emissions, and each channel also collects what its LED
+  excites in the other fluorophore; the Optics tab quantifies this.
+
+## 6b. Optics (engine/optics.py, gui/optics_tab.py)
+
+Microscope set-ups live in `config/optics.yaml`: components (band-pass, multi-band, long-pass,
+short-pass, dichroic with an edge, or measured transmission from a CSV), the excitation filter
+for each LED, the main dichroic, and for each camera an optional splitter dichroic (transmit or
+reflect) and an emission filter. LED spectra are Gaussians from `leds[].center_nm` / `fwhm_nm`.
+For each channel the tab plots the delivered LED light, the detection band, and the chosen
+fluorophore's excitation and emission, plus the opsin's activation and the laser line, and
+scores: excitation (fraction of peak), collection (fraction of emission reaching the camera),
+crosstalk from each other fluorophore (equal brightness assumed), excitation-light and laser
+bleed-through (OD), and opsin activation by the imaging LEDs and by the laser. The built-in
+spectra are approximations from published peaks; import measured spectra (FPbase spectra viewer
+CSV export, or vendor filter curves) into `config/spectra/` for exact numbers.
+
 ## 7a. Look (gui/theme.py)
 
 Follows the lab's Scope Control style sheets. One `Theme` per palette (Carbon: near-black with a

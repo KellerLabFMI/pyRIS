@@ -1,0 +1,512 @@
+"""Optics tab: filters and dichroics of a microscope, fluorophore / opsin spectra, and a check of
+whether the current channels suit them. All numbers come from engine/optics.py."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pyqtgraph as pg
+from PyQt6 import QtCore, QtWidgets
+
+from ..engine import optics as om
+from ..engine.config import resolve_path
+from ..engine.timing import channels_from_config
+from . import theme
+
+TYPES = ["bandpass", "multiband", "longpass", "shortpass", "dichroic", "measured"]
+NONE = "(none)"
+
+
+class OpticsTab(QtWidgets.QWidget):
+    def __init__(self, engine, parent=None):
+        super().__init__(parent)
+        self.engine = engine
+        self.cfg = engine.cfg
+        self.optics = om.load_optics(self.cfg)
+        self._busy = False
+
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setMaximumWidth(600)
+        scroll.setMinimumWidth(460)
+        holder = QtWidgets.QWidget()
+        scroll.setWidget(holder)
+        left = QtWidgets.QVBoxLayout(holder)
+        left.setContentsMargins(0, 0, 4, 0)
+        left.setSpacing(8)
+        lay.addWidget(scroll)
+
+        # --- microscope
+        p = theme.Panel("Microscope")
+        f = theme.body_layout(p, QtWidgets.QFormLayout)
+        row = QtWidgets.QHBoxLayout()
+        self.scope_box = QtWidgets.QComboBox()
+        self.scope_box.currentIndexChanged.connect(self._scope_changed)
+        row.addWidget(self.scope_box, 1)
+        for text, fn in (("Copy", self._copy_scope), ("Rename", self._rename_scope), ("Delete", self._delete_scope)):
+            b = QtWidgets.QPushButton(text)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        f.addRow("Set-up", row)
+        self.laser_nm = QtWidgets.QDoubleSpinBox()
+        self.laser_nm.setRange(0, 1100)
+        self.laser_nm.setDecimals(0)
+        self.laser_nm.setSuffix(" nm")
+        self.laser_nm.editingFinished.connect(self._paths_edited)
+        f.addRow("Opto laser", self.laser_nm)
+        left.addWidget(p)
+
+        # --- components
+        p = theme.Panel("Filters and dichroics")
+        v = theme.body_layout(p)
+        hint = QtWidgets.QLabel("Bands as 500-550 or 525/50, several separated by commas. A dichroic transmits "
+                                "above its edge and reflects below. OD is the blocking outside the bands.")
+        hint.setWordWrap(True)
+        hint.setProperty("role", "secondary")
+        v.addWidget(hint)
+        self.table = QtWidgets.QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["Name", "Type", "Bands / edge (nm)", "T max", "OD"])
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        for col, w in ((0, 175), (1, 115), (3, 55), (4, 45)):
+            self.table.setColumnWidth(col, w)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setMinimumHeight(220)
+        self.table.itemChanged.connect(self._table_edited)
+        v.addWidget(self.table)
+        row = QtWidgets.QHBoxLayout()
+        for text, fn in (("Add", self._add_component), ("Delete", self._delete_component),
+                         ("Import measured CSV…", self._import_component)):
+            b = QtWidgets.QPushButton(text)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        v.addLayout(row)
+        left.addWidget(p)
+
+        # --- light paths
+        p = theme.Panel("Light paths")
+        self.paths_form = theme.body_layout(p, QtWidgets.QFormLayout)
+        left.addWidget(p)
+
+        # --- sample
+        p = theme.Panel("Sample")
+        self.sample_form = theme.body_layout(p, QtWidgets.QFormLayout)
+        left.addWidget(p)
+        left.addStretch(1)
+
+        # --- right: spectra and assessment
+        right = QtWidgets.QWidget()
+        rl = QtWidgets.QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(8)
+        self.plot = pg.PlotWidget()
+        theme.register_plot(self.plot)
+        self.plot.setLabel("bottom", "wavelength (nm)")
+        self.plot.setLabel("left", "relative")
+        self.plot.setXRange(380, 720)
+        self.plot.setYRange(0, 1.05)
+        self.plot.setMouseEnabled(y=False)
+        self.legend = self.plot.addLegend(offset=(-10, 10))
+        rl.addWidget(self.plot, 3)
+        p = theme.Panel("Assessment of the current channels")
+        av = theme.body_layout(p)
+        self.report = QtWidgets.QLabel("")
+        self.report.setWordWrap(True)
+        self.report.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.report.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
+        rs = QtWidgets.QScrollArea()
+        rs.setWidgetResizable(True)
+        rs.setWidget(self.report)
+        av.addWidget(rs)
+        rl.addWidget(p, 2)
+        lay.addWidget(right, 1)
+
+        theme.on_change(lambda t: self.refresh())
+        self._fill_scopes()
+
+    # ------------------------------------------------------------------ data helpers
+    @property
+    def scope(self) -> dict:
+        return om.microscope(self.optics)
+
+    def _comp_names(self):
+        return [c["name"] for c in self.scope.get("components", [])]
+
+    def _save(self):
+        try:
+            om.save_optics(self.cfg, self.optics)
+        except OSError as error:
+            self.report.setText(theme.span("error", f"Could not save optics settings: {error}"))
+
+    def channels(self):
+        return channels_from_config(self.cfg)
+
+    # ------------------------------------------------------------------ microscope list
+    def _fill_scopes(self):
+        self._busy = True
+        self.scope_box.clear()
+        for m in self.optics["microscopes"]:
+            self.scope_box.addItem(m["name"])
+        self.scope_box.setCurrentText(self.scope["name"])
+        self._busy = False
+        self._scope_changed()
+
+    def _scope_changed(self):
+        if self._busy:
+            return
+        name = self.scope_box.currentText()
+        if name:
+            self.optics["current"] = name
+        self.laser_nm.setValue(float(om.laser_nm(self.cfg, self.scope) or 0))
+        self._fill_table()
+        self._fill_paths()
+        self._fill_sample()
+        self._save()
+        self.refresh()
+
+    def _copy_scope(self):
+        import copy
+        m = copy.deepcopy(self.scope)
+        names = {x["name"] for x in self.optics["microscopes"]}
+        base = m["name"] + " copy"
+        m["name"] = base
+        i = 2
+        while m["name"] in names:
+            m["name"] = f"{base} {i}"
+            i += 1
+        self.optics["microscopes"].append(m)
+        self.optics["current"] = m["name"]
+        self._fill_scopes()
+
+    def _rename_scope(self):
+        name, ok = QtWidgets.QInputDialog.getText(self, "Rename set-up", "Name", text=self.scope["name"])
+        name = name.strip()
+        if ok and name and name not in {x["name"] for x in self.optics["microscopes"]}:
+            self.scope["name"] = name
+            self.optics["current"] = name
+            self._fill_scopes()
+
+    def _delete_scope(self):
+        if len(self.optics["microscopes"]) < 2:
+            return
+        self.optics["microscopes"].remove(self.scope)
+        self.optics["current"] = self.optics["microscopes"][0]["name"]
+        self._fill_scopes()
+
+    # ------------------------------------------------------------------ components table
+    def _fill_table(self):
+        self._busy = True
+        comps = self.scope.setdefault("components", [])
+        self.table.setRowCount(len(comps))
+        for r, c in enumerate(comps):
+            comp = om.Component.from_dict(c)
+            self.table.setItem(r, 0, QtWidgets.QTableWidgetItem(comp.name))
+            box = QtWidgets.QComboBox()
+            box.addItems(TYPES)
+            box.setCurrentText(comp.type if not comp.measured else "measured")
+            box.currentTextChanged.connect(lambda _t, r=r: self._table_edited(None))
+            self.table.setCellWidget(r, 1, box)
+            if comp.measured:
+                spec = f"measured, {len(comp.measured)} points"
+            elif comp.type in ("longpass", "shortpass", "dichroic"):
+                spec = f"{comp.edge:g}" if comp.edge is not None else ""
+            else:
+                spec = ", ".join(f"{a:g}-{b:g}" for a, b in comp.bands)
+            item = QtWidgets.QTableWidgetItem(spec)
+            if comp.measured:
+                item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
+            self.table.setItem(r, 2, item)
+            self.table.setItem(r, 3, QtWidgets.QTableWidgetItem(f"{comp.t_max:g}"))
+            self.table.setItem(r, 4, QtWidgets.QTableWidgetItem(f"{comp.od:g}"))
+        self._busy = False
+
+    def _table_edited(self, _item):
+        if self._busy:
+            return
+        comps = self.scope["components"]
+        errors = []
+        renamed = {}
+        for r, c in enumerate(comps):
+            try:
+                name = self.table.item(r, 0).text().strip() or c["name"]
+                typ = self.table.cellWidget(r, 1).currentText()
+                spec = self.table.item(r, 2).text().strip()
+                new = dict(c)
+                if name != c["name"]:
+                    renamed[c["name"]] = name
+                new["name"] = name
+                new["t_max"] = float(self.table.item(r, 3).text())
+                new["od"] = float(self.table.item(r, 4).text())
+                if typ == "measured":
+                    if not c.get("measured"):
+                        raise ValueError("import a CSV for a measured filter")
+                elif c.get("measured") and typ != c.get("type"):
+                    new.pop("measured", None)
+                    new["type"] = typ
+                else:
+                    new["type"] = typ
+                    if typ in ("longpass", "shortpass", "dichroic"):
+                        new["edge"] = float(spec.split("-")[0].split("/")[0]) if spec else 500.0
+                        new.pop("bands", None)
+                    elif not c.get("measured"):
+                        new["bands"] = om.parse_bands(spec) if spec else [[500, 550]]
+                        new.pop("edge", None)
+                comps[r] = new
+            except (ValueError, AttributeError) as error:
+                errors.append(f"row {r + 1}: {error}")
+        for old, new in renamed.items():
+            self._rename_refs(old, new)
+        if errors:
+            self.report.setText(theme.span("error", "<br>".join(errors)))
+        self._save()
+        self._fill_table()
+        self._fill_paths()
+        self.refresh()
+
+    def _rename_refs(self, old, new):
+        s = self.scope
+        for k, v in list(s.get("led_filters", {}).items()):
+            if v == old:
+                s["led_filters"][k] = new
+        if s.get("main_dichroic") == old:
+            s["main_dichroic"] = new
+        for cp in s.get("camera_paths", {}).values():
+            for key in ("splitter", "emission"):
+                if cp.get(key) == old:
+                    cp[key] = new
+
+    def _add_component(self):
+        names = set(self._comp_names())
+        i = 1
+        while f"Filter {i}" in names:
+            i += 1
+        self.scope["components"].append({"name": f"Filter {i}", "type": "bandpass", "bands": [[500, 550]],
+                                         "t_max": 0.95, "od": 6.0})
+        self._save()
+        self._fill_table()
+        self._fill_paths()
+
+    def _delete_component(self):
+        rows = sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True)
+        for r in rows:
+            name = self.scope["components"][r]["name"]
+            del self.scope["components"][r]
+            self._rename_refs(name, "")
+        self._save()
+        self._fill_table()
+        self._fill_paths()
+        self.refresh()
+
+    def _import_component(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Filter or dichroic transmission (CSV)", "",
+                                                        "CSV or text (*.csv *.txt *.tsv);;All files (*)")
+        if not path:
+            return
+        try:
+            cols = om.read_spectrum_csv(path)
+            t = next(iter(cols.values()))
+        except Exception as error:
+            QtWidgets.QMessageBox.warning(self, "Import", str(error))
+            return
+        kind, ok = QtWidgets.QInputDialog.getItem(self, "Import", "This is a", ["filter", "dichroic"], 0, False)
+        if not ok:
+            return
+        keep = t > 0
+        pts = [[float(w), float(v)] for w, v in zip(om.WL[keep], t[keep])][::1]
+        name = Path(path).stem
+        self.scope["components"].append({"name": name, "type": "dichroic" if kind == "dichroic" else "measured",
+                                         "measured": pts, "t_max": 1.0, "od": 6.0})
+        self._save()
+        self._fill_table()
+        self._fill_paths()
+        self.refresh()
+
+    # ------------------------------------------------------------------ light paths
+    def _combo(self, current, items):
+        box = QtWidgets.QComboBox()
+        box.addItems([NONE] + items)
+        box.setCurrentText(current if current in items else NONE)
+        box.currentTextChanged.connect(self._paths_edited)
+        return box
+
+    @staticmethod
+    def _clear(form):
+        while form.rowCount():
+            form.removeRow(0)
+
+    def _fill_paths(self):
+        self._busy = True
+        self._clear(self.paths_form)
+        s = self.scope
+        names = self._comp_names()
+        self.led_boxes = {}
+        for j, led in enumerate(self.cfg["leds"]):
+            b = self._combo(s.get("led_filters", {}).get(str(j)), names)
+            self.led_boxes[j] = b
+            self.paths_form.addRow(f"{led['name']} excitation filter", b)
+        self.main_box = self._combo(s.get("main_dichroic"), names)
+        self.paths_form.addRow("Main dichroic", self.main_box)
+        self.cam_boxes = {}
+        for i, cam in enumerate(self.cfg["cameras"]):
+            cp = s.get("camera_paths", {}).get(str(i), {})
+            sp = self._combo(cp.get("splitter"), names)
+            use = QtWidgets.QComboBox()
+            use.addItems(["transmit", "reflect"])
+            use.setCurrentText(cp.get("splitter_use", "transmit"))
+            use.currentTextChanged.connect(self._paths_edited)
+            em = self._combo(cp.get("emission"), names)
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(sp, 2)
+            row.addWidget(use, 1)
+            self.paths_form.addRow(f"Camera {i} ({cam['suffix']}) splitter", row)
+            self.paths_form.addRow(f"Camera {i} emission filter", em)
+            self.cam_boxes[i] = (sp, use, em)
+        self._busy = False
+
+    def _paths_edited(self, *_):
+        if self._busy:
+            return
+        s = self.scope
+
+        def val(box):
+            t = box.currentText()
+            return "" if t == NONE else t
+
+        s["led_filters"] = {str(j): val(b) for j, b in self.led_boxes.items()}
+        s["main_dichroic"] = val(self.main_box)
+        s["camera_paths"] = {str(i): {"splitter": val(sp), "splitter_use": use.currentText(), "emission": val(em)}
+                             for i, (sp, use, em) in self.cam_boxes.items()}
+        s["laser_nm"] = float(self.laser_nm.value()) or None
+        self._save()
+        self.refresh()
+
+    # ------------------------------------------------------------------ sample
+    def _fill_sample(self):
+        self._busy = True
+        self._clear(self.sample_form)
+        dyes = om.all_dyes(self.cfg, self.optics)
+        fl = sorted(n for n, d in dyes.items() if d.kind == "fluorophore")
+        ops = sorted(n for n, d in dyes.items() if d.kind == "opsin")
+        sample = self.optics.setdefault("sample", {})
+        chosen = sample.setdefault("fluorophores", {})
+        self.dye_boxes = {}
+        for ch in self.channels():
+            b = QtWidgets.QComboBox()
+            b.addItems([NONE] + fl)
+            b.setCurrentText(chosen.get(ch["suffix"]) or NONE)
+            b.currentTextChanged.connect(self._sample_edited)
+            self.dye_boxes[ch["suffix"]] = b
+            self.sample_form.addRow(f"{ch['suffix']} (camera {ch['camera']}, {self.cfg['leds'][ch['led']]['name']})", b)
+        self.opsin_box = QtWidgets.QComboBox()
+        self.opsin_box.addItems([NONE] + ops)
+        self.opsin_box.setCurrentText(sample.get("opsin") or NONE)
+        self.opsin_box.currentTextChanged.connect(self._sample_edited)
+        self.sample_form.addRow("Opsin", self.opsin_box)
+        imp = QtWidgets.QPushButton("Import spectrum (CSV)…")
+        imp.setToolTip("Measured spectra, for example from the FPbase spectra viewer (Download CSV).")
+        imp.clicked.connect(self._import_dye)
+        self.sample_form.addRow(imp)
+        self._busy = False
+
+    def _sample_edited(self, *_):
+        if self._busy:
+            return
+        sample = self.optics.setdefault("sample", {})
+        fl = sample.setdefault("fluorophores", {})
+        for suffix, b in self.dye_boxes.items():
+            fl[suffix] = None if b.currentText() == NONE else b.currentText()
+        sample["opsin"] = None if self.opsin_box.currentText() == NONE else self.opsin_box.currentText()
+        self._save()
+        self.refresh()
+
+    def _import_dye(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Spectrum (CSV: wavelength, excitation, emission)", "",
+                                                        "CSV or text (*.csv *.txt *.tsv);;All files (*)")
+        if not path:
+            return
+        kind, ok = QtWidgets.QInputDialog.getItem(self, "Import spectrum", "This is a", ["fluorophore", "opsin"], 0,
+                                                  False)
+        if not ok:
+            return
+        name, ok = QtWidgets.QInputDialog.getText(self, "Import spectrum", "Name", text=Path(path).stem)
+        if not ok or not name.strip():
+            return
+        try:
+            om.dye_from_csv(path, name.strip(), kind)
+            dest_dir = resolve_path(self.cfg, "config/spectra")
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            dest = dest_dir / Path(path).name
+            if Path(path).resolve() != dest.resolve():
+                shutil.copyfile(path, dest)
+        except Exception as error:
+            QtWidgets.QMessageBox.warning(self, "Import spectrum", str(error))
+            return
+        items = [x for x in self.optics.setdefault("imported_spectra", []) if x["name"] != name.strip()]
+        items.append({"name": name.strip(), "kind": kind, "file": f"config/spectra/{dest.name}"})
+        self.optics["imported_spectra"] = items
+        self._save()
+        self._fill_sample()
+        self.refresh()
+
+    # ------------------------------------------------------------------ plot and report
+    def channels_changed(self):
+        """Called by the main window when the channel set-up changes."""
+        self._fill_sample()
+        self.refresh()
+
+    def refresh(self):
+        t = theme.current()
+        try:
+            simultaneous = self.cfg["acquisition"].get("mode") == "simultaneous"
+            res = om.evaluate(self.cfg, self.optics, self.channels(), simultaneous=simultaneous)
+        except Exception as error:
+            self.report.setText(theme.span("error", f"Cannot assess this set-up: {error}"))
+            return
+        self.plot.clear()
+        self.legend.clear()
+        wl = om.WL
+        paths = res["paths"]
+        for k, ch in enumerate(self.channels()):
+            color = theme.SET2[k % len(theme.SET2)]
+            det = paths.detection[ch["camera"]]
+            fill = pg.mkColor(color)
+            fill.setAlpha(40)
+            self.plot.plot(wl, det, pen=pg.mkPen(color, width=1), fillLevel=0, brush=fill,
+                                  name=f"{ch['suffix']} detection")
+            led = paths.excitation[ch["led"]]
+            if led.max() > 0:
+                c2 = pg.mkColor(color)
+                c2.setAlpha(140)
+                self.plot.plot(wl, led / led.max(), pen=pg.mkPen(color, width=2), fillLevel=0,
+                               brush=c2, name=f"{self.cfg['leds'][ch['led']]['name']} delivered")
+            dye = res["dyes"].get((self.optics.get("sample", {}).get("fluorophores", {}) or {}).get(ch["suffix"]) or "")
+            if dye is not None:
+                self.plot.plot(wl, dye.ex, pen=pg.mkPen(color, width=1.5, style=QtCore.Qt.PenStyle.DashLine),
+                               name=f"{dye.name} excitation")
+                if dye.em is not None:
+                    self.plot.plot(wl, dye.em, pen=pg.mkPen(color, width=2.5), name=f"{dye.name} emission")
+        op = res["opsin"]
+        if op is not None:
+            self.plot.plot(wl, op.ex, pen=pg.mkPen(t.text, width=2, style=QtCore.Qt.PenStyle.DotLine),
+                           name=f"{op.name} activation")
+        if res["laser_nm"]:
+            line = pg.InfiniteLine(res["laser_nm"], angle=90, pen=pg.mkPen(t.accent, width=2))
+            self.plot.addItem(line)
+            self.legend.addItem(pg.PlotDataItem(pen=pg.mkPen(t.accent, width=2)), f"laser {res['laser_nm']:.0f} nm")
+
+        html = []
+        for row in res["channels"]:
+            where = f"camera {row['camera']}, {row['led_name']}"
+            head = f"<b>{row['suffix']}</b> " + theme.secondary(where)
+            html.append(head + (f" · {row['dye']}" if row.get("dye") else ""))
+            for kind, text in row["items"]:
+                html.append("&nbsp;&nbsp;" + theme.dot(kind, text))
+            html.append("")
+        for kind, text in res["notes"]:
+            html.append(theme.dot(kind, text))
+        self.report.setText("<br>".join(html))

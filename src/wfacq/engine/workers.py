@@ -135,28 +135,34 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     record = job.get("record")
     calib = job.get("calib")
     n_target = record["n_frames"] if record else (calib["n_frames"] if calib else None)
+    # channels on this camera (several when LEDs are multiplexed): frame i belongs to channel i % n_out
+    outputs = record["outputs"] if record else []
+    n_out = max(1, len(outputs) if record else int(job.get("n_outputs", 1)))
+    names = list(job.get("preview_names") or [preview.name])
+    previews = [preview if nm == preview.name else Preview(nm, preview.max_pixels, create=False) for nm in names]
     frame_bytes = cam.frame_shape[0] * cam.frame_shape[1] * 2 + 4
     max_queue = max(16, int(float(job.get("queue_bytes", 4e9)) // frame_bytes))
 
-    writer = None
+    writers = []
     write_q: queue.Queue | None = None
     write_error = []
     counters: list[int] = []
     arrival: list[float] = []
-    written = [0]
+    written = [0] * n_out
     max_fill = [0]
     if record:
-        writer = WidWriter(record["wid"])
+        writers = [WidWriter(o["wid"]) for o in outputs]
         write_q = queue.Queue(maxsize=max_queue)
 
         def write_loop():
             try:
                 while True:
-                    fr = write_q.get()
-                    if fr is None:
+                    item = write_q.get()
+                    if item is None:
                         break
-                    writer.write(fr)
-                    written[0] += 1
+                    k, fr = item
+                    writers[k].write(fr)
+                    written[k] += 1
             except Exception as error:
                 write_error.append(str(error))
 
@@ -168,7 +174,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     cam.start()
     send("armed", {"frames": n_target})
     t0 = time.perf_counter()
-    last_preview = 0.0
+    last_preview = [0.0] * n_out
     last_status = 0.0
     received = 0
     stop_requested = False
@@ -198,9 +204,10 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         frame, counter = got
         received += 1
         counters.append(int(counter))
+        out_k = (received - 1) % n_out
         if record:
             arrival.append(time.perf_counter() - t0)
-            write_q.put(frame)  # blocks only if ~4 GB are waiting; the driver FIFO keeps buffering
+            write_q.put((out_k, frame))  # blocks only if ~4 GB are waiting; the driver FIFO keeps buffering
             max_fill[0] = max(max_fill[0], write_q.qsize())
         if calib:
             if received == 1:
@@ -210,34 +217,41 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 sx, sy = image_to_sensor(s["x"], s["y"], job["roi"], job["binning"])
                 spots.append({"sx": float(sx), "sy": float(sy), "snr": float(s["snr"]), "peak": s["peak"]})
         now = time.perf_counter()
-        if now - last_preview > 1 / 30:
-            preview.put(frame, counter, received)
-            last_preview = now
+        if now - last_preview[out_k] > 1 / 30:
+            previews[out_k].put(frame, counter, (received - 1) // n_out + 1)
+            last_preview[out_k] = now
         if now - last_status > 0.25:
-            send("progress", {"received": received, "written": written[0], "queue": write_q.qsize() if write_q else 0,
+            send("progress", {"received": received, "written": min(written), "queue": write_q.qsize() if write_q else 0,
                               "target": n_target})
             last_status = now
 
     result = {"received": received, "target": n_target, "stopped_early": bool(stop_requested)}
     result.update(check_counters(counters))
+    for p in previews:
+        if p is not preview:
+            p.close()
     if record:
         write_q.put(None)
         wt.join()
-        writer.close()
-        result["written"] = written[0]
+        for w in writers:
+            w.close()
+        result["written"] = sum(written)
+        result["written_per_channel"] = list(written)
         result["max_queue"] = max_fill[0]
         result["write_error"] = write_error[0] if write_error else None
-        with open(record["frames_csv"], "w", encoding="utf-8") as f:
-            f.write("frame,camera_counter,arrival_s\n")
-            for i, (c, a) in enumerate(zip(counters, arrival)):
-                f.write(f"{i},{c},{a:.6f}\n")
-        extra = dict(record.get("wii_extra", {}))
-        extra["Frames_saved"] = written[0]
-        extra["Frames_missing_camera_counter"] = result["missing"]
-        write_wii(record["wii"], job["fps"], job["exposure_s"] * 1e3, job["roi"], cam.frame_shape, extra)
-        if record.get("done_marker"):  # tells the online compressor that the file is complete
-            with open(str(record["wid"]) + ".done", "w") as f:
-                f.write(str(written[0]))
+        for k, o in enumerate(outputs):
+            with open(o["frames_csv"], "w", encoding="utf-8") as f:
+                f.write("frame,camera_counter,arrival_s\n")
+                rows = list(zip(counters, arrival))[k::n_out]
+                for i, (c, a) in enumerate(rows):
+                    f.write(f"{i},{c},{a:.6f}\n")
+            extra = dict(o.get("wii_extra", {}))
+            extra["Frames_saved"] = written[k]
+            extra["Frames_missing_camera_counter"] = result["missing"]
+            write_wii(o["wii"], job["fps"], job["exposure_s"] * 1e3, job["roi"], cam.frame_shape, extra)
+            if record.get("done_marker"):  # tells the online compressor that the file is complete
+                with open(str(o["wid"]) + ".done", "w") as f:
+                    f.write(str(written[k]))
         send("record_done", result)
     elif calib:
         result["spots"] = spots

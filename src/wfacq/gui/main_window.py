@@ -13,12 +13,15 @@ import pyqtgraph as pg
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
-from ..engine.timing import MODES, Roi, diagram, full_roi
+from ..engine.timing import MODES, Roi, channels_from_config, diagram, full_roi
 from .calib_tab import CalibTab
 from .image_panel import ImagePanel
+from .optics_tab import OpticsTab
 from .opto_tab import OptoTab
 from . import theme
 
+CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
+                  "multiplexed": "One camera, LEDs multiplexed"}
 MODE_LABELS = {"simultaneous": "Simultaneous", "sequential": "Sequential (alternating)",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)"}
 LED_COLORS = theme.SET2
@@ -94,6 +97,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.pages.addWidget(self.opto)
         self.calib = CalibTab(engine)
         self.pages.addWidget(self.calib)
+        self.optics = OpticsTab(engine)
+        self.pages.addWidget(self.optics)
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.pages.addWidget(self.log)
@@ -122,7 +127,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.nav.setExpanding(False)
         self.nav.setUsesScrollButtons(False)
         self.nav.setElideMode(QtCore.Qt.TextElideMode.ElideNone)
-        for name in ("Cameras", "Opto stimulation", "Galvo calibration", "Messages"):
+        for name in ("Cameras", "Opto stimulation", "Galvo calibration", "Optics", "Messages"):
             self.nav.addTab(name)
         lay.addWidget(self.nav)
         lay.addStretch(1)
@@ -298,14 +303,33 @@ class MainWindow(QtWidgets.QMainWindow):
             self.binning.addItem(f"{b} x {b}", b)
         self.binning.setCurrentIndex([1, 2, 4].index(int(a["binning"])))
         f.addRow("Binning", self.binning)
-        row = QtWidgets.QHBoxLayout()
-        self.cam_enable = []
+        self.ch_mode = QtWidgets.QComboBox()
+        for key, label in CHANNEL_LABELS.items():
+            self.ch_mode.addItem(label, key)
+        self.ch_mode.setCurrentIndex(max(0, self.ch_mode.findData(a.get("channel_mode", "separate"))))
+        f.addRow("Channels", self.ch_mode)
+        self.ch_cam = QtWidgets.QComboBox()
         for i, c in enumerate(self.cfg["cameras"]):
-            cb = QtWidgets.QCheckBox(c["suffix"])
-            cb.setChecked(bool(a["cameras_enabled"][i]))
+            self.ch_cam.addItem(f"Camera {i} ({c['suffix']})", i)
+        self.ch_led = QtWidgets.QComboBox()
+        for j, led in enumerate(self.cfg["leds"]):
+            self.ch_led.addItem(led["name"], j)
+        sc = a.get("single", {})
+        mc = a.get("multiplexed", {})
+        cam0 = int(sc.get("camera", 0)) if a.get("channel_mode") == "single" else int(mc.get("camera", 0))
+        self.ch_cam.setCurrentIndex(max(0, self.ch_cam.findData(cam0)))
+        self.ch_led.setCurrentIndex(max(0, self.ch_led.findData(int(sc.get("led", 0)))))
+        f.addRow("Camera", self.ch_cam)
+        f.addRow("LED", self.ch_led)
+        row = QtWidgets.QHBoxLayout()
+        self.ch_leds = []
+        for j, led in enumerate(self.cfg["leds"]):
+            cb = QtWidgets.QCheckBox(led["name"])
+            cb.setChecked(j in [int(x) for x in mc.get("leds", [0, 1])])
             row.addWidget(cb)
-            self.cam_enable.append(cb)
-        f.addRow("Cameras", row)
+            self.ch_leds.append(cb)
+        f.addRow("LEDs", row)
+        self._ch_form = f
         self.timing_text = QtWidgets.QLabel("")
         self.timing_text.setWordWrap(True)
         self.timing_text.setTextFormat(QtCore.Qt.TextFormat.RichText)
@@ -319,10 +343,19 @@ class MainWindow(QtWidgets.QMainWindow):
         f.addRow(self.diag)
         for w in (self.mode, self.sim_led, self.binning):
             w.currentIndexChanged.connect(self._update_timing)
+        for w in (self.ch_mode, self.ch_cam, self.ch_led):
+            w.currentIndexChanged.connect(self._channels_changed)
         for w in (self.exp, self.fps, self.guard):
             w.editingFinished.connect(self._update_timing)
-        for w in (self.enforce_exp, self.enforce_fps, *self.cam_enable):
+        for w in (self.enforce_exp, self.enforce_fps):
             w.toggled.connect(self._update_timing)
+        for w in self.ch_leds:
+            w.toggled.connect(self._channels_changed)
+
+    def _channels_changed(self, *_):
+        self._update_timing()
+        if hasattr(self, "optics"):
+            self.optics.channels_changed()
 
     def _build_roi(self):
         g = self._group("Recording region")
@@ -393,7 +426,14 @@ class MainWindow(QtWidgets.QMainWindow):
         a["guard_ms"] = self.guard.value()
         a["simultaneous_led"] = self.sim_led.currentData()
         a["binning"] = self.binning.currentData()
-        a["cameras_enabled"] = [cb.isChecked() for cb in self.cam_enable]
+        cm = self.ch_mode.currentData()
+        a["channel_mode"] = cm
+        a["cameras_enabled"] = [True] * len(self.cfg["cameras"])
+        if cm == "single":
+            a["single"] = {"camera": self.ch_cam.currentData(), "led": self.ch_led.currentData()}
+        elif cm == "multiplexed":
+            a["multiplexed"] = {"camera": self.ch_cam.currentData(),
+                                "leds": [j for j, cb in enumerate(self.ch_leds) if cb.isChecked()]}
         a["duration_s"] = self.duration.value()
         if a.get("roi"):
             # binning may need a coarser ROI step
@@ -425,6 +465,12 @@ class MainWindow(QtWidgets.QMainWindow):
                                else QtWidgets.QAbstractSpinBox.ButtonSymbols.UpDownArrows)
             w.setToolTip("Computed maximum (the other value is enforced)" if ro else "")
             theme.repolish(w)
+        cm = self.ch_mode.currentData()
+        f = self._ch_form
+        f.setRowVisible(self.ch_cam, cm in ("single", "multiplexed"))
+        f.setRowVisible(self.ch_led, cm == "single")
+        f.setRowVisible(self._row_of(self.ch_leds[0]), cm == "multiplexed")
+        self._label_panels(sched)
         self.guard.setEnabled(params.mode == "minimal_crosstalk")
         self.sim_led.setEnabled(params.mode == "simultaneous")
         html = theme.secondary(sched.describe().replace("\n", "<br>"))
@@ -442,10 +488,35 @@ class MainWindow(QtWidgets.QMainWindow):
         n = int(round(self.duration.value() * sched.fps))
         frame_b = (roi.width // b) * (roi.height // b) * 2 + 4
         ncam = len(sched.cameras)
-        self.size_label.setText(f"{n} frames per camera, {frame_b * n * ncam / 1e9:.1f} GB, "
+        self.size_label.setText(f"{n} frames per channel, {ncam} channel{'s' if ncam != 1 else ''}, "
+                                f"{frame_b * n * ncam / 1e9:.1f} GB, "
                                 f"{frame_b * sched.fps * ncam / 1e6:.0f} MB/s")
         self.rec_btn.setEnabled(sched.ok and self.engine.state == "idle")
         self.live_btn.setEnabled(sched.ok and self.engine.state == "idle")
+
+    def _row_of(self, widget):
+        f = self._ch_form
+        for r in range(f.rowCount()):
+            it = f.itemAt(r, QtWidgets.QFormLayout.ItemRole.FieldRole)
+            lay = it.layout() if it is not None else None
+            if lay is not None and lay.indexOf(widget) >= 0:
+                return r
+        return 0
+
+    def _label_panels(self, sched):
+        """Each image panel shows one channel (multiplexed channels use the idle camera's panel)."""
+        try:
+            chans = self.engine.channel_list(sched)
+        except Exception:
+            return
+        by_slot = {e["slot"]: e for e in chans if e.get("slot") is not None}
+        for i, p in enumerate(self.panels):
+            e = by_slot.get(i)
+            p.setVisible(e is not None or not chans)
+            if e is not None:
+                multi = sum(1 for x in chans if x["camera"] == e["camera"]) > 1
+                p.title.setText(f"{e['suffix']}  ·  camera {e['camera']}, {e['led_name']}"
+                                + ("  ·  multiplexed" if multi else ""))
 
     def _draw_diagram(self, sched):
         self.diag.clear()
@@ -453,6 +524,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if not sched.cameras:
             return
         d = diagram(sched, 2)
+        try:
+            suffixes = [e["suffix"] for e in self.engine.channel_list(sched)]
+        except Exception:
+            suffixes = []
         y = 0
         for cam in d["cameras"]:
             for (t0, t_all, t_first_end, t_end) in cam["spans"]:
@@ -465,7 +540,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 c.setAlpha(50)
                 poly.setBrush(pg.mkBrush(c))
                 self.diag.addItem(poly)
-            label = pg.TextItem(f"cam {self.cfg['cameras'][cam['camera']]['suffix']}", color=t.text2, anchor=(1, 0))
+            k = cam.get("channel", 0)
+            name = suffixes[k] if k < len(suffixes) else f"ch{k}"
+            label = pg.TextItem(f"{name} (cam {cam['camera']})", color=t.text2, anchor=(1, 0))
             label.setPos(0, y)
             self.diag.addItem(label)
             y += 1
@@ -604,9 +681,9 @@ class MainWindow(QtWidgets.QMainWindow):
         elif before == "recording" and state == "idle":
             r = self.engine.last_result or {}
             probs = r.get("problems")
-            cams = (r.get("cameras") or {}).values()
-            self._last_dropped = sum(int(c.get("gaps", 0)) + int(c.get("missing", 0)) for c in cams)
-            written = [int(c.get("written", 0)) for c in cams]
+            self._last_dropped = sum(int(c.get("gaps", 0)) + int(c.get("missing", 0))
+                                     for c in (r.get("cameras") or {}).values())
+            written = [int(c.get("written", 0)) for c in (r.get("channels") or {}).values()]
             if written:
                 self.progress.setValue(min(min(written), self.progress.maximum()))
                 self.f_frames.setText(f"{min(written):,} / {int(r.get('frames_planned', min(written))):,}")
