@@ -139,6 +139,18 @@ bleed-through (OD), and opsin activation by the imaging LEDs and by the laser. T
 spectra are approximations from published peaks; import measured spectra (FPbase spectra viewer
 CSV export, or vendor filter curves) into `config/spectra/` for exact numbers.
 
+Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
+
+- Light path: a diagram drawn from the current set-up (LEDs and excitation filters, combiner,
+  main dichroic, objective and sample, laser and galvo scan head, camera splitter, emission
+  filters, cameras). Beams are drawn in the colour of the light they carry (solid when used by the
+  current channels, dashed otherwise) and every element shows its transmission curve. Clicking
+  an element opens it in the spectrum explorer. The LED combiner and the laser coupling optic are
+  drawn but not modelled.
+- Spectrum explorer: tick any fluorophore, opsin, LED (bare or as delivered at the sample), filter,
+  dichroic (T and R), camera detection path or the laser; linear or log scale (blocking), with a
+  readout of every ticked curve at the cursor (values below 1 % also as OD).
+
 ## 7a. Look (gui/theme.py)
 
 Follows the lab's Scope Control style sheets. One `Theme` per palette (Carbon: near-black with a

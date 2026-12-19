@@ -14,6 +14,8 @@ from ..engine import optics as om
 from ..engine.config import resolve_path
 from ..engine.timing import channels_from_config
 from . import theme
+from .lightpath import LightPathView
+from .spectrum_view import SpectrumExplorer
 
 TYPES = ["bandpass", "multiband", "longpass", "shortpass", "dichroic", "measured"]
 NONE = "(none)"
@@ -112,7 +114,22 @@ class OpticsTab(QtWidgets.QWidget):
         self.plot.setYRange(0, 1.05)
         self.plot.setMouseEnabled(y=False)
         self.legend = self.plot.addLegend(offset=(-10, 10))
-        rl.addWidget(self.plot, 3)
+        self.view_bar = QtWidgets.QTabBar()
+        self.view_bar.setDrawBase(False)
+        self.view_bar.setExpanding(False)
+        for name in ("Channels", "Light path", "Spectrum explorer"):
+            self.view_bar.addTab(name)
+        self.view_stack = QtWidgets.QStackedWidget()
+        self.view_stack.addWidget(self.plot)
+        self.lightpath = LightPathView()
+        self.lightpath.element_clicked.connect(self._element_clicked)
+        self.view_stack.addWidget(self.lightpath)
+        self.explorer = SpectrumExplorer()
+        self.view_stack.addWidget(self.explorer)
+        self.view_bar.currentChanged.connect(self.view_stack.setCurrentIndex)
+        self._explorer_seeded = False
+        rl.addWidget(self.view_bar)
+        rl.addWidget(self.view_stack, 3)
         p = theme.Panel("Assessment of the current channels")
         av = theme.body_layout(p)
         self.report = QtWidgets.QLabel("")
@@ -459,6 +476,13 @@ class OpticsTab(QtWidgets.QWidget):
         self._fill_sample()
         self.refresh()
 
+    def _element_clicked(self, key):
+        self.explorer.show_key(key)
+        self.view_bar.setCurrentIndex(2)
+
+    def show_view(self, index):
+        self.view_bar.setCurrentIndex(index)
+
     def refresh(self):
         t = theme.current()
         try:
@@ -498,6 +522,17 @@ class OpticsTab(QtWidgets.QWidget):
             line = pg.InfiniteLine(res["laser_nm"], angle=90, pen=pg.mkPen(t.accent, width=2))
             self.plot.addItem(line)
             self.legend.addItem(pg.PlotDataItem(pen=pg.mkPen(t.accent, width=2)), f"laser {res['laser_nm']:.0f} nm")
+
+        sample = self.optics.get("sample", {})
+        try:
+            self.lightpath.show_setup(self.cfg, self.scope, sample, self.channels(), res["dyes"])
+        except Exception as error:  # a drawing problem must not hide the assessment
+            self.lightpath.scene().clear()
+            self.lightpath.scene().addSimpleText(f"Cannot draw the light path: {error}")
+        self.explorer.set_context(self.cfg, self.optics, self.scope, res["dyes"], self.channels())
+        if not self._explorer_seeded:
+            self.explorer.select_defaults(self.channels(), sample)
+            self._explorer_seeded = True
 
         html = []
         for row in res["channels"]:

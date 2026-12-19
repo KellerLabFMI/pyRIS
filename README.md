@@ -52,6 +52,7 @@ installed the program falls back to Segoe UI and Consolas.
 | Click on the image to aim the galvos; test pulse on a target | both tabs |
 | Channels: separate cameras (one channel each), a single channel, or one camera with LEDs multiplexed frame by frame (one .wid per channel, with a warning about the shared emission filter) | "Channels" in "Imaging timing" |
 | Optics: filters and dichroics of each microscope (bands, edges, blocking, or measured CSV), light paths per LED and camera, fluorophore / opsin spectra (built-in approximations or imported CSV, for example from FPbase) and an assessment of excitation, collection, crosstalk, excitation and laser bleed-through, and opsin activation | "Optics" tab, `config/optics.yaml` |
+| Light-path diagram of the microscope (beams in the colour they carry, transmission curve on each element) and a spectrum explorer to overlay any dye, LED, filter, camera path or the laser, linear or log | "Optics" tab, "Light path" and "Spectrum explorer" |
 | Carbon and Graphite themes (lab Scope Control design), switchable while running; grey or magma image colour map | window header, toolbar |
 
 ## Imaging modes

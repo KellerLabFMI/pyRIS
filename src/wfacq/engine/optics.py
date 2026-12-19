@@ -339,6 +339,40 @@ def led_spectrum(led: dict) -> np.ndarray:
     return np.exp(-0.5 * ((WL - c) / s) ** 2)
 
 
+def wavelength_color(nm: float) -> str:
+    """Approximate display colour of a wavelength (hex). Outside 380-750 nm: violet or deep red, dimmed."""
+    w = float(nm)
+    if w < 440:
+        r, g, b = -(w - 440) / 60, 0.0, 1.0
+    elif w < 490:
+        r, g, b = 0.0, (w - 440) / 50, 1.0
+    elif w < 510:
+        r, g, b = 0.0, 1.0, -(w - 510) / 20
+    elif w < 580:
+        r, g, b = (w - 510) / 70, 1.0, 0.0
+    elif w < 645:
+        r, g, b = 1.0, -(w - 645) / 65, 0.0
+    else:
+        r, g, b = 1.0, 0.0, 0.0
+    if w < 420:
+        f = 0.35 + 0.65 * max(0.0, (w - 380) / 40)
+    elif w > 700:
+        f = 0.35 + 0.65 * max(0.0, (750 - w) / 50)
+    else:
+        f = 1.0
+    r, g, b = (max(0.0, min(1.0, c)) * f for c in (r, g, b))
+    # lift towards white a little so dark blues stay readable on a dark background
+    r, g, b = (0.25 + 0.75 * c for c in (r, g, b))
+    return "#{:02X}{:02X}{:02X}".format(int(r * 255), int(g * 255), int(b * 255))
+
+
+def band_center(t: np.ndarray, lo: float = 380, hi: float = 760) -> float | None:
+    """Transmission-weighted centre of a spectrum within the visible range (for colouring beams)."""
+    m = (WL >= lo) & (WL <= hi)
+    w = np.clip(t[m], 0, None) ** 2
+    return float((WL[m] * w).sum() / w.sum()) if w.sum() > 1e-9 else None
+
+
 def _nm_from_name(name: str) -> float | None:
     m = re.search(r"(\d{3})", str(name))
     return float(m.group(1)) if m else None
