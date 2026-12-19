@@ -10,7 +10,8 @@ The raw .wid is always written first, so compression can never cost frames:
 
 Output: <name>.h5 with dataset 'frames' (n, n_lines, line_length) uint16, one chunk per
 frame, plus the .wii settings as attributes. Codecs:
-  zstd   Blosc2 + zstd + bit shuffle (hdf5plugin); fast and about 2-4x smaller.
+  zstd   Blosc2 + zstd + bit shuffle (hdf5plugin); fast. On SM_260818_001 (ch525) every level
+         gave 60-62 % of the .wid size (about 1.6x); level 1 is the sensible default.
          MATLAB needs the HDF5 plugin folder: setenv('HDF5_PLUGIN_PATH', <hdf5plugin.PLUGIN_PATH>)
          before h5read (print it with `wfacq-compress --plugin-path`).
   gzip   built into every HDF5 reader, plain MATLAB h5read works; slower to write.
@@ -34,6 +35,10 @@ from .widfile import HEADER, WidReader, WidWriter, read_wii
 def _filter_kwargs(codec: str, level: int) -> dict:
     if codec == "gzip":
         return {"compression": "gzip", "compression_opts": int(level), "shuffle": True}
+    # Blosc2 compresses with one thread unless told otherwise: 4 threads took level 1 from about
+    # 54 to 93 frames/s on the acquisition PC (16 cores); more gave nothing. The process runs at low
+    # priority, so these threads never compete with the cameras.
+    os.environ.setdefault("BLOSC_NTHREADS", "4")
     import hdf5plugin
     return dict(hdf5plugin.Blosc2(cname="zstd", clevel=int(level), filters=hdf5plugin.Blosc2.BITSHUFFLE))
 
