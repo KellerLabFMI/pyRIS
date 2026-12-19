@@ -47,3 +47,21 @@ def test_plan_errors():
     assert "overlap" in text and "does not exist" in text and "different powers" in text
     _, errors = expand(plan, None, 1e5, CFG["galvo"], CFG["laser"])
     assert "calibration" in errors[0]
+
+
+def test_acquisition_active_line():
+    s = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=Roi(424, 470, 1200, 1108)), SensorModel())
+    lines = OutputLines.from_config(CFG)
+    gen = Generator(s, lines, 50, park_v=CFG["galvo"]["park_v"], active_signal=True)
+    do, _ = gen.chunk(0, gen.total_ticks)
+    act = (do >> lines.active) & 1
+    first_trig = np.flatnonzero((do >> lines.camera_trigger[0]) & 1)[0]
+    on = np.flatnonzero(act)
+    assert on[0] == first_trig  # high with the first trigger
+    last_b = gen.frame_tick(1, 49)
+    assert on[-1] == last_b + s.exposure_ticks + s.readout_ticks - 1  # low once the last frame is read out
+    assert act[-1] == 0 and np.all(np.diff(on) == 1)  # one clean high period
+    assert not np.any((do[on[-1] + 1:] >> lines.camera_trigger[1]) & 1)
+    live = Generator(s, lines, None, park_v=CFG["galvo"]["park_v"])  # off in Live unless configured
+    d, _ = live.chunk(0, 10000)
+    assert not np.any((d >> lines.active) & 1)

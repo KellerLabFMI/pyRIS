@@ -49,6 +49,10 @@ together only in `[readout, exposure]` after the trigger. A camera accepts the n
 | sequential | half a cycle after A | from its trigger to just before the other camera's trigger | 2 x (exp + LED min off) |
 | minimal crosstalk | half a cycle after A | only in the all-rows window | 2 x (exp + guard) |
 
+Acquisition-active output (`board.acquisition_active_line`, default port0/line5): high from the
+first camera trigger until the last frame of the last camera has been read out, then low. It is low
+during Live (unless `acquisition_active_in_live`), calibration, after Stop and after any error.
+
 In minimal-crosstalk mode no row of a camera is exposing while the other LED is on (tested in
 `tests/test_timing.py`). Further limits: LED pulse rate ≤ `led_limits.max_rate_hz` (1 kHz), LED on and
 off times ≥ 100 µs.

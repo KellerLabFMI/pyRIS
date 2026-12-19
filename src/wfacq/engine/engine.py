@@ -198,7 +198,8 @@ class Engine:
         sched = solve(params, self.sensor)
         if not sched.ok:
             raise ValueError("\n".join(sched.errors))
-        gen = Generator(sched, OutputLines.from_config(self.cfg), None, park_v=self.cfg["galvo"]["park_v"])
+        gen = Generator(sched, OutputLines.from_config(self.cfg), None, park_v=self.cfg["galvo"]["park_v"],
+                        active_signal=bool(self.cfg["board"].get("acquisition_active_in_live")))
         common = self._job_common(params, sched)
         self.job = {"kind": "live", "cams": [c["camera"] for c in sched.cameras], "schedule": sched}
         for c in self.job["cams"]:
@@ -240,7 +241,7 @@ class Engine:
         names["folder"].mkdir(parents=True, exist_ok=True)
         gen = Generator(sched, OutputLines.from_config(self.cfg), n_cycles, table, park_v=self.cfg["galvo"]["park_v"],
                         blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
-                        power_analog=self._power_analog())
+                        power_analog=self._power_analog(), active_signal=True)
         common = self._job_common(params, sched)
         for c in cams:
             cam_cfg = self.cfg["cameras"][c]
@@ -255,6 +256,7 @@ class Engine:
                     "Trigger_offset_ms": f"{next(x['trigger'] for x in sched.cameras if x['camera'] == c) / sched.sample_rate_hz * 1e3:.4f}",
                     "Camera": (self.cam_info[c] or {}).get("model", ""),
                     "Frames_planned": n_cycles, "StackID": stack,
+                    "Acquisition_active_line": self.cfg["board"].get("acquisition_active_line", ""),
                 },
             }
             self.cam_cmd[c].put(("start", job))
@@ -377,6 +379,8 @@ class Engine:
             "duration_s": job["duration_s"], "frames_per_camera": job["n_frames"],
             "schedule": sched.to_dict(), "schedule_text": sched.describe(),
             "board": {"label": self.board_label, "sample_rate_hz": rate, "preroll_ticks": gen.preroll,
+                      "acquisition_active_line": self.cfg["board"].get("acquisition_active_line", ""),
+                      "acquisition_active_ticks": [gen.preroll, gen.preroll + gen.active_end],
                       "frame_tick": "preroll + frame * cycle_ticks + camera trigger offset"},
             "roi_sensor": (job["params"].roi or full_roi(self.sensor)).as_list(), "binning": job["params"].binning,
             "cameras": [dict(self.cfg["cameras"][c], info=self.cam_info[c]) for c in job["cams"]],

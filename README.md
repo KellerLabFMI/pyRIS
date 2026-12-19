@@ -36,6 +36,7 @@ and check the line names and COM port there.
 | Online compression in the background (never slows acquisition), or afterwards | "Recording" |
 | Opto targets (point, circle, rectangle) drawn on the live image | "Opto stimulation" tab |
 | Stimulation sequence planned before the start: times, targets, pulses, power, repeats; sequence generator (sequential or random blocks) | "Opto stimulation" tab |
+| Digital output high while a recording acquires, low once it is complete (or stopped) | `board.acquisition_active_line` |
 | Galvo calibration with a fluorescent slide: galvo volts ↔ camera pixels, plus camera-to-camera registration | "Galvo calibration" tab |
 | Click on the image to aim the galvos; test pulse on a target | both tabs |
 

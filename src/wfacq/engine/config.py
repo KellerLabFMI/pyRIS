@@ -64,6 +64,10 @@ DEFAULTS: dict = {
         "trigger_pulse_us": 100,
         "laser_line": "port0/line4",
         "frame_marker_line": "",  # optional copy of 'any camera exposing' for aux recorders
+        # High from the first camera trigger until the last frame has been read out, low otherwise
+        # (also low after Stop, an error or closing the program). Empty = not used.
+        "acquisition_active_line": "port0/line5",
+        "acquisition_active_in_live": False,  # also high during Live view
         "galvo_x": "ao0",
         "galvo_y": "ao1",
         "buffer_s": 2.0,

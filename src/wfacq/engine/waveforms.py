@@ -30,6 +30,7 @@ class OutputLines:
     led: list  # bit per LED index
     laser: int | None
     marker: int | None = None
+    active: int | None = None
 
     @classmethod
     def from_config(cls, cfg: dict) -> "OutputLines":
@@ -39,6 +40,7 @@ class OutputLines:
             led=[line_bit(x["do_line"]) for x in cfg["leds"]],
             laser=line_bit(b["laser_line"]),
             marker=line_bit(b.get("frame_marker_line", "")),
+            active=line_bit(b.get("acquisition_active_line", "")),
         )
 
 
@@ -52,7 +54,7 @@ class Generator:
     def __init__(self, schedule: Schedule, lines: OutputLines, n_cycles: int | None,
                  table: PulseTable | None = None, park_v=(0.0, 0.0), preroll_s: float = 0.02,
                  tail_s: float = 0.02, leds_enabled: bool = True, blank_laser_during_led: bool = False,
-                 power_analog: dict | None = None, laser_static_on: bool = False):
+                 power_analog: dict | None = None, laser_static_on: bool = False, active_signal: bool = False):
         self.s = schedule
         self.lines = lines
         self.n_cycles = n_cycles
@@ -60,7 +62,16 @@ class Generator:
         self.park = np.asarray(park_v, dtype=float)
         rate = schedule.sample_rate_hz
         self.preroll = int(round(preroll_s * rate))
-        self.tail = int(round(tail_s * rate))
+        self.active_signal = active_signal
+        # end of the acquisition: the last camera has finished reading out its last frame
+        if n_cycles is not None:
+            last = max((c["trigger"] for c in schedule.cameras), default=0)
+            self.active_end = (n_cycles - 1) * schedule.cycle_ticks + last + schedule.exposure_ticks \
+                + schedule.readout_ticks
+            self.quiet_from = max(n_cycles * schedule.cycle_ticks + 1, self.active_end)
+        else:
+            self.active_end = self.quiet_from = None
+        self.tail = int(round(tail_s * rate)) + max(0, (self.quiet_from or 0) - (n_cycles or 0) * schedule.cycle_ticks)
         self.leds_enabled = leds_enabled
         self.blank = blank_laser_during_led
         self.power_analog = power_analog  # {'v_per_mw': float} or None
@@ -124,6 +135,12 @@ class Generator:
                 m |= (np.mod(ph - a, s.cycle_ticks) < s.exposure_ticks + s.readout_ticks)
             do |= (m & valid).astype(np.uint32) << np.uint32(self.lines.marker)
 
+        if self.active_signal and self.lines.active is not None:
+            act = t >= 0
+            if self.active_end is not None:
+                act &= t < self.active_end
+            do |= act.astype(np.uint32) << np.uint32(self.lines.active)
+
         # Laser TTL and galvo from the pulse table (ticks counted from the first trigger).
         laser = np.zeros(n, dtype=bool)
         tb = self.table
@@ -156,7 +173,7 @@ class Generator:
 
         if self.n_cycles is not None:
             # After the last frame: everything low, galvos parked.
-            end = t >= self.n_cycles * s.cycle_ticks + 1
+            end = t >= self.quiet_from
             if end.any():
                 do[end] = 0
                 ao[0, end] = self.park[0]

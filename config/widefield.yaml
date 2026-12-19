@@ -60,6 +60,8 @@ board:
   trigger_pulse_us: 100
   laser_line: port0/line4
   frame_marker_line: ''
+  acquisition_active_line: port0/line5  # high while a recording acquires, low when done
+  acquisition_active_in_live: false
   galvo_x: ao0
   galvo_y: ao1
   buffer_s: 2.0
