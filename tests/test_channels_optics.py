@@ -26,11 +26,12 @@ def test_channels_from_config():
     assert [(c["camera"], c["led"], c["suffix"]) for c in mux] == [(0, 0, "ch525"), (0, 1, "ch610")]
 
 
-def test_multiplexed_one_camera_50hz_per_channel():
+def test_multiplexed_one_camera_same_rate_as_two_cameras():
     p = AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, guard_s=1e-3, roi=ROI, channels=((0, 0), (0, 1)))
     s = solve(p, SENSOR)
     assert s.ok, s.errors
-    assert abs(s.fps - 50.0) < 1e-9  # same as two cameras: the guard, not the camera, limits it
+    two = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, guard_s=1e-3, roi=ROI), SENSOR)
+    assert s.cycle_ticks == two.cycle_ticks  # the LED timing, not the camera, limits it
     assert [c["camera"] for c in s.cameras] == [0, 0]
     assert s.cameras[1]["trigger"] == s.cycle_ticks // 2
     assert any("Multiplexed" in w for w in s.warnings)
@@ -45,7 +46,7 @@ def test_multiplexed_refuses_simultaneous_and_same_led():
 
 def test_multiplexed_camera_limits_rate():
     # short exposure: the camera taking two frames per cycle sets the limit
-    p = AcqParams(mode="sequential", exposure_s=1e-3, roi=ROI, channels=((0, 0), (0, 1)))
+    p = AcqParams(mode="minimal_crosstalk", exposure_s=1e-3, guard_s=0, roi=ROI, channels=((0, 0), (0, 1)))
     s = solve(p, SENSOR)
     assert s.ok
     assert s.cycle_s >= 2 * (SENSOR.readout_s(ROI.height) + SENSOR.frame_overhead_s) - 1e-9

@@ -335,7 +335,9 @@ class Engine:
                     "wid": str(names[f"wid{k}"]), "wii": str(names[f"wii{k}"]), "frames_csv": str(names[f"frames{k}"]),
                     "wii_extra": {
                         "Mode": sched.mode, "Channel_mode": channel_mode, "Channel": e["suffix"],
-                        "Binning": params.binning, "Exposure_ms": f"{sched.exposure_s * 1e3:.4f}",
+                        "Binning": params.binning, "Exposure_ms": f"{sched.lit_ticks.get(k, 0) / rate * 1e3:.4f}",
+                        "Camera_exposure_ms": f"{sched.exposure_s * 1e3:.4f}",
+                        "Illumination": sched.illumination or sched.mode,
                         "Readout_ms": f"{sched.readout_s * 1e3:.4f}", "LED": e["led_name"],
                         "LED_lit_ms": f"{sched.lit_ticks.get(k, 0) / rate * 1e3:.4f}",
                         "Trigger_offset_ms": f"{e['trigger'] / rate * 1e3:.4f}",
@@ -346,6 +348,8 @@ class Engine:
                     },
                 })
             job["exposure_log"] = bool(wired[c])
+            # ExpTime in the .wii is the LED light every row integrates (the exposure setting)
+            job["wii_exposure_s"] = sched.light_s
             job["record"] = {"outputs": outputs, "n_frames": n_cycles * len(es), "frames_per_channel": n_cycles,
                              "done_marker": bool(self.cfg["storage"]["online_compression"])}
             self.cam_cmd[c].put(("start", job))

@@ -58,7 +58,7 @@ DEFAULTS: dict = {
         "max_rate_hz": 1000,
         "min_on_us": 100,
         "min_off_us": 100,
-        # when an LED stays on while the rows start one after the other (sequential, illumination full),
+        # when an LED stays on while the rows start one after the other (illumination full),
         # it is switched on this long before the first row starts, so no row contains its rising edge
         "settle_us": 100,
     },
@@ -107,7 +107,7 @@ DEFAULTS: dict = {
         "channel_mode": "separate",
         "single": {"camera": 0, "led": 0},
         "multiplexed": {"camera": 0, "leds": [0, 1]},
-        "mode": "minimal_crosstalk",  # simultaneous | sequential | minimal_crosstalk
+        "mode": "minimal_crosstalk",  # simultaneous | minimal_crosstalk
         "enforce": "exposure",  # exposure | fps
         "exposure_ms": 9.0,
         "fps": 50.0,
@@ -115,8 +115,10 @@ DEFAULTS: dict = {
         "binning": 1,
         "roi": None,  # [x0, y0, width, height] in sensor pixels, None = full sensor
         "simultaneous_led": "continuous",  # continuous | global
-        # minimal crosstalk: global = LED only while all rows expose | full = LED from the first row
-        # starting to the last row finishing | auto = global when exposure > readout, else full
+        # exposure_ms is the LED light every row integrates. minimal crosstalk:
+        # global (= auto): LED on for exactly exposure_ms while all rows expose; the camera exposure is
+        #   set to exposure_ms + readout so that such a window exists
+        # full: camera exposure = exposure_ms; LED on from the first row starting to the last row finishing
         "illumination": "auto",
         "duration_s": 60.0,
         "cameras_enabled": [True, True],

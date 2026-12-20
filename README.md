@@ -61,7 +61,7 @@ JetBrains Mono fonts; where they are not installed the program falls back to Seg
 |---|---|
 | Exposure, frame rate, binning 1x1 / 2x2 / 4x4 | left panel, "Imaging timing" |
 | Enforce exposure or frame rate; the other one is set to its computed maximum | "Enforce" |
-| Simultaneous, sequential and minimal-crosstalk modes, with a to-scale timing diagram | "Mode" |
+| Simultaneous and minimal-crosstalk modes, with a to-scale timing diagram | "Mode" |
 | Recording ROI drawn on the live image, snapped to what the camera accepts | "Recording region" |
 | Live view with the real timing (board-triggered, LEDs alternating) | Live |
 | Recording to the lab `.wid` / `.wii` format, no frame drops, checked by the camera frame counter | Record |
@@ -85,17 +85,14 @@ JetBrains Mono fonts; where they are not installed the program falls back to Seg
 Times are per camera; the frame rate is the rate of each channel.
 
 - **Simultaneous**: both cameras exposed together, both LEDs on together. Fastest.
-- **Sequential**: cameras alternate. Each LED is on from just before its camera's first row starts
-  until its last row has finished; the LED is then switched and only then the next camera starts.
-  Every row is lit for its whole exposure and no row sees the other LED. The same as minimal crosstalk
-  with first-to-last illumination, without the guard time.
-- **Minimal crosstalk**: cameras alternate, each LED lights only while *all* rows of its camera are
-  exposing, and a guard time (default 1 ms) lets one LED switch off and the next stabilise before the
-  other camera starts. No row of either camera sees the wrong LED. Cycle = 2 x (exposure + guard):
-  9 ms + 1 ms gives 50 Hz per channel. This needs an exposure longer than the readout. When it is not
-  (full frame: readout 10 ms), "LED illumination" switches to lighting from the first row starting to
-  the last row finishing: every row is lit for its whole exposure, still with no light from the other
-  LED. Cycle = 2 x (exposure + readout + guard). Auto picks between the two; either can be forced.
+- **Minimal crosstalk**: cameras (or the two LEDs on one camera) alternate. The exposure you set is the
+  time the LED is on and the light every row integrates: 9 ms means the sample is lit for 9 ms per
+  frame. The LED fires while *all* rows of its camera are exposing, so the camera's own exposure time is
+  set longer automatically (exposure + readout). A guard time (default 1 ms) separates one LED switching
+  off from the next camera starting. No row of either camera sees the wrong LED and every row gets the
+  same light. Cycle = 2 x (exposure + readout + guard): 9 ms on the 1200 x 1108 ROI gives 32.4 Hz per
+  channel, full frame 25 Hz. "LED illumination" can instead keep the camera exposure at the set value
+  and leave the LED on from the first row starting to the last row finishing.
 
 The pco.edge 4.2 is a rolling-shutter camera: its rows start one after the other, over the readout time
 (about 5.4 ms for 1108 rows, 10 ms for the full chip). All rows expose together only for

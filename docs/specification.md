@@ -47,13 +47,12 @@ time after the trigger. All rows expose together only in `[readout + one line, e
 | Mode | Camera B trigger | LED of each camera | Shortest cycle |
 |---|---|---|---|
 | simultaneous | with camera A | continuous, or only in the all-rows window | max(exp, readout) + overhead |
-| sequential | after camera A's last row has finished and the LED has switched | LED settle before its first row starts, until its last row has finished | 2 x (LED settle + exp + readout + one line + LED min off) |
-| minimal crosstalk, illumination global | half a cycle after A | only in the all-rows window; light per row = exp - readout - one line | 2 x (exp + guard) |
-| minimal crosstalk, illumination full | half a cycle after A | LED settle before the first row starts, until the last row has finished; light per row = exp | 2 x (LED settle + exp + readout + one line + guard) |
+| minimal crosstalk, illumination global (default) | half a cycle after A | on for exactly exp, in the all-rows window; camera exposure = exp + readout + one line | 2 x (exp + readout + one line + guard) |
+| minimal crosstalk, illumination full | half a cycle after A | LED settle before the first row starts, until the last row has finished; camera exposure = exp | 2 x (LED settle + exp + readout + one line + guard) |
 
 No LED artifacts in the image, in any alternating mode. Global illumination: the whole LED pulse, both
 edges included, lies inside every row's exposure, so all rows integrate the identical pulse (a flash, as
-the pco manual recommends for rolling shutter). Sequential and full illumination: rows start one after
+the pco manual recommends for rolling shutter). Full illumination: rows start one after
 the other while the LED is on, so the LED is switched on `led_limits.settle_us` (100 µs) before the first
 row starts and off after the last row ends; no row contains an LED edge (`timing.led_edges_inside_rows`,
 checked for every schedule). These two rely on the LED output being steady while on; global does not.
@@ -62,11 +61,14 @@ Acquisition-active output (`board.acquisition_active_line`, default port0/line5)
 first camera trigger until the last frame of the last camera has been read out, then low. It is low
 during Live (unless `acquisition_active_in_live`), calibration, after Stop and after any error.
 
-In minimal-crosstalk mode no row of a camera is exposing while the other LED is on, and every row
-gets the same light. `acquisition.illumination`: `global` needs exposure > readout (a full frame at
-9 ms does not: readout 10 ms); `full` works for any exposure; `auto` (default) uses global when it
-lights all rows and full otherwise. For the same light per row both give the same frame rate; global
-puts less light on the sample, full keeps the camera exposure short. Every schedule is checked row by
+`exp` (the exposure setting, `acquisition.exposure_ms`) is the LED light every row integrates per frame.
+With global illumination (default; `auto` means global) the LED is on for exactly `exp`, so the sample
+is lit for 9 ms and every row integrates those 9 ms; the camera's own exposure time is derived
+(`exp + readout + one line`) so that a window with all rows exposing exists for any ROI. With `full` the
+camera exposure is `exp` and the LED stays on `exp + readout`. The .wii `ExpTime` and `Exposure_ms` are
+`exp`; `Camera_exposure_ms` is the camera setting. In minimal-crosstalk mode no row of a camera is
+exposing while the other LED is on, and every row gets the same light. There is no sequential mode any
+more: with correct rolling-shutter timing it was minimal crosstalk (full) without the guard. Every schedule is checked row by
 row against the LED windows before it is played (`timing.row_light`), and refused if any row would
 differ (also tested in `tests/test_timing.py` with the trigger jitter). Further limits: LED pulse rate ≤ `led_limits.max_rate_hz` (1 kHz), LED on and
 off times ≥ 100 µs.
@@ -146,7 +148,7 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 - `single`: one camera and one LED.
 - `multiplexed`: one camera, two LEDs alternating frame by frame. The board triggers the camera
   once per channel per cycle (`cycle / n` apart) and the LEDs follow the chosen mode
-  (sequential or minimal crosstalk; simultaneous is refused). The camera process sends frame `i`
+  (minimal crosstalk; simultaneous is refused). The camera process sends frame `i`
   to channel `i % n`, each into its own file named by the LED's `suffix`. This relies on the
   camera being armed before the first trigger, so the engine waits for "armed" in live view too.
   A dropped frame shows as a gap in the camera counter (`_frames.csv`) and would shift the

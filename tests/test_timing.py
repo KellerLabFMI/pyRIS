@@ -4,16 +4,43 @@ SENSOR = SensorModel()
 ROI = Roi(424, 470, 1200, 1108)  # like the existing 1200 x 1107 recordings, made symmetric
 
 
-def test_user_example_minimal_crosstalk_50hz():
+def test_exposure_setting_is_led_on_time_and_light_per_row():
+    """9 ms exposure: the LED is on for exactly 9 ms and every row integrates exactly those 9 ms."""
+    for roi in (ROI, None):
+        for channels in ((), ((0, 0), (0, 1)), ((0, 0),)):
+            s = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, guard_s=1e-3, roi=roi, channels=channels), SENSOR)
+            assert s.ok, s.errors
+            assert s.illumination == "global"
+            for c in s.cameras:
+                (a, b), = s.led_windows[c["led"]]
+                assert b - a == 900  # LED on 9.00 ms per frame
+                assert s.lit_ticks[c["channel"]] == 900  # each row integrates 9.00 ms
+            assert s.light_s == 9e-3
+            assert s.exposure_ticks == 900 + s.readout_ticks + 1  # camera exposure makes room for it
     s = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, guard_s=1e-3, roi=ROI), SENSOR)
-    assert s.ok, s.errors
-    assert abs(s.fps - 50.0) < 1e-9
     assert s.cameras[1]["trigger"] == s.cycle_ticks // 2
+    assert s.cycle_ticks == 2 * (900 + 541 + 1 + 100)
+
+
+def test_full_illumination_camera_exposure_is_the_setting():
+    s = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=ROI, illumination="full"), SENSOR)
+    assert s.ok and s.exposure_ticks == 900 and s.lit_ticks[0] == 900
 
 
 def test_enforce_fps_gives_max_exposure():
-    s = solve(AcqParams(mode="minimal_crosstalk", enforce="fps", fps=50, guard_s=1e-3, roi=ROI), SENSOR)
-    assert s.ok and abs(s.exposure_s - 9e-3) < 1e-9
+    s = solve(AcqParams(mode="minimal_crosstalk", enforce="fps", fps=25, guard_s=1e-3, roi=ROI), SENSOR)
+    assert s.ok and s.cycle_ticks == 4000
+    assert s.lit_ticks[0] == 2000 - 100 - 541 - 1  # half a cycle minus guard, readout and one line
+    assert not solve(AcqParams(mode="minimal_crosstalk", enforce="fps", fps=200, roi=ROI), SENSOR).ok
+
+
+def test_sequential_is_gone_and_old_configs_map_to_minimal_crosstalk():
+    from wfacq.engine.config import load_config
+    from wfacq.engine.timing import MODES
+    assert MODES == ("simultaneous", "minimal_crosstalk")
+    cfg = load_config("does-not-exist.yaml")
+    cfg["acquisition"]["mode"] = "sequential"
+    assert AcqParams.from_config(cfg).mode == "minimal_crosstalk"
 
 
 def test_minimal_crosstalk_leds_never_overlap_other_camera():
@@ -28,16 +55,6 @@ def test_minimal_crosstalk_leds_never_overlap_other_camera():
                 assert b <= busy[0] or a >= busy[1], (cam, led, (a, b), busy)
 
 
-def test_full_frame_global_illumination_refused_when_exposure_below_readout():
-    s = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, illumination="global"), SENSOR)
-    assert not s.ok
-
-
-def test_full_frame_auto_lights_first_row_start_to_last_row_end():
-    s = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3), SENSOR)
-    assert s.ok, s.errors
-    assert s.illumination == "full"
-    assert s.lit_ticks[0] == s.exposure_ticks
 
 
 def _row_light(s, sensor, rows, jitter_s):
@@ -82,9 +99,8 @@ def test_minimal_crosstalk_every_row_same_light_and_no_other_led():
                 for illum in ("auto", "global", "full"):
                     p = AcqParams(mode="minimal_crosstalk", exposure_s=exposure, guard_s=1e-3, roi=roi,
                                   channels=channels, illumination=illum)
-                    if illum == "global" and not solve(p, SENSOR).ok:
-                        continue  # exposure not longer than the readout: refused, tested above
-                    _check_rows(p, rows)
+                    s = _check_rows(p, rows)
+                    assert s.lit_ticks[0] == round(exposure * 1e5)
             for fps in (20, 40):
                 p = AcqParams(mode="minimal_crosstalk", enforce="fps", fps=fps, guard_s=1e-3, roi=roi,
                               channels=channels)
@@ -93,33 +109,17 @@ def test_minimal_crosstalk_every_row_same_light_and_no_other_led():
 
 
 def test_same_light_per_row_gives_same_rate_either_way():
-    g = solve(AcqParams(mode="minimal_crosstalk", exposure_s=12e-3, roi=ROI, illumination="global"), SENSOR)
-    lit = g.lit_ticks[0] / g.sample_rate_hz
-    f = solve(AcqParams(mode="minimal_crosstalk", exposure_s=lit, roi=ROI, illumination="full"), SENSOR)
+    g = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=ROI, illumination="global"), SENSOR)
+    f = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=ROI, illumination="full"), SENSOR)
     assert g.ok and f.ok and f.lit_ticks[0] == g.lit_ticks[0]
     assert f.cycle_ticks == g.cycle_ticks + 2 * f.led_lead_ticks  # only the LED settle time differs
-
-
-def test_sequential_next_camera_waits_for_last_row_and_led_switch():
-    for roi in (ROI, None):
-        for channels in ((), ((0, 0), (0, 1))):
-            p = AcqParams(mode="sequential", exposure_s=9e-3, roi=roi, channels=channels)
-            s = _check_rows(p, (roi.height if roi else SENSOR.height))
-            rate = s.sample_rate_hz
-            a, b = s.cameras
-            last_row_done = a["trigger"] + s.exposure_ticks + s.readout_ticks + 1  # + one line of jitter
-            led_a_off = next(w[1] for w in s.led_windows[a["led"]] if w[0] <= a["trigger"] < w[1])
-            led_b_on = min(w[0] for w in s.led_windows[b["led"]] if w[0] > a["trigger"])
-            assert led_a_off >= last_row_done  # LED A stays on until camera A's last row is done
-            assert led_b_on - led_a_off >= round(p.led_min_off_s * rate)  # then the LED is switched
-            assert b["trigger"] > led_a_off and b["trigger"] >= led_b_on  # and only then camera B starts
 
 
 def test_no_led_edge_inside_any_row_exposure():
     """global: the whole LED pulse is inside every row's exposure (checked by equal light per row);
     full and sequential: no edge of the row's own LED while any row exposes."""
     from wfacq.engine.timing import led_edges_inside_rows
-    for mode, illum in (("sequential", "auto"), ("minimal_crosstalk", "full")):
+    for mode, illum in (("minimal_crosstalk", "full"),):
         for channels in ((), ((0, 0), (0, 1)), ((0, 0),)):
             s = solve(AcqParams(mode=mode, exposure_s=9e-3, roi=ROI, channels=channels, illumination=illum), SENSOR)
             assert s.ok, s.errors

@@ -29,7 +29,7 @@ from . import theme
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
                   "multiplexed": "One camera, LEDs multiplexed"}
-MODE_LABELS = {"simultaneous": "Simultaneous", "sequential": "Sequential (alternating)",
+MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)"}
 LED_COLORS = theme.SET2
 PAGES = ("Acquire", "Opto stimulation", "Calibration", "Optics", "Session", "Devices", "Settings")
@@ -294,7 +294,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.mode = QtWidgets.QComboBox()
         for m in MODES:
             self.mode.addItem(MODE_LABELS[m], m)
-        self.mode.setCurrentIndex(MODES.index(a["mode"]))
+        self.mode.setCurrentIndex(MODES.index(a["mode"]) if a["mode"] in MODES else MODES.index("minimal_crosstalk"))
         f.addRow("Mode", self.mode)
         en = QtWidgets.QHBoxLayout()
         self.enforce_exp = QtWidgets.QRadioButton("Exposure")
@@ -313,7 +313,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.fps.setDecimals(3)
         self.fps.setSuffix(" Hz")
         self.fps.setValue(a["fps"])
-        f.addRow("Exposure per camera", self.exp)
+        f.addRow("Exposure (LED on)", self.exp)
         f.addRow("Frame rate per channel", self.fps)
         self.guard = QtWidgets.QDoubleSpinBox()
         self.guard.setRange(0, 100)
@@ -327,15 +327,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sim_led.setCurrentIndex(0 if a["simultaneous_led"] == "continuous" else 1)
         f.addRow("Simultaneous LEDs", self.sim_led)
         self.illum = QtWidgets.QComboBox()
-        self.illum.addItem("Auto", "auto")
-        self.illum.addItem("Only while all rows expose", "global")
-        self.illum.addItem("First row start to last row end", "full")
-        self.illum.setCurrentIndex(max(0, self.illum.findData(a.get("illumination", "auto"))))
+        self.illum.addItem("LED on = exposure (while all rows expose)", "global")
+        self.illum.addItem("Camera exposure = exposure (LED on first row to last row)", "full")
+        self.illum.setCurrentIndex(1 if a.get("illumination", "auto") == "full" else 0)
         self.illum.setToolTip(
-            "Minimal crosstalk, rolling shutter. Both ways give every row the same light and no row the other LED.\n"
-            "Only while all rows expose: least light on the sample; needs exposure longer than the readout.\n"
-            "First row start to last row end: every row is lit for its whole exposure, for any exposure.\n"
-            "Auto: the first when the exposure is longer than the readout, else the second.")
+            "Minimal crosstalk, rolling shutter. Either way every row integrates the exposure of LED light, "
+            "the same for all rows, and no row sees the other LED.\n"
+            "LED on = exposure: the LED is on for exactly the exposure, while all rows expose. The camera "
+            "exposure is set to exposure + readout so that this window exists.\n"
+            "Camera exposure = exposure: the LED is on from the first row starting to the last row finishing "
+            "(exposure + readout), so the sample is lit longer than a row integrates.")
         f.addRow("LED illumination", self.illum)
         self.binning = QtWidgets.QComboBox()
         for b in (1, 2, 4):
@@ -501,7 +502,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.exp.blockSignals(True)
         self.fps.blockSignals(True)
         if params.enforce == "fps":
-            self.exp.setValue(sched.exposure_s * 1e3)
+            self.exp.setValue(sched.light_s * 1e3)
         else:
             self.fps.setValue(sched.fps)
         self.exp.blockSignals(False)
@@ -510,7 +511,9 @@ class MainWindow(QtWidgets.QMainWindow):
             w.setReadOnly(ro)
             w.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons if ro
                                else QtWidgets.QAbstractSpinBox.ButtonSymbols.UpDownArrows)
-            w.setToolTip("Computed maximum (the other value is enforced)" if ro else "")
+            tip = ("LED light every row integrates per frame. In minimal crosstalk the LED is on for exactly "
+                   "this long; the camera exposure is derived from it.") if w is self.exp else ""
+            w.setToolTip("Computed maximum (the other value is enforced)" if ro else tip)
             theme.repolish(w)
         cm = self.ch_mode.currentData()
         f = self._ch_form

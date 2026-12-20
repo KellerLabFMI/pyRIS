@@ -345,7 +345,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 extra["Frames_blank"] = assigner.blanks[k]
                 extra["Exposure_log"] = "camera exposure output"
             extra["Frames_missing_camera_counter"] = result["missing"]
-            write_wii(o["wii"], job["fps"], job["exposure_s"] * 1e3, job["roi"], cam.frame_shape, extra)
+            write_wii(o["wii"], job["fps"], job.get("wii_exposure_s", job["exposure_s"]) * 1e3, job["roi"], cam.frame_shape, extra)
             if record.get("done_marker"):  # tells the online compressor that the file is complete
                 with open(str(o["wid"]) + ".done", "w") as f:
                     f.write(str(written[k]))

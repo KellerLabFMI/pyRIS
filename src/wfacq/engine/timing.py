@@ -23,34 +23,29 @@ Imaging modes (one frame per channel per cycle; fps is the rate of each channel)
 
   simultaneous       both cameras are triggered together; both LEDs on together
                      (continuously, or only in the global window).
-  sequential         cameras alternate. Each LED is on from just before its camera's first
-                     row starts until its last row has finished; then the LED is switched
-                     (LED minimum off time) and only then the next camera is triggered. Every
-                     row is lit for its whole exposure and no row sees the other LED.
-                     Cycle = n * (LED settle + exposure + t_read + one line + LED min off).
-                     The same as minimal_crosstalk with illumination full, without the guard.
   minimal_crosstalk  cameras alternate, and a guard time separates one LED switching off
                      from the next camera starting. No row of either camera ever sees the
-                     wrong LED, and every row gets the same light. Two ways to light a frame
-                     (acquisition.illumination):
-                       global  LED on only while all rows expose, [t_read + one line, exposure].
-                               Light per row = exposure - t_read - one line. Needs
-                               exposure > t_read. Cycle = n * (exposure + guard),
-                               e.g. 12 ms exposure + 1 ms guard -> 26 ms -> 38.5 Hz per channel.
-                       full    LED on from the first row starting to the last row finishing,
-                               [-LED settle, exposure + t_read + one line]. Light per row =
-                               exposure, for any exposure.
-                               Cycle = n * (LED settle + exposure + t_read + one line + guard).
-                       auto    global when it lights all rows, else full.
-                     For the same light per row both give the same frame rate; global puts
-                     less light on the sample (no light while rows are not exposing), full
-                     keeps the camera exposure short (less background).
+                     wrong LED, and every row gets the same light.
+
+The exposure setting (acquisition.exposure_ms) is the time every row integrates LED light. The
+camera's own exposure time is derived from it (acquisition.illumination, minimal_crosstalk):
+  global  (default; auto means this) The LED is on for exactly the exposure setting, while all
+          rows expose: sample lit 9 ms, every row integrates those 9 ms. The camera exposure is
+          set longer so that such a window exists: exposure + t_read + one line.
+          Cycle = n * (exposure + t_read + one line + guard).
+  full    The camera exposure is the exposure setting; the LED is on from just before the first
+          row starts until the last row has finished (LED settle + exposure + t_read + one
+          line), so the sample is lit longer than a row integrates.
+          Cycle = n * (LED settle + exposure + t_read + one line + guard).
+Simultaneous with "LEDs only while all rows expose" derives the camera exposure the same way.
+(A "sequential" mode existed; with correct rolling-shutter timing it was the same as
+minimal_crosstalk full without the guard, and was removed. Old configs map to minimal_crosstalk.)
 
 LED edges and image artifacts. A row integrates whatever light falls in its own exposure. With
 global illumination the whole LED pulse, rising and falling edge included, lies inside every
 row's exposure, so every row integrates the identical pulse whatever its shape: like a flash on
 a global shutter (pco manual 6.1 recommends exactly this). With full illumination (and
-sequential) rows start at different times while the LED is on, so each row integrates a
+simultaneous continuous) rows start at different times while the LED is on, so each row integrates a
 different stretch of it: the LED is switched on led_limits.settle_us before the first row
 starts and off after the last row ends, so no row contains an edge. The light must then be
 steady while it is on (an LED whose output droops over milliseconds would give a smooth
@@ -66,7 +61,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass, field
 
-MODES = ("simultaneous", "sequential", "minimal_crosstalk")
+MODES = ("simultaneous", "minimal_crosstalk")
 CHANNEL_MODES = ("separate", "single", "multiplexed")
 
 
@@ -202,7 +197,7 @@ class AcqParams:
         a = cfg["acquisition"]
         roi = Roi(*a["roi"]) if a.get("roi") else None
         return cls(
-            mode=a["mode"], enforce=a["enforce"],
+            mode="minimal_crosstalk" if a["mode"] == "sequential" else a["mode"], enforce=a["enforce"],
             exposure_s=float(a["exposure_ms"]) * 1e-3, fps=float(a["fps"]),
             guard_s=float(a["guard_ms"]) * 1e-3, binning=int(a["binning"]), roi=roi,
             simultaneous_led=a["simultaneous_led"], illumination=a.get("illumination", "auto"),
@@ -231,7 +226,7 @@ class Schedule:
     led_windows: dict = field(default_factory=dict)  # led index -> [(on, off)] within [0, cycle]
     lit_ticks: dict = field(default_factory=dict)  # channel index -> ticks of its LED while all rows expose
     crosstalk_fraction: float = 0.0
-    illumination: str = ""  # sequential, minimal_crosstalk: "global" or "full" (what was used)
+    illumination: str = ""  # minimal_crosstalk: "global" or "full" (what was used)
     led_lead_ticks: int = 0  # full illumination: the LED is on this long before the trigger
     errors: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
@@ -247,6 +242,11 @@ class Schedule:
     @property
     def exposure_s(self) -> float:
         return self.exposure_ticks / self.sample_rate_hz
+
+    @property
+    def light_s(self) -> float:
+        """LED light every row integrates per frame (the exposure setting)."""
+        return (min(self.lit_ticks.values()) if self.lit_ticks else self.exposure_ticks) / self.sample_rate_hz
 
     @property
     def readout_s(self) -> float:
@@ -275,14 +275,15 @@ class Schedule:
         r = self.sample_rate_hz / 1000.0
         lines = [
             f"{self.mode}: {self.fps:.3f} Hz per channel, cycle {self.cycle_ticks / r:.3f} ms",
-            f"exposure {self.exposure_ticks / r:.3f} ms, readout {self.readout_ticks / r:.3f} ms",
+            f"exposure (LED light per row) {self.light_s * 1e3:.3f} ms, camera exposure "
+            f"{self.exposure_ticks / r:.3f} ms, readout {self.readout_ticks / r:.3f} ms",
         ]
         for ch, lit in self.lit_ticks.items():
             c = next((x for x in self.cameras if x.get("channel", x["camera"]) == ch), None)
             where = f" (camera {c['camera']}, LED {c['led']})" if c else ""
             lines.append(f"channel {ch}{where}: LED light on all rows {lit / r:.3f} ms per frame")
         if self.illumination:
-            lines.append({"global": "LED on only while all rows expose (global window)",
+            lines.append({"global": "LED on only while all rows expose: sample lit for the exposure",
                           "full": "LED on from the first row starting to the last row finishing"}
                          [self.illumination])
         if self.crosstalk_fraction > 0:
@@ -308,7 +309,7 @@ def _multiplexed(params: AcqParams) -> bool:
 
 
 def _alternating(params: AcqParams) -> bool:
-    return params.mode in ("sequential", "minimal_crosstalk") and len(_channels(params)) >= 2
+    return params.mode == "minimal_crosstalk" and len(_channels(params)) >= 2
 
 
 ILLUMINATIONS = ("auto", "global", "full")
@@ -320,17 +321,23 @@ def _line_ticks(params: AcqParams, sensor: SensorModel) -> int:
 
 
 def _full_illumination(params: AcqParams, sensor: SensorModel, exposure_ticks: int) -> bool:
-    """Light the frame from first row start to last row end (True) or only in the global window
-    (False). sequential: always the first. minimal_crosstalk auto: global whenever it gives a
-    valid LED pulse."""
-    if params.mode == "sequential" or params.illumination == "full":
-        return True
-    if params.illumination == "global":
-        return False
-    rate = params.sample_rate_hz
-    read = _readout_ticks(params, sensor)
-    lit = exposure_ticks - read - _line_ticks(params, sensor)
-    return lit < max(1, _ticks(params.led_min_on_s, rate))
+    """minimal_crosstalk: light the frame from first row start to last row end (True) or only in
+    the global window (False; also for auto)."""
+    return params.illumination == "full"
+
+
+def _global_window(params: AcqParams, sensor: SensorModel) -> bool:
+    """The LED is on only while all rows expose: the camera exposure is then longer than the light."""
+    if params.mode == "minimal_crosstalk":
+        return not _full_illumination(params, sensor, 0)
+    return params.mode == "simultaneous" and params.simultaneous_led != "continuous"
+
+
+def camera_exposure_ticks(params: AcqParams, sensor: SensorModel, light_ticks: int) -> int:
+    """Camera exposure time that gives every row light_ticks of LED light."""
+    if _global_window(params, sensor):
+        return int(light_ticks) + _readout_ticks(params, sensor) + _line_ticks(params, sensor)
+    return int(light_ticks)
 
 
 def _roi_rows(params: AcqParams, sensor: SensorModel) -> int:
@@ -355,10 +362,10 @@ def min_cycle_ticks(params: AcqParams, sensor: SensorModel, exposure_ticks: int)
     camera = max(exposure_ticks, read) + ovh
     n_ch = max(1, len(_channels(params)))
     line = _line_ticks(params, sensor)
-    full = params.mode in ("sequential", "minimal_crosstalk") and _full_illumination(params, sensor, exposure_ticks)
+    full = params.mode == "minimal_crosstalk" and _full_illumination(params, sensor, exposure_ticks)
     lead = _ticks(params.led_settle_s, rate)
     span = lead + exposure_ticks + read + line  # LED on before the first row starts .. last row finished
-    gap = min_off if params.mode == "sequential" else max(guard, min_off)
+    gap = max(guard, min_off)
     if _multiplexed(params):
         # one camera takes n_ch frames per cycle, spaced cycle / n_ch apart
         limits = [("one camera, several frames per cycle", n_ch * max(camera, 2 * trig))]
@@ -374,8 +381,7 @@ def min_cycle_ticks(params: AcqParams, sensor: SensorModel, exposure_ticks: int)
             lit = exposure_ticks - read - line
             limits.append(("LED off time", lit + min_off))
     elif full:
-        name = "LED switch" if params.mode == "sequential" else "guard"
-        limits.append((f"{n_ch} x (exposure + readout + {name})", n_ch * (span + gap)))
+        limits.append((f"{n_ch} x (exposure + readout + guard)", n_ch * (span + gap)))
     else:
         limits.append((f"{n_ch} exposures + guard", n_ch * (exposure_ticks + max(guard, min_off))))
     if leds_pulse:
@@ -400,22 +406,20 @@ def max_exposure_ticks(params: AcqParams, sensor: SensorModel, cycle_ticks: int)
 
 
 def solve(params: AcqParams, sensor: SensorModel) -> Schedule:
-    """Fill in the value that is not enforced (its maximum) and build the schedule."""
+    """Fill in the value that is not enforced (its maximum) and build the schedule.
+    params.exposure_s is the LED light every row integrates; the camera exposure follows from it."""
     rate = params.sample_rate_hz
+    extra = camera_exposure_ticks(params, sensor, 0)  # camera exposure beyond the light
     if params.enforce == "fps":
-        if params.mode == "minimal_crosstalk" and params.illumination == "auto":
-            # at a given rate both ways give the same light per row; global lights the sample less
-            from dataclasses import replace
-            params = replace(params, illumination="global")
         cycle = max(1, int(round(rate / params.fps)))
         exp = max_exposure_ticks(params, sensor, cycle)
-        if exp <= 0:
-            sched = build_schedule(params, sensor, 1, cycle)
+        if exp - extra <= 0:
+            sched = build_schedule(params, sensor, max(1, extra + 1), cycle)
             sched.errors.insert(0, f"No exposure fits {params.fps:.2f} Hz in this mode and ROI "
                                    f"(readout alone is {1e3 * _readout_ticks(params, sensor) / rate:.2f} ms).")
             return sched
     else:
-        exp = max(1, int(round(params.exposure_s * rate)))
+        exp = camera_exposure_ticks(params, sensor, max(1, int(round(params.exposure_s * rate))))
         cycle, _ = min_cycle_ticks(params, sensor, exp)
     return build_schedule(params, sensor, exp, cycle)
 
@@ -435,8 +439,8 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
         return sched
     multiplexed = _multiplexed(params)
     if multiplexed and params.mode == "simultaneous":
-        sched.errors.append("One camera cannot record two LED channels at once: use sequential or minimal "
-                            "crosstalk for multiplexed recording.")
+        sched.errors.append("One camera cannot record two LED channels at once: use minimal crosstalk "
+                            "for multiplexed recording.")
         return sched
 
     need, reasons = min_cycle_ticks(params, sensor, exposure_ticks)
@@ -448,10 +452,10 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
     n_ch = len(active)
     half = cycle_ticks // n_ch if n_ch > 1 else cycle_ticks
     line = _line_ticks(params, sensor)
-    full = params.mode in ("sequential", "minimal_crosstalk") and _full_illumination(params, sensor, exposure_ticks)
+    full = params.mode == "minimal_crosstalk" and _full_illumination(params, sensor, exposure_ticks)
     lead = _ticks(params.led_settle_s, rate) if full else 0
-    if params.mode in ("sequential", "minimal_crosstalk"):
-        if params.mode == "minimal_crosstalk" and params.illumination not in ILLUMINATIONS:
+    if params.mode == "minimal_crosstalk":
+        if params.illumination not in ILLUMINATIONS:
             sched.errors.append(f"Unknown illumination {params.illumination!r}.")
             return sched
         sched.illumination = "full" if full else "global"
@@ -468,7 +472,7 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
             else:
                 win = (start + delay + read + line, start + delay + exposure_ticks)
                 lit = exposure_ticks - read - line
-        elif full:  # sequential, or minimal_crosstalk full: before the first row starts to after the last row ends
+        elif full:  # minimal_crosstalk full: before the first row starts to after the last row ends
             win = (start + delay - lead, start + delay + exposure_ticks + read + line)
             lit = exposure_ticks
         else:  # minimal_crosstalk, global window
@@ -521,19 +525,6 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
             "excites in the other fluorophore. Check the set-up in the Optics tab.")
     if params.mode == "simultaneous" and len(active) >= 2:
         sched.warnings.append("Simultaneous mode: both LEDs light both cameras; spectral crosstalk depends only on the filters.")
-    for ch, lit in sched.lit_ticks.items():
-        if 0 < lit < 0.3 * exposure_ticks:
-            sched.warnings.append(
-                f"Channel {ch}: only {lit / rate * 1e3:.2f} of {exposure_ticks / rate * 1e3:.2f} ms is lit "
-                f"(readout {read / rate * 1e3:.2f} ms). A smaller ROI height shortens the readout"
-                + ("; illumination 'full' lights every row for the whole exposure."
-                   if params.mode == "minimal_crosstalk" else "."))
-    if full and params.mode == "minimal_crosstalk" and params.illumination == "auto":
-        sched.warnings.append(
-            f"Exposure {exposure_ticks / rate * 1e3:.2f} ms is not longer than the readout "
-            f"{read / rate * 1e3:.2f} ms, so no moment has all rows exposing: the LED stays on from the "
-            f"first row starting to the last row finishing ({(exposure_ticks + read + line) / rate * 1e3:.2f} ms). "
-            f"Every row still gets the same light ({exposure_ticks / rate * 1e3:.2f} ms) and no row sees the other LED.")
     return sched
 
 
