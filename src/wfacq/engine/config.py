@@ -58,6 +58,9 @@ DEFAULTS: dict = {
         "max_rate_hz": 1000,
         "min_on_us": 100,
         "min_off_us": 100,
+        # when an LED stays on while the rows start one after the other (sequential, illumination full),
+        # it is switched on this long before the first row starts, so no row contains its rising edge
+        "settle_us": 100,
     },
     "board": {
         "device": "Dev1",

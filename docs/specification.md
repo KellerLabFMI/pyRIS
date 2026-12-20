@@ -47,9 +47,16 @@ time after the trigger. All rows expose together only in `[readout + one line, e
 | Mode | Camera B trigger | LED of each camera | Shortest cycle |
 |---|---|---|---|
 | simultaneous | with camera A | continuous, or only in the all-rows window | max(exp, readout) + overhead |
-| sequential | half a cycle after A | from its trigger to just before the other camera's trigger | 2 x (exp + LED min off) |
+| sequential | after camera A's last row has finished and the LED has switched | LED settle before its first row starts, until its last row has finished | 2 x (LED settle + exp + readout + one line + LED min off) |
 | minimal crosstalk, illumination global | half a cycle after A | only in the all-rows window; light per row = exp - readout - one line | 2 x (exp + guard) |
-| minimal crosstalk, illumination full | half a cycle after A | first row start to last row end, `[0, exp + readout + one line]`; light per row = exp | 2 x (exp + readout + one line + guard) |
+| minimal crosstalk, illumination full | half a cycle after A | LED settle before the first row starts, until the last row has finished; light per row = exp | 2 x (LED settle + exp + readout + one line + guard) |
+
+No LED artifacts in the image, in any alternating mode. Global illumination: the whole LED pulse, both
+edges included, lies inside every row's exposure, so all rows integrate the identical pulse (a flash, as
+the pco manual recommends for rolling shutter). Sequential and full illumination: rows start one after
+the other while the LED is on, so the LED is switched on `led_limits.settle_us` (100 µs) before the first
+row starts and off after the last row ends; no row contains an LED edge (`timing.led_edges_inside_rows`,
+checked for every schedule). These two rely on the LED output being steady while on; global does not.
 
 Acquisition-active output (`board.acquisition_active_line`, default port0/line5): high from the
 first camera trigger until the last frame of the last camera has been read out, then low. It is low

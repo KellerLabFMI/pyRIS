@@ -85,9 +85,10 @@ JetBrains Mono fonts; where they are not installed the program falls back to Seg
 Times are per camera; the frame rate is the rate of each channel.
 
 - **Simultaneous**: both cameras exposed together, both LEDs on together. Fastest.
-- **Sequential**: cameras alternate, each LED on from its camera's start until just before the other
-  camera starts. Most light, but on a rolling-shutter sensor the rows read out last also see the
-  other LED (the program shows the fraction).
+- **Sequential**: cameras alternate. Each LED is on from just before its camera's first row starts
+  until its last row has finished; the LED is then switched and only then the next camera starts.
+  Every row is lit for its whole exposure and no row sees the other LED. The same as minimal crosstalk
+  with first-to-last illumination, without the guard time.
 - **Minimal crosstalk**: cameras alternate, each LED lights only while *all* rows of its camera are
   exposing, and a guard time (default 1 ms) lets one LED switch off and the next stabilise before the
   other camera starts. No row of either camera sees the wrong LED. Cycle = 2 x (exposure + guard):

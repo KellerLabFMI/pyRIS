@@ -97,7 +97,39 @@ def test_same_light_per_row_gives_same_rate_either_way():
     lit = g.lit_ticks[0] / g.sample_rate_hz
     f = solve(AcqParams(mode="minimal_crosstalk", exposure_s=lit, roi=ROI, illumination="full"), SENSOR)
     assert g.ok and f.ok and f.lit_ticks[0] == g.lit_ticks[0]
-    assert g.cycle_ticks == f.cycle_ticks
+    assert f.cycle_ticks == g.cycle_ticks + 2 * f.led_lead_ticks  # only the LED settle time differs
+
+
+def test_sequential_next_camera_waits_for_last_row_and_led_switch():
+    for roi in (ROI, None):
+        for channels in ((), ((0, 0), (0, 1))):
+            p = AcqParams(mode="sequential", exposure_s=9e-3, roi=roi, channels=channels)
+            s = _check_rows(p, (roi.height if roi else SENSOR.height))
+            rate = s.sample_rate_hz
+            a, b = s.cameras
+            last_row_done = a["trigger"] + s.exposure_ticks + s.readout_ticks + 1  # + one line of jitter
+            led_a_off = next(w[1] for w in s.led_windows[a["led"]] if w[0] <= a["trigger"] < w[1])
+            led_b_on = min(w[0] for w in s.led_windows[b["led"]] if w[0] > a["trigger"])
+            assert led_a_off >= last_row_done  # LED A stays on until camera A's last row is done
+            assert led_b_on - led_a_off >= round(p.led_min_off_s * rate)  # then the LED is switched
+            assert b["trigger"] > led_a_off and b["trigger"] >= led_b_on  # and only then camera B starts
+
+
+def test_no_led_edge_inside_any_row_exposure():
+    """global: the whole LED pulse is inside every row's exposure (checked by equal light per row);
+    full and sequential: no edge of the row's own LED while any row exposes."""
+    from wfacq.engine.timing import led_edges_inside_rows
+    for mode, illum in (("sequential", "auto"), ("minimal_crosstalk", "full")):
+        for channels in ((), ((0, 0), (0, 1)), ((0, 0),)):
+            s = solve(AcqParams(mode=mode, exposure_s=9e-3, roi=ROI, channels=channels, illumination=illum), SENSOR)
+            assert s.ok, s.errors
+            assert s.led_lead_ticks == 10
+            for c in s.cameras:
+                assert led_edges_inside_rows(s, c["channel"], 0, s.readout_ticks + 1) == 0
+    g = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=ROI, illumination="global"), SENSOR)
+    for c in g.cameras:  # global: both edges are inside the time ALL rows expose
+        (a, b), = [w for w in g.led_windows[c["led"]]]
+        assert a >= c["trigger"] + g.readout_ticks + 1 and b <= c["trigger"] + g.exposure_ticks
 
 
 def test_simultaneous_matches_existing_100hz_data():

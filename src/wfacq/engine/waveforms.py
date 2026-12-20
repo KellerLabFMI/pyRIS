@@ -191,7 +191,8 @@ class Generator:
                 m = np.zeros(n, dtype=bool)
                 for a, b in wins:
                     m |= (ph >= a) & (ph < b)
-                m &= valid
+                # with full illumination the LED of the first frame is on a little before its trigger
+                m &= valid | ((t < 0) & (t >= -int(getattr(s, "led_lead_ticks", 0))) & (ph >= s.cycle_ticks - int(getattr(s, "led_lead_ticks", 0))))
                 any_led |= m
                 do |= m.astype(np.uint32) << np.uint32(self.lines.led[led])
 
