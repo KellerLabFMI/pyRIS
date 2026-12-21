@@ -223,12 +223,21 @@ class Recording:
 @dataclass
 class Region:
     name: str
-    shape: str  # rect | circle
+    shape: str  # rect | circle | polygon
     x: float  # centre, frame pixels
     y: float
     radius: float = 0.0
     width: float = 0.0
     height: float = 0.0
+    corners: tuple = ()  # polygon: (x, y) of each corner; x, y, width and height are its bounding box
+
+    @classmethod
+    def polygon(cls, name: str, corners) -> "Region":
+        c = tuple((float(x), float(y)) for x, y in corners)
+        if len(c) < 3:
+            raise ValueError("a polygon needs at least 3 corners")
+        (x0, y0), (x1, y1) = np.min(c, axis=0).tolist(), np.max(c, axis=0).tolist()
+        return cls(name, "polygon", (x0 + x1) / 2, (y0 + y1) / 2, width=x1 - x0, height=y1 - y0, corners=c)
 
     def points(self):
         return []
@@ -236,7 +245,7 @@ class Region:
     @property
     def key(self) -> tuple:
         return (self.shape, round(self.x, 2), round(self.y, 2), round(self.radius, 2), round(self.width, 2),
-                round(self.height, 2))
+                round(self.height, 2), tuple((round(x, 2), round(y, 2)) for x, y in self.corners))
 
     def mask(self, height: int, width: int) -> tuple[int, int, np.ndarray]:
         """(first line, last line + 1, mask of those lines): pixels whose centre is inside."""
@@ -245,6 +254,11 @@ class Region:
         y0, y1 = max(0, int(np.floor(self.y - hy))), min(height, int(np.ceil(self.y + hy)))
         if y1 <= y0:
             return 0, 0, np.zeros((0, width), dtype=bool)
+        if self.shape == "polygon":
+            m = self._inside(y0, y1, width)
+            if y0 == 0:
+                m[0, :STAMP_PIXELS] = False
+            return y0, y1, m
         yy = np.arange(y0, y1)[:, None] + 0.5 - self.y
         xx = np.arange(width)[None, :] + 0.5 - self.x
         if self.shape == "circle":
@@ -254,6 +268,17 @@ class Region:
         if y0 == 0:
             m[0, :STAMP_PIXELS] = False
         return y0, y1, m
+
+    def _inside(self, y0: int, y1: int, width: int) -> np.ndarray:
+        """Even-odd rule: along a line, every crossing of an edge switches between outside and inside."""
+        switch = np.zeros((y1 - y0, width + 1), dtype=np.int32)
+        yc = np.arange(y0, y1) + 0.5
+        for (ax, ay), (bx, by) in zip(self.corners, self.corners[1:] + self.corners[:1]):
+            rows = np.flatnonzero((yc >= min(ay, by)) & (yc < max(ay, by)))
+            if len(rows):
+                x = ax + (yc[rows] - ay) * (bx - ax) / (by - ay)
+                switch[rows, np.clip(np.ceil(x - 0.5), 0, width).astype(int)] += 1  # first pixel past the edge
+        return (np.cumsum(switch, axis=1)[:, :width] % 2).astype(bool)
 
 
 def divide_by_median(values: np.ndarray) -> np.ndarray:

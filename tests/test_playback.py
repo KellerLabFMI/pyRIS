@@ -241,3 +241,25 @@ def test_drive_use_adds_up_cameras_on_one_drive(tmp_path, monkeypatch):
     monkeypatch.setattr(files, "os", SimpleNamespace(stat=lambda p: SimpleNamespace(st_dev=str(p)[-1])))
     use = files.drive_use(cfg, loads)
     assert [(use[c]["need"], use[c]["shared"]) for c in (0, 1)] == [(10, []), (20, [])] and os.stat is real
+
+
+def test_polygon_holds_the_pixels_whose_centre_is_inside():
+    square = Region.polygon("R1", [(5, 4), (15, 4), (15, 10), (5, 10)])
+    y0, y1, m = square.mask(40, 50)
+    a0, a1, want = Region("R2", "rect", x=10, y=7, width=10, height=6).mask(40, 50)
+    assert (y0, y1) == (a0, a1) and np.array_equal(m, want) and m.sum() == 60
+    # a concave shape and one partly outside the frame, against a point by point test
+    for corners in ([(3.2, 2.1), (30.7, 6), (12, 12.5), (28, 33.3), (6, 25)], [(-8, 5), (20, -6), (60, 20), (18, 55)]):
+        y0, y1, m = Region.polygon("R", corners).mask(40, 50)
+        full = np.zeros((40, 50), bool)
+        full[y0:y1] = m
+        for y in range(40):
+            for x in range(50):
+                inside, px, py = False, x + 0.5, y + 0.5
+                for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1]):
+                    if (ay > py) != (by > py) and px < ax + (py - ay) * (bx - ax) / (by - ay):
+                        inside = not inside
+                assert full[y, x] == (inside and not (y == 0 and x < 14)), (x, y)
+    with pytest.raises(ValueError):
+        Region.polygon("R", [(1, 1), (2, 2)])
+    assert Region.polygon("R", [(0, 0), (9, 0), (9, 9)]).key != Region.polygon("R", [(0, 0), (9, 0), (0, 9), (9, 9)]).key

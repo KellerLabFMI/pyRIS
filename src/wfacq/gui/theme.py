@@ -9,7 +9,7 @@ import re
 from types import SimpleNamespace
 
 import pyqtgraph as pg
-from PyQt6 import QtGui, QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets
 
 from labstyle import COLOR, SIZE, Panel, StatusDot, icon, plot_pen, set_kind, set_state  # noqa: F401
 from labstyle.tokens import IMAGE_COLORMAP_ALTERNATIVE, IMAGE_COLORMAP_DEFAULT, PLOT_LINES
@@ -138,6 +138,28 @@ def colormap(name: str) -> pg.ColorMap:
         return pg.colormap.get("CET-L1")
     rgb = PSEUDOCOLORS[name][1] if name in PSEUDOCOLORS else QtGui.QColor(name).getRgb()[:3]
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), rgb])
+
+
+def shape_icon(shape: str) -> QtGui.QIcon:
+    """Outline of a rect, circle or polygon; filled in the accent colour while its button is on."""
+    P = QtCore.QPointF
+    out = QtGui.QIcon()
+    for state, role, fill in ((QtGui.QIcon.State.Off, "text", False), (QtGui.QIcon.State.On, "accent", True)):
+        pix = QtGui.QPixmap(64, 64)
+        pix.fill(QtCore.Qt.GlobalColor.transparent)
+        paint = QtGui.QPainter(pix)
+        paint.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        paint.setPen(pg.mkPen(COLOR[role], width=6))
+        paint.setBrush(pg.mkBrush(COLOR[role]) if fill else pg.mkBrush(None))
+        if shape == "circle":
+            paint.drawEllipse(P(32, 32), 24, 24)
+        elif shape == "rect":
+            paint.drawRect(8, 12, 48, 40)
+        else:
+            paint.drawPolygon(QtGui.QPolygonF([P(8, 26), P(30, 7), P(57, 20), P(48, 55), P(17, 53)]))
+        paint.end()
+        out.addPixmap(pix, QtGui.QIcon.Mode.Normal, state)
+    return out
 
 
 def swatch(name: str) -> QtGui.QIcon:

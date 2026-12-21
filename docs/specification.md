@@ -302,3 +302,7 @@ after a restart because devices are opened at start.
 - Under the save folder, or under each camera's folder, Acquire shows the free space of its drive and how long it
   lasts at the present data rate (less the `min_free_disk_gb` reserve). Cameras on one drive are added up. Red when
   the planned recording does not fit.
+- Playback ROIs: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
+  click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
+  follows the even-odd rule.
+- The thumbnail hides while something is drawn and when the mouse is over it.

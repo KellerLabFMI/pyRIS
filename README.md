@@ -75,7 +75,7 @@ never edit `labstyle/` here. Images are shown in the colour of their channel (ch
 | Recording ROI drawn on the live image, snapped to what the camera accepts | "Recording region" |
 | Live view with the real timing (board-triggered, LEDs alternating) | Live |
 | Images keep updating while recording, or not | Acquire, Recording, "Update the images while recording" |
-| Play a finished recording, plot the mean of drawn regions | Playback (also opens older .wid files with Open file) |
+| Play a finished recording, plot the mean of drawn ROIs (rectangle, circle, polygon) | Playback (also opens older .wid files with Open file) |
 | Recording to the lab `.wid` / `.wii` format, no frame drops, checked by the camera frame counter | Record |
 | Online compression in the background (never slows acquisition), or afterwards | "Recording" |
 | Opto targets (point, circle, rectangle) drawn on the camera image on the Opto page: live frame, or a max / mean projection of the last seconds (Hold keeps it while placing) | "Opto stimulation" page |

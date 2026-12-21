@@ -23,6 +23,7 @@ from .image_panel import ImagePanel
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
+SHAPES = {"rect": "Rectangle", "circle": "Circle", "polygon": "Polygon"}
 KEEP_PERCENT = (100, 50, 25, 10, 5, 2, 1)  # of the frames; 1 % is the default
 
 
@@ -76,19 +77,25 @@ class PlaybackPage(QtWidgets.QWidget):
         body.addLayout(row)
         ll.addWidget(p, 3)
 
-        p = theme.Panel("Regions")
+        p = theme.Panel("ROI")
         body = theme.body_layout(p)
         row = QtWidgets.QHBoxLayout()
-        self.rect_btn = QtWidgets.QPushButton("Draw rectangle")
-        self.circle_btn = QtWidgets.QPushButton("Draw circle")
-        self.delete_btn = QtWidgets.QPushButton("Delete region")
-        for b, shape in ((self.rect_btn, "rect"), (self.circle_btn, "circle")):
+        self.shape_btns = {}
+        for shape, words in SHAPES.items():
+            b = self.shape_btns[shape] = QtWidgets.QPushButton()
+            b.setIcon(theme.shape_icon(shape))
             b.setCheckable(True)
-            b.setToolTip("Stays on, so that you can draw several regions. Click again to stop drawing.")
+            b.setAccessibleName(f"Draw {words.lower()}")
+            b.setToolTip(f"Draw {words.lower()} ROIs. Stays on for several; click again to stop drawing.")
             b.clicked.connect(lambda on, s=shape: self._set_drawing(s if on else None))
-        self.delete_btn.clicked.connect(self._delete_region)
-        for b in (self.rect_btn, self.circle_btn, self.delete_btn):
             row.addWidget(b)
+        self.delete_btn = QtWidgets.QPushButton()
+        self.delete_btn.setIcon(icon("trash"))
+        self.delete_btn.setAccessibleName("Delete ROI")
+        self.delete_btn.setToolTip("Delete the ROI selected in the list. The recording is not changed.")
+        self.delete_btn.clicked.connect(self._delete_region)
+        row.addStretch(1)
+        row.addWidget(self.delete_btn)
         body.addLayout(row)
         self.hint = theme.label("", "secondary", wrap=True)
         body.addWidget(self.hint)
@@ -147,7 +154,7 @@ class PlaybackPage(QtWidgets.QWidget):
         right.addLayout(bar)
 
         self.trace_status = theme.Status()
-        self.trace_status.set("idle", "Draw a region on the image to plot its mean activity.")
+        self.trace_status.set("idle", "Draw an ROI on the image to plot its mean activity.")
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(gap)
         row.addWidget(self.trace_status, 1)
@@ -155,7 +162,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.show_kind = QtWidgets.QComboBox()
         for text, kinds in (("Mean and dF/F", KINDS), ("Mean", ("mean",)), ("dF/F", ("dff",))):
             self.show_kind.addItem(text, kinds)
-        self.show_kind.setToolTip("dF/F: the mean of the region divided by its own median over the recording "
+        self.show_kind.setToolTip("dF/F: the mean of the ROI divided by its own median over the recording "
                                   "(baseline is 1), as in the metafiles")
         self.show_kind.currentIndexChanged.connect(self._show_plots)
         row.addWidget(self.show_kind)
@@ -262,6 +269,7 @@ class PlaybackPage(QtWidgets.QWidget):
         while len(self.panels) < n:
             panel = ImagePanel("", (w, h))
             panel.roi_drawn.connect(self._region_drawn)
+            panel.polygon_drawn.connect(self._polygon_drawn)
             panel.color_chosen.connect(self.color_chosen)
             self.panels.append(panel)
             self.images.addWidget(panel, 1)
@@ -288,6 +296,7 @@ class PlaybackPage(QtWidgets.QWidget):
             box.blockSignals(True)
             box.setRange(lo, hi)
             box.blockSignals(False)
+        self._set_drawing(self._drawing)  # also on new images; a polygon begun on the old ones is dropped
         self._name_keep()
         self._index = -1
         self._go(0)
@@ -414,21 +423,26 @@ class PlaybackPage(QtWidgets.QWidget):
     def _set_drawing(self, shape):
         """Drawing stays on for any number of regions until it is switched off."""
         self._drawing = shape
-        self.rect_btn.setChecked(shape == "rect")
-        self.circle_btn.setChecked(shape == "circle")
+        for s, b in self.shape_btns.items():
+            b.setChecked(s == shape)
         for p in self.panels:
             p.start_drawing(shape) if shape else p.stop_drawing()
         self._draw_regions()
         self._show_hint()
 
     def _show_hint(self):
-        if self._drawing:
+        if self._drawing == "polygon":
+            text = ("Click the corners on an image, double click the last one to finish. Right click takes back a "
+                    "corner. Click the button again to stop drawing.")
+        elif self._drawing:
             how = "from corner to corner" if self._drawing == "rect" else "from the centre outwards"
             text = f"Drag on an image {how}, as often as you like. Click the button again to stop drawing."
         elif self.regions:
-            text = "Drag a region to move it, or its handle to resize it. Regions apply to every channel."
+            text = "Drag an ROI to move it, or its handles to change it. ROIs apply to every channel."
+            if any(r.shape == "polygon" for r in self.regions):
+                text += " Click an edge of a polygon to add a corner."
         else:
-            text = "Draw one or more regions on an image. They apply to every channel."
+            text = "Choose a shape and draw one or more ROIs on an image. They apply to every channel."
         self.hint.setText(text)
 
     def _region_drawn(self, shape, x0, y0, x1, y1):
@@ -437,9 +451,17 @@ class PlaybackPage(QtWidgets.QWidget):
             geometry = {"x": x0, "y": y0, "radius": r}
         else:
             geometry = {"x": (x0 + x1) / 2, "y": (y0 + y1) / 2, "width": abs(x1 - x0), "height": abs(y1 - y0)}
-        region = Region(f"R{self._n_regions + 1}", shape, **geometry)
+        self._add_region(Region(f"R{self._n_regions + 1}", shape, **geometry))
+
+    def _polygon_drawn(self, corners):
+        if len(corners) < 3:
+            self.hint.setText("A polygon needs at least 3 corners. Click them on the image, double click the last.")
+            return
+        self._add_region(Region.polygon(f"R{self._n_regions + 1}", corners))
+
+    def _add_region(self, region):
         if not self._n_pixels(region):
-            self.hint.setText("That region holds no pixels. Draw it again on the image.")
+            self.hint.setText("That ROI holds no pixels. Draw it again on the image.")
             return
         self._n_regions += 1
         self.regions.append(region)
@@ -451,6 +473,11 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _region_moved(self, i, x, y, size):
         r = self.regions[i]
+        if r.shape == "polygon":
+            if len(size) >= 3:  # otherwise the old shape is drawn again
+                self.regions[i] = Region.polygon(r.name, size)
+            QtCore.QTimer.singleShot(0, lambda: self._regions_changed(select=i))
+            return
         r.x, r.y = float(x), float(y)
         if r.shape == "circle":
             r.radius = abs(float(size[0])) / 2
@@ -468,7 +495,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if i is None and len(self.regions) == 1:
             i = 0
         if i is None:
-            self.hint.setText("Select a region in the list first.")
+            self.hint.setText("Select an ROI in the list first.")
             return
         del self.regions[i]
         self._regions_changed()
@@ -479,8 +506,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.region_table.clearSelection()
         for i, r in enumerate(self.regions):
             n = self._n_pixels(r) if self._rec else 0
-            shape = {"rect": "Rectangle", "circle": "Circle"}[r.shape]
-            for c, text in enumerate((r.name, shape, f"{r.x:.0f}, {r.y:.0f}", f"{n:,}")):
+            for c, text in enumerate((r.name, SHAPES[r.shape], f"{r.x:.0f}, {r.y:.0f}", f"{n:,}")):
                 self.region_table.setItem(i, c, QtWidgets.QTableWidgetItem(text))
         if select is not None and select < len(self.regions):
             self.region_table.selectRow(select)
@@ -521,13 +547,13 @@ class PlaybackPage(QtWidgets.QWidget):
             plot.enableAutoRange(axis="y")
         known = [t for t in traces.values() if t is not None]
         if not self.regions:
-            self.trace_status.set("idle", "Draw a region on the image to plot its mean activity.")
+            self.trace_status.set("idle", "Draw an ROI on the image to plot its mean activity.")
         elif any(t.error for t in known):
             self.trace_status.set("error", next(t.error for t in known if t.error))
         elif len(known) == len(traces) and not any(t.missing(self._step) for t in known):
             blank = sum(int(m.blank.sum()) for m in rec.movies)
             which = "every frame" if self._step == 1 else f"1 of every {self._step} frames"
-            text = f"Mean raw pixel value (counts) of each region, {which}. dF/F: that mean divided by its median."
+            text = f"Mean raw pixel value (counts) of each ROI, {which}. dF/F: that mean divided by its median."
             if blank:
                 text += f" {blank} blank frames (triggers without a frame) are left out."
             self.trace_status.set("ok", text)
@@ -541,7 +567,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def _set_enabled(self):
         busy = self.player.busy()
         ready = self._rec is not None and not busy
-        for w in (self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.rect_btn, self.circle_btn):
+        for w in (self.play_btn, self.slider, self.frame_box, self.speed, self.keep, *self.shape_btns.values()):
             w.setEnabled(ready)
         self.delete_btn.setEnabled(ready and bool(self.regions))
         for w in (self.table, self.file_btn, self.refresh_btn):

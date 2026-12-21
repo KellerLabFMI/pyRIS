@@ -17,17 +17,22 @@ TARGET_COLORS = theme.SET2
 
 
 class _DrawBox(pg.ViewBox):
-    """The image area. While a shape is chosen, a left drag draws it instead of moving the view."""
+    """The image area. While a shape is chosen, a left drag draws it instead of moving the view.
+    A polygon is clicked corner by corner: double click finishes it, right click takes the last corner
+    back; dragging moves the view as usual."""
 
     drawn = QtCore.pyqtSignal(str, float, float, float, float)  # shape, start x, y, end x, y
+    polygon_drawn = QtCore.pyqtSignal(object)  # [(x, y), ...]
 
     def __init__(self):
         super().__init__()
         self.shape_to_draw = None
         self._outline = None
+        self._corners: list[tuple] = []
 
     def set_shape(self, shape):
         self.shape_to_draw = shape
+        self._corners = []
         self._clear()
         self.setCursor(QtCore.Qt.CursorShape.CrossCursor if shape else QtCore.Qt.CursorShape.ArrowCursor)
 
@@ -36,8 +41,43 @@ class _DrawBox(pg.ViewBox):
             self.removeItem(self._outline)
             self._outline = None
 
+    def mouseClickEvent(self, ev):
+        left = ev.button() == QtCore.Qt.MouseButton.LeftButton
+        right = ev.button() == QtCore.Qt.MouseButton.RightButton
+        if self.shape_to_draw != "polygon" or not (left or right and self._corners):
+            return super().mouseClickEvent(ev)
+        ev.accept()
+        p = self.mapToView(ev.pos())
+        if right:
+            self._corners.pop()
+        elif ev.double():  # its first click has already set the last corner
+            corners, self._corners = self._corners, []
+            self._clear()
+            self.polygon_drawn.emit(corners)
+            return
+        else:
+            self._corners.append((p.x(), p.y()))
+        self._draw_polygon(p)
+
+    def mouse_moved(self, scene_pos):
+        if self._corners:
+            self._draw_polygon(self.mapSceneToView(scene_pos))
+
+    def _draw_polygon(self, mouse):
+        """The corners so far, with a line to the mouse."""
+        self._clear()
+        if not self._corners:
+            return
+        path = QtGui.QPainterPath(QtCore.QPointF(*self._corners[0]))
+        for c in self._corners[1:]:
+            path.lineTo(*c)
+        path.lineTo(mouse)
+        self._outline = QtWidgets.QGraphicsPathItem(path)
+        self._outline.setPen(pg.mkPen(theme.current().accent, width=2))
+        self.addItem(self._outline, ignoreBounds=True)
+
     def mouseDragEvent(self, ev, axis=None):
-        if self.shape_to_draw is None or ev.button() != QtCore.Qt.MouseButton.LeftButton:
+        if self.shape_to_draw in (None, "polygon") or ev.button() != QtCore.Qt.MouseButton.LeftButton:
             return super().mouseDragEvent(ev, axis)
         ev.accept()
         a, b = self.mapToView(ev.buttonDownPos()), self.mapToView(ev.pos())
@@ -135,12 +175,14 @@ class ImagePanel(QtWidgets.QWidget):
     set_region(): the view is filled with the recorded region, and a thumbnail in the bottom right corner
     shows where it lies on the sensor. set_channel(): name and pseudocolour, also of the histogram bar.
 
-    Signals: clicked(x, y) in sensor pixels; roi_drawn(shape, x0, y0, x1, y1) after start_drawing();
+    Signals: clicked(x, y) in sensor pixels; roi_drawn(shape, x0, y0, x1, y1) and polygon_drawn(corners)
+    after start_drawing();
     color_chosen(channel, colour).
     """
 
     clicked = QtCore.pyqtSignal(float, float)
     roi_drawn = QtCore.pyqtSignal(str, float, float, float, float)
+    polygon_drawn = QtCore.pyqtSignal(object)
     color_chosen = QtCore.pyqtSignal(str, str)
 
     def __init__(self, title: str, sensor_size=(2048, 2048), parent=None):
@@ -178,7 +220,9 @@ class ImagePanel(QtWidgets.QWidget):
         self.glw = pg.GraphicsLayoutWidget()
         self.vb = _DrawBox()
         self.vb.drawn.connect(self.roi_drawn)
+        self.vb.polygon_drawn.connect(self.polygon_drawn)
         self.glw.addItem(self.vb)
+        self.vb.scene().sigMouseMoved.connect(self.vb.mouse_moved)
         self.vb.setAspectLocked(True)
         self.vb.invertY(True)
         self.img = pg.ImageItem()
@@ -198,6 +242,7 @@ class ImagePanel(QtWidgets.QWidget):
             line.setPen(pg.mkPen(t.accent, width=1))
         self.hist.region.setBounds((0, MAX_COUNTS))
         self.hist.vb.setLimits(yMin=-0.03 * MAX_COUNTS, yMax=1.03 * MAX_COUNTS)
+        self._frame, self._rect, self._step = None, None, 1  # newest frame in full, its place on the sensor
         self._levels = (0.0, float(MAX_COUNTS))
         self._axis = None
         self._dragged = False
@@ -211,6 +256,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.region = None  # recorded region in sensor pixels, None = the whole sensor
         self.thumb = RoiThumbnail(self.glw)
         self.vb.sigResized.connect(self._place_thumb)
+        self.vb.scene().sigMouseMoved.connect(self._show_thumb)
         self.draw_roi = None
         self.overlays = []
         self.aim = pg.ScatterPlotItem(size=18, pen=pg.mkPen(theme.current().accent, width=2), brush=None,
@@ -219,7 +265,6 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb.setRange(QtCore.QRectF(0, 0, *sensor_size))
         self.vb.scene().sigMouseClicked.connect(self._on_click)
         self._frame_rect = None  # where the image item is, and its size
-        self._frame, self._rect, self._step = None, None, 1  # newest frame in full, its place on the sensor
         self.vb.sigRangeChanged.connect(self._view_changed)
         self.vb.sigResized.connect(self._view_changed)
         self.saturated = 0
@@ -242,8 +287,8 @@ class ImagePanel(QtWidgets.QWidget):
         """Show where roi lies on the sensor; nothing for a full frame or an unknown place (None)."""
         roi = self._part_of(roi, sensor)
         self.thumb.set_roi(roi, sensor)
-        self.thumb.setVisible(roi is not None)
         self._place_thumb()
+        self._show_thumb()
 
     @staticmethod
     def _part_of(roi, sensor):
@@ -252,11 +297,14 @@ class ImagePanel(QtWidgets.QWidget):
     def _fit(self):
         """The recorded region fills the view; the whole sensor while a new region is being drawn."""
         whole = self.region is None or self.draw_roi is not None
-        if self.draw_roi is not None:
-            self.thumb.hide()  # the image itself shows the whole sensor now
-        else:
-            self.thumb.setVisible(self.thumb.roi is not None)
+        self._show_thumb()
         self.vb.setRange(QtCore.QRectF(*((0, 0, *self.sensor_size) if whole else self.region)), padding=0.02)
+
+    def _show_thumb(self, scene_pos=None):
+        """Not while something is drawn, nor under the mouse: it would cover the image there."""
+        under = scene_pos is not None and self.thumb.geometry().contains(self.glw.mapFromScene(scene_pos))
+        self.thumb.setVisible(self.thumb.roi is not None and self.draw_roi is None
+                              and self.vb.shape_to_draw is None and not under)
 
     def _place_thumb(self, *_):
         r = self.vb.sceneBoundingRect()
@@ -264,11 +312,13 @@ class ImagePanel(QtWidgets.QWidget):
         self.thumb.move(corner.x() - self.thumb.width() - 8, corner.y() - self.thumb.height() - 8)
 
     def start_drawing(self, shape):
-        """The next left drag on the image draws a "rect" or "circle" (see roi_drawn)."""
+        """Left drags on the image draw a "rect" or "circle", clicks a "polygon" (roi_drawn, polygon_drawn)."""
         self.vb.set_shape(shape)
+        self._show_thumb()
 
     def stop_drawing(self):
         self.vb.set_shape(None)
+        self._show_thumb()
 
     def set_channel(self, suffix: str, color: str):
         self.channel = suffix
@@ -303,12 +353,14 @@ class ImagePanel(QtWidgets.QWidget):
         self.auto.setChecked(False)
         self._set_levels(0.0, float(MAX_COUNTS))
         self._show_axis(0.0, float(MAX_COUNTS))
+        self._draw_thumb()
 
     def _auto_clicked(self, on):
         if not on:
             self.full_range()
         elif self._frame is not None:
             self._auto_levels(self._frame)
+            self._draw_thumb()
 
     def _auto_levels(self, frame):
         lo, hi = np.percentile(frame[::4, ::4], (0.5, 99.8))
@@ -343,6 +395,7 @@ class ImagePanel(QtWidgets.QWidget):
             self._dragged = False
             lo, hi = self._levels
             self._zoom_axis(lo, max(hi, lo + 1))
+            self._draw_thumb()
 
     def show_frame(self, frame: np.ndarray, roi, binning: int, info: dict | None = None):
         if self.auto.isChecked():
@@ -352,9 +405,7 @@ class ImagePanel(QtWidgets.QWidget):
         self._rect = rect
         self._draw()
         if self.thumb.due():
-            whole = rect == QtCore.QRectF(0, 0, *self.sensor_size)
-            if whole or self.thumb.roi is not None:
-                self.thumb.set_image(frame, self._levels, full=whole and self.thumb.roi is None)
+            self._draw_thumb()
         if info is not None:
             sat = info.get("saturated", 0)
             txt = f"frame {info.get('frame', 0)}"
@@ -362,6 +413,13 @@ class ImagePanel(QtWidgets.QWidget):
             if sat:
                 txt += f"  {sat} saturated px"
             self.info.setText(txt)
+
+    def _draw_thumb(self):
+        if self._frame is None:
+            return
+        whole = self._rect == QtCore.QRectF(0, 0, *self.sensor_size)
+        if whole or self.thumb.roi is not None:
+            self.thumb.set_image(self._frame, self._levels, full=whole and self.thumb.roi is None)
 
     def _screen_step(self) -> int:
         """Image pixels for one screen pixel: more would be coloured in only to be thrown away."""
@@ -408,7 +466,8 @@ class ImagePanel(QtWidgets.QWidget):
             self._fit()
 
     def set_targets(self, targets, selected=None, editable=False, on_moved=None):
-        """Draw opto targets. on_moved(index, x, y, size) is called after a drag."""
+        """Draw opto targets or playback ROIs. on_moved(index, x, y, size) is called after a drag; for a
+        polygon size is the list of its corners."""
         for item in self.overlays:
             self.vb.removeItem(item)
         self.overlays = []
@@ -423,6 +482,11 @@ class ImagePanel(QtWidgets.QWidget):
             elif t.shape == "rect":
                 item = pg.RectROI([t.x - t.width / 2, t.y - t.height / 2], [t.width, t.height], pen=pen,
                                   movable=editable, resizable=editable)
+            elif t.shape == "polygon" and editable:
+                item = pg.PolyLineROI(t.corners, closed=True, pen=pen)
+            elif t.shape == "polygon":
+                item = QtWidgets.QGraphicsPolygonItem(QtGui.QPolygonF([QtCore.QPointF(*c) for c in t.corners]))
+                item.setPen(pen)
             else:
                 item = pg.TargetItem(pos=(t.x, t.y), size=14, pen=pen, movable=editable)
             if editable and on_moved is not None:
@@ -446,6 +510,10 @@ class ImagePanel(QtWidgets.QWidget):
     @staticmethod
     def _roi_moved(item, i, on_moved):
         pos, size = item.pos(), item.size()
+        if isinstance(item, pg.PolyLineROI):
+            corners = [(pos.x() + p.x(), pos.y() + p.y()) for _, p in item.getLocalHandlePositions()]
+            on_moved(i, pos.x(), pos.y(), corners)
+            return
         on_moved(i, pos.x() + size.x() / 2, pos.y() + size.y() / 2, (size.x(), size.y()))
 
     def set_aim(self, xy):
