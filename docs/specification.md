@@ -284,3 +284,5 @@ after a restart because devices are opened at start.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
 - Image contrast starts at 0 to 65,535 counts (the largest value of the 16-bit camera), with the histogram over
   that whole range. "Auto contrast" or dragging the histogram handles narrows both; "Full range" goes back.
+- dF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
+  baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.

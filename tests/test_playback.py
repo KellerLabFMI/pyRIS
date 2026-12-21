@@ -87,6 +87,13 @@ def test_downsampled_traces_read_only_the_kept_frames(tmp_path, player):
     np.testing.assert_allclose(t.values, want)
 
 
+def test_dff_is_the_trace_divided_by_its_median():
+    from wfacq.engine.playback import divide_by_median
+    x = np.array([100.0, 110, np.nan, 90, 100, 250])  # a blank frame does not count
+    np.testing.assert_allclose(divide_by_median(x), x / 100)
+    assert np.isnan(divide_by_median(np.zeros(5))).all() and len(divide_by_median(np.zeros(0))) == 0
+
+
 def test_h5_copy_plays_the_same(tmp_path):
     from wfacq.engine.compression import compress_wid
     data = _make(tmp_path, n=20, suffixes=("ch525",))

@@ -213,6 +213,14 @@ class Region:
         return y0, y1, m
 
 
+def divide_by_median(values: np.ndarray) -> np.ndarray:
+    """dF/F as in the lab's metafiles (act): the trace divided by its own median, so baseline is 1.
+    NaN (blank frames) are ignored; without a positive median there is no dF/F (all NaN)."""
+    ok = np.isfinite(values)
+    median = float(np.median(values[ok])) if ok.any() else 0.0
+    return values / median if median > 0 else np.full(len(values), np.nan)
+
+
 @dataclass
 class Trace:
     values: np.ndarray  # NaN: not computed yet, or a blank frame

@@ -14,13 +14,14 @@ import pyqtgraph as pg
 from PyQt6 import QtCore, QtWidgets
 
 from ..engine.config import resolve_path
-from ..engine.playback import Region, find_recordings
+from ..engine.playback import Region, divide_by_median, find_recordings
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
 from .image_panel import ImagePanel
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
+KINDS = ("mean", "dff")  # the two plots of every channel
 KEEP_PERCENT = (100, 50, 25, 10, 5, 2, 1)  # of the frames; 1 % is the default
 
 
@@ -146,11 +147,22 @@ class PlaybackPage(QtWidgets.QWidget):
 
         self.trace_status = theme.Status()
         self.trace_status.set("idle", "Draw a region on the image to plot its mean activity.")
-        right.addWidget(self.trace_status)
-        self.plots_box = QtWidgets.QVBoxLayout()
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(gap)
+        row.addWidget(self.trace_status, 1)
+        row.addWidget(theme.label("Traces"))
+        self.show_kind = QtWidgets.QComboBox()
+        for text, kinds in (("Mean and dF/F", KINDS), ("Mean", ("mean",)), ("dF/F", ("dff",))):
+            self.show_kind.addItem(text, kinds)
+        self.show_kind.setToolTip("dF/F: the mean of the region divided by its own median over the recording "
+                                  "(baseline is 1), as in the metafiles")
+        self.show_kind.currentIndexChanged.connect(self._show_plots)
+        row.addWidget(self.show_kind)
+        right.addLayout(row)
+        self.plots_box = QtWidgets.QGridLayout()  # one row per channel: mean, dF/F
         self.plots_box.setSpacing(4)
         right.addLayout(self.plots_box, 2)
-        self.plots: list[pg.PlotWidget] = []
+        self.plots: dict[tuple, pg.PlotWidget] = {}  # (channel number, kind)
         self.cursors: list[pg.InfiniteLine] = []
         self.curves: dict = {}
 
@@ -254,17 +266,20 @@ class PlaybackPage(QtWidgets.QWidget):
                 panel.set_colormap(self._cmap)
             self.panels.append(panel)
             self.images.addWidget(panel, 1)
-        while len(self.plots) < n:
-            self._add_plot()
+        for k in range(n):
+            for kind in KINDS:
+                if (k, kind) not in self.plots:
+                    self._add_plot(k, kind)
         for k, panel in enumerate(self.panels):
             panel.setVisible(k < n)
-            self.plots[k].setVisible(k < n)
             if k < n:
                 m = rec.movies[k]
                 panel.title.setText(m.suffix)
                 panel.set_sensor_size(m.width, m.height)
-                self.plots[k].setLabel("left", m.suffix)
-                self.plots[k].showAxis("bottom", k == n - 1)
+                for kind, words in zip(KINDS, ("mean", "dF/F")):
+                    self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
+                    self.plots[k, kind].showAxis("bottom", k == n - 1)
+        self._show_plots()
         if any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
             self.regions = []  # drawn on a recording with a larger frame
         for box, lo, hi in ((self.slider, 0, rec.n - 1), (self.frame_box, 1, rec.n)):
@@ -274,7 +289,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._name_keep()
         self._index = -1
         self._go(0)
-        for plot in self.plots[:n]:
+        for plot in self.plots.values():
             plot.setXRange(0, rec.n / rec.fps, padding=0.01)
         rate = f"{rec.fps:.5g} Hz" if rec.rate_known else "frame rate unknown, times are frame numbers"
         text = f"{rec.base}: {rec.n:,} frames, {rec.n / rec.fps:.1f} s, {rate}, {w} x {h} px"
@@ -287,7 +302,14 @@ class PlaybackPage(QtWidgets.QWidget):
             self.status.set("ok", text)
         self._regions_changed()
 
-    def _add_plot(self):
+    def _show_plots(self):
+        n = len(self._rec.movies) if self._rec else 0
+        for (k, kind), plot in self.plots.items():
+            plot.setVisible(k < n and kind in self.show_kind.currentData())
+        for c, kind in enumerate(KINDS):
+            self.plots_box.setColumnStretch(c, int(kind in self.show_kind.currentData()))
+
+    def _add_plot(self, k, kind):
         plot = pg.PlotWidget()
         plot.setMinimumHeight(90)
         plot.setLabel("bottom", "Time (s)")
@@ -301,10 +323,11 @@ class PlaybackPage(QtWidgets.QWidget):
         plot.addItem(cursor, ignoreBounds=True)
         plot.scene().sigMouseClicked.connect(lambda ev, p=plot: self._plot_clicked(ev, p))
         if self.plots:
-            plot.setXLink(self.plots[0])
-        self.plots.append(plot)
+            plot.setXLink(self.plots[0, KINDS[0]])
+        self.plots[k, kind] = plot
         self.cursors.append(cursor)
-        self.plots_box.addWidget(plot, 1)
+        self.plots_box.addWidget(plot, k, KINDS.index(kind))
+        self.plots_box.setRowStretch(k, 1)
 
     # ------------------------------------------------------------------ position
     def _go(self, index: int, by_hand: bool = False):
@@ -482,18 +505,17 @@ class PlaybackPage(QtWidgets.QWidget):
         if state == self._drawn_state:
             return
         self._drawn_state = state
-        for key in [key for key in self.curves if key not in traces]:
-            self.plots[key[0]].removeItem(self.curves.pop(key))
+        for key in [key for key in self.curves if key[:2] not in traces]:
+            self.plots[key[0], key[2]].removeItem(self.curves.pop(key))
         for (k, i), t in traces.items():
-            curve = self.curves.get((k, i))
-            if curve is None:
-                curve = self.curves[(k, i)] = self.plots[k].plot(pen=plot_pen(i), connect="finite")
-            if t is None or not t.count:
-                curve.setData([], [])
-                continue
-            at = np.flatnonzero(t.done[::self._step]) * self._step
-            curve.setData(at / rec.fps, t.values[at])
-        for plot in self.plots:
+            at = np.zeros(0, int) if t is None else np.flatnonzero(t.done[::self._step]) * self._step
+            mean = t.values[at] if len(at) else np.zeros(0)
+            for kind, y in zip(KINDS, (mean, divide_by_median(mean))):
+                curve = self.curves.get((k, i, kind))
+                if curve is None:
+                    curve = self.curves[k, i, kind] = self.plots[k, kind].plot(pen=plot_pen(i), connect="finite")
+                curve.setData(at / rec.fps, y)
+        for plot in self.plots.values():
             plot.enableAutoRange(axis="y")
         known = [t for t in traces.values() if t is not None]
         if not self.regions:
@@ -503,7 +525,7 @@ class PlaybackPage(QtWidgets.QWidget):
         elif len(known) == len(traces) and not any(t.missing(self._step) for t in known):
             blank = sum(int(m.blank.sum()) for m in rec.movies)
             which = "every frame" if self._step == 1 else f"1 of every {self._step} frames"
-            text = f"Mean raw pixel value (counts) in each region, {which}."
+            text = f"Mean raw pixel value (counts) of each region, {which}. dF/F: that mean divided by its median."
             if blank:
                 text += f" {blank} blank frames (triggers without a frame) are left out."
             self.trace_status.set("ok", text)
