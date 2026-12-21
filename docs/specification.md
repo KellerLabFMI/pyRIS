@@ -291,3 +291,11 @@ after a restart because devices are opened at start.
 - `camera_folders` gives each camera its own folder for movies, .wii and _frames.csv ("" = the save folder);
   _acq.json, stimulation and calibration files stay in the save folder, and _acq.json lists every movie's path.
   Free space is checked per drive. Playback puts the channels together again.
+- Channel colours: `display.channel_colors` (default ch525 green, ch610 red; other names from the wavelength in
+  them, else grey), black to that colour, also in the bar beside the histogram. One choice for every page. Files
+  and snapshot PNGs keep the grey counts.
+- The recording region fills the view. A thumbnail in the bottom right corner shows it on the whole sensor, with
+  the last full-frame image since the program was started dimmed around it, if there is one. While a region is drawn the whole
+  sensor is shown. Playback takes the place from the .wii file; older recordings without it have no thumbnail.
+- Only as many image pixels as the screen can show are coloured and drawn (every n-th; all of them when zoomed
+  in), so that drawing does not take processor time from a recording.

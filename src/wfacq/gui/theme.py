@@ -5,17 +5,22 @@ There are no colours, fonts or style sheets here: every value comes from labstyl
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 
 import pyqtgraph as pg
-from PyQt6 import QtWidgets
+from PyQt6 import QtGui, QtWidgets
 
 from labstyle import COLOR, SIZE, Panel, StatusDot, icon, plot_pen, set_kind, set_state  # noqa: F401
 from labstyle.tokens import IMAGE_COLORMAP_ALTERNATIVE, IMAGE_COLORMAP_DEFAULT, PLOT_LINES
 
 # plot lines, opto targets, LED rows in the timing diagram: colours that carry no meaning
 SET2 = PLOT_LINES
-COLORMAPS = {IMAGE_COLORMAP_DEFAULT: "Grey", IMAGE_COLORMAP_ALTERNATIVE: "Magma"}
+# Pseudocolours of the image channels: black to this colour. They are image data, not part of the look.
+PSEUDOCOLORS = {"green": ("Green", (0, 255, 0)), "red": ("Red", (255, 0, 0)), "blue": ("Blue", (0, 0, 255)),
+                "cyan": ("Cyan", (0, 255, 255)), "magenta": ("Magenta", (255, 0, 255)),
+                "yellow": ("Yellow", (255, 255, 0)), IMAGE_COLORMAP_DEFAULT: ("Grey", None),
+                IMAGE_COLORMAP_ALTERNATIVE: ("Magma", None)}
 STATUS_KINDS = ("ok", "warning", "error", "idle", "active")
 
 
@@ -104,9 +109,45 @@ class StatusList(QtWidgets.QWidget):
         self.set_rows([("error", text)])
 
 
-def colormap(name: str):
-    """Image colour map by token name: grey (linear, default) or magma."""
-    return pg.colormap.get("magma" if name == IMAGE_COLORMAP_ALTERNATIVE else "CET-L1")
+def default_color(suffix: str) -> str:
+    """Pseudocolour of a channel named after its emission wavelength (ch525 green, ch610 red)."""
+    m = re.search(r"[4-9]\d\d", suffix or "")
+    if m is None:
+        return IMAGE_COLORMAP_DEFAULT
+    nm = int(m.group())
+    return "blue" if nm < 490 else "green" if nm < 565 else "yellow" if nm < 590 else "red"
+
+
+def channel_color(cfg: dict, suffix: str) -> str:
+    """The colour chosen for this channel (display.channel_colors), or its default."""
+    chosen = (cfg.get("display", {}).get("channel_colors") or {}).get(suffix)
+    if chosen in PSEUDOCOLORS or QtGui.QColor.isValidColorName(str(chosen or "")):
+        return chosen
+    return default_color(suffix)
+
+
+def color_name(name: str) -> str:
+    return PSEUDOCOLORS[name][0] if name in PSEUDOCOLORS else f"Own colour {name}"
+
+
+def colormap(name: str) -> pg.ColorMap:
+    """Image colour map: a pseudocolour, an own colour ("#rrggbb"), grey or magma."""
+    if name == IMAGE_COLORMAP_ALTERNATIVE:
+        return pg.colormap.get("magma")
+    if name == IMAGE_COLORMAP_DEFAULT:
+        return pg.colormap.get("CET-L1")
+    rgb = PSEUDOCOLORS[name][1] if name in PSEUDOCOLORS else QtGui.QColor(name).getRgb()[:3]
+    return pg.ColorMap([0.0, 1.0], [(0, 0, 0), rgb])
+
+
+def swatch(name: str) -> QtGui.QIcon:
+    """A small bar of the colour map, dark to bright."""
+    pix = QtGui.QPixmap(16, 16)
+    paint = QtGui.QPainter(pix)
+    for x, c in enumerate(colormap(name).getLookupTable(0.25, 1.0, 16)):
+        paint.fillRect(x, 0, 1, 16, QtGui.QColor(*(int(v) for v in c[:3])))
+    paint.end()
+    return QtGui.QIcon(pix)
 
 
 class Status(QtWidgets.QWidget):

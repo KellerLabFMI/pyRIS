@@ -139,7 +139,9 @@ calibration:
   min_snr: 8.0
   model: poly2
 display:
-  colormap: grey  # grey | magma
+  channel_colors:  # green, red, blue, cyan, magenta, yellow, grey, magma or "#rrggbb"; the display only
+    ch525: green
+    ch610: red
   live_during_recording: true  # update the images while recording (copies for the display only)
   live_rate_hz: 10  # at most, while recording; lowered by itself when the recording is behind
 simulation:

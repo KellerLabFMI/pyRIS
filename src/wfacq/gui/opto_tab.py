@@ -159,9 +159,7 @@ class OptoTab(QtWidgets.QWidget):
         if key != self._roi:  # region or binning changed: a projection over both would be wrong
             self._stack.clear()
             self._roi = key
-            x0, y0 = roi[0], roi[1]
-            w, h = frame.shape[1] * binning, frame.shape[0] * binning
-            self.image.vb.setRange(QtCore.QRectF(x0, y0, w, h), padding=0.02)  # zoom to the recorded region
+            self.image.set_region(roi)
         self._stack.append((now, frame))
         while self._stack and now - self._stack[0][0] > float(self.window_s.value()):
             self._stack.popleft()

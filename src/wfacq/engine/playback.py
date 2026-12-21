@@ -140,6 +140,14 @@ class Movie:
                         blank[i] = True
         return blank
 
+    def sensor_region(self) -> list[int] | None:
+        """[x0, y0, width, height] on the sensor, or None when the files do not say (older recordings)."""
+        try:
+            roi = [int(self.info[k]) for k in ("ROI_x0", "ROI_y0", "ROI_sensor_width", "ROI_sensor_height")]
+        except (KeyError, ValueError):
+            return None
+        return roi if min(roi) >= 0 and roi[2] > 0 and roi[3] > 0 else None
+
     def frame(self, i: int) -> np.ndarray:
         if self._wid is not None:
             return self._wid.frame(i)

@@ -57,7 +57,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._rec_base = "Recording"
         self._record_pending = False  # Record was pressed during Live: start once Live has stopped
         self._problems_shown = set()
-        self.cfg.setdefault("display", {"colormap": "grey"})
+        self.cfg.setdefault("display", {})
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -120,16 +120,19 @@ class MainWindow(QtWidgets.QMainWindow):
                        for c in self.cfg["cameras"]]
         for p in self.panels:
             cl.addWidget(p)
+            p.color_chosen.connect(self._color_chosen)
         self.panels[0].clicked.connect(self._image_clicked)
         rl.addWidget(cams, 1)
         rl.addWidget(self._build_traces())
         self.playback = PlaybackPage(engine)
         self.playback.problem.connect(self._problem)
+        self.playback.color_chosen.connect(self._color_chosen)
         self.pages.addWidget(self.playback)
         self.opto = OptoTab(engine)
         self.opto.changed.connect(self._draw_targets)
         self.opto.place_requested.connect(self._start_placing)
         self.opto.image.clicked.connect(self._image_clicked)
+        self.opto.image.color_chosen.connect(self._color_chosen)
         self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
         self.pages.addWidget(self.opto)
         self.calib = CalibTab(engine)
@@ -146,7 +149,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.nav.currentRowChanged.connect(self._page_changed)
         outer.addWidget(self._build_footer())
 
-        self._set_colormap(self.cfg["display"].get("colormap", "grey"))
+        self._update_colors()
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(33)
@@ -248,7 +251,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return f
 
     def _display_settings_changed(self):
-        self._set_colormap(self.cfg["display"].get("colormap", "grey"))
+        self._update_colors()
         self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
 
     def _storage_settings_changed(self):
@@ -265,10 +268,15 @@ class MainWindow(QtWidgets.QMainWindow):
         elif PAGES[i] == "Session":
             self.session.refresh()
 
-    def _set_colormap(self, name):
-        self.cfg["display"]["colormap"] = name
-        for p in self.panels + [self.opto.image, self.playback]:
-            p.set_colormap(theme.colormap(name))
+    def _update_colors(self):
+        for p in self.panels + [self.opto.image]:
+            p.set_color(theme.channel_color(self.cfg, p.channel))
+        self.playback.update_colors()
+
+    def _color_chosen(self, suffix, color):
+        """One colour per channel, the same on every page; kept for the next start."""
+        self.cfg["display"].setdefault("channel_colors", {})[suffix] = color
+        self._update_colors()
 
     def _flash(self, msg, ms=8000):
         """A short note next to the buttons, for things that are not problems (also in Devices, Log)."""
@@ -569,7 +577,8 @@ class MainWindow(QtWidgets.QMainWindow):
         b = params.binning
         self.roi_label.setText(f"x {roi.x0}, y {roi.y0}, {roi.width} x {roi.height} sensor px → "
                                f"frames {roi.width // b} x {roi.height // b} px")
-        self.panels[0].show_roi(roi.as_list() if params.roi else None)
+        for p in self.panels:
+            p.set_region(roi.as_list())
         n = int(round(self.duration.value() * sched.fps))
         frame_b = (roi.width // b) * (roi.height // b) * 2 + 4
         ncam = len(sched.cameras)
@@ -616,6 +625,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 multi = sum(1 for x in chans if x["camera"] == e["camera"]) > 1
                 p.title.setText(f"{e['suffix']}  ·  camera {e['camera']}, {e['led_name']}"
                                 + ("  ·  multiplexed" if multi else ""))
+                p.set_channel(e["suffix"], theme.channel_color(self.cfg, e["suffix"]))
+                if i == 0:  # the Opto page shows the same frames
+                    self.opto.image.set_channel(p.channel, p.color)
         self._by_slot = by_slot
         self._apply_show()
 
@@ -827,11 +839,14 @@ class MainWindow(QtWidgets.QMainWindow):
             got = self.engine.latest_frame(i)
             if got is not None:
                 frame, info = got
-                self._last_frames[i] = frame
                 roi = self.cfg["acquisition"].get("roi") or full_roi(self.engine.sensor).as_list()
-                p.show_frame(frame, roi, self.cfg["acquisition"]["binning"], info)
+                binning = self.cfg["acquisition"]["binning"]
+                if frame.shape != (roi[3] // binning, roi[2] // binning):
+                    continue  # from before the region or binning was changed
+                self._last_frames[i] = frame
+                p.show_frame(frame, roi, binning, info)
                 if i == 0:  # targets are in camera 0 coordinates
-                    self.opto.add_frame(frame, roi, self.cfg["acquisition"]["binning"], info,
+                    self.opto.add_frame(frame, roi, binning, info,
                                         state in ("live", "recording"))
                 if state in ("live", "recording"):
                     d = self._trace.setdefault(i, deque())

@@ -56,7 +56,7 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
 
 There is one look, the lab style (dark grey, sky-blue accent, Source Sans 3 and JetBrains Mono, which
 come with `labstyle/`). To change it, change it in the lab-standards repo and copy the folder again;
-never edit `labstyle/` here. The image colour map (grey or magma) is in Settings → Display.
+never edit `labstyle/` here. Images are shown in the colour of their channel (ch525 green, ch610 red), chosen with the colour button above each image.
 
 ![Acquire while recording](docs/screenshots/acquire_rec.png)
 ![Playback with regions and traces](docs/screenshots/playback.png)
@@ -87,7 +87,8 @@ never edit `labstyle/` here. The image colour map (grey or magma) is in Settings
 | Optics: filters and dichroics of each microscope (bands, edges, blocking, or measured CSV), light paths per LED and camera, fluorophore / opsin spectra (built-in approximations or imported CSV, for example from FPbase) and an assessment of excitation, collection, crosstalk, excitation and laser bleed-through, and opsin activation | "Optics" tab, `config/optics.yaml` |
 | Light-path diagram of the microscope, drawn upright, with draggable elements saved per microscope (beams in the colour they carry, transmission curve on each element) and a spectrum explorer to overlay any dye, LED, filter, camera path or the laser, linear or log | "Optics" tab, "Light path" and "Spectrum explorer" |
 | The light path follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters open or closed (optional automatic or manual shutters on board lines), cameras live or recording | "Light path", `shutters:` in `config/widefield.yaml` |
-| Lab GUI style (`labstyle/`), state in words in the top bar, problem strip; grey or magma image colour map | whole window; Settings → Display |
+| Lab GUI style (`labstyle/`), state in words in the top bar, problem strip | whole window |
+| Pseudocolour for each channel (default ch525 green, ch610 red), the same in live, recording, playback and opto; the recording ROI fills the view, with a full-frame thumbnail in the corner | colour button above each image |
 | Session details saved with every recording; today's recordings | Session page |
 | Every frame matched to the trigger that started it, from the cameras' exposure outputs counted by the board: an ignored trigger or a lost frame gets a marked blank frame, so frames keep their time and multiplexed channels never swap | `board.camera_exposure_in` |
 | Device status and the log | Devices page |

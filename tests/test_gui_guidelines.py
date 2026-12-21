@@ -52,3 +52,12 @@ def test_snapshot_png_is_16_bit_and_lossless(tmp_path):
     n = struct.unpack(">I", data[33:37])[0]
     raw = np.frombuffer(zlib.decompress(data[41:41 + n]), dtype=np.uint8).reshape(6, 11)
     assert np.array_equal(raw[:, 1:].copy().view(">u2"), frame)
+
+
+def test_channel_colours_follow_the_channel_name_or_the_choice():
+    from wfacq.gui import theme
+    assert [theme.default_color(s) for s in ("ch450", "ch525", "ch610", "cam0")] == ["blue", "green", "red", "grey"]
+    cfg = {"display": {"channel_colors": {"ch525": "cyan", "ch610": "nonsense", "ch700": "#102030"}}}
+    assert [theme.channel_color(cfg, s) for s in ("ch525", "ch610", "ch700")] == ["cyan", "red", "#102030"]
+    lut = theme.colormap("green").getLookupTable(0, 1, 256, alpha=False)
+    assert tuple(lut[0]) == (0, 0, 0) and tuple(lut[-1]) == (0, 255, 0) and not lut[:, [0, 2]].any()

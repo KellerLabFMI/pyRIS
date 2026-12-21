@@ -146,7 +146,7 @@ DEFAULTS: dict = {
     "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
     "display": {
-        "colormap": "grey",  # grey | magma
+        "channel_colors": {"ch525": "green", "ch610": "red"},  # or blue, cyan, magenta, yellow, grey, magma, "#rrggbb"
         "live_during_recording": True,  # update the images while recording (display copies only)
         "live_rate_hz": 10,  # at most, per channel while recording; lowered when the recording is behind
     },

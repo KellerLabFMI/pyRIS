@@ -28,6 +28,7 @@ KEEP_PERCENT = (100, 50, 25, 10, 5, 2, 1)  # of the frames; 1 % is the default
 
 class PlaybackPage(QtWidgets.QWidget):
     problem = QtCore.pyqtSignal(str)
+    color_chosen = QtCore.pyqtSignal(str, str)  # channel, colour
 
     def __init__(self, engine, parent=None):
         super().__init__(parent)
@@ -43,7 +44,6 @@ class PlaybackPage(QtWidgets.QWidget):
         self._index = 0
         self._play_from = None  # (time, frame) while playing
         self._was_busy = None
-        self._cmap = None
         self._drawn_state = None
         self._plot_t = 0.0
         gap = SIZE["gap"]
@@ -187,10 +187,9 @@ class PlaybackPage(QtWidgets.QWidget):
         t.horizontalHeader().setStretchLastSection(True)
         return t
 
-    def set_colormap(self, cmap):
-        self._cmap = cmap
+    def update_colors(self):
         for p in self.panels:
-            p.set_colormap(cmap)
+            p.set_color(theme.channel_color(self.engine.cfg, p.channel))
 
     # ------------------------------------------------------------------ recordings
     def showEvent(self, ev):
@@ -263,8 +262,7 @@ class PlaybackPage(QtWidgets.QWidget):
         while len(self.panels) < n:
             panel = ImagePanel("", (w, h))
             panel.roi_drawn.connect(self._region_drawn)
-            if self._cmap is not None:
-                panel.set_colormap(self._cmap)
+            panel.color_chosen.connect(self.color_chosen)
             self.panels.append(panel)
             self.images.addWidget(panel, 1)
         for k in range(n):
@@ -276,7 +274,10 @@ class PlaybackPage(QtWidgets.QWidget):
             if k < n:
                 m = rec.movies[k]
                 panel.title.setText(m.suffix)
+                panel.set_channel(m.suffix, theme.channel_color(self.engine.cfg, m.suffix))
                 panel.set_sensor_size(m.width, m.height)
+                sensor = self.engine.sensor
+                panel.set_thumbnail(m.sensor_region(), (sensor.width, sensor.height))
                 for kind, words in zip(KINDS, ("mean", "dF/F")):
                     self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
                     self.plots[k, kind].showAxis("bottom", k == n - 1)
