@@ -149,6 +149,28 @@ def check_disks(needs: list[tuple], min_free_gb: float) -> str | None:
     return None
 
 
+def drive_use(cfg: dict, loads: dict) -> dict:
+    """What each camera's drive has and gets. loads: {camera: (bytes of the recording, bytes per second)}.
+    Out: {camera: {folder, drive, free (None: cannot be reached), need, rate, shared (other cameras)}};
+    need and rate are the sum of all cameras on that drive. Makes no folders."""
+    out = {}
+    for c in loads:
+        folder = there = camera_folder(cfg, c)
+        while not there.exists() and there != there.parent:
+            there = there.parent  # the folder is made when the recording starts
+        try:
+            free, dev = shutil.disk_usage(there).free, os.stat(there).st_dev
+        except OSError:
+            free, dev = None, str(there)
+        out[c] = {"folder": folder, "drive": there.drive or str(there), "free": free, "dev": dev}
+    for c, d in out.items():
+        same = [k for k, o in out.items() if o["dev"] == d["dev"]]
+        d["need"] = sum(loads[k][0] for k in same)
+        d["rate"] = sum(loads[k][1] for k in same)
+        d["shared"] = [k for k in same if k != c]
+    return out
+
+
 def check_disk(folder, need_bytes: float, min_free_gb: float) -> str | None:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)

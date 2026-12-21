@@ -299,3 +299,6 @@ after a restart because devices are opened at start.
   sensor is shown. Playback takes the place from the .wii file; older recordings without it have no thumbnail.
 - Only as many image pixels as the screen can show are coloured and drawn (every n-th; all of them when zoomed
   in), so that drawing does not take processor time from a recording.
+- Under the save folder, or under each camera's folder, Acquire shows the free space of its drive and how long it
+  lasts at the present data rate (less the `min_free_disk_gb` reserve). Cameras on one drive are added up. Red when
+  the planned recording does not fit.

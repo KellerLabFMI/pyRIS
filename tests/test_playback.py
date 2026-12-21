@@ -224,3 +224,20 @@ def test_recording_split_over_two_folders_plays_as_one(tmp_path):
     assert len(rec.movies) == 2 and rec.meta["base"] == "S1-T1" and not rec.problems
     (b / "S1-T1_ch610.wid").unlink()
     assert "no movie file found for ch610" in "; ".join(Recording(find_recordings(main)[0]).problems)
+
+
+def test_drive_use_adds_up_cameras_on_one_drive(tmp_path, monkeypatch):
+    import os
+    from types import SimpleNamespace
+
+    from wfacq.engine import files
+    cfg = {"save_folder": str(tmp_path / "a"), "camera_folders": ["", str(tmp_path / "b")], "cameras": [{}, {}]}
+    loads = {0: (10, 1), 1: (20, 2)}
+    use = files.drive_use(cfg, loads)
+    assert [(use[c]["need"], use[c]["rate"], use[c]["shared"]) for c in (0, 1)] == [(30, 3, [1]), (30, 3, [0])]
+    assert not (tmp_path / "a").exists() and use[0]["free"] > 0
+    (tmp_path / "a").mkdir(), (tmp_path / "b").mkdir()
+    real = os.stat
+    monkeypatch.setattr(files, "os", SimpleNamespace(stat=lambda p: SimpleNamespace(st_dev=str(p)[-1])))
+    use = files.drive_use(cfg, loads)
+    assert [(use[c]["need"], use[c]["shared"]) for c in (0, 1)] == [(10, []), (20, [])] and os.stat is real

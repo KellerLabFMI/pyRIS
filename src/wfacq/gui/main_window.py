@@ -18,7 +18,7 @@ import pyqtgraph as pg
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
-from ..engine.files import recording_folders
+from ..engine.files import drive_use, recording_folders
 from ..engine.timing import MODES, Roi, channels_from_config, diagram, full_roi
 from .calib_tab import CalibTab
 from .devices_page import DevicesPage, StopDialog
@@ -449,6 +449,8 @@ class MainWindow(QtWidgets.QMainWindow):
         row.addWidget(self.folder)
         row.addWidget(browse)
         f.addRow("Save folder", row)
+        self.folder_free = theme.Status()  # when every camera uses this folder
+        f.addRow(self.folder_free)
         own = [str(x or "") for x in self.cfg.get("camera_folders") or []]
         own += [""] * (len(self.cfg["cameras"]) - len(own))
         self.split_folders = QtWidgets.QCheckBox("Own folder for each camera")
@@ -459,7 +461,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cam_folder_box = QtWidgets.QWidget()
         box = QtWidgets.QVBoxLayout(self.cam_folder_box)
         box.setContentsMargins(0, 0, 0, 0)
-        self.cam_folders = []
+        self.cam_folders, self.cam_free = [], []
         for i, cam in enumerate(self.cfg["cameras"]):
             box.addWidget(theme.label(f"Folder of camera {i} ({cam['suffix']})"))
             edit = QtWidgets.QLineEdit(str(resolve_path(self.cfg, own[i])) if own[i] else "")
@@ -473,6 +475,8 @@ class MainWindow(QtWidgets.QMainWindow):
             box.addLayout(row)
             edit.editingFinished.connect(self._folders_changed)
             self.cam_folders.append(edit)
+            self.cam_free.append(theme.Status())
+            box.addWidget(self.cam_free[-1])
         self.cam_folder_box.setVisible(self.split_folders.isChecked())
         self.split_folders.toggled.connect(self.cam_folder_box.setVisible)
         self.split_folders.toggled.connect(self._folders_changed)
@@ -582,6 +586,11 @@ class MainWindow(QtWidgets.QMainWindow):
         n = int(round(self.duration.value() * sched.fps))
         frame_b = (roi.width // b) * (roi.height // b) * 2 + 4
         ncam = len(sched.cameras)
+        self._loads = {}  # camera: (bytes of the recording, bytes per second)
+        for e in self._by_slot.values():
+            size, rate = self._loads.get(e["camera"], (0, 0))
+            self._loads[e["camera"]] = (size + frame_b * n, rate + frame_b * sched.fps)
+        self._disk_t = 0.0
         self.size_label.setText(f"{n} frames per channel, {ncam} channel{'s' if ncam != 1 else ''}, "
                                 f"{frame_b * n * ncam / 1e9:.1f} GB, "
                                 f"{frame_b * sched.fps * ncam / 1e6:.0f} MB/s")
@@ -960,6 +969,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if now - self._disk_t > 2:
             self._disk_t = now
             self.f_disk.setText(self._disk_text())
+            self._show_free()
             self._show_live_rate()
 
     def _disk_text(self):
@@ -974,6 +984,39 @@ class MainWindow(QtWidgets.QMainWindow):
                 free[folder.drive or str(folder)] = None
         texts = {d: "–" if v is None else f"{v / 1e9:,.0f} GB" for d, v in free.items()}
         return next(iter(texts.values())) if len(texts) == 1 else "  ".join(f"{d} {t}" for d, t in texts.items())
+
+    def _show_free(self):
+        """Under each folder: free space on its drive, and how long it lasts at this data rate."""
+        split = self.split_folders.isChecked()
+        use = drive_use(self.cfg, getattr(self, "_loads", {}))
+        self.folder_free.setVisible(not split)
+        if not split:
+            self._free_line(self.folder_free, next(iter(use.values()), None), False)
+        for c, line in enumerate(self.cam_free):
+            line.setVisible(split)
+            if split:
+                self._free_line(line, use.get(c), True)
+
+    def _free_line(self, line, d, name_others):
+        if d is None:
+            line.set("idle", "Not used with these channels.")
+            return
+        if d["free"] is None:
+            line.set("error", f"{d['drive']} cannot be reached.")
+            return
+        text = f"{d['drive']} {d['free'] / 1e9:,.0f} GB free"
+        if d["rate"] > 0:
+            left = max(0.0, d["free"] - float(self.cfg["min_free_disk_gb"]) * 1e9) / d["rate"]
+            text += (f", lasts {left / 3600:,.1f} h" if left >= 5400 else f", lasts {left / 60:.1f} min")
+            text += f" at {d['rate'] / 1e6:,.0f} MB/s"
+        if name_others and d["shared"]:
+            text += " (same drive as camera " + ", ".join(map(str, d["shared"])) + ", rates added)"
+        # during a recording its own files already use the space
+        if self.engine.state != "recording" and d["free"] - d["need"] < float(self.cfg["min_free_disk_gb"]) * 1e9:
+            line.set("error", text + f". Not enough for this recording: {d['need'] / 1e9:,.1f} GB plus "
+                                     f"{float(self.cfg['min_free_disk_gb']):.0f} GB reserve.")
+        else:
+            line.set("ok", text)
 
     def _show_live_rate(self):
         """Say it in words when the live view gives way to the recording."""
