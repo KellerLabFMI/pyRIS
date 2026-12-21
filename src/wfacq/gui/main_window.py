@@ -18,6 +18,7 @@ import pyqtgraph as pg
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
+from ..engine.files import recording_folders
 from ..engine.timing import MODES, Roi, channels_from_config, diagram, full_roi
 from .calib_tab import CalibTab
 from .devices_page import DevicesPage, StopDialog
@@ -434,11 +435,40 @@ class MainWindow(QtWidgets.QMainWindow):
         self.folder = QtWidgets.QLineEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
         browse = QtWidgets.QPushButton("Browse")
         browse.setIcon(icon("folder-open"))
-        browse.clicked.connect(self._browse)
+        browse.clicked.connect(lambda: self._browse(self.folder))
+        self.folder.editingFinished.connect(self._folders_changed)
         row = QtWidgets.QHBoxLayout()
         row.addWidget(self.folder)
         row.addWidget(browse)
         f.addRow("Save folder", row)
+        own = [str(x or "") for x in self.cfg.get("camera_folders") or []]
+        own += [""] * (len(self.cfg["cameras"]) - len(own))
+        self.split_folders = QtWidgets.QCheckBox("Own folder for each camera")
+        self.split_folders.setChecked(any(own))
+        self.split_folders.setToolTip("Movies of each camera go to its own folder, for example on two drives. The "
+                                      "_acq.json with the settings stays in the save folder.")
+        f.addRow(self.split_folders)
+        self.cam_folder_box = QtWidgets.QWidget()
+        box = QtWidgets.QVBoxLayout(self.cam_folder_box)
+        box.setContentsMargins(0, 0, 0, 0)
+        self.cam_folders = []
+        for i, cam in enumerate(self.cfg["cameras"]):
+            box.addWidget(theme.label(f"Folder of camera {i} ({cam['suffix']})"))
+            edit = QtWidgets.QLineEdit(str(resolve_path(self.cfg, own[i])) if own[i] else "")
+            edit.setPlaceholderText("same as the save folder")
+            b = QtWidgets.QPushButton("Browse")
+            b.setIcon(icon("folder-open"))
+            b.clicked.connect(lambda _, e=edit: self._browse(e))
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(edit)
+            row.addWidget(b)
+            box.addLayout(row)
+            edit.editingFinished.connect(self._folders_changed)
+            self.cam_folders.append(edit)
+        self.cam_folder_box.setVisible(self.split_folders.isChecked())
+        self.split_folders.toggled.connect(self.cam_folder_box.setVisible)
+        self.split_folders.toggled.connect(self._folders_changed)
+        f.addRow(self.cam_folder_box)
         self.duration = QtWidgets.QDoubleSpinBox()
         self.duration.setRange(0.1, 86400)
         self.duration.setDecimals(1)
@@ -465,9 +495,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.live_rec = QtWidgets.QCheckBox("Update the images while recording")
         self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
         self.live_rec.setToolTip("The images are copies for the display; the files are the same either way. "
-                                 "Copies are skipped while the disk is behind. Can be changed during a recording.")
+                                 "The live view slows down or pauses by itself while the recording is behind. "
+                                 "Can be changed during a recording.")
         self.live_rec.toggled.connect(self.engine.set_live_during_recording)
         f.addRow(self.live_rec)
+        self.live_note = theme.label("", "secondary", wrap=True)
+        f.addRow(self.live_note)
 
     # ------------------------------------------------------------------ settings → params
     def _params(self):
@@ -493,7 +526,7 @@ class MainWindow(QtWidgets.QMainWindow):
             # binning may need a coarser ROI step
             r = self.engine.roi_from_drawing(*a["roi"], binning=a["binning"])
             a["roi"] = r.as_list()
-        self.cfg["save_folder"] = self.folder.text()
+        self._folders_changed()
         st = self.cfg["storage"]
         st["online_compression"] = self.online.isChecked()
         st["codec"] = self.codec.currentData()
@@ -685,10 +718,17 @@ class MainWindow(QtWidgets.QMainWindow):
                               on_moved=self.opto.target_moved)
 
     # ------------------------------------------------------------------ run
-    def _browse(self):
-        d = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", self.folder.text())
+    def _browse(self, edit):
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", edit.text() or self.folder.text())
         if d:
-            self.folder.setText(d)
+            edit.setText(d)
+            self._folders_changed()
+
+    def _folders_changed(self):
+        self.cfg["save_folder"] = self.folder.text()
+        split = self.split_folders.isChecked()
+        self.cfg["camera_folders"] = [e.text().strip() if split else "" for e in self.cam_folders]
+        self._disk_t = 0.0  # show the free space of the new folders now
 
     def _live(self):
         try:
@@ -904,11 +944,34 @@ class MainWindow(QtWidgets.QMainWindow):
         now = time.time()
         if now - self._disk_t > 2:
             self._disk_t = now
+            self.f_disk.setText(self._disk_text())
+            self._show_live_rate()
+
+    def _disk_text(self):
+        """Free space, for each drive when the cameras save to different drives."""
+        free = {}
+        for folder in recording_folders(self.cfg):
+            while not folder.exists() and folder != folder.parent:
+                folder = folder.parent  # is made when the recording starts
             try:
-                free = shutil.disk_usage(self.folder.text()).free
-                self.f_disk.setText(f"{free / 1e9:,.0f} GB")
+                free[folder.drive or str(folder)] = shutil.disk_usage(folder).free
             except OSError:
-                self.f_disk.setText("–")
+                free[folder.drive or str(folder)] = None
+        texts = {d: "–" if v is None else f"{v / 1e9:,.0f} GB" for d, v in free.items()}
+        return next(iter(texts.values())) if len(texts) == 1 else "  ".join(f"{d} {t}" for d, t in texts.items())
+
+    def _show_live_rate(self):
+        """Say it in words when the live view gives way to the recording."""
+        text = ""
+        if self.engine.state == "recording" and self.live_rec.isChecked():
+            rates = [self.engine.cam_progress[c].get("live_hz") for c in (self.engine.job or {}).get("cams", [])]
+            rates = [r for r in rates if r is not None]
+            top = float(self.cfg["display"].get("live_rate_hz", 10))
+            if rates and min(rates) == 0:
+                text = "Live view paused: the recording needs the time."
+            elif rates and min(rates) < top:
+                text = f"Live view slowed to {min(rates):.2g} images per second: the recording comes first."
+        self.live_note.setText(text)
 
     def closeEvent(self, ev):
         if self.engine.state == "recording":

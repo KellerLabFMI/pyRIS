@@ -16,6 +16,7 @@ DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "widefield.yaml"
 
 DEFAULTS: dict = {
     "save_folder": "data",
+    "camera_folders": ["", ""],  # movies of camera 0, 1 in their own folders ("" = save_folder)
     "stack_id_file": "data/stackid.txt",
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
@@ -147,6 +148,7 @@ DEFAULTS: dict = {
     "display": {
         "colormap": "grey",  # grey | magma
         "live_during_recording": True,  # update the images while recording (display copies only)
+        "live_rate_hz": 10,  # at most, per channel while recording; lowered when the recording is behind
     },
     "simulation": {
         "prerendered": False,  # hand out copies of a few drawn frames: keeps up with the full data rate
@@ -186,7 +188,7 @@ def load_config(path: str | Path | None = None) -> dict:
     return cfg
 
 
-SESSION_KEYS = ("save_folder", "acquisition", "storage", "display", "session_info")
+SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "storage", "display", "session_info")
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:

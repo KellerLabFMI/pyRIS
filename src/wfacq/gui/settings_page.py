@@ -188,6 +188,8 @@ def _sections(cfg):
             _Field(("display", "colormap"), "Image colour map", "choice", list(theme.COLORMAPS.items())),
             _Field(("display", "live_during_recording"), "Update the images while recording (display copies only)",
                    "bool"),
+            _Field(("display", "live_rate_hz"), "Live images while recording, at most", "int", lo=1, hi=30,
+                   suffix=" per second"),
         ]),
     ]
 

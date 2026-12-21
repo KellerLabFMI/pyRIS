@@ -14,6 +14,7 @@ import pyqtgraph as pg
 from PyQt6 import QtCore, QtWidgets
 
 from ..engine.config import resolve_path
+from ..engine.files import recording_folders
 from ..engine.playback import Region, divide_by_median, find_recordings
 from labstyle import SIZE, icon, plot_pen
 
@@ -215,8 +216,8 @@ class PlaybackPage(QtWidgets.QWidget):
             self.table.selectRow(0)
 
     def refresh(self):
-        folder = resolve_path(self.engine.cfg, self.engine.cfg["save_folder"])
-        self._entries = find_recordings(folder)
+        folders = recording_folders(self.engine.cfg)
+        self._entries = find_recordings(folders)
         shown = (str(self._rec.folder), self._rec.base) if self._rec else None
         self.table.blockSignals(True)
         self.table.setRowCount(len(self._entries))
@@ -229,7 +230,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 self.table.selectRow(i)
         self.table.blockSignals(False)
         if not self._entries and self._rec is None:
-            self.status.set("idle", f"No recordings in {folder}. Use Open file for another folder.")
+            self.status.set("idle", f"No recordings in {' or '.join(map(str, folders))}. Use Open file for another folder.")
 
     def _row_chosen(self):
         rows = self.table.selectionModel().selectedRows()

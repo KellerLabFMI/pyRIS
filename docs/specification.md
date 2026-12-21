@@ -268,9 +268,11 @@ after a restart because devices are opened at start.
 ## Live view during a recording, and playback
 
 - The images keep updating while recording. The camera process hands every frame to the writer first; a
-  separate thread then copies the newest frame (at most 30 per second and channel) to shared memory for the
-  window. Frames are skipped for the display while more than 8 wait for the disk, and an error in the display
-  copy only ends the live view. `display.live_during_recording` (Acquire, Recording) switches it off, also
+  separate thread then copies the newest frame to shared memory for the
+  window. While recording the live view runs at `display.live_rate_hz` (default 10) at most. When more than
+  6 frames wait in the camera driver or for the disk, it pauses for at least 5 s and continues at half the rate
+  (0.5 per second at least), then speeds up again after 10 s without delay. An error in the display copy only
+  ends the live view. `display.live_during_recording` (Acquire, Recording) switches it off, also
   during a recording.
 - Camera and board processes run at Windows high priority, compression below normal.
 - Measured with two simulated cameras (not the rig), full frame, 99.8 Hz each, window in heavy use: all
@@ -286,3 +288,6 @@ after a restart because devices are opened at start.
   that whole range. "Auto contrast" or dragging the histogram handles narrows both; "Full range" goes back.
 - dF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.
+- `camera_folders` gives each camera its own folder for movies, .wii and _frames.csv ("" = the save folder);
+  _acq.json, stimulation and calibration files stay in the save folder, and _acq.json lists every movie's path.
+  Free space is checked per drive. Playback puts the channels together again.

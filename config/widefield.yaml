@@ -141,6 +141,7 @@ calibration:
 display:
   colormap: grey  # grey | magma
   live_during_recording: true  # update the images while recording (copies for the display only)
+  live_rate_hz: 10  # at most, while recording; lowered by itself when the recording is behind
 simulation:
   true_volts_to_px:
   - - 180.0

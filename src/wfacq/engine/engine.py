@@ -25,7 +25,7 @@ from . import opto as opto_mod
 from .board import exposure_inputs
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .config import resolve_path, save_session
-from .files import check_disk, next_stack_id, recording_names
+from .files import camera_folder, check_disks, next_stack_id, recording_folders, recording_names
 from .laser import create_laser
 from .playback import Player
 from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, channels_from_config, full_roi,
@@ -56,7 +56,8 @@ class Engine:
         self.channels: list[dict] = []  # channels of the last live view or recording (for the display)
         self.last_result: dict | None = None
         # reads finished recordings; waits while anything is being recorded
-        self.player = Player(busy=lambda: self.state in ("recording", "calibrating"))
+        self.player = Player(busy=lambda: self.state in ("recording", "calibrating"),
+                             folders=lambda: recording_folders(self.cfg))
         self.opto_plan = opto_mod.OptoPlan()
         self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"]))
 
@@ -309,8 +310,9 @@ class Engine:
         cams = list(by_cam)
         roi = (params.roi or full_roi(self.sensor))
         frame_bytes = (roi.width // params.binning) * (roi.height // params.binning) * 2 + 4
-        need = frame_bytes * n_cycles * len(chans)
-        err = check_disk(resolve_path(self.cfg, self.cfg["save_folder"]), need, float(self.cfg["min_free_disk_gb"]))
+        needs = [(resolve_path(self.cfg, self.cfg["save_folder"]), 0)]
+        needs += [(camera_folder(self.cfg, e["camera"]), frame_bytes * n_cycles) for e in chans]
+        err = check_disks(needs, float(self.cfg["min_free_disk_gb"]))
         if err:
             raise RuntimeError(err)
 
@@ -320,7 +322,7 @@ class Engine:
                 self.laser.set_power(table.powers_used[0])
             self.laser.set_emission(True)
         stack = next_stack_id(resolve_path(self.cfg, self.cfg["stack_id_file"]))
-        names = recording_names(self.cfg, stack, suffixes)
+        names = recording_names(self.cfg, stack, suffixes, [e["camera"] for e in chans])
         names["folder"].mkdir(parents=True, exist_ok=True)
         gen = Generator(sched, OutputLines.from_config(self.cfg), n_cycles, table, park_v=self.cfg["galvo"]["park_v"],
                         blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
@@ -353,6 +355,7 @@ class Engine:
                     },
                 })
             job["preview"] = bool(self.cfg["display"].get("live_during_recording", True))
+            job["preview_hz"] = float(np.clip(float(self.cfg["display"].get("live_rate_hz", 10)), 0.5, 30))
             job["exposure_log"] = bool(wired[c])
             # ExpTime in the .wii is the LED light every row integrates (the exposure setting)
             job["wii_exposure_s"] = sched.light_s
@@ -529,6 +532,7 @@ class Engine:
             "duration_s": job["duration_s"], "frames_per_channel": job["n_frames"],
             "channel_mode": self.cfg["acquisition"].get("channel_mode", "separate"),
             "channels": [{k: v for k, v in e.items() if k != "slot"} for e in job["channels"]],
+            "files": {e["suffix"]: str(names[f"wid{e['channel']}"]) for e in job["channels"]},
             "schedule": sched.to_dict(), "schedule_text": sched.describe(),
             "board": {"label": self.board_label, "sample_rate_hz": rate, "preroll_ticks": gen.preroll,
                       "acquisition_active_line": self.cfg["board"].get("acquisition_active_line", ""),

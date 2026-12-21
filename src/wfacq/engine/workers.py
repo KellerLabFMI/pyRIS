@@ -6,7 +6,7 @@
                            large queue between them, so a slow disk moment never stalls
                            the camera driver. The display copy is made in a third thread
                            (PreviewFeeder): the reader only leaves it a reference, frames
-                           are skipped for the display while the writer is behind, and an
+                           are skipped for the display while the recording is behind, and an
                            error there never reaches the recording.
   one board process        streams the timed outputs.
 
@@ -94,17 +94,29 @@ class PreviewFeeder:
     """Copies the newest frames to the display's shared memory in its own thread.
 
     offer() only stores a reference (a newer frame replaces one not yet copied), so the thread that
-    reads the camera never waits for the display. busy() True (the writer is behind) or enabled
-    False: nothing is copied. Frames given here are never changed.
+    reads the camera never waits for the display. Frames given here are never changed.
+
+    The recording comes first: waiting() is the number of frames not yet read from the camera or not
+    yet written. Above MAX_WAITING nothing is copied until it has been fine again for HOLD_S, and the
+    rate is halved, down to MIN_RATE_HZ. After RECOVER_S without delay it goes up again, step by step.
 
     This thread keeps the normal priority of its process: a low-priority thread can be suspended
     while it holds the Python lock, and the camera reader would wait for it.
     """
 
-    def __init__(self, previews, busy=None, max_rate_hz: float = 30.0, enabled: bool = True):
+    MAX_WAITING = 6
+    MIN_RATE_HZ = 0.5
+    HOLD_S = 5.0
+    RECOVER_S = 10.0
+
+    def __init__(self, previews, waiting=None, max_rate_hz: float = 30.0, enabled: bool = True):
         self.previews = previews
-        self.busy = busy or (lambda: False)
-        self.interval = 1.0 / max_rate_hz
+        self.waiting = waiting or (lambda: 0)
+        self.max_rate = float(max_rate_hz)
+        self.rate = self.max_rate
+        self.slowed = 0  # how often the rate was halved
+        self._hold_until = 0.0
+        self._changed = time.perf_counter()  # last change of the rate, or last delay
         self.enabled = enabled
         self.error: str | None = None
         self._last = [0.0] * len(previews)
@@ -115,8 +127,22 @@ class PreviewFeeder:
         self._thread.start()
 
     def offer(self, k: int, frame, counter, frame_no: int) -> None:
+        if not self.enabled:
+            return
         now = time.perf_counter()
-        if not self.enabled or now - self._last[k] < self.interval or self.busy():
+        if self.waiting() > self.MAX_WAITING:
+            if now >= self._hold_until:  # a new delay, not the one already acted on
+                self.rate = max(self.MIN_RATE_HZ, self.rate / 2)
+                self.slowed += 1
+            self._hold_until = now + self.HOLD_S
+            self._changed = now
+            return
+        if now < self._hold_until:
+            return
+        if self.rate < self.max_rate and now - self._changed > self.RECOVER_S:
+            self.rate = min(self.max_rate, self.rate * 1.5)
+            self._changed = now
+        if now - self._last[k] < 1.0 / self.rate:
             return
         self._last[k] = now
         self._slots[k] = (frame, int(counter), int(frame_no))
@@ -135,6 +161,10 @@ class PreviewFeeder:
                 except Exception as error:  # the display must never stop a recording
                     self.error = f"{type(error).__name__}: {error}"
                     self.enabled = False
+
+    def rate_now(self) -> float:
+        """Images per second and channel at the moment, 0 while paused or off."""
+        return 0.0 if not self.enabled or time.perf_counter() < self._hold_until else self.rate
 
     def close(self) -> None:
         self._closing = True
@@ -281,9 +311,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     spots = []
     background = None
     loop_error = None
-    # display copies stop while more than a few frames wait for the disk
-    feeder = PreviewFeeder(previews, busy=(lambda: write_q.qsize() > 8) if record else None,
-                           enabled=bool(job.get("preview", True)))
+    feeder = PreviewFeeder(previews, waiting=(lambda: max(write_q.qsize(), cam.backlog())) if record else None,
+                           max_rate_hz=float(job.get("preview_hz", 30.0)), enabled=bool(job.get("preview", True)))
     cam.start()
     send("armed", {"frames": n_target})
     t0 = time.perf_counter()
@@ -349,7 +378,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 feeder.offer(out_k, frame, counter, (received - 1) // n_out + 1)
             if now - last_status > 0.25:
                 send("progress", {"received": received, "written": min(written), "queue": write_q.qsize() if write_q else 0,
-                                  "target": n_target})
+                                  "target": n_target, "live_hz": feeder.rate_now()})
                 last_status = now
 
         if assigner is not None:
@@ -373,6 +402,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                                   "placed_without_log": assigner.fallback, "notes": assigner.notes[:20]}
     result.update(check_counters(counters))
     feeder.close()
+    result["live_view_slowed"] = feeder.slowed
     if feeder.error:
         send("note", f"Camera {index}: the live view stopped ({feeder.error}); the recording is not affected.")
     for p in previews:

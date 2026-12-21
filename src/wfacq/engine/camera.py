@@ -58,6 +58,10 @@ class Camera:
     def close(self) -> None:
         raise NotImplementedError
 
+    def backlog(self) -> int:
+        """Frames waiting in the driver when the last frame was read (0 if not known)."""
+        return 0
+
     @property
     def frame_shape(self) -> tuple[int, int]:
         return self.roi[3] // self.binning, self.roi[2] // self.binning
@@ -165,6 +169,12 @@ class SimulatedCamera(Camera):
             except queue.Empty:
                 pass
 
+    def backlog(self) -> int:
+        try:
+            return self.triggers.qsize() if self.triggers is not None else 0
+        except NotImplementedError:  # macOS
+            return 0
+
     def _render(self, light: dict) -> np.ndarray:
         own = self.cam_cfg["led"]
         leds = light.get("led", [0, 0])
@@ -251,6 +261,7 @@ class PcoCamera(Camera):
         self.cam = None
         self.line_time_s = float(cfg["sensor"]["line_time_us"]) * 1e-6
         self._last_counter = None
+        self._waiting = 0
 
     def open(self) -> dict:
         import pco  # needs the pco.sdk runtime and the Silicon Software ME4 runtime
@@ -340,11 +351,15 @@ class PcoCamera(Camera):
             if time.perf_counter() > t_end:
                 return None
             time.sleep(0.0005)
+        self._waiting = int(st["dwProcImgCount"]) - 1
         image, meta = self.cam.image(image_index=0)  # fifo: always the oldest image
         frame = np.asarray(image, dtype=np.uint16)
         ts = decode_pco_timestamp(frame)
         counter = ts["counter"] if ts else meta.get("recorder image number", 0)
         return frame, counter
+
+    def backlog(self) -> int:
+        return self._waiting
 
     def stop(self) -> None:
         if self.cam is not None:

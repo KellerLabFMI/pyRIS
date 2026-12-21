@@ -57,18 +57,41 @@ def _unlock(f):
         fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
-def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None) -> dict:
-    """File names of one recording. suffixes: one per channel (default: one per camera)."""
+def camera_folder(cfg: dict, camera: int) -> Path:
+    """Where the movies of this camera go: its own folder, or the common save folder."""
+    own = list(cfg.get("camera_folders") or [])
+    value = str(own[camera] or "").strip() if camera < len(own) else ""
+    return resolve_path(cfg, value or cfg["save_folder"])
+
+
+def recording_folders(cfg: dict) -> list[Path]:
+    """The save folder and the cameras' own folders, each once."""
+    out = [resolve_path(cfg, cfg["save_folder"])]
+    for c in range(len(cfg["cameras"])):
+        f = camera_folder(cfg, c)
+        if f not in out:
+            out.append(f)
+    return out
+
+
+def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
+                    cameras: list[int] | None = None) -> dict:
+    """File names of one recording. suffixes and cameras: one per channel (default: one per camera).
+    Movie, .wii and _frames.csv go to the folder of the channel's camera, everything that belongs to
+    the whole recording (_acq.json, stimulation, calibration) to the save folder."""
     folder = resolve_path(cfg, cfg["save_folder"])
     base = f"{cfg['file_prefix']}{stack_id}"
     out = {"folder": folder, "base": base}
     if suffixes is None:
         suffixes = [cam["suffix"] for cam in cfg["cameras"]]
+    if cameras is None:
+        cameras = [min(i, len(cfg["cameras"]) - 1) for i in range(len(suffixes))]
     for i, suffix in enumerate(suffixes):
-        stem = folder / f"{base}_{suffix}"
+        own = camera_folder(cfg, cameras[i])
+        stem = own / f"{base}_{suffix}"
         out[f"wid{i}"] = stem.with_suffix(".wid")
         out[f"wii{i}"] = stem.with_suffix(".wii")
-        out[f"frames{i}"] = folder / f"{base}_{suffix}_frames.csv"
+        out[f"frames{i}"] = own / f"{base}_{suffix}_frames.csv"
     out["json"] = folder / f"{base}_acq.json"
     out["stim"] = folder / f"{base}_stim.csv"
     out["opto"] = folder / f"{base}_opto.yaml"
@@ -105,6 +128,25 @@ def recordings_today(cfg: dict) -> list[dict]:
                     "mouse": (m.get("session") or {}).get("mouse_id", ""),
                     "status": "Incomplete" if probs else "Done", "problems": probs})
     return out
+
+
+def check_disks(needs: list[tuple], min_free_gb: float) -> str | None:
+    """needs: (folder, bytes) per channel. Folders on the same drive share its free space."""
+    drives: dict = {}
+    for folder, need in needs:
+        folder = Path(folder)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            drive = os.stat(folder).st_dev
+        except OSError as error:
+            return f"The folder {folder} cannot be used: {error}"
+        first, total = drives.get(drive, (folder, 0))
+        drives[drive] = (first, total + need)
+    for folder, need in drives.values():
+        problem = check_disk(folder, need, min_free_gb)
+        if problem:
+            return problem
+    return None
 
 
 def check_disk(folder, need_bytes: float, min_free_gb: float) -> str | None:

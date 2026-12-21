@@ -167,12 +167,60 @@ def test_preview_never_disturbs_the_reader():
         def put(self, *a):
             self.n += 1
 
-    c, busy = Count(), [True]
-    f = PreviewFeeder([c], busy=lambda: busy[0], max_rate_hz=1000)
+    c, waiting = Count(), [50]
+    f = PreviewFeeder([c], waiting=lambda: waiting[0], max_rate_hz=10)
+    f.HOLD_S, f.RECOVER_S = 0.1, 0.1
     f.offer(0, None, 1, 1)
     time.sleep(0.05)
-    assert c.n == 0  # the writer is behind: skipped
-    busy[0] = False
+    assert c.n == 0 and f.rate_now() == 0 and f.rate == 5  # the recording is behind: skipped, then slower
     f.offer(0, None, 2, 2)
-    _wait(lambda: c.n == 1)
+    assert f.rate == 5  # the same delay counts once
+    for _ in range(10):  # many separate delays: never below the lowest rate, never negative
+        time.sleep(0.11)
+        f.offer(0, None, 3, 3)
+    assert f.rate == f.MIN_RATE_HZ and c.n == 0
+    waiting[0] = 0
+    t = time.time()
+    while f.rate < 10 and time.time() - t < 5:
+        f.offer(0, None, 4, 4)
+        time.sleep(0.01)
+    assert f.rate == 10 and c.n > 0  # back to the full rate
     f.close()
+
+
+def test_each_camera_can_have_its_own_folder(tmp_path):
+    from wfacq.engine.files import check_disks, recording_folders, recording_names
+    cfg = {"save_folder": str(tmp_path / "main"), "file_prefix": "S1-T", "camera_folders": ["", str(tmp_path / "b")],
+           "cameras": [{"suffix": "ch525"}, {"suffix": "ch610"}]}
+    n = recording_names(cfg, 7)
+    assert n["wid0"] == tmp_path / "main" / "S1-T7_ch525.wid"
+    assert (n["wid1"], n["wii1"], n["frames1"]) == tuple(
+        tmp_path / "b" / f"S1-T7_ch610{x}" for x in (".wid", ".wii", "_frames.csv"))
+    assert n["json"].parent == tmp_path / "main"
+    # both channels of a multiplexed camera 1 go to the folder of camera 1
+    n = recording_names(cfg, 8, ["ch525", "ch610"], [1, 1])
+    assert n["wid0"].parent == n["wid1"].parent == tmp_path / "b"
+    assert recording_folders(cfg) == [tmp_path / "main", tmp_path / "b"]
+    # two folders on one drive share its space
+    import shutil
+    free = shutil.disk_usage(tmp_path).free
+    one = [(tmp_path / "main", free * 0.6)]
+    assert check_disks(one, 0) is None
+    assert "Not enough disk space" in check_disks(one + [(tmp_path / "b", free * 0.6)], 0)
+
+
+def test_recording_split_over_two_folders_plays_as_one(tmp_path):
+    import json
+    main, b = tmp_path / "main", tmp_path / "b"
+    main.mkdir(), b.mkdir()
+    _make(main, n=10, suffixes=("ch525",))
+    _make(b, n=10, suffixes=("ch610",))
+    r = find_recordings([main, b])
+    assert len(r) == 1 and list(r[0]["channels"]) == ["ch525", "ch610"]
+    files = {"ch525": str(main / "S1-T1_ch525.wid"), "ch610": str(b / "S1-T1_ch610.wid")}
+    (main / "S1-T1_acq.json").write_text(json.dumps({"base": "S1-T1", "files": files}))
+    assert find_recordings(main)[0]["channels"] == files  # found from the file list, folder b not given
+    rec = Recording.from_file(b / "S1-T1_ch610.wid", [main])
+    assert len(rec.movies) == 2 and rec.meta["base"] == "S1-T1" and not rec.problems
+    (b / "S1-T1_ch610.wid").unlink()
+    assert "no movie file found for ch610" in "; ".join(Recording(find_recordings(main)[0]).problems)

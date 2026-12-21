@@ -38,27 +38,57 @@ def _split_name(stem: str) -> tuple[str, str]:
     return (base, suffix) if base else (stem, "")
 
 
-def find_recordings(folder, limit: int = 100) -> list[dict]:
-    """Recordings in a folder, newest first; also those made by the older LabVIEW program (only
-    .wid and .wii files). Each: base, folder, modified (s), channels {suffix: movie path}."""
-    folder = Path(folder)
+def _movie_at(path) -> Path | None:
+    """The movie, or its lossless .h5 copy when the raw file is gone."""
+    path = Path(path)
+    for p in (path, path.with_suffix(".h5")):
+        if p.exists():
+            return p
+    return None
+
+
+def find_recordings(folders, limit: int = 100) -> list[dict]:
+    """Recordings in one or several folders, newest first; also those made by the older LabVIEW
+    program (only .wid and .wii files). Channels in different folders are put together: by the file
+    list in _acq.json (also when the folder settings have changed since), otherwise by name.
+    Each: base, folder, modified (s), channels {suffix: movie path}, meta (path of _acq.json or None)."""
+    if isinstance(folders, (str, Path)):
+        folders = [folders]
     found: dict[str, dict] = {}
-    try:
-        entries = list(os.scandir(folder))
-    except OSError:
-        return []
-    for e in entries:
-        stem, ext = os.path.splitext(e.name)
-        if ext not in (".wid", ".h5"):
+    for folder in dict.fromkeys(Path(f) for f in folders):
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
             continue
-        base, suffix = _split_name(stem)
-        r = found.setdefault(base, {"base": base, "folder": str(folder), "modified": 0.0, "channels": {}})
-        r["modified"] = max(r["modified"], e.stat().st_mtime)
-        if ext == ".wid" or suffix not in r["channels"]:  # the .h5 copy only when the raw file is gone
-            r["channels"][suffix] = str(folder / e.name)
-    out = sorted(found.values(), key=lambda r: r["modified"], reverse=True)[:limit]
-    for r in out:
-        r["channels"] = dict(sorted(r["channels"].items()))
+        for e in entries:
+            stem, ext = os.path.splitext(e.name)
+            if ext not in (".wid", ".h5") and not e.name.endswith("_acq.json"):
+                continue
+            base, suffix = _split_name(stem)
+            r = found.setdefault(base, {"base": base, "folder": str(folder), "modified": 0.0, "channels": {},
+                                        "meta": None})
+            r["modified"] = max(r["modified"], e.stat().st_mtime)
+            if ext == ".json":
+                if r["meta"] is None:
+                    r["meta"], r["folder"] = str(folder / e.name), str(folder)
+            elif suffix not in r["channels"] or (ext == ".wid" and Path(r["channels"][suffix]).parent == folder):
+                r["channels"][suffix] = str(folder / e.name)  # the .h5 copy only when the raw file is gone
+    out = []
+    for r in sorted(found.values(), key=lambda r: r["modified"], reverse=True):
+        if len(out) >= limit:
+            break
+        if r["meta"]:
+            try:
+                files = json.loads(Path(r["meta"]).read_text(encoding="utf-8")).get("files") or {}
+            except (OSError, ValueError):
+                files = {}
+            for suffix, path in files.items():
+                movie = _movie_at(path)
+                if movie is not None:
+                    r["channels"][suffix] = str(movie)
+        if r["channels"]:
+            r["channels"] = dict(sorted(r["channels"].items()))
+            out.append(r)
     return out
 
 
@@ -148,12 +178,15 @@ class Recording:
             raise ValueError(f"{self.base} has no movie files.")
         self.problems = [p for m in self.movies for p in m.problems]
         self.meta = {}
-        meta = self.folder / f"{self.base}_acq.json"
+        meta = Path(entry.get("meta") or self.folder / f"{self.base}_acq.json")
         if meta.exists():
             try:
                 self.meta = json.loads(meta.read_text(encoding="utf-8"))
             except (OSError, ValueError) as error:
                 self.problems.append(f"{meta.name} cannot be read: {error}")
+        absent = set(self.meta.get("files") or {}) - set(entry["channels"])
+        if absent:
+            self.problems.append("no movie file found for " + ", ".join(sorted(absent)))
         self.problems += [str(p) for p in ((self.meta.get("result") or {}).get("problems") or [])]
         ns = [m.n for m in self.movies]
         if len(set(ns)) > 1:
@@ -166,12 +199,14 @@ class Recording:
         self.rate_known = self.movies[0].fps is not None
 
     @classmethod
-    def from_file(cls, path) -> "Recording":
-        """The recording that a chosen .wid or .h5 file belongs to."""
+    def from_file(cls, path, folders=()) -> "Recording":
+        """The recording that a chosen .wid or .h5 file belongs to; its other channels may be in folders."""
         path = Path(path)
         base = _split_name(path.stem)[0]
-        for r in find_recordings(path.parent, limit=10 ** 9):
+        for r in find_recordings([path.parent, *folders], limit=10 ** 9):
             if r["base"] == base:
+                if path not in map(Path, r["channels"].values()):  # another recording with this name
+                    r = next(x for x in find_recordings(path.parent, limit=10 ** 9) if x["base"] == base)
                 return cls(r)
         raise ValueError(f"{path} is not a .wid or .h5 recording.")
 
@@ -246,8 +281,9 @@ class _Shown:
 
 
 class Player:
-    def __init__(self, busy=None):
+    def __init__(self, busy=None, folders=None):
         self.busy = busy or (lambda: False)
+        self.folders = folders or (lambda: [])  # where the other channels of a chosen file may be
         self.recording: Recording | None = None
         self.regions: list[Region] = []
         self.step = 1  # traces use every step-th frame
@@ -354,7 +390,7 @@ class Player:
                 source, gen = self._opening, self._generation
             if source is not None:
                 try:
-                    rec = Recording(source) if isinstance(source, dict) else Recording.from_file(source)
+                    rec = Recording(source) if isinstance(source, dict) else Recording.from_file(source, self.folders())
                     with self._lock:
                         if gen == self._generation:
                             self.recording, self._opening, self._want = rec, None, 0
