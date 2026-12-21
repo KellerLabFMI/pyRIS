@@ -29,10 +29,8 @@ class ImagePanel(QtWidgets.QWidget):
         lay.setSpacing(6)
         top = QtWidgets.QHBoxLayout()
         self.title = QtWidgets.QLabel(title)
-        self.title.setProperty("role", "title")
         self.info = QtWidgets.QLabel("")
-        self.info.setProperty("role", "mono")
-        self.info.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.info.setProperty("kind", "numbers")
         self.auto = QtWidgets.QCheckBox("Auto contrast")
         self.auto.setChecked(True)
         top.addWidget(self.title)
@@ -40,7 +38,6 @@ class ImagePanel(QtWidgets.QWidget):
         top.addWidget(self.auto)
         lay.addLayout(top)
         self.glw = pg.GraphicsLayoutWidget()
-        self.glw.setStyleSheet(f"border: 1px solid {theme.current().border}; border-radius: 4px;")
         self.vb = self.glw.addViewBox()
         self.vb.setAspectLocked(True)
         self.vb.invertY(True)
@@ -48,10 +45,17 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb.addItem(self.img)
         self.hist = pg.HistogramLUTItem(image=self.img)
         self.glw.addItem(self.hist)
+        t = theme.current()  # histogram in the style's colours instead of pyqtgraph's own
+        fill = pg.mkColor(t.accent)
+        fill.setAlpha(60)
+        self.hist.plot.setPen(pg.mkPen(t.text2))
+        self.hist.plot.setBrush(fill)
+        self.hist.region.setBrush(fill)
+        for line in self.hist.region.lines:
+            line.setPen(pg.mkPen(t.accent, width=1))
         lay.addWidget(self.glw, 1)
-        theme.register_plot(self.glw, background="#000000")
         self.sensor_rect = QtWidgets.QGraphicsRectItem(0, 0, *sensor_size)
-        self.sensor_rect.setPen(pg.mkPen("#666", width=1, style=QtCore.Qt.PenStyle.DotLine))
+        self.sensor_rect.setPen(pg.mkPen(theme.current().idle, width=1, style=QtCore.Qt.PenStyle.DotLine))
         self.vb.addItem(self.sensor_rect)
         self.roi_rect = QtWidgets.QGraphicsRectItem(0, 0, 1, 1)
         self.roi_rect.setPen(pg.mkPen(theme.current().accent, width=2, style=QtCore.Qt.PenStyle.DashLine))
@@ -66,12 +70,6 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb.scene().sigMouseClicked.connect(self._on_click)
         self._frame_rect = None
         self.saturated = 0
-        theme.on_change(self._theme_changed)
-
-    def _theme_changed(self, t):
-        self.roi_rect.setPen(pg.mkPen(t.accent, width=2, style=QtCore.Qt.PenStyle.DashLine))
-        self.aim.setPen(pg.mkPen(t.accent, width=2))
-        self.glw.setStyleSheet(f"border: 1px solid {t.border}; border-radius: 4px;")
 
     def set_colormap(self, cmap):
         self.hist.gradient.setColorMap(cmap)
@@ -98,9 +96,9 @@ class ImagePanel(QtWidgets.QWidget):
             self._frame_rect = rect
         if info is not None:
             sat = info.get("saturated", 0)
-            txt = theme.secondary(f"frame {info.get('frame', 0)}&nbsp;&nbsp;counter {info.get('counter', 0)}")
+            txt = f"frame {info.get('frame', 0)}  counter {info.get('counter', 0)}"
             if sat:
-                txt += "&nbsp;&nbsp;" + theme.span("warning", f"{sat} saturated px")
+                txt += f"  {sat} saturated px"
             self.info.setText(txt)
 
     def show_roi(self, roi):
@@ -114,7 +112,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.stop_roi_drawing()
         x0, y0, w, h = roi or (self.sensor_size[0] / 4, self.sensor_size[1] / 4, self.sensor_size[0] / 2,
                                self.sensor_size[1] / 2)
-        self.draw_roi = pg.RectROI([x0, y0], [w, h], pen=pg.mkPen(theme.current().ok, width=2))
+        self.draw_roi = pg.RectROI([x0, y0], [w, h], pen=pg.mkPen(theme.current().accent, width=2))
         self.draw_roi.addScaleHandle([0, 0], [1, 1])
         self.draw_roi.addScaleHandle([1, 0], [0, 1])
         self.draw_roi.addScaleHandle([0, 1], [1, 0])

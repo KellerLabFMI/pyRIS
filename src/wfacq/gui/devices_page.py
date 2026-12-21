@@ -1,34 +1,28 @@
-"""Devices page: one card per device with its address and status, and the log.
-Also the stop-recording dialog (Scope Control dialog style)."""
+"""Devices page: every device with its address and status, and the log.
+Also the stop-recording dialog."""
 
 from __future__ import annotations
 
-import html
-
 from PyQt6 import QtCore, QtWidgets
+
+from labstyle import StatusDot, icon, set_kind
 
 from . import theme
 
-LEVEL_KIND = {"INFO": None, "WARN": "warning", "ERROR": "error"}
 
+class _Card(QtWidgets.QWidget):
+    """One device: name, address, a detail line, and its status as a dot plus a word."""
 
-class _Card(QtWidgets.QFrame):
     def __init__(self, title, address):
-        super().__init__(objectName="card")
+        super().__init__()
         g = QtWidgets.QGridLayout(self)
-        g.setContentsMargins(10, 8, 10, 8)
+        g.setContentsMargins(0, 0, 0, 0)
         g.setHorizontalSpacing(8)
         g.setVerticalSpacing(2)
         self.title = QtWidgets.QLabel(title)
-        self.title.setProperty("role", "cardTitle")
-        self.address = QtWidgets.QLabel(address)
-        self.address.setProperty("role", "mono")
-        self.address.setStyleSheet("")
-        self.detail = QtWidgets.QLabel("")
-        self.detail.setProperty("role", "secondary")
-        self.detail.setWordWrap(True)
-        self.status = QtWidgets.QLabel("")
-        self.status.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.address = theme.label(address, "numbers")
+        self.detail = theme.label("", "secondary", wrap=True)
+        self.status = StatusDot("idle", "Not connected")
         g.addWidget(self.title, 0, 0)
         g.addWidget(self.address, 1, 0)
         g.addWidget(self.detail, 2, 0, 1, 2)
@@ -41,7 +35,7 @@ class _Card(QtWidgets.QFrame):
         if key == self._last:
             return
         self._last = key
-        self.status.setText(theme.status_html(kind, word))
+        self.status.set_status(kind, word)
         self.detail.setText(detail)
         self.detail.setVisible(bool(detail))
 
@@ -83,10 +77,9 @@ class DevicesPage(QtWidgets.QWidget):
         self.rescan = QtWidgets.QPushButton("Rescan")
         self.rescan.setToolTip("Read every device's status again")
         self.connect_btn = QtWidgets.QPushButton("Connect all")
-        self.connect_btn.setProperty("kind", "primary")
         self.connect_btn.setToolTip("Connect devices that are not connected (laser). Cameras and the board are "
                                     "opened when the program starts; a change of their settings needs a restart.")
-        self.connect_btn.setIcon(theme.icon("plug", theme.current().on_accent))
+        self.connect_btn.setIcon(icon("plug"))
         row.addWidget(self.rescan)
         row.addWidget(self.connect_btn)
         row.addStretch(1)
@@ -94,7 +87,7 @@ class DevicesPage(QtWidgets.QWidget):
         sim = [k for k, val in hw.items() if val == "simulated"]
         if sim:
             note = QtWidgets.QLabel("Simulated: " + ", ".join(sim) + ". Change in Settings → General.")
-            note.setProperty("role", "secondary")
+            note.setProperty("kind", "secondary")
             note.setWordWrap(True)
             v.addWidget(note)
         v.addStretch(1)
@@ -102,36 +95,17 @@ class DevicesPage(QtWidgets.QWidget):
 
         p2 = theme.Panel("Log")
         v2 = theme.body_layout(p2)
-        self.log = QtWidgets.QTextEdit()
+        self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setLineWrapMode(QtWidgets.QTextEdit.LineWrapMode.WidgetWidth)
-        self.log.setFont(theme.mono_font(12))
+        set_kind(self.log, "log")
         v2.addWidget(self.log)
         lay.addWidget(p2, 1)
         self._n = 0
         self.rescan.clicked.connect(self.update_status)
         self.connect_btn.clicked.connect(self._connect_all)
-        theme.on_change(self._theme_changed)
-
-    def _theme_changed(self, t):
-        self.connect_btn.setIcon(theme.icon("plug", t.on_accent))
-        for c in self.cards.values():
-            c._last = None
-        self.log.clear()
-        self._n = 0
-        self.update_log()
-        self.update_status()
 
     def _connect_all(self):
-        las = self.engine.laser
-        if not las.connected:
-            try:
-                las.open()
-                self.engine._msg(f"Laser connected: {las.status()['label']}")
-            except Exception as error:
-                self.engine._msg(f"Laser not connected: {error}", "ERROR")
-        else:
-            self.engine._msg("All devices already connected.")
+        self.engine.connect_laser()
         self.update_status()
 
     # ------------------------------------------------------------------ status
@@ -143,7 +117,7 @@ class DevicesPage(QtWidgets.QWidget):
                 continue
             busy = e.job is not None and i in e.job.get("cams", [])
             if info:
-                c.set("accent" if busy else "ok", {"live": "Live", "record": "Recording", "calibration": "Calibrating"}
+                c.set("active" if busy else "ok", {"live": "Live", "record": "Recording", "calibration": "Calibrating"}
                       .get(e.job["kind"], "Busy") if busy else "Connected",
                       f"{info.get('model', '')}, external trigger from {self.cfg['board']['camera_trigger_lines'][i]}"
                       if i < len(self.cfg['board']['camera_trigger_lines']) else info.get("model", ""))
@@ -152,7 +126,7 @@ class DevicesPage(QtWidgets.QWidget):
             else:
                 c.set("error", "Not found")
         if e.board_ok:
-            self.cards["board"].set("accent" if e.state in ("live", "recording", "calibrating") else "ok",
+            self.cards["board"].set("active" if e.state in ("live", "recording", "calibrating") else "ok",
                                     "Running" if e.state in ("live", "recording", "calibrating") else "Connected",
                                     e.board_label)
             cal = e.calibration
@@ -192,18 +166,9 @@ class DevicesPage(QtWidgets.QWidget):
         log = self.engine.log
         if len(log) == self._n:
             return
-        t = theme.current()
-        lines = []
         for when, level, text in log[self._n:]:
-            kind = LEVEL_KIND.get(level)
-            lc = theme.color(kind) if kind else t.text2
-            body = html.escape(text).replace("\n", "<br>")
-            lines.append(f"<span style='color:{t.text2}'>{when}</span>&nbsp;&nbsp;"
-                         f"<span style='color:{lc}'>{level}</span>{'&nbsp;' * (7 - len(level))}"
-                         f"<span style='color:{t.text}'>{body}</span>")
+            self.log.appendPlainText(f"{when}  {level:<5}  {text}")
         self._n = len(log)
-        for line in lines:
-            self.log.append(line)
         sb = self.log.verticalScrollBar()
         sb.setValue(sb.maximum())
 
@@ -215,29 +180,16 @@ class StopDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle("Stop recording")
         self.setModal(True)
-        t = theme.current()
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
-        lay.setSpacing(8)
-        head = QtWidgets.QHBoxLayout()
-        icon = QtWidgets.QLabel()
-        icon.setPixmap(theme.icon("warning", t.warning).pixmap(18, 18))
-        title = QtWidgets.QLabel("Stop recording?")
-        title.setStyleSheet("font-weight: 600; font-size: 14px;")
-        head.addWidget(icon)
-        head.addWidget(title)
-        head.addStretch(1)
-        lay.addLayout(head)
-        text = QtWidgets.QLabel(f"{frames_saved:,} frames per channel will be saved. This cannot be resumed.")
-        text.setProperty("role", "secondary")
-        lay.addWidget(text)
+        lay.addWidget(QtWidgets.QLabel("A recording is running. Stop it now?"))
+        lay.addWidget(theme.label(f"{frames_saved:,} frames per channel will be saved. This cannot be resumed."))
         row = QtWidgets.QHBoxLayout()
         row.addStretch(1)
         keep = QtWidgets.QPushButton("Keep recording")
-        keep.setProperty("kind", "quiet")
-        stop = QtWidgets.QPushButton("Stop")
-        stop.setProperty("kind", "danger")
-        stop.setIcon(theme.icon("stop", t.on_error))
+        set_kind(keep, "quiet")
+        stop = QtWidgets.QPushButton("Stop recording")
+        set_kind(stop, "danger")
+        stop.setIcon(icon("stop", "on_error"))
         row.addWidget(keep)
         row.addWidget(stop)
         lay.addLayout(row)

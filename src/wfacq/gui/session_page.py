@@ -8,9 +8,11 @@ import re
 from PyQt6 import QtCore, QtWidgets
 
 from ..engine.files import recordings_today
+from labstyle import StatusDot, icon
+
 from . import theme
 
-STATUS = {"Done": "ok", "Incomplete": "warning", "Failed": "error", "Recording": "accent"}
+STATUS = {"Done": "ok", "Incomplete": "error", "Failed": "error", "Recording": "active"}
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-\.]*$")
 
 
@@ -60,7 +62,6 @@ class SessionPage(QtWidgets.QWidget):
         self.notes = QtWidgets.QTextEdit()
         self.notes.setAcceptRichText(False)
         self.notes.setFixedHeight(90)
-        self.notes.setStyleSheet("font-family: inherit; font-size: 13px;")
         grid.addWidget(theme.form_field("Notes", self.notes), 3, 0, 1, 2)
         v.addLayout(grid)
         row = QtWidgets.QHBoxLayout()
@@ -72,13 +73,10 @@ class SessionPage(QtWidgets.QWidget):
         self.cancel_btn.setProperty("kind", "quiet")
         self.cancel_btn.setToolTip("Back to the saved session")
         self.save_btn = QtWidgets.QPushButton("Save session")
-        self.save_btn.setProperty("kind", "primary")
         for b in (self.reset_btn, self.cancel_btn, self.save_btn):
             row.addWidget(b)
         v.addLayout(row)
-        self.current = QtWidgets.QLabel("")
-        self.current.setWordWrap(True)
-        self.current.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.current = theme.Status()
         v.addWidget(self.current)
         v.addStretch(1)
         lay.addWidget(p, 0, QtCore.Qt.AlignmentFlag.AlignTop)
@@ -102,7 +100,7 @@ class SessionPage(QtWidgets.QWidget):
         v2.addWidget(self.table)
         lay.addWidget(p2, 1)
 
-        self.save_btn.setIcon(theme.icon("floppy", theme.current().on_accent))
+        self.save_btn.setIcon(icon("floppy-disk"))
         self.save_btn.clicked.connect(self.save)
         self.cancel_btn.clicked.connect(self.load)
         self.reset_btn.clicked.connect(self.reset)
@@ -112,7 +110,6 @@ class SessionPage(QtWidgets.QWidget):
             w.currentTextChanged.connect(self._dirty)
         self.notes.textChanged.connect(self._dirty)
         self.awake.toggled.connect(self._dirty)
-        theme.on_change(lambda t: self.save_btn.setIcon(theme.icon("floppy", t.on_accent)))
         self._extra = []  # failed starts, shown with the saved recordings
         self.load()
         self.refresh()
@@ -175,10 +172,10 @@ class SessionPage(QtWidgets.QWidget):
         s = self.engine.session
         if s.get("mouse_id"):
             parts = [s["mouse_id"]] + [s[k] for k in ("experimenter", "project", "experiment") if s.get(k)] + [s["state"]]
-            self.current.setText(theme.dot("ok", "Recordings are saved with: " + " · ".join(parts))
-                                 + (theme.secondary("  (unsaved changes)") if changed else ""))
+            self.current.set("ok", "Recordings are saved with: " + " · ".join(parts)
+                             + ("  (unsaved changes)" if changed else ""))
         else:
-            self.current.setText(theme.dot("warning", "No session saved yet: recordings will have no animal ID."))
+            self.current.set("warning", "No session saved yet: recordings will have no animal ID.")
 
     def save(self):
         if not self._validate():
@@ -215,7 +212,6 @@ class SessionPage(QtWidgets.QWidget):
         if running:
             items.append(running)
         self.table.setRowCount(len(items))
-        mono = theme.mono_font() if callable(getattr(theme, "mono_font", None)) else None
         for i, r in enumerate(items):
             dur = int(round(float(r.get("duration_s") or 0)))
             vals = [str(i + 1), r["base"], r.get("mouse", ""), ", ".join(r.get("channels", [])),
@@ -225,13 +221,10 @@ class SessionPage(QtWidgets.QWidget):
                 it = QtWidgets.QTableWidgetItem(val)
                 if c in (0, 4, 5, 6):
                     it.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
-                    if mono is not None:
-                        it.setFont(mono)
                 if r.get("problems"):
                     it.setToolTip("\n".join(r["problems"]))
                 self.table.setItem(i, c, it)
-            lab = QtWidgets.QLabel(theme.status_html(STATUS.get(r["status"], "idle"), r["status"]))
-            lab.setTextFormat(QtCore.Qt.TextFormat.RichText)
+            lab = StatusDot(STATUS.get(r["status"], "idle"), r["status"])
             lab.setContentsMargins(8, 0, 0, 0)
             if r.get("problems"):
                 lab.setToolTip("\n".join(r["problems"]))

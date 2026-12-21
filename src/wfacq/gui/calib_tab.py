@@ -28,7 +28,7 @@ class CalibTab(QtWidgets.QWidget):
             "laser flashes once per frame, and the cameras find the spot. Positions are stored in sensor pixels, "
             "so the calibration holds for any ROI and binning.")
         intro.setWordWrap(True)
-        intro.setProperty("role", "secondary")
+        intro.setProperty("kind", "secondary")
         f.addRow(intro)
         self.camera = QtWidgets.QComboBox()
         self.camera.addItems([c["suffix"] for c in engine.cfg["cameras"]])
@@ -57,7 +57,6 @@ class CalibTab(QtWidgets.QWidget):
         if engine.cfg["hardware"]["camera"] == "simulated":
             f.addRow(self.slide)
         self.run = QtWidgets.QPushButton("Run calibration")
-        self.run.setProperty("kind", "primary")
         self.run.clicked.connect(self._run)
         f.addRow(self.run)
         left.addWidget(g)
@@ -81,13 +80,11 @@ class CalibTab(QtWidgets.QWidget):
         mf.addRow(row)
         mf.addRow(self.click_aim)
         left.addWidget(m)
-        self.status = QtWidgets.QLabel("")
-        self.status.setWordWrap(True)
+        self.status = theme.Status()
         left.addWidget(self.status)
         left.addStretch(1)
 
         self.plot = pg.PlotWidget(title="Spots (sensor px): measured o, fit +")
-        theme.register_plot(self.plot)
         self.plot.invertY(True)
         self.plot.setAspectLocked(True)
         lay.addWidget(self.plot, 2)
@@ -110,13 +107,13 @@ class CalibTab(QtWidgets.QWidget):
             self.engine.cfg["calibration"]["model"] = self.model.currentText()
             self.status.setText(f"Calibrating: {info['points']} points, about {info['seconds']:.1f} s…")
         except Exception as error:
-            self.status.setText(theme.span("error", str(error)))
+            self.status.set("error", str(error))
 
     def _move(self):
         try:
             self.engine.set_static(galvo=(self.gx.value(), self.gy.value()), laser=self.laser_on.isChecked())
         except Exception as error:
-            self.status.setText(theme.span("error", str(error)))
+            self.status.set("error", str(error))
 
     def _park(self):
         self.laser_on.setChecked(False)
@@ -129,13 +126,13 @@ class CalibTab(QtWidgets.QWidget):
             self.gy.setValue(v[1])
             self.status.setText(f"Aimed at sensor px {sx:.0f}, {sy:.0f}: {v[0]:.3f}, {v[1]:.3f} V")
         except Exception as error:
-            self.status.setText(theme.span("error", str(error)))
+            self.status.set("error", str(error))
 
     def calibration_finished(self, result):
         if result is None:
             return
         if result.get("calibration") is None:
-            self.status.setText(theme.span("error", f"Calibration failed: {result.get('error')}"))
+            self.status.set("error", f"Calibration failed: {result.get('error')}")
         self.show_calibration(result)
 
     def show_calibration(self, result=None):

@@ -57,20 +57,18 @@ class SpectrumExplorer(QtWidgets.QWidget):
         right = QtWidgets.QVBoxLayout()
         right.setSpacing(4)
         self.plot = pg.PlotWidget()
-        theme.register_plot(self.plot)
         self.plot.setLabel("bottom", "wavelength (nm)")
         self.plot.setXRange(350, 750)
         right.addWidget(self.plot, 1)
         self.readout = QtWidgets.QLabel("Move the cursor over the plot to read values.")
         self.readout.setWordWrap(True)
-        self.readout.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.readout.setProperty("kind", "secondary")
         self.readout.setMinimumHeight(36)
         right.addWidget(self.readout)
         lay.addLayout(right, 1)
 
         self.cursor = pg.InfiniteLine(angle=90, movable=False)
         self._proxy = pg.SignalProxy(self.plot.scene().sigMouseMoved, rateLimit=30, slot=self._mouse)
-        theme.on_change(lambda t: self.redraw())
 
     # ------------------------------------------------------------------ content
     def set_context(self, cfg, optics, scope, dyes, channels):
@@ -264,11 +262,11 @@ class SpectrumExplorer(QtWidgets.QWidget):
         else:
             self.plot.setYRange(0, 1.05, padding=0)
         if not self._checked_order:
-            self.readout.setText(theme.secondary("Tick spectra on the left to overlay them."))
+            self.readout.setText("Tick spectra on the left to overlay them.")
         else:
-            self.readout.setText(theme.secondary("Each ticked name is drawn in its own colour: excitation dashed, "
-                                                 "emission solid, opsins dotted, reflection of a dichroic dashed. "
-                                                 "Move the cursor over the plot to read values."))
+            self.readout.setText("Each ticked name is drawn in its own colour: excitation dashed, "
+                                 "emission solid, opsins dotted, reflection of a dichroic dashed. "
+                                 "Move the cursor over the plot to read values.")
 
     def _mouse(self, evt):
         pos = evt[0]

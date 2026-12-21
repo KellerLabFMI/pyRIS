@@ -203,17 +203,36 @@ Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
   dichroic (T and R), camera detection path or the laser; linear or log scale (blocking), with a
   readout of every ticked curve at the cursor (values below 1 % also as OD).
 
-## 7a. Look (gui/theme.py)
+## 7a. Look and layout (labstyle/, gui/theme.py)
 
-Follows the lab's Scope Control style sheets. One `Theme` per palette (Graphite, the default:
-dark grey with a light blue accent, colours sampled from the rendered Scope Control screenshots;
-Carbon: near-black with a violet accent), applied as one Qt style sheet plus a
-re-colour of every registered pyqtgraph widget, so the theme switches while running. Rules taken
-from the design: 13 px text, numbers in a monospaced font, 4 px corners, 32 px controls, filled
-panels with the title in a strip, one filled main button (Record), underline tabs, status as a dot
-plus a word, a thin progress bar, ColorBrewer Set2 for plot lines and targets, grey or magma for
-images (images sit on black), Phosphor icons. Status colours come from `theme.span()` and
-`theme.dot()`; no colour is written in the other GUI files.
+The GUI follows the Keller lab GUI guidelines v1.0.0 (KellerLabFMI/lab-standards, see `AGENTS.md`).
+`labstyle/` in the project root is an unchanged copy of the guidelines' style folder; `wfacq.main`
+calls `apply_style(app)` and `apply_plot_style()` once, before any window exists. GUI code holds no
+colour codes, font names or `setStyleSheet` calls (tested in `tests/test_gui_guidelines.py`); painted
+items (plots, the light path) read colours and sizes from labstyle's tokens. `gui/theme.py` only adds
+small helpers on top: forms with the label above the field, `Status` (the lab status dot plus words
+that wrap) and `StatusList`. There are no themes.
+
+Window, top to bottom (guidelines 5.4):
+
+| Part | Content |
+|---|---|
+| Top bar | `StatusDot` and words: Idle (grey), "Live, not saving" (grey), "Recording" (blue) with the file name and "n of N frames saved", "Calibrating, not saving", then "Saved" (green) or "Saved with N frames lost" / "Saved with problems" (red) |
+| Problem strip | every engine message of level ERROR, every problem of a finished recording, every refused command; stays until acknowledged |
+| Main buttons | Record (the window's only primary button), Live, Stop, Snapshot, channel display checkboxes |
+| Pages | side list (seven pages) next to the page stack |
+| Footer | frame count and thin progress bar, rate, write queue, dropped frames, free disk |
+
+Colour meaning (guidelines 4): blue = main action, selection, an activity running; green = as
+expected; yellow = works but needs attention; red = error, data at risk or a destructive action
+(the Stop button in the stop dialog) and nothing else; grey = off or no information. Plot lines,
+opto targets and LED rows use the style's plot colours; beams and spectra in the light path are drawn
+in the colour of their wavelength (data, not style).
+
+Nothing slow runs in the GUI thread: Record pressed during Live stops Live and starts from the
+display timer once the engine is idle; snapshots and the laser connection are engine calls
+(`save_snapshot`, `connect_laser`). The only wait is on closing, where the window waits for the
+engine to stop and close its files.
 
 Pages (gui/main_window.py): Acquire, Opto stimulation, Calibration, Optics, Session
 (gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The

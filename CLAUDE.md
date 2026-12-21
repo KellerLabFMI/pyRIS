@@ -5,10 +5,15 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 
 ## Environment
 
-- uv, Python 3.12 (the `pco` package supports up to 3.12). `uv sync`, `uv run wfacq`, `uv run pytest`.
+- uv, Python 3.12 (the `pco` package supports up to 3.12). `uv sync`, `uv run python -m wfacq.main` (or `uv run wfacq`), `uv run pytest`.
 - Rig: `uv sync --extra hardware`. Never use the conda `defaults` channel (no license); conda-forge/bioconda only if conda is ever needed.
 
 ## Rules
+
+- The GUI follows the Keller lab GUI guidelines (see `AGENTS.md`). The look comes only from `labstyle/`
+  (an unchanged copy, never edited here); no colour codes, fonts or `setStyleSheet` in `src/wfacq/gui/`.
+  Red means error, data at risk or a destructive action, nothing else. Go through the guidelines checklist
+  before calling GUI work finished.
 
 - `src/wfacq/engine/` has no Qt imports (tested). The GUI only shows engine data and sends commands.
 - The board is the only clock. Never time triggers, LEDs or laser pulses with sleeps or Qt timers.

@@ -24,7 +24,7 @@ hardware = [
 ]
 
 [project.scripts]
-wfacq = "wfacq.gui.app:main"
+wfacq = "wfacq.main:main"
 wfacq-compress = "wfacq.engine.compression:main"
 
 [dependency-groups]
@@ -37,7 +37,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/wfacq"]
+packages = ["src/wfacq", "labstyle"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

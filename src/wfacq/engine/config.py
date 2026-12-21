@@ -145,7 +145,6 @@ DEFAULTS: dict = {
     "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
     "display": {
-        "theme": "graphite",  # carbon | graphite (switch in the window header)
         "colormap": "grey",  # grey | magma
     },
     "simulation": {

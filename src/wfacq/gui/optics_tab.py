@@ -69,7 +69,7 @@ class OpticsTab(QtWidgets.QWidget):
         hint = QtWidgets.QLabel("Bands as 500-550 or 525/50, several separated by commas. A dichroic transmits "
                                 "above its edge and reflects below. OD is the blocking outside the bands.")
         hint.setWordWrap(True)
-        hint.setProperty("role", "secondary")
+        hint.setProperty("kind", "secondary")
         v.addWidget(hint)
         self.table = QtWidgets.QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Name", "Type", "Bands / edge (nm)", "T max", "OD"])
@@ -107,7 +107,6 @@ class OpticsTab(QtWidgets.QWidget):
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(8)
         self.plot = pg.PlotWidget()
-        theme.register_plot(self.plot)
         self.plot.setLabel("bottom", "wavelength (nm)")
         self.plot.setLabel("left", "relative")
         self.plot.setXRange(380, 720)
@@ -132,8 +131,7 @@ class OpticsTab(QtWidgets.QWidget):
                                  "channels would use.")
         self.live_box.toggled.connect(lambda _on: self._apply_live(force=True))
         row.addWidget(self.live_box)
-        self.live_label = QtWidgets.QLabel("")
-        self.live_label.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.live_label = theme.Status()
         row.addWidget(self.live_label, 1)
         self.shutter_row = QtWidgets.QHBoxLayout()
         row.addLayout(self.shutter_row)
@@ -159,10 +157,7 @@ class OpticsTab(QtWidgets.QWidget):
         rl.addWidget(self.view_stack, 3)
         p = theme.Panel("Assessment of the current channels")
         av = theme.body_layout(p)
-        self.report = QtWidgets.QLabel("")
-        self.report.setWordWrap(True)
-        self.report.setTextFormat(QtCore.Qt.TextFormat.RichText)
-        self.report.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
+        self.report = theme.StatusList()
         rs = QtWidgets.QScrollArea()
         rs.setWidgetResizable(True)
         rs.setWidget(self.report)
@@ -170,7 +165,6 @@ class OpticsTab(QtWidgets.QWidget):
         rl.addWidget(p, 2)
         lay.addWidget(right, 1)
 
-        theme.on_change(lambda t: self.refresh())
         self._fill_scopes()
 
     # ------------------------------------------------------------------ data helpers
@@ -185,7 +179,7 @@ class OpticsTab(QtWidgets.QWidget):
         try:
             om.save_optics(self.cfg, self.optics)
         except OSError as error:
-            self.report.setText(theme.span("error", f"Could not save optics settings: {error}"))
+            self.report.set_error(f"Could not save optics settings: {error}")
 
     def channels(self):
         return channels_from_config(self.cfg)
@@ -306,7 +300,7 @@ class OpticsTab(QtWidgets.QWidget):
         for old, new in renamed.items():
             self._rename_refs(old, new)
         if errors:
-            self.report.setText(theme.span("error", "<br>".join(errors)))
+            self.report.set_rows([("error", e) for e in errors])
         self._save()
         self._fill_table()
         self._fill_paths()
@@ -512,8 +506,7 @@ class OpticsTab(QtWidgets.QWidget):
             if sh["mode"] != "manual":
                 continue
             b = QtWidgets.QPushButton(name)
-            b.setCheckable(True)
-            b.setToolTip(f"Manual shutter on {', '.join(sh['covers'])}: checked = open")
+            b.setToolTip(f"Manual shutter on {', '.join(sh['covers'])}: ticked = open")
             b.clicked.connect(lambda on, n=name: self._set_shutter(n, on))
             self.shutter_row.addWidget(b)
             self._shutter_buttons[name] = b
@@ -522,7 +515,7 @@ class OpticsTab(QtWidgets.QWidget):
         try:
             self.engine.set_shutter(name, is_open)
         except Exception as error:
-            self.live_label.setText(theme.span("error", str(error)))
+            self.live_label.set("error", str(error))
 
     def update_live(self, state):
         """Called by the main window on every tick with engine.light_state()."""
@@ -550,9 +543,9 @@ class OpticsTab(QtWidgets.QWidget):
             return
         self._live_key = key
         if state is None:
-            self.live_label.setText(theme.secondary("Showing the planned channels."))
+            self.live_label.setText("Showing the planned channels.")
         else:
-            self.live_label.setText(self._describe(state))
+            self.live_label.set(*self._describe(state))
         self.lightpath.set_state(state)
 
     def _layout_moved(self, key, x, y):
@@ -579,8 +572,8 @@ class OpticsTab(QtWidgets.QWidget):
         body = ", ".join(lit) if lit else "all light sources off"
         if cams:
             body += "; " + ", ".join(cams)
-        kind = "warning" if state["state"] == "recording" else "ok" if lit else "idle"
-        return theme.dot(kind, f"{head}: {body}")
+        kind = "active" if state["state"] in ("recording", "live", "calibrating") else "idle"
+        return kind, f"{head}: {body}"
 
     def _element_clicked(self, key):
         if key.startswith("shutter:"):
@@ -601,7 +594,7 @@ class OpticsTab(QtWidgets.QWidget):
             simultaneous = self.cfg["acquisition"].get("mode") == "simultaneous"
             res = om.evaluate(self.cfg, self.optics, self.channels(), simultaneous=simultaneous)
         except Exception as error:
-            self.report.setText(theme.span("error", f"Cannot assess this set-up: {error}"))
+            self.report.set_error(f"Cannot assess this set-up: {error}")
             return
         self.plot.clear()
         self.legend.clear()
@@ -647,14 +640,12 @@ class OpticsTab(QtWidgets.QWidget):
             self.explorer.select_defaults(self.channels(), sample)
             self._explorer_seeded = True
 
-        html = []
+        rows = []
         for row in res["channels"]:
             where = f"camera {row['camera']}, {row['led_name']}"
-            head = f"<b>{row['suffix']}</b> " + theme.secondary(where)
-            html.append(head + (f" · {row['dye']}" if row.get("dye") else ""))
-            for kind, text in row["items"]:
-                html.append("&nbsp;&nbsp;" + theme.dot(kind, text))
-            html.append("")
-        for kind, text in res["notes"]:
-            html.append(theme.dot(kind, text))
-        self.report.setText("<br>".join(html))
+            rows.append(("", f"<b>{row['suffix']}</b> " + theme.secondary(where)
+                         + (f" · {row['dye']}" if row.get("dye") else "")))
+            rows += [(kind, text) for kind, text in row["items"]]
+        rows += [(kind, text) for kind, text in res["notes"]]
+        self.report.set_rows(rows)
+

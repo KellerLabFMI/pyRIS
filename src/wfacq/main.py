@@ -1,4 +1,7 @@
-"""Start the acquisition program: `uv run wfacq` (or `uv run wfacq --config path.yaml`)."""
+"""Start the acquisition program: `uv run python -m wfacq.main` (or `uv run wfacq`).
+
+`--config path.yaml` chooses another settings file.
+"""
 
 from __future__ import annotations
 
@@ -15,16 +18,17 @@ def main(argv=None) -> int:
 
     from PyQt6 import QtWidgets
 
-    from ..engine.config import load_config
-    from ..engine.engine import Engine
-    from .main_window import MainWindow
+    from labstyle import apply_plot_style, apply_style
 
-    from . import theme
+    from .engine.config import load_config
+    from .engine.engine import Engine
 
     app = QtWidgets.QApplication(sys.argv[:1])
-    cfg = load_config(a.config)
-    theme.apply(cfg.get("display", {}).get("theme", theme.DEFAULT), app)
-    engine = Engine(cfg)
+    apply_style(app)  # the only place where the look is set
+    apply_plot_style()
+    from .gui.main_window import MainWindow
+
+    engine = Engine(load_config(a.config))
     win = MainWindow(engine)
     win.show()
     return app.exec()

@@ -14,7 +14,7 @@ It runs fully simulated on any Windows PC, so everything can be tried away from 
 ```
 uv sync                    # development PC (simulated hardware)
 uv sync --extra hardware   # rig PC: adds the pco package
-uv run wfacq               # the program
+uv run python -m wfacq.main   # the program (or: uv run wfacq)
 uv run pytest              # tests
 ```
 
@@ -25,9 +25,17 @@ and check the line names and COM port there.
 
 ## Look
 
-The window follows the lab's Scope Control design. The header has the page tabs (Acquire, Opto
-stimulation, Calibration, Optics, Session, Devices, Settings), the run state and the elapsed time;
-the footer has frames, rate, write queue, dropped frames and free disk.
+The window follows the Keller lab GUI guidelines v1.0.0 (KellerLabFMI/lab-standards); the look comes
+only from the `labstyle/` folder, an unchanged copy from that repo. From top to bottom:
+
+- **Top bar**: what the program is doing, in words: "Idle", "Live, not saving", "Recording" with the
+  file name and a counter of saved frames that goes up, then "Saved" or "Saved with N frames lost".
+- **Problem strip**: every error and every data problem (lost frames, a refused start, a device
+  error) appears here in red and stays until you press Acknowledge. Red is used for nothing else.
+- **Main buttons**: Record (the only highlighted button), Live, Stop, Snapshot.
+- **Pages**, chosen in the list on the left: Acquire, Opto stimulation, Calibration, Optics, Session,
+  Devices, Settings.
+- **Footer**: frames, rate, write queue, dropped frames and free disk.
 
 - **Acquire**: settings panels on the left (Imaging timing, Channels, Recording region, Recording);
   Record, Live, Stop and Snapshot; a checkbox per channel to show or hide it (display only); the
@@ -46,11 +54,12 @@ the footer has frames, rate, write queue, dropped frames and free disk.
   `widefield.yaml` stay). Storage and Display apply at once; device settings after a restart.
 - Stop during a recording asks "Stop recording?" first (Keep recording, or Stop).
 
-Two themes, Graphite (default, colours as in the Scope Control screenshots) and Carbon, are in
-`src/wfacq/gui/theme.py`; pick one in Settings → Display. The design uses the Source Sans 3 and
-JetBrains Mono fonts; where they are not installed the program falls back to Segoe UI and Consolas.
+There is one look, the lab style (dark grey, sky-blue accent, Source Sans 3 and JetBrains Mono, which
+come with `labstyle/`). To change it, change it in the lab-standards repo and copy the folder again;
+never edit `labstyle/` here. The image colour map (grey or magma) is in Settings → Display.
 
-![Acquire, Graphite](docs/screenshots/acquire_rec.png)
+![Acquire while recording](docs/screenshots/acquire_rec.png)
+![A problem stays until acknowledged](docs/screenshots/problem.png)
 ![Session](docs/screenshots/session.png)
 ![Devices](docs/screenshots/devices.png)
 ![Settings](docs/screenshots/settings.png)
@@ -75,7 +84,7 @@ JetBrains Mono fonts; where they are not installed the program falls back to Seg
 | Optics: filters and dichroics of each microscope (bands, edges, blocking, or measured CSV), light paths per LED and camera, fluorophore / opsin spectra (built-in approximations or imported CSV, for example from FPbase) and an assessment of excitation, collection, crosstalk, excitation and laser bleed-through, and opsin activation | "Optics" tab, `config/optics.yaml` |
 | Light-path diagram of the microscope, drawn upright, with draggable elements saved per microscope (beams in the colour they carry, transmission curve on each element) and a spectrum explorer to overlay any dye, LED, filter, camera path or the laser, linear or log | "Optics" tab, "Light path" and "Spectrum explorer" |
 | The light path follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters open or closed (optional automatic or manual shutters on board lines), cameras live or recording | "Light path", `shutters:` in `config/widefield.yaml` |
-| Graphite and Carbon themes (lab Scope Control design), switchable while running; grey or magma image colour map | Settings → Display |
+| Lab GUI style (`labstyle/`), state in words in the top bar, problem strip; grey or magma image colour map | whole window; Settings → Display |
 | Session details saved with every recording; today's recordings | Session page |
 | Every frame matched to the trigger that started it, from the cameras' exposure outputs counted by the board: an ignored trigger or a lost frame gets a marked blank frame, so frames keep their time and multiplexed channels never swap | `board.camera_exposure_in` |
 | Device status and the log | Devices page |

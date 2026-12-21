@@ -1,7 +1,8 @@
-"""Main window in the lab's Scope Control layout: header with underline page tabs and the state,
-pages (Acquire, Opto stimulation, Calibration, Optics, Session, Devices, Settings), status footer.
+"""Main window, laid out as the Keller lab GUI guidelines ask: top bar with the state in words,
+problem strip, main buttons, then the pages (Acquire, Opto stimulation, Calibration, Optics, Session,
+Devices, Settings) chosen in a side list, and a status footer.
 
-Colours: Graphite (default) and Carbon, see theme.py.
+The look comes from labstyle (see theme.py); this file has no colours, fonts or style sheets.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ from .optics_tab import OpticsTab
 from .opto_tab import OptoTab
 from .session_page import SessionPage
 from .settings_page import SettingsPage
+from labstyle import SIZE, ProblemStrip, StatusDot, icon, plot_pen, set_kind
+
 from . import theme
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
@@ -48,19 +51,37 @@ class MainWindow(QtWidgets.QMainWindow):
         self._rec_t0 = None
         self._disk_t = 0.0
         self._last_dropped = None
-        self.cfg.setdefault("display", {"theme": theme.DEFAULT, "colormap": "grey"})
+        self._final = None            # (status, words) of the last finished recording, for the top bar
+        self._rec_base = "Recording"
+        self._record_pending = False  # Record was pressed during Live: start once Live has stopped
+        self._problems_shown = set()
+        self.cfg.setdefault("display", {"colormap": "grey"})
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
         outer = QtWidgets.QVBoxLayout(central)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        gap = SIZE["gap"]
         outer.addWidget(self._build_header())
         self.pages = QtWidgets.QStackedWidget()
+        self.problems = ProblemStrip()  # errors and data problems stay here until acknowledged
+        self.nav = QtWidgets.QListWidget()
+        set_kind(self.nav, "sidelist")
+        self.nav.addItems(PAGES)
+        self.nav.setFixedWidth(170)
+        self.nav.setCurrentRow(0)
         body = QtWidgets.QWidget()
         bl = QtWidgets.QVBoxLayout(body)
-        bl.setContentsMargins(10, 10, 10, 10)
-        bl.addWidget(self.pages)
+        bl.setContentsMargins(gap, gap, gap, gap)
+        bl.setSpacing(gap)
+        bl.addWidget(self.problems)
+        bl.addWidget(self._build_toolbar())
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(gap)
+        row.addWidget(self.nav)
+        row.addWidget(self.pages, 1)
+        bl.addLayout(row, 1)
         outer.addWidget(body, 1)
 
         # ---- Acquire: settings panels on the left, toolbar, images and traces on the right
@@ -85,7 +106,6 @@ class MainWindow(QtWidgets.QMainWindow):
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(4, 0, 0, 0)
         rl.setSpacing(8)
-        rl.addWidget(self._build_toolbar())
         split.addWidget(right)
         split.setStretchFactor(1, 3)
         split.setSizes([440, 1400])
@@ -118,10 +138,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed,
                                      on_storage=self._storage_settings_changed)
         self.pages.addWidget(self.settings)
-        self.nav.currentChanged.connect(self._page_changed)
+        self.nav.currentRowChanged.connect(self._page_changed)
         outer.addWidget(self._build_footer())
 
-        theme.on_change(self._theme_changed)
         self._set_colormap(self.cfg["display"].get("colormap", "grey"))
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
@@ -134,45 +153,40 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------------ header, toolbar, footer
     def _build_header(self):
-        h = QtWidgets.QWidget(objectName="header")
-        h.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        """Top bar: what the program is doing, in words, with the file and the saved-frame counter."""
+        h = QtWidgets.QFrame()
+        h.setProperty("kind", "bar")
         lay = QtWidgets.QHBoxLayout(h)
-        lay.setContentsMargins(12, 0, 12, 0)
-        lay.setSpacing(12)
-        lay.addWidget(QtWidgets.QLabel("Widefield Acquisition", objectName="appTitle"))
-        self.nav = QtWidgets.QTabBar()
-        self.nav.setDrawBase(False)
-        self.nav.setExpanding(False)
-        self.nav.setUsesScrollButtons(False)
-        self.nav.setElideMode(QtCore.Qt.TextElideMode.ElideNone)
-        for name in PAGES:
-            self.nav.addTab(name)
-        lay.addWidget(self.nav)
-        lay.addStretch(1)
-        self.state_dot = QtWidgets.QLabel("")
-        self.state_dot.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        lay.addWidget(QtWidgets.QLabel("Widefield acquisition"))
+        self.state_dot = StatusDot("idle", "Idle")
         lay.addWidget(self.state_dot)
-        self.clock = QtWidgets.QLabel("00:00:00", objectName="clock")
+        self.counter = theme.label("", "numbers")
+        lay.addWidget(self.counter)
+        lay.addStretch(1)
+        self.clock = theme.label("00:00:00", "numbers")
         lay.addWidget(self.clock)
         return h
 
     @staticmethod
     def _secondary(text):
-        lab = QtWidgets.QLabel(text)
-        lab.setProperty("role", "secondary")
-        return lab
+        return theme.label(text)
 
     def _build_toolbar(self):
+        """The main buttons. Record is the only primary button of the window."""
         w = QtWidgets.QWidget()
         lay = QtWidgets.QHBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay.setSpacing(SIZE["gap"])
         self.rec_btn = QtWidgets.QPushButton("Record")
-        self.rec_btn.setProperty("kind", "primary")
+        set_kind(self.rec_btn, "primary")
+        self.rec_btn.setIcon(icon("record", "on_accent"))
         self.live_btn = QtWidgets.QPushButton("Live")
+        self.live_btn.setIcon(icon("crosshair"))
         self.live_btn.setToolTip("Live view with the real timing (board triggers, LEDs); nothing is saved")
         self.stop_btn = QtWidgets.QPushButton("Stop")
+        self.stop_btn.setIcon(icon("stop"))
         self.snap_btn = QtWidgets.QPushButton("Snapshot")
+        self.snap_btn.setIcon(icon("camera"))
         self.snap_btn.setToolTip("Save the frames on screen as 16-bit PNG (save folder / snapshots)")
         self.rec_btn.clicked.connect(self._record)
         self.live_btn.clicked.connect(self._live)
@@ -180,20 +194,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.snap_btn.clicked.connect(self._snapshot)
         for b in (self.rec_btn, self.live_btn, self.stop_btn, self.snap_btn):
             lay.addWidget(b)
-        self.state_label = QtWidgets.QLabel("")
-        self.state_label.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.state_label = theme.label("")  # short notes that are not problems
         lay.addWidget(self.state_label, 1)
         self.show_boxes = {}
         self.show_row = QtWidgets.QHBoxLayout()
-        self.show_row.setSpacing(14)
+        self.show_row.setSpacing(SIZE["padding"])
         lay.addLayout(self.show_row)
-        self._set_icons(theme.current())
         return w
 
     def _build_traces(self):
         """Mean intensity of each channel over the last minute (display only, from the preview frames)."""
         self.traces = pg.PlotWidget()
-        theme.register_plot(self.traces, background="#0D0D0D")
         self.traces.setFixedHeight(130)
         self.traces.hideAxis("bottom")
         self.traces.getPlotItem().getAxis("left").setWidth(48)
@@ -206,18 +217,16 @@ class MainWindow(QtWidgets.QMainWindow):
         return self.traces
 
     def _build_footer(self):
-        f = QtWidgets.QWidget(objectName="footer")
-        f.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        f = QtWidgets.QFrame()
+        f.setProperty("kind", "bar")
         lay = QtWidgets.QHBoxLayout(f)
-        lay.setContentsMargins(12, 8, 12, 8)
-        lay.setSpacing(18)
+        lay.setSpacing(2 * SIZE["gap"])
 
         def pair(name):
             box = QtWidgets.QHBoxLayout()
             box.setSpacing(5)
-            box.addWidget(QtWidgets.QLabel(name))
-            val = QtWidgets.QLabel("–")
-            val.setProperty("role", "value")
+            box.addWidget(theme.label(name))
+            val = theme.label("–", "numbers")
             box.addWidget(val)
             lay.addLayout(box)
             return val
@@ -233,23 +242,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.f_disk = pair("Disk free")
         return f
 
-    def _set_icons(self, t):
-        self.rec_btn.setIcon(theme.icon("record", t.on_accent))
-        self.live_btn.setIcon(theme.icon("crosshair", t.text))
-        self.stop_btn.setIcon(theme.icon("stop", t.text))
-        self.snap_btn.setIcon(theme.icon("camera", t.text))
-        for b in (self.rec_btn, self.live_btn, self.stop_btn, self.snap_btn):
-            b.setIconSize(QtCore.QSize(16, 16))
-
-    def _set_theme(self, key):
-        self.cfg["display"]["theme"] = key
-        theme.apply(key)
-
     def _display_settings_changed(self):
-        d = self.cfg["display"]
-        if d.get("theme") != theme.current().key:
-            theme.apply(d.get("theme", theme.DEFAULT))
-        self._set_colormap(d.get("colormap", "grey"))
+        self._set_colormap(self.cfg["display"].get("colormap", "grey"))
 
     def _storage_settings_changed(self):
         st = self.cfg["storage"]
@@ -265,21 +259,24 @@ class MainWindow(QtWidgets.QMainWindow):
         elif PAGES[i] == "Session":
             self.session.refresh()
 
-    def _theme_changed(self, t):
-        self._set_icons(t)
-        self._update_timing()
-        self._draw_targets()
-
     def _set_colormap(self, name):
         self.cfg["display"]["colormap"] = name
         for p in self.panels + [self.opto.image]:
             p.set_colormap(theme.colormap(name))
 
     def _flash(self, msg, ms=8000):
-        """A short note next to the toolbar buttons (everything is also in Devices → Log)."""
-        self.state_label.setText(theme.secondary(msg))
-        QtCore.QTimer.singleShot(ms, lambda m=msg: self.state_label.text() == theme.secondary(m)
-                                 and self.state_label.clear())
+        """A short note next to the buttons, for things that are not problems (also in Devices, Log)."""
+        self.state_label.setText(msg)
+        QtCore.QTimer.singleShot(ms, lambda m=msg: self.state_label.text() == m and self.state_label.clear())
+
+    def _problem(self, message):
+        """An error or a data problem: shown in the problem strip until the user acknowledges it."""
+        if self.problems.isHidden():
+            self._problems_shown = set()
+        message = str(message)
+        if message not in self._problems_shown:
+            self._problems_shown.add(message)
+            self.problems.add(message)
 
     # ------------------------------------------------------------------ left panel
     def _group(self, title):
@@ -346,10 +343,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._timing_form = f
         self.timing_text = QtWidgets.QLabel("")
         self.timing_text.setWordWrap(True)
-        self.timing_text.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        set_kind(self.timing_text, "secondary")
         f.addRow(self.timing_text)
+        self.timing_status = theme.StatusList()  # why a schedule is refused, and what to watch
+        f.addRow(self.timing_status)
         self.diag = pg.PlotWidget()
-        theme.register_plot(self.diag)
         self.diag.setMaximumHeight(150)
         self.diag.setLabel("bottom", "ms")
         self.diag.hideAxis("left")
@@ -406,7 +404,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _build_roi(self):
         g = self._group("Recording region")
         v = theme.body_layout(g, QtWidgets.QVBoxLayout)
-        self.roi_label = QtWidgets.QLabel("")
+        self.roi_label = theme.label("", "numbers", wrap=True)
         v.addWidget(self.roi_label)
         row = QtWidgets.QHBoxLayout()
         self.draw_btn = QtWidgets.QPushButton("Draw ROI")
@@ -429,11 +427,8 @@ class MainWindow(QtWidgets.QMainWindow):
         g = self._group("Recording")
         f = theme.body_layout(g, QtWidgets.QFormLayout)
         self.folder = QtWidgets.QLineEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
-        browse = QtWidgets.QPushButton()
-        browse.setIcon(theme.icon("folder", theme.current().text))
-        browse.setToolTip("Choose folder")
-        browse.setMaximumWidth(40)
-        self._browse_btn = browse
+        browse = QtWidgets.QPushButton("Browse")
+        browse.setIcon(icon("folder-open"))
         browse.clicked.connect(self._browse)
         row = QtWidgets.QHBoxLayout()
         row.addWidget(self.folder)
@@ -446,7 +441,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.duration.setValue(a["duration_s"])
         self.duration.editingFinished.connect(self._update_timing)
         f.addRow("Duration", self.duration)
-        self.size_label = QtWidgets.QLabel("")
+        self.size_label = theme.label("", "numbers", wrap=True)
         f.addRow("Data", self.size_label)
         self.online = QtWidgets.QCheckBox("Compress online (background, from the raw file)")
         self.online.setChecked(bool(st["online_compression"]))
@@ -514,7 +509,6 @@ class MainWindow(QtWidgets.QMainWindow):
             tip = ("LED light every row integrates per frame. In minimal crosstalk the LED is on for exactly "
                    "this long; the camera exposure is derived from it.") if w is self.exp else ""
             w.setToolTip("Computed maximum (the other value is enforced)" if ro else tip)
-            theme.repolish(w)
         cm = self.ch_mode.currentData()
         f = self._ch_form
         f.setRowVisible(self.ch_cam, cm in ("single", "multiplexed"))
@@ -524,12 +518,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.guard.setEnabled(params.mode == "minimal_crosstalk")
         self.sim_led.setEnabled(params.mode == "simultaneous")
         self.illum.setEnabled(params.mode == "minimal_crosstalk")
-        html = theme.secondary(sched.describe().replace("\n", "<br>"))
-        if sched.errors:
-            html += "<br>" + theme.span("error", "<br>".join(sched.errors))
-        if sched.warnings:
-            html += "<br>" + theme.span("warning", "<br>".join(sched.warnings))
-        self.timing_text.setText(html)
+        self.timing_text.setText(sched.describe())
+        self.timing_status.set_rows([("error", e) for e in sched.errors] + [("warning", w) for w in sched.warnings])
         self._draw_diagram(sched)
         roi = params.roi or full_roi(self.engine.sensor)
         b = params.binning
@@ -633,7 +623,7 @@ class MainWindow(QtWidgets.QMainWindow):
             label.setPos(0, y)
             self.diag.addItem(label)
             y += 1
-        self.diag.setXRange(-0.25 * d["cycle_ms"], 2 * d["cycle_ms"])
+        self.diag.setXRange(-0.5 * d["cycle_ms"], 2 * d["cycle_ms"])
         self.diag.setYRange(-0.2, y + 0.2)
         self.diag.invertY(True)
 
@@ -667,7 +657,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _start_placing(self, shape):
         """Place with the next click, on the Opto page image (or on the first camera on Acquire)."""
         self._placing = shape
-        self.opto.hint.setText(theme.span("accent", f"Click on the image to place the {shape}."))
+        self.opto.hint.setText(f"Click on the image to place the {shape}.")
 
     def _image_clicked(self, x, y):
         if self._placing:
@@ -703,11 +693,10 @@ class MainWindow(QtWidgets.QMainWindow):
             if errors:
                 raise ValueError("Stimulation plan:\n" + "\n".join(errors))
             if self.engine.state == "live":
+                # nothing waits in the GUI thread: the recording starts from _tick once Live has stopped
                 self.engine.stop()
-                t = time.time()
-                while self.engine.state != "idle" and time.time() - t < 3:
-                    self.engine.poll()
-                time.sleep(0.3)
+                self._record_pending = True
+                return
             if not self.engine.session.get("mouse_id"):
                 box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No session",
                                             "No session is saved, so this recording will have no animal ID. "
@@ -716,10 +705,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 box.addButton("Open Session", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
-                    self.nav.setCurrentIndex(PAGES.index("Session"))
+                    self.nav.setCurrentRow(PAGES.index("Session"))
                     return
             info = self.engine.start_recording(self._params(), self.duration.value(), self.notes.text())
-            self.state_label.setText(f"Recording {info['names']['base']}…")
+            self._final = None
+            self._rec_base = info["names"]["base"]
             self.progress.setMaximum(info["frames"])
             self.progress.setValue(0)
             self._rec_t0 = time.time()
@@ -742,28 +732,19 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self._last_frames:
             self._flash("No frame yet: start Live or a recording.")
             return
-        folder = resolve_path(self.cfg, self.folder.text() or self.cfg["save_folder"]) / "snapshots"
+        frames = {}
+        for i, frame in self._last_frames.items():
+            cb = self.show_boxes.get(i)
+            if cb is None or cb.isChecked():
+                frames[self._slot_names.get(i, f"slot{i}")] = np.array(frame, dtype=np.uint16)  # the display's copy
         try:
-            folder.mkdir(parents=True, exist_ok=True)
-            stamp = time.strftime("%Y%m%d_%H%M%S")
-            saved = []
-            for i, frame in self._last_frames.items():
-                cb = self.show_boxes.get(i)
-                if cb is not None and not cb.isChecked():
-                    continue
-                a = np.ascontiguousarray(frame, dtype=np.uint16)
-                img = QtGui.QImage(a.data, a.shape[1], a.shape[0], a.strides[0], QtGui.QImage.Format.Format_Grayscale16)
-                name = folder / f"{stamp}_{self._slot_names.get(i, f'slot{i}')}.png"
-                if not img.copy().save(str(name)):
-                    raise OSError(f"could not write {name}")
-                saved.append(name.name)
-            self.engine._msg(f"Snapshot: {', '.join(saved)} in {folder}")
+            saved = self.engine.save_snapshot(frames, self.folder.text() or self.cfg["save_folder"])
             self._flash(f"Snapshot saved: {', '.join(saved)}")
         except Exception as error:
             self._error(error)
 
     def _error(self, error):
-        QtWidgets.QMessageBox.warning(self, "Cannot do that", str(error))
+        self._problem(error)
 
     # ------------------------------------------------------------------ timer
     def _tick(self):
@@ -780,7 +761,7 @@ class MainWindow(QtWidgets.QMainWindow):
             try:
                 self.optics.update_live(self.engine.light_state())
             except Exception as error:  # the display must never stop the acquisition loop
-                self._flash(f"Light path: {error}")
+                self._problem(f"Light path: {error}")
         now = time.time()
         running = state in ("live", "recording")
         if running != getattr(self, "_opto_running", None):
@@ -816,6 +797,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.calib.run.setEnabled(not busy)
             for w in (self.mode, self.binning, self.draw_btn, self.duration, self.online, self.codec):
                 w.setEnabled(state in ("idle", "live"))
+        if self._record_pending and state == "idle":
+            self._record_pending = False
+            QtCore.QTimer.singleShot(300, self._record)
         if before == "calibrating" and state == "idle":
             self.calib.calibration_finished(self.engine.last_result)
             self._draw_targets()
@@ -828,8 +812,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.progress.setValue(min(prog))
                 q = max(self.engine.cam_progress[c].get("queue", 0) for c in self.engine.job["cams"])
                 self.f_frames.setText(f"{min(prog):,} / {n:,}")
-                self.f_queue.setText(str(q))
-                self.state_label.setText(f"Recording {self.engine.job['names']['base']}")
+                self.f_queue.setText(f"{q} frames")
+                # the counter goes up while frames are written: the proof that data is being saved
+                self.counter.setText(f"{self.engine.job['names']['base']}   {min(prog):,} of {n:,} frames saved")
         elif before == "recording" and state == "idle":
             r = self.engine.last_result or {}
             probs = r.get("problems")
@@ -838,24 +823,31 @@ class MainWindow(QtWidgets.QMainWindow):
             written = [int(c.get("written", 0)) for c in (r.get("channels") or {}).values()]
             if written:
                 self.progress.setValue(min(min(written), self.progress.maximum()))
-                self.f_frames.setText(f"{min(written):,} / {int(r.get('frames_planned', min(written))):,}")
-            self.f_dropped.setText(str(self._last_dropped))
-            self.f_queue.setText("0")
+                planned = int(r.get("frames_planned", min(written)))
+                self.f_frames.setText(f"{min(written):,} / {planned:,}")
+                self.counter.setText(f"{self._rec_base}   {min(written):,} of {planned:,} frames saved")
+            self.f_dropped.setText(f"{self._last_dropped} frames")
+            self.f_queue.setText("0 frames")
             self.session.refresh()
             self._rec_t0 = None
-            self.state_label.setText(theme.span("warning", "; ".join(probs)) if probs
-                                     else theme.span("ok", "Saved, all frames complete."))
-        elif state == "live":
-            self.state_label.setText(theme.secondary("Live, nothing is saved"))
+            for problem in probs or []:
+                self._problem(f"{self._rec_base}: {problem}")
+            if self._last_dropped:
+                self._final = ("error", f"Saved with {self._last_dropped} frames lost")
+            elif probs:
+                self._final = ("error", "Saved with problems")
+            else:
+                self._final = ("ok", "Saved")
         elif before == "live" and state == "idle":
-            self.state_label.setText(theme.secondary("Stopped."))
+            self._final = None
+            self.counter.clear()
         self._update_header(state)
         if len(self.engine.log) != self._n_msgs:
             new = self.engine.log[self._n_msgs:]
             self._n_msgs = len(self.engine.log)
-            worst = next((x for x in reversed(new) if x[1] == "ERROR"), None)
-            if worst is not None:
-                self.state_label.setText(theme.span("error", worst[2].split("\n")[0]))
+            for _when, level, text in new:
+                if level == "ERROR":
+                    self._problem(text)
             if self.pages.currentIndex() == PAGES.index("Devices"):
                 self.devices.update_log()
         if self.pages.currentIndex() == PAGES.index("Devices") and now - self._dev_t > 1.0:
@@ -865,18 +857,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self._update_timing()
 
     def _draw_traces(self):
-        t = theme.current()
         by_slot = getattr(self, "_by_slot", {})
-        k = 0
-        for i in sorted(by_slot):
+        for k, i in enumerate(sorted(by_slot)):
             d = self._trace.get(i)
-            color = theme.SET2[k % len(theme.SET2)]
-            k += 1
             c = self._trace_curves.get(i)
             if c is None:
-                c = self.traces.plot(pen=pg.mkPen(color, width=1.5))
+                c = self.traces.plot(pen=plot_pen(k))
                 self._trace_curves[i] = c
-            c.setPen(pg.mkPen(color, width=1.5))
+            c.setPen(plot_pen(k))
             if d:
                 x = np.fromiter((p[0] for p in d), float, len(d))
                 y = np.fromiter((p[1] for p in d), float, len(d))
@@ -886,15 +874,16 @@ class MainWindow(QtWidgets.QMainWindow):
         for i, c in self._trace_curves.items():
             cb = self.show_boxes.get(i)
             c.setVisible(i in by_slot and (cb is None or cb.isChecked()))
-        self.traces.getPlotItem().getAxis("left").setTextPen(t.text2)
 
     def _update_header(self, state):
-        kinds = {"recording": ("ok", "Recording"), "live": ("accent", "Live"), "calibrating": ("warning", "Calibrating"),
-                 "starting": ("idle", "Starting"), "idle": ("idle", "Idle")}
-        kind, word = kinds.get(state, ("idle", state.capitalize()))
-        text = theme.dot(kind, word)
-        if self.state_dot.text() != text:
-            self.state_dot.setText(text)
+        # the state in words (guidelines 4.3): the user can always see whether data is being saved
+        kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"),
+                 "calibrating": ("active", "Calibrating, not saving"), "starting": ("idle", "Starting"),
+                 "idle": self._final or ("idle", "Idle")}
+        shown = kinds.get(state, ("idle", state.capitalize()))
+        if shown != getattr(self, "_state_shown", None):
+            self._state_shown = shown
+            self.state_dot.set_status(*shown)
         el = int(time.time() - self._rec_t0) if (self._rec_t0 and state == "recording") else 0
         self.clock.setText(f"{el // 3600:02d}:{el // 60 % 60:02d}:{el % 60:02d}")
         if self._sched is not None:

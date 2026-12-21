@@ -66,7 +66,7 @@ class OptoTab(QtWidgets.QWidget):
             bar.addWidget(w)
         bar.addStretch(1)
         self.stack_label = QtWidgets.QLabel("")
-        self.stack_label.setProperty("role", "secondary")
+        self.stack_label.setProperty("kind", "secondary")
         bar.addWidget(self.stack_label)
         il.addLayout(bar)
         sensor = (engine.sensor.width, engine.sensor.height)
@@ -75,7 +75,7 @@ class OptoTab(QtWidgets.QWidget):
         il.addWidget(self.image, 1)
         self.hint = QtWidgets.QLabel("Start Live, then add a target and click on the image. Drag targets to "
                                      "move them.")
-        self.hint.setProperty("role", "secondary")
+        self.hint.setProperty("kind", "secondary")
         self.hint.setWordWrap(True)
         il.addWidget(self.hint)
         outer.addWidget(ip, 3)
@@ -139,11 +139,9 @@ class OptoTab(QtWidgets.QWidget):
         self.et.setHorizontalHeaderLabels(E_COLS)
         self.et.itemChanged.connect(self._events_edited)
         el.addWidget(self.et)
-        self.result = QtWidgets.QLabel("")
-        self.result.setWordWrap(True)
+        self.result = theme.Status()
         el.addWidget(self.result)
         self.plot = pg.PlotWidget()
-        theme.register_plot(self.plot)
         self.plot.setLabel("bottom", "time from first frame (s)")
         self.plot.setLabel("left", "target")
         self.plot.setMaximumHeight(170)
@@ -283,7 +281,7 @@ class OptoTab(QtWidgets.QWidget):
             else:
                 setattr(t, k, float(value))
         except ValueError as error:
-            self.result.setText(theme.span("error", str(error)))
+            self.result.set("error", str(error))
         self.refresh()
 
     def _delete_target(self):
@@ -326,7 +324,7 @@ class OptoTab(QtWidgets.QWidget):
             else:
                 setattr(e, k, float(text))
         except ValueError as error:
-            self.result.setText(theme.span("error", str(error)))
+            self.result.set("error", str(error))
         self.refresh()
 
     def _generate(self):
@@ -365,7 +363,7 @@ class OptoTab(QtWidgets.QWidget):
             v = self.engine.aim_pixel(t.x, t.y)
             self.result.setText(f"Galvos at {v[0]:.3f}, {v[1]:.3f} V (laser closed).")
         except Exception as error:
-            self.result.setText(theme.span("error", str(error)))
+            self.result.set("error", str(error))
 
     def _test_pulse(self):
         i = self.selected_target()
@@ -376,7 +374,7 @@ class OptoTab(QtWidgets.QWidget):
             self.engine.aim_pixel(t.x, t.y, laser=True)
             QtCore.QTimer.singleShot(50, lambda: self.engine.set_static(laser=False))
         except Exception as error:
-            self.result.setText(theme.span("error", str(error)))
+            self.result.set("error", str(error))
 
     def check(self, duration_s=None):
         sched = self.engine.plan()
@@ -396,13 +394,13 @@ class OptoTab(QtWidgets.QWidget):
                 ys += [k, k + 0.8, k + 0.8, k, np.nan]
             self.plot.plot(xs, ys, pen=pg.mkPen(TARGET_COLORS[k % len(TARGET_COLORS)], width=1.5), connect="finite")
         if errors:
-            self.result.setText(theme.span("error", "<br>".join(errors)))
+            self.result.set("error", "<br>".join(errors))
         elif self.plan.events:
-            self.result.setText(
-                theme.span("ok", f"OK: {len(self.plan.events)} events, {len(table.log)} laser segments, "
+            self.result.set(
+                "ok", f"OK: {len(self.plan.events)} events, {len(table.log)} laser segments, "
                 f"power {table.powers_used} mW, last pulse at "
                 f"{(table.laser_off.max() / rate if len(table.laser_off) else 0):.2f} s "
-                f"(recording {duration_s:.1f} s at {sched.fps:.2f} Hz)."))
+                f"(recording {duration_s:.1f} s at {sched.fps:.2f} Hz).")
         else:
             self.result.setText("No stimulation planned.")
         return errors

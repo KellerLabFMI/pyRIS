@@ -185,7 +185,6 @@ def _sections(cfg):
                    "bool"),
         ]),
         ("Display", ("display",), LIVE, [
-            _Field(("display", "theme"), "Theme", "choice", [(k, t.name) for k, t in theme.THEMES.items()]),
             _Field(("display", "colormap"), "Image colour map", "choice", list(theme.COLORMAPS.items())),
         ]),
     ]
@@ -201,27 +200,26 @@ class SettingsPage(QtWidgets.QWidget):
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        self.nav = QtWidgets.QListWidget(objectName="sideNav")
+        self.nav = QtWidgets.QListWidget()
+        self.nav.setProperty("kind", "sidelist")
         self.nav.setFixedWidth(240)
         lay.addWidget(self.nav, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
-        self.panel = theme.Panel("")
+        self.panel = theme.Panel("Settings")
         self.panel.setFixedWidth(900)
         pv = theme.body_layout(self.panel)
         self.stack = QtWidgets.QStackedWidget()
         pv.addWidget(self.stack)
         self.note = QtWidgets.QLabel("")
-        self.note.setProperty("role", "secondary")
+        self.note.setProperty("kind", "secondary")
         self.note.setWordWrap(True)
         pv.addWidget(self.note)
         row = QtWidgets.QHBoxLayout()
-        self.msg = QtWidgets.QLabel("")
-        self.msg.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.msg = theme.Status()
         row.addWidget(self.msg, 1)
         self.defaults_btn = QtWidgets.QPushButton("Restore defaults")
         self.defaults_btn.setProperty("kind", "quiet")
         self.cancel_btn = QtWidgets.QPushButton("Cancel")
         self.apply_btn = QtWidgets.QPushButton("Apply")
-        self.apply_btn.setProperty("kind", "primary")
         for b in (self.defaults_btn, self.cancel_btn, self.apply_btn):
             row.addWidget(b)
         pv.addLayout(row)
@@ -271,7 +269,7 @@ class SettingsPage(QtWidgets.QWidget):
                                 "view, recording and calibration. Manual: opened from the Optics → Light path view. "
                                 "Covers: led:0, led:1, laser.")
         hint.setWordWrap(True)
-        hint.setProperty("role", "secondary")
+        hint.setProperty("kind", "secondary")
         v.addWidget(hint)
         self.sh_table = QtWidgets.QTableWidget(0, 5)
         self.sh_table.setHorizontalHeaderLabels(["Name", "Line", "Mode", "Covers", "Opening time (ms)"])
@@ -329,7 +327,6 @@ class SettingsPage(QtWidgets.QWidget):
     def _show(self, row):
         self.stack.setCurrentIndex(row)
         name, _keys, note, _spec = self.sections[row]
-        self.panel.setTitle(name)
         self.note.setText(note)
         self.msg.clear()
         self.load()
@@ -356,7 +353,7 @@ class SettingsPage(QtWidgets.QWidget):
             while len(d[key]) < len(self.cfg[key]):
                 d[key].append(copy.deepcopy(self.cfg[key][len(d[key])]))
         self.load(d)
-        self.msg.setText(theme.secondary("Defaults shown. Apply to keep them."))
+        self.msg.setText("Defaults shown. Apply to keep them.")
 
     def apply(self):
         name, keys, note, spec = self._current()
@@ -368,22 +365,22 @@ class SettingsPage(QtWidgets.QWidget):
                 for f in spec:
                     _set(new, f.path, f.value())
         except Exception as error:
-            self.msg.setText(theme.span("error", str(error)))
+            self.msg.set("error", str(error))
             return
         if name == "Laser" and float(new["laser"]["max_power_mw"]) < float(self.engine.laser.status()["power_mw"]):
-            self.msg.setText(theme.span("error", "The laser is set above this maximum now; lower its power first."))
+            self.msg.set("error", "The laser is set above this maximum now; lower its power first.")
             return
         changed = {k: new[k] for k in keys if new.get(k) != self.cfg.get(k)}
         if not changed:
-            self.msg.setText(theme.secondary("Nothing changed."))
+            self.msg.setText("Nothing changed.")
             return
         if self.engine.state in ("recording", "calibrating") and note == RESTART:
-            self.msg.setText(theme.span("error", "Not during a recording or calibration."))
+            self.msg.set("error", "Not during a recording or calibration.")
             return
         try:
             path = save_overrides(self.cfg, changed)
         except OSError as error:
-            self.msg.setText(theme.span("error", f"Could not save: {error}"))
+            self.msg.set("error", f"Could not save: {error}")
             return
         if note == LIVE:
             for k, v in changed.items():
@@ -392,10 +389,10 @@ class SettingsPage(QtWidgets.QWidget):
                 self.on_display()
             if "storage" in changed and self.on_storage:
                 self.on_storage()
-            self.msg.setText(theme.dot("ok", "Applied and saved."))
+            self.msg.set("ok", "Applied and saved.")
         else:
             # device settings: saved for the next start, the running program keeps what it opened
-            self.msg.setText(theme.dot("warning", f"Saved to {path.name}. Restart the program to use them."))
+            self.msg.set("warning", f"Saved to {path.name}. Restart the program to use them.")
 
     def clear_section(self):
         _name, keys, _note, _spec = self._current()

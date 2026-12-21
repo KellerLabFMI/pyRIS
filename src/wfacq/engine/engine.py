@@ -728,6 +728,31 @@ class Engine:
         self.last_result = {"calibration": cal, "spots": spots, "volts": job["volts"].tolist()}
 
     # ------------------------------------------------------------------ shutdown
+    def connect_laser(self) -> None:
+        """Connect the laser if it is not connected; the result goes to the log."""
+        if self.laser.connected:
+            self._msg("All devices already connected.")
+            return
+        try:
+            self.laser.open()
+            self._msg(f"Laser connected: {self.laser.status()['label']}")
+        except Exception as error:
+            self._msg(f"Laser not connected: {error}", "ERROR")
+
+    def save_snapshot(self, frames: dict, folder) -> list[str]:
+        """Save display frames {name: 2-D array} as 16-bit PNG files in folder/snapshots.
+        These are copies of what is on screen; the recording is not touched."""
+        from .files import write_png16
+        folder = resolve_path(self.cfg, folder) / "snapshots"
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        saved = []
+        for name, frame in frames.items():
+            write_png16(folder / f"{stamp}_{name}.png", frame)
+            saved.append(f"{stamp}_{name}.png")
+        self._msg(f"Snapshot: {', '.join(saved)} in {folder}")
+        return saved
+
     def save_settings(self) -> None:
         save_session(self.cfg)
 

@@ -18,9 +18,22 @@ import numpy as np
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from ..engine import optics as om
+from labstyle import SIZE
+
 from . import theme
 
 SPARK_LO, SPARK_HI = 380.0, 750.0
+
+
+def _font(small=True, bold=False):
+    """The application font in a labstyle size. This view is painted by hand (guidelines 3.8), so its
+    items need their font set; sizes come from labstyle's SIZE, colours from its COLOR tokens.
+    Beam and spectrum colours are the colour of the light's wavelength: data, not style."""
+    f = QtWidgets.QApplication.font()
+    f.setPixelSize(SIZE["font_small"] if small else SIZE["font"])
+    if bold:
+        f.setWeight(f.Weight.DemiBold)
+    return f
 BOX_W, BOX_H = 160, 70
 
 
@@ -60,16 +73,13 @@ class _Node(QtWidgets.QGraphicsRectItem):
             self.setAcceptHoverEvents(True)
         if not title:
             return
-        f = QtGui.QFont()
-        f.setPointSizeF(10)
-        f.setWeight(QtGui.QFont.Weight.DemiBold)
+        f = _font(small=False, bold=True)
         txt = QtWidgets.QGraphicsSimpleTextItem(_elide(title, f, w - 10), self)
         txt.setFont(f)
         txt.setBrush(QtGui.QColor(t.text))
         txt.setPos(-w / 2 + 6, -h / 2 + 3)
         if subtitle:
-            f2 = QtGui.QFont()
-            f2.setPointSizeF(8.5)
+            f2 = _font()
             sub = QtWidgets.QGraphicsSimpleTextItem(_elide(subtitle, f2, w - 10), self)
             sub.setFont(f2)
             sub.setBrush(QtGui.QColor(t.text2))
@@ -103,8 +113,7 @@ class _Node(QtWidgets.QGraphicsRectItem):
         base = QtWidgets.QGraphicsLineItem(x0, y0, x1, y0, self)
         base.setPen(QtGui.QPen(QtGui.QColor(t.border), 1))
         if label:
-            f = QtGui.QFont()
-            f.setPointSizeF(8)
+            f = _font()
             lab = QtWidgets.QGraphicsSimpleTextItem(label, self)
             lab.setFont(f)
             lab.setBrush(QtGui.QColor(t.text2))
@@ -196,10 +205,7 @@ class LightPathView(QtWidgets.QGraphicsView):
 
     def _text(self, x, y, text, color=None, size=8.0, bold=False, anchor="left"):
         t = theme.current()
-        f = QtGui.QFont()
-        f.setPointSizeF(size)
-        if bold:
-            f.setWeight(QtGui.QFont.Weight.DemiBold)
+        f = _font(small=size < 9.5, bold=bold)
         it = self.scene().addSimpleText(text, f)
         it.setBrush(QtGui.QColor(color or t.text2))
         w = it.boundingRect().width()
@@ -547,7 +553,7 @@ class LightPathView(QtWidgets.QGraphicsView):
                          key=f"camera:{i}", w=150, drag=f"camera:{i}",
                          tooltip="Camera; curve = everything this camera can see (all filters in its path)")
             if cam_on[i] and live:
-                node.setPen(QtGui.QPen(QtGui.QColor(t.error if st == "recording" else t.accent), 2))
+                node.setPen(QtGui.QPen(QtGui.QColor(t.accent), 2))
             sc.addItem(node)
 
         note = QtWidgets.QGraphicsTextItem(
@@ -556,9 +562,7 @@ class LightPathView(QtWidgets.QGraphicsView):
              if live else "Plan: coloured beams are used by the chosen channels. ")
             + "Curves: transmission (T) of each element, 380-750 nm. Click an element to open it in the "
               "spectrum explorer; drag it to match your set-up.")
-        fnote = QtGui.QFont()
-        fnote.setPointSizeF(9)
-        note.setFont(fnote)
+        note.setFont(_font())
         note.setDefaultTextColor(QtGui.QColor(t.text2))
         note.setTextWidth(250)
         note.setPos(*P("note", 0, Y_CAM - 20))

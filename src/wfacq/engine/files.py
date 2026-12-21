@@ -115,3 +115,25 @@ def check_disk(folder, need_bytes: float, min_free_gb: float) -> str | None:
         return (f"Not enough disk space in {folder}: {free / 1e9:.0f} GB free, the recording needs "
                 f"{need_bytes / 1e9:.0f} GB plus {min_free_gb:.0f} GB reserve.")
     return None
+
+
+def write_png16(path, frame) -> None:
+    """Write a 2-D uint16 array as a 16-bit greyscale PNG (snapshots of the display, not recordings)."""
+    import struct
+    import zlib
+
+    import numpy as np
+
+    a = np.ascontiguousarray(frame, dtype=">u2")
+    if a.ndim != 2:
+        raise ValueError("a snapshot must be one 2-D frame")
+    rows = np.zeros((a.shape[0], 1 + 2 * a.shape[1]), dtype=np.uint8)  # filter byte 0 before every row
+    rows[:, 1:] = a.view(np.uint8).reshape(a.shape[0], -1)
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", a.shape[1], a.shape[0], 16, 0, 0, 0, 0)
+    with open(path, "wb") as fh:
+        fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows.tobytes(), 1))
+                 + chunk(b"IEND", b""))
