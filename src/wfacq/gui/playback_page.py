@@ -20,7 +20,8 @@ from labstyle import SIZE, icon, plot_pen
 from . import theme
 from .image_panel import ImagePanel
 
-SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20)
+SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
+KEEP_PERCENT = (100, 50, 25, 10, 5, 2, 1)  # of the frames; 1 % is the default
 
 
 class PlaybackPage(QtWidgets.QWidget):
@@ -32,6 +33,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.player = engine.player
         self.regions: list[Region] = []
         self._n_regions = 0
+        self._step = 100  # every step-th frame is played and used for the traces
+        self._drawing = None  # shape being drawn; stays on until switched off
         self._rec = None  # the recording on screen
         self._entries: list[dict] = []
         self._newest = None
@@ -77,8 +80,10 @@ class PlaybackPage(QtWidgets.QWidget):
         self.rect_btn = QtWidgets.QPushButton("Draw rectangle")
         self.circle_btn = QtWidgets.QPushButton("Draw circle")
         self.delete_btn = QtWidgets.QPushButton("Delete region")
-        self.rect_btn.clicked.connect(lambda: self._start_drawing("rect"))
-        self.circle_btn.clicked.connect(lambda: self._start_drawing("circle"))
+        for b, shape in ((self.rect_btn, "rect"), (self.circle_btn, "circle")):
+            b.setCheckable(True)
+            b.setToolTip("Stays on, so that you can draw several regions. Click again to stop drawing.")
+            b.clicked.connect(lambda on, s=shape: self._set_drawing(s if on else None))
         self.delete_btn.clicked.connect(self._delete_region)
         for b in (self.rect_btn, self.circle_btn, self.delete_btn):
             row.addWidget(b)
@@ -110,7 +115,7 @@ class PlaybackPage(QtWidgets.QWidget):
         bar.addWidget(self.play_btn)
         # slider plus number box; the range changes with every recording and both follow playback
         self.slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        self.slider.valueChanged.connect(lambda v: self._go(v, by_hand=True))
+        self.slider.valueChanged.connect(lambda v: self._go(self._snap(v), by_hand=True))
         bar.addWidget(self.slider, 1)
         bar.addWidget(theme.label("Frame"))
         self.frame_box = QtWidgets.QSpinBox()
@@ -121,6 +126,15 @@ class PlaybackPage(QtWidgets.QWidget):
         self.time_label = theme.label("", "numbers")
         self.time_label.setMinimumWidth(170)
         bar.addWidget(self.time_label)
+        bar.addWidget(theme.label("Downsample to"))
+        self.keep = QtWidgets.QComboBox()
+        for pct in KEEP_PERCENT:
+            self.keep.addItem("", int(round(100 / pct)))
+        self.keep.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.keep.setToolTip("Share of the frame rate used for playback and for the traces. Frames in between are "
+                             "skipped, not averaged. The files are not changed.")
+        self.keep.currentIndexChanged.connect(self._keep_changed)
+        bar.addWidget(self.keep)
         bar.addWidget(theme.label("Speed"))
         self.speed = QtWidgets.QComboBox()
         for s in SPEEDS:
@@ -142,6 +156,9 @@ class PlaybackPage(QtWidgets.QWidget):
 
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
+        self._name_keep()
+        self.keep.setCurrentIndex(KEEP_PERCENT.index(1))
+        self._keep_changed()
         self._set_enabled()
 
     @staticmethod
@@ -254,6 +271,7 @@ class PlaybackPage(QtWidgets.QWidget):
             box.blockSignals(True)
             box.setRange(lo, hi)
             box.blockSignals(False)
+        self._name_keep()
         self._index = -1
         self._go(0)
         for plot in self.plots[:n]:
@@ -309,9 +327,37 @@ class PlaybackPage(QtWidgets.QWidget):
             c.setValue(t)
         self.player.request(index)
 
+    def _snap(self, index: float) -> int:
+        """The nearest frame that is kept with the chosen downsampling."""
+        return min(int(round(index / self._step)) * self._step, self._last())
+
+    def _last(self) -> int:
+        return (self._rec.n - 1) // self._step * self._step if self._rec else 0
+
+    def _name_keep(self):
+        for i, pct in enumerate(KEEP_PERCENT):
+            text = f"{pct}%" if pct < 100 else "100% (all frames"
+            if self._rec is not None and self._rec.rate_known:
+                rate = f"{self._rec.fps / self.keep.itemData(i):.3g} Hz"
+                text = f"{pct}% ({rate})" if pct < 100 else f"{text}, {rate})"
+            elif pct == 100:
+                text += ")"
+            self.keep.setItemText(i, text)
+
+    def _keep_changed(self):
+        self._step = int(self.keep.currentData())
+        self.slider.setSingleStep(self._step)
+        self.slider.setPageStep(10 * self._step)
+        self.frame_box.setSingleStep(self._step)
+        self.player.set_step(self._step)
+        self._drawn_state = None
+        if self._rec is not None:
+            self._go(self._snap(self._index), by_hand=True)
+            self._draw_traces()
+
     def _go_time(self, t: float):
         if self._rec is not None:
-            self._go(int(round(t * self._rec.fps)), by_hand=True)
+            self._go(self._snap(t * self._rec.fps), by_hand=True)
 
     def _plot_clicked(self, ev, plot):
         vb = plot.getPlotItem().vb
@@ -324,7 +370,7 @@ class PlaybackPage(QtWidgets.QWidget):
             return
         if self._rec is None:
             return
-        if self._index >= self._rec.n - 1:
+        if self._index >= self._last():
             self._go(0)
         self._play_from = (time.perf_counter(), self._index)
         self.play_btn.setText("Pause")
@@ -340,15 +386,27 @@ class PlaybackPage(QtWidgets.QWidget):
             self._play_from = (time.perf_counter(), self._index)
 
     # ------------------------------------------------------------------ regions
-    def _start_drawing(self, shape):
+    def _set_drawing(self, shape):
+        """Drawing stays on for any number of regions until it is switched off."""
+        self._drawing = shape
+        self.rect_btn.setChecked(shape == "rect")
+        self.circle_btn.setChecked(shape == "circle")
         for p in self.panels:
-            p.start_drawing(shape)
-        self.hint.setText("Drag on an image " + ("from corner to corner." if shape == "rect"
-                                                 else "from the centre outwards."))
+            p.start_drawing(shape) if shape else p.stop_drawing()
+        self._draw_regions()
+        self._show_hint()
+
+    def _show_hint(self):
+        if self._drawing:
+            how = "from corner to corner" if self._drawing == "rect" else "from the centre outwards"
+            text = f"Drag on an image {how}, as often as you like. Click the button again to stop drawing."
+        elif self.regions:
+            text = "Drag a region to move it, or its handle to resize it. Regions apply to every channel."
+        else:
+            text = "Draw one or more regions on an image. They apply to every channel."
+        self.hint.setText(text)
 
     def _region_drawn(self, shape, x0, y0, x1, y1):
-        for p in self.panels:
-            p.stop_drawing()
         if shape == "circle":
             r = float(np.hypot(x1 - x0, y1 - y0))
             geometry = {"x": x0, "y": y0, "radius": r}
@@ -402,8 +460,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if select is not None and select < len(self.regions):
             self.region_table.selectRow(select)
         self.region_table.blockSignals(False)
-        self.hint.setText("Drag a region to move it, or its handle to resize it. Regions apply to every channel."
-                          if self.regions else "Draw a region on an image. It applies to every channel.")
+        self._show_hint()
         self.player.set_regions([Region(**vars(r)) for r in self.regions])
         self._drawn_state = None
         self._draw_regions()
@@ -412,7 +469,8 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _draw_regions(self):
         for p in self.panels:
-            p.set_targets(self.regions, self._selected(), editable=True, on_moved=self._region_moved)
+            # while drawing, regions stay where they are, so that a new one can start inside another
+            p.set_targets(self.regions, self._selected(), editable=self._drawing is None, on_moved=self._region_moved)
 
     # ------------------------------------------------------------------ traces
     def _draw_traces(self):
@@ -433,7 +491,7 @@ class PlaybackPage(QtWidgets.QWidget):
             if t is None or not t.count:
                 curve.setData([], [])
                 continue
-            at = np.flatnonzero(t.done)
+            at = np.flatnonzero(t.done[::self._step]) * self._step
             curve.setData(at / rec.fps, t.values[at])
         for plot in self.plots:
             plot.enableAutoRange(axis="y")
@@ -442,22 +500,24 @@ class PlaybackPage(QtWidgets.QWidget):
             self.trace_status.set("idle", "Draw a region on the image to plot its mean activity.")
         elif any(t.error for t in known):
             self.trace_status.set("error", next(t.error for t in known if t.error))
-        elif len(known) == len(traces) and all(t.complete for t in known):
+        elif len(known) == len(traces) and not any(t.missing(self._step) for t in known):
             blank = sum(int(m.blank.sum()) for m in rec.movies)
-            text = "Mean raw pixel value (counts) in each region, every frame."
+            which = "every frame" if self._step == 1 else f"1 of every {self._step} frames"
+            text = f"Mean raw pixel value (counts) in each region, {which}."
             if blank:
                 text += f" {blank} blank frames (triggers without a frame) are left out."
             self.trace_status.set("ok", text)
         else:
-            total = sum(rec.movies[k].n for k, _i in traces)
-            self.trace_status.set("active", f"Reading the traces: {sum(t.count for t in known):,} of {total:,} "
+            total = sum(len(range(0, rec.movies[k].n, self._step)) for k, _i in traces)
+            read = sum(np.count_nonzero(t.done[::self._step]) for t in known)
+            self.trace_status.set("active", f"Reading the traces: {read:,} of {total:,} "
                                             "frames. The curves fill in as they are read.")
 
     # ------------------------------------------------------------------ timer
     def _set_enabled(self):
         busy = self.player.busy()
         ready = self._rec is not None and not busy
-        for w in (self.play_btn, self.slider, self.frame_box, self.speed, self.rect_btn, self.circle_btn):
+        for w in (self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.rect_btn, self.circle_btn):
             w.setEnabled(ready)
         self.delete_btn.setEnabled(ready and bool(self.regions))
         for w in (self.table, self.file_btn, self.refresh_btn):
@@ -488,7 +548,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if self._play_from is not None:
             t0, i0 = self._play_from
             target = i0 + int((time.perf_counter() - t0) * self._rec.fps * self.speed.currentData())
-            self._go(target)
+            self._go(min(target // self._step * self._step, self._last()))
             if target >= self._rec.n - 1:
                 self._pause()
         got = self.player.take_frames()

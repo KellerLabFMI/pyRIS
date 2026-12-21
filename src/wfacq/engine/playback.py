@@ -4,7 +4,8 @@ Files are opened read-only and never changed. A Player reads in two background t
 slow runs in the GUI thread:
   frames  the newest requested frame of every channel (requests that come too fast are skipped)
   traces  the mean of the pixels in each region, for every frame: first about 500 frames spread
-          over the recording, then all the others; all regions are read in one pass
+          over the recording, then all the others; all regions are read in one pass.
+          With step > 1 only every step-th frame is read (kept as recorded, not averaged)
 Both stop while busy() is True (a recording or calibration is running), so playback never takes
 disk time from a recording.
 
@@ -220,6 +221,10 @@ class Trace:
     error: str = ""
     count: int = 0
 
+    def missing(self, step: int = 1) -> int:
+        """Frames of every step-th frame that are not computed yet."""
+        return int(np.count_nonzero(~self.done[::step]))
+
     @property
     def complete(self) -> bool:
         return self.count >= len(self.done)
@@ -237,6 +242,7 @@ class Player:
         self.busy = busy or (lambda: False)
         self.recording: Recording | None = None
         self.regions: list[Region] = []
+        self.step = 1  # traces use every step-th frame
         self.errors: list[str] = []  # taken by the GUI with take_errors()
         self._lock = threading.Lock()
         self._generation = 0  # goes up when another recording is opened
@@ -293,6 +299,13 @@ class Player:
             self._new_regions = True
             keep = {r.key for r in regions}
             self._traces = {k: t for k, t in self._traces.items() if k[1] in keep}
+        self._wake_trace.set()
+
+    def set_step(self, step: int) -> None:
+        """Use every step-th frame for the traces. Values already read are kept."""
+        with self._lock:
+            self.step = max(1, int(step))
+            self._new_regions = True
         self._wake_trace.set()
 
     def trace(self, channel: int, region: Region) -> Trace | None:
@@ -360,11 +373,12 @@ class Player:
 
     def _next_traces(self):
         """(movie, frames still to read, [(key, region, trace)]) or None. First the overview of every
-        channel, then all other frames; regions waiting for the same frames share one pass."""
+        channel, then all other frames of the chosen step; regions waiting for the same frames share one pass."""
         with self._lock:
             rec = self.recording
             if rec is None:
                 return None
+            step = self.step
             open_traces = []
             for k, m in enumerate(rec.movies):
                 todo = []
@@ -373,12 +387,14 @@ class Player:
                     t = self._traces.get(key)
                     if t is None:
                         t = self._traces[key] = Trace(np.full(m.n, np.nan), np.zeros(m.n, dtype=bool), 0)
-                    if not t.complete and not t.error:
+                    if not t.error and t.missing(step):
                         todo.append((key, region, t))
                 open_traces.append((m, todo))
         for overview in (True, False):
             for m, todo in open_traces:
-                frames = np.arange(0, m.n, max(1, m.n // FIRST_PASS) if overview else 1)
+                frames = np.arange(0, m.n, step)
+                if overview:
+                    frames = frames[::max(1, len(frames) // FIRST_PASS)]
                 waiting = [x for x in todo if not x[2].done[frames].all()]
                 if waiting:
                     need = ~np.logical_and.reduce([t.done[frames] for _, _, t in waiting])
@@ -416,7 +432,7 @@ class Player:
             return
         top, bottom = min(j[2] for j in jobs), max(j[3] for j in jobs)
         for block in np.array_split(frames, max(1, len(frames) // 50)):
-            # stop when a recording starts, or when the regions changed (the loop then continues with
+            # stop when a recording starts, or when the regions or the step changed (the loop then continues with
             # the frames that are still missing)
             if self._closing or self.busy():
                 return

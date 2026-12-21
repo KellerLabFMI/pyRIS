@@ -69,6 +69,24 @@ def test_traces_equal_the_mean_of_the_raw_pixels(tmp_path, player):
     assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before  # nothing written
 
 
+def test_downsampled_traces_read_only_the_kept_frames(tmp_path, player):
+    data = _make(tmp_path)["ch525"]
+    r = Region("R1", "rect", x=20, y=15, width=10, height=6)
+    player.set_step(100)
+    player.open(find_recordings(tmp_path)[0])
+    player.set_regions([r])
+    _wait(lambda: (t := player.trace(0, r)) is not None and not t.missing(100))
+    time.sleep(0.1)
+    t = player.trace(0, r)
+    want = data[:, 12:18, 15:25].mean(axis=(1, 2))
+    assert list(np.flatnonzero(t.done)) == list(range(0, 1234, 100))  # nothing else is read
+    np.testing.assert_allclose(t.values[::100], want[::100])
+    player.set_step(1)  # the values already read stay, the others are added
+    _wait(lambda: player.trace(0, r).complete)
+    assert player.trace(0, r) is t
+    np.testing.assert_allclose(t.values, want)
+
+
 def test_h5_copy_plays_the_same(tmp_path):
     from wfacq.engine.compression import compress_wid
     data = _make(tmp_path, n=20, suffixes=("ch525",))

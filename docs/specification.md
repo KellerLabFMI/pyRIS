@@ -279,4 +279,6 @@ after a restart because devices are opened at start.
 - Playback (`engine/playback.py`, page Playback) opens files read-only and reads in its own threads. It
   waits while a recording or calibration runs. Traces are the mean raw pixel value of a region in every
   frame, without the 14 time-stamp pixels; blank frames have no value.
+  "Downsample to" sets the share of the frame rate used for the images and the traces (default 1 %, every
+  100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
