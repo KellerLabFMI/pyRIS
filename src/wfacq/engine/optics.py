@@ -292,6 +292,12 @@ def optics_path(cfg: dict) -> Path:
 
 
 def load_optics(cfg: dict) -> dict:
+    """The microscope set-ups: of the open user profile, else (or if it has none) config/optics.yaml."""
+    if cfg.get("_profile"):
+        from .profiles import read
+        own = read(cfg["_profile"], cfg.get("_path")).get("optics")
+        if own:
+            return {**copy.deepcopy(DEFAULT_OPTICS), **own}
     p = optics_path(cfg)
     if p.exists():
         with open(p, "r", encoding="utf-8") as f:
@@ -303,6 +309,10 @@ def load_optics(cfg: dict) -> dict:
 
 
 def save_optics(cfg: dict, optics: dict) -> None:
+    if cfg.get("_profile"):
+        from .profiles import update
+        update(cfg, optics=optics)
+        return
     p = optics_path(cfg)
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "w", encoding="utf-8") as f:

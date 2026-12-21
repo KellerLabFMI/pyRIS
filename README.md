@@ -52,6 +52,11 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   Display) with Restore defaults, Cancel and Apply. Applied sections are kept in
   `config/settings.yaml`, which is read over `widefield.yaml` at start (so the comments in
   `widefield.yaml` stay). Storage and Display apply at once; device settings after a restart.
+- **Profiles**: at every start the program asks which user profile to open. A profile holds all settings
+  (imaging, channels, folders, colours, devices, optics, experimenter), as one file in `config/profiles/`.
+  The profile button in the top bar updates it, saves the present settings under a new name, or changes to
+  another profile (the devices are then opened again). Closing asks when settings were changed. Mouse ID,
+  notes and the stimulation plan are never part of a profile. `uv run wfacq --profile NAME` skips the question.
 - Stop during a recording asks "Stop recording?" first (Keep recording, or Stop).
 
 There is one look, the lab style (dark grey, sky-blue accent, Source Sans 3 and JetBrains Mono, which

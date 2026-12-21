@@ -5,3 +5,4 @@ __pycache__/
 config/galvo_calibration.yaml
 config/session.yaml
 config/settings.yaml
+config/profiles/

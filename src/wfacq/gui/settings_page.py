@@ -144,7 +144,7 @@ def _sections(cfg):
         ]),
         ("Cameras", ("cameras", "sensor", "board"), RESTART, cams),
         ("LEDs", ("leds", "led_limits"), RESTART, leds),
-        ("Laser", ("laser",), RESTART, [
+        ("Laser", ("laser", "board"), RESTART, [
             _Field(("laser", "name"), "Name"),
             _Field(("laser", "com_port"), "Serial port"),
             _Field(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW"),
@@ -334,8 +334,12 @@ class SettingsPage(QtWidgets.QWidget):
         self.msg.clear()
         self.load()
 
+    def _wanted(self) -> dict:
+        """The settings with the device settings that were applied but wait for a restart."""
+        return {**self.cfg, **(self.cfg.get("_pending") or {})}
+
     def load(self, cfg=None):
-        cfg = cfg or self.cfg
+        cfg = cfg or self._wanted()
         name, _keys, _note, spec = self._current()
         if spec == "shutters":
             self.sh_table.setRowCount(0)
@@ -360,7 +364,8 @@ class SettingsPage(QtWidgets.QWidget):
 
     def apply(self):
         name, keys, note, spec = self._current()
-        new = copy.deepcopy(self.cfg)
+        old = self._wanted()
+        new = copy.deepcopy(old)
         try:
             if spec == "shutters":
                 new["shutters"] = self._sh_values()
@@ -373,7 +378,7 @@ class SettingsPage(QtWidgets.QWidget):
         if name == "Laser" and float(new["laser"]["max_power_mw"]) < float(self.engine.laser.status()["power_mw"]):
             self.msg.set("error", "The laser is set above this maximum now; lower its power first.")
             return
-        changed = {k: new[k] for k in keys if new.get(k) != self.cfg.get(k)}
+        changed = {k: new[k] for k in keys if new.get(k) != old.get(k)}
         if not changed:
             self.msg.setText("Nothing changed.")
             return
@@ -395,6 +400,7 @@ class SettingsPage(QtWidgets.QWidget):
             self.msg.set("ok", "Applied and saved.")
         else:
             # device settings: saved for the next start, the running program keeps what it opened
+            self.cfg.setdefault("_pending", {}).update(copy.deepcopy(changed))
             self.msg.set("warning", f"Saved to {path.name}. Restart the program to use them.")
 
     def clear_section(self):

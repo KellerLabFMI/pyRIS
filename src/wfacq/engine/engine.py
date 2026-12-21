@@ -527,7 +527,7 @@ class Engine:
                 self.calibration.save(names["calibration"])
         meta = {
             "stack_id": job["stack"], "base": names["base"], "notes": job["notes"],
-            "session": dict(self.session),
+            "session": dict(self.session), "profile": self.cfg.get("_profile", ""),
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(job["t_start"])),
             "duration_s": job["duration_s"], "frames_per_channel": job["n_frames"],
             "channel_mode": self.cfg["acquisition"].get("channel_mode", "separate"),

@@ -17,6 +17,7 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6 import QtCore, QtGui, QtWidgets
 
+from ..engine import profiles
 from ..engine.config import resolve_path
 from ..engine.files import drive_use, recording_folders
 from ..engine.timing import MODES, Roi, channels_from_config, diagram, full_roi
@@ -26,6 +27,7 @@ from .image_panel import ImagePanel
 from .optics_tab import OpticsTab
 from .opto_tab import OptoTab
 from .playback_page import PlaybackPage
+from .profile_dialog import ProfileDialog, ask_name
 from .session_page import SessionPage
 from .settings_page import SettingsPage
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, plot_pen, set_kind
@@ -156,8 +158,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self._n_msgs = 0
         self._last_frames = {}
         self._dev_t = 0.0
+        self._flash_timer = QtCore.QTimer(self, singleShot=True)  # goes with the window when a profile is changed
+        self._flash_timer.timeout.connect(self.state_label.clear)
+        self.next_profile = None  # set when the program is to start again with another profile
         self._update_timing()
         self._draw_targets()
+        self._params()
+        self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
+        self._show_profile()
 
     # ------------------------------------------------------------------ header, toolbar, footer
     def _build_header(self):
@@ -171,6 +179,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.counter = theme.label("", "numbers")
         lay.addWidget(self.counter)
         lay.addStretch(1)
+        lay.addWidget(theme.label("Profile"))
+        self.profile_btn = QtWidgets.QPushButton()
+        self.profile_btn.setToolTip("Save all settings under a name, or change to the settings of another profile")
+        menu = QtWidgets.QMenu(self.profile_btn)
+        self.update_action = menu.addAction(icon("floppy-disk"), "", self._update_profile)
+        menu.addAction("Save as new profile…", self._save_as_profile)
+        menu.addSeparator()
+        self.switch_action = menu.addAction("Open another profile…", self._switch_profile)
+        self.profile_btn.setMenu(menu)
+        lay.addWidget(self.profile_btn)
         self.clock = theme.label("00:00:00", "numbers")
         lay.addWidget(self.clock)
         return h
@@ -281,7 +299,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _flash(self, msg, ms=8000):
         """A short note next to the buttons, for things that are not problems (also in Devices, Log)."""
         self.state_label.setText(msg)
-        QtCore.QTimer.singleShot(ms, lambda m=msg: self.state_label.text() == m and self.state_label.clear())
+        self._flash_timer.start(ms)
 
     def _problem(self, message):
         """An error or a data problem: shown in the problem strip until the user acknowledges it."""
@@ -971,6 +989,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.f_disk.setText(self._disk_text())
             self._show_free()
             self._show_live_rate()
+            self._show_profile()
 
     def _disk_text(self):
         """Free space, for each drive when the cameras save to different drives."""
@@ -1031,17 +1050,86 @@ class MainWindow(QtWidgets.QMainWindow):
                 text = f"Live view slowed to {min(rates):.2g} images per second: the recording comes first."
         self.live_note.setText(text)
 
+    # ------------------------------------------------------------------ user profile
+    def _profile_changed(self) -> bool:
+        return profiles.comparable(profiles.snapshot(self.cfg)) != self._kept
+
+    def _show_profile(self):
+        name = self.cfg.get("_profile")
+        self.profile_btn.setText((name + (" (changed)" if self._profile_changed() else "")) if name else "None")
+        self.update_action.setText(f"Update {name} with the present settings" if name else "Update profile")
+        self.update_action.setEnabled(bool(name))
+        self.switch_action.setEnabled(self.engine.state in ("idle", "live"))
+
+    def _store_profile(self, name) -> bool:
+        try:
+            self._params()
+            profiles.save(name, self.cfg, self.optics.optics)
+        except Exception as error:
+            self._problem(f"Profile {name} could not be saved: {error}")
+            return False
+        self.cfg["_profile"] = name
+        self._kept = profiles.comparable(profiles.snapshot(self.cfg))
+        self._show_profile()
+        return True
+
+    def _update_profile(self):
+        name = self.cfg.get("_profile")
+        if name and self._store_profile(name):
+            self._flash(f"Profile {name} updated.")
+
+    def _save_as_profile(self):
+        name = ask_name(self, "Save as new profile", self.cfg.get("_path"))
+        if name and self._store_profile(name):
+            profiles.remember(name, self.cfg.get("_path"))
+            self._flash(f"Profile {name} saved. It is open now.")
+
+    def _switch_profile(self):
+        """Devices are opened with the settings of the profile, so the program starts again with it."""
+        now = self.cfg.get("_profile", "")
+        d = ProfileDialog(self.cfg.get("_path"), now, self)
+        if d.exec() != QtWidgets.QDialog.DialogCode.Accepted or d.chosen == now:
+            return
+        self.next_profile = d.chosen
+        if not self.close():
+            self.next_profile = None
+
+    def _keep_changes(self) -> bool:
+        """Before closing: ask what to do with settings that are not in the profile. False: stay open."""
+        name = self.cfg["_profile"]
+        self._params()
+        if not self._profile_changed():
+            return True
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Profile",
+                                    f"Settings were changed since the profile {name} was opened.", parent=self)
+        box.setInformativeText("Update the profile with them?")
+        update = box.addButton("Update profile", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        leave = box.addButton("Leave it as it was", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
+        stay = box.addButton("Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+        box.setEscapeButton(stay)
+        box.setDefaultButton(update)
+        box.exec()
+        if box.clickedButton() is update:
+            return self._store_profile(name)
+        return box.clickedButton() is leave
+
     def closeEvent(self, ev):
         if self.engine.state == "recording":
             if QtWidgets.QMessageBox.question(self, "Recording", "A recording is running. Stop it and quit?") != \
                     QtWidgets.QMessageBox.StandardButton.Yes:
                 ev.ignore()
                 return
-        self.timer.stop()
-        try:
-            self._params()
-            self.engine.save_settings()
-        except Exception:
-            pass
+        if self.cfg.get("_profile"):
+            if not self._keep_changes():
+                ev.ignore()
+                return
+            self.timer.stop()
+        else:
+            self.timer.stop()
+            try:
+                self._params()
+                self.engine.save_settings()
+            except Exception:
+                pass
         self.engine.shutdown()
         ev.accept()

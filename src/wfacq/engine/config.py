@@ -193,7 +193,11 @@ SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "storage", "disp
 
 def save_overrides(cfg: dict, sections: dict) -> Path:
     """Settings page: keep edited sections in config/settings.yaml, merged over widefield.yaml at start.
-    widefield.yaml (with its comments) is not touched. sections: top-level key -> new value."""
+    widefield.yaml (with its comments) is not touched. sections: top-level key -> new value.
+    With a user profile open they go to the profile instead."""
+    if cfg.get("_profile"):
+        from .profiles import update
+        return update(cfg, sections)
     path = Path(cfg.get("_path") or DEFAULT_CONFIG_PATH).with_name("settings.yaml")
     data = {}
     if path.exists():
@@ -218,7 +222,12 @@ def clear_overrides(cfg: dict, keys) -> None:
 
 
 def save_session(cfg: dict) -> None:
-    """Keep the app's last settings in config/session.yaml; widefield.yaml (with its comments) is not touched."""
+    """Keep the app's last settings in config/session.yaml; widefield.yaml (with its comments) is not touched.
+    With a user profile open only the session details are kept, in the profile; the rest when it is updated."""
+    if cfg.get("_profile"):
+        from .profiles import update
+        update(cfg, {"session_info": cfg["session_info"]})
+        return
     path = Path(cfg.get("_path") or DEFAULT_CONFIG_PATH).with_name("session.yaml")
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump({k: cfg[k] for k in SESSION_KEYS}, f, sort_keys=False)

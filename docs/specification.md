@@ -306,3 +306,19 @@ after a restart because devices are opened at start.
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
   follows the even-odd rule.
 - The thumbnail hides while something is drawn and when the mouse is over it.
+
+## User profiles
+
+- `engine/profiles.py`, `gui/profile_dialog.py`. One YAML file per profile in `config/profiles/` (not in git) with the
+  whole configuration and the optics. Loading: defaults, then `widefield.yaml`, then the profile. "No profile" is
+  the configuration as before: `widefield.yaml`, `settings.yaml`, `session.yaml`, `optics.yaml`; an open profile never
+  changes these files.
+- Saved at once: Apply in Settings, Save session, changes on the Optics page. Everything else with Update, or
+  when closing (asked if something changed). Device settings applied but waiting for a restart are included.
+- Not kept: mouse ID and notes (a recording must not get the last animal's ID by mistake) and the stimulation plan
+  (its events would switch on the laser in the next recording; it has its own Save plan and Load plan). The galvo
+  calibration file stays the rig's.
+- The dialog lists device settings that differ from the rig's own (wiring, serials, laser limit), because a profile
+  may be older than a change on the rig.
+- Changing the profile closes the engine and starts it again; not possible during a recording. Delete moves the file
+  to `config/profiles/deleted`. `_acq.json` names the profile.
