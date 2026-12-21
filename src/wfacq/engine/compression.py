@@ -48,7 +48,9 @@ def _set_low_priority() -> None:
         try:
             import ctypes
             BELOW_NORMAL = 0x00004000
-            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), BELOW_NORMAL)
+            k = ctypes.windll.kernel32
+            k.GetCurrentProcess.restype = ctypes.c_void_p
+            k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), BELOW_NORMAL)
         except Exception:
             pass
     else:
@@ -175,8 +177,15 @@ def online_worker(wid_path: str, done_file: str, codec: str, level: int, delete_
             pass
         msg = f"compressed {Path(wid_path).name} -> {out.name} ({'verified' if ok else 'VERIFY FAILED'})"
         if ok and delete_raw:
-            os.remove(wid_path)
-            msg += ", raw deleted"
+            for attempt in range(20):  # playback may have the file open for a moment
+                try:
+                    os.remove(wid_path)
+                    msg += ", raw deleted"
+                    break
+                except PermissionError:
+                    time.sleep(0.5)
+            else:
+                msg += ", raw kept: another program has it open"
         if status_queue is not None:
             status_queue.put(("compression", "done", {"file": str(wid_path), "ok": ok, "message": msg}))
     except Exception as error:  # report, never crash the acquisition

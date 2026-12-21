@@ -220,7 +220,7 @@ Window, top to bottom (guidelines 5.4):
 | Top bar | `StatusDot` and words: Idle (grey), "Live, not saving" (grey), "Recording" (blue) with the file name and "n of N frames saved", "Calibrating, not saving", then "Saved" (green) or "Saved with N frames lost" / "Saved with problems" (red) |
 | Problem strip | every engine message of level ERROR, every problem of a finished recording, every refused command; stays until acknowledged |
 | Main buttons | Record (the window's only primary button), Live, Stop, Snapshot, channel display checkboxes |
-| Pages | side list (seven pages) next to the page stack |
+| Pages | side list (eight pages) next to the page stack |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames, free disk |
 
 Colour meaning (guidelines 4): blue = main action, selection, an activity running; green = as
@@ -264,3 +264,19 @@ after a restart because devices are opened at start.
 8. Exposure outputs: the PFI wiring from each camera's SMA #4, that `configureHWIO_4_statusExpos`
    works with the rig's firmware, and whether counter sample 0 is board tick 0 or 1
    (`NiBoard._hw_play`).
+
+## Live view during a recording, and playback
+
+- The images keep updating while recording. The camera process hands every frame to the writer first; a
+  separate thread then copies the newest frame (at most 30 per second and channel) to shared memory for the
+  window. Frames are skipped for the display while more than 8 wait for the disk, and an error in the display
+  copy only ends the live view. `display.live_during_recording` (Acquire, Recording) switches it off, also
+  during a recording.
+- Camera and board processes run at Windows high priority, compression below normal.
+- Measured with two simulated cameras (not the rig), full frame, 99.8 Hz each, window in heavy use: all
+  frames saved with the live view on and off. With every processor core kept busy by other programs the
+  reader fell behind by up to 1.7 s, with the live view on or off; the driver buffer (2,000 frames) holds 20 s.
+- Playback (`engine/playback.py`, page Playback) opens files read-only and reads in its own threads. It
+  waits while a recording or calibration runs. Traces are the mean raw pixel value of a region in every
+  frame, without the 14 time-stamp pixels; blank frames have no value.
+- `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.

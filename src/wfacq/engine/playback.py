@@ -1,0 +1,435 @@
+"""Playback of finished recordings and mean activity traces of drawn regions.
+
+Files are opened read-only and never changed. A Player reads in two background threads, so nothing
+slow runs in the GUI thread:
+  frames  the newest requested frame of every channel (requests that come too fast are skipped)
+  traces  the mean of the pixels in each region, for every frame: first about 500 frames spread
+          over the recording, then all the others; all regions are read in one pass
+Both stop while busy() is True (a recording or calibration is running), so playback never takes
+disk time from a recording.
+
+Regions are in frame pixels (column x, row y of the frame as stored), the same for every channel.
+The 14 pixels of the pco time stamp (start of the first line) are left out of the means. Frames
+marked 'blank' in the _frames.csv (a trigger without a frame) have no value (NaN) in the traces.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import os
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from .widfile import HEADER, WidReader, read_wii
+
+STAMP_PIXELS = 14
+FIRST_PASS = 500
+
+
+# ------------------------------------------------------------------ files
+def _split_name(stem: str) -> tuple[str, str]:
+    """('S1-T286672', 'ch525') from 'S1-T286672_ch525'."""
+    base, _, suffix = stem.rpartition("_")
+    return (base, suffix) if base else (stem, "")
+
+
+def find_recordings(folder, limit: int = 100) -> list[dict]:
+    """Recordings in a folder, newest first; also those made by the older LabVIEW program (only
+    .wid and .wii files). Each: base, folder, modified (s), channels {suffix: movie path}."""
+    folder = Path(folder)
+    found: dict[str, dict] = {}
+    try:
+        entries = list(os.scandir(folder))
+    except OSError:
+        return []
+    for e in entries:
+        stem, ext = os.path.splitext(e.name)
+        if ext not in (".wid", ".h5"):
+            continue
+        base, suffix = _split_name(stem)
+        r = found.setdefault(base, {"base": base, "folder": str(folder), "modified": 0.0, "channels": {}})
+        r["modified"] = max(r["modified"], e.stat().st_mtime)
+        if ext == ".wid" or suffix not in r["channels"]:  # the .h5 copy only when the raw file is gone
+            r["channels"][suffix] = str(folder / e.name)
+    out = sorted(found.values(), key=lambda r: r["modified"], reverse=True)[:limit]
+    for r in out:
+        r["channels"] = dict(sorted(r["channels"].items()))
+    return out
+
+
+class Movie:
+    """One channel of a recording (.wid, or the lossless .h5 copy), read-only."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.suffix = _split_name(self.path.stem)[1] or self.path.stem
+        self.problems: list[str] = []
+        if self.path.suffix == ".h5":
+            import h5py
+            import hdf5plugin  # noqa: F401  registers the zstd filter
+            with h5py.File(self.path, "r") as f:
+                self.n, self.height, self.width = f["frames"].shape
+                self.info = {k: str(v) for k, v in f.attrs.items()}
+            self._wid = None
+        else:
+            self._wid = WidReader(self.path)
+            self.height, self.width = self._wid.shape
+            self.n = len(self._wid)
+            left = os.path.getsize(self.path) % self._wid.record
+            if left:
+                self.problems.append(f"{self.path.name} ends inside a frame ({left} extra bytes)")
+            if self.n:  # every frame must have the size of the first
+                with open(self.path, "rb") as f:
+                    f.seek((self.n - 1) * self._wid.record)
+                    if f.read(4) != HEADER.pack(self.width, self.height):
+                        raise ValueError(f"{self.path.name} is damaged: its last frame does not start where it should.")
+            wii = self.path.with_suffix(".wii")
+            self.info = read_wii(wii) if wii.exists() else {}
+        if self.n < 1:
+            raise ValueError(f"{self.path.name} has no frames.")
+        try:
+            self.fps = float(self.info.get("FrameRate", 0)) or None
+        except ValueError:
+            self.fps = None
+        if self.fps is None:
+            self.problems.append(f"{self.path.name}: no frame rate in the .wii file")
+        self.blank = self._blank_frames()
+
+    def _blank_frames(self) -> np.ndarray:
+        blank = np.zeros(self.n, dtype=bool)
+        p = self.path.with_name(self.path.stem + "_frames.csv")
+        if p.exists():
+            with open(p, encoding="utf-8", newline="") as f:
+                for i, row in enumerate(csv.DictReader(f)):
+                    if i < self.n and row.get("status") == "blank":
+                        blank[i] = True
+        return blank
+
+    def frame(self, i: int) -> np.ndarray:
+        if self._wid is not None:
+            return self._wid.frame(i)
+        import h5py
+        with h5py.File(self.path, "r") as f:
+            return f["frames"][i]
+
+    def rows(self, indices, y0: int, y1: int):
+        """Lines y0..y1 of the given frames, one array at a time."""
+        if self._wid is None:
+            import h5py
+            with h5py.File(self.path, "r") as f:
+                ds = f["frames"]
+                for i in indices:
+                    yield ds[int(i), y0:y1]
+            return
+        rec, w = self._wid.record, self.width
+        size = 2 * w * (y1 - y0)
+        with open(self.path, "rb", buffering=0) as f:
+            for i in indices:
+                f.seek(int(i) * rec + 4 + 2 * w * y0)
+                buf = f.read(size)
+                if len(buf) < size:
+                    raise ValueError(f"{self.path.name} ends inside frame {i}.")
+                yield np.frombuffer(buf, dtype="<u2").reshape(y1 - y0, w)
+
+
+class Recording:
+    """All channels of one recording with what is known about it."""
+
+    def __init__(self, entry: dict):
+        self.base = entry["base"]
+        self.folder = Path(entry["folder"])
+        self.movies = [Movie(p) for p in entry["channels"].values()]
+        if not self.movies:
+            raise ValueError(f"{self.base} has no movie files.")
+        self.problems = [p for m in self.movies for p in m.problems]
+        self.meta = {}
+        meta = self.folder / f"{self.base}_acq.json"
+        if meta.exists():
+            try:
+                self.meta = json.loads(meta.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as error:
+                self.problems.append(f"{meta.name} cannot be read: {error}")
+        self.problems += [str(p) for p in ((self.meta.get("result") or {}).get("problems") or [])]
+        ns = [m.n for m in self.movies]
+        if len(set(ns)) > 1:
+            self.problems.append("the channels have different lengths: "
+                                 + ", ".join(f"{m.suffix} {m.n}" for m in self.movies) + " frames")
+        if len({m.fps for m in self.movies}) > 1:
+            self.problems.append("the channels have different frame rates")
+        self.n = max(ns)
+        self.fps = self.movies[0].fps or 1.0  # without a rate one frame counts as one second
+        self.rate_known = self.movies[0].fps is not None
+
+    @classmethod
+    def from_file(cls, path) -> "Recording":
+        """The recording that a chosen .wid or .h5 file belongs to."""
+        path = Path(path)
+        base = _split_name(path.stem)[0]
+        for r in find_recordings(path.parent, limit=10 ** 9):
+            if r["base"] == base:
+                return cls(r)
+        raise ValueError(f"{path} is not a .wid or .h5 recording.")
+
+
+# ------------------------------------------------------------------ regions
+@dataclass
+class Region:
+    name: str
+    shape: str  # rect | circle
+    x: float  # centre, frame pixels
+    y: float
+    radius: float = 0.0
+    width: float = 0.0
+    height: float = 0.0
+
+    def points(self):
+        return []
+
+    @property
+    def key(self) -> tuple:
+        return (self.shape, round(self.x, 2), round(self.y, 2), round(self.radius, 2), round(self.width, 2),
+                round(self.height, 2))
+
+    def mask(self, height: int, width: int) -> tuple[int, int, np.ndarray]:
+        """(first line, last line + 1, mask of those lines): pixels whose centre is inside."""
+        hx = self.radius if self.shape == "circle" else self.width / 2
+        hy = self.radius if self.shape == "circle" else self.height / 2
+        y0, y1 = max(0, int(np.floor(self.y - hy))), min(height, int(np.ceil(self.y + hy)))
+        if y1 <= y0:
+            return 0, 0, np.zeros((0, width), dtype=bool)
+        yy = np.arange(y0, y1)[:, None] + 0.5 - self.y
+        xx = np.arange(width)[None, :] + 0.5 - self.x
+        if self.shape == "circle":
+            m = yy ** 2 + xx ** 2 <= self.radius ** 2
+        else:
+            m = (np.abs(yy) <= hy) & (np.abs(xx) <= hx)
+        if y0 == 0:
+            m[0, :STAMP_PIXELS] = False
+        return y0, y1, m
+
+
+@dataclass
+class Trace:
+    values: np.ndarray  # NaN: not computed yet, or a blank frame
+    done: np.ndarray
+    n_pixels: int
+    error: str = ""
+    count: int = 0
+
+    @property
+    def complete(self) -> bool:
+        return self.count >= len(self.done)
+
+
+# ------------------------------------------------------------------ player
+@dataclass
+class _Shown:
+    index: int = -1
+    frames: dict = field(default_factory=dict)  # channel number -> frame
+
+
+class Player:
+    def __init__(self, busy=None):
+        self.busy = busy or (lambda: False)
+        self.recording: Recording | None = None
+        self.regions: list[Region] = []
+        self.errors: list[str] = []  # taken by the GUI with take_errors()
+        self._lock = threading.Lock()
+        self._generation = 0  # goes up when another recording is opened
+        self._want: int | None = None
+        self._shown: _Shown | None = None
+        self._traces: dict[tuple, Trace] = {}  # (channel number, region key) -> Trace
+        self._wake_frame = threading.Event()
+        self._wake_trace = threading.Event()
+        self._new_regions = False
+        self._closing = False
+        self._opening = None
+        self._threads: list[threading.Thread] = []
+
+    # ---------------- commands (return at once)
+    def open(self, source) -> None:
+        """source: an entry of find_recordings(), or the path of a .wid or .h5 file. The result
+        arrives in .recording (or in take_errors())."""
+        if self.busy():
+            raise RuntimeError("Playback waits until the recording has finished.")
+        self.close_recording()
+        with self._lock:
+            self._opening = source
+        self._start()
+        self._wake_frame.set()
+
+    def close_recording(self) -> None:
+        with self._lock:
+            self._generation += 1
+            self.recording = None
+            self._opening = None
+            self._want = None
+            self._shown = None
+            self._traces = {}
+
+    @property
+    def opening(self) -> bool:
+        return self._opening is not None
+
+    def request(self, index: int) -> None:
+        with self._lock:
+            if self.recording is not None:
+                self._want = int(np.clip(index, 0, self.recording.n - 1))
+        self._wake_frame.set()
+
+    def take_frames(self):
+        """(index, {channel number: frame}) once per loaded frame, else None."""
+        with self._lock:
+            got, self._shown = self._shown, None
+        return None if got is None else (got.index, got.frames)
+
+    def set_regions(self, regions: list[Region]) -> None:
+        with self._lock:
+            self.regions = list(regions)
+            self._new_regions = True
+            keep = {r.key for r in regions}
+            self._traces = {k: t for k, t in self._traces.items() if k[1] in keep}
+        self._wake_trace.set()
+
+    def trace(self, channel: int, region: Region) -> Trace | None:
+        with self._lock:
+            return self._traces.get((channel, region.key))
+
+    def take_errors(self) -> list[str]:
+        with self._lock:
+            out, self.errors = self.errors, []
+        return out
+
+    def shutdown(self) -> None:
+        self._closing = True
+        self._wake_frame.set()
+        self._wake_trace.set()
+        for t in self._threads:
+            t.join(timeout=5)
+
+    # ---------------- threads
+    def _start(self):
+        if not self._threads:
+            for name, fn in (("playback", self._frame_loop), ("traces", self._trace_loop)):
+                t = threading.Thread(target=fn, name=name, daemon=True)
+                t.start()
+                self._threads.append(t)
+
+    def _error(self, text: str) -> None:
+        with self._lock:
+            self.errors.append(text)
+
+    def _frame_loop(self):
+        while not self._closing:
+            self._wake_frame.wait(0.5)
+            self._wake_frame.clear()
+            if self._closing or self.busy():
+                continue
+            with self._lock:
+                source, gen = self._opening, self._generation
+            if source is not None:
+                try:
+                    rec = Recording(source) if isinstance(source, dict) else Recording.from_file(source)
+                    with self._lock:
+                        if gen == self._generation:
+                            self.recording, self._opening, self._want = rec, None, 0
+                    self._wake_trace.set()
+                except Exception as error:
+                    with self._lock:
+                        if gen == self._generation:
+                            self._opening = None
+                    self._error(f"Cannot open the recording: {error}")
+                    continue
+            with self._lock:
+                rec, want, gen = self.recording, self._want, self._generation
+                self._want = None
+            if rec is None or want is None:
+                continue
+            try:
+                frames = {k: m.frame(want) for k, m in enumerate(rec.movies) if want < m.n}
+            except Exception as error:
+                self._error(f"Cannot read frame {want} of {rec.base}: {error}")
+                continue
+            with self._lock:
+                if gen == self._generation:
+                    self._shown = _Shown(want, frames)
+
+    def _next_traces(self):
+        """(movie, frames still to read, [(key, region, trace)]) or None. First the overview of every
+        channel, then all other frames; regions waiting for the same frames share one pass."""
+        with self._lock:
+            rec = self.recording
+            if rec is None:
+                return None
+            open_traces = []
+            for k, m in enumerate(rec.movies):
+                todo = []
+                for region in self.regions:
+                    key = (k, region.key)
+                    t = self._traces.get(key)
+                    if t is None:
+                        t = self._traces[key] = Trace(np.full(m.n, np.nan), np.zeros(m.n, dtype=bool), 0)
+                    if not t.complete and not t.error:
+                        todo.append((key, region, t))
+                open_traces.append((m, todo))
+        for overview in (True, False):
+            for m, todo in open_traces:
+                frames = np.arange(0, m.n, max(1, m.n // FIRST_PASS) if overview else 1)
+                waiting = [x for x in todo if not x[2].done[frames].all()]
+                if waiting:
+                    need = ~np.logical_and.reduce([t.done[frames] for _, _, t in waiting])
+                    return m, frames[need], waiting
+        return None
+
+    def _trace_loop(self):
+        while not self._closing:
+            job = None if self.busy() else self._next_traces()
+            if job is None:
+                self._wake_trace.wait(0.5)
+                self._wake_trace.clear()
+                continue
+            movie, frames, waiting = job
+            try:
+                self._compute(movie, frames, waiting)
+            except Exception as error:
+                for _, region, t in waiting:
+                    t.error = str(error)
+                self._error(f"Traces of {movie.suffix}: {error}")
+
+    def _compute(self, movie: Movie, frames: np.ndarray, waiting: list) -> None:
+        jobs = []
+        for key, region, t in waiting:
+            y0, y1, mask = region.mask(movie.height, movie.width)
+            t.n_pixels = int(mask.sum())
+            if t.n_pixels == 0:
+                t.error = f"{region.name} is outside the image of {movie.suffix}"
+                continue
+            cols = np.flatnonzero(mask.any(axis=0))
+            x0, x1 = int(cols[0]), int(cols[-1]) + 1
+            inside = mask[:, x0:x1]
+            jobs.append((key, t, y0, y1, x0, x1, None if inside.all() else inside))
+        if not jobs:
+            return
+        top, bottom = min(j[2] for j in jobs), max(j[3] for j in jobs)
+        for block in np.array_split(frames, max(1, len(frames) // 50)):
+            # stop when a recording starts, or when the regions changed (the loop then continues with
+            # the frames that are still missing)
+            if self._closing or self.busy():
+                return
+            with self._lock:
+                if any(self._traces.get(j[0]) is not j[1] for j in jobs) or self._new_regions:
+                    self._new_regions = False
+                    return
+            for i, lines in zip(block, movie.rows(block, top, bottom)):
+                for _, t, y0, y1, x0, x1, inside in jobs:
+                    if t.done[i]:
+                        continue
+                    if not movie.blank[i]:
+                        cut = lines[y0 - top:y1 - top, x0:x1]
+                        t.values[i] = cut.mean() if inside is None else cut[inside].mean()
+                    t.done[i] = True
+                    t.count += 1

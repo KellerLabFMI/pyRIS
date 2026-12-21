@@ -146,8 +146,10 @@ DEFAULTS: dict = {
                      "state": "awake", "notes": ""},
     "display": {
         "colormap": "grey",  # grey | magma
+        "live_during_recording": True,  # update the images while recording (display copies only)
     },
     "simulation": {
+        "prerendered": False,  # hand out copies of a few drawn frames: keeps up with the full data rate
         "missed_triggers": {},  # {camera: [trigger numbers]} the simulated camera ignores (tests)
         "true_volts_to_px": [[180.0, 8.0, 1024.0], [-6.0, 175.0, 1024.0]],
         "spot_sigma_px": 6.0,

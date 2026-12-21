@@ -13,13 +13,52 @@ pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
 TARGET_COLORS = theme.SET2
 
 
+class _DrawBox(pg.ViewBox):
+    """The image area. While a shape is chosen, a left drag draws it instead of moving the view."""
+
+    drawn = QtCore.pyqtSignal(str, float, float, float, float)  # shape, start x, y, end x, y
+
+    def __init__(self):
+        super().__init__()
+        self.shape_to_draw = None
+        self._outline = None
+
+    def set_shape(self, shape):
+        self.shape_to_draw = shape
+        self._clear()
+        self.setCursor(QtCore.Qt.CursorShape.CrossCursor if shape else QtCore.Qt.CursorShape.ArrowCursor)
+
+    def _clear(self):
+        if self._outline is not None:
+            self.removeItem(self._outline)
+            self._outline = None
+
+    def mouseDragEvent(self, ev, axis=None):
+        if self.shape_to_draw is None or ev.button() != QtCore.Qt.MouseButton.LeftButton:
+            return super().mouseDragEvent(ev, axis)
+        ev.accept()
+        a, b = self.mapToView(ev.buttonDownPos()), self.mapToView(ev.pos())
+        self._clear()
+        if ev.isFinish():
+            self.drawn.emit(self.shape_to_draw, a.x(), a.y(), b.x(), b.y())
+            return
+        if self.shape_to_draw == "circle":
+            r = QtCore.QLineF(a, b).length()
+            self._outline = QtWidgets.QGraphicsEllipseItem(a.x() - r, a.y() - r, 2 * r, 2 * r)
+        else:
+            self._outline = QtWidgets.QGraphicsRectItem(QtCore.QRectF(a, b).normalized())
+        self._outline.setPen(pg.mkPen(theme.current().accent, width=2))
+        self.addItem(self._outline, ignoreBounds=True)
+
+
 class ImagePanel(QtWidgets.QWidget):
     """Shows frames placed at their sensor position (so overlays are in sensor pixels).
 
-    Signals: clicked(x, y) in sensor pixels.
+    Signals: clicked(x, y) in sensor pixels; roi_drawn(shape, x0, y0, x1, y1) after start_drawing().
     """
 
     clicked = QtCore.pyqtSignal(float, float)
+    roi_drawn = QtCore.pyqtSignal(str, float, float, float, float)
 
     def __init__(self, title: str, sensor_size=(2048, 2048), parent=None):
         super().__init__(parent)
@@ -38,7 +77,9 @@ class ImagePanel(QtWidgets.QWidget):
         top.addWidget(self.auto)
         lay.addLayout(top)
         self.glw = pg.GraphicsLayoutWidget()
-        self.vb = self.glw.addViewBox()
+        self.vb = _DrawBox()
+        self.vb.drawn.connect(self.roi_drawn)
+        self.glw.addItem(self.vb)
         self.vb.setAspectLocked(True)
         self.vb.invertY(True)
         self.img = pg.ImageItem()
@@ -70,6 +111,18 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb.scene().sigMouseClicked.connect(self._on_click)
         self._frame_rect = None
         self.saturated = 0
+
+    def set_sensor_size(self, width, height):
+        self.sensor_size = (width, height)
+        self.sensor_rect.setRect(0, 0, width, height)
+        self.vb.setRange(QtCore.QRectF(0, 0, width, height))
+
+    def start_drawing(self, shape):
+        """The next left drag on the image draws a "rect" or "circle" (see roi_drawn)."""
+        self.vb.set_shape(shape)
+
+    def stop_drawing(self):
+        self.vb.set_shape(None)
 
     def set_colormap(self, cmap):
         self.hist.gradient.setColorMap(cmap)

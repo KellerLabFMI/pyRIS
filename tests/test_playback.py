@@ -1,0 +1,153 @@
+"""Playback of recordings: traces equal the raw data, files stay untouched, nothing reads during a recording."""
+
+import subprocess
+import sys
+import time
+
+import numpy as np
+import pytest
+
+from wfacq.engine.playback import STAMP_PIXELS, Movie, Player, Recording, Region, find_recordings
+from wfacq.engine.widfile import WidWriter
+
+
+def _make(folder, base="S1-T1", n=1234, shape=(40, 60), suffixes=("ch525", "ch610"), blank=()):
+    rng = np.random.default_rng(1)
+    out = {}
+    for s in suffixes:
+        frames = rng.integers(0, 60000, size=(n, *shape), dtype=np.uint16)
+        for i in blank:
+            frames[i] = 0
+        w = WidWriter(folder / f"{base}_{s}.wid")
+        for f in frames:
+            w.write(f)
+        w.close()
+        (folder / f"{base}_{s}.wii").write_text("FrameRate = 50\nExpTime (90% duty cycle) = 9\n")
+        with open(folder / f"{base}_{s}_frames.csv", "w") as f:
+            f.write("frame,camera_counter,arrival_s,status\n")
+            for i in range(n):
+                f.write(f"{i},{i + 1},{i / 50},{'blank' if i in blank else 'ok'}\n")
+        out[s] = frames
+    return out
+
+
+def _wait(cond, seconds=20):
+    t = time.time()
+    while not cond():
+        assert time.time() - t < seconds, "timed out"
+        time.sleep(0.01)
+
+
+@pytest.fixture
+def player():
+    p = Player()
+    yield p
+    p.shutdown()
+
+
+def test_traces_equal_the_mean_of_the_raw_pixels(tmp_path, player):
+    data = _make(tmp_path, blank=(700,))
+    regions = [Region("R1", "rect", x=20, y=15, width=10, height=6),
+               Region("R2", "circle", x=30.5, y=20.5, radius=7),
+               Region("R3", "rect", x=10, y=2, width=20, height=4)]  # holds the time stamp pixels
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    player.open(find_recordings(tmp_path)[0])
+    player.set_regions(regions)
+    _wait(lambda: all((t := player.trace(k, r)) is not None and t.complete for k in (0, 1) for r in regions))
+    assert player.recording.fps == 50
+    yy, xx = np.mgrid[0:40, 0:60] + 0.5
+    masks = [(xx > 15) & (xx < 25) & (yy > 12) & (yy < 18), (xx - 30.5) ** 2 + (yy - 20.5) ** 2 <= 49,
+             (xx < 20) & (yy < 4)]
+    masks[2][0, :STAMP_PIXELS] = False
+    for k, s in enumerate(("ch525", "ch610")):
+        for r, m in zip(regions, masks):
+            t = player.trace(k, r)
+            assert t.n_pixels == m.sum()
+            want = data[s][:, m].mean(axis=1)
+            want[700] = np.nan  # a blank frame has no value
+            np.testing.assert_allclose(t.values, want)
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before  # nothing written
+
+
+def test_h5_copy_plays_the_same(tmp_path):
+    from wfacq.engine.compression import compress_wid
+    data = _make(tmp_path, n=20, suffixes=("ch525",))
+    compress_wid(tmp_path / "S1-T1_ch525.wid")
+    assert find_recordings(tmp_path)[0]["channels"]["ch525"].endswith(".wid")
+    (tmp_path / "S1-T1_ch525.wid").unlink()
+    m = Movie(find_recordings(tmp_path)[0]["channels"]["ch525"])
+    assert (m.n, m.fps) == (20, 50)
+    assert np.array_equal(m.frame(7), data["ch525"][7])
+    assert np.array_equal(next(iter(m.rows([7], 3, 9))), data["ch525"][7][3:9])
+
+
+def test_playback_waits_while_recording(tmp_path):
+    _make(tmp_path, n=50)
+    busy = [False]
+    p = Player(busy=lambda: busy[0])
+    try:
+        p.open(find_recordings(tmp_path)[0])
+        _wait(lambda: p.take_frames() is not None)
+        busy[0] = True
+        time.sleep(0.05)
+        r = Region("R1", "rect", 20, 20, width=5, height=5)
+        p.set_regions([r])
+        p.request(10)
+        time.sleep(0.8)
+        assert p.take_frames() is None and p.trace(0, r) is None  # nothing read
+        with pytest.raises(RuntimeError):
+            p.open(find_recordings(tmp_path)[0])
+        busy[0] = False
+        _wait(lambda: (got := p.take_frames()) is not None and got[0] == 10)
+        _wait(lambda: (t := p.trace(1, r)) is not None and t.complete)
+    finally:
+        p.shutdown()
+
+
+def test_damaged_recording_is_reported(tmp_path):
+    _make(tmp_path, n=10)
+    f = tmp_path / "S1-T1_ch610.wid"
+    f.write_bytes(f.read_bytes()[:-100])
+    text = "; ".join(Recording(find_recordings(tmp_path)[0]).problems)
+    assert "ends inside a frame" in text and "different lengths" in text
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows priorities")
+@pytest.mark.parametrize("call, expected", [("workers import _high_priority as f", 0x80),
+                                            ("compression import _set_low_priority as f", 0x4000)])
+def test_process_priority_takes_effect(call, expected):
+    code = (f"from wfacq.engine.{call}; f(); import ctypes; k = ctypes.WinDLL('kernel32'); "
+            "k.GetCurrentProcess.restype = ctypes.c_void_p; "
+            "print(k.GetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess())))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert int(out) == expected
+
+
+def test_preview_never_disturbs_the_reader():
+    from wfacq.engine.workers import PreviewFeeder
+
+    class Bad:
+        def put(self, *a):
+            raise OSError("no shared memory")
+
+    f = PreviewFeeder([Bad()], max_rate_hz=1000)
+    f.offer(0, np.zeros((2, 2), np.uint16), 1, 1)
+    _wait(lambda: f.error)
+    f.offer(0, np.zeros((2, 2), np.uint16), 2, 2)  # no exception, nothing copied
+    f.close()
+
+    class Count:
+        n = 0
+
+        def put(self, *a):
+            self.n += 1
+
+    c, busy = Count(), [True]
+    f = PreviewFeeder([c], busy=lambda: busy[0], max_rate_hz=1000)
+    f.offer(0, None, 1, 1)
+    time.sleep(0.05)
+    assert c.n == 0  # the writer is behind: skipped
+    busy[0] = False
+    f.offer(0, None, 2, 2)
+    _wait(lambda: c.n == 1)
+    f.close()

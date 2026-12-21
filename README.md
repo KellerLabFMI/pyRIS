@@ -59,10 +59,11 @@ come with `labstyle/`). To change it, change it in the lab-standards repo and co
 never edit `labstyle/` here. The image colour map (grey or magma) is in Settings → Display.
 
 ![Acquire while recording](docs/screenshots/acquire_rec.png)
+![Playback with regions and traces](docs/screenshots/playback.png)
 ![A problem stays until acknowledged](docs/screenshots/problem.png)
 ![Session](docs/screenshots/session.png)
 ![Devices](docs/screenshots/devices.png)
-![Settings](docs/screenshots/settings.png)
+![Settings](docs/screenshots/settings_1_cameras.png)
 
 ## What it does
 
@@ -73,6 +74,8 @@ never edit `labstyle/` here. The image colour map (grey or magma) is in Settings
 | Simultaneous and minimal-crosstalk modes, with a to-scale timing diagram | "Mode" |
 | Recording ROI drawn on the live image, snapped to what the camera accepts | "Recording region" |
 | Live view with the real timing (board-triggered, LEDs alternating) | Live |
+| Images keep updating while recording, or not | Acquire, Recording, "Update the images while recording" |
+| Play a finished recording, plot the mean of drawn regions | Playback (also opens older .wid files with Open file) |
 | Recording to the lab `.wid` / `.wii` format, no frame drops, checked by the camera frame counter | Record |
 | Online compression in the background (never slows acquisition), or afterwards | "Recording" |
 | Opto targets (point, circle, rectangle) drawn on the camera image on the Opto page: live frame, or a max / mean projection of the last seconds (Hold keeps it while placing) | "Opto stimulation" page |

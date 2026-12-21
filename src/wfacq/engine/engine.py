@@ -27,6 +27,7 @@ from .calibration import GalvoCalibration, calibrate, grid_points
 from .config import resolve_path, save_session
 from .files import check_disk, next_stack_id, recording_names
 from .laser import create_laser
+from .playback import Player
 from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, channels_from_config, full_roi,
                      snap_roi, solve)
 from .waveforms import Generator, OutputLines, calibration_generator
@@ -54,6 +55,8 @@ class Engine:
         self.job: dict | None = None
         self.channels: list[dict] = []  # channels of the last live view or recording (for the display)
         self.last_result: dict | None = None
+        # reads finished recordings; waits while anything is being recorded
+        self.player = Player(busy=lambda: self.state in ("recording", "calibrating"))
         self.opto_plan = opto_mod.OptoPlan()
         self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"]))
 
@@ -124,6 +127,8 @@ class Engine:
                 want = {"record": "record_done", "calibration": "calib_done", "live": "live_done"}
                 if self.job is not None and want.get(self.job["kind"]) == kind and i in self.job.get("armed", ()):
                     self.job.setdefault("results", {})[i] = data
+            elif kind == "note":
+                self._msg(str(data), "WARN")
             elif kind == "error":
                 self._msg(str(data), "ERROR")
                 if self.job is not None and i in self.job.get("cams", ()):
@@ -347,6 +352,7 @@ class Engine:
                         "Acquisition_active_line": self.cfg["board"].get("acquisition_active_line", ""),
                     },
                 })
+            job["preview"] = bool(self.cfg["display"].get("live_during_recording", True))
             job["exposure_log"] = bool(wired[c])
             # ExpTime in the .wii is the LED light every row integrates (the exposure setting)
             job["wii_exposure_s"] = sched.light_s
@@ -647,6 +653,13 @@ class Engine:
         self.set_static(galvo=v, laser=laser)
         return v
 
+    def set_live_during_recording(self, on: bool) -> None:
+        """Show new images while recording, or not. The files are the same either way."""
+        self.cfg["display"]["live_during_recording"] = bool(on)
+        if self.state == "recording" and self.job:
+            for c in self.job["cams"]:
+                self.cam_cmd[c].put(("preview", bool(on)))
+
     def make_safe(self, keep_shutters: bool = True) -> None:
         """LEDs and laser off, galvos parked. Manual shutters stay as the user set them unless
         keep_shutters is False (errors and closing the program close them)."""
@@ -758,6 +771,7 @@ class Engine:
 
     def shutdown(self) -> None:
         try:
+            self.player.shutdown()
             if self.state != "idle":
                 was_saving = self.state in ("recording", "calibrating")
                 self.stop()

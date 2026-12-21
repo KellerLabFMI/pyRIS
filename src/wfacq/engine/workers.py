@@ -4,7 +4,10 @@
                            newest frame (at most ~30 per second) to shared memory for
                            the display. Reading and writing are two threads with a
                            large queue between them, so a slow disk moment never stalls
-                           the camera driver. The display can never slow either.
+                           the camera driver. The display copy is made in a third thread
+                           (PreviewFeeder): the reader only leaves it a reference, frames
+                           are skipped for the display while the writer is behind, and an
+                           error there never reaches the recording.
   one board process        streams the timed outputs.
 
 Processes run at high priority on Windows. Messages go back on one status queue as
@@ -26,12 +29,15 @@ import numpy as np
 PREVIEW_HEADER = 8  # int64 values: seq, n_lines, line_length, counter, frame_no, saturated, 0, 0
 
 
-def _high_priority():
+def _high_priority() -> None:
+    """Camera and board processes go before ordinary programs when the PC is busy."""
     if sys.platform == "win32":
         try:
             import ctypes
-            HIGH = 0x00000080
-            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), HIGH)
+            HIGH_PRIORITY_CLASS = 0x00000080
+            k = ctypes.windll.kernel32
+            k.GetCurrentProcess.restype = ctypes.c_void_p
+            k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), HIGH_PRIORITY_CLASS)
         except Exception:
             pass
 
@@ -80,6 +86,58 @@ class Preview:
                 self.shm.unlink()
         except Exception:
             pass
+
+
+class PreviewFeeder:
+    """Copies the newest frames to the display's shared memory in its own thread.
+
+    offer() only stores a reference (a newer frame replaces one not yet copied), so the thread that
+    reads the camera never waits for the display. busy() True (the writer is behind) or enabled
+    False: nothing is copied. Frames given here are never changed.
+
+    This thread keeps the normal priority of its process: a low-priority thread can be suspended
+    while it holds the Python lock, and the camera reader would wait for it.
+    """
+
+    def __init__(self, previews, busy=None, max_rate_hz: float = 30.0, enabled: bool = True):
+        self.previews = previews
+        self.busy = busy or (lambda: False)
+        self.interval = 1.0 / max_rate_hz
+        self.enabled = enabled
+        self.error: str | None = None
+        self._last = [0.0] * len(previews)
+        self._slots = [None] * len(previews)
+        self._wake = threading.Event()
+        self._closing = False
+        self._thread = threading.Thread(target=self._loop, name="preview", daemon=True)
+        self._thread.start()
+
+    def offer(self, k: int, frame, counter, frame_no: int) -> None:
+        now = time.perf_counter()
+        if not self.enabled or now - self._last[k] < self.interval or self.busy():
+            return
+        self._last[k] = now
+        self._slots[k] = (frame, int(counter), int(frame_no))
+        self._wake.set()
+
+    def _loop(self):
+        while not self._closing:
+            self._wake.wait()
+            self._wake.clear()
+            for k, preview in enumerate(self.previews):
+                item, self._slots[k] = self._slots[k], None
+                if item is None:
+                    continue
+                try:
+                    preview.put(*item)
+                except Exception as error:  # the display must never stop a recording
+                    self.error = f"{type(error).__name__}: {error}"
+                    self.enabled = False
+
+    def close(self) -> None:
+        self._closing = True
+        self._wake.set()
+        self._thread.join(timeout=2)
 
 
 def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger_queue=None, static_state=None,
@@ -206,9 +264,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             to_writer((k, blank))
         else:
             to_writer((k, fr))
-            if assigner is not None and time.perf_counter() - last_preview[k] > 1 / 30:
-                previews[k].put(fr, row["counter"], row["frame"] + 1)
-                last_preview[k] = time.perf_counter()
+            if assigner is not None:
+                feeder.offer(k, fr, row["counter"], row["frame"] + 1)
         rows[k].append(row)
         max_fill[0] = max(max_fill[0], write_q.qsize())
 
@@ -222,10 +279,12 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     spots = []
     background = None
     loop_error = None
+    # display copies stop while more than a few frames wait for the disk
+    feeder = PreviewFeeder(previews, busy=(lambda: write_q.qsize() > 8) if record else None,
+                           enabled=bool(job.get("preview", True)))
     cam.start()
     send("armed", {"frames": n_target})
     t0 = time.perf_counter()
-    last_preview = [0.0] * n_out
     last_status = 0.0
     received = 0
     stop_requested = False
@@ -249,6 +308,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                         cmd_q.put(("quit",))
                 elif cmd[0] == "target_mode" and hasattr(cam, "target_mode"):
                     cam.target_mode = bool(cmd[1])
+                elif cmd[0] == "preview":
+                    feeder.enabled = bool(cmd[1])
             except queue.Empty:
                 pass
             if stop_requested:
@@ -282,9 +343,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                     sx, sy = image_to_sensor(s["x"], s["y"], job["roi"], job["binning"])
                     spots.append({"sx": float(sx), "sy": float(sy), "snr": float(s["snr"]), "peak": s["peak"]})
             now = time.perf_counter()
-            if assigner is None and now - last_preview[out_k] > 1 / 30:
-                previews[out_k].put(frame, counter, (received - 1) // n_out + 1)
-                last_preview[out_k] = now
+            if assigner is None:
+                feeder.offer(out_k, frame, counter, (received - 1) // n_out + 1)
             if now - last_status > 0.25:
                 send("progress", {"received": received, "written": min(written), "queue": write_q.qsize() if write_q else 0,
                                   "target": n_target})
@@ -310,6 +370,9 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         result["exposure_log"] = {"exposures": assigner.log_total, "blank_per_channel": list(assigner.blanks),
                                   "placed_without_log": assigner.fallback, "notes": assigner.notes[:20]}
     result.update(check_counters(counters))
+    feeder.close()
+    if feeder.error:
+        send("note", f"Camera {index}: the live view stopped ({feeder.error}); the recording is not affected.")
     for p in previews:
         if p is not preview:
             p.close()

@@ -1,6 +1,6 @@
 """Main window, laid out as the Keller lab GUI guidelines ask: top bar with the state in words,
-problem strip, main buttons, then the pages (Acquire, Opto stimulation, Calibration, Optics, Session,
-Devices, Settings) chosen in a side list, and a status footer.
+problem strip, main buttons, then the pages (Acquire, Playback, Opto stimulation, Calibration, Optics,
+Session, Devices, Settings) chosen in a side list, and a status footer.
 
 The look comes from labstyle (see theme.py); this file has no colours, fonts or style sheets.
 """
@@ -24,6 +24,7 @@ from .devices_page import DevicesPage, StopDialog
 from .image_panel import ImagePanel
 from .optics_tab import OpticsTab
 from .opto_tab import OptoTab
+from .playback_page import PlaybackPage
 from .session_page import SessionPage
 from .settings_page import SettingsPage
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, plot_pen, set_kind
@@ -35,7 +36,7 @@ CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "sing
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)"}
 LED_COLORS = theme.SET2
-PAGES = ("Acquire", "Opto stimulation", "Calibration", "Optics", "Session", "Devices", "Settings")
+PAGES = ("Acquire", "Playback", "Opto stimulation", "Calibration", "Optics", "Session", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -121,6 +122,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.panels[0].clicked.connect(self._image_clicked)
         rl.addWidget(cams, 1)
         rl.addWidget(self._build_traces())
+        self.playback = PlaybackPage(engine)
+        self.playback.problem.connect(self._problem)
+        self.pages.addWidget(self.playback)
         self.opto = OptoTab(engine)
         self.opto.changed.connect(self._draw_targets)
         self.opto.place_requested.connect(self._start_placing)
@@ -244,6 +248,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _display_settings_changed(self):
         self._set_colormap(self.cfg["display"].get("colormap", "grey"))
+        self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
 
     def _storage_settings_changed(self):
         st = self.cfg["storage"]
@@ -261,7 +266,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _set_colormap(self, name):
         self.cfg["display"]["colormap"] = name
-        for p in self.panels + [self.opto.image]:
+        for p in self.panels + [self.opto.image, self.playback]:
             p.set_colormap(theme.colormap(name))
 
     def _flash(self, msg, ms=8000):
@@ -457,6 +462,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.notes = QtWidgets.QLineEdit()
         self.notes.setPlaceholderText("saved with this recording")
         f.addRow("Note", self.notes)
+        self.live_rec = QtWidgets.QCheckBox("Update the images while recording")
+        self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
+        self.live_rec.setToolTip("The images are copies for the display; the files are the same either way. "
+                                 "Copies are skipped while the disk is behind. Can be changed during a recording.")
+        self.live_rec.toggled.connect(self.engine.set_live_during_recording)
+        f.addRow(self.live_rec)
 
     # ------------------------------------------------------------------ settings → params
     def _params(self):

@@ -140,6 +140,7 @@ calibration:
   model: poly2
 display:
   colormap: grey  # grey | magma
+  live_during_recording: true  # update the images while recording (copies for the display only)
 simulation:
   true_volts_to_px:
   - - 180.0

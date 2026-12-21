@@ -149,6 +149,13 @@ class SimulatedCamera(Camera):
     def start(self) -> None:
         self.running = True
         self.counter = 0
+        self._ready_frames = None
+        if self.cfg["simulation"].get("prerendered"):
+            # drawing a frame takes longer than a real camera's frame period: for tests at the full
+            # data rate, draw a few frames now and hand out copies of them
+            self._t0 = time.perf_counter()
+            on = {"led": [1.0] * len(self.cfg["leds"]), "laser": 0, "galvo": (0, 0)}
+            self._ready_frames = [self._render(on) for _ in range(8)]
         self._next = time.perf_counter()
         self._t0 = time.perf_counter()
         if self.triggers is not None:
@@ -216,7 +223,11 @@ class SimulatedCamera(Camera):
             self._next = max(self._next + 1.0 / self.fps, time.perf_counter() - 0.5)
             st = list(self.static) if self.static is not None else [1, 1, 0, 0, 0]
             light = {"led": [st[0], st[1]], "laser": st[2], "galvo": (st[3], st[4])}
-        frame = self._render(light)
+        if self._ready_frames:
+            frame = self._ready_frames[self.counter % len(self._ready_frames)].copy()
+            encode_pco_timestamp(frame, self.counter + 1, _dt.datetime.now())
+        else:
+            frame = self._render(light)
         self.counter += 1
         return frame, self.counter
 
