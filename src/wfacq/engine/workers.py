@@ -26,6 +26,8 @@ from multiprocessing import shared_memory
 
 import numpy as np
 
+from .widfile import MAX_COUNTS
+
 PREVIEW_HEADER = 8  # int64 values: seq, n_lines, line_length, counter, frame_no, saturated, 0, 0
 
 
@@ -64,7 +66,7 @@ class Preview:
         self.head[0] += 1
         body = np.ndarray((h, w), dtype=np.uint16, buffer=self.shm.buf, offset=PREVIEW_HEADER * 8)
         body[:] = frame
-        self.head[1:6] = (h, w, counter, frame_no, int((frame >= 65535).sum()))
+        self.head[1:6] = (h, w, counter, frame_no, int((frame >= MAX_COUNTS).sum()))
         self.head[0] += 1
 
     def get(self, last_seq: int = -1):

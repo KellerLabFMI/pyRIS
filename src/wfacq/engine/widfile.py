@@ -29,6 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
+MAX_COUNTS = 65535  # largest pixel value of the 16-bit camera (a pixel at this value is saturated)
 HEADER = struct.Struct("<HH")
 
 

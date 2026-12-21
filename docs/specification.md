@@ -282,3 +282,5 @@ after a restart because devices are opened at start.
   "Downsample to" sets the share of the frame rate used for the images and the traces (default 1 %, every
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
+- Image contrast starts at 0 to 65,535 counts (the largest value of the 16-bit camera), with the histogram over
+  that whole range. "Auto contrast" or dragging the histogram handles narrows both; "Full range" goes back.

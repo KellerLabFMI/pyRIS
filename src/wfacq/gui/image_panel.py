@@ -6,6 +6,7 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6 import QtCore, QtGui, QtWidgets
 
+from ..engine.widfile import MAX_COUNTS
 from . import theme
 
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
@@ -54,6 +55,10 @@ class _DrawBox(pg.ViewBox):
 class ImagePanel(QtWidgets.QWidget):
     """Shows frames placed at their sensor position (so overlays are in sensor pixels).
 
+    Contrast: black to white is 0 to the sensor maximum, and the histogram shows that whole range.
+    "Auto contrast" follows the image; dragging the histogram handles sets the contrast by hand. In
+    both cases the histogram zooms to the chosen limits. "Full range" goes back.
+
     Signals: clicked(x, y) in sensor pixels; roi_drawn(shape, x0, y0, x1, y1) after start_drawing().
     """
 
@@ -71,10 +76,16 @@ class ImagePanel(QtWidgets.QWidget):
         self.info = QtWidgets.QLabel("")
         self.info.setProperty("kind", "numbers")
         self.auto = QtWidgets.QCheckBox("Auto contrast")
-        self.auto.setChecked(True)
+        self.auto.setToolTip("Follow the brightness of the image. Off: 0 to the sensor maximum "
+                             f"({MAX_COUNTS:,} counts), or drag the handles of the histogram.")
+        self.auto.clicked.connect(self._auto_clicked)
+        self.full_btn = QtWidgets.QPushButton("Full range")
+        self.full_btn.setToolTip(f"Show 0 to {MAX_COUNTS:,} counts, the largest value the camera can report")
+        self.full_btn.clicked.connect(self.full_range)
         top.addWidget(self.title)
         top.addWidget(self.info, 1)
         top.addWidget(self.auto)
+        top.addWidget(self.full_btn)
         lay.addLayout(top)
         self.glw = pg.GraphicsLayoutWidget()
         self.vb = _DrawBox()
@@ -94,6 +105,14 @@ class ImagePanel(QtWidgets.QWidget):
         self.hist.region.setBrush(fill)
         for line in self.hist.region.lines:
             line.setPen(pg.mkPen(t.accent, width=1))
+        self.hist.region.setBounds((0, MAX_COUNTS))
+        self.hist.vb.setLimits(yMin=-0.03 * MAX_COUNTS, yMax=1.03 * MAX_COUNTS)
+        self._levels = (0.0, float(MAX_COUNTS))
+        self._axis = None
+        self._dragged = False
+        self.hist.region.sigRegionChanged.connect(self._region_changed)
+        self.hist.region.sigRegionChangeFinished.connect(self._region_finished)
+        self.full_range()
         lay.addWidget(self.glw, 1)
         self.sensor_rect = QtWidgets.QGraphicsRectItem(0, 0, *sensor_size)
         self.sensor_rect.setPen(pg.mkPen(theme.current().idle, width=1, style=QtCore.Qt.PenStyle.DotLine))
@@ -134,15 +153,56 @@ class ImagePanel(QtWidgets.QWidget):
         if 0 <= p.x() <= self.sensor_size[0] and 0 <= p.y() <= self.sensor_size[1]:
             self.clicked.emit(float(p.x()), float(p.y()))
 
+    # ------------------------------------------------------------------ contrast
+    def full_range(self):
+        self.auto.setChecked(False)
+        self._set_levels(0.0, float(MAX_COUNTS))
+        self._show_axis(0.0, float(MAX_COUNTS))
+
+    def _auto_clicked(self, on):
+        if not on:
+            self.full_range()
+        elif self.img.image is not None:
+            self._auto_levels(self.img.image)
+
+    def _auto_levels(self, frame):
+        lo, hi = np.percentile(frame[::4, ::4], (0.5, 99.8))
+        lo, hi = float(lo), float(max(hi, lo + 1))
+        self._set_levels(lo, hi)
+        a, b = self._axis
+        if lo < a or hi > b or hi - lo < 0.4 * (b - a):  # otherwise the axis stays still
+            self._zoom_axis(lo, hi)
+
+    def _set_levels(self, lo, hi):
+        self._levels = (lo, hi)
+        self.hist.setLevels(lo, hi)
+        self.img.setLevels((lo, hi))
+
+    def _zoom_axis(self, lo, hi):
+        margin = 0.25 * (hi - lo)
+        self._show_axis(max(0.0, lo - margin), min(float(MAX_COUNTS), hi + margin))
+
+    def _show_axis(self, lo, hi):
+        self._axis = (lo, hi)
+        self.hist.setHistogramRange(lo, hi, padding=0.02)
+
+    def _region_changed(self):
+        r = self.hist.region
+        if r.moving or any(line.moving for line in r.lines):  # the user, not a new image
+            self._dragged = True
+            self.auto.setChecked(False)
+            self._levels = tuple(float(v) for v in r.getRegion())
+
+    def _region_finished(self):
+        if self._dragged and not any(line.moving for line in self.hist.region.lines):
+            self._dragged = False
+            lo, hi = self._levels
+            self._zoom_axis(lo, max(hi, lo + 1))
+
     def show_frame(self, frame: np.ndarray, roi, binning: int, info: dict | None = None):
         if self.auto.isChecked():
-            sub = frame[::4, ::4]
-            lo, hi = np.percentile(sub, (0.5, 99.8))
-            levels = (float(lo), float(max(hi, lo + 1)))
-            self.img.setImage(frame, autoLevels=False, levels=levels)
-            self.hist.setLevels(*levels)
-        else:
-            self.img.setImage(frame, autoLevels=False)
+            self._auto_levels(frame)
+        self.img.setImage(frame, autoLevels=False, levels=self._levels)
         rect = QtCore.QRectF(roi[0], roi[1], frame.shape[1] * binning, frame.shape[0] * binning)
         if rect != self._frame_rect:
             self.img.setRect(rect)
