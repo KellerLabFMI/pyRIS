@@ -7,7 +7,7 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from wfacq.engine import camera
+from wfacq.drivers.camera import pco_edge as camera
 from wfacq.engine.calibration import GalvoCalibration, fit_map
 from wfacq.engine.config import load_config
 from wfacq.engine.opto import OptoPlan, OptoTarget, StimEvent, expand

@@ -1,6 +1,8 @@
 """Start the acquisition program: `uv run python -m wfacq.main` (or `uv run wfacq`).
 
-`--config path.yaml` chooses another settings file. `--profile NAME` opens this user profile without
+The setup is the one that names this computer in its rigs/<setup>/rig.yaml; otherwise the program asks.
+`--rig NAME` chooses a setup, `--simulate` runs it without hardware. `--config path.yaml` uses a settings file outside
+rigs/. `--profile NAME` opens this user profile without
 asking (`--profile ""`: the rig's own settings).
 """
 
@@ -13,8 +15,10 @@ import sys
 
 def main(argv=None) -> int:
     mp.freeze_support()
-    p = argparse.ArgumentParser(description="Dual-camera widefield acquisition")
-    p.add_argument("--config", default=None, help="settings file (default config/widefield.yaml)")
+    p = argparse.ArgumentParser(description="pyRIS, the acquisition program of the lab's setups")
+    p.add_argument("--rig", default=None, help="setup: a folder in rigs/ (default: the one of this computer)")
+    p.add_argument("--simulate", action="store_true", help="no hardware: every device is simulated")
+    p.add_argument("--config", default=None, help="another settings file instead of a setup")
     p.add_argument("--profile", default=None, help='user profile to open without asking ("" for none)')
     a = p.parse_args(argv)
 
@@ -22,31 +26,49 @@ def main(argv=None) -> int:
 
     from labstyle import apply_plot_style, apply_style
 
+    from . import rigs
     from .engine import profiles
     from .engine.config import load_config
-    from .engine.engine import Engine
+
+    known = {} if a.config else rigs.rigs()
+    if a.rig and a.rig not in known:
+        p.error(f"There is no setup {a.rig}. There are: {', '.join(known)}." if known else "--rig or --config, not both.")
+    offered, rig, simulate = ([], "", a.simulate) if a.config else rigs.preselect(known)
+    if a.rig:
+        rig, offered = a.rig, [known[a.rig]]
+        simulate = not known[rig].ready  # whoever names the setup means its hardware
+        if not known[rig].available:
+            p.error(rigs.why_not(known[rig]))
+    simulate = simulate or a.simulate
 
     app = QtWidgets.QApplication(sys.argv[:1])
     apply_style(app)  # the only place where the look is set
     apply_plot_style()
-    from .gui.main_window import MainWindow
     from .gui.profile_dialog import ProfileDialog
 
-    name = a.profile
+    name, path = a.profile, a.config or (known[rig].path if rig else None)
+    if name is not None and not path:
+        p.error("Say which setup: --rig NAME.")
     if name:
         try:
-            profiles.load(name, a.config)
+            profiles.load(name, path)
         except ValueError as error:
             p.error(str(error))
     if name is None:
-        dialog = ProfileDialog(a.config)
+        dialog = ProfileDialog(path, rigs=offered, simulate=simulate)
         if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             return 0
-        name = dialog.chosen
+        name, path, simulate = dialog.chosen, dialog.cfg_path, dialog.simulate
+        if offered:
+            rigs.remember(path.parent.name, simulate)
+    engine_name = known[path.parent.name].engine if known else "widefield"
+    Engine, Window = rigs.load_class(engine_name), rigs.load_class(engine_name, window=True)
     while True:
-        engine = Engine(profiles.load(name, a.config) if name else load_config(a.config))
-        profiles.remember(name, a.config)
-        win = MainWindow(engine)
+        cfg = profiles.load(name, path) if name else load_config(path)
+        cfg["_simulate"] = simulate
+        engine = Engine(cfg)
+        profiles.remember(name, path)
+        win = Window(engine)
         win.show()
         code = app.exec()
         if win.next_profile is None:

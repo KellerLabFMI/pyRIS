@@ -1,0 +1,12 @@
+# Setup rig1-wf-optostim. Not defined yet: work through TODO.md beside this file.
+# rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
+rig:
+  title: Widefield with opto stimulation
+  engine: widefield
+  computers: []  # Windows name of the setup's PC
+  ready: false  # true once the wiring is entered; until then only simulated devices
+hardware:
+  camera: auto
+  board: auto
+  laser: auto
+  opto: true

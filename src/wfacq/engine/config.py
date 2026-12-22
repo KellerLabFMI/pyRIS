@@ -1,7 +1,7 @@
 """Settings: one YAML file, merged over built-in defaults.
 
 Everything that differs between rigs (line names, COM ports, camera serials, limits)
-lives in config/widefield.yaml. The defaults below make the program run fully simulated.
+lives in rigs/<setup>/rig.yaml; what belongs to a device itself in devices/ (see drivers/). The defaults below make the program run fully simulated.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "widefield.yaml"
+DEFAULT_CONFIG_PATH = REPO_ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml"
 
 DEFAULTS: dict = {
     "save_folder": "data",
@@ -20,10 +20,12 @@ DEFAULTS: dict = {
     "stack_id_file": "data/stackid.txt",
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
-    "hardware": {
-        "camera": "simulated",  # simulated | pco
-        "board": "simulated",  # simulated | ni
-        "laser": "simulated",  # simulated | obis | gate_only
+    "rig": {},  # title, engine, computers, ready: see wfacq/rigs.py
+    "optics_file": "config/optics.yaml",  # a rig file without this line keeps it in its own folder
+    "hardware": {  # auto | simulated | name of a file in devices/ | name of a driver: see drivers/__init__.py
+        "camera": "simulated",
+        "board": "simulated",
+        "laser": "simulated",
         "opto": True,  # False: no laser and no galvos on this rig; the board's analog outputs are not used
     },
     # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
@@ -192,17 +194,40 @@ def has_opto(cfg: dict) -> bool:
 def complete(cfg: dict) -> dict:
     """Entries of the camera list replace the defaults as a whole: add what an older file does not say."""
     for c in cfg["cameras"]:
-        c.setdefault("installed", True)
+        for key, value in {"installed": True, "serial": 0, "interface": "", "flip_x": False, "flip_y": False}.items():
+            c.setdefault(key, value)
     return cfg
 
 
-def load_config(path: str | Path | None = None) -> dict:
-    path = Path(path) if path else DEFAULT_CONFIG_PATH
+def read_rig(path: Path) -> dict:
+    """Defaults and rig file. Files of a setup are in its own folder unless the rig file says otherwise."""
     data = {}
     if path.exists():
         with open(path, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
     cfg = _merge(DEFAULTS, data)
+    if path.name == "rig.yaml":
+        if "optics_file" not in data:
+            cfg["optics_file"] = _short(path.with_name("optics.yaml"))
+        if "file" not in (data.get("calibration") or {}):
+            cfg["calibration"]["file"] = _short(path.with_name("galvo_calibration.yaml"))
+    return cfg
+
+
+def _short(p: Path) -> str:
+    p = p.resolve()
+    return p.relative_to(REPO_ROOT).as_posix() if p.is_relative_to(REPO_ROOT) else str(p)
+
+
+def rig_name(cfg: dict) -> str:
+    """Folder name of the setup, or an empty text for a settings file outside rigs/."""
+    p = Path(cfg.get("_path") or "")
+    return p.parent.name if p.name == "rig.yaml" else ""
+
+
+def load_config(path: str | Path | None = None) -> dict:
+    path = Path(path) if path else DEFAULT_CONFIG_PATH
+    cfg = read_rig(path)
     overrides = path.with_name("settings.yaml")  # written by the Settings page
     if overrides.exists():
         with open(overrides, "r", encoding="utf-8") as f:
@@ -219,8 +244,8 @@ SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "storage", "disp
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:
-    """Settings page: keep edited sections in config/settings.yaml, merged over widefield.yaml at start.
-    widefield.yaml (with its comments) is not touched. sections: top-level key -> new value.
+    """Settings page: keep edited sections in settings.yaml beside the rig file, merged over it at start.
+    The rig file (with its comments) is not touched. sections: top-level key -> new value.
     With a user profile open they go to the profile instead."""
     if cfg.get("_profile"):
         from .profiles import update
@@ -249,7 +274,7 @@ def clear_overrides(cfg: dict, keys) -> None:
 
 
 def save_session(cfg: dict) -> None:
-    """Keep the app's last settings in config/session.yaml; widefield.yaml (with its comments) is not touched.
+    """Keep the app's last settings in session.yaml beside the rig file; the rig file (with its comments) is not touched.
     With a user profile open only the session details are kept, in the profile; the rest when it is updated."""
     if cfg.get("_profile"):
         from .profiles import update

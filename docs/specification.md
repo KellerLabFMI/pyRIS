@@ -1,4 +1,4 @@
-# Widefield acquisition: design
+# pyRIS: design of the widefield engine
 
 Version 0.1, 19 December 2026. Built from Shreyas's request; structure follows the lab's FiberQuest
 (KellerLabFMI/i-fiberquest), which was used read-only as a reference.
@@ -33,6 +33,21 @@ GUI process (PyQt6, pyqtgraph)            engine/ has no Qt; usable from scripts
   disk stalls. The pco image counter in each frame's time stamp is checked for gaps; the result is in
   the `.wii`, `_frames.csv` and `_acq.json`, and shown after the recording.
 - Every device has a simulated version with the same interface.
+
+## 2a. Setups, devices and drivers (rigs.py, drivers/)
+
+- Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → `settings.yaml` and `session.yaml` (or the
+  profile) → the settings of the device in use from `devices/`. Exception: `laser.max_power_mw` is the lower one.
+- `drivers.connect` opens a device where it lives (camera and board in their processes, the laser in the engine) and
+  reports which one it is; the engine then applies the same settings, so both sides plan with the same numbers.
+- `Driver.check_identity` compares the device's own name with `match` before anything is set on it.
+- `auto` never ends in a simulated device. A laser that is missing is a `MissingLaser`, which refuses everything.
+- The NI board is taken under another name than `board.device` only when its model is defined (`match`) and it is the only
+  one of that model: the outputs of another board may belong to another program.
+- COM ports are not probed. Only a port whose USB description names the laser is opened.
+- Two cameras of different models are reported as an error: the timing is computed for one sensor.
+- `rig.engine` chooses engine and window (`ENGINES` in `rigs.py`), so another kind of setup does not touch this engine.
+- Settings that a device brings along are not stored in profiles and do not make a profile "changed".
 
 ## 3. Timing (engine/timing.py)
 
@@ -184,7 +199,7 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)
 
-Microscope set-ups live in `config/optics.yaml`: components (band-pass, multi-band, long-pass,
+Microscope set-ups live in `optics.yaml` in the folder of the setup: components (band-pass, multi-band, long-pass,
 short-pass, dichroic with an edge, or measured transmission from a CSV), the excitation filter
 for each LED, the main dichroic, and for each camera an optional splitter dichroic (transmit or
 reflect) and an emission filter. LED spectra are Gaussians from `leds[].center_nm` / `fwhm_nm`.
@@ -205,7 +220,7 @@ Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
   an element opens it in the spectrum explorer. The diagram is drawn upright (all lab microscopes
   are upright): cameras at the top, the objective looking down at the sample at the bottom. Every
   element can be dragged to match the real set-up; positions are saved per microscope in
-  config/optics.yaml under `layout` (element key -> [x, y]) and the beams are re-routed to follow.
+  optics.yaml under `layout` (element key -> [x, y]) and the beams are re-routed to follow.
   "Reset layout" removes them. The LED combiner and the laser coupling optic are
   drawn but not modelled.
 - Live state (default on): the diagram shows the configuration of the current run: which LEDs are
@@ -216,7 +231,7 @@ Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
   It runs in the GUI process only and cannot slow the camera or board processes. Fluorescence to each camera is drawn only when a lit source
   excites a chosen fluorophore whose emission reaches that camera (`optics.emission_at_cameras`).
   Off: the plan view (what the chosen channels would use).
-- Shutters (`shutters:` in config/widefield.yaml, none by default): a board DO line each, high =
+- Shutters (`shutters:` in rig.yaml, none by default): a board DO line each, high =
   open, covering `led:<index>` and/or `laser`. `auto` shutters are open for the whole board run
   (live, recording, calibration; the first trigger waits `open_ms`) and when a covered source is
   switched on by hand (aiming), closed otherwise. `manual` shutters are opened and closed from the
@@ -272,8 +287,8 @@ Pages (gui/main_window.py): Acquire, Opto stimulation, Calibration, Optics, Sess
 intensity strip, channel checkboxes and Snapshot on Acquire use only the preview frames the
 display already gets; they never touch the camera queues or the files. Engine messages carry a
 level (INFO, WARN, ERROR) for the Devices log. Session details (`session_info`) go into
-`_acq.json` under `session`. Settings writes changed sections to `config/settings.yaml`, merged
-after `widefield.yaml` and before `session.yaml` in `load_config`; device sections take effect
+`_acq.json` under `session`. Settings writes changed sections to `settings.yaml` of the setup, merged
+after `rig.yaml` and before `session.yaml` in `load_config`; device sections take effect
 after a restart because devices are opened at start.
 
 ## 8. Safety
@@ -376,9 +391,9 @@ after a restart because devices are opened at start.
 
 ## User profiles
 
-- `engine/profiles.py`, `gui/profile_dialog.py`. One YAML file per profile in `config/profiles/` (not in git) with the
-  whole configuration and the optics. Loading: defaults, then `widefield.yaml`, then the profile. "No profile" is
-  the configuration as before: `widefield.yaml`, `settings.yaml`, `session.yaml`, `optics.yaml`; an open profile never
+- `engine/profiles.py`, `gui/profile_dialog.py`. One YAML file per profile in `profiles/` of the setup (not in git) with the
+  whole configuration and the optics. Loading: defaults, then `rig.yaml`, then the profile. "No profile" is
+  the configuration as before: `rig.yaml`, `settings.yaml`, `session.yaml`, `optics.yaml`; an open profile never
   changes these files.
 - Saved at once: Apply in Settings, Save session, changes on the Optics page. Everything else with Update, or
   when closing (asked if something changed). Device settings applied but waiting for a restart are included.
@@ -388,7 +403,7 @@ after a restart because devices are opened at start.
 - The dialog lists device settings that differ from the rig's own (wiring, serials, laser limit), because a profile
   may be older than a change on the rig.
 - Changing the profile closes the engine and starts it again; not possible during a recording. Delete moves the file
-  to `config/profiles/deleted`. `_acq.json` names the profile.
+  to `profiles/deleted`. `_acq.json` names the profile.
 
 ## Long recordings in several files
 

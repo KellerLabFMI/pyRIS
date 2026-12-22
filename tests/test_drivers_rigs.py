@@ -1,0 +1,266 @@
+"""Drivers, device definitions (devices/) and setups (rigs/)."""
+
+import copy
+import time
+
+import pytest
+import yaml
+
+from wfacq import drivers, rigs
+from wfacq.engine import profiles
+from wfacq.engine.camera import Camera
+from wfacq.engine.config import DEFAULTS, complete, installed_cameras, load_config
+from wfacq.engine.engine import Engine
+from wfacq.engine.laser import Laser
+from wfacq.engine.waveforms import OutputLines
+
+
+def cfg_with(**hardware):
+    cfg = complete(copy.deepcopy(DEFAULTS))
+    cfg["hardware"].update(hardware)
+    return cfg
+
+
+@pytest.fixture
+def lab(tmp_path, monkeypatch):
+    """Three lasers of the lab, of which `lab.there` is plugged in."""
+    class Fake(Laser):
+        driver, title = "fake", "Fake laser"
+        there, closed = "", []
+
+        def open(self):
+            self.check_identity(Fake.there)
+            self.label, self.connected = Fake.there, True
+
+        def close(self):
+            Fake.closed.append(self.match)
+
+    real = drivers.drivers
+    monkeypatch.setattr(drivers, "drivers", lambda kind: {**real(kind), **({"fake": Fake} if kind == "laser" else {})})
+    monkeypatch.setattr(drivers, "DEVICE_FOLDER", tmp_path)
+    for name, power, extra in (("blue", 100, {}), ("red", 30, {}), ("hand", 10, {"automatic": False})):
+        (tmp_path / f"{name}.yaml").write_text(yaml.safe_dump(
+            {"name": f"{name} laser", "kind": "laser", "driver": "fake", "match": name, **extra,
+             "settings": {"laser": {"name": name, "max_power_mw": power}}}), encoding="utf-8")
+    return Fake
+
+
+def test_every_driver_and_device_file_can_be_used():
+    for kind, base in (("camera", Camera), ("laser", Laser)):
+        assert all(issubclass(c, base) for c in drivers.drivers(kind).values())
+    for kind in drivers.KINDS:
+        assert drivers.drivers(kind)["simulated"].simulated
+    known = drivers.devices()
+    assert known
+    for d in known.values():
+        cfg = cfg_with()
+        drivers.apply(cfg, d.id)  # its settings go into sections that exist
+        for section, values in d.settings.items():
+            have = DEFAULTS["cameras"][0] if section == "camera" else DEFAULTS[section]
+            assert not set(values) - set(have), d.id
+
+
+def test_swapped_device_is_found_with_its_own_settings(lab):
+    cfg = cfg_with(laser="auto")
+    for there, limit in (("blue", 50.0), ("red", 30.0)):  # never above the setup's own limit of 50 mW
+        lab.there = there
+        dev, _, device = drivers.connect(cfg, "laser")
+        assert (device, dev.max_mw) == (there, limit)
+        with pytest.raises(ValueError):
+            dev.set_power(limit + 1)
+    assert "blue" in lab.closed  # tried and closed before the red one was opened
+    assert cfg["laser"]["name"] == "OBIS 594"  # connect itself changes nothing
+
+
+def test_nothing_found_is_an_error_and_never_a_simulated_device(lab):
+    lab.there = "hand"  # is there, but cannot be recognised by itself
+    with pytest.raises(RuntimeError, match="no laser found.*blue laser.*red laser"):
+        drivers.connect(cfg_with(laser="auto"), "laser")
+    assert drivers.connect(cfg_with(laser="hand"), "laser")[2] == "hand"
+    with pytest.raises(RuntimeError, match="found 'hand', not red"):
+        drivers.connect(cfg_with(laser="red"), "laser")
+    with pytest.raises(ValueError, match="no device or driver"):
+        drivers.connect(cfg_with(laser="typo"), "laser")
+    cfg = cfg_with(laser="red")
+    cfg["_simulate"] = True
+    dev, _, device = drivers.connect(cfg, "laser")
+    assert dev.simulated and device == "red" and dev.max_mw == 30
+
+
+def test_device_settings_win_but_are_not_kept_in_profiles(lab, tmp_path):
+    cfg = cfg_with(laser="red")
+    drivers.apply(cfg, "red")
+    assert cfg["laser"]["name"] == "red" and cfg["_devices"] == {"laser": "red"}
+    assert drivers.fixed_settings(cfg) == {("laser", "name"): "red laser"}
+    assert "name" not in profiles.snapshot(cfg)["laser"]
+
+
+def test_engine_with_a_missing_laser_still_starts(lab, tmp_path):
+    cfg = cfg_with(laser="auto")
+    cfg.update(save_folder=str(tmp_path), stack_id_file=str(tmp_path / "id.txt"))
+    e = Engine(cfg)
+    try:
+        e.wait_ready()
+        assert e.state == "idle" and not e.laser.connected and "no laser found" in e.laser.message
+        with pytest.raises(RuntimeError, match="not connected"):
+            e.laser.set_power(1)
+        lab.there = "red"  # plugged in now
+        e.connect_devices()
+        assert e.laser.connected and e.cfg["laser"]["max_power_mw"] == 30
+    finally:
+        e.shutdown()
+
+
+@pytest.mark.parametrize("name", sorted(rigs.rigs()))
+def test_every_setup(name):
+    rig = rigs.rigs()[name]
+    assert rig.title and (rig.path.parent / "TODO.md").exists()
+    cfg = load_config(rig.path)
+    assert cfg["optics_file"] == f"rigs/{name}/optics.yaml"
+    assert cfg["calibration"]["file"] == f"rigs/{name}/galvo_calibration.yaml"
+    if not rig.available:
+        assert not rig.ready and "not written yet" in rigs.why_not(rig)
+        return
+    OutputLines.from_config(cfg)
+    for kind in drivers.KINDS:
+        drivers._candidates(cfg, kind)  # a device that does not exist is an error
+
+
+@pytest.mark.parametrize("name", [r.id for r in rigs.rigs().values() if r.available])
+def test_every_setup_records_with_simulated_devices(name, tmp_path):
+    rig = rigs.rigs()[name]
+    cfg = load_config(rig.path)
+    cfg.update(_simulate=True, save_folder=str(tmp_path), stack_id_file=str(tmp_path / "id.txt"), min_free_disk_gb=0,
+               optics_file=str(tmp_path / "optics.yaml"))
+    cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
+    cfg["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0)
+    cfg["simulation"]["prerendered"] = True
+    e = Engine(cfg)
+    try:
+        e.wait_ready()
+        assert e.state == "idle" and all(e.cam_info[i] for i in installed_cameras(cfg)) and e.board_ok
+        e.start_recording(duration_s=0.5)
+        t = time.time()
+        while e.state != "idle" and time.time() - t < 30:
+            e.poll()
+            time.sleep(0.02)
+        assert e.recordings[-1]["status"] == "Done", e.messages
+        meta = yaml.safe_load(next(tmp_path.glob("*_acq.json")).read_text(encoding="utf-8"))
+        assert meta["rig"] == name and "camera" in meta["simulated"]
+    finally:
+        e.shutdown()
+
+
+def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path):
+    from PyQt6 import QtWidgets
+
+    from wfacq.gui.profile_dialog import ProfileDialog
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    known = rigs.rigs()
+    d = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=False)
+    assert d.open_btn.isEnabled() and not d.simulate and d.cfg_path == known["rig1-wf-2c"].path
+    d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-wf-1c"))
+    assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()  # wiring not entered
+    d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-2p"))
+    assert not d.open_btn.isEnabled() and "two-photon engine" in d.info._label.text()
+    d.deleteLater()
+    app.processEvents()
+
+
+def test_setup_of_this_computer(tmp_path):
+    def make(name, **rig):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "rig.yaml").write_text(yaml.safe_dump({"rig": rig}), encoding="utf-8")
+    make("a", computers=["PC-1"], ready=True)
+    make("b", computers=["pc-2"], ready=False)
+    make("c", engine="fiber")
+    known = rigs.rigs(tmp_path)
+
+    def ids(computer):
+        offered, rig, simulate = rigs.preselect(known, tmp_path, computer)
+        return [r.id for r in offered], rig, simulate
+    assert ids("pc-1") == (["a"], "a", False)  # its own hardware, no question about the setup
+    assert ids("PC-2") == (["b"], "b", True)  # no wiring yet: never touches outputs
+    assert ids("office") == (["a", "b", "c"], "a", True)
+    rigs.remember("a", False, tmp_path)
+    assert ids("office") == (["a", "b", "c"], "a", False)
+    rigs.remember("b", False, tmp_path)
+    assert ids("office")[1:] == ("b", True)
+
+
+def _ni_with(monkeypatch, found):
+    """nidaqmx on a computer with these boards {name: model}."""
+    import sys
+    import types
+    system = types.ModuleType("nidaqmx.system")
+
+    def device(name):
+        if name not in found:
+            raise RuntimeError(f"no {name}")
+        return types.SimpleNamespace(name=name, product_type=found[name])
+    system.Device = device
+    system.System = types.SimpleNamespace(local=lambda: types.SimpleNamespace(devices=[device(n) for n in found]))
+    ni = types.ModuleType("nidaqmx")
+    ni.system = system
+    monkeypatch.setitem(sys.modules, "nidaqmx", ni)
+    monkeypatch.setitem(sys.modules, "nidaqmx.system", system)
+
+
+def test_ni_board_under_another_name_is_taken_only_if_it_is_the_defined_model(monkeypatch):
+    from wfacq.drivers.board.ni import NiBoard
+
+    def opened(match):
+        b = NiBoard(cfg_with())  # board.device: Dev1
+        b.match = match
+        b._hw_open()  # opens only: no output is written
+        return b.dev
+    _ni_with(monkeypatch, {"Dev3": "PCIe-6343", "Dev2": "USB-6001"})
+    assert opened("6343") == "Dev3"
+    with pytest.raises(RuntimeError):
+        opened("")  # model not defined: the outputs of another program are not touched
+    _ni_with(monkeypatch, {"Dev1": "USB-6001"})
+    with pytest.raises(RuntimeError, match="found 'USB-6001', not 6343"):
+        opened("6343")
+    _ni_with(monkeypatch, {"Dev2": "PCIe-6343", "Dev3": "PCIe-6343"})
+    with pytest.raises(RuntimeError):
+        opened("6343")  # two: not guessed
+
+
+def test_obis_port_is_found_and_a_wrong_laser_gets_no_settings(monkeypatch):
+    import types
+
+    import serial
+    from serial.tools import list_ports
+
+    from wfacq.drivers.laser.obis import ObisLaser
+    sent = []
+
+    class Port:
+        def __init__(self, name, *a, **k):
+            sent.append(name)
+            self.answer = b"Coherent, Inc - OBIS 473nm LX 100mW\r\n"
+
+        def reset_input_buffer(self): ...
+
+        def write(self, data):
+            sent.append(data.decode().strip())
+
+        def readline(self):
+            a, self.answer = self.answer, b""
+            return a
+
+        def close(self):
+            sent.append("closed")
+
+    def port(name, text):
+        return types.SimpleNamespace(device=name, description=text, manufacturer=None, product=None)
+    monkeypatch.setattr(serial, "Serial", Port)
+    monkeypatch.setattr(list_ports, "comports", lambda: [port("COM1", "Treadmill"), port("COM7", "Coherent OBIS")])
+    laser = ObisLaser(cfg_with())
+    laser.match = "594"
+    with pytest.raises(RuntimeError, match="not 594"):
+        laser.open()
+    assert sent == ["COM7", "*IDN?", "closed"]  # only asked for its name
+    monkeypatch.setattr(list_ports, "comports", lambda: [port("COM1", "Treadmill")])
+    with pytest.raises(RuntimeError, match="no COM port"):
+        ObisLaser(cfg_with()).open()

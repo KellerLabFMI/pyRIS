@@ -7,6 +7,7 @@ from PyQt6 import QtCore, QtWidgets
 
 from labstyle import StatusDot, icon, set_kind
 
+from ..drivers import KINDS, is_simulated
 from ..engine.board import SINE_MAX_HZ
 from . import theme
 
@@ -194,7 +195,7 @@ class DevicesPage(QtWidgets.QWidget):
         p.setFixedWidth(440)
         v = theme.body_layout(p)
         v.setSpacing(8)
-        hw = self.cfg["hardware"]
+        sim = [k for k in KINDS if is_simulated(self.cfg, k) and (k != "laser" or engine.has_opto)]
         b = self.cfg["board"]
         self.cards = {}
 
@@ -205,14 +206,14 @@ class DevicesPage(QtWidgets.QWidget):
 
         for i in engine.installed:
             cam = self.cfg["cameras"][i]
-            addr = "simulated" if hw["camera"] == "simulated" else f"{cam.get('interface', '')}, serial {cam.get('serial', 0)}"
+            addr = "simulated" if "camera" in sim else f"serial {cam.get('serial') or 'not entered'}"
             card(f"cam{i}", f"Camera {i} · {cam['suffix']}", addr)
-        card("board", "NI board", "simulated" if hw["board"] == "simulated" else b.get("device", "Dev1"))
+        card("board", "Board", "simulated" if "board" in sim else b.get("device", "Dev1"))
         if engine.has_opto:
             card("galvo", "Galvo scan head",
                  f"{b.get('device', 'Dev1')}/{b.get('galvo_x', 'ao0')}, {b.get('galvo_y', 'ao1')}")
-            laser_addr = "simulated" if hw["laser"] == "simulated" else \
-                (self.cfg["laser"].get("com_port") or "no COM port")
+            laser_addr = "simulated" if "laser" in sim else \
+                (self.cfg["laser"].get("com_port") or "port found by itself")
             card("laser", self.cfg["laser"].get("name", "Laser"), laser_addr)
         for j, led in enumerate(self.cfg["leds"]):
             card(f"led{j}", led["name"], led.get("do_line", ""))
@@ -229,9 +230,10 @@ class DevicesPage(QtWidgets.QWidget):
         row.addWidget(self.connect_btn)
         row.addStretch(1)
         v.addLayout(row)
-        sim = [k for k, val in hw.items() if val == "simulated" and (k != "laser" or engine.has_opto)]
         if sim:
-            note = QtWidgets.QLabel("Simulated: " + ", ".join(sim) + ". Change in Settings → General.")
+            note = QtWidgets.QLabel("Simulated: " + ", ".join(sim) + ". "
+                                    + ("Chosen at the start of the program." if self.cfg.get("_simulate")
+                                       else "Change in Settings → General."))
             note.setProperty("kind", "secondary")
             note.setWordWrap(True)
             v.addWidget(note)

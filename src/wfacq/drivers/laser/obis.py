@@ -1,0 +1,108 @@
+"""Coherent OBIS over its USB virtual COM port (SCPI commands)."""
+
+from __future__ import annotations
+
+import time
+
+from ...engine.laser import Laser
+
+
+class ObisLaser(Laser):
+    """Coherent OBIS. CHECK on the rig: the laser should be in DIGITAL (or MIXED) mode."""
+
+    driver, title = "obis", "Coherent OBIS"
+    label = "OBIS"
+    COMMANDS = {
+        "identity": "*IDN?",
+        "handshake_on": "SYST:COMM:HAND ON",
+        "emission_on": "SOUR:AM:STAT ON",
+        "emission_off": "SOUR:AM:STAT OFF",
+        "set_power": "SOUR:POW:LEV:IMM:AMPL {watts:.5f}",
+        "power": "SOUR:POW:LEV?",
+        "mode": "SOUR:AM:SOUR?",
+        "digital": "SOUR:AM:EXT DIG",
+        "max_power": "SOUR:POW:LIM:HIGH?",
+    }
+
+    def __init__(self, cfg: dict):
+        super().__init__(cfg)
+        self.port = None
+
+    def open(self) -> None:
+        import serial
+        name = str(self.cfg.get("com_port", "")).strip()
+        if not name:
+            name = self._find_port()
+        self.port = serial.Serial(name, 115200, timeout=0.5)
+        ident = self._query(self.COMMANDS["identity"])
+        if "OBIS" not in ident.upper():
+            self.port.close()
+            raise RuntimeError(f"The device on {name} is not an OBIS ({ident!r}).")
+        try:
+            self.check_identity(ident)
+        except RuntimeError:
+            self.port.close()
+            raise
+        self._write(self.COMMANDS["handshake_on"])
+        time.sleep(0.2)
+        self.port.reset_input_buffer()
+        self.label = ident.strip()
+        try:
+            self.max_mw = min(self.max_mw, 1000 * float(self._query(self.COMMANDS["max_power"])))
+        except ValueError:
+            pass
+        self._command(self.COMMANDS["emission_off"])
+        self._command(self.COMMANDS["digital"])
+        self.connected = True
+
+    @staticmethod
+    def _find_port() -> str:
+        """Without laser.com_port: the port whose USB description names the laser. Other ports are not opened,
+        they may belong to other devices. CHECK on the rig what an OBIS calls itself there."""
+        from serial.tools import list_ports
+        found = [p.device for p in list_ports.comports()
+                 if any(w in f"{p.description} {p.manufacturer} {p.product}".lower() for w in ("obis", "coherent"))]
+        if len(found) != 1:
+            raise RuntimeError(("no COM port names an OBIS" if not found else f"more than one laser: {', '.join(found)}")
+                               + ". Enter its port in laser.com_port.")
+        return found[0]
+
+    def close(self) -> None:
+        try:
+            super().close()
+        finally:
+            if self.port is not None:
+                self.port.close()
+                self.port = None
+
+    def _write(self, text: str) -> None:
+        self.port.write((text + "\r\n").encode("ascii"))
+
+    def _query(self, text: str) -> str:
+        self.port.reset_input_buffer()
+        self._write(text)
+        answer = ""
+        for _ in range(5):
+            line = self.port.readline().decode("ascii", errors="replace").strip()
+            if not line or line.upper() == "OK":
+                break
+            if not answer:
+                answer = line
+        return answer
+
+    def _command(self, text: str) -> None:
+        self._write(text)
+        line = self.port.readline().decode("ascii", errors="replace").strip()
+        if line.upper().startswith("ERR"):
+            raise RuntimeError(f"OBIS refused {text!r}: {line}")
+
+    def set_power(self, mw: float) -> None:
+        self.check_power(mw)
+        self._command(self.COMMANDS["set_power"].format(watts=mw / 1000.0))
+        self.power_mw = float(mw)
+
+    def set_emission(self, on: bool) -> None:
+        if self.port is None:
+            return
+        self._command(self.COMMANDS["emission_on" if on else "emission_off"])
+        self.emission = bool(on)

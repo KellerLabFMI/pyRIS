@@ -1,0 +1,140 @@
+"""pco cameras (pco.edge 4.2) through the official `pco` package."""
+
+from __future__ import annotations
+
+import time
+
+import numpy as np
+
+from ...engine.camera import Camera
+from ...engine.widfile import decode_pco_timestamp
+
+
+class PcoCamera(Camera):
+    """pco.edge 4.2 over Camera Link (ME4 frame grabber) with the official `pco` package.
+
+    Not yet run on the rig. Points to check there are marked CHECK.
+    """
+
+    driver, title = "pco", "pco camera"
+    name = "pco.edge"
+
+    def __init__(self, cfg: dict, index: int, **_):
+        super().__init__(cfg, index)
+        self.cam = None
+        self.line_time_s = float(cfg["sensor"]["line_time_us"]) * 1e-6
+        self._last_counter = None
+        self._waiting = 0
+
+    def open(self) -> dict:
+        import pco  # needs the pco.sdk runtime and the Silicon Software ME4 runtime
+
+        serial = int(self.cam_cfg.get("serial") or 0) or None
+        self.cam = pco.Camera(interface=self.cam_cfg.get("interface") or None, serial=serial)
+        self.check_identity(f"{self.cam.camera_name}")
+        desc = self.cam.description
+        self.sensor_width = int(desc["max width"])
+        self.sensor_height = int(desc["max height"])
+        try:
+            self.line_time_s = float(self.cam.sdk.get_cmos_line_timing()["line time"]) or self.line_time_s
+        except Exception:
+            pass  # CHECK: line timing may only be reported in lightsheet mode; config value is used then
+        info = {"model": f"{self.cam.camera_name}", "sensor": (self.sensor_width, self.sensor_height),
+                "line_time_s": self.line_time_s, "serial": self.cam.camera_serial,
+                "roi_steps": desc.get("roi steps"), "roi_symmetric": desc.get("roi is vert symmetric")}
+        ins = self.cfg["board"].get("camera_exposure_in") or []
+        if self.index < len(ins) and ins[self.index]:
+            info["exposure_output"] = self._set_exposure_output()
+        return info
+
+    def _set_exposure_output(self) -> str:
+        """Status Expos on SMA output #4, timing 'first line', for the board's exposure log.
+
+        pco.edge 4.2 Camera Link (user manual, 7.1 and A1.3): SMA #1 exposure trigger in, #2 acquire
+        enable in, #3 status busy out, #4 status expos out, 3.3 V LVTTL. In rolling shutter the
+        exposure signal can show the first line, all lines in common ('global'), the last line, or
+        any line exposing. 'first line' rises at the exposure start of each frame, so it follows the
+        trigger by the system delay (50-150 ns) plus at most one line time of jitter. 'global' would
+        give no pulse at all when the exposure is shorter than the readout. Uses the pco.python
+        configureHWIO_4_statusExpos call (pco.python manual 2.1.12)."""
+        try:
+            ok = self.cam.configureHWIO_4_statusExpos(True, "high level", "status expos", "first line")
+            if not ok:
+                return "this camera has no 'status expos' on SMA #4: check in Camware"
+            return "SMA #4 = Status Expos, first line, high level"
+        except Exception as error:
+            return f"could not set SMA #4 ({error}): set Status Expos, first line, in Camware"
+
+    def configure(self, roi, binning, exposure_s, mode, fps=20.0) -> None:
+        self.roi = [int(v) for v in roi]
+        self.binning = int(binning)
+        self.exposure_s = float(exposure_s)
+        self.mode = mode
+        self.fps = float(fps)
+        x0, y0, w, h = self.roi
+        b = self.binning
+        # pco ROI: 1-based, inclusive, in binned pixels. CHECK on the rig with binning 2 and 4.
+        roi_pco = (x0 // b + 1, y0 // b + 1, (x0 + w) // b, (y0 + h) // b)
+        trigger = "external exposure start & software trigger" if mode == "external" else "auto sequence"
+        s = self.cfg["sensor"]
+        conf = {
+            "exposure time": self.exposure_s,
+            "delay time": 0.0,
+            "roi": roi_pco,
+            "timestamp": s.get("timestamp", "binary"),
+            "pixel rate": int(s["pixel_rate_hz"]),
+            "trigger": trigger,
+            "acquire": "auto",
+            "binning": (b, b, "sum"),
+        }
+        self.cam.configuration = conf
+        if mode == "external":
+            # SMA #1 takes the board's trigger; a rising edge starts the exposure. A trigger that
+            # arrives while the camera is busy is ignored (manual 7.1), see exposure_log.py.
+            try:
+                self.cam.configureHWIO_1_exposureTrigger(True, "rising edge")
+            except Exception:
+                pass  # CHECK on the rig: older firmware may not offer HWIO configuration
+        if mode == "internal":
+            # free running: delay sets the frame period when exposure is shorter than readout
+            pass
+
+    def start(self) -> None:
+        self._last_counter = None
+        self.cam.record(number_of_images=int(self.cfg["sensor"]["fifo_frames"]), mode="fifo")
+
+    def read(self, timeout_s=0.5):
+        t_end = time.perf_counter() + timeout_s
+        rec = self.cam.rec
+        while True:
+            st = rec.get_status()
+            if st.get("bFIFOOverflow"):
+                raise RuntimeError("pco driver FIFO overflow: frames were lost.")
+            if st["dwProcImgCount"] > 0:
+                break
+            if time.perf_counter() > t_end:
+                return None
+            time.sleep(0.0005)
+        self._waiting = int(st["dwProcImgCount"]) - 1
+        image, meta = self.cam.image(image_index=0)  # fifo: always the oldest image
+        frame = np.asarray(image, dtype=np.uint16)
+        ts = decode_pco_timestamp(frame)
+        counter = ts["counter"] if ts else meta.get("recorder image number", 0)
+        return frame, counter
+
+    def backlog(self) -> int:
+        return self._waiting
+
+    def stop(self) -> None:
+        if self.cam is not None:
+            try:
+                self.cam.stop()
+            except Exception:
+                pass
+
+    def close(self) -> None:
+        if self.cam is not None:
+            try:
+                self.cam.close()
+            finally:
+                self.cam = None

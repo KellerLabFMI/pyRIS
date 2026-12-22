@@ -1,6 +1,6 @@
 """Settings page: a side list of sections; each section is a form with Restore defaults, Cancel and
-Apply. Applied sections are kept in config/settings.yaml (merged over widefield.yaml at start);
-widefield.yaml and its comments are not touched. Device settings take effect after a restart."""
+Apply. Applied sections are kept in settings.yaml of the setup (merged over its rig.yaml at start);
+rig.yaml and its comments are not touched. Device settings take effect after a restart."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import copy
 
 from PyQt6 import QtCore, QtWidgets
 
+from ..drivers import choices, fixed_settings
 from ..engine.config import DEFAULTS, clear_overrides, complete, installed_cameras, save_overrides
 from . import theme
 
@@ -35,6 +36,7 @@ class _Field:
     def __init__(self, path, label, kind="text", options=None, lo=None, hi=None, decimals=2, suffix="", tip=""):
         self.path, self.label, self.kind = path, label, kind
         self.options = options or []
+        self.tip = tip
         if kind == "bool":
             w = QtWidgets.QCheckBox(label)
         elif kind == "choice":
@@ -138,10 +140,9 @@ def _sections(cfg):
             _Field(("file_prefix",), "File name prefix"),
             _Field(("stack_id_file",), "Stack number file"),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
-            _Field(("hardware", "camera"), "Cameras", "choice", [("simulated", "Simulated"), ("pco", "pco.edge")]),
-            _Field(("hardware", "board"), "Board", "choice", [("simulated", "Simulated"), ("ni", "NI DAQ")]),
-            _Field(("hardware", "laser"), "Laser", "choice",
-                   [("simulated", "Simulated"), ("obis", "OBIS (serial)"), ("gate_only", "TTL gate only")]),
+            _Field(("hardware", "camera"), "Cameras", "choice", choices("camera")),
+            _Field(("hardware", "board"), "Board", "choice", choices("board")),
+            _Field(("hardware", "laser"), "Laser", "choice", choices("laser")),
             _Field(("hardware", "opto"), "Opto stimulation is on this rig (laser and galvos)", "bool",
                    tip="Off: the program works without laser and galvos, hides their pages, and does not use the "
                        "board's analog outputs."),
@@ -363,7 +364,12 @@ class SettingsPage(QtWidgets.QWidget):
             for sh in cfg.get("shutters") or []:
                 self._sh_row(sh)
         else:
+            fixed = fixed_settings(self.cfg)
             for f in spec:
+                device = fixed.get(tuple(f.path))
+                f.widget.setEnabled(device is None)
+                f.widget.setToolTip(f"Belongs to the device {device}: change it in its file in devices/"
+                                    if device else f.tip)
                 try:
                     f.load(cfg)
                 except (KeyError, IndexError, TypeError):

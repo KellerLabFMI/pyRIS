@@ -1,0 +1,18 @@
+# Setup rig2-wf-1c. Not defined yet: work through TODO.md beside this file.
+# rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
+rig:
+  title: Widefield, one camera
+  engine: widefield
+  computers: []  # Windows name of the setup's PC
+  ready: false  # true once the wiring is entered; until then only simulated devices
+hardware:
+  camera: auto
+  board: auto
+  laser: auto
+  opto: false
+cameras:
+- {suffix: ch525, serial: 0, led: 0, installed: true}
+- {suffix: ch610, serial: 0, led: 1, installed: false}  # this setup has one camera
+acquisition:
+  channel_mode: single
+  mode: simultaneous

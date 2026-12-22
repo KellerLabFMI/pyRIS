@@ -1,0 +1,198 @@
+"""NI X-series boards (e.g. PCIe-6321/6343 via nidaqmx):
+  - analog output task (galvo x, galvo y[, laser power]) with a continuous sample clock
+  - digital output task on one hardware-timed port (port0), clocked by the AO sample
+    clock, so every TTL and galvo sample share one clock
+    (a rig without opto stimulation has no galvos: the digital task then runs on its own clock
+    and the analog outputs are not touched)
+  - no regeneration: the samples are streamed in chunks from the Generator while the
+    board plays them (buffer of a few seconds), so any recording length works
+  - any underflow is an error: outputs are made safe and the run is reported as failed
+  - optional: one counter per camera counts the rising edges of the camera's exposure output
+    (board.camera_exposure_in), sampled on the same clock, so every exposure gets a board tick
+    and is matched to the trigger that started it (exposure_log.py)
+"""
+
+from __future__ import annotations
+
+import time
+
+import numpy as np
+
+from ...engine.board import Board, exposure_inputs
+from ...engine.config import has_opto
+from ...engine.exposure_log import edge_ticks
+from ...engine.waveforms import Generator
+
+
+class NiBoard(Board):
+    """Not yet run on the rig. Points to check there are marked CHECK."""
+
+    driver, title = "ni", "NI board"
+    label = "NI board"
+
+    def __init__(self, cfg: dict, exposure_queues=None, **_):
+        super().__init__(cfg, exposure_queues)
+        self.nidaqmx = None
+        self.dev = str(cfg["board"]["device"])
+        lp = cfg["laser"]
+        self.opto = has_opto(cfg)
+        self.power_line = lp.get("analog_line") if self.opto and lp.get("power_control") == "analog" else None
+
+    def _ao_names(self):
+        if not self.opto:
+            return []
+        b = self.cfg["board"]
+        names = [f"{self.dev}/{b['galvo_x']}", f"{self.dev}/{b['galvo_y']}"]
+        if self.power_line:
+            names.append(f"{self.dev}/{self.power_line}")
+        return names
+
+    def _hw_open(self):
+        import nidaqmx
+        import nidaqmx.system
+        self.nidaqmx = nidaqmx
+        try:
+            product = nidaqmx.system.Device(self.dev).product_type
+        except Exception:
+            # NI MAX gave the board another name. Only a board of the defined model is taken instead: the outputs
+            # of any other board may belong to another program.
+            names = [d.name for d in nidaqmx.system.System.local().devices
+                     if self.match and self.match.lower() in d.product_type.lower()]
+            if len(names) != 1:
+                raise
+            self.dev = names[0]
+            product = nidaqmx.system.Device(self.dev).product_type
+        self.check_identity(product)
+        self.label = f"NI {product} ({self.dev})"
+
+    def _hw_close(self):
+        pass
+
+    def _hw_static(self, word, galvo):
+        nidaqmx = self.nidaqmx
+        from nidaqmx.constants import LineGrouping
+
+        def digital():
+            with nidaqmx.Task() as do:
+                do.do_channels.add_do_chan(f"{self.dev}/port0", line_grouping=LineGrouping.CHAN_FOR_ALL_LINES)
+                do.write(int(word), auto_start=True)
+
+        def analog():
+            names = self._ao_names()
+            if not names:
+                return
+            with nidaqmx.Task() as ao:
+                for name in names:
+                    ao.ao_channels.add_ao_voltage_chan(name, min_val=-10.0, max_val=10.0)
+                # galvos, and the laser power command (if analog): 0 V unless the laser is on by hand
+                ao.write([float(galvo[0]), float(galvo[1])] + [self.static["power_v"]] * (len(names) - 2),
+                         auto_start=True)
+        # light off first, whatever happens with the analog outputs; light on only once the galvos are there
+        first, then = (analog, digital) if self.static["laser"] else (digital, analog)
+        first()
+        then()
+
+    def _hw_play(self, gen: Generator) -> None:
+        nidaqmx = self.nidaqmx
+        from nidaqmx.constants import AcquisitionType, LineGrouping, RegenerationMode
+        from nidaqmx.stream_writers import AnalogMultiChannelWriter, DigitalSingleChannelWriter
+
+        b = self.cfg["board"]
+        buf = int(self.rate * float(b["buffer_s"]))
+        chunk = int(self.rate * float(b["chunk_s"]))
+        total = gen.total_ticks
+        ao_names = self._ao_names()
+        do = nidaqmx.Task("wfacq_do")
+        ao = nidaqmx.Task("wfacq_ao") if ao_names else None
+        # one task owns the sample clock and is started last; everything else runs on that clock.
+        # CHECK on a rig without opto: digital output on its own clock, and counters on do/SampleClock
+        master = ao or do
+        clock = f"/{self.dev}/{'ao' if ao else 'do'}/SampleClock"
+        # exposure outputs: one buffered edge counter per wired camera, sampled on the same clock, so
+        # sample i of a counter is board tick i (CHECK on the rig: first sample at tick 0 or 1)
+        counters = {}
+        ctr_names = list(b.get("exposure_counters") or ["ctr0", "ctr1", "ctr2", "ctr3"])
+        try:
+            from nidaqmx.constants import Edge
+            for i, cam in enumerate(sorted(self._matchers)):
+                t = nidaqmx.Task(f"wfacq_exp{cam}")
+                counters[cam] = [t, 0, 0]  # task, samples read, last count
+                ch = t.ci_channels.add_ci_count_edges_chan(f"{self.dev}/{ctr_names[i]}", edge=Edge.RISING,
+                                                           initial_count=0)
+                ch.ci_count_edges_term = f"/{self.dev}/{exposure_inputs(self.cfg)[cam]}"
+                t.timing.cfg_samp_clk_timing(self.rate, source=clock,
+                                             sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=buf)
+        except Exception:
+            for t in (ao, do, *[st[0] for st in counters.values()]):
+                if t is not None:
+                    t.close()
+            raise
+
+        def read_counters():
+            for cam, st in counters.items():
+                t = st[0]
+                n = t.in_stream.avail_samp_per_chan
+                if n <= 0:
+                    continue
+                counts = np.asarray(t.read(number_of_samples_per_channel=n), dtype=np.int64)
+                ticks, st[2] = edge_ticks(counts, st[1], st[2])
+                st[1] += len(counts)
+                self._exp_edges(cam, ticks)
+        try:
+            aw = None
+            if ao is not None:
+                for name in ao_names:
+                    ao.ao_channels.add_ao_voltage_chan(name, min_val=-10.0, max_val=10.0)
+                ao.timing.cfg_samp_clk_timing(self.rate, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=buf)
+                ao.out_stream.regen_mode = RegenerationMode.DONT_ALLOW_REGENERATION
+                ao.out_stream.output_buf_size = buf
+                aw = AnalogMultiChannelWriter(ao.out_stream, auto_start=False)
+            # CHECK: port0 width on the rig's board (8 lines on 6321, 32 on 6343)
+            do.do_channels.add_do_chan(f"{self.dev}/port0", line_grouping=LineGrouping.CHAN_FOR_ALL_LINES)
+            do.timing.cfg_samp_clk_timing(self.rate, **({"source": clock} if ao is not None else {}),
+                                          sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=buf)
+            do.out_stream.regen_mode = RegenerationMode.DONT_ALLOW_REGENERATION
+            do.out_stream.output_buf_size = buf
+            dw = DigitalSingleChannelWriter(do.out_stream, auto_start=False)
+
+            pos = 0
+
+            def write(n):
+                nonlocal pos
+                d, a = gen.chunk(pos, n)
+                dw.write_many_sample_port_uint32(np.ascontiguousarray(d, dtype=np.uint32), timeout=10.0)
+                if aw is not None:
+                    a = a[:len(ao_names)]  # the galvo test also gives a power, which not every rig has
+                    if len(a) < len(ao_names):  # a run without the laser: its power command stays 0 V
+                        a = np.vstack([a, np.zeros((len(ao_names) - len(a), n))])
+                    aw.write_many_sample(np.ascontiguousarray(a, dtype=np.float64), timeout=10.0)
+                pos += n
+
+            write(buf)  # pre-fill; the tail of a finite run is safe samples (all low, parked)
+            for t, _, _ in counters.values():
+                t.start()  # waits for the sample clock
+            if ao is not None:
+                do.start()  # waits for the AO sample clock
+            master.start()
+            while not self._stop.is_set():
+                generated = master.out_stream.total_samp_per_chan_generated
+                self.ticks_done = min(generated, total) if total is not None else generated
+                read_counters()
+                if total is not None and generated >= total:
+                    break
+                space = master.out_stream.space_avail
+                if space >= chunk:
+                    write(chunk)
+                else:
+                    time.sleep(chunk / self.rate / 4)
+            time.sleep(0.01)
+            read_counters()  # the last exposures
+        finally:
+            for task in (ao, do, *[st[0] for st in counters.values()]):
+                if task is None:
+                    continue
+                try:
+                    task.stop()
+                except Exception:
+                    pass
+                task.close()

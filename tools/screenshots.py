@@ -92,15 +92,15 @@ class Program:
         self.work, self.shots = work, shots
         work.mkdir(parents=True)
         self.folder = work.relative_to(ROOT).as_posix()  # seen in the pictures, so without the path to it
-        rig = yaml.safe_load((ROOT / "config" / "widefield.yaml").read_text(encoding="utf-8"))
+        rig = yaml.safe_load((ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml").read_text(encoding="utf-8"))
         rig.update(save_folder=self.folder, stack_id_file=f"{self.folder}/stackid.txt",
                    optics_file=f"{self.folder}/optics.yaml", min_free_disk_gb=1)
         rig["calibration"]["file"] = f"{self.folder}/calibration.yaml"
-        rig["hardware"].update(camera="simulated", board="simulated", laser="simulated")
         rig["acquisition"]["roi"] = list(REGION)
         change(rig)
-        (work / "widefield.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
-        cfg = load_config(str(work / "widefield.yaml"))
+        (work / "rig.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
+        cfg = load_config(work / "rig.yaml")
+        cfg["_simulate"] = True  # as with the box in the start dialog: no hardware is used
         self.cfg, self.engine = cfg, Engine(cfg)
         self.w = MainWindow(self.engine)
         self.w.resize(*SIZE)
@@ -414,6 +414,14 @@ def files_and_profiles(p: Program) -> None:
 
 
 def small_rig(p: Program) -> None:
+    from wfacq import rigs
+    from wfacq.gui.profile_dialog import ProfileDialog
+    known = rigs.rigs()
+    start = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=True)
+    start.list.setCurrentRow(0)
+    start.show()
+    p.shot("start", start)
+    start.close()
     p.w.duration.setValue(4)
     p.record(5, 3)
     p.shot("one_camera_no_opto")
@@ -440,8 +448,8 @@ def main() -> None:
     try:
         shots = WORK / "shots"
         shots.mkdir(parents=True)
-        for name, change, parts in (("rig", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
-                                    ("small_rig", one_camera, (small_rig,))):
+        for name, change, parts in (("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
+                                    ("rig2-wf-1c", one_camera, (small_rig,))):
             p = Program(WORK / name, shots, change)
             try:
                 for part in parts:

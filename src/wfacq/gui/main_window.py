@@ -7,19 +7,20 @@ The look comes from labstyle (see theme.py); this file has no colours, fonts or 
 
 from __future__ import annotations
 
+import copy
 import shutil
 import time
 from collections import deque
 from dataclasses import replace
-from pathlib import Path
 
 import numpy as np
 
 import pyqtgraph as pg
 from PyQt6 import QtCore, QtGui, QtWidgets
 
+from ..drivers import fixed_settings
 from ..engine import profiles
-from ..engine.config import resolve_path
+from ..engine.config import resolve_path, rig_name
 from ..engine.files import drive_use, recording_folders
 from ..engine.timing import MODES, Roi, channels_from_config, diagram, full_roi
 from .calib_tab import CalibTab
@@ -144,7 +145,7 @@ class MainWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.engine = engine
         self.cfg = engine.cfg
-        self.setWindowTitle("Widefield acquisition")
+        self.setWindowTitle(f"pyRIS {rig_name(self.cfg)}".strip())
         self.resize(1700, 1000)
         self._placing = None
         self._sched = None
@@ -281,7 +282,8 @@ class MainWindow(QtWidgets.QMainWindow):
         h = QtWidgets.QFrame()
         h.setProperty("kind", "bar")
         lay = QtWidgets.QHBoxLayout(h)
-        lay.addWidget(QtWidgets.QLabel("Widefield acquisition"))
+        simulated = " (simulated)" if self.cfg.get("_simulate") else ""
+        lay.addWidget(QtWidgets.QLabel((rig_name(self.cfg) or "Widefield acquisition") + simulated))
         self.state_dot = StatusDot("idle", "Idle")
         lay.addWidget(self.state_dot)
         self.counter = theme.label("", "numbers")
@@ -1203,7 +1205,15 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------------ user profile
     def _profile_changed(self) -> bool:
-        return profiles.comparable(profiles.snapshot(self.cfg)) != self._kept
+        # settings that a device brings along (it may have been found after the start) are no change by the user
+        fixed = fixed_settings(self.cfg)
+        now, kept = profiles.comparable(profiles.snapshot(self.cfg)), copy.deepcopy(self._kept)
+        for path in fixed:
+            for settings in (now, kept):
+                for k in path[:-1]:
+                    settings = settings[k]
+                settings.pop(path[-1], None)
+        return now != kept
 
     def _show_profile(self):
         name = self.cfg.get("_profile")

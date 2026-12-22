@@ -4,7 +4,7 @@
 current: Widefield dual camera
 microscopes:
 - name: Widefield dual camera
-  notes: 'Example set-up: edit to match the rig (Optics tab or config/optics.yaml).'
+  notes: 'Example set-up: edit to match the rig (Optics tab).'
   components:
   - name: ET470/40x
     type: bandpass

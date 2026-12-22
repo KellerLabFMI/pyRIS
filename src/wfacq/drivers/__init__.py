@@ -1,0 +1,159 @@
+"""Device drivers: one file per kind of hardware, found by themselves.
+
+  drivers/camera/   classes of engine.camera.Camera
+  drivers/board/    classes of engine.board.Board
+  drivers/laser/    classes of engine.laser.Laser
+
+A new driver is a new file here with one class that has its own `driver` name. Nothing else has to be changed.
+
+The hardware of the lab is defined in devices/*.yaml: which driver a device needs and the settings that belong to
+the device itself (sensor, line time, highest power). A rig file says under `hardware` for camera, board and laser:
+
+  auto          the first defined device that answers (never a simulated one)
+  <device>      this one, by the name of its file in devices/
+  <driver>      this driver, with the settings of the rig file
+  simulated     no hardware
+
+No Qt in here.
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib
+import pkgutil
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from ..engine.config import REPO_ROOT
+
+KINDS = ("camera", "board", "laser")
+DEVICE_FOLDER = REPO_ROOT / "devices"
+SIMULATED = "simulated"
+AUTO = "auto"
+
+
+@dataclass(frozen=True)
+class Device:
+    """One file in devices/."""
+    id: str
+    name: str
+    kind: str
+    driver: str
+    match: str = ""  # the device's own name must contain this
+    automatic: bool = True  # False: cannot be recognised, only used when a rig file names it
+    settings: dict = field(default_factory=dict)  # section -> values; 'camera' is the entry of this camera
+
+
+def drivers(kind: str) -> dict:
+    """Driver name -> class, of every file in drivers/<kind>/."""
+    if kind not in KINDS:
+        raise ValueError(f"There is no kind of device called {kind!r}.")
+    out = {}
+    for m in pkgutil.iter_modules([str(Path(__file__).parent / kind)]):
+        module = importlib.import_module(f"{__name__}.{kind}.{m.name}")
+        for cls in vars(module).values():
+            if isinstance(cls, type) and cls.__module__ == module.__name__ and cls.__dict__.get("driver"):
+                if cls.driver in out:
+                    raise ValueError(f"Two {kind} drivers are called {cls.driver}.")
+                out[cls.driver] = cls
+    return out
+
+
+def devices(kind: str | None = None, folder: Path | None = None) -> dict:
+    """Device id -> Device, sorted by id."""
+    out = {}
+    for p in sorted(Path(folder or DEVICE_FOLDER).glob("*.yaml")):
+        data = yaml.safe_load(p.read_text(encoding="utf-8"))
+        try:
+            d = Device(id=p.stem, **data)
+        except TypeError as error:
+            raise ValueError(f"devices/{p.name}: {error}") from None
+        if d.kind not in KINDS or d.driver not in drivers(d.kind):
+            raise ValueError(f"devices/{p.name}: there is no {d.kind} driver {d.driver!r}.")
+        if kind in (None, d.kind):
+            out[d.id] = d
+    return out
+
+
+def choices(kind: str) -> list[tuple[str, str]]:
+    """(value, words) for the settings."""
+    out = [(AUTO, "Found automatically"), (SIMULATED, "Simulated")]
+    out += [(d.id, d.name) for d in devices(kind).values()]
+    return out + [(n, f"{c.title} (driver only)") for n, c in drivers(kind).items() if n != SIMULATED]
+
+
+def is_simulated(cfg: dict, kind: str) -> bool:
+    return bool(cfg.get("_simulate")) or cfg["hardware"][kind] == SIMULATED
+
+
+def _candidates(cfg: dict, kind: str) -> list[tuple]:
+    """(Device or None, class) to try, in this order."""
+    choice, known = cfg["hardware"][kind], drivers(kind)
+    if is_simulated(cfg, kind):  # with the settings of the device it stands for, if the rig names one
+        return [(devices(kind).get(choice), known[SIMULATED])]
+    defined = devices(kind)
+    if choice == AUTO:
+        return [(d, known[d.driver]) for d in defined.values() if d.automatic]
+    if choice in defined:
+        return [(defined[choice], known[defined[choice].driver])]
+    if choice in known:
+        return [(None, known[choice])]
+    raise ValueError(f"hardware.{kind}: there is no device or driver called {choice!r}.")
+
+
+def apply(cfg: dict, device_id: str, index: int = 0) -> None:
+    """Put the settings that belong to a device into cfg. They win over the rig file, because they change with the
+    device; only laser.max_power_mw is the lower one of the two."""
+    d = devices().get(device_id)
+    if d is None:
+        return
+    for section, values in copy.deepcopy(d.settings).items():
+        if section == "camera":
+            cfg["cameras"][index].update(values)
+            continue
+        if section == "laser" and "max_power_mw" in values:
+            values["max_power_mw"] = min(float(values["max_power_mw"]), float(cfg["laser"]["max_power_mw"]))
+        cfg[section].update(values)
+    cfg.setdefault("_devices", {})[f"{d.kind} {index}" if d.kind == "camera" else d.kind] = d.id
+
+
+def fixed_settings(cfg: dict) -> dict:
+    """(section, key) or ("cameras", index, key) -> name of the device in use that sets it."""
+    out, known = {}, devices()
+    for slot, device_id in (cfg.get("_devices") or {}).items():
+        d = known.get(device_id)
+        for section, values in (d.settings if d else {}).items():
+            for key in values:
+                if (section, key) == ("laser", "max_power_mw"):
+                    continue  # the rig may set a lower one
+                path = ("cameras", int(slot.split()[1]), key) if section == "camera" else (section, key)
+                out[path] = d.name
+    return out
+
+
+def connect(cfg: dict, kind: str, index: int = 0, **links):
+    """Open the device that the rig file asks for. Returns (driver object, what its open() gave, device id or "").
+    With 'auto' the defined devices are tried one after the other. RuntimeError with the reasons if none opens."""
+    problems = []
+    for d, cls in _candidates(cfg, kind):
+        own = copy.deepcopy(cfg)
+        if d is not None:
+            apply(own, d.id, index)
+        dev = cls(own, index, **links) if kind == "camera" else cls(own, **links)
+        if d is not None and not cls.simulated:
+            dev.match = d.match
+        try:
+            return dev, dev.open(), d.id if d is not None else ""
+        except Exception as error:
+            problems.append((d.name if d is not None else cls.title, str(error)))
+            try:
+                dev.close()
+            except Exception:
+                pass
+    if len(problems) == 1:
+        raise RuntimeError(problems[0][1])
+    raise RuntimeError(f"no {kind} found. " + "; ".join(f"{n}: {e}" for n, e in problems) if problems
+                       else f"no {kind} is defined in devices/")

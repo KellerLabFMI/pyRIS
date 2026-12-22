@@ -263,7 +263,7 @@ DEFAULT_OPTICS = {
     "current": "Widefield dual camera",
     "microscopes": [{
         "name": "Widefield dual camera",
-        "notes": "Example set-up: edit to match the rig (Optics tab or config/optics.yaml).",
+        "notes": "Example set-up: edit to match the rig (Optics tab).",
         "components": [
             {"name": "ET470/40x", "type": "bandpass", "bands": [[450, 490]]},
             {"name": "ET560/40x", "type": "bandpass", "bands": [[540, 580]]},
@@ -294,7 +294,7 @@ def optics_path(cfg: dict) -> Path:
 
 
 def load_optics(cfg: dict) -> dict:
-    """The microscope set-ups: of the open user profile, else (or if it has none) config/optics.yaml."""
+    """The microscope set-ups: of the open user profile, else (or if it has none) optics.yaml of the setup."""
     if cfg.get("_profile"):
         from .profiles import read
         own = read(cfg["_profile"], cfg.get("_path")).get("optics")

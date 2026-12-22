@@ -1,0 +1,19 @@
+# pco.edge 4.2, Camera Link. Used by every setup whose camera is 'auto' or 'pco-edge-42-cl'.
+name: pco.edge 4.2 CL
+kind: camera
+driver: pco
+match: edge 4.2  # the camera's own name must contain this. CHECK on the rig; the Devices page shows the name it gives
+settings:
+  camera:
+    interface: Camera Link ME4
+  sensor:
+    width: 2048
+    height: 2048
+    line_time_us: 9.76  # fast scan; the value that the camera reports is used when it does
+    dual_half_readout: true
+    roi_x_step: 4
+    roi_y_step: 2
+    roi_symmetric_vertical: true
+    pixel_rate_hz: 272250000
+    timestamp: binary
+    frame_overhead_us: 20

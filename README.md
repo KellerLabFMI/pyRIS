@@ -1,27 +1,73 @@
-# Widefield acquisition
+# pyRIS
 
-Acquisition software for the dual-camera high speed widefield microscope:
+Acquisition software for the lab's imaging setups: widefield, fibre photometry and two-photon.
 
-- two pco.edge 4.2 cameras (Camera Link), each with its own excitation LED
-- two TTL-controlled LEDs (up to 1 kHz)
-- an opto laser (Coherent OBIS, or any laser with a TTL input) aimed by a Thorlabs galvo scan head
-- one NI board as the master clock for every camera trigger, LED, laser pulse and galvo sample
+One program for all of them. Every device has its own driver, every setup its own folder, and the program finds by
+itself which setup it is on and which hardware is there. **Working now: the widefield engine.** The two-photon and fibre
+photometry engines are not written yet. Everything has been tested with simulated devices only, nothing on a rig so far.
 
-It runs fully simulated on any Windows PC, so everything can be tried away from the rig.
+## Setups
+
+| Setup | What | Engine | State | To do |
+|---|---|---|---|---|
+| rig1-wf-2c | widefield, two pco.edge 4.2, two LEDs, opto laser with galvos | widefield | wiring entered, not yet run on the rig | [list](rigs/rig1-wf-2c/TODO.md) |
+| rig1-wf-optostim | widefield with opto stimulation | widefield | simulated only, hardware not entered | [list](rigs/rig1-wf-optostim/TODO.md) |
+| rig1-wf-1c-4x | widefield, one camera, 4x | widefield | simulated only, hardware not entered | [list](rigs/rig1-wf-1c-4x/TODO.md) |
+| rig2-wf-1c | widefield, one camera | widefield | simulated only, hardware not entered | [list](rigs/rig2-wf-1c/TODO.md) |
+| rig2-2p | two-photon | not written yet | cannot start | [list](rigs/rig2-2p/TODO.md) |
+| rig4-2p | two-photon | not written yet | cannot start | [list](rigs/rig4-2p/TODO.md) |
+| rig8-wf | widefield | widefield | simulated only, hardware not entered | [list](rigs/rig8-wf/TODO.md) |
+| rig8-fiber | fibre photometry | not written yet | cannot start | [list](rigs/rig8-fiber/TODO.md) |
 
 ## Start
 
 ```
-uv sync                    # development PC (simulated hardware)
+uv sync                    # development PC (simulated devices)
 uv sync --extra hardware   # rig PC: adds the pco package
-uv run python -m wfacq.main   # the program (or: uv run wfacq)
+uv run wfacq               # the program
+uv run wfacq --rig rig2-wf-1c --simulate   # a certain setup, without hardware
 uv run pytest              # tests
 ```
 
-Python packages come from PyPI through uv (no conda). On the rig you also need the pco.sdk with
-the Silicon Software (Basler) ME4 Camera Link runtime, and the NI-DAQmx driver.
-Then set `hardware:` in [config/widefield.yaml](config/widefield.yaml) to `pco`, `ni` and `obis`,
-and check the line names and COM port there.
+Python packages come from PyPI through uv (no conda). On a pco setup you also need the pco.sdk with the Silicon Software
+(Basler) ME4 Camera Link runtime, and on every setup the NI-DAQmx driver.
+
+On the PC of a setup (its Windows name is under `computers` in the setup's `rig.yaml`) the program selects this setup and
+its hardware. On any other PC it offers all setups, with simulated devices.
+
+![Start](docs/screenshots/start.png)
+
+## Setups, devices and drivers
+
+| Where | What it says | Example |
+|---|---|---|
+| `rigs/<setup>/rig.yaml` | which kinds of devices the setup has, how they are wired, start values | LED 470 is on port0/line2 |
+| `devices/<device>.yaml` | one device of the lab: its driver, how to recognise it, the settings that belong to it | pco.edge 4.2: 2048 x 2048, 9.76 µs per line |
+| `src/wfacq/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco_edge.py`, `ni.py`, `obis.py` |
+| `src/wfacq/rigs.py` | which engine and window a setup type uses | widefield |
+
+**Swapping a camera, board or laser** for another one of the lab needs no change: with `hardware: {camera: auto, ...}` the
+program tries the devices in `devices/` one after the other at the start, takes the first that answers with the right
+name, and uses its settings. If none answers it says so; it never uses a simulated device instead. The highest laser power
+is always the lower one of device and setup.
+
+What cannot say who it is has to be entered in `rig.yaml` when it is swapped: LEDs, galvos, shutters and filters, and the
+serial numbers of two equal cameras (otherwise nothing tells which one sees which channel).
+
+- **New device of a known maker**: copy a file in `devices/`.
+- **New maker**: one file in `src/wfacq/drivers/<kind>/` with a class that has its own `driver` name and the methods of
+  `engine/camera.py`, `engine/board.py` or `engine/laser.py`; then its file in `devices/`. Nothing else has to be changed.
+- **New setup**: a folder in `rigs/` with `rig.yaml` and `TODO.md`. With `ready: false` it only runs simulated, so outputs
+  whose wiring nobody has entered are never switched.
+
+Settings, profiles, session and galvo calibration made on a setup are kept in its folder and not in git.
+
+# The widefield engine
+
+- one or two cameras (pco.edge 4.2, Camera Link), each with its own excitation LED
+- TTL-controlled LEDs (up to 1 kHz)
+- optional opto laser (Coherent OBIS, or any laser with a TTL input) aimed by a Thorlabs galvo scan head
+- one NI board as the master clock for every camera trigger, LED, laser pulse and galvo sample
 
 ## Look
 
@@ -46,7 +92,7 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   `<save folder>/snapshots`.
 - **Session**: mouse ID (required, checked), experimenter (remembered list), project, experiment,
   awake or anesthetized, notes. Saved with every recording under `session` in its `_acq.json` (the
-  `.wid` / `.wii` files are unchanged), and remembered in `config/session.yaml`. Recording without a
+  `.wid` / `.wii` files are unchanged), and remembered in `session.yaml` of the setup. Recording without a
   saved session asks first. The table lists today's recordings in the save folder with their status.
 - **Devices**: a card per camera, the board, galvos, laser, LEDs and shutters with address and
   status; Rescan and Connect all; the log with INFO, WARN and ERROR. **Test outputs** switches every light
@@ -57,10 +103,10 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   Settings, Cameras ("Camera 1 is on this rig"), then restart. The pages and choices that need them disappear.
 - **Settings**: a side list (General, Cameras, LEDs, Laser, Galvo, Board, Shutters, Storage,
   Display) with Restore defaults, Cancel and Apply. Applied sections are kept in
-  `config/settings.yaml`, which is read over `widefield.yaml` at start (so the comments in
-  `widefield.yaml` stay). Storage and Display apply at once; device settings after a restart.
+  `settings.yaml` in the setup's folder, which is read over `rig.yaml` at start (so the comments in
+  `rig.yaml` stay). A setting that belongs to a device is grey: change it in `devices/`. Storage and Display apply at once; device settings after a restart.
 - **Profiles**: at every start the program asks which user profile to open. A profile holds all settings
-  (imaging, channels, folders, colours, devices, optics, experimenter), as one file in `config/profiles/`.
+  (imaging, channels, folders, colours, devices, optics, experimenter), as one file in `profiles/` of the setup.
   The profile button in the top bar updates it, saves the present settings under a new name, or changes to
   another profile (the devices are then opened again). Closing asks when settings were changed. Mouse ID,
   notes and the stimulation plan are never part of a profile. `uv run wfacq --profile NAME` skips the question.
@@ -112,9 +158,9 @@ More pictures are in `docs/screenshots`. All of them are made by `uv run python 
 | Galvo calibration with a fluorescent slide: galvo volts ↔ camera pixels, plus camera-to-camera registration | "Calibration" page |
 | Click on the image to aim the galvos; test pulse on a target | both tabs |
 | Channels: separate cameras (one channel each), a single channel, or one camera with LEDs multiplexed frame by frame (one .wid per channel, with a warning about the shared emission filter) | "Channels" in "Imaging timing" |
-| Optics: filters and dichroics of each microscope (bands, edges, blocking, or measured CSV), light paths per LED and camera, fluorophore / opsin spectra (built-in approximations or imported CSV, for example from FPbase) and an assessment of excitation, collection, crosstalk, excitation and laser bleed-through, and opsin activation | "Optics" tab, `config/optics.yaml` |
+| Optics: filters and dichroics of each microscope (bands, edges, blocking, or measured CSV), light paths per LED and camera, fluorophore / opsin spectra (built-in approximations or imported CSV, for example from FPbase) and an assessment of excitation, collection, crosstalk, excitation and laser bleed-through, and opsin activation | "Optics" tab, `optics.yaml` of the setup |
 | Light-path diagram of the microscope, drawn upright, with draggable elements saved per microscope (beams in the colour they carry, transmission curve on each element) and a spectrum explorer to overlay any dye, LED, filter, camera path or the laser, linear or log | "Optics" tab, "Light path" and "Spectrum explorer" |
-| The light path follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters open or closed (optional automatic or manual shutters on board lines), cameras live or recording | "Light path", `shutters:` in `config/widefield.yaml` |
+| The light path follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters open or closed (optional automatic or manual shutters on board lines), cameras live or recording | "Light path", `shutters:` in `rig.yaml` |
 | Lab GUI style (`labstyle/`), state in words in the top bar, problem strip | whole window |
 | Pseudocolour for each channel (default ch525 green, ch610 red), the same in live, recording, playback and opto; the recording ROI fills the view, with one grey full-frame thumbnail for all channels at the bottom right | colour button above each image |
 | Session details saved with every recording; today's recordings | Session page |

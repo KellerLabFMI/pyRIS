@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PyQt6 import QtCore, QtWidgets
 
 from ..engine import optics as om
 from ..engine import profiles
+from .. import rigs as rigs_mod
 from ..engine.config import load_config
 from labstyle import SIZE, icon, set_kind
 
@@ -53,20 +56,35 @@ def ask_name(parent, title: str, cfg_path, text: str = "") -> str:
 
 
 class ProfileDialog(QtWidgets.QDialog):
-    """List of profiles. After accept(), chosen is the name, or "" for the rig's own settings."""
+    """List of profiles. After accept(), chosen is the name, or "" for the rig's own settings.
+    At the start of the program also the setup (rigs: those to offer) and whether its devices are simulated:
+    cfg_path and simulate have the choice."""
 
-    def __init__(self, cfg_path=None, current: str | None = None, parent=None):
+    def __init__(self, cfg_path=None, current: str | None = None, parent=None, rigs=(), simulate: bool = False):
         super().__init__(parent)
         self.cfg_path = cfg_path
         self.open_now = current  # the profile in use ("": none); None at the start of the program
         self.chosen = ""
         starting = current is None
-        self.setWindowTitle("Widefield acquisition: choose a profile")
+        self.rigs, self.simulate = {r.id: r for r in rigs}, simulate
+        self.setWindowTitle("pyRIS: choose a setup and a profile" if rigs else "pyRIS: choose a profile")
         self.setMinimumSize(620, 480)
         gap = SIZE["gap"]
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(2 * gap, 2 * gap, 2 * gap, 2 * gap)
         lay.setSpacing(gap)
+        if self.rigs:
+            self.rig_box = QtWidgets.QComboBox()
+            for r in self.rigs.values():
+                self.rig_box.addItem(f"{r.id}: {r.title}", r.id)
+            now = self.rig_box.findData(Path(cfg_path).parent.name) if cfg_path else 0
+            self.rig_box.setCurrentIndex(max(0, now))
+            self.sim_box = QtWidgets.QCheckBox("Simulated devices (no hardware is used)")
+            self.sim_box.setChecked(simulate)
+            lay.addWidget(theme.form_field("Setup", self.rig_box))
+            lay.addWidget(self.sim_box)
+            self.rig_box.currentIndexChanged.connect(self._rig_chosen)
+            self.sim_box.clicked.connect(self._rig_chosen)
         lay.addWidget(QtWidgets.QLabel("Which settings do you want to use?"))
         lay.addWidget(theme.label("A profile holds all settings: imaging, channels, folders, colours, devices, optics "
                                   "and experimenter. Mouse ID, notes and stimulation plan are not part of it.",
@@ -98,7 +116,21 @@ class ProfileDialog(QtWidgets.QDialog):
         row.addWidget(self.cancel_btn)
         row.addWidget(self.open_btn)
         lay.addLayout(row)
-        self._fill(profiles.last_used(cfg_path) if starting else current)
+        if self.rigs:
+            self._rig_chosen()
+        else:
+            self._fill(profiles.last_used(cfg_path) if starting else current)
+
+    def _rig_chosen(self, *_):
+        rig = self.rigs[self.rig_box.currentData()]
+        if not rig.ready:
+            self.sim_box.setChecked(True)
+        self.sim_box.setEnabled(rig.ready)
+        self.sim_box.setToolTip("" if rig.ready else f"The wiring of this setup is not entered yet: "
+                                                     f"rigs/{rig.id}/TODO.md")
+        self.simulate = self.sim_box.isChecked()
+        self.cfg_path = rig.path
+        self._fill(profiles.last_used(rig.path))
 
     def _fill(self, select: str):
         self.list.clear()
@@ -121,8 +153,14 @@ class ProfileDialog(QtWidgets.QDialog):
         name = self._name()
         self.delete_btn.setEnabled(bool(name) and name != self.open_now)
         self.open_btn.setEnabled(True)
+        rig = self.rigs[self.rig_box.currentData()] if self.rigs else None
+        self.new_btn.setEnabled(rig is None or rig.available)
+        if rig is not None and not rig.available:
+            self.info.set("warning", rigs_mod.why_not(rig))
+            self.open_btn.setEnabled(False)
+            return
         if not name:
-            text = "Settings from config/widefield.yaml and the last use without a profile."
+            text = "Settings from the rig file and the last use without a profile."
             if self.list.count() == 1:
                 text += " There are no profiles yet: New profile makes one from these."
             self.info.set("idle", text)
@@ -159,7 +197,7 @@ class ProfileDialog(QtWidgets.QDialog):
         name = self._name()
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Delete profile",
                                     f"Delete the profile {name}?", parent=self)
-        box.setInformativeText("Recordings are not touched. The file is moved to config/profiles/deleted.")
+        box.setInformativeText("Recordings are not touched. The file is moved to the folder profiles/deleted of this setup.")
         go = box.addButton("Delete profile", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
         set_kind(go, "danger")
         keep = box.addButton("Keep", QtWidgets.QMessageBox.ButtonRole.RejectRole)

@@ -1,7 +1,7 @@
 [project]
 name = "wfacq"
 version = "0.1.0"
-description = "High speed dual-camera widefield acquisition with LED alternation and galvo-targeted optogenetics"
+description = "pyRIS: acquisition for the lab's widefield, fibre photometry and two-photon setups"
 readme = "README.md"
 # The official pco package supports Python up to 3.12.
 requires-python = ">=3.12,<3.13"
@@ -25,6 +25,7 @@ hardware = [
 
 [project.scripts]
 wfacq = "wfacq.main:main"
+pyris = "wfacq.main:main"
 wfacq-compress = "wfacq.engine.compression:main"
 
 [dependency-groups]

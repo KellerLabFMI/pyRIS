@@ -194,20 +194,22 @@ class PreviewFeeder:
 def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger_queue=None, static_state=None,
                   exposure_queue=None):
     from .calibration import find_spot, image_to_sensor
-    from .camera import create_camera
     from .widfile import check_counters
+    from ..drivers import connect
 
     _high_priority()
     src = f"cam{index}"
     preview = Preview(preview_name, max_pixels, create=False)
-    cam = create_camera(cfg, index, trigger_queue=trigger_queue, static_state=static_state)
+    cam = None
 
     def send(kind, data=None):
         status_q.put((src, kind, data))
 
     def open_camera():
+        nonlocal cam
         try:
-            info = cam.open()
+            cam, info, device = connect(cfg, "camera", index, trigger_queue=trigger_queue, static_state=static_state)
+            info = {**info, "device": device}
             send("opened", info)
             return info
         except Exception as error:
@@ -250,7 +252,8 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
                 pass
             _keep_awake(False)
     try:
-        cam.close()
+        if cam is not None:
+            cam.close()
     finally:
         preview.close()
         if _program_gone():
@@ -439,7 +442,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
 
 
 def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_queues=None):
-    from .board import create_board
+    from ..drivers import connect
 
     _high_priority()
     board = None
@@ -451,10 +454,10 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
     def open_board():
         nonlocal board
         try:
-            board = create_board(cfg, trigger_queues=trigger_queues, static_state=static_state,
-                                 exposure_queues=exposure_queues)
+            board, label, device = connect(cfg, "board", trigger_queues=trigger_queues, static_state=static_state,
+                                           exposure_queues=exposure_queues)
             board.on_sweep_error = sweep_failed
-            send("opened", board.open())
+            send("opened", {"label": label, "device": device})
         except Exception as error:
             board = None
             send("open_failed", str(error))

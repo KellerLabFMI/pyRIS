@@ -1,6 +1,7 @@
-# Widefield acquisition
+# pyRIS
 
-Dual pco.edge 4.2 widefield acquisition with alternating LEDs and galvo-targeted optogenetics.
+Acquisition software for all imaging setups of the lab (repository KellerLabFMI/pyRIS, package `wfacq`). The widefield
+engine works; two-photon and fibre photometry are planned (`rigs/*/TODO.md`).
 Design and decisions: `docs/specification.md`. Read the relevant section before changing a module.
 
 ## Environment
@@ -21,4 +22,7 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 - `.wid` files must stay byte-compatible with the lab format (see `engine/widfile.py`). Never modify raw data in `D:\RawData`.
 - Laser off and galvos parked on stop, error and close. Never exceed `laser.max_power_mw`; refuse, do not clip.
 - After a visible change of the GUI, run `tools/screenshots.py` and commit the pictures with the change.
+- Hardware is only touched in `src/wfacq/drivers/`, one file per kind of device. Settings of a device belong in
+  `devices/`, wiring in `rigs/<setup>/rig.yaml`. Never fall back from missing hardware to a simulated device.
+- Do not guess hardware or wiring of a setup: what is not known goes into its `TODO.md`, and `ready` stays false.
 - Every device has a simulated version; keep them in step with the real ones.

@@ -21,7 +21,7 @@ def test_no_colour_codes_style_sheets_or_fonts_outside_labstyle():
 
 def test_engine_has_no_widgets_no_labstyle_and_no_gui_code():
     pattern = re.compile(r"QtWidgets|labstyle|from \.\.gui|wfacq\.gui")
-    found = [str(p.relative_to(ROOT)) for p in _files(SRC / "engine") if pattern.search(p.read_text(encoding="utf-8"))]
+    found = [str(p.relative_to(ROOT)) for p in _files(SRC / "engine") + _files(SRC / "drivers") if pattern.search(p.read_text(encoding="utf-8"))]
     assert not found, found
 
 

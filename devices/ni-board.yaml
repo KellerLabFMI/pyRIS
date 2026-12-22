@@ -1,0 +1,7 @@
+# Any NI board with a hardware-timed port0 (M or X series) as the clock of a setup.
+# One file per board model, with its model name as 'match', is better: then the board is also found when NI MAX gave
+# it another name than board.device, and a wrong board is refused.
+name: NI board
+kind: board
+driver: ni
+settings: {}

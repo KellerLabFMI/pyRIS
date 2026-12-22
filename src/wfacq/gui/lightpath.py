@@ -3,7 +3,7 @@ down at the sample below): LEDs and their excitation filters, the main dichroic,
 sample, the opto laser, the camera splitter and emission filters.
 
 Every element can be dragged to match the real set-up; positions are kept per microscope in
-config/optics.yaml (`layout`), and the beams follow. "Reset layout" goes back to the default.
+optics.yaml (`layout`), and the beams follow. "Reset layout" goes back to the default.
 
 Beams are drawn in the colour of the light they carry. Each optical element shows a small curve of
 the transmission (or reflection) that the beam actually uses; click an element to show it in the

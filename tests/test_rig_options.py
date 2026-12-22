@@ -11,7 +11,9 @@ import types
 import numpy as np
 import pytest
 
-from wfacq.engine.board import NiBoard, SimulatedBoard, hand_outputs
+from wfacq.drivers.board.ni import NiBoard
+from wfacq.drivers.board.simulated import SimulatedBoard
+from wfacq.engine.board import hand_outputs
 from wfacq.engine.config import REPO_ROOT, complete, load_config
 from wfacq.engine.engine import Engine
 from wfacq.engine.timing import AcqParams, Roi, SensorModel, solve

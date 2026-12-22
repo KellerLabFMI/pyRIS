@@ -1,4 +1,4 @@
-# Widefield acquisition
+# pyRIS
 
 The rules of this project are in `CLAUDE.md`; design and decisions are in `docs/specification.md`.
 

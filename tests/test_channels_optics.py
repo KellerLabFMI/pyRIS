@@ -115,7 +115,7 @@ def test_shutters_in_waveform():
 
 
 def test_simulated_board_shutter_blocks_light():
-    from wfacq.engine.board import SimulatedBoard
+    from wfacq.drivers.board.simulated import SimulatedBoard
     from wfacq.engine.waveforms import Generator
     cfg = cfg_with("separate")
     cfg["shutters"] = [{"name": "LED shutter", "line": "port0/line7", "mode": "manual", "covers": ["led:0"]}]

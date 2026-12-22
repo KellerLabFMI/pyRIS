@@ -1,10 +1,10 @@
-"""User profiles: every setting of the program under one name, in config/profiles/<name>.yaml.
+"""User profiles: every setting of the program under one name, in profiles/<name>.yaml of the setup.
 
 A profile holds the whole configuration and the microscope set-up of the Optics page. It never holds
 what belongs to one animal or one experiment: mouse ID, session notes and the stimulation plan (which
 would switch on the laser in the next recording). The galvo calibration stays the rig's.
 
-While a profile is open (cfg["_profile"]), widefield.yaml, settings.yaml, session.yaml and optics.yaml
+While a profile is open (cfg["_profile"]), rig.yaml, settings.yaml, session.yaml and optics.yaml
 are not changed: Apply in Settings, Save session and changes of the optics go to the profile.
 """
 
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from .config import DEFAULT_CONFIG_PATH, DEFAULTS, _merge, complete, load_config
+from .config import DEFAULT_CONFIG_PATH, DEFAULTS, _merge, complete, load_config, read_rig
 
 # what describes the rig, not the user: differences are shown before a profile is opened
 DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "laser", "galvo", "shutters",
@@ -93,9 +93,16 @@ def _write(name: str, data: dict, cfg_path=None) -> Path:
 
 # ------------------------------------------------------------------ settings <-> profile
 def snapshot(cfg: dict) -> dict:
-    """The settings as a profile keeps them, with device settings that wait for a restart."""
+    """The settings as a profile keeps them, with device settings that wait for a restart. Without what the devices
+    in use bring along: that comes from devices/, and changes with the device."""
+    from ..drivers import fixed_settings
     out = {k: copy.deepcopy(v) for k, v in cfg.items() if not k.startswith("_")}
     out.update(copy.deepcopy(cfg.get("_pending") or {}))
+    for *path, key in fixed_settings(cfg):
+        at = out
+        for k in path:
+            at = at[k]
+        at.pop(key, None)
     out["session_info"] = {**(out.get("session_info") or {}), **NOT_KEPT}
     return out
 
@@ -112,13 +119,10 @@ def comparable(settings: dict) -> dict:
 
 def load(name: str, cfg_path=None) -> dict:
     """The configuration of a profile, ready for the engine. Settings that the profile does not know
-    (made by an older version) come from widefield.yaml and the defaults."""
+    (made by an older version) come from the rig file and the defaults."""
     data = read(name, cfg_path)
     path = Path(cfg_path or DEFAULT_CONFIG_PATH)
-    base = {}
-    if path.exists():
-        base = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    cfg = _merge(_merge(DEFAULTS, base), data["config"])
+    cfg = _merge(read_rig(path), data["config"])
     cfg["session_info"].update(NOT_KEPT)
     cfg["_path"] = str(path)
     cfg["_profile"] = name

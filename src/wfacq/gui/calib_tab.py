@@ -6,6 +6,7 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6 import QtCore, QtWidgets
 
+from ..drivers import is_simulated
 from ..engine.calibration import apply_map
 from . import theme
 
@@ -55,7 +56,7 @@ class CalibTab(QtWidgets.QWidget):
         f.addRow("Fit model", self.model)
         self.slide = QtWidgets.QCheckBox("Simulator: show a fluorescent slide")
         self.slide.toggled.connect(engine.set_target_mode)
-        if engine.cfg["hardware"]["camera"] == "simulated":
+        if is_simulated(engine.cfg, "camera"):
             f.addRow(self.slide)
         self.run = QtWidgets.QPushButton("Run calibration")
         self.run.clicked.connect(self._run)

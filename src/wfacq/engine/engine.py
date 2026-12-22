@@ -26,9 +26,10 @@ import numpy as np
 from . import opto as opto_mod
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
-from .config import has_opto, installed_cameras, resolve_path, save_session
+from .. import drivers
+from .config import has_opto, installed_cameras, resolve_path, rig_name, save_session
 from .files import camera_folder, check_disks, next_stack_id, recording_folders, recording_names
-from .laser import create_laser
+from .laser import MissingLaser, NoLaser
 from .playback import Player
 from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, channels_from_config, full_roi,
                      snap_roi, solve)
@@ -41,6 +42,9 @@ class Engine:
         self.cfg = cfg
         self.ctx = mp.get_context("spawn")
         self.status_q = self.ctx.Queue()
+        for kind in drivers.KINDS:  # settings of the devices that the rig names; found ones follow when they open
+            for i in range(len(cfg["cameras"]) if kind == "camera" else 1):
+                drivers.apply(cfg, cfg["hardware"][kind], i)
         self.sensor = SensorModel.from_config(cfg)
         self.n_cams = len(cfg["cameras"])
         self.installed = installed_cameras(cfg)  # numbers of the cameras this rig has
@@ -75,7 +79,8 @@ class Engine:
         max_px = self.sensor.width * self.sensor.height
         self.previews = [Preview(None, max_px, create=True) for _ in range(self.n_slots)]
         self._preview_seq = [-1] * self.n_slots
-        sim = cfg["hardware"]["camera"] == "simulated" or cfg["hardware"]["board"] == "simulated"
+        self._open_laser()  # before the board process starts, which reads the laser's settings
+        sim = drivers.is_simulated(cfg, "camera") or drivers.is_simulated(cfg, "board")
         self.trigger_queues = [self.ctx.Queue() for _ in range(self.n_cams)] if sim else [None] * self.n_cams
         self.static_state = self.ctx.Array("d", [0.0, 0.0, 0.0, *cfg["galvo"]["park_v"]], lock=False)
         # board -> camera: which trigger started each exposure (only for wired exposure outputs)
@@ -95,14 +100,26 @@ class Engine:
                                                  self.exposure_queues))
         self.board_proc.start()
 
-        self.laser = create_laser(cfg)
-        try:
-            self.laser.open()
-        except Exception as error:
-            self.laser.message = f"Laser not connected: {error}"
-            self._msg(self.laser.message, "WARN")
         self.compressors = []
         self._check_lines()
+
+    def _open_laser(self) -> bool:
+        if not self.has_opto:
+            self.laser = NoLaser(self.cfg)
+            return False
+        wired = {k: self.cfg["laser"].get(k) for k in ("power_control", "analog_line")}
+        try:
+            self.laser, _, device = drivers.connect(self.cfg, "laser")
+        except Exception as error:
+            self.laser = MissingLaser(self.cfg)
+            self.laser.message = f"Laser not connected: {error}"
+            self._msg(self.laser.message, "WARN")
+            return False
+        drivers.apply(self.cfg, device)
+        if hasattr(self, "board_proc") and wired != {k: self.cfg["laser"].get(k) for k in wired}:
+            self._msg("This laser has another power control than the board was started with: restart the program.",
+                      "ERROR")
+        return True
 
     def _check_lines(self) -> None:
         """Line assignments that cannot work are told at the start, not at the first recording."""
@@ -114,6 +131,11 @@ class Engine:
         for i in self.installed:
             if lines.camera_trigger[i] is None:
                 self._msg(f"Camera {i} has no trigger line (Settings, Cameras).", "ERROR")
+        serials = [int(self.cfg["cameras"][i].get("serial") or 0) for i in self.installed]
+        if len(serials) > 1 and not drivers.is_simulated(self.cfg, "camera") and (
+                0 in serials or len(set(serials)) < len(serials)):
+            self._msg("Two cameras and no serial numbers: the program cannot know which one is which channel. "
+                      "Enter them in Settings, Cameras.", "ERROR")
 
     # ------------------------------------------------------------------ status
     def _msg(self, text: str, level: str = "INFO") -> None:
@@ -171,6 +193,12 @@ class Engine:
             elif kind == "opened":
                 self.cam_info[i] = data
                 self.cam_error.pop(i, None)
+                drivers.apply(self.cfg, data.get("device", ""), i)
+                models = {(self.cam_info[c].get("device"), tuple(self.cam_info[c]["sensor"]))
+                          for c in self.installed if self.cam_info[c]}
+                if len(models) > 1:
+                    self._msg("The two cameras are different models. The timing is computed for one sensor only: "
+                              "do not record with both.", "ERROR")
                 if i == self.installed[0] and data.get("line_time_s"):
                     self.sensor = SensorModel.from_config(self.cfg, line_time_s=data["line_time_s"])
                     self.sensor.width, self.sensor.height = data["sensor"]
@@ -206,8 +234,9 @@ class Engine:
                 self._msg(f"The board did not open: {data}", "ERROR")
             elif kind == "opened":
                 self.board_ok, self.board_error = True, ""
-                self.board_label = data
-                self._msg(f"Board: {data}")
+                self.board_label = data["label"]
+                drivers.apply(self.cfg, data["device"])
+                self._msg(f"Board: {data['label']}")
             elif kind == "progress":
                 self.board_progress = data
             elif kind == "static":
@@ -409,7 +438,7 @@ class Engine:
         suffixes = [e["suffix"] for e in chans]
         if len(set(suffixes)) < len(suffixes):
             raise ValueError(f"Two channels would write the same file suffix ({', '.join(suffixes)}). "
-                             "Give each LED its own 'suffix' in config/widefield.yaml.")
+                             "Give each LED its own 'suffix' in the rig file.")
         if any(e["slot"] is None for e in chans):
             raise ValueError("Not enough display slots for these channels.")
         by_cam = self.channels_by_camera(chans)
@@ -848,6 +877,8 @@ class Engine:
                 self.calibration.save(names["calibration"])
         started = job["t_start"] + start / rate
         meta = {
+            "rig": rig_name(cfg), "devices": dict(cfg.get("_devices") or {}),
+            "simulated": [k for k in drivers.KINDS if drivers.is_simulated(cfg, k) and (k != "laser" or self.has_opto)],
             "stack_id": part["stack"], "base": names["base"], "notes": job["notes"],
             "session": dict(job.get("session", self.session)), "profile": cfg.get("_profile", ""),
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
@@ -1183,11 +1214,8 @@ class Engine:
             if self.state == "idle" and not dead:
                 self._msg("All devices already connected.")
             return
-        try:
-            self.laser.open()
+        if self._open_laser():
             self._msg(f"Laser connected: {self.laser.status()['label']}")
-        except Exception as error:
-            self._msg(f"Laser not connected: {error}", "ERROR")
 
     def save_snapshot(self, frames: dict, folder) -> list[str]:
         """Save display frames {name: 2-D array} as 16-bit PNG files in folder/snapshots.

@@ -1,0 +1,99 @@
+"""The setups of the lab: one folder per setup in rigs/, with rig.yaml (what the setup is made of) and TODO.md.
+
+At the start the program looks which setups name this computer (`computers:` in rig.yaml). If none does, it offers all
+of them, with simulated devices. The last choice is kept in rigs/this_computer.yaml, which git ignores, and so are the
+settings, profiles and calibration made on the setup, in its own folder."""
+
+from __future__ import annotations
+
+import socket
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from .engine.config import REPO_ROOT
+
+RIG_FOLDER = REPO_ROOT / "rigs"
+
+# engine: what a setup needs to acquire, as (engine class, window class); None: not written yet
+ENGINES = {
+    "widefield": ("wfacq.engine.engine:Engine", "wfacq.gui.main_window:MainWindow"),
+    "twophoton": None,
+    "fiber": None,
+}
+ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "fiber": "fibre photometry"}
+
+
+@dataclass(frozen=True)
+class Rig:
+    id: str
+    path: Path
+    title: str
+    engine: str
+    computers: tuple
+    ready: bool  # False: its wiring is not entered yet, so it only runs with simulated devices
+
+    @property
+    def available(self) -> bool:
+        return ENGINES[self.engine] is not None
+
+
+def read(path: Path) -> Rig:
+    data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("rig") or {}
+    engine = data.get("engine", "widefield")
+    if engine not in ENGINES:
+        raise ValueError(f"{path}: there is no engine {engine!r}.")
+    return Rig(id=path.parent.name, path=path, title=data.get("title", ""), engine=engine,
+               computers=tuple(str(c).lower() for c in data.get("computers") or ()), ready=bool(data.get("ready")))
+
+
+def rigs(folder: Path | None = None) -> dict:
+    return {p.parent.name: read(p) for p in sorted(Path(folder or RIG_FOLDER).glob("*/rig.yaml"))}
+
+
+def for_computer(known: dict, computer: str | None = None) -> list[Rig]:
+    """Setups that name this computer."""
+    computer = (computer or socket.gethostname()).lower()
+    return [r for r in known.values() if computer in r.computers]
+
+
+def last_choice(folder: Path | None = None) -> dict:
+    """{'rig': id, 'simulate': bool} of the last start on this computer, or {}."""
+    try:
+        data = yaml.safe_load((Path(folder or RIG_FOLDER) / "this_computer.yaml").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def remember(rig: str, simulate: bool, folder: Path | None = None) -> None:
+    try:
+        (Path(folder or RIG_FOLDER) / "this_computer.yaml").write_text(
+            yaml.safe_dump({"rig": rig, "simulate": bool(simulate)}), encoding="utf-8")
+    except OSError:
+        pass  # only the preselected line of the next start
+
+
+def preselect(known: dict, folder: Path | None = None, computer: str | None = None) -> tuple[list[Rig], str, bool]:
+    """(setups to offer, the selected one, simulated devices). On a setup's own computer its hardware is used."""
+    own = for_computer(known, computer)
+    offered = own or list(known.values())
+    last = last_choice(folder)
+    ids = [r.id for r in offered]
+    rig = last.get("rig") if last.get("rig") in ids else next((r.id for r in offered if r.available), "")
+    simulate = bool(last.get("simulate", True)) if not own else False
+    return offered, rig, simulate or not (rig and known[rig].ready)
+
+
+def why_not(rig: Rig) -> str:
+    """Why this setup cannot be started, or an empty text."""
+    return "" if rig.available else (f"{rig.id} needs the {ENGINE_NAMES[rig.engine]} engine, which is not written yet. "
+                                     f"What is missing is in rigs/{rig.id}/TODO.md.")
+
+
+def load_class(engine: str, window: bool = False):
+    """The engine (or window) class of a setup. Imported only when it is used."""
+    import importlib
+    module, name = ENGINES[engine][int(window)].split(":")
+    return getattr(importlib.import_module(module), name)

@@ -2,7 +2,8 @@
 data/
 __pycache__/
 *.pyc
-config/galvo_calibration.yaml
-config/session.yaml
-config/settings.yaml
-config/profiles/
+rigs/this_computer.yaml
+rigs/*/galvo_calibration.yaml
+rigs/*/session.yaml
+rigs/*/settings.yaml
+rigs/*/profiles/
