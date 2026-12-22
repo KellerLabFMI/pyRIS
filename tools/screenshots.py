@@ -1,0 +1,467 @@
+"""Take every picture in docs/screenshots again, from the program as it is now.
+
+    uv run python tools/screenshots.py [output folder]
+
+Run it after every visible change of the GUI. It uses the real window with simulated devices, in the
+folder data/_screenshots (removed at the end): no device, no setting of this PC and no recording is touched. Pictures in docs/screenshots
+that this script does not make are deleted, so nothing outdated stays behind (never in another output folder).
+Takes about 3 minutes.
+"""
+
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
+
+import numpy as np
+import yaml
+from PyQt6 import QtCore, QtGui, QtWidgets
+
+ROOT = Path(__file__).resolve().parents[1]
+WORK = ROOT / "data" / "_screenshots"
+SIZE = (1920, 1010)  # a maximised window on a 1080p screen
+REGION = [424, 470, 1200, 1108]
+LEFT, NO = QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.MouseButton.NoButton
+EVENT = QtCore.QEvent.Type
+
+
+def pump(seconds: float) -> None:
+    end = time.time() + seconds
+    while time.time() < end:
+        QtWidgets.QApplication.processEvents()
+        time.sleep(0.003)
+
+
+def until(done, what: str, timeout_s: float = 60) -> None:
+    end = time.time() + timeout_s
+    while not done():
+        if time.time() > end:
+            raise TimeoutError(what)
+        pump(0.05)
+
+
+class Mouse:
+    """Real mouse events on an image, in image pixels."""
+
+    def __init__(self, panel):
+        self.panel = panel
+
+    def _send(self, kind, p, button, buttons):
+        view = self.panel.glw.viewport()
+        pos = self.panel.glw.mapFromScene(self.panel.vb.mapViewToScene(QtCore.QPointF(*p)))
+        QtWidgets.QApplication.sendEvent(view, QtGui.QMouseEvent(
+            kind, QtCore.QPointF(pos), QtCore.QPointF(view.mapToGlobal(pos)), button, buttons,
+            QtCore.Qt.KeyboardModifier.NoModifier))
+        pump(0.03)
+
+    def move(self, p):
+        self._send(EVENT.MouseMove, p, NO, NO)
+
+    def click(self, p):
+        self.move(p)
+        self._send(EVENT.MouseButtonPress, p, LEFT, LEFT)
+        self._send(EVENT.MouseButtonRelease, p, LEFT, NO)
+
+    def double(self, p):
+        self.click(p)
+        self._send(EVENT.MouseButtonDblClick, p, LEFT, LEFT)
+        self._send(EVENT.MouseButtonRelease, p, LEFT, NO)
+        pump(0.6)
+
+    def drag(self, a, b):
+        self.move(a)
+        self._send(EVENT.MouseButtonPress, a, LEFT, LEFT)
+        for f in np.linspace(0.1, 1, 8):
+            self._send(EVENT.MouseMove, (a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])), NO, LEFT)
+        self._send(EVENT.MouseButtonRelease, b, LEFT, NO)
+        pump(0.2)
+
+
+class Program:
+    """One start of the program, with its own folder and simulated devices."""
+
+    def __init__(self, work: Path, shots: Path, change=lambda rig: None):
+        from wfacq.engine.config import load_config
+        from wfacq.engine.engine import Engine
+        from wfacq.gui.main_window import MainWindow
+        self.work, self.shots = work, shots
+        work.mkdir(parents=True)
+        self.folder = work.relative_to(ROOT).as_posix()  # seen in the pictures, so without the path to it
+        rig = yaml.safe_load((ROOT / "config" / "widefield.yaml").read_text(encoding="utf-8"))
+        rig.update(save_folder=self.folder, stack_id_file=f"{self.folder}/stackid.txt",
+                   optics_file=f"{self.folder}/optics.yaml", min_free_disk_gb=1)
+        rig["calibration"]["file"] = f"{self.folder}/calibration.yaml"
+        rig["hardware"].update(camera="simulated", board="simulated", laser="simulated")
+        rig["acquisition"]["roi"] = list(REGION)
+        change(rig)
+        (work / "widefield.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
+        cfg = load_config(str(work / "widefield.yaml"))
+        self.cfg, self.engine = cfg, Engine(cfg)
+        self.w = MainWindow(self.engine)
+        self.w.resize(*SIZE)
+        self.w.show()
+        until(lambda: self.engine.state != "starting", "the devices")
+        self.w.session.mouse.setText("M-0412")
+        self.w.session.experimenter.setCurrentText("Tester")
+        self.w.session.project.setText("Test project")
+        self.w.session.save()
+        self.auto_contrast(self.w.panels + [self.w.opto.image])
+        self.w.nav.setFocus()
+        pump(0.5)
+
+    @staticmethod
+    def auto_contrast(panels) -> None:
+        for p in panels:
+            if not p.auto.isChecked():
+                p.auto.click()
+        pump(0.3)
+
+    def shot(self, name: str, widget=None) -> None:
+        pump(0.4)
+        if not (widget or self.w).grab().save(str(self.shots / f"{name}.png")):
+            raise OSError(f"{name}.png was not written")
+        print("  ", name, flush=True)
+
+    def page(self, name: str, wait: float = 0.6) -> None:
+        from wfacq.gui.main_window import PAGES
+        self.w.nav.setCurrentRow(PAGES.index(name))
+        pump(wait)
+
+    def idle(self) -> None:
+        until(lambda: self.engine.state == "idle", "the end of the run", 120)
+        pump(0.6)
+
+    def live(self, seconds: float = 2.5) -> None:
+        self.w.live_btn.click()
+        until(lambda: self.engine.state == "live", "live view")
+        pump(seconds)
+
+    def stop_live(self) -> None:
+        self.w._stop()
+        self.idle()
+
+    def record(self, duration_s: float, wait: float) -> None:
+        self.w.duration.setValue(duration_s)
+        self.w._update_timing()
+        self.w.rec_btn.click()
+        until(lambda: self.engine.state == "recording", "the recording")
+        pump(wait)
+
+    def recorded(self) -> None:
+        self.idle()
+        if self.engine.last_result["problems"]:
+            raise RuntimeError(self.engine.last_result["problems"])
+
+    def choose(self, box, data) -> None:
+        box.setCurrentIndex(box.findData(data))
+        pump(0.5)
+
+    def close(self) -> None:
+        self.cfg.pop("_profile", None)
+        self.w.close()
+        pump(0.3)
+
+
+def acquire(p: Program) -> None:
+    from wfacq.gui import main_window
+    w = p.w
+    p.live(3)
+    p.shot("acquire_live")
+    w.page_list.button.click()
+    pump(0.6)
+    p.shot("page_list_names", w.page_list)
+    w.page_list.button.click()
+    p.stop_live()
+
+    # the whole sensor, then a region drawn on it
+    w._full_frame()
+    p.live()
+    p.shot("color_full")
+    w.draw_btn.click()
+    pump(0.3)
+    roi = w.panels[0].draw_roi
+    roi.setPos([1100, 624])
+    roi.setSize([600, 800])
+    w.draw_btn.click()
+    pump(3)
+    p.shot("color_roi_live")
+    p.stop_live()
+    w.duration.setValue(5)
+    colors = {a.text(): a for a in w.panels[1].color_btn.menu().actions()}
+    colors["Magenta"].trigger()
+    p.record(5, 2.5)
+    p.shot("color_rec")
+    p.recorded()
+    p.page("Playback", 2.5)
+    w.playback._go(20)
+    p.auto_contrast(w.playback.panels)
+    p.shot("color_playback")
+    p.page("Acquire")
+    colors["Red"].trigger()
+    p.cfg["acquisition"]["roi"] = list(REGION)
+    w._update_timing()
+
+    # recording, with the gamma handle pulled up, and the question before a stop
+    for panel in w.panels:
+        panel.set_gamma(0.6)
+    p.record(12, 4)
+    p.shot("acquire_rec")
+    for panel in w.panels:
+        panel.set_gamma(1.0)
+    real = main_window.StopDialog.exec
+
+    def look(dialog):
+        dialog.show()
+        p.shot("stop_dialog", dialog)
+        dialog.hide()
+        return QtWidgets.QDialog.DialogCode.Rejected
+    main_window.StopDialog.exec = look
+    w._stop()
+    main_window.StopDialog.exec = real
+    p.page("Playback")
+    p.shot("playback_waiting")
+    p.recorded()
+
+
+def playback(p: Program) -> None:
+    page = p.w.playback
+    until(lambda: page._rec is not None and page._rec.movies[0].n > 300, "the 12 s recording", 20)
+    pump(1)
+    p.auto_contrast(page.panels)
+    a, b = (Mouse(panel) for panel in page.panels)
+
+    def traces(step):
+        until(lambda: all(t is not None and not t.missing(step) for t in
+                          (p.engine.player.trace(k, r) for k in range(len(page.panels)) for r in page.regions)),
+              "the traces")
+        pump(0.5)
+    page.shape_btns["rect"].click()
+    a.drag((350, 350), (500, 450))
+    a.drag((700, 700), (900, 850))
+    page.shape_btns["circle"].click()
+    b.drag((780, 420), (780, 500))
+    b.drag((300, 800), (360, 800))
+    page.shape_btns["circle"].click()
+    traces(page._step)
+    p.shot("playback_1percent")
+    page.keep.setCurrentIndex(0)  # every frame
+    traces(1)
+    page._go(130)
+    page.region_table.selectRow(1)
+    p.shot("playback")
+    page.show_images.setCurrentIndex(page.show_images.findText("dF/F"))
+    until(lambda: page.panels[0].kind == "dff" and page.player.median_progress() is None, "the median image")
+    p.shot("playback_dff")
+    page.show_images.setCurrentIndex(0)
+    while page.regions:
+        page.region_table.selectRow(0)
+        page.delete_btn.click()
+        pump(0.2)
+
+    page.shape_btns["polygon"].click()
+    corners = [(300, 250), (520, 220), (600, 420), (430, 380), (330, 520)]
+    for c in corners[:4]:
+        a.click(c)
+    a.move((380, 480))
+    p.shot("playback_polygon_drawing")
+    a.double(corners[4])
+    for c in ((700, 600), (1000, 640)):
+        b.click(c)
+    b.double((850, 900))
+    page.shape_btns["rect"].click()
+    a.drag((150, 800), (300, 950))
+    page.shape_btns["rect"].click()
+    traces(1)
+    page.region_table.selectRow(0)
+    p.shot("playback_polygon")
+
+
+def other_pages(p: Program) -> None:
+    w = p.w
+    p.page("Opto stimulation")
+    w.opto.live_btn.click()
+    pump(3)
+    w._start_placing("circle")
+    w.opto.image.clicked.emit(900.0, 950.0)
+    w._start_placing("point")
+    w.opto.image.clicked.emit(1300.0, 800.0)
+    w.opto.tt.selectRow(0)
+    p.shot("opto")
+    w.opto.live_btn.click()
+    p.idle()
+    p.engine.opto_plan.targets.clear()
+    p.page("Calibration")
+    p.engine.set_target_mode(True)
+    p.engine.run_calibration()
+    p.idle()
+    p.engine.set_target_mode(False)
+    p.shot("calibration")
+    p.page("Optics")
+    for i, name in enumerate(("optics", "lightpath", "spectrum_explorer")):
+        w.optics.show_view(i)
+        p.shot(name)
+    p.page("Session")
+    w.session.refresh()
+    p.shot("session")
+
+    p.page("Devices", 1.5)
+    rows = w.devices.tests.rows
+    for key in ("led:0", "recording", "galvo:x"):
+        rows[key].button.click()
+    until(lambda: rows["galvo:x"].on and rows["led:0"].on, "the test outputs")
+    pump(1.5)  # the device cards follow once a second
+    p.shot("devices")
+    w.devices.tests.all_off()
+    pump(1)
+    p.page("Settings")
+    nav = w.settings.nav
+    for i in range(nav.count()):
+        nav.setCurrentRow(i)
+        p.shot(f"settings_{i}_" + nav.item(i).text().lower().replace(",", "").replace(" ", "_"))
+    nav.setCurrentRow(0)
+
+
+def modes(p: Program) -> None:
+    """Other timings, warnings and refusals on the Acquire page."""
+    w = p.w
+    p.page("Acquire")
+    p.choose(w.mode, "sequential")
+    p.record(6, 3)
+    p.shot("acquire_sequential")
+    p.recorded()
+    p.choose(w.mode, "minimal_crosstalk")
+    p.choose(w.ch_mode, "multiplexed")
+    p.live()
+    p.shot("acquire_multiplexed")
+    p.stop_live()
+    p.choose(w.ch_mode, "separate")
+
+    # a rate that does not exist, and a problem that stays until acknowledged
+    p.choose(w.mode, "simultaneous")
+    p.live()
+    p.stop_live()
+    w.enforce_fps.setChecked(True)
+    w.fps.setValue(4000)
+    w._update_timing()
+    p.shot("acquire_refused")
+    w.enforce_exp.setChecked(True)
+    w.exp.setValue(9)
+    w._full_frame()
+    w.duration.setValue(300)
+    w._update_timing()
+    p.live()
+    p.shot("disk_speed")
+    p.choose(w.mode, "minimal_crosstalk")
+    p.stop_live()
+    p.cfg["acquisition"]["roi"] = list(REGION)
+    w._update_timing()
+    p.live()
+    w._problem("Example: 3 frames of ch610 were lost")
+    p.shot("problem")
+    w.problems.clear()
+
+    # a folder of its own for each camera
+    w.split_folders.click()
+    (p.work / "camera 1").mkdir()
+    w.cam_folders[1].setText(f"{p.folder}/camera 1")
+    w.cam_folders[1].editingFinished.emit()
+    w._disk_t = 0
+    pump(1.5)
+    p.shot("camera_folders")
+    w.split_folders.click()
+    p.stop_live()
+
+
+def files_and_profiles(p: Program) -> None:
+    """A recording split into files, and user profiles."""
+    from wfacq.engine import profiles
+    from wfacq.gui.profile_dialog import ProfileDialog
+    w = p.w
+    p.page("Acquire")
+    p.cfg["storage"]["max_file_min"] = 0.1  # 6 s
+    p.record(18, 9)
+    p.shot("recording_in_files")
+    p.page("Playback", 2)
+    w.playback.table.selectRow(0)  # the first file, already finished
+    pump(2)
+    p.auto_contrast(w.playback.panels)
+    p.shot("playback_while_recording")
+    p.recorded()
+    p.cfg["storage"]["max_file_min"] = 5.0
+    p.page("Acquire")
+    w._update_timing()
+    w._store_profile("Bruno")
+    rig_max = p.cfg["laser"]["max_power_mw"]
+    p.cfg["laser"]["max_power_mw"] = 40.0  # differs from the rig, which the dialog says
+    w._store_profile("Anna")
+    dialog = ProfileDialog(p.cfg["_path"], "Anna", w)
+    dialog.show()
+    p.shot("profile_choose", dialog)
+    dialog.close()
+    p.cfg["laser"]["max_power_mw"] = rig_max
+    w._store_profile("Anna")
+    w.exp.setValue(6)
+    w._update_timing()
+    w._show_profile()
+    p.shot("profile_button")
+    if set(profiles.names(p.cfg["_path"])) != {"Anna", "Bruno"}:
+        raise RuntimeError("the profiles did not go to the temporary folder")
+
+
+def small_rig(p: Program) -> None:
+    p.w.duration.setValue(4)
+    p.record(5, 3)
+    p.shot("one_camera_no_opto")
+    p.recorded()
+
+
+def one_camera(rig: dict) -> None:
+    rig["hardware"]["opto"] = False
+    rig["cameras"][1]["installed"] = False
+
+
+def shutter(rig: dict) -> None:
+    rig["shutters"] = [{"name": "Laser shutter", "line": "port0/line7", "mode": "auto", "covers": ["laser"]}]
+
+
+def main() -> None:
+    from labstyle import apply_plot_style, apply_style
+    docs = ROOT / "docs" / "screenshots"
+    out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else docs
+    app = QtWidgets.QApplication([])
+    apply_style(app)
+    apply_plot_style()
+    shutil.rmtree(WORK, ignore_errors=True)  # of a run that was interrupted
+    try:
+        shots = WORK / "shots"
+        shots.mkdir(parents=True)
+        for name, change, parts in (("rig", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
+                                    ("small_rig", one_camera, (small_rig,))):
+            p = Program(WORK / name, shots, change)
+            try:
+                for part in parts:
+                    print(part.__name__, flush=True)
+                    part(p)
+            finally:
+                p.close()
+        # only now, when every picture was made
+        out.mkdir(parents=True, exist_ok=True)
+        new = {f.name for f in shots.glob("*.png")}
+        for f in shots.glob("*.png"):
+            shutil.copy(f, out / f.name)
+        for f in docs.glob("*.png") if out == docs else ():
+            if f.name not in new:
+                print("outdated, deleted:", f.name)
+                f.unlink()
+        print(len(new), "pictures in", out)
+    finally:
+        shutil.rmtree(WORK, ignore_errors=True)
+
+
+if __name__ == "__main__":  # the camera and board processes import this file too
+    main()

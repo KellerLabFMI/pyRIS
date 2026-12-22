@@ -20,4 +20,5 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 - Frames go camera → queue → file in the camera process. Only the display may skip frames.
 - `.wid` files must stay byte-compatible with the lab format (see `engine/widfile.py`). Never modify raw data in `D:\RawData`.
 - Laser off and galvos parked on stop, error and close. Never exceed `laser.max_power_mw`; refuse, do not clip.
+- After a visible change of the GUI, run `tools/screenshots.py` and commit the pictures with the change.
 - Every device has a simulated version; keep them in step with the real ones.

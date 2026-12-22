@@ -83,10 +83,13 @@ never edit `labstyle/` here. Images are shown in the colour of their channel (ch
 
 ![Acquire while recording](docs/screenshots/acquire_rec.png)
 ![Playback with regions and traces](docs/screenshots/playback.png)
+![Playback as dF/F images](docs/screenshots/playback_dff.png)
 ![A problem stays until acknowledged](docs/screenshots/problem.png)
 ![Session](docs/screenshots/session.png)
 ![Devices](docs/screenshots/devices.png)
 ![Settings](docs/screenshots/settings_1_cameras.png)
+
+More pictures are in `docs/screenshots`. All of them are made by `uv run python tools/screenshots.py`, with simulated devices.
 
 ## What it does
 
