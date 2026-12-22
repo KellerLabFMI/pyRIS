@@ -281,7 +281,7 @@ def playback(p: Program) -> None:
     p.shot("playback_polygon")
 
 
-def other_pages(p: Program) -> None:
+def opto_pages(p: Program) -> None:
     w = p.w
     p.page("Opto stimulation")
     w.opto.live_btn.click()
@@ -301,6 +301,10 @@ def other_pages(p: Program) -> None:
     p.idle()
     p.engine.set_target_mode(False)
     p.shot("calibration")
+
+
+def other_pages(p: Program) -> None:
+    w = p.w
     p.page("Optics")
     for i, name in enumerate(("optics", "lightpath", "spectrum_explorer")):
         w.optics.show_view(i)
@@ -312,9 +316,9 @@ def other_pages(p: Program) -> None:
 
     p.page("Devices", 1.5)
     rows = w.devices.tests.rows
-    for key in ("led:0", "recording", "galvo:x"):
+    for key in ("led:0", "recording"):
         rows[key].button.click()
-    until(lambda: rows["galvo:x"].on and rows["led:0"].on, "the test outputs")
+    until(lambda: rows["recording"].on and rows["led:0"].on, "the test outputs")
     pump(1.5)  # the device cards follow once a second
     p.shot("devices")
     w.devices.tests.all_off()
@@ -397,14 +401,14 @@ def files_and_profiles(p: Program) -> None:
     p.page("Acquire")
     w._update_timing()
     w._store_profile("Bruno")
-    rig_max = p.cfg["laser"]["max_power_mw"]
-    p.cfg["laser"]["max_power_mw"] = 40.0  # differs from the rig, which the dialog says
+    rig_max = p.cfg["led_limits"]["max_rate_hz"]
+    p.cfg["led_limits"]["max_rate_hz"] = 500  # differs from the rig, which the dialog says
     w._store_profile("Anna")
     dialog = ProfileDialog(p.cfg["_path"], "Anna", w)
     dialog.show()
     p.shot("profile_choose", dialog)
     dialog.close()
-    p.cfg["laser"]["max_power_mw"] = rig_max
+    p.cfg["led_limits"]["max_rate_hz"] = rig_max
     w._store_profile("Anna")
     w.exp.setValue(6)
     w._update_timing()
@@ -551,7 +555,7 @@ def four_setups(shots: Path) -> None:
 
 
 def shutter(rig: dict) -> None:
-    rig["shutters"] = [{"name": "Laser shutter", "line": "port0/line7", "mode": "auto", "covers": ["laser"]}]
+    rig["shutters"] = [{"name": "LED shutter", "line": "port0/line7", "mode": "auto", "covers": ["led:0", "led:1"]}]
 
 
 def main() -> None:
@@ -566,6 +570,7 @@ def main() -> None:
         shots = WORK / "shots"
         shots.mkdir(parents=True)
         for name, change, parts in (("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
+                                    ("rig1-wf-optostim", lambda rig: None, (opto_pages,)),
                                     ("rig2-wf-1c", lambda rig: None, (small_rig,))):
             p = Program(WORK / name, shots, change)
             try:

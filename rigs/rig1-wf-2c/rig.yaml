@@ -17,7 +17,9 @@ hardware:  # auto: the first device of devices/ that answers. Or the name of a f
   camera: auto
   board: auto
   laser: auto
-  opto: true  # false: no laser and no galvos on this rig; their pages are hidden, analog outputs are not used
+  # Laser and galvos are not on this rig for now: their pages are hidden and their lines and analog outputs are not used.
+  # Their settings below (board: laser_line, galvo_x, galvo_y; galvo; laser; calibration) stay for later.
+  opto: false
 cameras:  # installed: false = this camera is not on the rig
 - suffix: ch525
   installed: true

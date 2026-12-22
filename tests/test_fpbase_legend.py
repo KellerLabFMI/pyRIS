@@ -80,6 +80,7 @@ def tab(tmp_path, monkeypatch):
     apply_style(app)
     apply_plot_style()
     cfg = load_config()
+    cfg["hardware"]["opto"] = True  # the laser line and the opsin are in the legend too
     cfg["optics_file"] = str(tmp_path / "optics.yaml")
     from pyris.engine import config
     whole = config.resolve_path

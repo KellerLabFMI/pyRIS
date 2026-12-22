@@ -77,7 +77,9 @@ def test_example_optics_have_only_what_the_setup_has(tmp_path):
     m, _ = example(folder["rig2-wf-1c"].path)
     assert m["led_filters"] == {"0": "ET470/40x", "1": None}  # no filter for 405 nm in the example
     m, sample = example(folder["rig1-wf-2c"].path)
-    assert len(m["camera_paths"]) == 2 and sample["opsin"] == "ChrimsonR"
+    assert len(m["camera_paths"]) == 2 and sample["opsin"] is None and m["laser_nm"] is None
+    _, sample = example(folder["rig1-wf-optostim"].path)
+    assert sample["opsin"] == "ChrimsonR"
 
 
 class FakePrime:
