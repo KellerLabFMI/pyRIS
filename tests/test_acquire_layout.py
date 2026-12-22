@@ -44,7 +44,7 @@ def window(tmp_path):
 def test_all_settings_are_in_view_in_every_mode(window):
     w = window
     w.split_folders.setChecked(True)
-    for mode in ("minimal_crosstalk", "simultaneous"):
+    for mode in ("minimal_crosstalk", "simultaneous", "sequential"):
         for channels in ("separate", "single", "multiplexed"):
             w.mode.setCurrentIndex(w.mode.findData(mode))
             w.ch_mode.setCurrentIndex(w.ch_mode.findData(channels))

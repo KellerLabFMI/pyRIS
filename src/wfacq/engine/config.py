@@ -108,7 +108,7 @@ DEFAULTS: dict = {
         "channel_mode": "separate",
         "single": {"camera": 0, "led": 0},
         "multiplexed": {"camera": 0, "leds": [0, 1]},
-        "mode": "minimal_crosstalk",  # simultaneous | minimal_crosstalk
+        "mode": "minimal_crosstalk",  # simultaneous | minimal_crosstalk | sequential
         "enforce": "exposure",  # exposure | fps
         "exposure_ms": 9.0,
         "fps": 50.0,

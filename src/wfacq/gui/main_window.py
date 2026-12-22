@@ -37,7 +37,8 @@ from . import theme
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
                   "multiplexed": "One camera, LEDs multiplexed"}
 MODE_LABELS = {"simultaneous": "Simultaneous",
-               "minimal_crosstalk": "Minimal crosstalk (alternating + guard)"}
+               "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
+               "sequential": "Sequential (LED from before the first row to after the last)"}
 LED_COLORS = theme.SET2
 PAGE_ICONS = ("camera", "play", "lightning", "crosshair", "prism", "clipboard", "plug", "gear")
 PAGES = ("Acquire", "Playback", "Opto stimulation", "Calibration", "Optics", "Session", "Devices", "Settings")
@@ -452,7 +453,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.guard.setDecimals(3)
         self.guard.setSuffix(" ms")
         self.guard.setValue(a["guard_ms"])
-        self.guard.setToolTip("Minimal crosstalk: dark time between one LED and the other camera's exposure")
+        self.guard.setToolTip("Minimal crosstalk: dark time between one LED and the other camera's exposure.\n"
+                              "Sequential: how long an LED is on before its camera starts (at least "
+                              f"{self.cfg['led_limits'].get('settle_us', 100):g} µs).")
         self.sim_led = theme.ShortCombo()
         self.sim_led.addItem("LEDs on continuously", "continuous")
         self.sim_led.addItem("LEDs only while all rows expose", "global")
@@ -686,16 +689,17 @@ class MainWindow(QtWidgets.QMainWindow):
             w.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons if ro
                                else QtWidgets.QAbstractSpinBox.ButtonSymbols.UpDownArrows)
             tip = ("LED light every row integrates per frame. In minimal crosstalk the LED is on for exactly "
-                   "this long; the camera exposure is derived from it.") if w is self.exp else ""
+                   "this long; the camera exposure is derived from it. In sequential it is the camera exposure; "
+                   "the LED is on longer.") if w is self.exp else ""
             w.setToolTip("Computed maximum (the other value is enforced)" if ro else tip)
         cm = self.ch_mode.currentData()
         self._cam_cell.setVisible(cm in ("single", "multiplexed"))
         self._led_cell.setVisible(cm == "single")
         self._leds_cell.setVisible(cm == "multiplexed")
         self._label_panels(sched)
-        self.guard.setEnabled(params.mode == "minimal_crosstalk")
+        self.guard.setEnabled(params.mode != "simultaneous")
         self._sim_cell.setVisible(params.mode == "simultaneous")
-        self._illum_cell.setVisible(params.mode != "simultaneous")
+        self._illum_cell.setVisible(params.mode == "minimal_crosstalk")
         ms = 1e3 / sched.sample_rate_hz
         self.timing_text.setText(f"Cycle {sched.cycle_ticks * ms:.2f} ms, camera exposure "
                                  f"{sched.exposure_ticks * ms:.2f} ms, readout {sched.readout_ticks * ms:.2f} ms",
@@ -801,7 +805,7 @@ class MainWindow(QtWidgets.QMainWindow):
             k = cam.get("channel", 0)
             name = suffixes[k] if k < len(suffixes) else f"ch{k}"
             label = pg.TextItem(f"{name} (cam {cam['camera']})", color=t.text2, anchor=(1, 0))
-            label.setPos(0, y)
+            label.setPos(-d["lead_ms"], y)
             self.diag.addItem(label)
             y += 1
         for led, spans in d["leds"].items():
@@ -812,7 +816,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 r.setPen(pg.mkPen(None))
                 self.diag.addItem(r)
             label = pg.TextItem(self.cfg["leds"][led]["name"], color=color, anchor=(1, 0))
-            label.setPos(0, y)
+            label.setPos(-d["lead_ms"], y)
             self.diag.addItem(label)
             y += 1
         self.diag.setXRange(-0.5 * d["cycle_ms"], 2 * d["cycle_ms"])

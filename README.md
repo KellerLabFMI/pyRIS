@@ -82,7 +82,7 @@ never edit `labstyle/` here. Images are shown in the colour of their channel (ch
 |---|---|
 | Exposure, frame rate, binning 1x1 / 2x2 / 4x4 | left panel, "Imaging timing" |
 | Enforce exposure or frame rate; the other one is set to its computed maximum | "Enforce" |
-| Simultaneous and minimal-crosstalk modes, with a to-scale timing diagram | "Mode" |
+| Simultaneous, minimal-crosstalk and sequential modes, with a to-scale timing diagram | "Mode" |
 | Recording ROI drawn on the live image, snapped to what the camera accepts | "Recording region" |
 | Live view with the real timing (board-triggered, LEDs alternating) | Live |
 | Images keep updating while recording, or not | Acquire, Recording, "Live view" |
@@ -117,6 +117,11 @@ Times are per camera; the frame rate is the rate of each channel.
   same light. Cycle = 2 x (exposure + readout + guard): 9 ms on the 1200 x 1108 ROI gives 32.4 Hz per
   channel, full frame 25 Hz. "LED light" can instead keep the camera exposure at the set value
   and leave the LED on from the first row starting to the last row finishing.
+- **Sequential**: LED on, one guard later its camera exposes, LED off when the camera's last row has
+  finished; at that moment the other LED switches on, and so on. The exposure you set is the camera
+  exposure and the light every row integrates. Cycle = 2 x (guard + exposure + readout), so the frame rate
+  is the same as in minimal crosstalk, but the sample is lit longer: 15.4 ms instead of 9 ms per frame
+  on the 1200 x 1108 ROI. The LED must be steady while it is on.
 
 The pco.edge 4.2 is a rolling-shutter camera: its rows start one after the other, over the readout time
 (about 5.4 ms for 1108 rows, 10 ms for the full chip). All rows expose together only for

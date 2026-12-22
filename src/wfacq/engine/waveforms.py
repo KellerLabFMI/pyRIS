@@ -122,7 +122,8 @@ class Generator:
         # manual shutters: as set by the user, may be changed while the run plays
         self.auto_shutter_word = lines.shutter_word(lines.auto_shutters())
         self.manual_shutter_word = lines.shutter_word(manual_shutters_open)
-        preroll_s = max(preroll_s, lines.shutter_preroll_s())
+        self.led_lead = int(schedule.led_lead_ticks)  # the first LED is on this long before the first trigger
+        preroll_s = max(preroll_s, lines.shutter_preroll_s(), self.led_lead / schedule.sample_rate_hz + 1e-3)
         self.lines = lines
         self.n_cycles = n_cycles
         self.table = table or PulseTable.empty()
@@ -192,7 +193,9 @@ class Generator:
                 for a, b in wins:
                     m |= (ph >= a) & (ph < b)
                 # with full illumination the LED of the first frame is on a little before its trigger
-                m &= valid | ((t < 0) & (t >= -int(getattr(s, "led_lead_ticks", 0))) & (ph >= s.cycle_ticks - int(getattr(s, "led_lead_ticks", 0))))
+                m &= valid | ((t < 0) & (t >= -self.led_lead))
+                if self.n_cycles is not None:  # and not on again for a frame that does not come
+                    m &= t < self.n_cycles * s.cycle_ticks - self.led_lead
                 any_led |= m
                 do |= m.astype(np.uint32) << np.uint32(self.lines.led[led])
 

@@ -107,7 +107,7 @@ acquisition:
   channel_mode: separate  # separate (one channel per camera) | single | multiplexed (one camera, LEDs alternate)
   single: {camera: 0, led: 0}
   multiplexed: {camera: 0, leds: [0, 1]}
-  mode: minimal_crosstalk
+  mode: minimal_crosstalk  # simultaneous | minimal_crosstalk | sequential
   enforce: exposure
   exposure_ms: 9.0
   fps: 50.0

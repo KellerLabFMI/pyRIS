@@ -49,13 +49,21 @@ time after the trigger. All rows expose together only in `[readout + one line, e
 | simultaneous | with camera A | continuous, or only in the all-rows window | max(exp, readout) + overhead |
 | minimal crosstalk, illumination global (default) | half a cycle after A | on for exactly exp, in the all-rows window; camera exposure = exp + readout + one line | 2 x (exp + readout + one line + guard) |
 | minimal crosstalk, illumination full | half a cycle after A | LED settle before the first row starts, until the last row has finished; camera exposure = exp | 2 x (LED settle + exp + readout + one line + guard) |
+| sequential | when camera A's last row has finished, plus the guard | guard before its camera starts, until that camera's last row has finished; then the next LED at once; camera exposure = exp | 2 x (guard + exp + readout + one line) |
+
+Sequential: one LED takes over from the other at the same clock tick, so the sample is never dark during a run.
+No row of any camera exposes from that tick until the guard is over. The guard counts as at least
+`led_limits.settle_us`. The first LED switches on one guard before the first trigger (the preroll is made long
+enough), and no LED comes on again after the last frame. Same rate and same light per row as minimal crosstalk
+global, but the sample is lit for guard + exp + readout per frame instead of exp. `Illumination` in the .wii is
+`full`. With `blank_laser_during_led` a stimulation plan is refused, because no laser pulse would come out.
 
 No LED artifacts in the image, in any alternating mode. Global illumination: the whole LED pulse, both
 edges included, lies inside every row's exposure, so all rows integrate the identical pulse (a flash, as
 the pco manual recommends for rolling shutter). Full illumination: rows start one after
 the other while the LED is on, so the LED is switched on `led_limits.settle_us` (100 µs) before the first
 row starts and off after the last row ends; no row contains an LED edge (`timing.led_edges_inside_rows`,
-checked for every schedule). These two rely on the LED output being steady while on; global does not.
+checked for every schedule; sequential works the same way with the guard as lead). These rely on the LED output being steady while on; global does not.
 
 Acquisition-active output (`board.acquisition_active_line`, default port0/line5): high from the
 first camera trigger until the last frame of the last camera has been read out, then low. It is low
@@ -66,9 +74,8 @@ With global illumination (default; `auto` means global) the LED is on for exactl
 is lit for 9 ms and every row integrates those 9 ms; the camera's own exposure time is derived
 (`exp + readout + one line`) so that a window with all rows exposing exists for any ROI. With `full` the
 camera exposure is `exp` and the LED stays on `exp + readout`. The .wii `ExpTime` and `Exposure_ms` are
-`exp`; `Camera_exposure_ms` is the camera setting. In minimal-crosstalk mode no row of a camera is
-exposing while the other LED is on, and every row gets the same light. There is no sequential mode any
-more: with correct rolling-shutter timing it was minimal crosstalk (full) without the guard. Every schedule is checked row by
+`exp`; `Camera_exposure_ms` is the camera setting. In minimal-crosstalk and sequential mode no row of a camera is
+exposing while the other LED is on, and every row gets the same light. Every schedule is checked row by
 row against the LED windows before it is played (`timing.row_light`), and refused if any row would
 differ (also tested in `tests/test_timing.py` with the trigger jitter). Further limits: LED pulse rate ≤ `led_limits.max_rate_hz` (1 kHz), LED on and
 off times ≥ 100 µs.

@@ -308,6 +308,10 @@ class Engine:
             raise ValueError("Stimulation plan:\n" + "\n".join(errors))
         if len(table.laser_on) and not self.laser.connected:
             raise RuntimeError("The stimulation plan needs the laser, but it is not connected.")
+        if len(table.laser_on) and self.cfg["acquisition"].get("blank_laser_during_led") \
+                and sched.dark_ticks < 0.01 * sched.cycle_ticks:
+            raise ValueError("The laser is set to be off while an LED is on (blank_laser_during_led), but in this "
+                             "mode an LED is always on: no laser pulse would come out.")
         chans = self.channel_list(sched)
         suffixes = [e["suffix"] for e in chans]
         if len(set(suffixes)) < len(suffixes):
