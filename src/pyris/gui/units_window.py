@@ -9,18 +9,19 @@ from __future__ import annotations
 
 import math
 
-import pyqtgraph as pg
 from PyQt6 import QtCore, QtWidgets
 
 from ..engine import profiles
 from ..engine.config import load_config
 from ..engine.engine import Engine
 from ..engine.files import camera_folder, check_disks, shared_drives
+from ..engine.timing import move_roi
 from ..rigs import unit_problems
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
 
 from . import theme
 from .devices_page import StopDialog
+from .image_panel import ImagePanel
 from .main_window import MainWindow
 
 
@@ -45,20 +46,40 @@ class _Tile(QtWidgets.QFrame):
         row.addWidget(self.dot)
         row.addWidget(self.counter, 1)
         lay.addLayout(row)
-        view = pg.GraphicsLayoutWidget()
-        self.vb = view.addViewBox()
-        self.vb.setAspectLocked(True)
-        self.vb.invertY(True)
-        self.vb.setMouseEnabled(False, False)
-        self.vb.setMenuEnabled(False)
-        self.img = pg.ImageItem()
-        self.vb.addItem(self.img)
-        lay.addWidget(view, 1)
+        self.panel = ImagePanel("")  # with its contrast strip; the name is in the row above
+        self.panel.title.hide()
+        self.panel.info.hide()
+        self.panel.vb.setMouseEnabled(False, False)
+        self.panel.vb.setMenuEnabled(False)
+        lay.addWidget(self.panel, 1)
         self.facts = theme.ElidedLabel(kind="secondary")
         lay.addWidget(self.facts)
         self.problem = theme.Status(short=True)
         lay.addWidget(self.problem)
         self._shown = None
+        self.moving = None  # the region that is being moved
+
+    def start_move(self, win: MainWindow) -> None:
+        roi = win.begin_region_move()
+        if roi is None:
+            return
+        self.moving = roi
+        binning = win.cfg["acquisition"]["binning"]
+
+        def place(x, y):
+            self.moving = move_roi(roi, x, y, win.engine.sensor, binning)
+            return self.moving.x0, self.moving.y0
+        self.panel.start_region_move(roi.as_list(), place)
+
+    def end_move(self, win: MainWindow, live_again: bool = True) -> None:
+        if self.moving is not None:
+            roi, self.moving = self.moving, None
+            self.panel.stop_roi_drawing()
+            win.end_region_move(roi, live_again)
+
+    def main_panel(self, win: MainWindow) -> ImagePanel:
+        """The panel on the page of the setup that shows the same images."""
+        return win.panels[min(win._by_slot, default=0)]
 
     def update_from(self, win: MainWindow) -> None:
         self.dot.set_status(*win.state_shown())
@@ -66,7 +87,10 @@ class _Tile(QtWidgets.QFrame):
         sched, e = win._sched, win.engine
         mouse = e.session.get("mouse_id")
         facts = [f"Mouse {mouse}" if mouse else "No session saved"]
-        if sched is not None:
+        if self.moving is not None:
+            r = self.moving
+            facts.append(f"Region {r.width} x {r.height} at {r.x0}, {r.y0}: drag the box")
+        elif sched is not None:
             a = win.cfg["acquisition"]
             size = (a.get("roi") or (0, 0, e.sensor.width, e.sensor.height))[2:]
             facts += [f"{sched.fps:.1f} Hz, {sched.light_s * 1e3:.1f} ms",
@@ -76,15 +100,19 @@ class _Tile(QtWidgets.QFrame):
         self.problem.setVisible(bool(text))
         if text and text != self.problem.text():
             self.problem.set("error", text)
-        slot = next((i for i in sorted(win._last_frames) if i in win._by_slot), None)
-        frame = win._last_frames.get(slot)
-        if frame is None or frame is self._shown:
+        main = self.main_panel(win)
+        self.panel.set_channel(main.channel, main.color)
+        size = (e.sensor.width, e.sensor.height)
+        if self.panel.sensor_size != size:
+            self.panel.set_sensor_size(*size)
+        a = win.cfg["acquisition"]
+        self.panel.set_region(a.get("roi"))
+        frame = win._last_frames.get(min(win._by_slot, default=0))
+        roi, b = a.get("roi") or (0, 0, *size), a["binning"]
+        if frame is None or frame is self._shown or frame.shape != (roi[3] // b, roi[2] // b):
             return
         self._shown = frame
-        panel = win.panels[slot]
-        step = max(1, math.ceil(max(frame.shape) / 700))  # not more pixels than the tile has
-        self.img.setLookupTable(theme.colormap(panel.color).getLookupTable(nPts=256))
-        self.img.setImage(frame[::step, ::step], autoLevels=False, levels=panel.levels())
+        self.panel.show_frame(frame, roi, b)
 
 
 class UnitsWindow(QtWidgets.QMainWindow):
@@ -119,7 +147,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         for name in rig.units:
             self.tabs.addTab(f"Setup {name}")
             self._open_or_plain(name, profiles.last_used(rig.units[name]))
-        self.tabs.currentChanged.connect(self.pages.setCurrentIndex)
+        self.tabs.currentChanged.connect(self._tab_changed)
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(100)
@@ -156,6 +184,11 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.undo_action.setEnabled(False)
         self._before_copy = {}  # setup: (its page, its settings)
         self.copy_btn.setMenu(menu)
+        self.move_btn = QtWidgets.QPushButton("Move regions")
+        self.move_btn.setCheckable(True)
+        self.move_btn.setToolTip("Drag the recording region of each ticked setup to its place; the size stays. Live shows "
+                                 "the whole sensor meanwhile.\nPress again to use the regions.")
+        self.move_btn.toggled.connect(self._move_regions)
         self.note = theme.ElidedLabel()
         self._note_timer = QtCore.QTimer(self, singleShot=True)
         self._note_timer.timeout.connect(self.note.clear)
@@ -167,6 +200,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
             row.addWidget(b)
         self.auto.toggled.connect(self._auto_contrast)
         row.addWidget(self.copy_btn)
+        row.addWidget(self.move_btn)
         row.addWidget(self.auto)
         row.addWidget(self.disk, 1)
         row.addWidget(self.note, 1)
@@ -176,6 +210,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         columns = math.ceil(math.sqrt(len(self.tiles)))
         for i, tile in enumerate(self.tiles.values()):
             tile.box.toggled.connect(self._show_disk)
+            tile.panel.color_chosen.connect(lambda suffix, color, n=tile.name: self.wins[n]._color_chosen(suffix, color))
             grid.addWidget(tile, i // columns, i % columns)
         lay.addLayout(grid, 1)
         return w
@@ -195,6 +230,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.wins[name] = win
         self.pages.insertWidget(at, win)
         win.closed.connect(lambda: self._closed(name))
+        self.tiles[name].main_panel(win).copy_contrast(self.tiles[name].panel)
         if self.tabs.currentIndex() == at:
             self.pages.setCurrentIndex(at)
 
@@ -223,9 +259,47 @@ class UnitsWindow(QtWidgets.QMainWindow):
     def chosen(self) -> dict:
         return {n: w for n, w in self.wins.items() if self.tiles[n].box.isChecked()}
 
+    def _tab_changed(self, i: int) -> None:
+        """The contrast of a setup is the same here and on its page."""
+        self._regions_done()
+        old = self.pages.currentIndex()
+        for at, (name, tile) in enumerate(self.tiles.items(), 1):
+            panel = tile.main_panel(self.wins[name])
+            if old == 0:
+                panel.copy_contrast(tile.panel)
+            elif old == at:
+                tile.panel.copy_contrast(panel)
+        self.pages.setCurrentIndex(i)
+
     # ------------------------------------------------------------------ together
+    def _move_regions(self, on: bool) -> None:
+        if not on:
+            for name, tile in self.tiles.items():
+                tile.end_move(self.wins[name], self._live_after_move)
+            self.move_btn.setText("Move regions")
+            self._show_disk()
+            return
+        for name, w in self.chosen().items():
+            if w.engine.state in ("idle", "live"):
+                self.tiles[name].start_move(w)
+        if any(t.moving is not None for t in self.tiles.values()):
+            self.move_btn.setText("Use these regions")
+            self._say("Drag each box to its place. Live shows the whole sensor meanwhile.")
+        else:
+            self.move_btn.setChecked(False)
+            self._say("Nothing to move: the ticked setups use the full frame or are recording.")
+
+    _live_after_move = True
+
+    def _regions_done(self, live_again: bool = True) -> None:
+        """Whatever is done next uses the regions where the boxes are now."""
+        self._live_after_move = live_again
+        self.move_btn.setChecked(False)
+        self._live_after_move = True
+
     def _record(self) -> None:
         """All ticked setups or none: what one of them would refuse is found before the first one starts."""
+        self._regions_done(live_again=False)
         wins, problems = self.chosen(), []
         if not wins:
             self.problems.add("No setup is ticked.")
@@ -280,7 +354,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
                 w.engine.make_safe()
 
     def _copy_settings(self, source: str) -> None:
-        """All other ticked setups get the Acquire page of this one, or none."""
+        """All other ticked setups get the Acquire page of this one, or none. Then their regions can be moved."""
+        self._regions_done()
         wins = {n: w for n, w in self.chosen().items() if n != source}
         src = self.wins[source]
         problems = [] if wins else [f"No setup other than {source} is ticked."]
@@ -297,9 +372,13 @@ class UnitsWindow(QtWidgets.QMainWindow):
         for w in wins.values():
             w.use_acquire_settings(settings)
         self.undo_action.setEnabled(True)
-        self._say(f"Settings of setup {source} copied to {', '.join(wins)}.")
+        moving = bool(settings["acquisition"]["roi"])
+        self.move_btn.setChecked(moving)
+        self._say(f"Settings of setup {source} copied to {', '.join(wins)}."
+                  + (" Drag the boxes, then press Use these regions." if moving else ""))
 
     def _undo_copy(self) -> None:
+        self._regions_done()
         # a page that was opened again with another profile has its own settings now
         back = {n: b for n, b in self._before_copy.items() if self.wins.get(n) is b[0]}
         busy = [n for n, (w, _) in back.items() if w.engine.state not in ("idle", "live")]
@@ -318,8 +397,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self._show_disk()
 
     def _auto_contrast(self, on: bool) -> None:
-        for w in self.wins.values():
-            for p in w.panels:
+        for name, w in self.wins.items():
+            for p in [self.tiles[name].panel, *w.panels]:
                 if p.auto.isChecked() != on:
                     p.auto.click()
 
@@ -351,6 +430,9 @@ class UnitsWindow(QtWidgets.QMainWindow):
             text = f"Setup {name}" + (f": {words}" if words != "Idle" else "")
             if self.tabs.tabText(at) != text:  # what the others do is seen on every page
                 self.tabs.setTabText(at, text)
+        self.auto.blockSignals(True)  # each setup has its own, this one stands for all
+        self.auto.setChecked(all(t.panel.auto.isChecked() for t in self.tiles.values()))
+        self.auto.blockSignals(False)
         wins = self.chosen().values()
         states = {w.engine.state for w in wins}
         self.live_btn.setEnabled("idle" in states)
@@ -367,6 +449,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
                 QtWidgets.QMessageBox.StandardButton.Yes:
             ev.ignore()
             return
+        self._regions_done(live_again=False)
         # everything is asked before the first one is closed
         if not all(w.may_close(recording_asked=True) for w in self.wins.values()):
             for w in self.wins.values():

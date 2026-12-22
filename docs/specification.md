@@ -82,6 +82,11 @@ nothing but frames while it runs (its readout time, asked then, ends the run); a
   or none. The runs are started one after the other; the boards have no common clock.
 - Copy settings: `MainWindow.acquire_settings` / `use_acquire_settings`. To all ticked units or none: refused if one is
   recording or has another sensor, camera or LEDs. One step can be undone.
+- Moving regions (`MainWindow.begin_region_move`, `end_region_move`, `timing.move_roi`): meanwhile the region is the whole
+  sensor and Live runs with the same light per row at the rate that is then possible. The box keeps its size and goes to
+  the nearest place that the camera accepts. Recording, another page, another copy or closing ends it with the boxes
+  where they are.
+- Contrast (limits, gamma, auto) is handed over between the overview and the page of a unit when the tab changes.
 - With hardware, the program does not start if two units have the same camera serial number (or none) or the same board.
 
 ## 3. Timing (engine/timing.py)

@@ -293,6 +293,31 @@ def optics_path(cfg: dict) -> Path:
     return resolve_path(cfg, cfg.get("optics_file", "config/optics.yaml"))
 
 
+def example_optics(cfg: dict) -> dict:
+    """The set-up shown until the filters are entered: the example without what this setup does not have."""
+    from .config import has_opto, installed_cameras
+    out = copy.deepcopy(DEFAULT_OPTICS)
+    m, sample = out["microscopes"][0], out["sample"]
+    cams, leds = installed_cameras(cfg), cfg["leds"]
+    if not has_opto(cfg):
+        m["laser_nm"] = sample["opsin"] = None
+    filters = {c["name"]: c for c in m["components"]}
+
+    def for_led(j, led):
+        nm = float(led.get("center_nm") or 0)
+        return next((f for f in DEFAULT_OPTICS["microscopes"][0]["led_filters"].values()
+                     if any(lo <= nm <= hi for lo, hi in filters[f]["bands"])), None)
+    m["led_filters"] = {str(j): for_led(j, led) for j, led in enumerate(leds)}
+    if len(cams) < 2:
+        out["current"] = m["name"] = "Example, filters not entered"
+        m["components"].remove(filters["Camera splitter 565 LP"])
+        m["camera_paths"] = {str(i): {"splitter": None, "splitter_use": "transmit",
+                                      "emission": m["camera_paths"].get(str(i), {}).get("emission")} for i in cams}
+        used = {cfg["cameras"][i]["suffix"] for i in cams} | {led.get("suffix") for led in leds}
+        sample["fluorophores"] = {s: d for s, d in sample["fluorophores"].items() if s in used}
+    return out
+
+
 def load_optics(cfg: dict) -> dict:
     """The microscope set-ups: of the open user profile, else (or if it has none) optics.yaml of the setup."""
     if cfg.get("_profile"):
@@ -307,7 +332,7 @@ def load_optics(cfg: dict) -> dict:
         out = copy.deepcopy(DEFAULT_OPTICS)
         out.update(data)
         return out
-    return copy.deepcopy(DEFAULT_OPTICS)
+    return example_optics(cfg)
 
 
 def save_optics(cfg: dict, optics: dict) -> None:

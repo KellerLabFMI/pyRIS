@@ -272,6 +272,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.timer.start(33)
         self._n_msgs = 0
         self._last_frames = {}
+        self._moving = None  # the region while it is being moved in the overview of several setups
         self._dev_t = 0.0
         self._flash_timer = QtCore.QTimer(self, singleShot=True)  # goes with the window when a profile is changed
         self._flash_timer.timeout.connect(self.state_label.clear)
@@ -934,7 +935,30 @@ class MainWindow(QtWidgets.QMainWindow):
     def _restart_live_if_running(self):
         if self.engine.state == "live":
             self.engine.stop()
-            QtCore.QTimer.singleShot(300, self._live)
+            QtCore.QTimer.singleShot(300, self._live_again)
+
+    def _live_again(self):
+        if self.engine.state == "idle" and not self._record_pending:  # a recording may have been started meanwhile
+            self._live()
+
+    # ---- the overview of several setups: move the region while Live shows the whole sensor
+    def begin_region_move(self) -> Roi | None:
+        """Until end_region_move the region is the whole sensor. Returns the region, None if there is none."""
+        self._params()
+        roi = self.cfg["acquisition"].get("roi")
+        if not roi:
+            return None
+        self._moving = {"roi": Roi(*roi), "light_ms": self.exp.value()}
+        self.cfg["acquisition"]["roi"] = None
+        self._restart_live_if_running()
+        return self._moving["roi"]
+
+    def end_region_move(self, roi: Roi, live_again: bool = True) -> None:
+        self._moving = None
+        self.cfg["acquisition"]["roi"] = roi.as_list()
+        self._update_timing()
+        if live_again:
+            self._restart_live_if_running()
 
     def _start_placing(self, shape):
         """Place with the next click, on the Opto page image (or on the first camera on Acquire)."""
@@ -969,7 +993,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self._disk_t = 0.0  # show the free space of the new folders now
 
     def _live(self):
+        self.counter.clear()  # nothing of the last recording beside "Live, not saving"
         try:
+            if self._moving:  # the whole sensor, with the same light; the frame rate is what is then possible
+                self.engine.start_live(replace(self._params(), enforce="exposure",
+                                               exposure_s=self._moving["light_ms"] / 1e3))
+                return
             self._update_timing()
             self.engine.start_live(self._params())
         except Exception as error:

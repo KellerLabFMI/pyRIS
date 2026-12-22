@@ -152,10 +152,15 @@ be started and stopped there while the others run.
 "Copy settings" gives the Acquire page of one setup (timing, channels, region, duration, compression) to the other ticked
 setups. Save folder, note, session and the other pages stay as they are, and the last copy can be undone.
 
+If a region was copied, a box of its size appears on the image of every ticked setup: drag it to its place, then press "Use
+these regions" (or Record). Live shows the whole sensor meanwhile. "Move regions" does the same at any time. The size of a
+region is changed on the page of a setup. The contrast strip under each image is the one of the setup's own page.
+
 Each camera has its own files with its own stack ID, from one common counter, in its own folder (`data/A` to `data/D`).
 Each setup has its own board, so they start within about a second of each other but do not share a clock.
 
 ![Four setups](docs/screenshots/four_setups.png)
+![Moving the regions](docs/screenshots/four_setups_move.png)
 ![One of them](docs/screenshots/four_setups_one.png)
 
 ## What it does

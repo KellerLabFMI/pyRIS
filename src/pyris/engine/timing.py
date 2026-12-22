@@ -172,6 +172,15 @@ def snap_roi(x0: float, y0: float, width: float, height: float, sensor: SensorMo
     return Roi(nx0, ny0, w, h)
 
 
+def move_roi(roi: Roi, x0: float, y0: float, sensor: SensorModel, binning: int) -> Roi:
+    """The same region at the nearest place that the camera accepts; its size stays."""
+    def place(v, step, size, whole):
+        return int(min(max(0, round(v / step) * step), (whole - size) // step * step))
+    b = int(binning)
+    y = roi.y0 if sensor.roi_symmetric_vertical else place(y0, sensor.roi_y_step * b, roi.height, sensor.height)
+    return Roi(place(x0, sensor.roi_x_step * b, roi.width, sensor.width), y, roi.width, roi.height)
+
+
 def full_roi(sensor: SensorModel) -> Roi:
     return Roi(0, 0, sensor.width, sensor.height)
 

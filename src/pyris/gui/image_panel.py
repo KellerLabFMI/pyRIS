@@ -555,6 +555,16 @@ class ImagePanel(QtWidgets.QWidget):
     def levels(self) -> tuple[float, float]:
         return self._levels
 
+    def copy_contrast(self, other: ImagePanel) -> None:
+        """Limits, gamma and Auto contrast as on another panel that shows the same images."""
+        if self.kind != other.kind:
+            return
+        self.auto.setChecked(other.auto.isChecked())
+        self.set_gamma(other.curve.gamma)
+        self._set_levels(*other.levels())
+        self._show_axis(*other._axis)
+        self.draw_thumb()
+
     def _set_levels(self, lo, hi):
         self._levels = (lo, hi)
         self.curve.set(levels=(lo, hi))
@@ -642,6 +652,17 @@ class ImagePanel(QtWidgets.QWidget):
         self.draw_roi.addScaleHandle([0, 0], [1, 1])
         self.draw_roi.addScaleHandle([1, 0], [0, 1])
         self.draw_roi.addScaleHandle([0, 1], [1, 0])
+        self.vb.addItem(self.draw_roi)
+        self._fit()
+
+    def start_region_move(self, roi, place):
+        """A box of fixed size to drag. place(x, y): where a box that was dropped at x, y goes."""
+        self.stop_roi_drawing()
+        self.draw_roi = pg.ROI(roi[:2], roi[2:], pen=pg.mkPen(theme.current().accent, width=2), resizable=False,
+                               rotatable=False, maxBounds=QtCore.QRectF(0, 0, *self.sensor_size))
+        self.draw_roi.setCursor(QtCore.Qt.CursorShape.SizeAllCursor)
+        self.draw_roi.sigRegionChangeFinished.connect(
+            lambda box: box.setPos(place(box.pos().x(), box.pos().y()), finish=False))
         self.vb.addItem(self.draw_roi)
         self._fit()
 

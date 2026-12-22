@@ -431,6 +431,7 @@ def small_rig(p: Program) -> None:
 def four_setups(shots: Path) -> None:
     """rig1-wf-1c-4x: several setups in one window."""
     from pyris import rigs
+    from pyris.gui.main_window import PAGES
     from pyris.gui.units_window import UnitsWindow
     name = "rig1-wf-1c-4x"
     folder = WORK / name
@@ -474,6 +475,44 @@ def four_setups(shots: Path) -> None:
         problems = [x.engine.last_result["problems"] for n, x in w.wins.items() if n != "C"]
         if any(problems):
             raise RuntimeError(problems)
+        a = w.wins["A"]
+        a.nav.setCurrentRow(PAGES.index("Playback"))
+        pump(1.0)
+        page = a.playback
+        mouse = Mouse(page.panels[0])
+        page.shape_btns["rect"].click()
+        mouse.drag((300, 330), (430, 430))
+        page.shape_btns["circle"].click()
+        mouse.drag((720, 620), (720, 680))
+        page.shape_btns["circle"].click()
+        page.keep.setCurrentIndex(0)  # every frame
+        until(lambda: all(t is not None and not t.missing(1) for t in
+                          (a.engine.player.trace(0, r) for r in page.regions)), "the traces")
+        page._go(100)
+        for p in page.panels:
+            if not p.auto.isChecked():
+                p.auto.click()
+        shot("four_setups_playback")
+        a.nav.setCurrentRow(PAGES.index("Optics"))
+        for i, name in enumerate(("optics", "lightpath")):
+            a.optics.show_view(i)
+            pump(0.5)
+            shot(f"four_setups_{name}")
+        a.nav.setCurrentRow(PAGES.index("Acquire"))
+        w.tabs.setCurrentIndex(0)
+        w.tiles["C"].box.setChecked(True)
+        a.cfg["acquisition"]["roi"] = [512, 512, 1024, 1024]
+        a._update_timing()
+        w._live()
+        pump(1.0)
+        w._copy_settings("A")
+        until(lambda: all(t._shown is not None and t._shown.shape == (1024, 1024) for t in w.tiles.values()),
+              "the whole sensor")
+        for tile, at in zip(w.tiles.values(), ((512, 512), (640, 416), (320, 640), (704, 704))):
+            tile.panel.draw_roi.setPos(at)
+        pump(1.0)
+        shot("four_setups_move")
+        w._stop()
     finally:
         w.close()
         pump(0.3)

@@ -63,6 +63,23 @@ def test_pco_pixel_rate_is_one_that_the_camera_has():
         cam._pixel_rate()
 
 
+def test_example_optics_have_only_what_the_setup_has(tmp_path):
+    from pyris.engine import optics as om
+    def example(name):
+        cfg = load_config(name)
+        cfg["optics_file"] = str(tmp_path / "none.yaml")
+        out = om.load_optics(cfg)
+        return out["microscopes"][0], out["sample"]
+    folder = rigs.rigs()
+    m, sample = example(folder["rig1-wf-1c-4x"].units["A"])
+    assert sample == {"fluorophores": {"ch525": "GCaMP6s / 6f (Ca-bound)"}, "opsin": None}
+    assert list(m["camera_paths"]) == ["0"] and m["camera_paths"]["0"]["splitter"] is None and m["laser_nm"] is None
+    m, _ = example(folder["rig2-wf-1c"].path)
+    assert m["led_filters"] == {"0": "ET470/40x", "1": None}  # no filter for 405 nm in the example
+    m, sample = example(folder["rig1-wf-2c"].path)
+    assert len(m["camera_paths"]) == 2 and sample["opsin"] == "ChrimsonR"
+
+
 class FakePrime:
     """What the driver uses of pyvcam.camera.Camera 2.3."""
     names, chip = ["PMPCIECam00"], "GS144BSI"
@@ -282,6 +299,8 @@ def test_settings_of_one_unit_are_copied_to_the_ticked_ones(four):
     w.tiles["C"].box.setChecked(False)
     d._live()
     w._copy_settings("A")
+    assert w.move_btn.isChecked()
+    w.move_btn.click()
     want = a.acquire_settings()
     assert want != before["A"] and b.acquire_settings() == d.acquire_settings() == want
     assert c.acquire_settings() == before["C"]
@@ -307,6 +326,66 @@ def test_settings_of_one_unit_are_copied_to_the_ticked_ones(four):
     w._copy_settings("A")
     assert any("Setup D has another camera" in m for m in w.problems._messages)
     assert b.acquire_settings() == before["B"]
+
+
+def test_regions_are_moved_in_the_overview(four):
+    w, _ = four
+    a, b, c, d = w.wins.values()
+    w.tiles["C"].box.setChecked(False)
+    for x in (a, b):  # a rate that the whole sensor cannot reach
+        x.enforce_fps.setChecked(True)
+        x.fps.setValue(150)
+        x._update_timing()
+    b._live()
+    w._copy_settings("A")
+    assert w.move_btn.isChecked() and [t.moving is not None for t in w.tiles.values()] == [True, True, False, True]
+    w.until(lambda: b._last_frames and next(iter(b._last_frames.values())).shape == (2048, 2048))
+    w.until(lambda: w.tiles["B"]._shown is not None and w.tiles["B"]._shown.shape == (2048, 2048))
+    assert b.problem_text() == ""
+    # dropped off the grid and over the edge: the size stays, the place is one that the camera accepts
+    for tile, at, want in (("B", (101, 203), [96, 200, 256, 128]), ("D", (3000, -50), [1792, 0, 256, 128])):
+        w.tiles[tile].panel.draw_roi.setPos(at)
+        assert [w.tiles[tile].moving.x0, w.tiles[tile].moving.y0] == want[:2]
+    w.move_btn.click()
+    assert [x.cfg["acquisition"]["roi"] for x in (a, b, c, d)] == [
+        [896, 960, 256, 128], [96, 200, 256, 128], [896, 960, 256, 128], [1792, 0, 256, 128]]
+    assert abs(b._sched.fps - 150) < 1 and b.engine.params().enforce == "fps"
+    w.until(lambda: b.engine.state == "live" and next(iter(b._last_frames.values())).shape == (128, 256))
+    # Record uses the boxes where they are, also from Live
+    w.move_btn.click()
+    w.until(lambda: b.engine.state == "live")
+    w.tiles["B"].panel.draw_roi.setPos((320, 400))
+    w._record()
+    assert not w.move_btn.isChecked()
+    w.until(lambda: states(w) == ["recording", "recording", "idle", "recording"])
+    w.until(lambda: set(states(w)) == {"idle"})
+    assert all(x.engine.last_result["problems"] == [] and not x.problem_text() for x in (a, b, d))
+    assert b.cfg["acquisition"]["roi"] == [320, 400, 256, 128] and b._last_frames[0].shape == (128, 256)
+    # full frame: nothing to move; another page ends the moving
+    for x in (a, b, d):
+        x._full_frame()
+    w.move_btn.click()
+    assert not w.move_btn.isChecked()
+    w.wins["A"].cfg["acquisition"]["roi"] = [896, 960, 256, 128]
+    w.move_btn.click()
+    w.tabs.setCurrentIndex(1)
+    assert not w.move_btn.isChecked() and a.cfg["acquisition"]["roi"] == [896, 960, 256, 128]
+
+
+def test_contrast_is_the_same_in_the_overview_and_on_the_page(four):
+    w, _ = four
+    tile, page = w.tiles["B"].panel, w.wins["B"].panels[0]
+    tile._set_levels(120.0, 900.0)
+    tile.set_gamma(0.5)
+    w.tabs.setCurrentIndex(2)
+    assert page.levels() == (120.0, 900.0) and page.curve.gamma == 0.5
+    page.auto.click()
+    page.color_chosen.emit(page.channel, "grey")
+    w.tabs.setCurrentIndex(0)
+    w._tick()
+    assert tile.auto.isChecked() and tile.color == page.color == "grey" and not w.auto.isChecked()
+    w.auto.click()
+    assert all(t.panel.auto.isChecked() for t in w.tiles.values())
 
 
 def test_changing_the_profile_of_one_unit_leaves_the_others_running(four):
