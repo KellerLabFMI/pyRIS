@@ -7,6 +7,7 @@ from PyQt6 import QtCore, QtWidgets
 
 from labstyle import StatusDot, icon, set_kind
 
+from ..engine.board import SINE_MAX_HZ
 from . import theme
 
 
@@ -61,8 +62,8 @@ class _TestRow:
         self.button.setEnabled(enabled and self.has_line)
         if on != self.on:
             self.on = on
-            words = ("Open", "Closed", "Close", "Open") if self.kind == "shutter" else \
-                ("On", "Off", "Switch off", "Switch on")
+            words = {"shutter": ("Open", "Closed", "Close", "Open"), "galvo": ("Moving", "Still", "Stop", "Move")
+                     }.get(self.kind, ("On", "Off", "Switch off", "Switch on"))
             self.dot.set_status("active" if on else "idle", words[0] if on else words[1])
             self.button.setText(words[2] if on else words[3])
 
@@ -71,7 +72,8 @@ class TestPanel(theme.Panel):
     """Switch every output by hand, to check wiring and light sources while nothing is running."""
 
     __test__ = False  # not a test class for pytest
-    HEADINGS = {"light": "Light sources", "shutter": "Shutters", "trigger": "Triggers and markers"}
+    HEADINGS = {"light": "Light sources", "shutter": "Shutters", "trigger": "Triggers and markers",
+                "galvo": "Galvos (sine around the calibration centre)"}
 
     def __init__(self, engine):
         super().__init__("Test outputs")
@@ -84,7 +86,8 @@ class TestPanel(theme.Panel):
         grid.setVerticalSpacing(6)
         grid.setColumnStretch(0, 1)
         self.rows = {}
-        self.power = None
+        self.power = self.amplitude = self.hz = None
+        self._sine = None  # (amplitude, frequency) the board was told last
         self.status = theme.Status()
         try:
             outputs = engine.outputs()
@@ -102,15 +105,20 @@ class TestPanel(theme.Panel):
                 self.rows[o["key"]] = _TestRow(o, grid, r, self._switch)
                 r += 1
                 if o["key"] == "laser":
-                    self.power = QtWidgets.QDoubleSpinBox()
-                    self.power.setRange(0, float(engine.laser.status()["max_mw"]))
-                    self.power.setDecimals(2)
-                    self.power.setSuffix(" mW")
-                    self.power.setValue(float(engine.cfg["calibration"]["laser_power_mw"]))
-                    self.power.setToolTip("Used when the laser is switched on here")
-                    grid.addWidget(theme.label("Laser power"), r, 0)
-                    grid.addWidget(self.power, r, 1, 1, 2)
+                    self.power = self._field(grid, r, "Laser power", 0, float(engine.laser.status()["max_mw"]), " mW",
+                                             float(engine.cfg["calibration"]["laser_power_mw"]),
+                                             "Used when the laser is switched on here")
                     r += 1
+            if kind == "galvo":
+                c = engine.cfg["calibration"]
+                room = float(engine.cfg["galvo"]["limit_v"]) - max(abs(float(x)) for x in c["center_v"])
+                self.amplitude = self._field(grid, r, "Amplitude", 0.01, max(0.01, room), " V",
+                                             min(float(c["half_range_v"]), room),
+                                             "The axis moves this far to either side of the calibration centre")
+                self.hz = self._field(grid, r + 1, "Frequency", 0.1, SINE_MAX_HZ, " Hz", 1.0, "Sines per second")
+                for box in (self.amplitude, self.hz):
+                    box.editingFinished.connect(self._sine_changed)
+                r += 2
         v.addLayout(grid)
         v.addWidget(self.status)
         self.off = QtWidgets.QPushButton("All off")
@@ -119,15 +127,41 @@ class TestPanel(theme.Panel):
         v.addStretch(1)
         self.update_state()
 
+    @staticmethod
+    def _field(grid, row, name, lo, hi, unit, value, tip):
+        box = QtWidgets.QDoubleSpinBox()
+        box.setRange(lo, hi)
+        box.setDecimals(2)
+        box.setSuffix(unit)
+        box.setValue(value)
+        box.setToolTip(tip)
+        box.setAccessibleName(name)
+        grid.addWidget(theme.label(name), row, 0)
+        grid.addWidget(box, row, 1, 1, 2)
+        return box
+
     def _switch(self, row):
+        self._set(row.key, not row.on)
+
+    def _sine_changed(self):
+        """A new amplitude or frequency applies at once to an axis that is moving."""
+        moving = [r.key for r in self.rows.values() if r.kind == "galvo" and r.on]
+        if moving and self._sine != (self.amplitude.value(), self.hz.value()):
+            self._set(moving[0], True)
+
+    def _set(self, key, on):
+        extra = {}
+        if key.startswith("galvo:"):
+            self._sine = (self.amplitude.value(), self.hz.value())
+            extra = {"amplitude_v": self._sine[0], "hz": self._sine[1]}
         try:
-            self.engine.set_output(row.key, not row.on, self.power.value() if self.power else None)
+            self.engine.set_output(key, on, self.power.value() if self.power else None, **extra)
             self.status.clear()
         except Exception as error:
             self.status.set("error", str(error))
 
     def all_off(self):
-        """Lights and triggers; manual shutters stay as they are."""
+        """Lights, triggers and galvos; manual shutters stay as they are."""
         if self.engine.state != "idle" or not self.rows:
             return
         self.engine.tests_off()

@@ -50,7 +50,8 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   saved session asks first. The table lists today's recordings in the save folder with their status.
 - **Devices**: a card per camera, the board, galvos, laser, LEDs and shutters with address and
   status; Rescan and Connect all; the log with INFO, WARN and ERROR. **Test outputs** switches every light
-  source, shutter and trigger line by hand to check the wiring. All of them go off when you leave the page or start
+  source, shutter and trigger line by hand to check the wiring, and moves galvo X and galvo Y on a sine
+  (amplitude and frequency beside them). All of them go off when you leave the page or start
   Live or a recording.
 - **Rigs without opto stimulation or with one camera**: Settings, General ("Opto stimulation is on this rig") and
   Settings, Cameras ("Camera 1 is on this rig"), then restart. The pages and choices that need them disappear.

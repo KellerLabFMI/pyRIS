@@ -24,7 +24,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from . import opto as opto_mod
-from .board import exposure_inputs, hand_outputs
+from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .config import has_opto, installed_cameras, resolve_path, save_session
 from .files import camera_folder, check_disks, next_stack_id, recording_folders, recording_names
@@ -348,7 +348,7 @@ class Engine:
     def tests_off(self) -> None:
         """Everything switched by hand goes off, except manual shutters."""
         st = self.board_static or {}
-        if any(st.get("leds", ())) or st.get("laser") or any((st.get("tests") or {}).values()) \
+        if any(st.get("leds", ())) or st.get("laser") or st.get("sweep") or any((st.get("tests") or {}).values()) \
                 or self.laser.status()["emission"]:
             self.make_safe()
 
@@ -891,7 +891,7 @@ class Engine:
     # ------------------------------------------------------------------ galvo, laser, LEDs
     def outputs(self) -> list[dict]:
         """Every output with a line of its own, for the test panel: key, name, line, kind (light | shutter |
-        trigger) and whether it is on, as the board has confirmed it."""
+        galvo | trigger) and whether it is on, as the board has confirmed it."""
         lines, st = OutputLines.from_config(self.cfg), self.board_static or {}
         leds, tests = st.get("leds", []), st.get("tests") or {}
         out = [{"key": f"led:{j}", "name": led["name"], "bit": lines.led[j], "kind": "light",
@@ -907,10 +907,16 @@ class Engine:
                 for k, b in hand_outputs(lines).items() if k in names]
         for o in out:
             o["line"] = "" if o["bit"] is None else f"port0/line{o['bit']}"
+        if self.has_opto:
+            axes = (st.get("sweep") or {}).get("axes") or {}
+            out += [{"key": f"galvo:{a}", "name": f"Galvo {a.upper()}", "bit": None, "kind": "galvo",
+                     "line": self.cfg["board"][f"galvo_{a}"], "on": bool(axes.get(a))} for a in "xy"]
         return out
 
-    def set_output(self, key: str, on: bool, power_mw: float | None = None) -> None:
-        """Switch one output by hand (test panel). power_mw: for the laser."""
+    def set_output(self, key: str, on: bool, power_mw: float | None = None, amplitude_v: float = 1.0,
+                   hz: float = 1.0) -> None:
+        """Switch one output by hand (test panel). power_mw: for the laser. amplitude_v, hz: the sine a galvo
+        axis moves on (both axes share them) around the calibration centre."""
         o = next((o for o in self.outputs() if o["key"] == key), None)
         if o is None:
             raise ValueError(f"No output called {key}.")
@@ -924,11 +930,18 @@ class Engine:
         elif kind == "shutter" and self.shutters()[name]["mode"] == "manual":
             self.set_shutter(name, on)
             return
+        elif kind == "galvo":
+            problem = sine_problem(self.cfg, amplitude_v, hz)
+            if problem:
+                raise ValueError(problem)
+            self.set_static(sweep={"axes": {name: bool(on)}, "amplitude_v": float(amplitude_v), "hz": float(hz)})
+            self._msg(f"Test: {o['name']} ({o['line']}) " + (f"sine ±{amplitude_v:g} V, {hz:g} Hz" if on else "off"))
+            return
         else:
             self.set_static(tests={key: bool(on)})
         self._msg(f"Test: {o['name']} ({o['line']}) {'on' if on else 'off'}")
 
-    def set_static(self, leds=None, laser=None, galvo=None, power_mw=None, tests=None) -> None:
+    def set_static(self, leds=None, laser=None, galvo=None, power_mw=None, tests=None, sweep=None) -> None:
         """Outputs switched by hand. leds: a list for all, or {LED: on} for some. laser=True also switches the
         emission on, at power_mw if given."""
         self._require_idle()
@@ -936,7 +949,9 @@ class Engine:
         d = {}
         if tests is not None:
             d["tests"] = tests
-        if (laser or galvo is not None) and not self.has_opto:
+        if sweep is not None:
+            d["sweep"] = sweep
+        if (laser or galvo is not None or sweep is not None) and not self.has_opto:
             raise RuntimeError("This rig has no opto stimulation (Settings, General).")
         if laser:
             if not self.laser.connected:

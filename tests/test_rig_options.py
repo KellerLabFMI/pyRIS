@@ -15,7 +15,7 @@ from wfacq.engine.board import NiBoard, SimulatedBoard, hand_outputs
 from wfacq.engine.config import REPO_ROOT, complete, load_config
 from wfacq.engine.engine import Engine
 from wfacq.engine.timing import AcqParams, Roi, SensorModel, solve
-from wfacq.engine.waveforms import Generator, OutputLines, pulse_generator
+from wfacq.engine.waveforms import Generator, OutputLines, SineGenerator, pulse_generator
 from wfacq.engine.widfile import WidReader
 
 
@@ -140,7 +140,8 @@ def test_every_output_can_be_switched_and_a_run_switches_them_off(tmp_path, star
     cfg["shutters"] = [{"name": "Laser shutter", "line": "port0/line7", "mode": "auto", "covers": ["laser"]}]
     e = start(cfg)
     keys = [o["key"] for o in e.outputs()]
-    assert keys == ["led:0", "led:1", "laser", "shutter:Laser shutter", "camera:0", "camera:1", "recording", "active"]
+    assert keys == ["led:0", "led:1", "laser", "shutter:Laser shutter", "camera:0", "camera:1", "recording", "active",
+                    "galvo:x", "galvo:y"]
     for k in keys:
         e.set_output(k, True, 2.0)
     settle(e)
@@ -165,6 +166,56 @@ def test_static_word_of_the_board():
     b.make_safe()
     assert b._static_word() == 0
     assert set(hand_outputs(b.lines)) == {"camera:0", "camera:1", "recording", "active"}
+
+
+def test_galvo_sine():
+    gen = SineGenerator(1e5, 5, (0.5, -0.5), {"x": True}, 2.0, 10.0, 0.3)
+    do, ao = gen.chunk(0, 20000)
+    assert (do == 5).all() and (ao[1] == -0.5).all() and (ao[2] == 0.3).all()
+    assert abs(ao[0].max() - 2.5) < 1e-6 and abs(ao[0].min() + 1.5) < 1e-6
+    assert np.allclose(ao[0, :10000], ao[0, 10000:])  # 10 Hz
+    cut = np.concatenate([gen.chunk(i, 777)[1] for i in range(0, 20000, 777)], axis=1)[:, :20000]
+    assert np.allclose(cut, ao)
+
+
+@pytest.mark.parametrize("ni", [False, True])
+def test_galvo_test_plays_until_stopped_and_other_outputs_keep(ni, fake_ni):
+    cfg = copy.deepcopy(load_config("does-not-exist.yaml"))
+    b = (NiBoard if ni else SimulatedBoard)(cfg)
+    b.open()
+    sine = {"amplitude_v": 1.0, "hz": 20.0}
+    b.set_static(leds={0: True}, sweep={"axes": {"x": True}, **sine})
+    assert b.sweeping and b._gen.word == 1 << 2
+    b.set_static(sweep={"axes": {"y": True}, **sine})
+    assert b.sweeping and b._gen.axes == {"x": True, "y": True} and b.static["leds"][0]
+    b.set_static(leds={0: False})  # a new sine without the light
+    assert b.sweeping and b._gen.word == 0
+    for bad in ({"amplitude_v": 11.0, "hz": 1.0}, {"amplitude_v": 1.0, "hz": 1000.0}):
+        with pytest.raises(ValueError):
+            b.set_static(sweep={"axes": {"x": True}, **bad})
+    assert b.sweeping and b.static["sweep"]["hz"] == 20.0  # as before
+    b.set_static(sweep={"axes": {"x": False, "y": False}, **sine})
+    assert not b.running and b.static["sweep"] is None and b.static["galvo"] == b.park
+    b.set_static(sweep={"axes": {"x": True}, **sine})
+    ended = []
+    b.run(pulse_generator(cfg, b.lines, 0.01), on_done=ended.append)  # a run ends the test
+    b._thread.join(20)
+    assert ended == [None] and not b.sweeping and b.static["sweep"] is None
+    b.close()
+
+
+def test_galvo_test_that_fails_is_told_and_switches_off():
+    b = SimulatedBoard(load_config("does-not-exist.yaml"))
+    b.open()
+    told = []
+    b.on_sweep_error = told.append
+
+    def play(gen):
+        raise RuntimeError("underflow")
+    b._hw_play = play
+    b.set_static(leds={0: True}, sweep={"axes": {"x": True}, "amplitude_v": 1.0, "hz": 1.0})
+    b._thread.join(5)
+    assert told == ["RuntimeError: underflow"] and not b.running and b._static_word() == 0
 
 
 def test_laser_pulse_is_timed_by_the_board():

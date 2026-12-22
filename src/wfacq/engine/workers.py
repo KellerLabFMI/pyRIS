@@ -453,6 +453,7 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
         try:
             board = create_board(cfg, trigger_queues=trigger_queues, static_state=static_state,
                                  exposure_queues=exposure_queues)
+            board.on_sweep_error = sweep_failed
             send("opened", board.open())
         except Exception as error:
             board = None
@@ -461,6 +462,10 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
     def done(error):
         send("run_done", {"error": error, "ticks": board.ticks_done, "total": board.total, "run": run_id,
                           "exposures": dict(board.exposure_report)})
+        send("static", dict(board.static))
+
+    def sweep_failed(error):
+        send("error", f"the galvo test ended: {error}. All outputs set by hand are off.")
         send("static", dict(board.static))
 
     open_board()
@@ -472,7 +477,7 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
         except queue.Empty:
             if _program_gone():
                 break  # closing the board below switches everything off
-            if board is not None and board.running and time.perf_counter() - last > 0.25:
+            if board is not None and board.running and not board.sweeping and time.perf_counter() - last > 0.25:
                 send("progress", {"ticks": board.ticks_done, "total": board.total})
                 last = time.perf_counter()
             continue
@@ -488,14 +493,17 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
             continue
         try:
             if cmd[0] == "run":
-                if board.running:
+                if board.running and not board.sweeping:
                     raise RuntimeError("The board is already running.")
                 run_id = cmd[2]
                 board.run(cmd[1], on_done=done)
                 send("running", {"total": board.total, "run": run_id})
                 send("static", dict(board.static))
             elif cmd[0] == "stop":
+                sweeping = board.sweeping
                 board.stop()
+                if sweeping:
+                    send("static", dict(board.static))
             elif cmd[0] == "static":
                 board.set_static(**cmd[1])
                 send("static", dict(board.static))

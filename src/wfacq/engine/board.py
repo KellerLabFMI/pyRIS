@@ -25,7 +25,9 @@ import numpy as np
 
 from .config import has_opto
 from .exposure_log import ExposureMatcher, edge_ticks
-from .waveforms import Generator, OutputLines
+from .waveforms import Generator, OutputLines, SineGenerator
+
+SINE_MAX_HZ = 100.0  # galvo test
 
 
 def exposure_inputs(cfg: dict) -> list[str]:
@@ -42,6 +44,17 @@ def hand_outputs(lines: OutputLines) -> dict:
     return {k: b for k, b in out.items() if b is not None}
 
 
+def sine_problem(cfg: dict, amplitude_v: float, hz: float) -> str:
+    """Why this galvo test is refused, or an empty string."""
+    limit = float(cfg["galvo"]["limit_v"])
+    peak = max(abs(float(c)) for c in cfg["calibration"]["center_v"]) + abs(float(amplitude_v))
+    if not amplitude_v > 0 or peak > limit:
+        return f"A sine of ±{amplitude_v:g} V around the centre is outside the galvo limits (±{limit:g} V)."
+    if not 0 < hz <= SINE_MAX_HZ:
+        return f"The galvo test runs at up to {SINE_MAX_HZ:g} Hz, not {hz:g} Hz."
+    return ""
+
+
 class Board:
     def __init__(self, cfg: dict, exposure_queues=None):
         self.cfg = cfg
@@ -55,6 +68,8 @@ class Board:
         self.ticks_done = 0
         self.total = None
         self.running = False
+        self.sweeping = False  # the run that plays is the galvo test (part of the outputs set by hand)
+        self.on_sweep_error = None  # called with the error if the galvo test ends by itself
         self.error = None
         self._stop = threading.Event()
         self._thread = None
@@ -63,7 +78,7 @@ class Board:
 
     def _all_off(self, shutters: dict) -> dict:
         return {"leds": [False] * len(self.lines.led), "laser": False, "galvo": self.park, "power_v": 0.0,
-                "tests": {}, "shutters": shutters}
+                "sweep": None, "tests": {}, "shutters": shutters}
 
     def _closed_shutters(self) -> dict:
         return {n: False for n, sh in self.lines.shutters.items() if sh["mode"] == "manual"}
@@ -82,16 +97,21 @@ class Board:
             self._hw_close()
 
     def run(self, gen: Generator, on_done=None) -> None:
+        if self.sweeping:
+            self.stop()
         if self._thread is not None:
             self._thread.join(timeout=2)  # the last run may still be switching its outputs off
         if self.running:
             raise RuntimeError("The board is already running.")
+        gen.manual_shutter_word = self.lines.shutter_word([n for n, o in self.static["shutters"].items() if o])
+        self._play(gen, on_done)
+
+    def _play(self, gen, on_done=None) -> None:
         self.ticks_done = 0
         self.total = gen.total_ticks
         self.error = None
         self._stop.clear()
         self.running = True
-        gen.manual_shutter_word = self.lines.shutter_word([n for n, o in self.static["shutters"].items() if o])
         self._gen = gen
         self._exp_start(gen)
 
@@ -111,6 +131,7 @@ class Board:
                     self.make_safe(keep_shutters=self.error is None)
                 except Exception as error:
                     self.error = (self.error or "") + f" / make_safe failed: {error}"
+                self.sweeping = False
                 self.running = False  # only now: a new run must not meet the outputs of this one
                 if on_done:
                     on_done(self.error)
@@ -159,11 +180,19 @@ class Board:
             self._thread.join(timeout=5)
             self._thread = None
 
-    def set_static(self, leds=None, laser=None, galvo=None, power_v=None, tests=None) -> None:
+    def set_static(self, leds=None, laser=None, galvo=None, power_v=None, tests=None, sweep=None) -> None:
         """Untimed outputs, for aiming and testing. Refused while a run is playing. tests: {key: on} of
-        hand_outputs(); power_v: laser power command, only where the power is an analog output."""
-        if self.running:
+        hand_outputs(); power_v: laser power command, only where the power is an analog output.
+        sweep: galvo test, {"axes": {"x" | "y": on}, "amplitude_v", "hz"}; the sine is a board waveform. An axis
+        not named stays as it is. Aiming the galvos (galvo) ends it."""
+        if self.running and not self.sweeping:
             raise RuntimeError("Stop the acquisition first.")
+        if sweep is not None:
+            problem = sine_problem(self.cfg, sweep["amplitude_v"], sweep["hz"])
+            if problem:
+                raise ValueError(problem)
+            axes = {**((self.static["sweep"] or {}).get("axes") or {}), **sweep["axes"]}
+            self.static["sweep"] = {**sweep, "axes": axes} if any(axes.values()) else None
         if isinstance(leds, dict):  # some of them; the others stay
             for j, on in leds.items():
                 self.static["leds"][j] = bool(on)
@@ -176,12 +205,35 @@ class Board:
             if abs(x) > self.limit or abs(y) > self.limit:
                 raise ValueError(f"Galvo position {x:.3f}, {y:.3f} V is outside ±{self.limit} V.")
             self.static["galvo"] = (x, y)
+            self.static["sweep"] = None
         for key, on in (tests or {}).items():
             if key not in hand_outputs(self.lines):
                 raise ValueError(f"No output called {key}.")
             self.static["tests"][key] = bool(on)
-        self.static["power_v"] = float(power_v or 0.0) if self.static["laser"] else 0.0
-        self._hw_static(self._static_word(), self.static["galvo"])
+        if laser is not None or not self.static["laser"]:
+            self.static["power_v"] = float(power_v or 0.0) if self.static["laser"] else 0.0
+        self._apply_static()
+
+    def _apply_static(self) -> None:
+        """Put self.static on the outputs. A galvo test that is playing is stopped and started again with
+        the change, so that a light switched off is off at once and not after the samples already written."""
+        static = self.static
+        if self.sweeping:
+            self.stop()  # switches everything off
+            self.static = static
+        word, sweep = self._static_word(), static["sweep"]
+        if sweep is None:
+            self._hw_static(word, static["galvo"])
+            return
+        center = tuple(float(v) for v in self.cfg["calibration"]["center_v"])
+        self._hw_static(word, center)
+        self.sweeping = True
+        self._play(SineGenerator(self.rate, word, center, sweep["axes"], sweep["amplitude_v"], sweep["hz"],
+                                 static["power_v"]), self._sweep_ended)
+
+    def _sweep_ended(self, error) -> None:
+        if error and self.on_sweep_error:
+            self.on_sweep_error(error)
 
     def set_shutters(self, states: dict) -> None:
         """Open (True) or close manual shutters. While a run plays, the change reaches the outputs
@@ -193,11 +245,11 @@ class Board:
             if sh["mode"] != "manual":
                 raise ValueError(f"Shutter {name} opens automatically during acquisition.")
             self.static["shutters"][name] = bool(on)
-        if self.running and self._gen is not None:
+        if self.running and not self.sweeping and self._gen is not None:
             self._gen.manual_shutter_word = self.lines.shutter_word(
                 [n for n, o in self.static["shutters"].items() if o])
         else:
-            self._hw_static(self._static_word(), self.static["galvo"])
+            self._apply_static()
 
     def make_safe(self, keep_shutters: bool = False) -> None:
         """All TTLs low (LEDs and laser off, shutters closed unless kept), galvos parked."""
@@ -460,6 +512,7 @@ class NiBoard(Board):
                 d, a = gen.chunk(pos, n)
                 dw.write_many_sample_port_uint32(np.ascontiguousarray(d, dtype=np.uint32), timeout=10.0)
                 if aw is not None:
+                    a = a[:len(ao_names)]  # the galvo test also gives a power, which not every rig has
                     if len(a) < len(ao_names):  # a run without the laser: its power command stays 0 V
                         a = np.vstack([a, np.zeros((len(ao_names) - len(a), n))])
                     aw.write_many_sample(np.ascontiguousarray(a, dtype=np.float64), timeout=10.0)

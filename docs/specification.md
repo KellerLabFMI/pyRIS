@@ -285,6 +285,11 @@ after a restart because devices are opened at start.
 - Manual laser in the calibration tab is off by default and marked CAUTION; it uses the power set there.
 - Test outputs (Devices page, `Engine.outputs`, `set_output`): every digital output by hand, only while idle. They go
   off when the page is left and before every run. The button shows the state the board has confirmed.
+- Galvo test (same panel): galvo X, galvo Y or both move on a sine around `calibration.center_v` until switched off;
+  both share the amplitude (default `calibration.half_range_v`; refused beyond `galvo.limit_v`) and the frequency (up to
+  100 Hz, default 1 Hz). The sine is a board waveform (`SineGenerator`), not a timer. An axis that is not tested waits
+  at the centre. The laser stays as it is, so off unless it is switched on by hand. Every change of an output during the
+  test stops the sine and starts it again, so a light switched off is off at once. Afterwards the galvos are parked.
 - The test pulse of the Opto page is a board waveform (`pulse_generator`), so its length does not depend on the window.
 - If the program is killed, the camera and board processes notice it, switch the outputs off, close the files and end.
   Windows cuts nothing off by itself: when the PC loses power, the board's power-up state decides, so set all lines
@@ -312,7 +317,8 @@ after a restart because devices are opened at start.
    `board.recording_trigger_gap_ms`).
 10. Without opto: digital outputs on their own clock (needs a board whose port0 is hardware timed, M or X series).
 11. Test outputs on the Devices page: go through all of them once with a scope or by eye. A camera trigger switched by
-    hand starts no picture, because the cameras are armed only for a run.
+    hand starts no picture, because the cameras are armed only for a run. Galvo test: start with a small amplitude and
+    check amplitude and frequency against the manual of the scan head.
 
 ## Live view during a recording, and playback
 

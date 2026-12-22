@@ -287,6 +287,29 @@ def pulse_generator(cfg: dict, lines: OutputLines, seconds: float, galvo_v=None,
     return Generator(s, lines, 1, table, park_v=park, power_analog=power_analog)
 
 
+class SineGenerator:
+    """Test of the galvos: a sine on one or both axes, forever, while the digital outputs stay as they are.
+    An axis that is not tested waits at the centre."""
+
+    total_ticks = None
+    preroll = 0
+    manual_shutter_word = 0  # part of word
+
+    def __init__(self, rate: float, word: int, center_v, axes: dict, amplitude_v: float, hz: float,
+                 power_v: float | None = None):
+        self.s = Schedule("test", rate, 1, 1, 0, 1)
+        self.rate, self.word, self.center, self.axes = rate, int(word), center_v, axes
+        self.amplitude, self.hz, self.power_v = float(amplitude_v), float(hz), power_v
+
+    def chunk(self, start: int, n: int) -> tuple[np.ndarray, np.ndarray]:
+        t = np.arange(start, start + n, dtype=np.int64) / self.rate
+        wave = self.amplitude * np.sin(2 * np.pi * np.mod(t * self.hz, 1.0))
+        ao = [c + (wave if self.axes.get(a) else np.zeros(n)) for a, c in zip("xy", self.center)]
+        if self.power_v is not None:
+            ao.append(np.full(n, float(self.power_v)))
+        return np.full(n, self.word, dtype=np.uint32), np.array(ao, dtype=np.float64)
+
+
 def calibration_generator(schedule: Schedule, lines: OutputLines, volts: np.ndarray, park_v, settle_ticks: int,
                           preroll_s: float = 0.05, power_mw: float = 0.0,
                           power_analog: dict | None = None) -> tuple[Generator, int]:

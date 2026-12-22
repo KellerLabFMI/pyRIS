@@ -359,7 +359,6 @@ def min_cycle_ticks(params: AcqParams, sensor: SensorModel, exposure_ticks: int)
     read = _readout_ticks(params, sensor)
     ovh = _ticks(sensor.frame_overhead_s, rate)
     trig = max(1, _ticks(params.trigger_pulse_s, rate))
-    min_on = _ticks(params.led_min_on_s, rate)
     min_off = _ticks(params.led_min_off_s, rate)
     guard = _ticks(params.guard_s, rate)
     led_period = _ticks(1.0 / params.led_max_rate_hz, rate)
@@ -453,7 +452,6 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
             f"max {rate / need:.2f} Hz (limited by {', '.join(reasons)}).")
 
     n_ch = len(active)
-    half = cycle_ticks // n_ch if n_ch > 1 else cycle_ticks
     line = _line_ticks(params, sensor)
     sequential = params.mode == "sequential"
     lead = _lead_ticks(params) if sequential else 0
