@@ -397,7 +397,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             if now - last_status > 0.25:
                 send("progress", {"received": received, "written": min(recorder.written) if recorder else 0,
                                   "queue": recorder.queue.qsize() if recorder else 0, "peak": peak,
-                                  "target": n_target, "live_hz": feeder.rate_now()})
+                                  "lost": recorder.lost if recorder else 0, "target": n_target, "live_hz": feeder.rate_now()})
                 last_status, peak = now, 0
 
         if assigner is not None:
@@ -432,6 +432,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         result["written"] = sum(recorder.written)
         result["written_per_channel"] = list(recorder.written)
         result["max_queue"] = recorder.max_fill
+        result["lost"] = recorder.lost
         result["write_error"] = recorder.error
         send("record_done", result)
     elif calib:

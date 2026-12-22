@@ -165,6 +165,7 @@ DEFAULTS: dict = {
     },
     "simulation": {
         "prerendered": False,  # hand out copies of a few drawn frames: keeps up with the full data rate
+        "lose_frames": [],  # image numbers the simulated cameras do not deliver (tests)
         "not_connected": [],  # "camera 1", "board": a simulated device that cannot be opened (tests)
         "missed_triggers": {},  # {camera: [trigger numbers]} the simulated camera ignores (tests)
         "true_volts_to_px": [[180.0, 8.0, 1024.0], [-6.0, 175.0, 1024.0]],

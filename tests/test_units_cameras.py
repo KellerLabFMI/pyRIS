@@ -430,6 +430,40 @@ def test_contrast_of_a_tile_stands_beside_the_image(four):
     assert p.hist.getHistogramRange()[1] < 65535 * 1.1
 
 
+def test_overview_shows_progress_and_lost_frames(four):
+    w, _ = four
+    for n in "CD":
+        w.tiles[n].box.setChecked(False)
+    a, b = w.tiles["A"], w.tiles["B"]
+    w._tick()
+    assert (a.frames.text(), a.dropped.text(), a.queue.text()) == ("–", "– dropped", "queue –")
+    # B is opened again with a camera that loses three images
+    path = w.rig.units["B"]
+    own = yaml.safe_load(path.read_text(encoding="utf-8"))
+    own["simulation"] = {"prerendered": True, "lose_frames": [30, 31, 60]}
+    path.write_text(yaml.safe_dump(own), encoding="utf-8")
+    old = w.wins["B"]
+    old.close()
+    w.until(lambda: w.wins.get("B", old) is not old and w.wins["B"].engine.state == "idle")
+    win = w.wins["B"]
+    win.engine.session = {"mouse_id": "M-B"}
+    for n in "AB":
+        w.wins[n].duration.setValue(3.0)
+    w._record()
+    w.until(lambda: b.dropped.text() == "3 dropped" and win.engine.state == "recording")  # while it runs
+    assert a.dropped.text() == "0 dropped" and 0 < a.progress.value() < a.progress.maximum()
+    assert a.name_label.text() == w.wins["A"].recording != ""
+    w.until(lambda: set(states(w)) == {"idle"})
+    w._tick()
+    done, planned = a.frames.text().split(" / ")
+    assert done == planned and a.progress.value() == a.progress.maximum()
+    assert b.dropped.text() == "3 dropped" and "3 frames lost" in win.state_shown()[1]
+    assert win.f_dropped.text() == "3 frames"
+    w.wins["A"]._live()
+    w._tick()
+    assert a.frames.text() == "–" and a.progress.value() == 0 and a.name_label.text() == ""
+
+
 def test_overview_shows_the_free_space(four, monkeypatch):
     import types
     w, folder = four

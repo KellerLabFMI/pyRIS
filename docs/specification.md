@@ -86,6 +86,7 @@ nothing but frames while it runs (its readout time, asked then, ends the run); a
   sensor and Live runs with the same light per row at the rate that is then possible. The box keeps its size and goes to
   the nearest place that the camera accepts. Recording, another page, another copy or closing ends it with the boxes
   where they are.
+- The last line of a tile is the footer of the unit in short: progress bar, frames written, dropped, queue.
 - Contrast (limits, gamma, auto) is handed over between the overview and the page of a unit when the tab changes.
 - With hardware, the program does not start if two units have the same camera serial number (or none) or the same board.
 
@@ -314,7 +315,7 @@ Window, top to bottom (guidelines 5.4):
 | Problem strip | every engine message of level ERROR, every problem of a finished recording, every refused command; stays until acknowledged |
 | Main buttons | Record (the window's only primary button), Live, Stop, Snapshot, channel display checkboxes |
 | Pages | `PageList` (eight pages) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
-| Footer | frame count and thin progress bar, rate, write queue, dropped frames, free disk |
+| Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 
 Colour meaning (guidelines 4): blue = main action, selection, an activity running; green = as
 expected; yellow = works but needs attention; red = error, data at risk or a destructive action
@@ -410,6 +411,7 @@ after a restart because devices are opened at start.
   frame, without the 14 time-stamp pixels; blank frames have no value.
   "Downsample to" sets the share of the frame rate used for the images and the traces (default 1 %, every
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
+- `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
 - Image contrast starts at 0 to 65,535 counts (the largest value of the 16-bit camera), with the histogram over
   that whole range. It lies in a 92 px strip under the image; colour, Full range and Auto contrast are

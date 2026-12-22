@@ -66,6 +66,7 @@ def test_losses_belong_to_their_file(tmp_path):
     r.close()
     checked = [d for kind, d in sent if kind == "part_checked"]
     assert [d["lost"] for d in checked] == [2, 0, 2]
+    assert r.lost == 4  # over the whole recording
     assert [d["first_bad"] for kind, d in sent if kind == "part_done"][2] == 0
 
 

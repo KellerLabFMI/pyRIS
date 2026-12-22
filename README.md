@@ -87,7 +87,7 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
 - **Pages**, chosen with the icons on the left (rest the mouse on one for its name; the button above them
   or Ctrl+B shows the names): Acquire, Playback, Opto stimulation, Calibration, Optics, Session, Devices,
   Settings.
-- **Footer**: frames, rate, write queue, dropped frames and free disk.
+- **Footer**: frames, rate, write queue, dropped frames (counted while recording) and free disk.
 
 - **Acquire**: settings panels on the left (Imaging timing, Channels, Recording region, Recording), all in
   view on a 1080p screen; a text that ends in "…" is shown in full when the mouse rests on it;
@@ -155,6 +155,9 @@ setups. Save folder, note, session and the other pages stay as they are, and the
 If a region was copied, a box of its size appears on the image of every ticked setup: drag it to its place, then press "Use
 these regions" (or Record). Live shows the whole sensor meanwhile. "Move regions" does the same at any time. The size of a
 region is changed on the page of a setup. The contrast column beside each image is the one of the setup's own page.
+
+The line at the bottom of each setup shows the progress of its recording: frames written, dropped frames (red as soon as
+one is lost) and frames waiting to be written.
 
 Below each image: the free space on the drive of that setup, how long it lasts, and the save folder. Setups that save to
 the same drive share it, so the time counts all ticked setups. The line at the top is for all ticked setups together.

@@ -156,6 +156,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._rec_t0 = None
         self._disk_t = 0.0
         self._last_dropped = None
+        self.recording = ""  # name of the recording that the footer is about
         self._final = None            # (status, words) of the last finished recording, for the top bar
         self._rec_base = "Recording"
         self._files_done = 0             # finished files of the running recording
@@ -995,6 +996,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _live(self):
         self.counter.clear()  # nothing of the last recording beside "Live, not saving"
+        self.recording = ""
         try:
             if self._moving:  # the whole sensor, with the same light; the frame rate is what is then possible
                 self.engine.start_live(replace(self._params(), enforce="exposure",
@@ -1135,11 +1137,14 @@ class MainWindow(QtWidgets.QMainWindow):
                 q = max(self.engine.cam_progress[c].get("queue", 0) for c in self.engine.job["cams"])
                 self.f_frames.setText(f"{min(prog):,} / {n:,}")
                 self.f_queue.setText(f"{q} frames")
+                lost = sum(self.engine.cam_progress[c].get("lost", 0) for c in self.engine.job["cams"])
+                self.f_dropped.setText(f"{lost:,} frames")
                 # the counter goes up while frames are written: the proof that data is being saved
                 job = self.engine.job
                 part = f" (file {sum(p['started'] for p in job['parts'])} of {job['n_files']})" \
                     if job["n_files"] > 1 else ""
-                self.counter.setText(f"{job['names']['base']}{part}   {min(prog):,} of {n:,} frames saved")
+                self.recording = f"{job['names']['base']}{part}"
+                self.counter.setText(f"{self.recording}   {min(prog):,} of {n:,} frames saved")
                 done = sum(bool(p["saved"]) for p in job["parts"])
                 if done != self._files_done:  # a file of this recording is finished: into the day's list
                     self._files_done = done
@@ -1149,15 +1154,15 @@ class MainWindow(QtWidgets.QMainWindow):
             probs = r.get("problems")
             files = r.get("files") or [self._rec_base]
             self._rec_base = files[0] + (f" to {files[-1]}" if len(files) > 1 else "")
-            self._last_dropped = sum(int(c.get("gaps", 0)) + int(c.get("missing", 0))
-                                     for c in (r.get("cameras") or {}).values())
+            self.recording = self._rec_base
+            self._last_dropped = sum(int(c.get("lost", 0)) for c in (r.get("cameras") or {}).values())
             written = [int(c.get("written", 0)) for c in (r.get("channels") or {}).values()]
             if written:
                 self.progress.setValue(min(min(written), self.progress.maximum()))
                 planned = int(r.get("frames_planned", min(written)))
                 self.f_frames.setText(f"{min(written):,} / {planned:,}")
                 self.counter.setText(f"{self._rec_base}   {min(written):,} of {planned:,} frames saved")
-            self.f_dropped.setText(f"{self._last_dropped} frames")
+            self.f_dropped.setText(f"{self._last_dropped:,} frames")
             self.f_queue.setText("0 frames")
             self.session.refresh()
             self._rec_t0 = None
@@ -1174,6 +1179,7 @@ class MainWindow(QtWidgets.QMainWindow):
         elif before == "live" and state == "idle":
             self._final = None
             self.counter.clear()
+            self.recording = ""
         self._update_header(state)
         if len(self.engine.log) != self._n_msgs:
             new = self.engine.log[self._n_msgs:]

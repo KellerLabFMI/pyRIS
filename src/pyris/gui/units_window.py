@@ -41,10 +41,13 @@ class _Tile(QtWidgets.QFrame):
         self.box.setChecked(True)
         self.box.setToolTip("Included when Record, Live or Stop is pressed here")
         self.dot = StatusDot("idle", "Starting")
-        self.counter = theme.ElidedLabel(kind="numbers")
+        self.name_label = theme.label("", "numbers")
+        self.facts = theme.ElidedLabel(kind="secondary")
+        self.facts.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(self.box)
         row.addWidget(self.dot)
-        row.addWidget(self.counter, 1)
+        row.addWidget(self.name_label)
+        row.addWidget(self.facts, 1)
         lay.addLayout(row)
         # with its contrast beside the image, which gives the image more height; the name is in the row above
         self.panel = ImagePanel("", vertical_lut=True)
@@ -53,13 +56,26 @@ class _Tile(QtWidgets.QFrame):
         self.panel.vb.setMouseEnabled(False, False)
         self.panel.vb.setMenuEnabled(False)
         lay.addWidget(self.panel, 1)
-        self.facts = theme.ElidedLabel(kind="secondary")
-        lay.addWidget(self.facts)
         self.disk = theme.Status(short=True)
         lay.addWidget(self.disk)
         self.problem = theme.Status(short=True)
         lay.addWidget(self.problem)
+        row = QtWidgets.QHBoxLayout()  # the footer of the setup's own page in one line
+        row.setSpacing(2 * SIZE["gap"])
+        self.progress = QtWidgets.QProgressBar()
+        self.progress.setTextVisible(False)
+        self.frames = theme.label("", "numbers")
+        self.frames.setToolTip("Frames written to disk, of all frames of the recording")
+        self.dropped = theme.Status()
+        self.dropped.setToolTip("Frames the camera made that did not arrive, or triggers that gave no frame")
+        self.queue = theme.label("")
+        self.queue.setToolTip("Frames waiting in memory to be written")
+        row.addWidget(self.progress, 1)
+        for x in (self.frames, self.dropped, self.queue):
+            row.addWidget(x)
+        lay.addLayout(row)
         self._shown = None
+        self._said_lost = None
         self.moving = None  # the region that is being moved
 
     def start_move(self, win: MainWindow) -> None:
@@ -86,7 +102,8 @@ class _Tile(QtWidgets.QFrame):
 
     def update_from(self, win: MainWindow) -> None:
         self.dot.set_status(*win.state_shown())
-        self.counter.setText(win.counter.text())
+        self.name_label.setText(win.recording)
+        self._show_progress(win)
         sched, e = win._sched, win.engine
         mouse = e.session.get("mouse_id")
         facts = [f"Mouse {mouse}" if mouse else "No session saved"]
@@ -116,6 +133,19 @@ class _Tile(QtWidgets.QFrame):
             return
         self._shown = frame
         self.panel.show_frame(frame, roi, b)
+
+    def _show_progress(self, win: MainWindow) -> None:
+        """Of the running or the last recording; empty before the first one and in Live."""
+        on = bool(win.recording)
+        self.progress.setMaximum(max(1, win.progress.maximum()))
+        self.progress.setValue(win.progress.value() if on else 0)
+        self.frames.setText(win.f_frames.text() if on else "–")
+        lost = win.f_dropped.text().split()[0] if on else ""
+        said = ("error" if lost not in ("0", "–") else "ok", f"{lost} dropped") if on else ("idle", "– dropped")
+        if said != self._said_lost:
+            self._said_lost = said
+            self.dropped.set(*said)
+        self.queue.setText(f"queue {win.f_queue.text().split()[0]}" if on else "queue –")
 
 
 class UnitsWindow(QtWidgets.QMainWindow):

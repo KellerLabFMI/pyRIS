@@ -54,6 +54,7 @@ class Recorder:
         self.written = [0] * len(first["outputs"])
         self.error: str | None = None
         self._last_counter = None
+        self._missing = self._blank = 0  # so far
         self._specs = {first["index"]: first}
         self._more = threading.Condition()
         self._open: dict[int, _Part] = {}
@@ -63,6 +64,11 @@ class Recorder:
         self._finisher = threading.Thread(target=self._finish_loop, name="finish files", daemon=True)
         self._writer.start()
         self._finisher.start()
+
+    @property
+    def lost(self) -> int:
+        """Frames lost so far, as in _Part.check (a frame missing in the counter may also have its blank one)."""
+        return max(self._missing, self._blank)
 
     # ---------------- camera loop
     def add_part(self, spec: dict) -> None:
@@ -128,8 +134,11 @@ class Recorder:
                         self._finish.put(self._open.pop(index - 1))
                 part.writers[k].write(frame)
                 part.rows[k].append(row)
+                self._blank += row["status"] == BLANK
                 if row["counter"] != "":
-                    self._last_counter = int(row["counter"])
+                    before, self._last_counter = self._last_counter, int(row["counter"])
+                    if before is not None:
+                        self._missing += max(0, self._last_counter - before - 1)
                     part.counters.append(self._last_counter)
                 self.written[k] += 1
         except Exception as error:
