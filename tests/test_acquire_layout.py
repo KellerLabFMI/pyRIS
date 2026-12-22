@@ -186,3 +186,8 @@ def test_dff_images_have_their_own_limits(window):
     p.auto.click()
     p.show_frame(counts, (0, 0, 64, 64), 1)
     assert p._levels == (500.0, 2000.0) and not p.auto.isChecked() and p.full_btn.text() == "Full range"
+
+
+def test_playback_starts_with_the_dff_traces(window):
+    page = window.playback
+    assert page.show_kind.currentText() == "dF/F" and page.show_kind.currentData() == ("dff",)

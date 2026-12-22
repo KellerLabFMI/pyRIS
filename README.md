@@ -154,7 +154,7 @@ setups. Save folder, note, session and the other pages stay as they are, and the
 
 If a region was copied, a box of its size appears on the image of every ticked setup: drag it to its place, then press "Use
 these regions" (or Record). Live shows the whole sensor meanwhile. "Move regions" does the same at any time. The size of a
-region is changed on the page of a setup. The contrast strip under each image is the one of the setup's own page.
+region is changed on the page of a setup. The contrast column beside each image is the one of the setup's own page.
 
 Below each image: the free space on the drive of that setup, how long it lasts, and the save folder. Setups that save to
 the same drive share it, so the time counts all ticked setups. The line at the top is for all ticked setups together.

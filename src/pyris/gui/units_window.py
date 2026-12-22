@@ -46,7 +46,8 @@ class _Tile(QtWidgets.QFrame):
         row.addWidget(self.dot)
         row.addWidget(self.counter, 1)
         lay.addLayout(row)
-        self.panel = ImagePanel("")  # with its contrast strip; the name is in the row above
+        # with its contrast beside the image, which gives the image more height; the name is in the row above
+        self.panel = ImagePanel("", vertical_lut=True)
         self.panel.title.hide()
         self.panel.info.hide()
         self.panel.vb.setMouseEnabled(False, False)

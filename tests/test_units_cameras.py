@@ -396,6 +396,40 @@ def test_contrast_is_the_same_in_the_overview_and_on_the_page(four):
     assert all(t.panel.auto.isChecked() for t in w.tiles.values())
 
 
+def test_contrast_of_a_tile_stands_beside_the_image(four):
+    import numpy as np
+    from PyQt6 import QtCore, QtTest
+    w, _ = four
+
+    def pump(seconds):
+        QtTest.QTest.qWait(int(seconds * 1000))
+    p, page = w.tiles["A"].panel, w.wins["A"].panels[0]
+    pump(0.2)
+    assert p.hist_view.geometry().left() >= p.glw.geometry().right() and p.hist_view.height() > p.hist_view.width()
+    assert page.hist_view.geometry().top() >= page.glw.geometry().bottom()  # as before on the page of a setup
+    p.auto.setChecked(False)
+    p.show_frame(np.linspace(0, 65535, 256 * 256).reshape(256, 256).astype(np.uint16), (0, 0, 2048, 2048), 8)
+    p.full_range()
+    pump(0.2)
+    port, left = p.hist_view.viewport(), QtCore.Qt.MouseButton.LeftButton
+
+    def drag(start, dx, dy):
+        QtTest.QTest.mouseMove(port, start)
+        pump(0.05)
+        QtTest.QTest.mousePress(port, left, pos=start)
+        for k in range(1, 11):
+            QtTest.QTest.mouseMove(port, start + QtCore.QPoint(dx * k // 10, dy * k // 10))
+            pump(0.03)
+        QtTest.QTest.mouseRelease(port, left, pos=start + QtCore.QPoint(dx, dy))
+        pump(0.1)
+    drag(p.hist_view.mapFromScene(p.curve.mapToScene(p.curve.handle())), 10, 0)  # to the right: brighter
+    assert 0.2 < p.curve.gamma < 0.9 and p.levels() == (0.0, 65535.0)
+    white = p.hist_view.mapFromScene(p.hist.vb.mapViewToScene(QtCore.QPointF(p.hist.vb.viewRect().center().x(), 65535)))
+    drag(white, 0, p.hist_view.height() // 3)  # white down
+    assert p.levels()[0] == 0.0 and 20000 < p.levels()[1] < 60000
+    assert p.hist.getHistogramRange()[1] < 65535 * 1.1
+
+
 def test_overview_shows_the_free_space(four, monkeypatch):
     import types
     w, folder = four

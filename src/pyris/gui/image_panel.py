@@ -214,19 +214,22 @@ class _LutItem(pg.HistogramLUTItem):
 
 
 class _GammaCurve(pg.GraphicsObject):
-    """The curve from black to white over the histogram, with a handle in the middle that sets the gamma."""
+    """The curve from black to white over the histogram, with a handle in the middle that sets the gamma.
+
+    Along the values the curve follows the histogram; brightness goes up, or to the right if the histogram is vertical."""
 
     LIMITS = (0.1, 5.0)
     changed = QtCore.pyqtSignal(float)
     finished = QtCore.pyqtSignal()
 
-    def __init__(self, vb):
+    def __init__(self, vb, vertical=False):
         super().__init__(vb)
         self.vb = vb
+        self.vertical = vertical
         self.gamma, self.levels = 1.0, (0.0, 1.0)
         self._hover = False
         self.setZValue(1000)  # above the contrast region, which would take the drag
-        self.setCursor(QtCore.Qt.CursorShape.SizeVerCursor)
+        self.setCursor(QtCore.Qt.CursorShape.SizeHorCursor if vertical else QtCore.Qt.CursorShape.SizeVerCursor)
         vb.sigRangeChanged.connect(self._moved)
         vb.sigResized.connect(self._moved)
         self._say()
@@ -244,18 +247,24 @@ class _GammaCurve(pg.GraphicsObject):
         self._moved()
 
     def _say(self):
-        self.setToolTip(f"Gamma {self.gamma:.2f}. Drag up to brighten dark parts, down to darken them; "
+        more, less = ("right", "left") if self.vertical else ("up", "down")
+        self.setToolTip(f"Gamma {self.gamma:.2f}. Drag {more} to brighten dark parts, {less} to darken them; "
                         "double click for 1 (straight). Display only.")
 
-    def _x(self, value):
+    def _along(self, value):
+        """Place of a value on the axis of the histogram."""
+        if self.vertical:
+            return self.vb.mapFromView(QtCore.QPointF(0, value)).y()
         return self.vb.mapFromView(QtCore.QPointF(value, 0)).x()
 
-    def _y(self, share):
-        h = self.vb.rect().height()
-        return h - 4 - share * (h - 8)
+    def _point(self, along, share) -> QtCore.QPointF:
+        r = self.vb.rect()
+        if self.vertical:
+            return QtCore.QPointF(4 + share * (r.width() - 8), along)
+        return QtCore.QPointF(along, r.height() - 4 - share * (r.height() - 8))
 
     def handle(self) -> QtCore.QPointF:
-        return QtCore.QPointF((self._x(self.levels[0]) + self._x(self.levels[1])) / 2, self._y(0.5 ** self.gamma))
+        return self._point((self._along(self.levels[0]) + self._along(self.levels[1])) / 2, 0.5 ** self.gamma)
 
     def boundingRect(self):
         return self.vb.rect()
@@ -268,9 +277,9 @@ class _GammaCurve(pg.GraphicsObject):
 
     def paint(self, p, *_):
         t = theme.current()
-        x0, x1 = self._x(self.levels[0]), self._x(self.levels[1])
+        x0, x1 = self._along(self.levels[0]), self._along(self.levels[1])
         s = np.linspace(0, 1, 65)
-        curve = QtGui.QPolygonF([QtCore.QPointF(x0 + a * (x1 - x0), self._y(b)) for a, b in zip(s, s ** self.gamma)])
+        curve = QtGui.QPolygonF([self._point(x0 + a * (x1 - x0), b) for a, b in zip(s, s ** self.gamma)])
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
         p.setClipRect(self.vb.rect())
         p.setPen(pg.mkPen(t.text, width=1.5))
@@ -290,8 +299,10 @@ class _GammaCurve(pg.GraphicsObject):
         if ev.button() != QtCore.Qt.MouseButton.LeftButton:
             return ev.ignore()
         ev.accept()
-        h = self.vb.rect().height()
-        share = float(np.clip((h - 4 - ev.pos().y()) / (h - 8), 0.001, 0.999))
+        r = self.vb.rect()
+        share = (ev.pos().x() - 4) / (r.width() - 8) if self.vertical else \
+            (r.height() - 4 - ev.pos().y()) / (r.height() - 8)
+        share = float(np.clip(share, 0.001, 0.999))
         self.changed.emit(float(np.clip(np.log(share) / np.log(0.5), *self.LIMITS)))
         if ev.isFinish():
             self.finished.emit()
@@ -308,7 +319,8 @@ class _GammaCurve(pg.GraphicsObject):
 class ImagePanel(QtWidgets.QWidget):
     """Shows frames placed at their sensor position (so overlays are in sensor pixels).
 
-    Contrast (histogram, colour and buttons in a strip under the image): black to white is 0 to the sensor maximum, and the histogram shows that whole range.
+    Contrast (histogram, colour and buttons in a strip under the image, or with vertical_lut=True in a column to its
+    right, which leaves a low and wide panel more height for the image): black to white is 0 to the sensor maximum, and the histogram shows that whole range.
     "Auto contrast" follows the image; dragging the histogram handles sets the contrast by hand. In
     both cases the histogram zooms to the chosen limits. "Full range" goes back. The curve over the histogram
     shows how brightness follows the values; its handle sets the gamma (black and white stay where they are).
@@ -328,7 +340,8 @@ class ImagePanel(QtWidgets.QWidget):
     polygon_drawn = QtCore.pyqtSignal(object)
     color_chosen = QtCore.pyqtSignal(str, str)
 
-    def __init__(self, title: str, sensor_size=(2048, 2048), parent=None, corner_thumbnail=False):
+    def __init__(self, title: str, sensor_size=(2048, 2048), parent=None, corner_thumbnail=False,
+                 vertical_lut=False):
         super().__init__(parent)
         self.sensor_size = sensor_size
         lay = QtWidgets.QVBoxLayout(self)
@@ -364,24 +377,32 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb.invertY(True)
         self.img = pg.ImageItem()
         self.vb.addItem(self.img)
-        # contrast: a low strip under the image, so that the image keeps the whole width
-        self.hist = _LutItem(image=self.img, orientation="horizontal", gradientPosition="bottom")
-        self.hist.vb.setFixedHeight(48)
+        # contrast: a low strip under the image, so that the image keeps the whole width, or a column beside it
+        self.vertical_lut = vertical_lut
+        self.hist = _LutItem(image=self.img, orientation="vertical" if vertical_lut else "horizontal",
+                             gradientPosition="right" if vertical_lut else "bottom")
         self.hist_view = pg.GraphicsLayoutWidget()
-        self.hist_view.ci.layout.setContentsMargins(4, 0, 4, 0)
         self.hist_view.addItem(self.hist)
-        self.hist_view.setFixedHeight(92)
-        controls = QtWidgets.QVBoxLayout()  # one column, as high as the strip
-        controls.setSpacing(0)
-        controls.addWidget(self.color_btn)
-        controls.addStretch(1)
-        controls.addWidget(self.full_btn)
-        controls.addStretch(1)
-        controls.addWidget(self.auto)
-        self.contrast_row = QtWidgets.QHBoxLayout()
-        self.contrast_row.setSpacing(theme.SIZE["gap"])
-        self.contrast_row.addWidget(self.hist_view, 1)
-        self.contrast_row.addLayout(controls)
+        controls = QtWidgets.QVBoxLayout()
+        if vertical_lut:
+            self.hist.vb.setFixedWidth(62)
+            self.hist_view.ci.layout.setContentsMargins(0, 4, 0, 4)
+            self.hist_view.setFixedWidth(120)
+            controls.setSpacing(theme.SIZE["gap"])
+            controls.addWidget(self.color_btn)
+            controls.addWidget(self.hist_view, 1)
+            controls.addWidget(self.full_btn)
+            controls.addWidget(self.auto)
+        else:
+            self.hist.vb.setFixedHeight(48)
+            self.hist_view.ci.layout.setContentsMargins(4, 0, 4, 0)
+            self.hist_view.setFixedHeight(92)
+            controls.setSpacing(0)  # one column, as high as the strip
+            controls.addWidget(self.color_btn)
+            controls.addStretch(1)
+            controls.addWidget(self.full_btn)
+            controls.addStretch(1)
+            controls.addWidget(self.auto)
         g = self.hist.gradient  # the bar only shows the colours; they are chosen with the colour button
         g.allowAdd = False
         g.showMenu = lambda _ev: None
@@ -393,7 +414,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.hist.region.setBrush(fill)
         for line in self.hist.region.lines:
             line.setPen(pg.mkPen(t.accent, width=1))
-        self.curve = _GammaCurve(self.hist.vb)
+        self.curve = _GammaCurve(self.hist.vb, vertical_lut)
         self.curve.changed.connect(self.set_gamma)
         self.curve.finished.connect(self.draw_thumb)
         top_count = float(MAX_COUNTS)
@@ -408,8 +429,13 @@ class ImagePanel(QtWidgets.QWidget):
         self.hist.region.sigRegionChanged.connect(self._region_changed)
         self.hist.region.sigRegionChangeFinished.connect(self._region_finished)
         self.full_range()
-        lay.addWidget(self.glw, 1)
-        lay.addLayout(self.contrast_row)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(theme.SIZE["gap"])
+        row.addWidget(self.glw if vertical_lut else self.hist_view, 1)
+        row.addLayout(controls)
+        if not vertical_lut:
+            lay.addWidget(self.glw, 1)
+        lay.addLayout(row, int(vertical_lut))
         self.sensor_rect = QtWidgets.QGraphicsRectItem(0, 0, *sensor_size)
         self.sensor_rect.setPen(pg.mkPen(theme.current().idle, width=1, style=QtCore.Qt.PenStyle.DotLine))
         self.vb.addItem(self.sensor_rect)
@@ -515,7 +541,8 @@ class ImagePanel(QtWidgets.QWidget):
         self._scale = s = self._scales[self.kind]
         lo, hi = s.bounds
         self.hist.region.setBounds((lo, hi))
-        self.hist.vb.setLimits(xMin=lo - 0.03 * (hi - lo), xMax=hi + 0.03 * (hi - lo))
+        low, high = ("yMin", "yMax") if self.vertical_lut else ("xMin", "xMax")
+        self.hist.vb.setLimits(**{low: lo - 0.03 * (hi - lo), high: hi + 0.03 * (hi - lo)})
         a, b = s.full
         words = f"{a:g} to {b:g} dF/F (baseline 1)" if self.kind == "dff" else \
             f"0 to {MAX_COUNTS:,} counts, the largest value the camera can report"

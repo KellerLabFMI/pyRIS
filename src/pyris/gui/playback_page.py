@@ -157,7 +157,7 @@ class PlaybackPage(QtWidgets.QWidget):
         right.addLayout(bar)
 
         self.trace_status = theme.Status()
-        self.trace_status.set("idle", "Draw an ROI on the image to plot its mean activity.")
+        self.trace_status.set("idle", "Draw an ROI on the image to plot its activity.")
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(gap)
         row.addWidget(self.trace_status, 1)
@@ -173,7 +173,7 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(self.show_images)
         row.addWidget(theme.label("Traces"))
         self.show_kind = QtWidgets.QComboBox()
-        for text, kinds in (("Mean and dF/F", KINDS), ("Mean", ("mean",)), ("dF/F", ("dff",))):
+        for text, kinds in (("dF/F", ("dff",)), ("Mean", ("mean",)), ("Mean and dF/F", KINDS)):
             self.show_kind.addItem(text, kinds)
         self.show_kind.setToolTip("dF/F: the mean of the ROI divided by its own median over the recording "
                                   "(baseline is 1), as in the metafiles")
@@ -571,7 +571,7 @@ class PlaybackPage(QtWidgets.QWidget):
             plot.enableAutoRange(axis="y")
         known = [t for t in traces.values() if t is not None]
         if not self.regions:
-            self.trace_status.set("idle", "Draw an ROI on the image to plot its mean activity.")
+            self.trace_status.set("idle", "Draw an ROI on the image to plot its activity.")
         elif any(t.error for t in known):
             self.trace_status.set("error", next(t.error for t in known if t.error))
         elif len(known) == len(traces) and not any(t.missing(self._step) for t in known):
