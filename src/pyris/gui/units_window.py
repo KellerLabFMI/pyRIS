@@ -54,6 +54,8 @@ class _Tile(QtWidgets.QFrame):
         lay.addWidget(self.panel, 1)
         self.facts = theme.ElidedLabel(kind="secondary")
         lay.addWidget(self.facts)
+        self.disk = theme.Status(short=True)
+        lay.addWidget(self.disk)
         self.problem = theme.Status(short=True)
         lay.addWidget(self.problem)
         self._shown = None
@@ -403,23 +405,60 @@ class UnitsWindow(QtWidgets.QMainWindow):
                     p.auto.click()
 
     def _show_disk(self, *_) -> None:
-        """What the ticked setups write together."""
-        writers = {(n, c): (camera_folder(w.cfg, c), size, rate) for n, w in self.chosen().items()
-                   for c, (size, rate) in getattr(w, "_loads", {}).items()}
-        if not writers:
+        """Free space: above for the ticked setups together, below each image for the drive of that setup.
+        Setups that save to the same drive share its space and its speed."""
+        def writers(wins):
+            out = {}
+            for n, w in wins.items():
+                left = {}  # a recording that runs has already used a part of its space
+                for folder, size in w.engine.still_needs():
+                    left[folder] = left.get(folder, 0) + size
+                for c, (size, rate) in getattr(w, "_loads", {}).items():
+                    folder = camera_folder(w.cfg, c)
+                    out[n, c] = (folder, left.get(folder, 0) if w.engine.state == "recording" else size, rate)
+            return out
+        # what is ticked, and what records without being ticked
+        together = {n: w for n, w in self.wins.items() if self.tiles[n].box.isChecked() or w.engine.state == "recording"}
+        limit = min(float(w.cfg["storage"].get("disk_mb_per_s", 1000)) for w in self.wins.values())
+        reserve = max(float(w.cfg["min_free_disk_gb"]) for w in self.wins.values()) * 1e9
+        use = shared_drives(writers(together), limit)
+        for n, w in self.wins.items():
+            own = use if n in together else shared_drives(writers({n: w}), limit)
+            lines = {d["dev"]: d for (name, _), d in own.items() if name == n}
+            kind, text = self._space(lines.values(), reserve)
+            self.tiles[n].disk.set(kind, f"{text}  ·  {w.cfg['save_folder']}" if text else "")
+        drives = {d["dev"]: d for d in use.values()}
+        if not drives:
             self.disk.setText("No setup is ticked.")
             return
-        limit = min(float(w.cfg["storage"].get("disk_mb_per_s", 1000)) for w in self.chosen().values())
-        drives = {d["dev"]: d for d in shared_drives(writers, limit).values()}
-        total = sum(d["rate"] for d in drives.values()) / 1e6
+        kind, text = self._space(drives.values(), reserve)
         slow = [d for d in drives.values() if d["waits"] > 10e9]
-        text = f"Ticked setups together: {total:,.0f} MB/s"
-        if slow:
-            self.disk.set("warning", f"{text}. {slow[0]['drive']} writes {limit:,.0f} MB/s: up to "
-                                     f"{slow[0]['waits'] / 1e9:,.0f} GB wait in memory, and frames are lost when it is full. "
-                                     "Use binning, a smaller region, a lower rate or a second drive.")
-        else:
-            self.disk.setText(text)
+        if slow and kind != "error":
+            kind, text = "warning", (f"{slow[0]['rate'] / 1e6:,.0f} MB/s together, but {slow[0]['drive']} writes "
+                                     f"{limit:,.0f} MB/s: up to {slow[0]['waits'] / 1e9:,.0f} GB wait in memory, and frames "
+                                     "are lost when it is full. Use binning, a smaller region, a lower rate or a second "
+                                     f"drive. {text}")
+        self.disk.set(kind, text)
+
+    @staticmethod
+    def _space(drives, reserve: float) -> tuple[str, str]:
+        """(status kind, words) on the free space of these drives."""
+        kind, parts = "ok", []
+        for d in drives:
+            if d["free"] is None:
+                kind = "error"
+                parts.append(f"{d['drive']} cannot be reached")
+                continue
+            text = f"{d['drive']} {d['free'] / 1e9:,.0f} GB free"
+            if d["free"] - d["need"] < reserve:
+                kind = "error"
+                text += f", not enough: {d['need'] / 1e9:,.1f} GB needed plus {reserve / 1e9:.0f} GB reserve"
+            elif d["rate"] > 0:
+                left = (d["free"] - reserve) / d["rate"]
+                text += (f", lasts {left / 3600:,.1f} h" if left >= 5400 else f", lasts {left / 60:.1f} min")
+                text += f" at {d['rate'] / 1e6:,.0f} MB/s"
+            parts.append(text)
+        return kind, "  ".join(parts)
 
     # ------------------------------------------------------------------ timer, end
     def _tick(self) -> None:

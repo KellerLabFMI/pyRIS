@@ -156,6 +156,9 @@ If a region was copied, a box of its size appears on the image of every ticked s
 these regions" (or Record). Live shows the whole sensor meanwhile. "Move regions" does the same at any time. The size of a
 region is changed on the page of a setup. The contrast strip under each image is the one of the setup's own page.
 
+Below each image: the free space on the drive of that setup, how long it lasts, and the save folder. Setups that save to
+the same drive share it, so the time counts all ticked setups. The line at the top is for all ticked setups together.
+
 Each camera has its own files with its own stack ID, from one common counter, in its own folder (`data/A` to `data/D`).
 Each setup has its own board, so they start within about a second of each other but do not share a clock.
 

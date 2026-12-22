@@ -286,7 +286,14 @@ def test_settings_of_one_unit_are_copied_to_the_ticked_ones(four):
     w, folder = four
     a, b, c, d = w.wins.values()
     before = {n: x.acquire_settings() for n, x in w.wins.items()}
-    folders = [x.cfg["save_folder"] for x in w.wins.values()]
+    b.split_folders.setChecked(True)
+    b.cam_folders[0].setText(str(folder / "B2"))
+    b._folders_changed()
+
+    def places():
+        return [(x.cfg["save_folder"], list(x.cfg["camera_folders"]), x.folder.text()) for x in w.wins.values()]
+    folders = places()
+    assert len({f[0] for f in folders}) == 4 and folders[1][1][0].endswith("B2")
     a.enforce_fps.setChecked(True)
     a.fps.setValue(50)
     a.binning.setCurrentIndex(1)
@@ -305,12 +312,13 @@ def test_settings_of_one_unit_are_copied_to_the_ticked_ones(four):
     assert want != before["A"] and b.acquire_settings() == d.acquire_settings() == want
     assert c.acquire_settings() == before["C"]
     assert abs(b._sched.fps - 50) < 0.1 and b._sched.fps == a._sched.fps and b.engine.params().roi.width == 512
-    assert [x.cfg["save_folder"] for x in w.wins.values()] == folders and b.notes.text() == "mine"
+    assert places() == folders and b.notes.text() == "mine"
     assert b.engine.session["mouse_id"] == "M-B"
     seen = d._last_frames
     w.until(lambda: d.engine.state == "live" and d._last_frames and d._last_frames is seen
             and next(iter(d._last_frames.values())).shape == (256, 256))  # Live goes on with the new region
     w._undo_copy()
+    assert places() == folders
     assert b.acquire_settings() == before["B"] and d.acquire_settings() == before["D"]
     assert a.acquire_settings() == want and not w.undo_action.isEnabled()
     w.until(lambda: d.engine.state == "live")
@@ -386,6 +394,25 @@ def test_contrast_is_the_same_in_the_overview_and_on_the_page(four):
     assert tile.auto.isChecked() and tile.color == page.color == "grey" and not w.auto.isChecked()
     w.auto.click()
     assert all(t.panel.auto.isChecked() for t in w.tiles.values())
+
+
+def test_overview_shows_the_free_space(four, monkeypatch):
+    import types
+    w, folder = four
+    free = {"gb": 500.0}
+    monkeypatch.setattr("pyris.engine.files.shutil.disk_usage", lambda p: types.SimpleNamespace(free=free["gb"] * 1e9))
+    rate = sum(r for x in w.wins.values() for _, r in x._loads.values()) / 1e6
+    w._show_disk()
+    assert "500 GB free" in w.disk.text() and f"at {rate:,.0f} MB/s" in w.disk.text()  # one drive: rates added
+    for n, t in w.tiles.items():
+        assert "500 GB free" in t.disk.text() and t.disk.text().endswith(str(folder / n))
+    w.tiles["C"].box.setChecked(False)  # not together with the others: its own rate
+    assert f"at {rate / 4:,.0f} MB/s" in w.tiles["C"].disk.text() and f"at {rate * 3 / 4:,.0f} MB/s" in w.disk.text()
+    free["gb"] = 0.0
+    w._show_disk()
+    assert "not enough" in w.disk.text() and "not enough" in w.tiles["A"].disk.text()
+    w._record()
+    assert set(states(w)) == {"idle"} and "Not enough disk space" in w.problems._messages[0]
 
 
 def test_changing_the_profile_of_one_unit_leaves_the_others_running(four):
