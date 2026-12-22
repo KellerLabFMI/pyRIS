@@ -21,7 +21,7 @@ DEFAULTS: dict = {
     # test numbers of this computer from 1 on. Simulated devices always get test numbers.
     "stack_id_folder": "",
     "test_stack_id_folder": "data/stackid_test",
-    "stack_id_first": 100000,  # where an empty folder starts
+    "stack_id_first": 1000000,  # where an empty folder starts
     "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,

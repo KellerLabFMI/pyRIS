@@ -16,29 +16,29 @@ from pyris.engine.engine import Engine
 TAKE = """
 import sys
 from pyris.engine.stackid import take
-print(*[take(sys.argv[1], 100000, {"setup": sys.argv[2]}) for _ in range(int(sys.argv[3]))])
+print(*[take(sys.argv[1], 1000000, {"setup": sys.argv[2]}) for _ in range(int(sys.argv[3]))])
 """
 
 
 def test_numbers_follow_each_other_over_the_subfolders(tmp_path):
-    assert [stackid.take(tmp_path, 100000, {"setup": "x"}) for _ in range(3)] == [100000, 100001, 100002]
-    note = json.loads((tmp_path / "100" / "100001.json").read_text(encoding="utf-8"))
+    assert [stackid.take(tmp_path, 1000000, {"setup": "x"}) for _ in range(3)] == [1000000, 1000001, 1000002]
+    note = json.loads((tmp_path / "1000" / "1000001.json").read_text(encoding="utf-8"))
     assert note["setup"] == "x" and note["computer"] and note["user"] and note["taken"]
-    (tmp_path / "100" / "100999.json").touch()  # the last one of a subfolder; an empty file counts too
-    assert stackid.take(tmp_path, 100000) == 101000
-    (tmp_path / "102").mkdir()  # a program ended between making the subfolder and the file
+    (tmp_path / "1000" / "1000999.json").touch()  # the last one of a subfolder; an empty file counts too
+    assert stackid.take(tmp_path, 1000000) == 1001000
+    (tmp_path / "1002").mkdir()  # a program ended between making the subfolder and the file
     (tmp_path / "notes.txt").touch()
     (tmp_path / "old").mkdir()
-    assert stackid.take(tmp_path, 100000) == 102000
-    assert stackid.take(tmp_path, 300000) == 300000  # a higher start is respected, a lower one never goes back
-    assert stackid.take(tmp_path, 100000) == 300001
+    assert stackid.take(tmp_path, 1000000) == 1002000
+    assert stackid.take(tmp_path, 3000000) == 3000000  # a higher start is respected, a lower one never goes back
+    assert stackid.take(tmp_path, 1000000) == 3000001
 
 
 def test_an_outdated_look_into_the_folder_gives_no_number_twice(tmp_path, monkeypatch):
     for _ in range(3):
-        stackid.take(tmp_path, 100000)
-    monkeypatch.setattr(stackid, "_highest", lambda folder, suffix="": None if suffix else 100)
-    assert stackid.take(tmp_path, 100000) == 100003
+        stackid.take(tmp_path, 1000000)
+    monkeypatch.setattr(stackid, "_highest", lambda folder, suffix="": None if suffix else 1000)
+    assert stackid.take(tmp_path, 1000000) == 1000003
 
 
 def test_programs_at_the_same_time_never_get_the_same_number(tmp_path):
@@ -46,15 +46,15 @@ def test_programs_at_the_same_time_never_get_the_same_number(tmp_path):
                           text=True) for i in range(6)]
     got = [[int(x) for x in q.communicate(timeout=60)[0].split()] for q in p]
     assert all(g == sorted(g) and len(g) == 100 for g in got)
-    assert sorted(sum(got, [])) == list(range(100000, 100600))  # none twice, none left out
+    assert sorted(sum(got, [])) == list(range(1000000, 1000600))  # none twice, none left out
     for i, numbers in enumerate(got):
         for n in numbers:
-            assert json.loads((tmp_path / "100" / f"{n}.json").read_text(encoding="utf-8"))["setup"] == f"rig{i}"
+            assert json.loads((tmp_path / "1000" / f"{n}.json").read_text(encoding="utf-8"))["setup"] == f"rig{i}"
 
 
 def test_no_folder_and_no_answer(tmp_path):
     with pytest.raises(RuntimeError, match="cannot be reached"):
-        stackid.take(tmp_path / "gone", 100000)
+        stackid.take(tmp_path / "gone", 1000000)
     assert not (tmp_path / "gone").exists()
     t = time.time()
     with pytest.raises(RuntimeError, match="did not answer"):
@@ -108,10 +108,10 @@ def test_a_recording_in_production_and_a_simulated_one(tmp_path, monkeypatch):
             e.start_recording(duration_s=0.5)
         assert e.state == "idle" and list((tmp_path / "test" / "0").iterdir()) == [tmp_path / "test" / "0" / "1.json"]
         (tmp_path / "nas").mkdir()
-        assert record(2.5) == 100000  # three files
+        assert record(2.5) == 1000000  # three files
         now = json.loads((tmp_path / "now.json").read_text(encoding="utf-8"))
-        assert now["stack_ids"] == [100000, 100001, 100002] and now["recording"] == "S1-T100000"
-        assert len(list((tmp_path / "data").glob("S1-T100002_*.wid"))) == 2
-        assert record(0.5) == 100003
+        assert now["stack_ids"] == [1000000, 1000001, 1000002] and now["recording"] == "S1-T1000000"
+        assert len(list((tmp_path / "data").glob("S1-T1000002_*.wid"))) == 2
+        assert record(0.5) == 1000003
     finally:
         e.shutdown()
