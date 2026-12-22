@@ -101,10 +101,12 @@ def snapshot(cfg: dict) -> dict:
 
 
 def comparable(settings: dict) -> dict:
-    """Without the one of exposure and frame rate that the program computes from the other."""
+    """Without the one of exposure and frame rate that the program computes from the other, and without
+    the state of the page list, which is no reason to call a profile changed."""
     out = copy.deepcopy(settings)
     a = out.get("acquisition", {})
     a.pop("exposure_ms" if a.get("enforce") == "fps" else "fps", None)
+    out.get("display", {}).pop("page_names", None)
     return out
 
 

@@ -6,6 +6,7 @@ There are no colours, fonts or style sheets here: every value comes from labstyl
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pyqtgraph as pg
@@ -262,6 +263,21 @@ def colormap(name: str) -> pg.ColorMap:
         return pg.colormap.get("CET-L1")
     rgb = PSEUDOCOLORS[name][1] if name in PSEUDOCOLORS else QtGui.QColor(name).getRgb()[:3]
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), rgb])
+
+
+def page_icon(name: str) -> QtGui.QIcon:
+    """An icon of the page list: from labstyle, or one of gui/icons that labstyle does not have (drawn for
+    this program in the same line style). Secondary colour, normal text colour while its page is open."""
+    own = Path(__file__).parent / "icons" / f"{name}.svg"
+    out = QtGui.QIcon()
+    for mode, role in ((QtGui.QIcon.Mode.Normal, "text_secondary"), (QtGui.QIcon.Mode.Selected, "text")):
+        if own.exists():
+            pix = QtGui.QPixmap()
+            pix.loadFromData(own.read_text(encoding="utf-8").replace("currentColor", COLOR[role]).encode(), "SVG")
+        else:
+            pix = icon(name, role).pixmap(256, 256)
+        out.addPixmap(pix, mode)
+    return out
 
 
 def shape_icon(shape: str) -> QtGui.QIcon:

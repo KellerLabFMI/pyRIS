@@ -79,3 +79,21 @@ def test_a_long_text_ends_in_an_ellipsis_with_the_whole_text_as_tooltip(window):
     lab.resize(600, 20)
     assert QtWidgets.QLabel.text(lab) == lab.text() and lab.toolTip() == ""
     lab.close()
+
+
+def test_page_list_shows_icons_and_can_show_names(window):
+    from wfacq.engine import profiles
+    from wfacq.gui.main_window import PAGES
+    w = window
+    items = [w.nav.item(i) for i in range(w.nav.count())]
+    assert len(items) == len(PAGES) and not any(i.icon().isNull() for i in items)
+    assert [i.text() for i in items] == [""] * len(PAGES) and [i.toolTip() for i in items] == list(PAGES)
+    narrow, before = w.page_list.width(), profiles.comparable(profiles.snapshot(w.cfg))
+    w.page_list.button.click()
+    w.pump()
+    assert [i.text() for i in items] == list(PAGES) and w.page_list.width() > 2 * narrow
+    assert w.cfg["display"]["page_names"] is True
+    assert profiles.comparable(profiles.snapshot(w.cfg)) == before
+    w.nav.setCurrentRow(3)
+    w.page_list.button.click()
+    assert w.pages.currentIndex() == 3 and w.cfg["display"]["page_names"] is False

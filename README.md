@@ -33,8 +33,9 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
 - **Problem strip**: every error and every data problem (lost frames, a refused start, a device
   error) appears here in red and stays until you press Acknowledge. Red is used for nothing else.
 - **Main buttons**: Record (the only highlighted button), Live, Stop, Snapshot.
-- **Pages**, chosen in the list on the left: Acquire, Opto stimulation, Calibration, Optics, Session,
-  Devices, Settings.
+- **Pages**, chosen with the icons on the left (rest the mouse on one for its name; the button above them
+  or Ctrl+B shows the names): Acquire, Playback, Opto stimulation, Calibration, Optics, Session, Devices,
+  Settings.
 - **Footer**: frames, rate, write queue, dropped frames and free disk.
 
 - **Acquire**: settings panels on the left (Imaging timing, Channels, Recording region, Recording), all in

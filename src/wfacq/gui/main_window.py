@@ -39,8 +39,56 @@ CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "sing
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)"}
 LED_COLORS = theme.SET2
+PAGE_ICONS = ("camera", "play", "lightning", "crosshair", "prism", "clipboard", "plug", "gear")
 PAGES = ("Acquire", "Playback", "Opto stimulation", "Calibration", "Optics", "Session", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
+
+
+class PageList(QtWidgets.QFrame):
+    """The list of pages: icons only, or icons with names. The button on top switches between the two."""
+
+    switched = QtCore.pyqtSignal(bool)  # names shown
+
+    def __init__(self, names_shown: bool):
+        super().__init__()
+        set_kind(self, "panel")
+        self.list = QtWidgets.QListWidget()
+        set_kind(self.list, "sidelist")
+        self.list.setIconSize(QtCore.QSize(20, 20))
+        self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        for name, icon_name in zip(PAGES, PAGE_ICONS):
+            item = QtWidgets.QListWidgetItem(theme.page_icon(icon_name), name)
+            item.setData(QtCore.Qt.ItemDataRole.AccessibleTextRole, name)
+            self.list.addItem(item)
+        self.list.setCurrentRow(0)
+        self.button = QtWidgets.QPushButton()
+        set_kind(self.button, "quiet")
+        self.button.setIcon(theme.page_icon("sidebar"))
+        self.button.setIconSize(QtCore.QSize(20, 20))
+        self.button.setShortcut("Ctrl+B")
+        self.button.clicked.connect(lambda: self._switch(not self.names_shown))
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, SIZE["gap"], 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(self.button, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(self.list, 1)
+        self.show_names(names_shown)
+
+    def _switch(self, on):
+        self.show_names(on)
+        self.switched.emit(on)
+
+    def show_names(self, on: bool) -> None:
+        self.names_shown = on
+        for i, name in enumerate(PAGES):
+            item = self.list.item(i)
+            item.setText(name if on else "")
+            item.setToolTip("" if on else name)
+        self.setFixedWidth(186 if on else 68)
+        self.button.setFixedWidth(68)  # in line with the icons below
+        text = "Show icons only" if on else "Show the page names"
+        self.button.setToolTip(f"{text} (Ctrl+B)")
+        self.button.setAccessibleName(text)
 
 
 class _MsAxis(pg.AxisItem):
@@ -117,11 +165,9 @@ class MainWindow(QtWidgets.QMainWindow):
         outer.addWidget(self._build_header())
         self.pages = QtWidgets.QStackedWidget()
         self.problems = ProblemStrip()  # errors and data problems stay here until acknowledged
-        self.nav = QtWidgets.QListWidget()
-        set_kind(self.nav, "sidelist")
-        self.nav.addItems(PAGES)
-        self.nav.setFixedWidth(170)
-        self.nav.setCurrentRow(0)
+        self.page_list = PageList(bool(self.cfg["display"].get("page_names", False)))
+        self.page_list.switched.connect(lambda on: self.cfg["display"].update(page_names=on))
+        self.nav = self.page_list.list
         body = QtWidgets.QWidget()
         bl = QtWidgets.QVBoxLayout(body)
         bl.setContentsMargins(gap, gap, gap, gap)
@@ -130,7 +176,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bl.addWidget(self._build_toolbar())
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(gap)
-        row.addWidget(self.nav)
+        row.addWidget(self.page_list)
         row.addWidget(self.pages, 1)
         bl.addLayout(row, 1)
         outer.addWidget(body, 1)
