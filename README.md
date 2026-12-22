@@ -114,7 +114,7 @@ Times are per camera; the frame rate is the rate of each channel.
   set longer automatically (exposure + readout). A guard time (default 1 ms) separates one LED switching
   off from the next camera starting. No row of either camera sees the wrong LED and every row gets the
   same light. Cycle = 2 x (exposure + readout + guard): 9 ms on the 1200 x 1108 ROI gives 32.4 Hz per
-  channel, full frame 25 Hz. "LED illumination" can instead keep the camera exposure at the set value
+  channel, full frame 25 Hz. "LED light" can instead keep the camera exposure at the set value
   and leave the LED on from the first row starting to the last row finishing.
 
 The pco.edge 4.2 is a rolling-shutter camera: its rows start one after the other, over the readout time
