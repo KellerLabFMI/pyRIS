@@ -346,5 +346,6 @@ after a restart because devices are opened at start.
 - Finished files are closed without forcing them to disk while the recording goes on: doing so made up to 57 frames wait
   in the write queue (2 x 99.8 Hz, full frame); without it the change of file is not visible in the arrival times.
 - Measured on this PC, simulated cameras: drive D: writes about 1 GB/s. 2 x 99.8 Hz full frame needs 1.7 GB/s; the
-  difference collects in memory, and after about 75 s the write queue was full, with one file or several. Use a drive
-  per camera, an ROI or binning for longer recordings at that rate.
+  difference collects in memory, and between 90 and 135 s the write queue (4 GB per camera) was full. Use a drive
+  per camera, an ROI or binning for longer recordings at that rate. 330 s in minimal crosstalk (2 x 25 Hz full frame,
+  0.42 GB/s, file change at 300 s, playback open): at most 1 frame waiting, none lost.
