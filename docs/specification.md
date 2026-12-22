@@ -322,3 +322,29 @@ after a restart because devices are opened at start.
   may be older than a change on the rig.
 - Changing the profile closes the engine and starts it again; not possible during a recording. Delete moves the file
   to `config/profiles/deleted`. `_acq.json` names the profile.
+
+## Long recordings in several files
+
+- `storage.max_file_min` (5 min): a longer recording continues in a new file with the next stack ID from the stack
+  number file. The board plays one waveform and the cameras run once for the whole recording; only the writer
+  thread of each camera changes files, at the same frame number in every channel (`engine/recorder.py`), so no
+  frame, LED pulse or laser pulse is touched. A second thread flushes and describes the old file meanwhile.
+- The engine takes the next stack ID 30 s (or half a file) before it is needed, in a thread, because the number file
+  can be locked. If there is none after 3 s of waiting at the change, the recording ends with an error. An ID taken
+  for a file that was not needed (stop just before the change) stays unused; the log says so. IDs whose files
+  already exist are passed over.
+- Every file is like that of a recording started by hand: .wid, .wii, frames csv (frame from 0), `_acq.json`, and the
+  stimulation log with times from its own first trigger. `_acq.json` "recording" and the .wii say which file of which
+  recording it is and its first frame. `arrival_s` and the camera counter run on over all files, so a loss between two
+  files is seen. The acquisition-active output stays high from the first to the last file.
+- When a file is finished the frames are checked. More than `storage.max_lost_percent` (1 %) lost, or any error,
+  ends the recording; the few frames already in the next file are kept. Camera, board and write errors end it at once.
+- Online compression: one process per channel takes the files one after the other.
+- Playback during a recording offers only its finished files and never opens one by itself. It reads at most 80 MB/s,
+  and pauses for 10 s when more than 4 frames wait in a camera or for the disk (`Engine._playback_waits`).
+  `display.playback_after_recording` shows the Playback page when a recording has ended (off by default).
+- Finished files are closed without forcing them to disk while the recording goes on: doing so made up to 57 frames wait
+  in the write queue (2 x 99.8 Hz, full frame); without it the change of file is not visible in the arrival times.
+- Measured on this PC, simulated cameras: drive D: writes about 1 GB/s. 2 x 99.8 Hz full frame needs 1.7 GB/s; the
+  difference collects in memory, and after about 75 s the write queue was full, with one file or several. Use a drive
+  per camera, an ROI or binning for longer recordings at that rate.

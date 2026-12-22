@@ -126,6 +126,8 @@ storage:
   codec: zstd
   level: 1
   delete_raw_after_verify: false
+  max_file_min: 5.0  # longer recordings continue in a new file with a new stack ID, without a gap
+  max_lost_percent: 1.0  # a finished file with more lost frames than this, or any error, ends the recording
 calibration:
   file: config/galvo_calibration.yaml
   camera: 0
@@ -143,6 +145,7 @@ display:
     ch525: green
     ch610: red
   live_during_recording: true  # update the images while recording (copies for the display only)
+  playback_after_recording: false  # show the new recording on the Playback page when it has ended
   live_rate_hz: 10  # at most, while recording; lowered by itself when the recording is behind
 simulation:
   true_volts_to_px:

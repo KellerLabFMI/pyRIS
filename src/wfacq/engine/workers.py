@@ -4,7 +4,8 @@
                            newest frame (at most ~30 per second) to shared memory for
                            the display. Reading and writing are two threads with a
                            large queue between them, so a slow disk moment never stalls
-                           the camera driver. The display copy is made in a third thread
+                           the camera driver (recorder.py; it also changes to a new file
+                           during a long recording, without the camera noticing). The display copy is made in a third thread
                            (PreviewFeeder): the reader only leaves it a reference, frames
                            are skipped for the display while the recording is behind, and an
                            error there never reaches the recording.
@@ -176,7 +177,7 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
                   exposure_queue=None):
     from .calibration import find_spot, image_to_sensor
     from .camera import create_camera
-    from .widfile import WidWriter, check_counters, write_wii
+    from .widfile import check_counters
 
     _high_priority()
     src = f"cam{index}"
@@ -205,8 +206,8 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
             continue
         job = cmd[1]
         try:
-            _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, WidWriter, check_counters,
-                     write_wii, exposure_queue)
+            _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
+                     exposure_queue)
         except Exception as error:
             send("error", f"Camera {index}: {error}\n{traceback.format_exc()}")
             # the engine waits for a result from every camera: tell it this one has ended
@@ -224,47 +225,29 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
         send("closed")
 
 
-def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, WidWriter, check_counters, write_wii,
+def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
              exposure_queue=None):
     from .exposure_log import FrameAssigner
+    from .recorder import Recorder, info_writer
 
     cam.configure(job["roi"], job["binning"], job["exposure_s"], job["mode"], job.get("fps", 20.0))
     record = job.get("record")
     calib = job.get("calib")
     n_target = record["n_frames"] if record else (calib["n_frames"] if calib else None)
     # channels on this camera (several when LEDs are multiplexed): frame i belongs to channel i % n_out
-    outputs = record["outputs"] if record else []
-    n_out = max(1, len(outputs) if record else int(job.get("n_outputs", 1)))
+    n_out = max(1, len(record["part"]["outputs"]) if record else int(job.get("n_outputs", 1)))
     names = list(job.get("preview_names") or [preview.name])
     previews = [preview if nm == preview.name else Preview(nm, preview.max_pixels, create=False) for nm in names]
     frame_bytes = cam.frame_shape[0] * cam.frame_shape[1] * 2 + 4
     max_queue = max(16, int(float(job.get("queue_bytes", 4e9)) // frame_bytes))
 
-    writers = []
-    write_q: queue.Queue | None = None
-    write_error = []
     counters: list[int] = []
     arrival: list[float] = []
-    written = [0] * n_out
-    max_fill = [0]
-    if record:
-        writers = [WidWriter(o["wid"]) for o in outputs]
-        write_q = queue.Queue(maxsize=max_queue)
-
-        def write_loop():
-            try:
-                while True:
-                    item = write_q.get()
-                    if item is None:
-                        break
-                    k, fr = item
-                    writers[k].write(fr)
-                    written[k] += 1
-            except Exception as error:
-                write_error.append(str(error))
-
-        wt = threading.Thread(target=write_loop, name=f"writer{index}", daemon=True)
-        wt.start()
+    recorder = None
+    if record:  # its threads write the frames and change files; see recorder.py
+        recorder = Recorder(record["part"], record["frames_per_file"], max_queue, send,
+                            info_writer(job, cam.frame_shape, bool(job.get("exposure_log"))),
+                            done_marker=bool(record.get("done_marker")))
 
     # exposure log (board.camera_exposure_in wired): frames go to the channel and time of the trigger
     # that started them; otherwise in arrival order (frame i -> channel i % n_out)
@@ -276,30 +259,33 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             except queue.Empty:
                 break
         assigner = FrameAssigner(n_out, int(record["frames_per_channel"]))
-    rows = [[] for _ in range(n_out)]  # frames csv rows per channel
     blank = np.zeros(cam.frame_shape, dtype=np.uint16)
 
-    def to_writer(item):
-        # blocks only if ~4 GB are waiting (the driver FIFO keeps buffering meanwhile); if the
-        # writer has failed (disk full, folder gone) nothing drains the queue: stop the run
+    stop_requested = False
+
+    def commands():
+        nonlocal stop_requested
         while True:
-            if write_error:
-                raise RuntimeError(f"writing failed: {write_error[0]}")
             try:
-                write_q.put(item, timeout=0.5)
+                cmd = cmd_q.get_nowait()
+            except queue.Empty:
                 return
-            except queue.Full:
-                continue
+            if cmd is None or cmd[0] in ("stop", "quit"):
+                stop_requested = True
+                if cmd is not None and cmd[0] == "quit":
+                    cmd_q.put(("quit",))
+                return
+            if cmd[0] == "part" and recorder is not None:
+                recorder.add_part(cmd[1])
+            elif cmd[0] == "target_mode" and hasattr(cam, "target_mode"):
+                cam.target_mode = bool(cmd[1])
+            elif cmd[0] == "preview":
+                feeder.enabled = bool(cmd[1])
 
     def emit(k, fr, row):
-        if fr is None:
-            to_writer((k, blank))
-        else:
-            to_writer((k, fr))
-            if assigner is not None:
-                feeder.offer(k, fr, row["counter"], row["frame"] + 1)
-        rows[k].append(row)
-        max_fill[0] = max(max_fill[0], write_q.qsize())
+        recorder.put(k, blank if fr is None else fr, row, while_full=commands)
+        if fr is not None and assigner is not None:
+            feeder.offer(k, fr, row["counter"], row["frame"] + 1)
 
     def pull_log():
         while True:
@@ -311,14 +297,15 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     spots = []
     background = None
     loop_error = None
-    feeder = PreviewFeeder(previews, waiting=(lambda: max(write_q.qsize(), cam.backlog())) if record else None,
+    waiting = (lambda: max(recorder.queue.qsize(), cam.backlog())) if record else (lambda: 0)
+    feeder = PreviewFeeder(previews, waiting=waiting,
                            max_rate_hz=float(job.get("preview_hz", 30.0)), enabled=bool(job.get("preview", True)))
     cam.start()
     send("armed", {"frames": n_target})
     t0 = time.perf_counter()
     last_status = 0.0
     received = 0
-    stop_requested = False
+    peak = 0  # most frames waiting since the last progress message
     stop_at = None
     try:
         while True:
@@ -330,19 +317,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                     break
             if n_target is not None and received >= n_target:
                 break
-            # commands without blocking the frame loop
-            try:
-                cmd = cmd_q.get_nowait()
-                if cmd is None or cmd[0] in ("stop", "quit"):
-                    stop_requested = True
-                    if cmd is not None and cmd[0] == "quit":
-                        cmd_q.put(("quit",))
-                elif cmd[0] == "target_mode" and hasattr(cam, "target_mode"):
-                    cam.target_mode = bool(cmd[1])
-                elif cmd[0] == "preview":
-                    feeder.enabled = bool(cmd[1])
-            except queue.Empty:
-                pass
+            commands()  # does not wait
             if stop_requested:
                 # drain what the driver already has, briefly (at most 2 s, also if triggers go on)
                 if stop_at is None:
@@ -376,10 +351,12 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
             now = time.perf_counter()
             if assigner is None:
                 feeder.offer(out_k, frame, counter, (received - 1) // n_out + 1)
+            peak = max(peak, waiting())
             if now - last_status > 0.25:
-                send("progress", {"received": received, "written": min(written), "queue": write_q.qsize() if write_q else 0,
+                send("progress", {"received": received, "written": min(recorder.written) if recorder else 0,
+                                  "queue": recorder.queue.qsize() if recorder else 0, "peak": peak,
                                   "target": n_target, "live_hz": feeder.rate_now()})
-                last_status = now
+                last_status, peak = now, 0
 
         if assigner is not None:
             # place what is left: wait briefly for the board's last exposures, then pad the end
@@ -409,41 +386,11 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         if p is not preview:
             p.close()
     if record:
-        if wt.is_alive():
-            while True:
-                try:
-                    write_q.put(None, timeout=0.5)
-                    break
-                except queue.Full:
-                    if not wt.is_alive():
-                        break
-            wt.join()
-        for w in writers:
-            try:
-                w.close()
-            except Exception as error:
-                write_error.append(str(error))
-        result["written"] = sum(written)
-        result["written_per_channel"] = list(written)
-        result["max_queue"] = max_fill[0]
-        result["write_error"] = write_error[0] if write_error else None
-        for k, o in enumerate(outputs):
-            with open(o["frames_csv"], "w", encoding="utf-8") as f:
-                # status: ok, or blank = all-zero frame put where a trigger gave no frame (exposure log)
-                f.write("frame,camera_counter,arrival_s,status\n")
-                for r in rows[k]:
-                    a = f"{r['arrival']:.6f}" if r["arrival"] != "" else ""
-                    f.write(f"{r['frame']},{r['counter']},{a},{r['status']}\n")
-            extra = dict(o.get("wii_extra", {}))
-            extra["Frames_saved"] = written[k]
-            if assigner is not None:
-                extra["Frames_blank"] = assigner.blanks[k]
-                extra["Exposure_log"] = "camera exposure output"
-            extra["Frames_missing_camera_counter"] = result["missing"]
-            write_wii(o["wii"], job["fps"], job.get("wii_exposure_s", job["exposure_s"]) * 1e3, job["roi"], cam.frame_shape, extra)
-            if record.get("done_marker"):  # tells the online compressor that the file is complete
-                with open(str(o["wid"]) + ".done", "w") as f:
-                    f.write(str(written[k]))
+        recorder.close(meanwhile=commands)
+        result["written"] = sum(recorder.written)
+        result["written_per_channel"] = list(recorder.written)
+        result["max_queue"] = recorder.max_fill
+        result["write_error"] = recorder.error
         send("record_done", result)
     elif calib:
         result["spots"] = spots

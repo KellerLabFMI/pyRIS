@@ -45,6 +45,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self._index = 0
         self._play_from = None  # (time, frame) while playing
         self._was_busy = None
+        self._was_recording = False
+        self._n_files = 0  # finished files of the running recording
         self._drawn_state = None
         self._plot_t = 0.0
         gap = SIZE["gap"]
@@ -202,8 +204,8 @@ class PlaybackPage(QtWidgets.QWidget):
     def showEvent(self, ev):
         super().showEvent(ev)
         self.timer.start(33)
-        if not self.player.busy():
-            self.refresh()
+        self.refresh()
+        if self.engine.state not in ("recording", "calibrating"):
             self._open_newest()
 
     def hideEvent(self, ev):
@@ -223,7 +225,9 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def refresh(self):
         folders = recording_folders(self.engine.cfg)
-        self._entries = find_recordings(folders)
+        recording = self.engine.state == "recording"
+        # while recording only its own finished files are offered, and no folder is searched
+        self._entries = self.engine.finished_files() if recording else find_recordings(folders)
         shown = (str(self._rec.folder), self._rec.base) if self._rec else None
         self.table.blockSignals(True)
         self.table.setRowCount(len(self._entries))
@@ -235,7 +239,7 @@ class PlaybackPage(QtWidgets.QWidget):
             if self._entry_key(e) == shown:
                 self.table.selectRow(i)
         self.table.blockSignals(False)
-        if not self._entries and self._rec is None:
+        if not self._entries and self._rec is None and not recording:
             self.status.set("idle", f"No recordings in {' or '.join(map(str, folders))}. Use Open file for another folder.")
 
     def _row_chosen(self):
@@ -563,6 +567,14 @@ class PlaybackPage(QtWidgets.QWidget):
             self.trace_status.set("active", f"Reading the traces: {read:,} of {total:,} "
                                             "frames. The curves fill in as they are read.")
 
+    @staticmethod
+    def _waiting_text(recording, n_files):
+        if not recording:
+            return "A calibration is running. Playback waits until it has finished."
+        if n_files:
+            return "Playback waits: the recording needs the disk and the computer now."
+        return "A recording is running. Its files can be played as soon as each one is finished."
+
     # ------------------------------------------------------------------ timer
     def _set_enabled(self):
         busy = self.player.busy()
@@ -570,8 +582,9 @@ class PlaybackPage(QtWidgets.QWidget):
         for w in (self.play_btn, self.slider, self.frame_box, self.speed, self.keep, *self.shape_btns.values()):
             w.setEnabled(ready)
         self.delete_btn.setEnabled(ready and bool(self.regions))
-        for w in (self.table, self.file_btn, self.refresh_btn):
-            w.setEnabled(not busy)
+        self.table.setEnabled(not busy)
+        for w in (self.file_btn, self.refresh_btn):
+            w.setEnabled(not busy and self.engine.state != "recording")
 
     def _tick(self):
         for text in self.player.take_errors():
@@ -579,16 +592,20 @@ class PlaybackPage(QtWidgets.QWidget):
             if self._rec is None and not self.player.opening:
                 self.status.set("error", text)
         busy = self.player.busy()
-        if busy != self._was_busy:
+        recording = self.engine.state == "recording"
+        n_files = len(self.engine.finished_files()) if recording else 0
+        ended = self._was_recording and not recording
+        if (busy, recording, n_files) != (self._was_busy, self._was_recording, self._n_files):
             was, self._was_busy = self._was_busy, busy
+            if recording != self._was_recording or n_files != self._n_files:
+                self._was_recording, self._n_files = recording, n_files
+                self.refresh()  # a file finished in between is listed, never opened by itself
             self._set_enabled()
+            self._drawn_state = None
             if busy:
                 self._pause()
-                self.trace_status.set("idle", "A recording is running. Playback waits, so that the disk is free "
-                                              "for it.")
-            elif was:
-                self._drawn_state = None
-                self.refresh()
+                self.trace_status.set("idle", self._waiting_text(recording, n_files))
+            if ended or (was and not busy and not recording):
                 self._open_newest()
         rec = self.player.recording
         if rec is not None and rec is not self._rec:

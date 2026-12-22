@@ -12,12 +12,14 @@ Script use:
 
 from __future__ import annotations
 
+import copy
 import json
 import multiprocessing as mp
 import queue
+import threading
 import time
 from dataclasses import replace
-from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -55,8 +57,10 @@ class Engine:
         self.job: dict | None = None
         self.channels: list[dict] = []  # channels of the last live view or recording (for the display)
         self.last_result: dict | None = None
-        # reads finished recordings; waits while anything is being recorded
-        self.player = Player(busy=lambda: self.state in ("recording", "calibrating"),
+        # reads finished recordings. While one runs only its own finished files, slowly, and only while the
+        # cameras and the disk keep up
+        self._no_reading_until = 0.0
+        self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
                              folders=lambda: recording_folders(self.cfg))
         self.opto_plan = opto_mod.OptoPlan()
         self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"]))
@@ -121,7 +125,12 @@ class Engine:
                 self._msg(f"Camera {i} ({self.cfg['cameras'][i]['suffix']}): {data['model']}"
                           + (f", exposure output: {data['exposure_output']}" if data.get("exposure_output") else ""))
             elif kind == "progress":
-                self.cam_progress[i] = data
+                self.cam_progress[i] = {**data, "time": time.time()}
+                if data.get("peak", 0) > self.READING_MAX_WAITING:
+                    self._no_reading_until = time.time() + self.READING_HOLD_S
+            elif kind in ("part_started", "part_checked", "part_done"):
+                if self.job is not None and self.job["kind"] == "record":
+                    getattr(self, "_" + kind)(self.job, i, data)
             elif kind in ("record_done", "calib_done", "live_done"):
                 # only the result of this job: a camera still finishing the previous run (live view
                 # stopped just before Record) must not end the new one
@@ -321,60 +330,194 @@ class Engine:
             if table.powers_used and self._power_analog() is None:
                 self.laser.set_power(table.powers_used[0])
             self.laser.set_emission(True)
-        stack = next_stack_id(resolve_path(self.cfg, self.cfg["stack_id_file"]))
-        names = recording_names(self.cfg, stack, suffixes, [e["camera"] for e in chans])
-        names["folder"].mkdir(parents=True, exist_ok=True)
+        per_file = int(round(float(self.cfg["storage"].get("max_file_min", 5.0)) * 60 * sched.fps))
+        per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
+        stack, names = self._new_files(self.cfg, chans)
         gen = Generator(sched, OutputLines.from_config(self.cfg), n_cycles, table, park_v=self.cfg["galvo"]["park_v"],
                         blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
                         power_analog=self._power_analog(), active_signal=True)
         common = self._job_common(params, sched)
-        channel_mode = self.cfg["acquisition"].get("channel_mode", "separate")
         wired = exposure_inputs(self.cfg)
         gen.exposure_log = tuple(c for c in by_cam if wired[c])
-        rate = sched.sample_rate_hz
+        self.channels = chans
+        self.job = {"kind": "record", "cams": cams, "armed": set(), "names": names, "stack": stack, "gen": gen,
+                    "channels": chans, "cfg": copy.deepcopy({k: v for k, v in self.cfg.items() if k != "_pending"}),
+                    "schedule": sched, "params": params, "table": table, "n_frames": n_cycles, "notes": notes,
+                    "duration_s": duration_s, "t_start": time.time(), "waiting_board": True,
+                    "session": dict(self.session),
+                    "per_file": per_file, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None}
+        part = self._add_part(self.job, stack, names)
+        self._no_reading_until = 0.0
+        self.cam_progress = [{} for _ in range(self.n_cams)]
+        specs = self._part_specs(self.job, part)
         for c, es in by_cam.items():
             job = dict(common)
             job["preview_names"] = [self.previews[e["slot"]].name for e in es]
-            outputs = []
-            for e in es:
-                k = e["channel"]
-                outputs.append({
-                    "wid": str(names[f"wid{k}"]), "wii": str(names[f"wii{k}"]), "frames_csv": str(names[f"frames{k}"]),
-                    "wii_extra": {
-                        "Mode": sched.mode, "Channel_mode": channel_mode, "Channel": e["suffix"],
-                        "Binning": params.binning, "Exposure_ms": f"{sched.lit_ticks.get(k, 0) / rate * 1e3:.4f}",
-                        "Camera_exposure_ms": f"{sched.exposure_s * 1e3:.4f}",
-                        "Illumination": sched.illumination or sched.mode,
-                        "Readout_ms": f"{sched.readout_s * 1e3:.4f}", "LED": e["led_name"],
-                        "LED_lit_ms": f"{sched.lit_ticks.get(k, 0) / rate * 1e3:.4f}",
-                        "Trigger_offset_ms": f"{e['trigger'] / rate * 1e3:.4f}",
-                        "Camera_index": c, "Camera": (self.cam_info[c] or {}).get("model", ""),
-                        "Multiplexed_with": ";".join(x["suffix"] for x in es if x is not e),
-                        "Frames_planned": n_cycles, "StackID": stack,
-                        "Acquisition_active_line": self.cfg["board"].get("acquisition_active_line", ""),
-                    },
-                })
             job["preview"] = bool(self.cfg["display"].get("live_during_recording", True))
             job["preview_hz"] = float(np.clip(float(self.cfg["display"].get("live_rate_hz", 10)), 0.5, 30))
             job["exposure_log"] = bool(wired[c])
             # ExpTime in the .wii is the LED light every row integrates (the exposure setting)
             job["wii_exposure_s"] = sched.light_s
-            job["record"] = {"outputs": outputs, "n_frames": n_cycles * len(es), "frames_per_channel": n_cycles,
+            job["record"] = {"part": specs[c], "frames_per_file": per_file, "n_frames": n_cycles * len(es),
+                             "frames_per_channel": n_cycles,
                              "done_marker": bool(self.cfg["storage"]["online_compression"])}
             self.cam_cmd[c].put(("start", job))
-        self.channels = chans
-        self.job = {"kind": "record", "cams": cams, "armed": set(), "names": names, "stack": stack, "gen": gen,
-                    "channels": chans,
-                    "schedule": sched, "params": params, "table": table, "n_frames": n_cycles, "notes": notes,
-                    "duration_s": duration_s, "t_start": time.time(), "waiting_board": True}
         self.state = "recording"
         self._wait_armed()
         self.board_cmd.put(("run", gen))
         if self.cfg["storage"]["online_compression"]:
-            self._start_compressors(names, [e["channel"] for e in chans])
+            self._start_compressors(self.job, [e["channel"] for e in chans])
+        files = f", in {self.job['n_files']} files" if self.job["n_files"] > 1 else ""
         self._msg(f"Recording {names['base']}: {n_cycles} frames per channel ({', '.join(suffixes)}), "
-                  f"{duration_s:.1f} s, {sched.mode}")
-        return {"stack": stack, "names": {k: str(v) for k, v in names.items()}, "frames": n_cycles}
+                  f"{duration_s:.1f} s{files}, {sched.mode}")
+        return {"stack": stack, "names": {k: str(v) for k, v in names.items()}, "frames": n_cycles,
+                "files": self.job["n_files"]}
+
+    # ---------------- files of a recording: cameras and board run on, the writers change files
+    READING_MAX_WAITING = 4  # frames waiting in a camera or for the disk: playback pauses
+    READING_HOLD_S = 10.0
+
+    def _new_files(self, cfg, chans) -> tuple[int, dict]:
+        """The next stack ID and the file names for it. A number whose files already exist (the counter
+        was set back) is passed over: recorded data is never written over."""
+        while True:
+            stack = next_stack_id(resolve_path(cfg, cfg["stack_id_file"]))
+            names = recording_names(cfg, stack, [e["suffix"] for e in chans], [e["camera"] for e in chans])
+            movies = [names[f"wid{i}"] for i in range(len(chans))]
+            if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"))) and not names["json"].exists():
+                names["folder"].mkdir(parents=True, exist_ok=True)
+                return stack, names
+            self._msg(f"{names['base']} already exists: this stack ID is not used again.", "WARN")
+
+    def _add_part(self, job, stack, names) -> dict:
+        i = len(job["parts"])
+        part = {"index": i, "stack": stack, "names": names, "first": i * job["per_file"], "results": {},
+                "frames": min(job["per_file"], job["n_frames"] - i * job["per_file"]), "started": i == 0,
+                "saved": False}
+        job["parts"].append(part)
+        return part
+
+    def _part_specs(self, job, part) -> dict:
+        """For each camera: its output files of this part, with what goes into the .wii."""
+        sched, params, names = job["schedule"], job["params"], part["names"]
+        rate = sched.sample_rate_hz
+        out = {}
+        for c, es in self.channels_by_camera(job["channels"]).items():
+            outputs = []
+            for e in es:
+                k = e["channel"]
+                extra = {
+                    "Mode": sched.mode, "Channel_mode": job["cfg"]["acquisition"].get("channel_mode", "separate"),
+                    "Channel": e["suffix"],
+                    "Binning": params.binning, "Exposure_ms": f"{sched.lit_ticks.get(k, 0) / rate * 1e3:.4f}",
+                    "Camera_exposure_ms": f"{sched.exposure_s * 1e3:.4f}",
+                    "Illumination": sched.illumination or sched.mode,
+                    "Readout_ms": f"{sched.readout_s * 1e3:.4f}", "LED": e["led_name"],
+                    "LED_lit_ms": f"{sched.lit_ticks.get(k, 0) / rate * 1e3:.4f}",
+                    "Trigger_offset_ms": f"{e['trigger'] / rate * 1e3:.4f}",
+                    "Camera_index": c, "Camera": (self.cam_info[c] or {}).get("model", ""),
+                    "Multiplexed_with": ";".join(x["suffix"] for x in es if x is not e),
+                    "Frames_planned": part["frames"], "StackID": part["stack"],
+                    "Acquisition_active_line": job["cfg"]["board"].get("acquisition_active_line", ""),
+                }
+                if job["n_files"] > 1:
+                    extra.update(File_of_recording=f"{part['index'] + 1} of {job['n_files']}",
+                                 First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])
+                outputs.append({"wid": str(names[f"wid{k}"]), "wii": str(names[f"wii{k}"]),
+                                "frames_csv": str(names[f"frames{k}"]), "wii_extra": extra})
+            out[c] = {"index": part["index"], "outputs": outputs}
+        return out
+
+    def _next_file(self, job) -> None:
+        """Get the stack ID of the next file early (30 s, or half a file), in a thread: the counter may be
+        locked for a moment by another program. A failure is tried again until the file is needed."""
+        if job.get("stop_requested") or len(job["parts"]) >= job["n_files"]:
+            return
+        r = job["reserve"]
+        if r is None or (r.get("error") and time.time() > r["retry"]):
+            seen = max((self.cam_progress[c].get("received", 0) / len(es)
+                        for c, es in self.channels_by_camera(job["channels"]).items()), default=0)
+            if seen < len(job["parts"]) * job["per_file"] - min(30 * job["schedule"].fps, job["per_file"] / 2):
+                return
+            told = bool(r)
+            r = job["reserve"] = {}
+
+            def get():
+                try:
+                    r["files"] = self._new_files(job["cfg"], job["channels"])
+                except Exception as error:
+                    r["retry"] = time.time() + 1
+                    r["error"] = str(error)
+                    if not told:
+                        self._msg(f"No stack ID for the next file yet: {error}", "WARN")
+            threading.Thread(target=get, name="next stack ID", daemon=True).start()
+        elif "files" in r:
+            job["reserve"] = None
+            part = self._add_part(job, *r["files"])
+            for c, spec in self._part_specs(job, part).items():
+                self.cam_cmd[c].put(("part", spec))
+
+    def _part_started(self, job, cam, data) -> None:
+        part = job["parts"][data["index"]]
+        if part["index"] and not part["started"]:
+            part["started"] = True
+            job["names"], job["stack"] = part["names"], part["stack"]
+            self._msg(f"Recording goes on in {part['names']['base']} (file {part['index'] + 1} of {job['n_files']})")
+            for k, q in (job.get("compress") or {}).items():
+                q.put(str(part["names"][f"wid{k}"]))
+
+    def _part_checked(self, job, cam, data) -> None:
+        """A camera has gone on to the next file: is the last one good enough to continue?"""
+        limit = float(job["cfg"]["storage"].get("max_lost_percent", 1.0))
+        part = job["parts"][data["index"]]
+        lost = 100 * data["lost"] / (part["frames"] * len(self.channels_by_camera(job["channels"])[cam]))
+        if lost > limit:
+            self._end_after(job, part, f"camera {cam} lost {data['lost']} frames ({lost:.2g} %, limit {limit:g} %)")
+
+    def _part_done(self, job, cam, data) -> None:
+        part = job["parts"][data["index"]]
+        part["results"][cam] = data
+        if data.get("write_error"):
+            self._end_after(job, part, f"write error: {data['write_error']}")
+        by_cam = self.channels_by_camera(job["channels"])
+        # complete files are ready at once; what ends with the recording is saved in _finish_recording
+        if part["index"] < job["n_files"] - 1 and set(part["results"]) >= set(job["cams"]) and all(
+                r["written_per_channel"] == [part["frames"]] * len(by_cam[c]) for c, r in part["results"].items()):
+            try:
+                self._save_part(job, part)
+            except Exception as error:
+                self._end_after(job, part, f"its details could not be saved: {error}")
+
+    def _end_after(self, job, part, why: str) -> None:
+        if job.get("stop_requested") or part["index"] >= job["n_files"] - 1:
+            return  # it has ended anyway; the problem is named with the results
+        job["ended"] = f"Recording stopped after {part['names']['base']}: {why}"
+        self._msg(job["ended"], "ERROR")
+        self.stop()
+
+    def finished_files(self) -> list[dict]:
+        """Finished files of the running recording, newest first, as find_recordings() lists them."""
+        job = self.job
+        if job is None or job["kind"] != "record":
+            return []
+        out = []
+        for part in reversed(job["parts"]):
+            if part["saved"]:
+                n = part["names"]
+                out.append({"base": n["base"], "folder": str(n["folder"]), "modified": part["saved"],
+                            "meta": str(n["json"]),
+                            "channels": {e["suffix"]: str(n[f"wid{e['channel']}"]) for e in job["channels"]}})
+        return out
+
+    def _playback_waits(self) -> bool:
+        """True while nothing may be read for playback."""
+        if self.state != "recording":
+            return self.state == "calibrating"
+        job, now = self.job, time.time()
+        if job is None or job.get("stop_requested") or now < self._no_reading_until \
+                or not any(p["saved"] for p in job["parts"]):
+            return True
+        return any(now - self.cam_progress[c].get("time", 0) > 1 for c in job["cams"])
 
     def _wait_armed(self, timeout_s=20):
         t = time.time()
@@ -402,15 +545,18 @@ class Engine:
                 self.stop()
                 raise TimeoutError("The cameras did not get ready.")
 
-    def _start_compressors(self, names, channels):
-        from .compression import online_worker
+    def _start_compressors(self, job, channels):
+        """One low-priority process per channel; it gets the files of the recording one after the other."""
+        from .compression import online_queue
         st = self.cfg["storage"]
+        job["compress"] = {}
         for c in channels:
-            wid = str(names[f"wid{c}"])
-            p = self.ctx.Process(target=online_worker, daemon=False, name=f"wfacq-compress{c}",
-                                 args=(wid, wid + ".done", st["codec"], int(st["level"]),
-                                       bool(st["delete_raw_after_verify"]), self.status_q))
+            q = job["compress"][c] = self.ctx.Queue()
+            p = self.ctx.Process(target=online_queue, daemon=False, name=f"wfacq-compress{c}",
+                                 args=(q, st["codec"], int(st["level"]), bool(st["delete_raw_after_verify"]),
+                                       self.status_q))
             p.start()
+            q.put(str(job["names"][f"wid{c}"]))
             self.compressors.append(p)
 
     def stop(self) -> None:
@@ -448,6 +594,7 @@ class Engine:
                     results[c] = {"error": "the camera did not answer Stop", "received": 0, "written": 0, "spots": []}
                     self._msg(f"Camera {c} did not answer Stop.", "ERROR")
         if job["kind"] == "record":
+            self._next_file(job)
             if job.get("board_done") and set(results) < set(job["cams"]):
                 # All triggers were sent. A camera that stops receiving frames for 3 s
                 # will not get more: finish it (its file is complete up to there).
@@ -470,77 +617,134 @@ class Engine:
 
     def _finish_recording(self) -> None:
         job = self.job
-        names, sched, gen = job["names"], job["schedule"], job["gen"]
         try:
             self.laser.set_emission(False)
         except Exception:
             pass
-        results = job["results"]
-        summary = {"stack": job["stack"], "frames_planned": job["n_frames"], "cameras": {}, "channels": {}}
-        problems = []
-        by_cam = self.channels_by_camera(job["channels"])
-        for c, r in results.items():
-            cam_name = f"camera{c}"
-            summary["cameras"][cam_name] = r
-            per = r.get("written_per_channel") or [r.get("written", 0)]
-            for i, e in enumerate(by_cam.get(c, [])):
-                w = per[i] if i < len(per) else 0
-                summary["channels"][e["suffix"]] = {"camera": c, "led": e["led_name"], "written": w,
-                                                    "gaps": r.get("gaps", 0), "missing": r.get("missing", 0)}
-                if w != job["n_frames"]:
-                    problems.append(f"{e['suffix']}: {w} of {job['n_frames']} frames saved")
-            if r.get("missing"):
-                problems.append(f"camera {c}: {r['missing']} frames missing in the camera counter")
-            if r.get("write_error"):
-                problems.append(f"write error: {r['write_error']}")
-            if r.get("error"):
-                problems.append(f"camera {c}: {r['error']}")
-            el = r.get("exposure_log")
-            if el:
-                for i, e in enumerate(by_cam.get(c, [])):
-                    nb = el["blank_per_channel"][i] if i < len(el["blank_per_channel"]) else 0
-                    summary["channels"][e["suffix"]]["blank"] = nb
-                    if nb:
-                        problems.append(f"{e['suffix']}: {nb} blank frames where a trigger gave no frame "
-                                        "(marked in the frames csv)")
-                if el.get("placed_without_log"):
-                    problems.append(f"camera {c}: {el['placed_without_log']} frames placed in arrival order, "
-                                    "the exposure log did not cover them (exposure output wired?)")
+        for q in (job.get("compress") or {}).values():
+            q.put(None)
+        started = [p for p in job["parts"] if p["started"]]
+        for p in job["parts"]:
+            if not p["started"]:
+                self._msg(f"Stack ID {p['stack']} was taken for a next file that was not needed.")
+        # what concerns the whole recording is noted with the last file
+        problems, exposures = self._run_problems(job)
+        failed = None
+        for part in started:
+            if not part["saved"]:
+                try:
+                    self._save_part(job, part, problems if part is started[-1] else (), exposures)
+                except Exception as error:  # the movies are complete: the program must get back to idle
+                    failed = f"{part['names']['base']}: its details could not be saved: {error}"
+                    self._msg(failed, "ERROR")
+        total = {"stack": job["parts"][0]["stack"], "frames_planned": job["n_frames"], "cameras": {},
+                 "channels": {}, "problems": [], "files": [p["names"]["base"] for p in started]}
+        for part in started:
+            summary = part.get("summary") or {}
+            tag = f"{part['names']['base']}: " if len(started) > 1 else ""
+            total["problems"] += [tag + p for p in summary.get("problems", [])]
+            for name, ch in summary.get("channels", {}).items():
+                t = total["channels"].setdefault(name, {**ch, "written": 0, "gaps": 0, "missing": 0})
+                for key in ("written", "gaps", "missing"):
+                    t[key] += ch[key]
+        for c, r in job["results"].items():
+            total["cameras"][f"camera{c}"] = {**r, **({"exposure_log": exposures[c]} if c in exposures else {})}
+        if started[-1]["saved"] and not started[-1].get("with_run"):
+            total["problems"] += problems
+        if failed:
+            total["problems"].append(failed)
+        self.last_result = total
+        self.job = None
+        self.state = "idle"
+
+    def _run_problems(self, job) -> tuple[list, dict]:
+        """Problems of the whole recording: (words, exposure report per camera)."""
+        problems = [job["ended"]] if job.get("ended") else []
+        problems += [f"camera {c}: {r['error']}" for c, r in job["results"].items() if r.get("error")]
         bd = job.get("board_done") or {}
         if bd.get("error"):
             problems.append(f"board: {bd['error']}")
-        for c, rep in (bd.get("exposures") or {}).items():
-            summary["cameras"].setdefault(f"camera{c}", {})["exposure_log"] = rep
+        exposures = bd.get("exposures") or {}
+        for c, r in job["results"].items():
+            el = r.get("exposure_log")
+            if el and el.get("placed_without_log"):
+                problems.append(f"camera {c}: {el['placed_without_log']} frames placed in arrival order, "
+                                "the exposure log did not cover them (exposure output wired?)")
+        for c, rep in exposures.items():
             if rep.get("n_missed"):
                 first = ", ".join(f"cycle {k} slot {j}" for k, j in rep["missed"][:5])
                 problems.append(f"camera {c}: {rep['n_missed']} of {rep['triggers']} triggers started no "
                                 f"exposure ({first}{'…' if rep['n_missed'] > 5 else ''})")
             if rep.get("unexpected"):
                 problems.append(f"camera {c}: {rep['unexpected']} exposures without a trigger")
+        return problems, exposures
+
+    def _save_part(self, job, part, run_problems=None, exposures=None) -> None:
+        """_acq.json and stimulation files of one finished file. run_problems: given for files saved
+        after the recording has ended."""
+        names, sched, gen, params = part["names"], job["schedule"], job["gen"], job["params"]
+        cfg, ended = job["cfg"], run_problems is not None
+        summary = {"stack": part["stack"], "frames_planned": part["frames"], "cameras": {}, "channels": {}}
+        problems = []
+        for c, es in self.channels_by_camera(job["channels"]).items():
+            r = dict(part["results"].get(c) or {"received": 0, "written": 0, "gaps": 0, "missing": 0,
+                                                "written_per_channel": [0] * len(es),
+                                                "blank_per_channel": [0] * len(es)})
+            if ended:
+                run = job["results"].get(c) or {}
+                r.update({k: run[k] for k in ("stopped_early", "error", "exposure_log", "live_view_slowed") if k in run})
+                if c in (exposures or {}):
+                    r["exposure_log"] = exposures[c]
+            summary["cameras"][f"camera{c}"] = r
+            for e, w, blank in zip(es, r["written_per_channel"], r["blank_per_channel"]):
+                summary["channels"][e["suffix"]] = {"camera": c, "led": e["led_name"], "written": w,
+                                                    "gaps": r["gaps"], "missing": r["missing"], "blank": blank}
+                if w != part["frames"]:
+                    problems.append(f"{e['suffix']}: {w} of {part['frames']} frames saved")
+                if blank:
+                    problems.append(f"{e['suffix']}: {blank} blank frames where a trigger gave no frame "
+                                    "(marked in the frames csv)")
+            if r["missing"]:
+                problems.append(f"camera {c}: {r['missing']} frames missing in the camera counter")
+            if r.get("write_error"):
+                problems.append(f"write error: {r['write_error']}")
+        problems += run_problems or ()
         summary["problems"] = problems
+        part["summary"] = summary
         rate = sched.sample_rate_hz
+        start = part["first"] * sched.cycle_ticks  # ticks from the first trigger of the recording to this file
+        end = start + part["frames"] * sched.cycle_ticks
         if len(job["table"].laser_on):
-            opto_mod.write_log(job["table"], names["stim"], rate, frame_of=lambda t: gen.frame_at(t),
+            # pulses that begin in this file, with times and frames counted from its first trigger
+            rows = [(on - start, off - start, *rest) for on, off, *rest in job["table"].log
+                    if start <= on and (on < end or part["index"] == job["n_files"] - 1)]
+            opto_mod.write_log(SimpleNamespace(log=rows), names["stim"], rate, frame_of=gen.frame_at,
                                frame_names=[e["suffix"] for e in job["channels"]])
             self.opto_plan.save(names["opto"])
             if self.calibration:
                 self.calibration.save(names["calibration"])
+        started = job["t_start"] + start / rate
         meta = {
-            "stack_id": job["stack"], "base": names["base"], "notes": job["notes"],
-            "session": dict(self.session), "profile": self.cfg.get("_profile", ""),
-            "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(job["t_start"])),
-            "duration_s": job["duration_s"], "frames_per_channel": job["n_frames"],
-            "channel_mode": self.cfg["acquisition"].get("channel_mode", "separate"),
+            "stack_id": part["stack"], "base": names["base"], "notes": job["notes"],
+            "session": dict(job.get("session", self.session)), "profile": cfg.get("_profile", ""),
+            "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
+            "duration_s": job["duration_s"] if job["n_files"] == 1 else round(part["frames"] / sched.fps, 6),
+            "frames_per_channel": part["frames"],
+            "recording": {  # the files of one recording follow each other without a gap
+                "file": part["index"] + 1, "of": job["n_files"], "first_stack_id": job["parts"][0]["stack"],
+                "first_frame": part["first"], "start_s": start / rate, "duration_s": job["duration_s"],
+                "frames_per_channel": job["n_frames"]},
+            "channel_mode": cfg["acquisition"].get("channel_mode", "separate"),
             "channels": [{k: v for k, v in e.items() if k != "slot"} for e in job["channels"]],
             "files": {e["suffix"]: str(names[f"wid{e['channel']}"]) for e in job["channels"]},
             "schedule": sched.to_dict(), "schedule_text": sched.describe(),
             "board": {"label": self.board_label, "sample_rate_hz": rate, "preroll_ticks": gen.preroll,
-                      "acquisition_active_line": self.cfg["board"].get("acquisition_active_line", ""),
+                      "acquisition_active_line": cfg["board"].get("acquisition_active_line", ""),
                       "acquisition_active_ticks": [gen.preroll, gen.preroll + gen.active_end],
-                      "frame_tick": "preroll + frame * cycle_ticks + channel trigger offset"},
-            "roi_sensor": (job["params"].roi or full_roi(self.sensor)).as_list(), "binning": job["params"].binning,
-            "cameras": [dict(self.cfg["cameras"][c], info=self.cam_info[c]) for c in job["cams"]],
-            "leds": self.cfg["leds"], "laser": self.laser.status(),
+                      "frame_tick": "preroll + (first_frame + frame) * cycle_ticks + channel trigger offset"},
+            "roi_sensor": (params.roi or full_roi(self.sensor)).as_list(), "binning": params.binning,
+            "cameras": [dict(cfg["cameras"][c], info=self.cam_info[c]) for c in job["cams"]],
+            "leds": cfg["leds"], "laser": self.laser.status(),
             "opto_events": len(self.opto_plan.events), "laser_segments": int(len(job["table"].laser_on)),
             "calibration": self.calibration.summary() if self.calibration else None,
             "result": summary,
@@ -551,13 +755,12 @@ class Engine:
                   "WARN" if problems else "INFO")
         self.recordings.append({
             "base": names["base"], "folder": str(names["folder"]), "started": meta["started"],
-            "duration_s": job["duration_s"], "channels": [e["suffix"] for e in job["channels"]],
-            "frames": min((c.get("written", 0) for c in summary.get("channels", {}).values()), default=0),
-            "frames_planned": job["n_frames"], "mouse": self.session.get("mouse_id", ""),
+            "duration_s": meta["duration_s"], "channels": [e["suffix"] for e in job["channels"]],
+            "frames": min((c["written"] for c in summary["channels"].values()), default=0),
+            "frames_planned": part["frames"], "mouse": meta["session"].get("mouse_id", ""),
             "status": "Incomplete" if problems else "Done", "problems": problems})
-        self.last_result = summary
-        self.job = None
-        self.state = "idle"
+        part["with_run"] = ended
+        part["saved"] = time.time()
 
     # ------------------------------------------------------------------ galvo, laser, LEDs
     def set_static(self, leds=None, laser=None, galvo=None) -> None:

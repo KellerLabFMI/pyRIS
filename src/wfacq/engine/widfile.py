@@ -57,10 +57,13 @@ class WidWriter:
     def flush(self) -> None:
         self._f.flush()
 
-    def close(self) -> None:
+    def close(self, wait_for_disk: bool = True) -> None:
+        """wait_for_disk=False: the system writes its cache out by itself (while a recording goes on, forcing
+        many GB out at once would only delay the next file)."""
         if self._f and not self._f.closed:
             self._f.flush()
-            os.fsync(self._f.fileno())
+            if wait_for_disk:
+                os.fsync(self._f.fileno())
             self._f.close()
 
 

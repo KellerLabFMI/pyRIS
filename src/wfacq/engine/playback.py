@@ -6,8 +6,8 @@ slow runs in the GUI thread:
   traces  the mean of the pixels in each region, for every frame: first about 500 frames spread
           over the recording, then all the others; all regions are read in one pass.
           With step > 1 only every step-th frame is read (kept as recorded, not averaged)
-Both stop while busy() is True (a recording or calibration is running), so playback never takes
-disk time from a recording.
+Both stop while busy() is True. During a recording the engine lets them read only its finished files and
+only while cameras and disk keep up; gentle() is then True and reading is held to GENTLE_BYTES_S.
 
 Regions are in frame pixels (column x, row y of the frame as stored), the same for every channel.
 The 14 pixels of the pco time stamp (start of the first line) are left out of the means. Frames
@@ -20,6 +20,7 @@ import csv
 import json
 import os
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from .widfile import HEADER, WidReader, read_wii
 
 STAMP_PIXELS = 14
 FIRST_PASS = 500
+GENTLE_BYTES_S = 80e6
 
 
 # ------------------------------------------------------------------ files
@@ -314,8 +316,9 @@ class _Shown:
 
 
 class Player:
-    def __init__(self, busy=None, folders=None):
+    def __init__(self, busy=None, folders=None, gentle=None):
         self.busy = busy or (lambda: False)
+        self.gentle = gentle or (lambda: False)
         self.folders = folders or (lambda: [])  # where the other channels of a chosen file may be
         self.recording: Recording | None = None
         self.regions: list[Region] = []
@@ -409,6 +412,11 @@ class Player:
                 t.start()
                 self._threads.append(t)
 
+    def _pace(self, n_bytes: float) -> None:
+        """During a recording: wait as long as reading this much may take."""
+        if self.gentle():
+            time.sleep(min(1.0, n_bytes / (GENTLE_BYTES_S / 2)))  # two threads share it
+
     def _error(self, text: str) -> None:
         with self._lock:
             self.errors.append(text)
@@ -447,6 +455,7 @@ class Player:
             with self._lock:
                 if gen == self._generation:
                     self._shown = _Shown(want, frames)
+            self._pace(sum(f.nbytes for f in frames.values()))
 
     def _next_traces(self):
         """(movie, frames still to read, [(key, region, trace)]) or None. First the overview of every
@@ -518,6 +527,11 @@ class Player:
                     self._new_regions = False
                     return
             for i, lines in zip(block, movie.rows(block, top, bottom)):
+                if self.gentle():
+                    # the compressed copy is read in whole frames
+                    self._pace(lines.nbytes if movie.path.suffix == ".wid" else 2 * movie.width * movie.height)
+                    if self.busy():
+                        return
                 for _, t, y0, y1, x0, x1, inside in jobs:
                     if t.done[i]:
                         continue

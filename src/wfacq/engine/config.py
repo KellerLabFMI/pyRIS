@@ -130,6 +130,8 @@ DEFAULTS: dict = {
         "codec": "zstd",  # zstd (Blosc2) | gzip (readable by plain MATLAB h5read)
         "level": 1,  # higher levels gained 0-3 % on real recordings and are much slower
         "delete_raw_after_verify": False,
+        "max_file_min": 5.0,  # longer recordings continue in a new file with a new stack ID, without a gap
+        "max_lost_percent": 1.0,  # a finished file with more lost frames, or any error, ends the recording
     },
     "calibration": {
         "file": "config/galvo_calibration.yaml",
@@ -148,6 +150,7 @@ DEFAULTS: dict = {
     "display": {
         "channel_colors": {"ch525": "green", "ch610": "red"},  # or blue, cyan, magenta, yellow, grey, magma, "#rrggbb"
         "live_during_recording": True,  # update the images while recording (display copies only)
+        "playback_after_recording": False,  # show the new recording on the Playback page when it has ended
         "live_rate_hz": 10,  # at most, per channel while recording; lowered when the recording is behind
     },
     "simulation": {

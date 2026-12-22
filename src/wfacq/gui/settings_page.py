@@ -177,6 +177,10 @@ def _sections(cfg):
         ]),
         ("Shutters", ("shutters",), RESTART, "shutters"),
         ("Storage", ("storage",), LIVE, [
+            _Field(("storage", "max_file_min"), "Longest file (longer recordings continue in a new file and stack ID)",
+                   "float", lo=0.1, hi=1440, decimals=1, suffix=" min"),
+            _Field(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost",
+                   "float", lo=0, hi=100, decimals=2, suffix=" %"),
             _Field(("storage", "online_compression"), "Compress online (lossless, from the raw file)", "bool"),
             _Field(("storage", "codec"), "Codec", "choice",
                    [("zstd", "zstd (fast, needs the HDF5 plugin in MATLAB)"), ("gzip", "gzip (plain MATLAB h5read)")]),
@@ -185,6 +189,7 @@ def _sections(cfg):
                    "bool"),
         ]),
         ("Display", ("display",), LIVE, [
+            _Field(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
             _Field(("display", "live_during_recording"), "Update the images while recording (display copies only)",
                    "bool"),
             _Field(("display", "live_rate_hz"), "Live images while recording, at most", "int", lo=1, hi=30,

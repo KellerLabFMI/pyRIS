@@ -57,6 +57,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._last_dropped = None
         self._final = None            # (status, words) of the last finished recording, for the top bar
         self._rec_base = "Recording"
+        self._files_done = 0             # finished files of the running recording
         self._record_pending = False  # Record was pressed during Live: start once Live has stopped
         self._problems_shown = set()
         self.cfg.setdefault("display", {})
@@ -277,6 +278,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.online.setChecked(bool(st["online_compression"]))
         self.codec.setCurrentIndex(0 if st["codec"] == "zstd" else 1)
         self.delete_raw.setChecked(bool(st["delete_raw_after_verify"]))
+        self._update_timing()  # number of files
 
     def _page_changed(self, i):
         self.pages.setCurrentIndex(i)
@@ -609,7 +611,11 @@ class MainWindow(QtWidgets.QMainWindow):
             size, rate = self._loads.get(e["camera"], (0, 0))
             self._loads[e["camera"]] = (size + frame_b * n, rate + frame_b * sched.fps)
         self._disk_t = 0.0
-        self.size_label.setText(f"{n} frames per channel, {ncam} channel{'s' if ncam != 1 else ''}, "
+        minutes = float(self.cfg["storage"].get("max_file_min", 5.0))
+        per_file = int(round(minutes * 60 * sched.fps))
+        files = -(-n // per_file) if per_file > 0 else 1
+        self.size_label.setText((f"{files} files of up to {minutes:g} min, without a gap between them\n"
+                                 if files > 1 else "") + f"{n} frames per channel, {ncam} channel{'s' if ncam != 1 else ''}, "
                                 f"{frame_b * n * ncam / 1e9:.1f} GB, "
                                 f"{frame_b * sched.fps * ncam / 1e6:.0f} MB/s")
         self.rec_btn.setEnabled(sched.ok and self.engine.state == "idle")
@@ -799,6 +805,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     return
             info = self.engine.start_recording(self._params(), self.duration.value(), self.notes.text())
             self._final = None
+            self._files_done = 0
             self._rec_base = info["names"]["base"]
             self.progress.setMaximum(info["frames"])
             self.progress.setValue(0)
@@ -907,10 +914,19 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.f_frames.setText(f"{min(prog):,} / {n:,}")
                 self.f_queue.setText(f"{q} frames")
                 # the counter goes up while frames are written: the proof that data is being saved
-                self.counter.setText(f"{self.engine.job['names']['base']}   {min(prog):,} of {n:,} frames saved")
+                job = self.engine.job
+                part = f" (file {sum(p['started'] for p in job['parts'])} of {job['n_files']})" \
+                    if job["n_files"] > 1 else ""
+                self.counter.setText(f"{job['names']['base']}{part}   {min(prog):,} of {n:,} frames saved")
+                done = sum(bool(p["saved"]) for p in job["parts"])
+                if done != self._files_done:  # a file of this recording is finished: into the day's list
+                    self._files_done = done
+                    self.session.refresh()
         elif before == "recording" and state == "idle":
             r = self.engine.last_result or {}
             probs = r.get("problems")
+            files = r.get("files") or [self._rec_base]
+            self._rec_base = files[0] + (f" to {files[-1]}" if len(files) > 1 else "")
             self._last_dropped = sum(int(c.get("gaps", 0)) + int(c.get("missing", 0))
                                      for c in (r.get("cameras") or {}).values())
             written = [int(c.get("written", 0)) for c in (r.get("channels") or {}).values()]
@@ -931,6 +947,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._final = ("error", "Saved with problems")
             else:
                 self._final = ("ok", "Saved")
+            if self.cfg["display"].get("playback_after_recording"):
+                self.nav.setCurrentRow(PAGES.index("Playback"))  # opens the newest recording
         elif before == "live" and state == "idle":
             self._final = None
             self.counter.clear()

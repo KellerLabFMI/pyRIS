@@ -57,6 +57,10 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   The profile button in the top bar updates it, saves the present settings under a new name, or changes to
   another profile (the devices are then opened again). Closing asks when settings were changed. Mouse ID,
   notes and the stimulation plan are never part of a profile. `uv run wfacq --profile NAME` skips the question.
+- **Long recordings** are split into files of 5 min (Settings, Storage), each with its own stack ID, without a gap
+  between them. If a finished file has an error or more than 1 % lost frames, the recording ends. Finished files can
+  be played while the next ones are recorded; playback pauses whenever the recording needs the time.
+- Settings, Display: show playback when a recording has ended (off by default).
 - Stop during a recording asks "Stop recording?" first (Keep recording, or Stop).
 
 There is one look, the lab style (dark grey, sky-blue accent, Source Sans 3 and JetBrains Mono, which

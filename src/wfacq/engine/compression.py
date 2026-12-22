@@ -193,6 +193,25 @@ def online_worker(wid_path: str, done_file: str, codec: str, level: int, delete_
             status_queue.put(("compression", "done", {"file": str(wid_path), "ok": False, "message": f"compression failed: {error}"}))
 
 
+def online_queue(jobs, codec: str, level: int, delete_raw: bool, status_queue=None) -> None:
+    """One process per channel for a whole recording: compresses its files one after the other, so that a
+    recording of many files never has more of them than channels. None in jobs ends it."""
+    import multiprocessing as mp
+    import queue
+    _set_low_priority()
+    while True:
+        try:
+            wid = jobs.get(timeout=5)
+        except queue.Empty:
+            parent = mp.parent_process()
+            if parent is not None and not parent.is_alive():
+                return
+            continue
+        if wid is None:
+            return
+        online_worker(wid, wid + ".done", codec, level, delete_raw, status_queue)
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Compress .wid movies to HDF5 losslessly, or restore them.")
     p.add_argument("paths", nargs="*", help=".wid / .h5 files or folders")
