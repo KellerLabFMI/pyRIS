@@ -1,12 +1,24 @@
-# Setup rig1-wf-optostim. Not defined yet: work through TODO.md beside this file.
+# Setup rig1-wf-optostim. Its devices are entered, the wiring is not: work through TODO.md beside this file.
 # rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
 rig:
-  title: Widefield with opto stimulation
+  title: "Widefield, one camera, 470 and 530 nm, opto stimulation"
   engine: widefield
   computers: []  # Windows name of the setup's PC
   ready: false  # true once the wiring is entered; until then only simulated devices
 hardware:
   camera: auto
+  usual_camera: pco-edge-42-cl  # tried first, and simulated
   board: auto
   laser: auto
-  opto: true
+  opto: true  # Coherent OBIS, aimed by a Thorlabs galvo scan head
+cameras:
+- {suffix: ch525, serial: 0, led: 0, installed: true}
+- {suffix: ch610, serial: 0, led: 1, installed: false}  # this setup has one camera
+leds:  # the lines are the program's defaults, not checked against the wiring
+- {name: LED 470, do_line: port0/line2, suffix: ch525, center_nm: 470, fwhm_nm: 25}
+- {name: LED 530, do_line: port0/line3, suffix: ch610, center_nm: 530, fwhm_nm: 30}
+laser:
+  name: Coherent OBIS  # wavelength and highest power: TODO.md
+acquisition:
+  channel_mode: multiplexed  # one camera, the two LEDs alternate frame by frame, one file for each
+  mode: minimal_crosstalk

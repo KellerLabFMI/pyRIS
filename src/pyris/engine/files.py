@@ -154,10 +154,17 @@ def drive_use(cfg: dict, loads: dict) -> dict:
     Out: {camera: {folder, drive, free (None: cannot be reached), need, rate, shared (other cameras)}};
     need and rate are the sum of all cameras on that drive; waits: bytes that come faster than the drive
     writes (storage.disk_mb_per_s) and have to wait in memory by the end. Makes no folders."""
-    disk = float((cfg.get("storage") or {}).get("disk_mb_per_s", 1000)) * 1e6
+    return shared_drives({c: (camera_folder(cfg, c), *load) for c, load in loads.items()},
+                         float((cfg.get("storage") or {}).get("disk_mb_per_s", 1000)))
+
+
+def shared_drives(writers: dict, disk_mb_per_s: float) -> dict:
+    """drive_use for any writers: {key: (folder, bytes, bytes per second)}."""
+    disk = float(disk_mb_per_s) * 1e6
+    loads = {c: w[1:] for c, w in writers.items()}
     out = {}
-    for c in loads:
-        folder = there = camera_folder(cfg, c)
+    for c, (folder, *_) in writers.items():
+        there = folder
         while not there.exists() and there != there.parent:
             there = there.parent  # the folder is made when the recording starts
         try:

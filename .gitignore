@@ -7,3 +7,8 @@ rigs/*/galvo_calibration.yaml
 rigs/*/session.yaml
 rigs/*/settings.yaml
 rigs/*/profiles/
+# of the units of a setup (rigs/<setup>/A)
+rigs/*/*/galvo_calibration.yaml
+rigs/*/*/session.yaml
+rigs/*/*/settings.yaml
+rigs/*/*/profiles/

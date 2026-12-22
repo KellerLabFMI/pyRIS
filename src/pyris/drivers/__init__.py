@@ -14,6 +14,9 @@ the device itself (sensor, line time, highest power). A rig file says under `har
   <driver>      this driver, with the settings of the rig file
   simulated     no hardware
 
+`hardware.usual_camera` names the camera that a setup with `camera: auto` normally has: it is tried first, and its
+sensor is the one that is simulated and planned with until a camera has answered.
+
 No Qt in here.
 """
 
@@ -89,14 +92,23 @@ def is_simulated(cfg: dict, kind: str) -> bool:
     return bool(cfg.get("_simulate")) or cfg["hardware"][kind] == SIMULATED
 
 
+def expected(cfg: dict, kind: str) -> str:
+    """The device that is named, or usually there with 'auto', as far as the rig file says."""
+    choice = cfg["hardware"][kind]
+    return choice if choice != AUTO else cfg["hardware"].get(f"usual_{kind}", "")
+
+
 def _candidates(cfg: dict, kind: str) -> list[tuple]:
     """(Device or None, class) to try, in this order."""
     choice, known = cfg["hardware"][kind], drivers(kind)
+    defined, first = devices(kind), expected(cfg, kind)
+    if choice == AUTO and first and first not in defined:
+        raise ValueError(f"hardware.usual_{kind}: there is no device called {first!r}.")
     if is_simulated(cfg, kind):  # with the settings of the device it stands for, if the rig names one
-        return [(devices(kind).get(choice), known[SIMULATED])]
-    defined = devices(kind)
+        return [(defined.get(first), known[SIMULATED])]
     if choice == AUTO:
-        return [(d, known[d.driver]) for d in defined.values() if d.automatic]
+        return [(d, known[d.driver]) for d in sorted(defined.values(), key=lambda d: d.id != first)
+                if d.automatic or d.id == first]
     if choice in defined:
         return [(defined[choice], known[defined[choice].driver])]
     if choice in known:

@@ -1,0 +1,335 @@
+"""Several setups on one computer in one window (rigs/<setup>/A, B, ...): an overview to start them together, and for
+each setup its own page, which is the whole usual window with its own engine.
+
+The setups do not know of each other: own processes, own board and clock, own files and stack IDs. Only the space on a
+shared drive is counted together. Started together means one after the other within about a second, not on the same clock.
+"""
+
+from __future__ import annotations
+
+import math
+
+import pyqtgraph as pg
+from PyQt6 import QtCore, QtWidgets
+
+from ..engine import profiles
+from ..engine.config import load_config
+from ..engine.engine import Engine
+from ..engine.files import camera_folder, check_disks, shared_drives
+from ..rigs import unit_problems
+from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
+
+from . import theme
+from .devices_page import StopDialog
+from .main_window import MainWindow
+
+
+class _Tile(QtWidgets.QFrame):
+    """One setup in the overview: chosen or not, its state in words, its image."""
+
+    def __init__(self, name: str):
+        super().__init__()
+        self.name = name
+        self.setProperty("kind", "panel")
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
+        lay.setSpacing(SIZE["gap"])
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(2 * SIZE["gap"])
+        self.box = QtWidgets.QCheckBox(f"Setup {name}")
+        self.box.setChecked(True)
+        self.box.setToolTip("Included when Record, Live or Stop is pressed here")
+        self.dot = StatusDot("idle", "Starting")
+        self.counter = theme.ElidedLabel(kind="numbers")
+        row.addWidget(self.box)
+        row.addWidget(self.dot)
+        row.addWidget(self.counter, 1)
+        lay.addLayout(row)
+        view = pg.GraphicsLayoutWidget()
+        self.vb = view.addViewBox()
+        self.vb.setAspectLocked(True)
+        self.vb.invertY(True)
+        self.vb.setMouseEnabled(False, False)
+        self.vb.setMenuEnabled(False)
+        self.img = pg.ImageItem()
+        self.vb.addItem(self.img)
+        lay.addWidget(view, 1)
+        self.facts = theme.ElidedLabel(kind="secondary")
+        lay.addWidget(self.facts)
+        self.problem = theme.Status(short=True)
+        lay.addWidget(self.problem)
+        self._shown = None
+
+    def update_from(self, win: MainWindow) -> None:
+        self.dot.set_status(*win.state_shown())
+        self.counter.setText(win.counter.text())
+        sched, e = win._sched, win.engine
+        mouse = e.session.get("mouse_id")
+        facts = [f"Mouse {mouse}" if mouse else "No session saved"]
+        if sched is not None:
+            facts += [f"{sched.fps:.1f} Hz, {sched.light_s * 1e3:.1f} ms", f"{win.duration.value():g} s"]
+        self.facts.setText("  ·  ".join(facts))
+        text = win.problem_text()
+        self.problem.setVisible(bool(text))
+        if text and text != self.problem.text():
+            self.problem.set("error", text)
+        slot = next((i for i in sorted(win._last_frames) if i in win._by_slot), None)
+        frame = win._last_frames.get(slot)
+        if frame is None or frame is self._shown:
+            return
+        self._shown = frame
+        panel = win.panels[slot]
+        step = max(1, math.ceil(max(frame.shape) / 700))  # not more pixels than the tile has
+        self.img.setLookupTable(theme.colormap(panel.color).getLookupTable(nPts=256))
+        self.img.setImage(frame[::step, ::step], autoLevels=False, levels=panel.levels())
+
+
+class UnitsWindow(QtWidgets.QMainWindow):
+    def __init__(self, rig, simulate: bool):
+        super().__init__()
+        self.rig, self.simulate = rig, simulate
+        self.setWindowTitle(f"pyRIS {rig.id}")
+        self.resize(1700, 1000)
+        self._closing = False
+        self.wins: dict[str, MainWindow] = {}
+        central = QtWidgets.QWidget()
+        self.setCentralWidget(central)
+        outer = QtWidgets.QVBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        bar = QtWidgets.QFrame()
+        bar.setProperty("kind", "bar")
+        row = QtWidgets.QHBoxLayout(bar)
+        row.setContentsMargins(SIZE["padding"], 0, SIZE["padding"], 0)
+        self.tabs = QtWidgets.QTabBar()
+        self.tabs.setExpanding(False)
+        self.tabs.setDrawBase(False)
+        row.addWidget(self.tabs)
+        row.addStretch(1)
+        row.addWidget(QtWidgets.QLabel(f"pyRIS {rig.id}" + (" (simulated)" if simulate else "")))
+        outer.addWidget(bar)
+        self.pages = QtWidgets.QStackedWidget()
+        outer.addWidget(self.pages, 1)
+        self.tiles = {name: _Tile(name) for name in rig.units}
+        self.pages.addWidget(self._build_overview())
+        self.tabs.addTab("All setups")
+        for name in rig.units:
+            self.tabs.addTab(f"Setup {name}")
+            self._open_or_plain(name, profiles.last_used(rig.units[name]))
+        self.tabs.currentChanged.connect(self.pages.setCurrentIndex)
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self._tick)
+        self.timer.start(100)
+
+    def _build_overview(self):
+        w = QtWidgets.QWidget()
+        gap = SIZE["gap"]
+        lay = QtWidgets.QVBoxLayout(w)
+        lay.setContentsMargins(gap, gap, gap, gap)
+        lay.setSpacing(gap)
+        self.problems = ProblemStrip()
+        lay.addWidget(self.problems)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(gap)
+        self.rec_btn = QtWidgets.QPushButton("Record")
+        set_kind(self.rec_btn, "primary")
+        self.rec_btn.setIcon(icon("record", "on_accent"))
+        self.rec_btn.setToolTip("Record with every ticked setup, each with its own settings and its own stack ID")
+        self.live_btn = QtWidgets.QPushButton("Live")
+        self.live_btn.setIcon(icon("crosshair"))
+        self.live_btn.setToolTip("Live view of every ticked setup; nothing is saved")
+        self.stop_btn = QtWidgets.QPushButton("Stop")
+        self.stop_btn.setIcon(icon("stop"))
+        self.stop_btn.setToolTip("Stop every ticked setup")
+        self.auto = QtWidgets.QCheckBox("Auto contrast")
+        self.auto.setToolTip("For all setups, here and on their pages")
+        self.disk = theme.Status(short=True)
+        for b, do in ((self.rec_btn, self._record), (self.live_btn, self._live), (self.stop_btn, self._stop)):
+            b.clicked.connect(do)
+            row.addWidget(b)
+        self.auto.toggled.connect(self._auto_contrast)
+        row.addWidget(self.auto)
+        row.addWidget(self.disk, 1)
+        lay.addLayout(row)
+        grid = QtWidgets.QGridLayout()
+        grid.setSpacing(gap)
+        columns = math.ceil(math.sqrt(len(self.tiles)))
+        for i, tile in enumerate(self.tiles.values()):
+            tile.box.toggled.connect(self._show_disk)
+            grid.addWidget(tile, i // columns, i % columns)
+        lay.addLayout(grid, 1)
+        return w
+
+    # ------------------------------------------------------------------ the setups
+    def _open(self, name: str, profile: str) -> None:
+        """Start the engine and the page of one setup, the first time or again with another profile."""
+        path = self.rig.units[name]
+        cfg = profiles.load(profile, path) if profile else load_config(path)
+        cfg["_simulate"] = self.simulate
+        profiles.remember(profile, path)
+        engine = Engine(cfg)
+        engine.other_needs = lambda: [n for k, w in self.wins.items() if k != name for n in w.engine.still_needs()]
+        win = MainWindow(engine)
+        win.setWindowFlags(QtCore.Qt.WindowType.Widget)
+        at = 1 + list(self.rig.units).index(name)
+        self.wins[name] = win
+        self.pages.insertWidget(at, win)
+        win.closed.connect(lambda: self._closed(name))
+        if self.tabs.currentIndex() == at:
+            self.pages.setCurrentIndex(at)
+
+    def _closed(self, name: str) -> None:
+        """Another profile was chosen on the page of a setup: only this one starts again."""
+        if not self._closing:
+            QtCore.QTimer.singleShot(0, lambda: self._reopen(name))
+
+    def _reopen(self, name: str) -> None:
+        old = self.wins.pop(name)
+        self.pages.removeWidget(old)
+        old.deleteLater()
+        profile = old.next_profile if old.next_profile is not None else old.cfg.get("_profile", "")
+        self._open_or_plain(name, profile)
+
+    def _open_or_plain(self, name: str, profile: str) -> None:
+        try:
+            self._open(name, profile)
+        except ValueError as error:
+            if not profile:
+                raise
+            # a damaged profile must not leave the setup without its page
+            self.problems.add(f"Setup {name}: {error} It was opened without a profile.")
+            self._open(name, "")
+
+    def chosen(self) -> dict:
+        return {n: w for n, w in self.wins.items() if self.tiles[n].box.isChecked()}
+
+    # ------------------------------------------------------------------ together
+    def _record(self) -> None:
+        """All ticked setups or none: what one of them would refuse is found before the first one starts."""
+        wins, problems = self.chosen(), []
+        if not wins:
+            self.problems.add("No setup is ticked.")
+            return
+        needs = [n for w in self.wins.values() for n in w.engine.still_needs()]
+        for name, w in wins.items():
+            if w.engine.state not in ("idle", "live"):
+                problems.append(f"Setup {name} is busy ({w.engine.state}).")
+                continue
+            w._update_timing()
+            problems += [f"Setup {name}: {e}" for e in w._sched.errors]
+            try:
+                w.engine._require_devices({c["camera"] for c in w._sched.cameras})
+            except (RuntimeError, ValueError) as error:
+                problems.append(f"Setup {name}: {error}")
+            needs += [(camera_folder(w.cfg, c), size) for c, (size, _) in w._loads.items()]
+        full = check_disks(needs, max(float(w.cfg["min_free_disk_gb"]) for w in wins.values()))
+        if full:
+            problems.append(full)
+        if problems:
+            self.problems.add("Nothing was started. " + "\n".join(problems))
+            return
+        unnamed = [n for n, w in wins.items() if not w.engine.session.get("mouse_id")]
+        if unnamed:
+            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No session",
+                                        f"No session is saved for setup {', '.join(unnamed)}, so these recordings will "
+                                        "have no animal ID. Record anyway?", parent=self)
+            go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is not go:
+                return
+        for w in wins.values():
+            w._record(asked=True)
+
+    def _live(self) -> None:
+        for w in self.chosen().values():
+            if w.engine.state == "idle":
+                w._live()
+
+    def _stop(self) -> None:
+        wins = self.chosen()
+        recording = {n: w for n, w in wins.items() if w.engine.state == "recording"}
+        if recording:
+            done = min(w.frames_saved() for w in recording.values())
+            words = f"Setup {', '.join(recording)}: recording. Stop now?"
+            if StopDialog(done, self, words).exec() != QtWidgets.QDialog.DialogCode.Accepted:
+                return
+        for w in wins.values():
+            if w.engine.state != "idle":
+                w.engine.stop()
+                w.engine.make_safe()
+
+    def _auto_contrast(self, on: bool) -> None:
+        for w in self.wins.values():
+            for p in w.panels:
+                if p.auto.isChecked() != on:
+                    p.auto.click()
+
+    def _show_disk(self, *_) -> None:
+        """What the ticked setups write together."""
+        writers = {(n, c): (camera_folder(w.cfg, c), size, rate) for n, w in self.chosen().items()
+                   for c, (size, rate) in getattr(w, "_loads", {}).items()}
+        if not writers:
+            self.disk.setText("No setup is ticked.")
+            return
+        limit = min(float(w.cfg["storage"].get("disk_mb_per_s", 1000)) for w in self.chosen().values())
+        drives = {d["dev"]: d for d in shared_drives(writers, limit).values()}
+        total = sum(d["rate"] for d in drives.values()) / 1e6
+        slow = [d for d in drives.values() if d["waits"] > 10e9]
+        text = f"Ticked setups together: {total:,.0f} MB/s"
+        if slow:
+            self.disk.set("warning", f"{text}. {slow[0]['drive']} writes {limit:,.0f} MB/s: up to "
+                                     f"{slow[0]['waits'] / 1e9:,.0f} GB wait in memory, and frames are lost when it is full. "
+                                     "Use binning, a smaller region, a lower rate or a second drive.")
+        else:
+            self.disk.setText(text)
+
+    # ------------------------------------------------------------------ timer, end
+    def _tick(self) -> None:
+        for i, (name, w) in enumerate(self.wins.items()):
+            if self.pages.currentIndex() == 0:
+                self.tiles[name].update_from(w)
+            at, words = 1 + list(self.rig.units).index(name), w.state_shown()[1]
+            text = f"Setup {name}" + (f": {words}" if words != "Idle" else "")
+            if self.tabs.tabText(at) != text:  # what the others do is seen on every page
+                self.tabs.setTabText(at, text)
+        wins = self.chosen().values()
+        states = {w.engine.state for w in wins}
+        self.live_btn.setEnabled("idle" in states)
+        self.rec_btn.setEnabled(bool(states & {"idle", "live"}))
+        self.stop_btn.setEnabled(bool(states - {"idle", "starting"}))
+        self._ticks = getattr(self, "_ticks", 0) + 1
+        if self._ticks % 10 == 1:
+            self._show_disk()
+
+    def closeEvent(self, ev) -> None:
+        recording = [n for n, w in self.wins.items() if w.engine.state == "recording"]
+        if recording and QtWidgets.QMessageBox.question(
+                self, "Recording", f"Setup {', '.join(recording)}: recording. Stop and quit?") != \
+                QtWidgets.QMessageBox.StandardButton.Yes:
+            ev.ignore()
+            return
+        # everything is asked before the first one is closed
+        if not all(w.may_close(recording_asked=True) for w in self.wins.values()):
+            for w in self.wins.values():
+                w._may_close = False
+            ev.ignore()
+            return
+        self._closing = True
+        self.timer.stop()
+        for w in self.wins.values():
+            w.close()
+        ev.accept()
+
+
+def start(app, rig, simulate: bool) -> int:
+    """Check that the setups do not share a device, open them, and run until the window is closed."""
+    if not simulate:
+        problems = unit_problems({n: load_config(p) for n, p in rig.units.items()})
+        if problems:
+            QtWidgets.QMessageBox.critical(None, f"pyRIS {rig.id}", "\n".join(problems)
+                                           + f"\nEnter it in rigs/{rig.id}/<setup>/rig.yaml.")
+            return 1
+    win = UnitsWindow(rig, simulate)
+    win.show()
+    return app.exec()

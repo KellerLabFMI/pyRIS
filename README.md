@@ -11,12 +11,12 @@ photometry engines are not written yet. Everything has been tested with simulate
 | Setup | What | Engine | State | To do |
 |---|---|---|---|---|
 | rig1-wf-2c | widefield, two pco.edge 4.2, two LEDs, opto laser with galvos | widefield | wiring entered, not yet run on the rig | [list](rigs/rig1-wf-2c/TODO.md) |
-| rig1-wf-optostim | widefield with opto stimulation | widefield | simulated only, hardware not entered | [list](rigs/rig1-wf-optostim/TODO.md) |
-| rig1-wf-1c-4x | widefield, one camera, 4x | widefield | simulated only, hardware not entered | [list](rigs/rig1-wf-1c-4x/TODO.md) |
-| rig2-wf-1c | widefield, one camera | widefield | simulated only, hardware not entered | [list](rigs/rig2-wf-1c/TODO.md) |
+| rig1-wf-optostim | widefield, one pco.edge 4.2, 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring not entered | [list](rigs/rig1-wf-optostim/TODO.md) |
+| rig1-wf-1c-4x | four widefield setups A to D on one computer, each with a pco.panda, its own USB NI board and a 470 nm LED | widefield, four times | simulated only, wiring not entered | [list](rigs/rig1-wf-1c-4x/TODO.md) |
+| rig2-wf-1c | widefield, one pco.edge 4.2, 470 and 405 nm | widefield | simulated only, wiring not entered | [list](rigs/rig2-wf-1c/TODO.md) |
 | rig2-2p | two-photon | not written yet | cannot start | [list](rigs/rig2-2p/TODO.md) |
 | rig4-2p | two-photon | not written yet | cannot start | [list](rigs/rig4-2p/TODO.md) |
-| rig8-wf-2c | widefield, two cameras | widefield | planned; simulated only | [list](rigs/rig8-wf-2c/TODO.md) |
+| rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](rigs/rig8-wf-2c/TODO.md) |
 | rig8-fiber | fibre photometry | not written yet | cannot start | [list](rigs/rig8-fiber/TODO.md) |
 
 ## Start
@@ -30,7 +30,8 @@ uv run pytest              # tests
 ```
 
 Python packages come from PyPI through uv (no conda). On a pco setup you also need the pco.sdk with the Silicon Software
-(Basler) ME4 Camera Link runtime, and on every setup the NI-DAQmx driver.
+(Basler) ME4 Camera Link runtime, and on every setup the NI-DAQmx driver. A setup with a Photometrics camera needs
+`uv sync --extra photometrics` and the PVCAM runtime.
 
 On the PC of a setup (its Windows name is under `computers` in the setup's `rig.yaml`) the program selects this setup and
 its hardware. On any other PC it offers all setups, with simulated devices.
@@ -43,7 +44,7 @@ its hardware. On any other PC it offers all setups, with simulated devices.
 |---|---|---|
 | `rigs/<setup>/rig.yaml` | which kinds of devices the setup has, how they are wired, start values | LED 470 is on port0/line2 |
 | `devices/<device>.yaml` | one device of the lab: its driver, how to recognise it, the settings that belong to it | pco.edge 4.2: 2048 x 2048, 9.76 µs per line |
-| `src/pyris/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco_edge.py`, `ni.py`, `obis.py` |
+| `src/pyris/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco_edge.py`, `photometrics.py`, `ni.py`, `obis.py` |
 | `src/pyris/rigs.py` | which engine and window a setup type uses | widefield |
 
 **Swapping a camera, board or laser** for another one of the lab needs no change: with `hardware: {camera: auto, ...}` the
@@ -51,12 +52,16 @@ program tries the devices in `devices/` one after the other at the start, takes 
 name, and uses its settings. If none answers it says so; it never uses a simulated device instead. The highest laser power
 is always the lower one of device and setup.
 
+`usual_camera` names the camera a setup normally has: it is tried first, and simulated when there is no hardware.
+
 What cannot say who it is has to be entered in `rig.yaml` when it is swapped: LEDs, galvos, shutters and filters, and the
 serial numbers of two equal cameras (otherwise nothing tells which one sees which channel).
 
 - **New device of a known maker**: copy a file in `devices/`.
 - **New maker**: one file in `src/pyris/drivers/<kind>/` with a class that has its own `driver` name and the methods of
   `engine/camera.py`, `engine/board.py` or `engine/laser.py`; then its file in `devices/`. Nothing else has to be changed.
+- **Several setups on one computer** (rig1-wf-1c-4x): a folder for each in the setup's folder, `A/rig.yaml` and so on,
+  that says only what is different: camera serial number, board, save folder. See below.
 - **New setup**: a folder in `rigs/` with `rig.yaml` and `TODO.md`. With `ready: false` it only runs simulated, so outputs
   whose wiring nobody has entered are never switched.
 
@@ -137,6 +142,19 @@ never edit `labstyle/` here. Images are shown in the colour of their channel (ch
 
 More pictures are in `docs/screenshots`. All of them are made by `uv run python tools/screenshots.py`, with simulated devices.
 
+### Several setups in one window
+
+rig1-wf-1c-4x is four setups in one. "All setups" shows them side by side: tick the ones to use, then Record, Live or Stop
+acts on all of them. Record starts all ticked setups or none, so a missing camera or a full disk is told before the first
+one runs. Each setup also has its own page, the usual window, with its own settings, mouse, profile and playback, and can
+be started and stopped there while the others run.
+
+Each camera has its own files with its own stack ID, from one common counter, in its own folder (`data/A` to `data/D`).
+Each setup has its own board, so they start within about a second of each other but do not share a clock.
+
+![Four setups](docs/screenshots/four_setups.png)
+![One of them](docs/screenshots/four_setups_one.png)
+
 ## What it does
 
 | Feature | Where |
@@ -206,7 +224,7 @@ All files of one recording share the name `S1-T<stackID>`:
 
 | File | Content |
 |---|---|
-| `_ch525.wid`, `_ch610.wid` | movies, byte-for-byte the existing lab format (`load_wid_data` reads them); pco BCD time stamp in the first 14 pixels |
+| `_ch525.wid`, `_ch610.wid` | movies, byte-for-byte the existing lab format (`load_wid_data` reads them); pco BCD time stamp in the first 14 pixels (pco cameras only; a Prime 95B has none, its frame numbers are in `_frames.csv`) |
 | `_ch525.wii`, `_ch610.wii` | settings, existing keys first, then mode, binning, LED, readout, trigger offset, frames saved |
 | `_chXXX_frames.csv` | per frame: camera counter (gaps = lost frames) and arrival time |
 | `_acq.json` | everything: schedule, ROI, board clock, devices, result of the frame checks |

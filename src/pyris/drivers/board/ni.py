@@ -63,6 +63,14 @@ class NiBoard(Board):
             self.dev = names[0]
             product = nidaqmx.system.Device(self.dev).product_type
         self.check_identity(product)
+        try:  # CHECK on the rig: asked from every board at its start
+            fastest = float(nidaqmx.system.Device(self.dev).do_max_rate)
+        except Exception:
+            fastest = 0.0  # boards such as USB-6001 or USB-6211 set their digital lines only by software
+        if fastest < self.rate:
+            raise RuntimeError(f"NI {product} ({self.dev}) cannot play digital lines from a hardware clock at "
+                               f"{self.rate / 1000:g} kHz, which the triggers and LEDs need. X series boards can, "
+                               "for example USB-6343 or PCIe-6321.")
         self.label = f"NI {product} ({self.dev})"
 
     def _hw_close(self):

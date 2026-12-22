@@ -552,6 +552,9 @@ class ImagePanel(QtWidgets.QWidget):
         if lo < a or hi > b or hi - lo < 0.4 * (b - a):  # otherwise the axis stays still
             self._zoom_axis(lo, hi)
 
+    def levels(self) -> tuple[float, float]:
+        return self._levels
+
     def _set_levels(self, lo, hi):
         self._levels = (lo, hi)
         self.curve.set(levels=(lo, hi))

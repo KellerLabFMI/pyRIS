@@ -1,14 +1,24 @@
 # rig1-wf-1c-4x: to do
 
-Widefield engine, one camera. Read as: one camera with a 4x objective.
+Widefield engine, four times on one computer: setups A, B, C and D, started together or one by one.
 
-- [ ] Is "4x" the objective? Then: pixel size on the sample
-- [ ] How it differs from rig1-wf-2c: same PC, same board? Which of the two cameras?
+Known:
+
+- Per setup: one pco.panda sCMOS camera, one NI board on USB, one LED 470 nm, one channel
+- Each camera gets its own stack ID
+
+To do:
+
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers`
-- [ ] Imaging camera: maker, model, interface, serial number. If it is not in `devices/`: a device file, and a driver if the maker is new
-- [ ] Light sources: names, wavelengths, how they are switched (TTL line), highest switching rate
+- [ ] pco.panda: 4.2 (entered), 4.2 bi or 26?
+- [ ] Serial number of each camera into `A/rig.yaml` to `D/rig.yaml`. Without them the program does not start with hardware: nothing else tells the four apart
+- [ ] **NI boards: exact model.** It must play digital lines from a hardware clock (for example USB-6343, USB-6353, USB-6363). USB-6001 to 6009 and USB-6210 to 6218 cannot; the program says so and refuses them. Then the triggers have to be made in another way
+- [ ] NI boards: name in NI MAX (now Dev1 to Dev4) and which one belongs to which setup
+- [ ] Wiring of each board: which line goes to the camera trigger, the LED, shutter and other programs
+- [ ] USB: four cameras at full frame and 40 Hz send 1.3 GB/s together. Each camera needs its own USB 3 controller, not only its own socket
+- [ ] Disk: 1.3 GB/s is more than one drive of 1 GB/s writes. Use binning, a smaller region, a lower rate, or a folder on another drive for two of the setups
+- [ ] LEDs: which line switches which one (TTL), highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
-- [ ] NI board: exact model, name in NI MAX, and the wiring: which line goes to which camera, LED, shutter and trigger
 - [ ] Save folder and stack ID file
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now

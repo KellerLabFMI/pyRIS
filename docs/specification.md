@@ -45,9 +45,39 @@ GUI process (PyQt6, pyqtgraph)            engine/ has no Qt; usable from scripts
 - The NI board is taken under another name than `board.device` only when its model is defined (`match`) and it is the only
   one of that model: the outputs of another board may belong to another program.
 - COM ports are not probed. Only a port whose USB description names the laser is opened.
+- `hardware.usual_camera` (with `camera: auto`): tried first; its sensor is used for planning until a camera has answered,
+  and for the simulated one. Every camera file sets the same keys (tested), so nothing of the last camera is left.
+- The NI board is refused at the start if it cannot play digital lines from a hardware clock (`do_max_rate`).
 - Two cameras of different models are reported as an error: the timing is computed for one sensor.
 - `rig.engine` chooses engine and window (`ENGINES` in `rigs.py`), so another kind of setup does not touch this engine.
 - Settings that a device brings along are not stored in profiles and do not make a profile "changed".
+
+### Cameras
+
+| | pco.edge 4.2 CL | pco.panda 4.2 | Prime 95B |
+|---|---|---|---|
+| Pixels | 2048 x 2048, 6.5 µm | 2048 x 2048, 6.5 µm | 1200 x 1200, 11 µm |
+| Row time | 9.76 µs, two halves at once | 12.136 µs, one block | 20.56 µs (16 bit), one block |
+| Readout, full frame | 10.0 ms | 24.9 ms | 24.7 ms |
+| Next exposure during the readout | yes | yes | no (`readout_overlap: false`) |
+| Region steps | 4 x 2, symmetric | 32 x 8 | 4 x 4 (to check) |
+| Trigger delay | 50 to 150 ns | 2 rows (24 µs); the exact value depends on the settings | not known |
+| Frame number from | time stamp in the pixels | time stamp in the pixels | metadata of the frame |
+| Source | user manual | user manual, data sheet | FiberQuest's measurements |
+
+Prime 95B: rules from FiberQuest's tests: port 0, speed 1, gain 1 is the only 16 bit mode; clearing "Never"; ask the camera
+nothing but frames while it runs (its readout time, asked then, ends the run); all filters in the camera off, or no start.
+
+### Several setups on one computer (gui/units_window.py)
+
+- `rigs/<setup>/<unit>/rig.yaml` is merged over `rigs/<setup>/rig.yaml`. Everything that a setup keeps (settings, session,
+  profiles, optics) is in the unit's folder.
+- One `Engine` and one `MainWindow` per unit, all in one program: with one unit that fails, the others run on. The engine
+  knows nothing of units, except `other_needs`: the space that running recordings of the others will still take.
+- Stack IDs come from one counter file, which is locked while it is read and raised.
+- Record in the overview checks every ticked unit first (devices, timing, space on shared drives together) and starts all
+  or none. The runs are started one after the other; the boards have no common clock.
+- With hardware, the program does not start if two units have the same camera serial number (or none) or the same board.
 
 ## 3. Timing (engine/timing.py)
 
@@ -57,7 +87,8 @@ Rolling shutter: `readout = ceil(rows/2) x line_time` (the edge 4.2 reads both s
 outer rows first (manual 6.1); for a ROI that is not centred the larger half counts; line time 9.76 µs in
 fast scan, read from the camera at start). The exposure starts on the camera's line clock, up to one line
 time after the trigger. All rows expose together only in `[readout + one line, exposure]` after the trigger. A camera accepts the next trigger after
-`max(exposure, readout) + overhead`.
+`max(exposure, readout) + overhead`, or after `exposure + readout + overhead` if it cannot expose while it reads out
+(`sensor.readout_overlap: false`, Prime 95B); in the table below read max(exp, readout) that way.
 
 | Mode | Camera B trigger | LED of each camera | Shortest cycle |
 |---|---|---|---|
@@ -334,6 +365,10 @@ after a restart because devices are opened at start.
 11. Test outputs on the Devices page: go through all of them once with a scope or by eye. A camera trigger switched by
     hand starts no picture, because the cameras are armed only for a run. Galvo test: start with a small amplitude and
     check amplitude and frequency against the manual of the scan head.
+12. Prime 95B: frames started by the board (edge trigger), the shortest time between two triggers, region steps, and what
+    PyVCAM reports while it waits for a trigger (`drivers/camera/photometrics.py`).
+13. pco.panda: its name as the camera gives it, trigger delay, shortest time between triggers for small regions.
+14. NI boards on USB: that `do_max_rate` is given, and that streaming on four of them at once has no underflow.
 
 ## Live view during a recording, and playback
 

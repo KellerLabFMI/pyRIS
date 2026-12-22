@@ -1,4 +1,4 @@
-"""pco cameras (pco.edge 4.2) through the official `pco` package."""
+"""pco cameras (pco.edge 4.2, pco.panda 4.2) through the official `pco` package."""
 
 from __future__ import annotations
 
@@ -11,13 +11,13 @@ from ...engine.widfile import decode_pco_timestamp
 
 
 class PcoCamera(Camera):
-    """pco.edge 4.2 over Camera Link (ME4 frame grabber) with the official `pco` package.
+    """pco.edge 4.2 over Camera Link (ME4 frame grabber) or pco.panda over USB, with the official `pco` package.
 
     Not yet run on the rig. Points to check there are marked CHECK.
     """
 
     driver, title = "pco", "pco camera"
-    name = "pco.edge"
+    name = "pco"
 
     def __init__(self, cfg: dict, index: int, **_):
         super().__init__(cfg, index)
@@ -25,6 +25,7 @@ class PcoCamera(Camera):
         self.line_time_s = float(cfg["sensor"]["line_time_us"]) * 1e-6
         self._last_counter = None
         self._waiting = 0
+        self._pixel_rates = []
 
     def open(self) -> dict:
         import pco  # needs the pco.sdk runtime and the Silicon Software ME4 runtime
@@ -35,6 +36,7 @@ class PcoCamera(Camera):
         desc = self.cam.description
         self.sensor_width = int(desc["max width"])
         self.sensor_height = int(desc["max height"])
+        self._pixel_rates = list(desc.get("pixelrates") or [])
         try:
             self.line_time_s = float(self.cam.sdk.get_cmos_line_timing()["line time"]) or self.line_time_s
         except Exception:
@@ -82,7 +84,7 @@ class PcoCamera(Camera):
             "delay time": 0.0,
             "roi": roi_pco,
             "timestamp": s.get("timestamp", "binary"),
-            "pixel rate": int(s["pixel_rate_hz"]),
+            "pixel rate": int(s["pixel_rate_hz"] or self._pixel_rates[0]),  # the first one is the camera's default
             "trigger": trigger,
             "acquire": "auto",
             "binning": (b, b, "sum"),

@@ -141,6 +141,10 @@ class _SettingsColumn(QtWidgets.QScrollArea):
 
 
 class MainWindow(QtWidgets.QMainWindow):
+    """One engine. In a setup with several units it is a page of their window (units_window.py)."""
+
+    closed = QtCore.pyqtSignal()  # the engine has ended
+
     def __init__(self, engine):
         super().__init__()
         self.engine = engine
@@ -155,6 +159,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._final = None            # (status, words) of the last finished recording, for the top bar
         self._rec_base = "Recording"
         self._files_done = 0             # finished files of the running recording
+        self._record_asked = False  # the pending one: everything has been asked
+        self._may_close = False  # everything has been asked before closing
         self._record_pending = False  # Record was pressed during Live: start once Live has stopped
         self._problems_shown = set()
         self.cfg.setdefault("display", {})
@@ -414,6 +420,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.state_label.setText(msg)
         self._flash_timer.start(ms)
 
+    def state_shown(self) -> tuple[str, str]:
+        """(status kind, words) as in the top bar."""
+        return getattr(self, "_state_shown", None) or ("idle", "Starting")
+
+    def problem_text(self) -> str:
+        """The newest problem that nobody has acknowledged, or an empty text."""
+        return self._last_problem if not self.problems.isHidden() else ""
+
+    def frames_saved(self) -> int:
+        """Per channel, of the running recording."""
+        return int(min((self.engine.cam_progress[c].get("written", 0)
+                        for c in (self.engine.job or {}).get("cams", [])), default=0))
+
     def _problem(self, message):
         """An error or a data problem: shown in the problem strip until the user acknowledges it."""
         if self.problems.isHidden():
@@ -421,6 +440,7 @@ class MainWindow(QtWidgets.QMainWindow):
         message = str(message)
         if message not in self._problems_shown:
             self._problems_shown.add(message)
+            self._last_problem = message
             self.problems.add(message)
 
     # ------------------------------------------------------------------ left panel
@@ -903,7 +923,8 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as error:
             self._error(error)
 
-    def _record(self):
+    def _record(self, _checked=False, *, asked=False):
+        """asked: the missing session was accepted elsewhere (several setups started together)."""
         try:
             self._update_timing()
             errors = self.opto.check(self.duration.value()) if self.engine.opto_plan.events else []
@@ -912,9 +933,9 @@ class MainWindow(QtWidgets.QMainWindow):
             if self.engine.state == "live":
                 # nothing waits in the GUI thread: the recording starts from _tick once Live has stopped
                 self.engine.stop()
-                self._record_pending = True
+                self._record_pending, self._record_asked = True, asked
                 return
-            if not self.engine.session.get("mouse_id"):
+            if not asked and not self.engine.session.get("mouse_id"):
                 box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No session",
                                             "No session is saved, so this recording will have no animal ID. "
                                             "Record anyway?", parent=self)
@@ -938,9 +959,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _stop(self):
         if self.engine.state == "recording" and self.engine.job:
-            done = min((self.engine.cam_progress[c].get("written", 0) for c in self.engine.job.get("cams", [])),
-                       default=0)
-            if StopDialog(int(done), self).exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            if StopDialog(self.frames_saved(), self).exec() != QtWidgets.QDialog.DialogCode.Accepted:
                 return
         self.engine.stop()
         self.engine.make_safe()
@@ -1020,7 +1039,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 w.setEnabled(state in ("idle", "live"))
         if self._record_pending and state == "idle":
             self._record_pending = False
-            QtCore.QTimer.singleShot(300, self._record)
+            QtCore.QTimer.singleShot(300, lambda: self._record(asked=self._record_asked))
         if before == "calibrating" and state == "idle":
             self.calib.calibration_finished(self.engine.last_result)
             self._draw_targets()
@@ -1274,19 +1293,21 @@ class MainWindow(QtWidgets.QMainWindow):
             return self._store_profile(name)
         return box.clickedButton() is leave
 
-    def closeEvent(self, ev):
-        if self.engine.state == "recording":
+    def may_close(self, recording_asked=False) -> bool:
+        """Ask what has to be asked before closing. False: stay open."""
+        if self.engine.state == "recording" and not recording_asked:
             if QtWidgets.QMessageBox.question(self, "Recording", "A recording is running. Stop it and quit?") != \
                     QtWidgets.QMessageBox.StandardButton.Yes:
-                ev.ignore()
-                return
-        if self.cfg.get("_profile"):
-            if not self._keep_changes():
-                ev.ignore()
-                return
-            self.timer.stop()
-        else:
-            self.timer.stop()
+                return False
+        self._may_close = not self.cfg.get("_profile") or self._keep_changes()
+        return self._may_close
+
+    def closeEvent(self, ev):
+        if not (self._may_close or self.may_close()):
+            ev.ignore()
+            return
+        self.timer.stop()
+        if not self.cfg.get("_profile"):
             try:
                 self._params()
                 self.engine.save_settings()
@@ -1294,3 +1315,4 @@ class MainWindow(QtWidgets.QMainWindow):
                 pass
         self.engine.shutdown()
         ev.accept()
+        self.closed.emit()

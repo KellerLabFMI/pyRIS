@@ -2,7 +2,11 @@
 
 At the start the program looks which setups name this computer (`computers:` in rig.yaml). If none does, it offers all
 of them, with simulated devices. The last choice is kept in rigs/this_computer.yaml, which git ignores, and so are the
-settings, profiles and calibration made on the setup, in its own folder."""
+settings, profiles and calibration made on the setup, in its own folder.
+
+Several setups that share one computer and one program are the units of a setup: folders in its folder, each with a
+rig.yaml that says only what is different (rigs/rig1-wf-1c-4x/A). Each unit has its own engine: own processes, board,
+settings, recordings and stack IDs."""
 
 from __future__ import annotations
 
@@ -33,6 +37,11 @@ class Rig:
     engine: str
     computers: tuple
     ready: bool  # False: its wiring is not entered yet, so it only runs with simulated devices
+
+    @property
+    def units(self) -> dict:
+        """Name -> rig file of the units, empty for a usual setup."""
+        return {p.parent.name: p for p in sorted(self.path.parent.glob("*/rig.yaml"))}
 
     @property
     def available(self) -> bool:
@@ -90,6 +99,25 @@ def why_not(rig: Rig) -> str:
     """Why this setup cannot be started, or an empty text."""
     return "" if rig.available else (f"{rig.id} needs the {ENGINE_NAMES[rig.engine]} engine, which is not written yet. "
                                      f"What is missing is in rigs/{rig.id}/TODO.md.")
+
+
+def unit_problems(cfgs: dict) -> list[str]:
+    """Why these units cannot be started with their hardware. Each opens its devices by itself, so nothing else would
+    notice that two of them mean the same camera or the same board."""
+    from .drivers import is_simulated
+    from .engine.config import installed_cameras
+    out, cameras, boards = [], {}, {}
+    for name, cfg in cfgs.items():
+        if not is_simulated(cfg, "camera"):
+            for i in installed_cameras(cfg):
+                cameras.setdefault(str(cfg["cameras"][i].get("serial") or 0), []).append(name)
+        if not is_simulated(cfg, "board"):
+            boards.setdefault(str(cfg["board"]["device"]).lower(), []).append(name)
+    if "0" in cameras:
+        out.append(f"No camera serial number for {', '.join(cameras.pop('0'))}: nothing else tells the cameras apart.")
+    out += [f"{' and '.join(n)} have the same camera (serial {s})." for s, n in cameras.items() if len(n) > 1]
+    out += [f"{' and '.join(n)} have the same board ({b})." for b, n in boards.items() if len(n) > 1]
+    return out
 
 
 def load_class(engine: str, window: bool = False):

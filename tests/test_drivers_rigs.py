@@ -197,7 +197,8 @@ def _ni_with(monkeypatch, found):
     def device(name):
         if name not in found:
             raise RuntimeError(f"no {name}")
-        return types.SimpleNamespace(name=name, product_type=found[name])
+        return types.SimpleNamespace(name=name, product_type=found[name],
+                                     do_max_rate=0 if "6001" in found[name] else 1e6)
     system.Device = device
     system.System = types.SimpleNamespace(local=lambda: types.SimpleNamespace(devices=[device(n) for n in found]))
     ni = types.ModuleType("nidaqmx")
@@ -221,6 +222,8 @@ def test_ni_board_under_another_name_is_taken_only_if_it_is_the_defined_model(mo
     _ni_with(monkeypatch, {"Dev1": "USB-6001"})
     with pytest.raises(RuntimeError, match="found 'USB-6001', not 6343"):
         opened("6343")
+    with pytest.raises(RuntimeError, match="cannot play digital lines"):
+        opened("")  # the right name, but its lines are set by software only
     _ni_with(monkeypatch, {"Dev2": "PCIe-6343", "Dev3": "PCIe-6343"})
     with pytest.raises(RuntimeError):
         opened("6343")  # two: not guessed

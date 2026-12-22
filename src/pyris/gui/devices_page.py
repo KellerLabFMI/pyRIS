@@ -335,12 +335,12 @@ class DevicesPage(QtWidgets.QWidget):
 class StopDialog(QtWidgets.QDialog):
     """'Stop recording?' with Keep recording (quiet) and Stop (danger)."""
 
-    def __init__(self, frames_saved: int, parent=None):
+    def __init__(self, frames_saved: int, parent=None, running: str = "A recording is running. Stop it now?"):
         super().__init__(parent)
         self.setWindowTitle("Stop recording")
         self.setModal(True)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(QtWidgets.QLabel("A recording is running. Stop it now?"))
+        lay.addWidget(QtWidgets.QLabel(running))
         lay.addWidget(theme.label(f"{frames_saved:,} frames per channel will be saved. This cannot be resumed."))
         row = QtWidgets.QHBoxLayout()
         row.addStretch(1)

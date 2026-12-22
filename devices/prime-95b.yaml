@@ -1,0 +1,20 @@
+# Photometrics Prime 95B, 16 bit (combined gain). It reads row by row; only the number of rows matters for the speed.
+name: Photometrics Prime 95B
+kind: camera
+driver: photometrics
+match: GS144BSI  # the name of its chip, the only one it gives (seen on the lab's other Prime 95B)
+settings:
+  camera:
+    interface: ''
+  sensor:
+    width: 1200
+    height: 1200
+    line_time_us: 20.56  # measured with FiberQuest: 12.336 ms for 600 rows
+    dual_half_readout: false
+    roi_x_step: 4  # CHECK: the camera may take finer steps
+    roi_y_step: 4
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0
+    timestamp: none  # no time stamp in the pixels; the frame number comes with each frame's metadata
+    readout_overlap: false  # measured free running: a frame takes exposure + readout. CHECK with triggers
+    frame_overhead_us: 100  # CHECK

@@ -1,0 +1,280 @@
+"""Setups with several units in one window, and the cameras of the lab other than the pco.edge."""
+
+import copy
+import json
+import os
+import shutil
+import sys
+import time
+import types
+
+import numpy as np
+import pytest
+import yaml
+
+from pyris import drivers, rigs
+from pyris.engine.config import DEFAULTS, complete, load_config
+from pyris.engine.timing import AcqParams, SensorModel, solve
+
+
+def cfg_with(camera, usual=""):
+    cfg = complete(copy.deepcopy(DEFAULTS))
+    cfg["hardware"].update(camera=camera, usual_camera=usual)
+    return cfg
+
+
+# ---------------------------------------------------------------------------- cameras
+def test_cameras_say_the_same_things_so_that_nothing_of_the_last_one_is_left():
+    keys = [{(s, k) for s, v in d.settings.items() for k in v} for d in drivers.devices("camera").values()]
+    assert len(keys) >= 3 and all(k == keys[0] for k in keys)
+
+
+def test_usual_camera_is_tried_first_and_simulated():
+    cfg = cfg_with("auto", "prime-95b")
+    assert drivers._candidates(cfg, "camera")[0][0].id == "prime-95b"
+    assert len(drivers._candidates(cfg, "camera")) == len(drivers.devices("camera"))  # the others can still be found
+    cfg["_simulate"] = True
+    cam, info, device = drivers.connect(cfg, "camera")
+    assert cam.simulated and device == "prime-95b" and info["sensor"] == (1200, 1200)
+    with pytest.raises(ValueError, match="usual_camera"):
+        drivers._candidates(cfg_with("auto", "typo"), "camera")
+
+
+def test_camera_that_cannot_expose_during_readout_is_planned_slower():
+    cfg = cfg_with("auto", "prime-95b")
+    drivers.apply(cfg, "prime-95b")
+    cfg["acquisition"].update(channel_mode="single", mode="simultaneous", exposure_ms=5.0)
+    s = solve(AcqParams.from_config(cfg), SensorModel.from_config(cfg))
+    assert s.ok and s.fps == pytest.approx(33.6, abs=0.3)  # 33.7 Hz measured with clearing Never
+    drivers.apply(cfg, "pco-panda-42")
+    s = solve(AcqParams.from_config(cfg), SensorModel.from_config(cfg))
+    assert s.ok and s.fps == pytest.approx(40, abs=0.5)  # data sheet
+
+
+class FakePrime:
+    """What the driver uses of pyvcam.camera.Camera 2.3."""
+    names, chip = ["PMPCIECam00"], "GS144BSI"
+    stays_on = False
+
+    def __init__(self):
+        self.sensor_size, self.serial_no, self.chip_name = (1200, 1200), "A1", FakePrime.chip
+        self.calls, self.answers = [], []
+        self.post_processing_table = {"DESPECKLE": {"DESPECKLE ENABLED": {}, "THRESHOLD": {}}, "ROI": {"COUNT": {}}}
+        self.pp = {"DESPECKLE ENABLED": 1}
+
+    get_available_camera_names = classmethod(lambda cls: list(cls.names))
+    select_camera = classmethod(lambda cls, name: cls())
+    bit_depth = property(lambda self: 16 if (self.readout_port, self.speed, self.gain) == (0, 1, 1) else 12)
+
+    def open(self): ...
+
+    def close(self):
+        self.calls.append("close")
+
+    def set_post_processing_param(self, feature, param, value):
+        self.pp[param] = 1 if FakePrime.stays_on else value
+
+    def get_post_processing_param(self, feature, param):
+        return self.pp[param]
+
+    def check_param(self, _):
+        return False
+
+    def reset_rois(self):
+        self.rois = []
+
+    def set_roi(self, *r):
+        self.rois.append(r)
+
+    def start_live(self, **k):
+        self.calls.append(k)
+
+    def finish(self):
+        self.calls.append("finish")
+
+    def poll_frame(self, **_):
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+
+@pytest.fixture
+def prime(monkeypatch):
+    pkg, pvc, const, camera = (types.ModuleType(n) for n in
+                               ("pyvcam", "pyvcam.pvc", "pyvcam.constants", "pyvcam.camera"))
+    pvc.init_pvcam = pvc.uninit_pvcam = lambda: None
+    const.PARAM_CENTROIDS_ENABLED, const.EXPOSE_OUT_ANY_ROW, const.EXP_RES_ONE_MICROSEC = 1, 2, 3
+    const.EXT_TRIG_INTERNAL, const.EXT_TRIG_EDGE_RISING = 10, 11
+    camera.Camera = FakePrime
+    pkg.pvc, pkg.constants, pkg.camera = pvc, const, camera
+    for m in (pkg, pvc, const, camera):
+        monkeypatch.setitem(sys.modules, m.__name__, m)
+    monkeypatch.setattr(FakePrime, "stays_on", False)
+    cfg = cfg_with("prime-95b")
+    return lambda: drivers.connect(cfg, "camera")
+
+
+def test_prime_95b_driver(prime, monkeypatch):
+    cam, info, device = prime()
+    assert device == "prime-95b" and info["line_time_s"] == pytest.approx(20.56e-6)
+    cam.configure([100, 200, 600, 400], 2, 0.0125, "external")
+    cam.configure([100, 200, 600, 400], 2, 0.0125, "external")
+    assert cam.cam.rois == [(100, 200, 600, 400)] and cam.cam.exp_mode == 11 and cam.cam.pp["DESPECKLE ENABLED"] == 0
+    cam.start()
+    assert cam.cam.calls[-1]["exp_time"] == 12500  # whole microseconds: PyVCAM ignores anything but an int
+    frame = {"pixel_data": np.zeros((200, 300), np.uint16), "meta_data": {"frame_header": {"frameNr": 7}}}
+    cam.cam.answers = [RuntimeError("Frame timeout. Verify the timeout exceeds the exposure time."),
+                       RuntimeError("Acquisition not active"), (frame, 30.0, 5), RuntimeError("Lost connection")]
+    assert cam.read(0.01) is None and cam.read(0.01) is None
+    got, counter = cam.read(0.01)
+    assert got.shape == cam.frame_shape and counter == 7
+    with pytest.raises(RuntimeError, match="Lost connection"):
+        cam.read(0.01)
+    fake = cam.cam
+    cam.close()
+    assert fake.calls[-2:] == ["finish", "close"]
+    monkeypatch.setattr(FakePrime, "stays_on", True)
+    cam, *_ = prime()
+    with pytest.raises(RuntimeError, match="DESPECKLE.*not be raw"):
+        cam.configure([0, 0, 1200, 1200], 1, 0.01, "external")
+
+
+def test_another_photometrics_camera_is_refused(prime, monkeypatch):
+    monkeypatch.setattr(FakePrime, "chip", "GS2020")
+    with pytest.raises(RuntimeError, match="not GS144BSI"):
+        prime()
+    monkeypatch.setattr(FakePrime, "names", [])
+    with pytest.raises(RuntimeError, match="no Photometrics camera"):
+        prime()
+
+
+# ---------------------------------------------------------------------------- units
+def test_units_differ_only_in_what_their_file_says():
+    rig = rigs.rigs()["rig1-wf-1c-4x"]
+    assert list(rig.units) == ["A", "B", "C", "D"] and not rigs.rigs()["rig1-wf-2c"].units
+    cfgs = {n: load_config(p) for n, p in rig.units.items()}
+    assert {c["hardware"]["usual_camera"] for c in cfgs.values()} == {"pco-panda-42"}
+    assert len({c["stack_id_file"] for c in cfgs.values()}) == 1  # one counter
+    for key in ("save_folder", "optics_file"):
+        assert len({c[key] for c in cfgs.values()}) == 4
+    assert all(len(c["leds"]) == 1 for c in cfgs.values())
+
+
+def test_units_that_mean_the_same_device_are_refused():
+    cfgs = {n: load_config(p) for n, p in rigs.rigs()["rig1-wf-1c-4x"].units.items()}
+    assert "No camera serial number for A, B, C, D" in rigs.unit_problems(cfgs)[0]
+    for i, c in enumerate(cfgs.values()):
+        c["cameras"][0]["serial"] = 100 + i
+    assert rigs.unit_problems(cfgs) == []
+    cfgs["B"]["cameras"][0]["serial"] = 100
+    cfgs["D"]["board"]["device"] = "dev3"
+    assert [p.split(" have")[0] for p in rigs.unit_problems(cfgs)] == ["A and B", "C and D"]
+    for c in cfgs.values():
+        c["_simulate"] = True
+    assert rigs.unit_problems(cfgs) == []
+
+
+@pytest.fixture
+def four(tmp_path):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PyQt6 import QtWidgets
+
+    from labstyle import apply_plot_style, apply_style
+    from pyris.gui.units_window import UnitsWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    apply_plot_style()
+    folder = tmp_path / "rig1-wf-1c-4x"
+    shutil.copytree(rigs.rigs()["rig1-wf-1c-4x"].path.parent, folder,
+                    ignore=shutil.ignore_patterns("session.yaml", "settings.yaml", "profiles", "optics.yaml"))
+    shared = yaml.safe_load((folder / "rig.yaml").read_text(encoding="utf-8"))
+    shared.update(stack_id_file=str(tmp_path / "id.txt"), min_free_disk_gb=0, simulation={"prerendered": True})
+    shared["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0, duration_s=1.0)
+    (folder / "rig.yaml").write_text(yaml.safe_dump(shared), encoding="utf-8")
+    for n in "ABCD":
+        own = yaml.safe_load((folder / n / "rig.yaml").read_text(encoding="utf-8"))
+        own["save_folder"] = str(tmp_path / n)
+        (folder / n / "rig.yaml").write_text(yaml.safe_dump(own), encoding="utf-8")
+    w = UnitsWindow(rigs.read(folder / "rig.yaml"), simulate=True)
+    w.show()
+
+    def until(done, timeout_s=60):
+        end = time.time() + timeout_s
+        while not done():
+            assert time.time() < end
+            app.processEvents()
+            time.sleep(0.003)
+    w.until = until
+    until(lambda: all(x.engine.state == "idle" for x in w.wins.values()))
+    for n, x in w.wins.items():
+        x.engine.session = {"mouse_id": f"M-{n}"}
+    yield w, tmp_path
+    w.close()
+
+
+def states(w):
+    return [x.engine.state for x in w.wins.values()]
+
+
+def test_chosen_units_record_together_each_with_its_own_stack_id(four):
+    w, folder = four
+    w.tiles["C"].box.setChecked(False)
+    w._record()
+    assert states(w) == ["recording", "recording", "idle", "recording"], [x.problem_text() for x in w.wins.values()]
+    # C is started by itself while the others run
+    w.wins["C"]._record()
+    assert states(w)[2] == "recording"
+    assert all(x.engine.still_needs()[0][1] > 0 for x in w.wins.values())
+    w.until(lambda: set(states(w)) == {"idle"})
+    stacks = {}
+    for n in "ABCD":
+        (acq,) = (folder / n).glob("*_acq.json")
+        meta = json.loads(acq.read_text(encoding="utf-8"))
+        assert meta["rig"] == f"rig1-wf-1c-4x {n}" and meta["session"]["mouse_id"] == f"M-{n}"
+        assert w.wins[n].engine.last_result["problems"] == [] and len(list((folder / n).glob("*.wid"))) == 1
+        stacks[n] = meta["stack_id"]
+    assert sorted(stacks.values()) == [1, 2, 3, 4] and stacks["C"] == 4
+
+
+def test_together_all_start_or_none(four):
+    w, _ = four
+    w.wins["B"].engine.cam_info[0] = None  # not connected
+    w._record()
+    assert set(states(w)) == {"idle"}
+    assert "Nothing was started. Setup B: Camera 0" in w.problems._messages[0]
+    w.problems.clear()
+    w.tiles["B"].box.setChecked(False)
+    w._live()
+    assert states(w) == ["live", "idle", "live", "live"]
+    w.until(lambda: w.wins["A"]._last_frames)
+    w._record()  # from live view: stops it first
+    w.until(lambda: states(w) == ["recording", "idle", "recording", "recording"])
+    w.until(lambda: set(states(w)) == {"idle"})
+
+
+def test_changing_the_profile_of_one_unit_leaves_the_others_running(four):
+    from pyris.engine import profiles
+    w, _ = four
+    a, b = w.wins["A"], w.wins["B"]
+    b._store_profile("Test")
+    w.tabs.setCurrentIndex(2)
+    b._store_profile("Test")
+    a._live()
+    b.next_profile = ""
+    b.close()
+    w.until(lambda: w.wins.get("B") not in (None, b) and w.wins["B"].engine.state == "idle")
+    assert w.wins["A"] is a and a.engine.state == "live"
+    assert w.pages.currentWidget() is w.wins["B"] and not w.wins["B"].cfg.get("_profile")
+    assert profiles.names(w.rig.units["B"]) == ["Test"] and profiles.names(w.rig.units["A"]) == []
+
+
+def test_start_dialog_for_several_units():
+    from PyQt6 import QtWidgets
+
+    from pyris.gui.profile_dialog import ProfileDialog
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    rig = rigs.rigs()["rig1-wf-1c-4x"]
+    d = ProfileDialog(rig.path, rigs=[rig], simulate=True)
+    assert d.open_btn.isEnabled() and not d.new_btn.isEnabled() and "A, B, C, D" in d.info.text()
+    d.deleteLater()

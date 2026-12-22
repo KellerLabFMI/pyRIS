@@ -102,6 +102,7 @@ class SensorModel:
     roi_symmetric_vertical: bool = True
     frame_overhead_s: float = 20e-6
     trigger_delay_s: float = 0.0
+    readout_overlap: bool = True  # False: the next exposure starts only when the last row has been read out
 
     @classmethod
     def from_config(cls, cfg: dict, line_time_s: float | None = None) -> "SensorModel":
@@ -114,6 +115,7 @@ class SensorModel:
             roi_symmetric_vertical=bool(s["roi_symmetric_vertical"]),
             frame_overhead_s=float(s["frame_overhead_us"]) * 1e-6,
             trigger_delay_s=float(s["trigger_delay_us"]) * 1e-6,
+            readout_overlap=bool(s.get("readout_overlap", True)),
         )
 
     def readout_s(self, roi_rows: int, y0: int | None = None) -> float:
@@ -362,7 +364,7 @@ def min_cycle_ticks(params: AcqParams, sensor: SensorModel, exposure_ticks: int)
     min_off = _ticks(params.led_min_off_s, rate)
     guard = _ticks(params.guard_s, rate)
     led_period = _ticks(1.0 / params.led_max_rate_hz, rate)
-    camera = max(exposure_ticks, read) + ovh
+    camera = (max(exposure_ticks, read) if sensor.readout_overlap else exposure_ticks + read) + ovh
     n_ch = max(1, len(_channels(params)))
     line = _line_ticks(params, sensor)
     sequential = params.mode == "sequential"

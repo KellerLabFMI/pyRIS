@@ -92,10 +92,10 @@ class Program:
         self.work, self.shots = work, shots
         work.mkdir(parents=True)
         self.folder = work.relative_to(ROOT).as_posix()  # seen in the pictures, so without the path to it
-        rig = yaml.safe_load((ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml").read_text(encoding="utf-8"))
+        rig = yaml.safe_load((ROOT / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
         rig.update(save_folder=self.folder, stack_id_file=f"{self.folder}/stackid.txt",
                    optics_file=f"{self.folder}/optics.yaml", min_free_disk_gb=1)
-        rig["calibration"]["file"] = f"{self.folder}/calibration.yaml"
+        rig.setdefault("calibration", {})["file"] = f"{self.folder}/calibration.yaml"
         rig["acquisition"]["roi"] = list(REGION)
         change(rig)
         (work / "rig.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
@@ -428,9 +428,55 @@ def small_rig(p: Program) -> None:
     p.recorded()
 
 
-def one_camera(rig: dict) -> None:
-    rig["hardware"]["opto"] = False
-    rig["cameras"][1]["installed"] = False
+def four_setups(shots: Path) -> None:
+    """rig1-wf-1c-4x: several setups in one window."""
+    from pyris import rigs
+    from pyris.gui.units_window import UnitsWindow
+    name = "rig1-wf-1c-4x"
+    folder = WORK / name
+    source = rigs.rigs()[name]
+    shared = yaml.safe_load(source.path.read_text(encoding="utf-8"))
+    at = folder.relative_to(ROOT).as_posix()
+    shared.update(stack_id_file=f"{at}/stackid.txt", min_free_disk_gb=1)
+    shared["acquisition"].update(duration_s=6, binning=2)
+    folder.mkdir()
+    (folder / "rig.yaml").write_text(yaml.safe_dump(shared), encoding="utf-8")
+    for unit, path in source.units.items():
+        own = yaml.safe_load(path.read_text(encoding="utf-8"))
+        own.update(save_folder=f"{at}/{unit}")
+        (folder / unit).mkdir()
+        (folder / unit / "rig.yaml").write_text(yaml.safe_dump(own), encoding="utf-8")
+    w = UnitsWindow(rigs.read(folder / "rig.yaml"), simulate=True)
+
+    def shot(picture):
+        pump(0.4)
+        if not w.grab().save(str(shots / f"{picture}.png")):
+            raise OSError(f"{picture}.png was not written")
+        print("  ", picture, flush=True)
+    try:
+        w.resize(*SIZE)
+        w.show()
+        until(lambda: all(x.engine.state == "idle" for x in w.wins.values()), "the devices")
+        for i, x in enumerate(w.wins.values()):
+            x.session.mouse.setText(f"M-04{12 + i}")
+            x.session.experimenter.setCurrentText("Tester")
+            x.session.project.setText("Test project")
+            x.session.save()
+        w.auto.setChecked(True)
+        w.tiles["C"].box.setChecked(False)
+        w._record()
+        pump(3.5)
+        shot("four_setups")
+        w.tabs.setCurrentIndex(1)
+        pump(0.5)
+        shot("four_setups_one")
+        until(lambda: all(x.engine.state == "idle" for x in w.wins.values()), "the recordings")
+        problems = [x.engine.last_result["problems"] for n, x in w.wins.items() if n != "C"]
+        if any(problems):
+            raise RuntimeError(problems)
+    finally:
+        w.close()
+        pump(0.3)
 
 
 def shutter(rig: dict) -> None:
@@ -449,7 +495,7 @@ def main() -> None:
         shots = WORK / "shots"
         shots.mkdir(parents=True)
         for name, change, parts in (("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
-                                    ("rig2-wf-1c", one_camera, (small_rig,))):
+                                    ("rig2-wf-1c", lambda rig: None, (small_rig,))):
             p = Program(WORK / name, shots, change)
             try:
                 for part in parts:
@@ -457,6 +503,8 @@ def main() -> None:
                     part(p)
             finally:
                 p.close()
+        print("four_setups", flush=True)
+        four_setups(shots)
         # only now, when every picture was made
         out.mkdir(parents=True, exist_ok=True)
         new = {f.name for f in shots.glob("*.png")}

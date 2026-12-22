@@ -1,0 +1,21 @@
+# pco.panda 4.2, USB 3.1. Values from its user manual (chapter 6, 7 and A1) and data sheet; not yet run on the rig.
+# The 4.2 bi has another sensor but nearly the same timing (12.174 us per line). A panda 26 would need its own file.
+name: pco.panda 4.2
+kind: camera
+driver: pco
+match: panda 4.2  # CHECK on the rig; the Devices page shows the name the camera gives
+settings:
+  camera:
+    interface: USB 3.0
+  sensor:
+    width: 2048
+    height: 2048
+    line_time_us: 12.136
+    dual_half_readout: false  # one block, top to bottom
+    roi_x_step: 32
+    roi_y_step: 8
+    roi_symmetric_vertical: false
+    pixel_rate_hz: 0  # only one, the camera's default
+    timestamp: binary
+    readout_overlap: true
+    frame_overhead_us: 345  # from the frame rate table: 2048 x 128 px at 528 Hz. CHECK, larger regions may need less

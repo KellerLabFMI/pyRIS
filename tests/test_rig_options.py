@@ -396,7 +396,7 @@ def fake_ni(monkeypatch):
     for k in ("AcquisitionType", "LineGrouping", "RegenerationMode", "Edge"):
         setattr(ni.constants, k, Any())
     ni.system = types.ModuleType("nidaqmx.system")
-    ni.system.Device = lambda n: types.SimpleNamespace(product_type="PCIe-test")
+    ni.system.Device = lambda n: types.SimpleNamespace(product_type="PCIe-test", do_max_rate=1e6)
     ni.stream_writers = types.ModuleType("nidaqmx.stream_writers")
 
     class Writer:

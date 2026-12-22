@@ -44,7 +44,7 @@ class Engine:
         self.status_q = self.ctx.Queue()
         for kind in drivers.KINDS:  # settings of the devices that the rig names; found ones follow when they open
             for i in range(len(cfg["cameras"]) if kind == "camera" else 1):
-                drivers.apply(cfg, cfg["hardware"][kind], i)
+                drivers.apply(cfg, drivers.expected(cfg, kind), i)
         self.sensor = SensorModel.from_config(cfg)
         self.n_cams = len(cfg["cameras"])
         self.installed = installed_cameras(cfg)  # numbers of the cameras this rig has
@@ -73,6 +73,7 @@ class Engine:
         self._no_reading_until = 0.0
         self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
                              folders=lambda: recording_folders(self.cfg))
+        self.other_needs = lambda: []  # (folder, bytes) that recordings of other engines will still write
         self.opto_plan = opto_mod.OptoPlan()
         self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"]))
 
@@ -447,6 +448,7 @@ class Engine:
         frame_bytes = (roi.width // params.binning) * (roi.height // params.binning) * 2 + 4
         needs = [(resolve_path(self.cfg, self.cfg["save_folder"]), 0)]
         needs += [(camera_folder(self.cfg, e["camera"]), frame_bytes * n_cycles) for e in chans]
+        needs += self.other_needs()
         err = check_disks(needs, float(self.cfg["min_free_disk_gb"]))
         if err:
             raise RuntimeError(err)
@@ -471,6 +473,7 @@ class Engine:
                     "channels": chans, "cfg": copy.deepcopy({k: v for k, v in self.cfg.items() if k != "_pending"}),
                     "schedule": sched, "params": params, "table": table, "n_frames": n_cycles, "notes": notes,
                     "duration_s": duration_s, "t_start": time.time(), "waiting_board": True,
+                    "frame_bytes": frame_bytes,
                     "session": dict(self.session),
                     "per_file": per_file, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None}
         part = self._add_part(self.job, stack, names)
@@ -501,6 +504,15 @@ class Engine:
                 "files": self.job["n_files"]}
 
     # ---------------- files of a recording: cameras and board run on, the writers change files
+    def still_needs(self) -> list[tuple]:
+        """(folder, bytes) that the running recording will still write, per channel."""
+        job = self.job
+        if self.state != "recording" or not job:
+            return []
+        return [(camera_folder(job["cfg"], e["camera"]), job["frame_bytes"]
+                 * max(0, job["n_frames"] - int(self.cam_progress[e["camera"]].get("written", 0))))
+                for e in job["channels"]]
+
     READING_MAX_WAITING = 4  # frames waiting in a camera or for the disk: playback pauses
     READING_HOLD_S = 10.0
 

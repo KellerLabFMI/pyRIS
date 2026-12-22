@@ -134,7 +134,7 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _fill(self, select: str):
         self.list.clear()
-        for name in ["", *profiles.names(self.cfg_path)]:
+        for name in ["", *([] if self._units() else profiles.names(self.cfg_path))]:
             item = QtWidgets.QListWidgetItem(name or NO_PROFILE)
             item.setData(QtCore.Qt.ItemDataRole.UserRole, name)
             self.list.addItem(item)
@@ -143,6 +143,10 @@ class ProfileDialog(QtWidgets.QDialog):
         if self.list.currentItem() is None:
             self.list.setCurrentRow(0)
         self.list.setFocus()
+
+    def _units(self) -> list:
+        """Names of the units, if the chosen setup consists of several."""
+        return list(self.rigs[self.rig_box.currentData()].units) if self.rigs else []
 
     def _name(self) -> str:
         item = self.list.currentItem()
@@ -158,6 +162,11 @@ class ProfileDialog(QtWidgets.QDialog):
         if rig is not None and not rig.available:
             self.info.set("warning", rigs_mod.why_not(rig))
             self.open_btn.setEnabled(False)
+            return
+        if self._units():
+            self.new_btn.setEnabled(False)
+            self.info.set("idle", f"Setups {', '.join(self._units())} open in one window, each with the profile it had "
+                                  "last. Profiles are made and changed on the page of each setup.")
             return
         if not name:
             text = "Settings from the rig file and the last use without a profile."

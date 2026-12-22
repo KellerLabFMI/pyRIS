@@ -26,6 +26,7 @@ DEFAULTS: dict = {
         "camera": "simulated",
         "board": "simulated",
         "laser": "simulated",
+        "usual_camera": "",  # with camera: auto, the file in devices/ that is tried first, and simulated
         "opto": True,  # False: no laser and no galvos on this rig; the board's analog outputs are not used
     },
     # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
@@ -47,8 +48,9 @@ DEFAULTS: dict = {
         "roi_x_step": 4,  # pco.edge horizontal ROI step (sensor pixels)
         "roi_y_step": 2,
         "roi_symmetric_vertical": True,  # CL dual readout needs a ROI symmetric about the sensor middle
-        "pixel_rate_hz": 272250000,
+        "pixel_rate_hz": 272250000,  # 0: the camera's own default
         "timestamp": "binary",  # pco BCD time stamp in the first 14 pixels, as in the existing .wid files
+        "readout_overlap": True,  # False: the camera cannot expose the next frame while it reads out this one
         "frame_overhead_us": 20,  # extra time per frame on top of max(exposure, readout)
         "trigger_delay_us": 0,  # measured camera trigger delay, shifts LED windows
         "fifo_frames": 2000,  # frames buffered in the driver
@@ -199,12 +201,20 @@ def complete(cfg: dict) -> dict:
     return cfg
 
 
+def whole_setup(path: Path) -> Path | None:
+    """The rig file above this one, if this is one unit of a setup that has several (rigs/<setup>/A/rig.yaml)."""
+    above = path.parent.parent / "rig.yaml"
+    return above if path.name == "rig.yaml" and above.exists() else None
+
+
 def read_rig(path: Path) -> dict:
-    """Defaults and rig file. Files of a setup are in its own folder unless the rig file says otherwise."""
+    """Defaults and rig file. Files of a setup are in its own folder unless the rig file says otherwise.
+    A unit of a larger setup has what the rig file above says, and over it what its own file says."""
     data = {}
-    if path.exists():
-        with open(path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
+    for p in (whole_setup(path), path):
+        if p is not None and p.exists():
+            with open(p, "r", encoding="utf-8") as f:
+                data = _merge(data, yaml.safe_load(f) or {})
     cfg = _merge(DEFAULTS, data)
     if path.name == "rig.yaml":
         if "optics_file" not in data:
@@ -220,8 +230,10 @@ def _short(p: Path) -> str:
 
 
 def rig_name(cfg: dict) -> str:
-    """Folder name of the setup, or an empty text for a settings file outside rigs/."""
+    """Folder name of the setup ("<setup> A" for a unit), or an empty text for a settings file outside rigs/."""
     p = Path(cfg.get("_path") or "")
+    if whole_setup(p):
+        return f"{p.parent.parent.name} {p.parent.name}"
     return p.parent.name if p.name == "rig.yaml" else ""
 
 

@@ -22,6 +22,10 @@ dependencies = [
 hardware = [
     "pco",
 ]
+# For a setup with a Photometrics camera. Also needs the PVCAM runtime of Photometrics installed on the computer.
+photometrics = [
+    "pyvcam",
+]
 
 [project.scripts]
 pyris = "pyris.main:main"

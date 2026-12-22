@@ -323,6 +323,9 @@ dependencies = [
 hardware = [
     { name = "pco" },
 ]
+photometrics = [
+    { name = "pyvcam" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -339,9 +342,10 @@ requires-dist = [
     { name = "pyqt6" },
     { name = "pyqtgraph" },
     { name = "pyserial", specifier = ">=3.5" },
+    { name = "pyvcam", marker = "extra == 'photometrics'" },
     { name = "pyyaml" },
 ]
-provides-extras = ["hardware"]
+provides-extras = ["hardware", "photometrics"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest" }]
@@ -378,6 +382,19 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e1/97/373dcd5844ec0ea5893e13c39a2c67e7537987ad8de3842fe078db4582fa/python-decouple-3.8.tar.gz", hash = "sha256:ba6e2657d4f376ecc46f77a3a615e058d93ba5e465c01bbe57289bfb7cce680f", size = 9612, upload-time = "2023-03-01T19:38:38.143Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a2/d4/9193206c4563ec771faf2ccf54815ca7918529fe81f6adb22ee6d0e06622/python_decouple-3.8-py3-none-any.whl", hash = "sha256:d0d45340815b25f4de59c974b855bb38d03151d81b037d9e3f463b0c9f8cbd66", size = 9947, upload-time = "2023-03-01T19:38:36.015Z" },
+]
+
+[[package]]
+name = "pyvcam"
+version = "2.3.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7b/c9/777f702636241177ef89af5f8c60990533f8cd62304519b3642e442b779e/pyvcam-2.3.2.tar.gz", hash = "sha256:9be199526db5984430e4aff48e98c642df8b2d61818f921f04aac518c933f9f0", size = 39146, upload-time = "2026-03-03T09:39:53.199Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/eb/c1/5c85b0a7ba239363bfd71ea5bdfdedc0d60048e72104d3e33a1ebb23e198/pyvcam-2.3.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fd6b53be37ce8d00fdcabff6f504d6868159f884efbffd6375e6188e77710ed7", size = 347937, upload-time = "2026-03-03T09:39:43.733Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/a5/8b808d2f97e0d3e2e9f27db67704a4570d9101ed40a7f75d39f021f4a8ec/pyvcam-2.3.2-cp312-cp312-win_amd64.whl", hash = "sha256:6edc6684ad9989eed36385808a9e4cebbc702ada58fd2dc0ac0293fa7a5388df", size = 63410, upload-time = "2026-03-03T09:39:44.868Z" },
 ]
 
 [[package]]

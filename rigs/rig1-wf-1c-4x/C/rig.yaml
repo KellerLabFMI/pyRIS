@@ -1,0 +1,9 @@
+# Setup C of rig1-wf-1c-4x: what is different from ../rig.yaml
+rig:
+  title: Setup C
+save_folder: data/C
+board:
+  device: Dev3  # its name in NI MAX. Not checked
+cameras:  # serial: tells which of the four cameras this is
+- {suffix: ch525, serial: 0, led: 0, installed: true}
+- {suffix: ch610, serial: 0, led: 0, installed: false}

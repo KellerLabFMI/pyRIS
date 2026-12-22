@@ -17,3 +17,4 @@ settings:
     pixel_rate_hz: 272250000
     timestamp: binary
     frame_overhead_us: 20
+    readout_overlap: true

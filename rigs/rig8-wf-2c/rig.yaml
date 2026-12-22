@@ -1,12 +1,19 @@
-# Setup rig8-wf-2c. Not defined yet: work through TODO.md beside this file.
+# Setup rig8-wf-2c. Its devices are entered, the wiring is not: work through TODO.md beside this file.
 # rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
 rig:
-  title: Widefield, two cameras (planned)
+  title: "Widefield, two channels on one camera (planned)"
   engine: widefield
   computers: []  # Windows name of the setup's PC
   ready: false  # true once the wiring is entered; until then only simulated devices
 hardware:
   camera: auto
+  usual_camera: prime-95b  # tried first, and simulated
   board: auto
   laser: auto
   opto: false
+cameras:
+- {suffix: ch525, serial: 0, led: 0, installed: true}
+- {suffix: ch610, serial: 0, led: 1, installed: false}  # this setup has one camera
+acquisition:
+  channel_mode: multiplexed  # one camera, the two LEDs alternate frame by frame, one file for each
+  mode: minimal_crosstalk

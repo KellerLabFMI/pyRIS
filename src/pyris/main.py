@@ -40,6 +40,8 @@ def main(argv=None) -> int:
         if not known[rig].available:
             p.error(rigs.why_not(known[rig]))
     simulate = simulate or a.simulate
+    if rig and a.profile and a.rig and known[rig].units:
+        p.error(f"{rig} has several setups, each with its own profiles: choose them on their pages.")
 
     app = QtWidgets.QApplication(sys.argv[:1])
     apply_style(app)  # the only place where the look is set
@@ -61,6 +63,9 @@ def main(argv=None) -> int:
         name, path, simulate = dialog.chosen, dialog.cfg_path, dialog.simulate
         if offered:
             rigs.remember(path.parent.name, simulate)
+    if known and known[path.parent.name].units:
+        from .gui.units_window import start
+        return start(app, known[path.parent.name], simulate)
     engine_name = known[path.parent.name].engine if known else "widefield"
     Engine, Window = rigs.load_class(engine_name), rigs.load_class(engine_name, window=True)
     while True:

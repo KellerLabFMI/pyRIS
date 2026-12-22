@@ -1,0 +1,146 @@
+"""Photometrics cameras (Prime 95B) through PyVCAM (package `pyvcam`, needs the PVCAM runtime on the computer).
+
+The order of the calls and the facts marked "measured" come from the lab's FiberQuest (KellerLabFMI/i-fiberquest,
+MIT License, Copyright (c) 2026 Keller Lab), which ran live view on a Prime 95B; frames triggered by a board
+were not tried there.
+"""
+
+from __future__ import annotations
+
+import time
+
+import numpy as np
+
+from ...engine.camera import Camera
+
+# pl_fan_speeds etc. are not touched: cooling stays as the camera has it
+PORT, SPEED, GAIN = 0, 1, 1  # the only combination with 16 bit on the Prime 95B (measured)
+FAILED_AFTER_S = 3.0  # free running: "not active" this long after the last frame is an error
+
+
+class PhotometricsCamera(Camera):
+    """Not yet run by this program. Points to check on the rig are marked CHECK.
+
+    Saved frames are raw: every filter in the camera (despeckle, PrimeEnhance, PrimeLocate) is switched off at each
+    start, and the camera refuses to start if one stays on. There is no time stamp in the pixels, unlike with pco:
+    the frame number comes from the frame's metadata.
+    """
+
+    driver, title = "photometrics", "Photometrics camera"
+    name = "Photometrics"
+
+    def __init__(self, cfg: dict, index: int, **_):
+        super().__init__(cfg, index)
+        self.cam = self.pvc = self.const = None
+        self._running = False
+        self._last = 0.0  # time of the last frame
+
+    def open(self) -> dict:
+        from pyvcam import constants, pvc
+        from pyvcam.camera import Camera as PvCamera
+        pvc.init_pvcam()
+        self.pvc, self.const = pvc, constants
+        names = PvCamera.get_available_camera_names()
+        if len(names) != 1:
+            raise RuntimeError("no Photometrics camera found" if not names else
+                               f"{len(names)} Photometrics cameras found: only one can be used")
+        self.cam = PvCamera.select_camera(names[0])
+        self.cam.open()
+        self.cam.readout_port, self.cam.speed, self.cam.gain = PORT, SPEED, GAIN  # in this order (PyVCAM)
+        if int(self.cam.bit_depth) != 16:
+            raise RuntimeError(f"the camera reads {self.cam.bit_depth} bit with port {PORT}, speed {SPEED}, gain {GAIN}, "
+                               "not 16: another model needs other values")
+        self.sensor_width, self.sensor_height = (int(v) for v in self.cam.sensor_size)
+        # the camera only gives its chip as a name (GS144BSI for the Prime 95B)
+        model = f"{getattr(self.cam, 'chip_name', '')}".strip()
+        self.check_identity(model)
+        info = {"model": f"Photometrics {model}", "sensor": (self.sensor_width, self.sensor_height),
+                # never asked from the camera: before a start its readout time is wrong, during a run the question
+                # ends the run (measured)
+                "line_time_s": float(self.cfg["sensor"]["line_time_us"]) * 1e-6, "serial": str(self.cam.serial_no)}
+        ins = self.cfg["board"].get("camera_exposure_in") or []
+        if self.index < len(ins) and ins[self.index]:
+            info["exposure_output"] = "expose out = Any Row (up when the first row starts)"
+        return info
+
+    def _raw_data_only(self) -> None:
+        on = []
+        for feature in self.cam.post_processing_table:
+            for param in self.cam.post_processing_table[feature]:
+                if "ENABLED" in param.upper():
+                    self.cam.set_post_processing_param(feature, param, 0)
+                    if self.cam.get_post_processing_param(feature, param):
+                        on.append(feature)
+        located = self.const.PARAM_CENTROIDS_ENABLED
+        if self.cam.check_param(located):
+            self.cam.set_param(located, False)
+            if self.cam.get_param(located):
+                on.append("PrimeLocate")
+        if on:
+            raise RuntimeError(f"the camera did not switch off {', '.join(on)}: the frames would not be raw data")
+
+    def configure(self, roi, binning, exposure_s, mode, fps=20.0) -> None:
+        self.roi = [int(v) for v in roi]
+        self.binning = int(binning)
+        self.exposure_s = float(exposure_s)
+        self.mode = mode
+        self.fps = float(fps)
+        cam = self.cam
+        cam.readout_port, cam.speed, cam.gain = PORT, SPEED, GAIN
+        self._raw_data_only()
+        # "Any Row" is up while any row exposes: its rising edge is the exposure start of the frame
+        cam.exp_out_mode = self.const.EXPOSE_OUT_ANY_ROW
+        # clearing before each exposure costs most of the frame rate (12.6 instead of 33.7 Hz, measured)
+        cam.clear_mode = "Never"
+        cam.reset_rois()  # otherwise a second region is added
+        cam.set_roi(*self.roi)  # sensor pixels, also when binned
+        cam.binning = self.binning
+        # by number: "Software Edge" has the word edge in its name too
+        cam.exp_mode = self.const.EXT_TRIG_EDGE_RISING if mode == "external" else self.const.EXT_TRIG_INTERNAL
+        cam.exp_res = self.const.EXP_RES_ONE_MICROSEC
+        cam.metadata_enabled = True  # the camera's own frame number
+
+    def start(self) -> None:
+        frame_bytes = 2 * self.frame_shape[0] * self.frame_shape[1]
+        n = int(max(16, min(int(self.cfg["sensor"]["fifo_frames"]), 1e9 // frame_bytes)))
+        self.cam.start_live(exp_time=int(round(self.exposure_s * 1e6)), buffer_frame_count=n, reset_frame_counter=True)
+        self._running = True
+        self._last = time.perf_counter()
+
+    def read(self, timeout_s=0.5):
+        if not self._running:
+            return None
+        try:
+            frame, _fps, count = self.cam.poll_frame(timeout_ms=max(1, int(timeout_s * 1000)), oldestFrame=True,
+                                                     copyData=True)
+        except RuntimeError as error:  # PyVCAM has only this type: the text says what happened
+            text = str(error).lower()
+            if "timeout" in text:
+                return None
+            if "not active" in text and (self.mode == "external"
+                                         or time.perf_counter() - self._last < FAILED_AFTER_S):
+                time.sleep(0.002)  # waits for its next trigger. CHECK: what PVCAM says between triggers
+                return None
+            raise
+        self._last = time.perf_counter()
+        meta = frame.get("meta_data")
+        # PyVCAM throws the oldest frames away when its buffer is full: a jump in the number shows that.
+        # CHECK: with metadata the number is the camera's own, so a frame lost on the way is seen too
+        counter = int(meta["frame_header"]["frameNr"]) if meta else int(count)
+        return np.asarray(frame["pixel_data"], dtype=np.uint16), counter
+
+    def stop(self) -> None:
+        if self._running:
+            self._running = False
+            self.cam.finish()
+
+    def close(self) -> None:
+        try:
+            if self.cam is not None:
+                self.stop()
+                self.cam.close()
+        finally:
+            self.cam = None
+            if self.pvc is not None:
+                self.pvc.uninit_pvcam()
+                self.pvc = None
