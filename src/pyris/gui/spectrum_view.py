@@ -9,12 +9,15 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 
 from ..engine import optics as om
 from . import theme
+from .legend import ToggleLegend
 
 FLOOR = 1e-7
 ROLE = QtCore.Qt.ItemDataRole.UserRole
 
 
 class SpectrumExplorer(QtWidgets.QWidget):
+    fpbase_wanted = QtCore.pyqtSignal(str)  # what was typed in the search field
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._curves = {}  # key -> list of (label, y)
@@ -31,6 +34,10 @@ class SpectrumExplorer(QtWidgets.QWidget):
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._filter)
         left.addWidget(self.search)
+        more = QtWidgets.QPushButton("Find on FPbase…")
+        more.setToolTip("Search the proteins and dyes of fpbase.org and add their measured spectra to this list")
+        more.clicked.connect(lambda: self.fpbase_wanted.emit(self.search.text().strip()))
+        left.addWidget(more)
         self.tree = QtWidgets.QTreeWidget()
         self.tree.setHeaderHidden(True)
         self.tree.setMinimumWidth(250)
@@ -59,6 +66,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
         self.plot = pg.PlotWidget()
         self.plot.setLabel("bottom", "wavelength (nm)")
         self.plot.setXRange(350, 750)
+        self.legend = ToggleLegend(self.plot)
         right.addWidget(self.plot, 1)
         self.readout = QtWidgets.QLabel("Move the cursor over the plot to read values.")
         self.readout.setWordWrap(True)
@@ -187,6 +195,8 @@ class SpectrumExplorer(QtWidgets.QWidget):
         on = item.checkState(0) == QtCore.Qt.CheckState.Checked
         if on and key not in self._checked_order:
             self._checked_order.append(key)
+            # ticked again: with all its curves, also those hidden in the legend before
+            self.legend.hidden -= {self._name(self._curves[key], c[0], c[2]) for c in self._curves[key]["curves"]}
         elif not on and key in self._checked_order:
             self._checked_order.remove(key)
         self.redraw()
@@ -201,10 +211,15 @@ class SpectrumExplorer(QtWidgets.QWidget):
         self._checked_order = []
         self.redraw()
 
+    @staticmethod
+    def _name(entry, label, style) -> str:
+        return entry["text"].replace("  ✓", "") + (f" {label}" if label and style != "line" else "")
+
     # ------------------------------------------------------------------ plot
     def redraw(self):
         t = theme.current()
         self.plot.clear()
+        self.legend.clear()
         log = self.log.isChecked()
         self.plot.setXRange(350, 750, padding=0)
         self.tree.blockSignals(True)
@@ -236,10 +251,11 @@ class SpectrumExplorer(QtWidgets.QWidget):
                 it.setForeground(0, QtGui.QBrush(QtGui.QColor(color)))
                 self.tree.blockSignals(False)
             for label, y, style in entry["curves"]:
-                name = entry["text"].replace("  ✓", "") + (f" {label}" if label and style != "line" else "")
+                name = self._name(entry, label, style)
                 if style == "line":
                     line = pg.InfiniteLine(y, angle=90, pen=pg.mkPen(color, width=2))
                     self.plot.addItem(line)
+                    self.legend.addItem(pg.PlotDataItem(pen=pg.mkPen(color, width=2)), name, also=[line])
                     continue
                 if (label == "ex" and not self.show_ex.isChecked()) or (label == "em" and not self.show_em.isChecked()):
                     continue
@@ -266,6 +282,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
         else:
             self.readout.setText("Each ticked name is drawn in its own colour: excitation dashed, "
                                  "emission solid, opsins dotted, reflection of a dichroic dashed. "
+                                 "Click a name in the legend to hide or show its curve. "
                                  "Move the cursor over the plot to read values.")
 
     def _mouse(self, evt):
@@ -280,6 +297,8 @@ class SpectrumExplorer(QtWidgets.QWidget):
         i = int(round(x - om.WL[0]))
         parts = [f"<b>{om.WL[i]:.0f} nm</b>"]
         for name, y, color in self._visible:
+            if name in self.legend.hidden:
+                continue
             v = float(y[i])
             od = f" (OD {-np.log10(max(v, 1e-12)):.1f})" if v < 0.01 else ""
             parts.append(f"<span style='color:{color}'>{name}</span> {v:.3f}{od}")

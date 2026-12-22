@@ -14,6 +14,8 @@ from ..engine import optics as om
 from ..engine.config import has_opto, installed_cameras, resolve_path
 from ..engine.timing import channels_from_config
 from . import theme
+from .fpbase_dialog import FPbaseDialog
+from .legend import ToggleLegend
 from .lightpath import LightPathView
 from .spectrum_view import SpectrumExplorer
 
@@ -113,7 +115,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.plot.setXRange(380, 720)
         self.plot.setYRange(0, 1.05)
         self.plot.setMouseEnabled(y=False)
-        self.legend = self.plot.addLegend(offset=(-10, 10))
+        self.legend = ToggleLegend(self.plot)
         self.view_bar = QtWidgets.QTabBar()
         self.view_bar.setDrawBase(False)
         self.view_bar.setExpanding(False)
@@ -151,6 +153,8 @@ class OpticsTab(QtWidgets.QWidget):
         self._shutter_buttons = {}
         self._build_shutter_buttons()
         self.explorer = SpectrumExplorer()
+        self.explorer.fpbase_wanted.connect(self._find_on_fpbase)
+        self._fpbase = None  # the search window, once it was opened
         self.view_stack.addWidget(self.explorer)
         self.view_bar.currentChanged.connect(self.view_stack.setCurrentIndex)
         self._explorer_seeded = False
@@ -453,7 +457,10 @@ class OpticsTab(QtWidgets.QWidget):
         imp = QtWidgets.QPushButton("Import spectrum (CSV)…")
         imp.setToolTip("Measured spectra, for example from the FPbase spectra viewer (Download CSV).")
         imp.clicked.connect(self._import_dye)
-        self.sample_form.addRow(imp)
+        find = QtWidgets.QPushButton("Find on FPbase…")
+        find.setToolTip("Search the proteins and dyes of fpbase.org and add their measured spectra")
+        find.clicked.connect(lambda: self._find_on_fpbase(""))
+        self.sample_form.addRow(theme.side_by_side((imp, 1), (find, 1)))
         self._busy = False
 
     def _sample_edited(self, *_):
@@ -465,6 +472,26 @@ class OpticsTab(QtWidgets.QWidget):
             fl[suffix] = None if b.currentText() == NONE else b.currentText()
         sample["opsin"] = None if self.opsin_box.currentText() == NONE else self.opsin_box.currentText()
         self._save()
+        self.refresh()
+
+    def _find_on_fpbase(self, text):
+        if self._fpbase is None:
+            self._fpbase = FPbaseDialog(resolve_path(self.cfg, "config/spectra"), self)
+            self._fpbase.added.connect(self._fpbase_added)
+        self._fpbase.open_with(text)
+
+    def _fpbase_added(self, entry, file):
+        self._keep_spectrum(entry.label, "fluorophore", Path(file).name, f"measured, from FPbase: {entry.page}")
+        self.explorer.search.clear()
+        self.explorer.show_key(f"dye:{entry.label}")
+        self.view_bar.setCurrentIndex(2)
+
+    def _keep_spectrum(self, name, kind, file, source=""):
+        items = [x for x in self.optics.setdefault("imported_spectra", []) if x["name"] != name]
+        items.append({"name": name, "kind": kind, "file": f"config/spectra/{file}", **({"source": source} if source else {})})
+        self.optics["imported_spectra"] = items
+        self._save()
+        self._fill_sample()
         self.refresh()
 
     def _import_dye(self):
@@ -489,12 +516,7 @@ class OpticsTab(QtWidgets.QWidget):
         except Exception as error:
             QtWidgets.QMessageBox.warning(self, "Import spectrum", str(error))
             return
-        items = [x for x in self.optics.setdefault("imported_spectra", []) if x["name"] != name.strip()]
-        items.append({"name": name.strip(), "kind": kind, "file": f"config/spectra/{dest.name}"})
-        self.optics["imported_spectra"] = items
-        self._save()
-        self._fill_sample()
-        self.refresh()
+        self._keep_spectrum(name.strip(), kind, dest.name)
 
     # ------------------------------------------------------------------ plot and report
     def channels_changed(self):
@@ -631,7 +653,8 @@ class OpticsTab(QtWidgets.QWidget):
         if res["laser_nm"]:
             line = pg.InfiniteLine(res["laser_nm"], angle=90, pen=pg.mkPen(t.accent, width=2))
             self.plot.addItem(line)
-            self.legend.addItem(pg.PlotDataItem(pen=pg.mkPen(t.accent, width=2)), f"laser {res['laser_nm']:.0f} nm")
+            self.legend.addItem(pg.PlotDataItem(pen=pg.mkPen(t.accent, width=2)), f"laser {res['laser_nm']:.0f} nm",
+                                also=[line])
 
         sample = self.optics.get("sample", {})
         try:

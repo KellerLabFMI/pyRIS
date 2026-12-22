@@ -363,6 +363,7 @@ def all_dyes(cfg: dict, optics: dict) -> dict[str, Dye]:
     for item in optics.get("imported_spectra", []):
         try:
             d = dye_from_csv(resolve_path(cfg, item["file"]), item["name"], item.get("kind", "fluorophore"))
+            d.source = item.get("source") or d.source
             dyes[d.name] = d
         except Exception:
             continue

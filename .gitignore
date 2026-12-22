@@ -12,3 +12,4 @@ rigs/*/*/galvo_calibration.yaml
 rigs/*/*/session.yaml
 rigs/*/*/settings.yaml
 rigs/*/*/profiles/
+config/spectra/fpbase_*

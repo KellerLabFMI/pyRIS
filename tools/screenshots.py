@@ -305,6 +305,7 @@ def other_pages(p: Program) -> None:
     for i, name in enumerate(("optics", "lightpath", "spectrum_explorer")):
         w.optics.show_view(i)
         p.shot(name)
+    fpbase(p)
     p.page("Session")
     w.session.refresh()
     p.shot("session")
@@ -426,6 +427,37 @@ def small_rig(p: Program) -> None:
     p.record(5, 3)
     p.shot("one_camera_no_opto")
     p.recorded()
+
+
+def fpbase(p: Program) -> None:
+    """The search on FPbase and an added protein. The only picture that needs the internet; left as it is without."""
+    tab, folder = p.w.optics, ROOT / "config" / "spectra"
+    before = set(folder.glob("*")) if folder.exists() else None
+    tab.explorer._clear()
+    tab.explorer.fpbase_wanted.emit("gcamp")
+    d = tab._fpbase
+    try:
+        until(lambda: not d._busy, "FPbase", 40)
+        if not d._hits:
+            print("   fpbase: no picture,", d.status.text())
+            return
+        pump(0.4)
+        d.grab().save(str(p.shots / "fpbase_search.png"))
+        for name in ("GCaMP6f", "Alexa Fluor 594"):
+            d.text.setText(name)
+            d.add_btn.click()
+            until(lambda: not d._busy, "the spectra", 40)
+        tab.explorer.legend.set_shown("Alexa Fluor 594 (FPbase) ex", False)
+        p.shot("fpbase_spectra")
+    finally:
+        d.close()
+        for file in folder.glob("*") if folder.exists() else ():
+            if file not in (before or ()):
+                file.unlink()
+        if before is None and folder.exists():
+            folder.rmdir()
+            if not any(folder.parent.iterdir()):
+                folder.parent.rmdir()
 
 
 def four_setups(shots: Path) -> None:

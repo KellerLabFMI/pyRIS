@@ -252,6 +252,17 @@ bleed-through (OD), and opsin activation by the imaging LEDs and by the laser. T
 spectra are approximations from published peaks; import measured spectra (FPbase spectra viewer
 CSV export, or vendor filter curves) into `config/spectra/` for exact numbers.
 
+FPbase (engine/fpbase.py, gui/fpbase_dialog.py): GraphQL API without account. Asked only when the search window is used, in a
+thread, and never needed for a recording. One request gets the list of all spectra (kept in
+`config/spectra/fpbase_index.json`, asked again after 30 days or with "Update list"); the search runs in that list, so what
+is typed is not sent. "Add spectra" loads excitation (absorption if there is none) and emission of one state of a protein,
+or of a dye, as a CSV into `config/spectra/`, listed in `imported_spectra` of `optics.yaml`. The names end in "FPbase", so
+that they are not mixed up with the built-in ones. Proteins without a spectrum there are not found (jGCaMP8, December
+2026). Opsins are hardly there; the built-in ones stay.
+
+Legends (gui/legend.py): a click on a name hides its curve and shows it again. Hidden names stay hidden when the plot is
+drawn again, until the program is closed. Only the display changes, not the assessment.
+
 Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
 
 - Light path: a diagram drawn from the current set-up (LEDs and excitation filters, combiner,
