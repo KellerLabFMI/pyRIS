@@ -1,0 +1,23 @@
+"""Simulated power control, as slow as a rotation stage."""
+
+import time
+
+from ...engine.twophoton.devices import Power
+
+
+class SimulatedPower(Power):
+    driver, title, simulated = "simulated", "Simulated power control", True
+    _there = 0.0
+
+    def open(self):
+        self._sim_open("power")
+        self.label = "simulated rotation stage"
+        self.set_percent(0.0)
+
+    def _write(self, fraction):
+        far = abs(self.phase(fraction) - self.phase(self.percent / 100)) * 45  # degrees
+        self._there = time.monotonic() + far / 200 / float(self.cfg["simulation"]["speed"])
+        self._tell(power=100 * fraction)
+
+    def arrived(self):
+        return time.monotonic() >= self._there

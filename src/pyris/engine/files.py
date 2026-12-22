@@ -19,7 +19,7 @@ def camera_folder(cfg: dict, camera: int) -> Path:
 def recording_folders(cfg: dict) -> list[Path]:
     """The save folder and the cameras' own folders, each once."""
     out = [resolve_path(cfg, cfg["save_folder"])]
-    for c in range(len(cfg["cameras"])):
+    for c in range(len(cfg.get("cameras", []))):
         f = camera_folder(cfg, c)
         if f not in out:
             out.append(f)

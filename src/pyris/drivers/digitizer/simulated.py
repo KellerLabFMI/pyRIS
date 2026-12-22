@@ -1,0 +1,118 @@
+"""Simulated digitizer: cells in a piece of tissue that is seen through the simulated stage, laser and detectors."""
+
+import time
+
+import numpy as np
+
+from ...engine.twophoton.devices import WORLD, Digitizer
+
+PER_UM3 = 1 / 45_000  # cells in the tissue
+BOX = 1200.0  # the tissue repeats itself after this many µm
+LIGHT_LENGTH = 130.0  # µm in which the light is reduced to 1/e
+
+
+class SimulatedDigitizer(Digitizer):
+    driver, title, simulated = "simulated", "Simulated digitizer", True
+
+    def open(self):
+        self._sim_open("digitizer")
+        self.label = "simulated tissue"
+        rng = np.random.default_rng(7)
+        n = int(BOX * BOX * 700 * PER_UM3)
+        self.cells = np.column_stack([rng.uniform(0, BOX, n), rng.uniform(0, BOX, n), rng.uniform(0, 700, n)])
+        self.size = rng.uniform(5, 8, n)
+        self.bright = rng.gamma(4, 0.25, n)
+        self.red = rng.random(n) < 0.35
+        self.phase, self.rate = rng.uniform(0, 100, n), rng.uniform(0.04, 0.2, n)
+        self.noise = [rng.standard_normal((600, 1000)).astype(np.float32) for _ in range(6)]
+        self._seen = {}
+
+    def start(self, plan):
+        self.plan, self.n = plan, 0
+        self._seen = {}
+        self.speed = float(self.cfg["simulation"]["speed"])
+        self.lost = set(self.cfg["simulation"]["lose_frames"])
+        self.t0 = time.perf_counter()
+
+    def _due(self):
+        return int((time.perf_counter() - self.t0) * self.plan.frame_rate_hz * self.speed)
+
+    def waiting(self):
+        return 0 if self.speed > 1 else max(0, self._due() - self.n - 1)
+
+    def read(self, timeout_s):
+        wait = (self.n + 1) / (self.plan.frame_rate_hz * self.speed) + self.t0 - time.perf_counter()
+        if wait > 0:
+            time.sleep(min(wait, timeout_s))
+            if wait > timeout_s:
+                return None
+        while self.n in self.lost:
+            self.n += 1
+        i, self.n = self.n, self.n + 1
+        return i, self._frame(i)
+
+    def _look(self, w, layer):
+        """Background and the cells in view, for the place where the stage is. Kept until it moves."""
+        depth = w["z_fine"] + w["z_coarse"] + layer * self.plan.layer_um
+        key = (round(w["x"], 1), round(w["y"], 1), round(depth, 1), round(w["rotation"], 1))
+        if self._seen.get(layer, (None,))[0] == key:
+            return self._seen[layer][1:]
+        (x0, y0, wide, high), um = self.plan.roi, self.cfg["scan"]["um_per_px"]
+        mid = np.array([w["x"], w["y"]]) + BOX / 2
+        d = (self.cells[:, :2] - mid + BOX / 2) % BOX - BOX / 2
+        a = np.deg2rad(w["rotation"])
+        d = d @ np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+        dz = self.cells[:, 2] - depth
+        fx, fy = self.plan.full
+        px, py = d[:, 0] / um[0] + fx / 2 - x0, d[:, 1] / um[1] + fy / 2 - y0
+        near = np.flatnonzero((np.abs(dz) < 2.2 * self.size) & (px > -20) & (px < wide + 20) & (py > -20) & (py < high + 20))
+        cells = []
+        for c in near:
+            rx, ry = self.size[c] / um[0], self.size[c] / um[1]
+            xa, xb = int(max(0, px[c] - 2 * rx)), int(min(wide, px[c] + 2 * rx + 1))
+            ya, yb = int(max(0, py[c] - 2 * ry)), int(min(high, py[c] + 2 * ry + 1))
+            if xb <= xa or yb <= ya:
+                continue
+            r2 = ((np.arange(xa, xb) - px[c]) / rx) ** 2 + (((np.arange(ya, yb) - py[c]) / ry) ** 2)[:, None]
+            cells.append((c, (slice(ya, yb), slice(xa, xb)),
+                          (self.bright[c] * np.exp(-r2 ** 2 - (dz[c] / self.size[c]) ** 2)).astype(np.float32)))
+        yy = np.linspace(0, 1, high)[:, None]
+        base = np.full((high, wide), 0.10 if 0 < depth < 700 else 0.01, np.float32) * (1 + 0.15 * np.sin(5 * yy)).astype(np.float32)
+        self._seen[layer] = (key, base, cells, depth)
+        return base, cells, depth
+
+    def _frame(self, i):
+        w = dict(zip(WORLD, self.world)) if self.world is not None else {
+            **dict.fromkeys(WORLD, 0.0), "power": 30, "gain0": 50, "gain1": 50, "on0": 1, "on1": 1, "shutter": 1, "beam": 1, "nm": 930}
+        plan = self.plan
+        base, cells, depth = self._look(w, i % plan.layers)
+        t = i / plan.frame_rate_hz
+        light = 0.0
+        if w["shutter"] and w["beam"]:
+            light = (w["power"] / 15) ** 2 * np.exp(-2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
+        out = np.empty((plan.channels, *plan.shape), np.int16)
+        for c in range(plan.channels):
+            pmt = min(c, 1)
+            gain = np.exp((w[f"gain{pmt}"] - 50) / 12) if w[f"on{pmt}"] else 0.0
+            tuned = np.exp(-((w["nm"] - (930, 1040)[pmt]) / 70) ** 2)
+            f = base * (0.8 if pmt else 1.0)
+            for n, where, shape in cells:
+                if pmt == 0:
+                    s = (t * self.rate[n] + self.phase[n]) % 1.0
+                    f[where] += shape * (0.45 + 1.6 * np.exp(-s * 9) * (s > 0.02))
+                elif self.red[n]:
+                    f[where] += 1.3 * shape
+            f *= np.float32(900 * light * gain * tuned)
+            f[:plan.flyback_lines] = f[:plan.flyback_lines][::-1] * 0.6
+            h, v = plan.shape
+            k = (7 * i + 3 * c) % 97
+            noise = self.noise[(i + 3 * c) % 6][k:k + h, 2 * k:2 * k + v]
+            if noise.shape != (h, v):
+                noise = np.resize(self.noise[(i + c) % 6], (h, v))
+            f += noise * np.sqrt(f * np.float32(18 * max(gain, 0.05)) + 25)
+            np.clip(f, -32768, 32767, out=f)
+            out[c] = f
+        return out
+
+    def stop(self):
+        pass

@@ -197,9 +197,17 @@ def has_opto(cfg: dict) -> bool:
     return bool(cfg["hardware"].get("opto", True))
 
 
+def defaults(engine: str) -> dict:
+    """The defaults of this kind of engine. The widefield ones are above."""
+    if engine == "twophoton":
+        from .twophoton.settings import TWOPHOTON
+        return TWOPHOTON
+    return DEFAULTS
+
+
 def complete(cfg: dict) -> dict:
     """Entries of the camera list replace the defaults as a whole: add what an older file does not say."""
-    for c in cfg["cameras"]:
+    for c in cfg.get("cameras", []):  # a two-photon setup has none
         for key, value in {"installed": True, "serial": 0, "interface": ""}.items():
             c.setdefault(key, value)
     return cfg
@@ -219,11 +227,11 @@ def read_rig(path: Path) -> dict:
         if p is not None and p.exists():
             with open(p, "r", encoding="utf-8") as f:
                 data = _merge(data, yaml.safe_load(f) or {})
-    cfg = _merge(DEFAULTS, data)
+    cfg = _merge(defaults((data.get("rig") or {}).get("engine", "widefield")), data)
     if path.name == "rig.yaml":
         if "optics_file" not in data:
             cfg["optics_file"] = _short(path.with_name("optics.yaml"))
-        if "file" not in (data.get("calibration") or {}):
+        if "calibration" in cfg and "file" not in (data.get("calibration") or {}):
             cfg["calibration"]["file"] = _short(path.with_name("galvo_calibration.yaml"))
     return cfg
 
@@ -256,7 +264,7 @@ def load_config(path: str | Path | None = None) -> dict:
     return complete(cfg)
 
 
-SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "storage", "display", "session_info")
+SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info")
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:
@@ -286,7 +294,7 @@ def save_session(cfg: dict) -> None:
         return
     path = Path(cfg.get("_path") or DEFAULT_CONFIG_PATH).with_name("session.yaml")
     with open(path, "w", encoding="utf-8") as f:
-        yaml.safe_dump({k: cfg[k] for k in SESSION_KEYS}, f, sort_keys=False)
+        yaml.safe_dump({k: cfg[k] for k in SESSION_KEYS if k in cfg}, f, sort_keys=False)
 
 
 def resolve_path(cfg: dict, value: str) -> Path:

@@ -3,12 +3,14 @@
   drivers/camera/   classes of engine.camera.Camera
   drivers/board/    classes of engine.board.Board
   drivers/laser/    classes of engine.laser.Laser
+  drivers/scanner/, digitizer/, detector/, imaging_laser/, power/, stage/
+                    of the two-photon setups: classes of engine.twophoton.devices
 
 A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed.
 Only the files of the drivers that a setup needs are loaded, and each loads its maker's package when it opens a device.
 
 The hardware of the lab is defined in devices/*.yaml: which driver a device needs and the settings that belong to
-the device itself (sensor, line time, highest power). A rig file says under `hardware` for camera, board and laser:
+the device itself (sensor, line time, highest power). A rig file says under `hardware` for each kind:
 
   auto          the first defined device that answers (never a simulated one)
   <device>      this one, by the name of its file in devices/
@@ -34,7 +36,8 @@ import yaml
 
 from ..engine.config import REPO_ROOT
 
-KINDS = ("camera", "board", "laser")
+WIDEFIELD = ("camera", "board", "laser")
+KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage")
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"
@@ -50,6 +53,11 @@ class Device:
     match: str = ""  # the device's own name must contain this
     automatic: bool = True  # False: cannot be recognised, only used when a rig file names it
     settings: dict = field(default_factory=dict)  # section -> values; 'camera' is the entry of this camera
+
+
+def kinds(cfg: dict) -> tuple:
+    """The kinds of devices that this setup has."""
+    return tuple(k for k in KINDS if k in cfg["hardware"])
 
 
 @lru_cache

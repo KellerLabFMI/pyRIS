@@ -1,0 +1,39 @@
+"""Simulated stage: every axis goes to its target in a straight line."""
+
+import time
+
+from ...engine.twophoton.devices import Stage
+
+START = {"x": 0.0, "y": 0.0, "z_fine": 150.0, "z_coarse": 0.0, "rotation": 0.0}
+
+
+class SimulatedStage(Stage):
+    driver, title, simulated = "simulated", "Simulated stage", True
+
+    def open(self):
+        self._sim_open("stage")
+        self.label = "simulated stage"
+        self.speed = float(self.cfg["simulation"]["stage_um_per_s"]) * float(self.cfg["simulation"]["speed"])
+        self.at = {a: START[a] for a in self.axes}
+        self.to, self.t = dict(self.at), time.monotonic()
+        self._tell(**self.at)
+
+    def _go_on(self):
+        now = time.monotonic()
+        step, self.t = self.speed * (now - self.t), now
+        for a, v in self.to.items():
+            d = v - self.at[a]
+            self.at[a] = v if abs(d) <= step else self.at[a] + (step if d > 0 else -step)
+        self._tell(**self.at)
+
+    def _move(self, target):
+        self._go_on()
+        self.to.update({a: float(v) for a, v in target.items()})
+
+    def position(self):
+        self._go_on()
+        return dict(self.at)
+
+    def stop(self):
+        self._go_on()
+        self.to = dict(self.at)

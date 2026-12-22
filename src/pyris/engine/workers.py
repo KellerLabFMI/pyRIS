@@ -85,6 +85,8 @@ def _queue_bytes() -> float:
 class Preview:
     """Newest frame in shared memory with a sequence counter (odd while writing)."""
 
+    dtype, saturated = np.uint16, MAX_COUNTS
+
     def __init__(self, name: str | None, max_pixels: int, create: bool):
         size = PREVIEW_HEADER * 8 + max_pixels * 2
         self.shm = shared_memory.SharedMemory(name=name, create=create, size=size)
@@ -102,9 +104,9 @@ class Preview:
         if h * w > self.max_pixels:
             return
         self.head[0] += 1
-        body = np.ndarray((h, w), dtype=np.uint16, buffer=self.shm.buf, offset=PREVIEW_HEADER * 8)
+        body = np.ndarray((h, w), dtype=self.dtype, buffer=self.shm.buf, offset=PREVIEW_HEADER * 8)
         body[:] = frame
-        self.head[1:6] = (h, w, counter, frame_no, int((frame >= MAX_COUNTS).sum()))
+        self.head[1:6] = (h, w, counter, frame_no, int((frame >= self.saturated).sum()))
         self.head[0] += 1
 
     def get(self, last_seq: int = -1):
@@ -114,7 +116,7 @@ class Preview:
             return None
         h, w = int(self.head[1]), int(self.head[2])
         info = {"counter": int(self.head[3]), "frame": int(self.head[4]), "saturated": int(self.head[5])}
-        body = np.ndarray((h, w), dtype=np.uint16, buffer=self.shm.buf, offset=PREVIEW_HEADER * 8).copy()
+        body = np.ndarray((h, w), dtype=self.dtype, buffer=self.shm.buf, offset=PREVIEW_HEADER * 8).copy()
         if int(self.head[0]) != seq:
             return None
         return seq, body, info

@@ -196,7 +196,7 @@ class ProfileDialog(QtWidgets.QDialog):
             return
         try:
             cfg = profiles.load(source, self.cfg_path) if source else load_config(self.cfg_path)
-            profiles.save(name, cfg, om.load_optics(cfg))
+            profiles.save(name, cfg, om.load_optics(cfg) if "cameras" in cfg else None)
         except Exception as error:
             self.info.set("error", f"Could not make the profile: {error}")
             return
