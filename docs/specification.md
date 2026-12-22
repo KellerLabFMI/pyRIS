@@ -294,7 +294,8 @@ after a restart because devices are opened at start.
 - Channel colours: `display.channel_colors` (default ch525 green, ch610 red; other names from the wavelength in
   them, else grey), black to that colour, also in the bar beside the histogram. One choice for every page. Files
   and snapshot PNGs keep the grey counts.
-- The recording region fills the view. A thumbnail in the bottom right corner shows it on the whole sensor, with
+- The recording region fills the view. One thumbnail for all channels, in grey because the region is common, shows it
+  on the whole sensor: at the bottom right of Acquire and Playback, beside the traces, with the first channel shown and
   the last full-frame image since the program was started dimmed around it, if there is one. While a region is drawn the whole
   sensor is shown. Playback takes the place from the .wii file; older recordings without it have no thumbnail.
 - Only as many image pixels as the screen can show are coloured and drawn (every n-th; all of them when zoomed
@@ -305,7 +306,8 @@ after a restart because devices are opened at start.
 - Playback ROIs: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
   follows the even-odd rule.
-- The thumbnail hides while something is drawn and when the mouse is over it.
+- The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
+  drawn and when the mouse is over it.
 
 ## User profiles
 

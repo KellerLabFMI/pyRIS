@@ -94,34 +94,49 @@ class _DrawBox(pg.ViewBox):
         self.addItem(self._outline, ignoreBounds=True)
 
 
+def part_of(roi, sensor):
+    """roi as a tuple, or None when it is the whole sensor (or not known)."""
+    return None if roi is None or tuple(roi) == (0, 0, *sensor) else tuple(roi)
+
+
 class RoiThumbnail(QtWidgets.QWidget):
-    """Small map in the corner of an image: the whole sensor with the recorded region on it.
+    """Small map of the whole sensor with the recorded region on it, always in grey: the region is the same
+    for every channel. One for all images of a page (feed_from), or in the corner of a single image.
 
     The region shows the current image; around it, dimmed, is the last full-frame image if there was
-    one. Clicks go through to the image below."""
+    one."""
 
     SIDE = 130
 
-    def __init__(self, parent):
+    def __init__(self, sensor=(1, 1), parent=None):
         super().__init__(parent)
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setToolTip("The recorded region on the whole sensor, the same for all channels")
         self.sensor, self.roi = (1, 1), None
-        self._inset = self._full = None  # QImage, 8 bit with the colour table of the channel
-        self._table = []
+        self._inset = self._full = None  # QImage, 8 bit grey
         self._t = 0.0
-        self.hide()
+        self.set_roi(None, sensor)
+
+    def feed_from(self, panel, panels):
+        """Show the image of this one of the panels."""
+        if panel.thumb is self:
+            return
+        for p in panels:
+            p.thumb = self if p is panel else None
+        panel.draw_thumb()
+
+    def clear(self):
+        """Forget the images (another recording)."""
+        self._inset = self._full = None
+        self.update()
 
     def set_roi(self, roi, sensor):
+        """roi: [x0, y0, width, height] on the sensor, None for the whole sensor."""
+        roi, sensor = part_of(roi, sensor), tuple(sensor)
+        if (roi, sensor) == (self.roi, self.sensor) and self.width() == self.minimumWidth() > 1:
+            return
         self.sensor, self.roi, self._inset, self._t = sensor, roi, None, 0.0
         k = self.SIDE / max(sensor)
         self.setFixedSize(max(1, round(sensor[0] * k)), max(1, round(sensor[1] * k)))
-        self.update()
-
-    def set_colors(self, lut):
-        self._table = [QtGui.qRgb(*(int(v) for v in c)) for c in lut]
-        for img in (self._inset, self._full):
-            if img is not None:
-                img.setColorTable(self._table)
         self.update()
 
     def due(self) -> bool:
@@ -135,13 +150,12 @@ class RoiThumbnail(QtWidgets.QWidget):
         v = (np.asarray(frame[::step, ::step], dtype=np.float32) - lo) * (255.0 / max(hi - lo, 1e-9))
         v = np.ascontiguousarray(np.clip(v, 0, 255).astype(np.uint8))
         h, w = v.shape
-        img = QtGui.QImage(v.data, w, h, w, QtGui.QImage.Format.Format_Indexed8).copy()
-        img.setColorTable(self._table)
+        img = QtGui.QImage(v.data, w, h, w, QtGui.QImage.Format.Format_Grayscale8).copy()
         if full:
             self._full = img
         else:
             self._inset = img
-            self.update()
+        self.update()
 
     def paintEvent(self, _ev):
         t = theme.current()
@@ -150,7 +164,7 @@ class RoiThumbnail(QtWidgets.QWidget):
         area = QtCore.QRectF(self.rect())
         p.fillRect(area, pg.mkColor(t.panel))
         if self._full is not None:
-            p.setOpacity(0.45)
+            p.setOpacity(1.0 if self.roi is None else 0.45)
             p.drawImage(area, self._full)
             p.setOpacity(1.0)
         if self.roi is not None:
@@ -172,8 +186,9 @@ class ImagePanel(QtWidgets.QWidget):
     "Auto contrast" follows the image; dragging the histogram handles sets the contrast by hand. In
     both cases the histogram zooms to the chosen limits. "Full range" goes back.
 
-    set_region(): the view is filled with the recorded region, and a thumbnail in the bottom right corner
-    shows where it lies on the sensor. set_channel(): name and pseudocolour, also of the histogram bar.
+    set_region(): the view is filled with the recorded region. Where it lies on the sensor is shown by a
+    RoiThumbnail: the page's own one (feed_from), or with corner_thumbnail=True one in the corner of this
+    image. set_channel(): name and pseudocolour, also of the histogram bar.
 
     Signals: clicked(x, y) in sensor pixels; roi_drawn(shape, x0, y0, x1, y1) and polygon_drawn(corners)
     after start_drawing();
@@ -185,7 +200,7 @@ class ImagePanel(QtWidgets.QWidget):
     polygon_drawn = QtCore.pyqtSignal(object)
     color_chosen = QtCore.pyqtSignal(str, str)
 
-    def __init__(self, title: str, sensor_size=(2048, 2048), parent=None):
+    def __init__(self, title: str, sensor_size=(2048, 2048), parent=None, corner_thumbnail=False):
         super().__init__(parent)
         self.sensor_size = sensor_size
         lay = QtWidgets.QVBoxLayout(self)
@@ -254,9 +269,13 @@ class ImagePanel(QtWidgets.QWidget):
         self.sensor_rect.setPen(pg.mkPen(theme.current().idle, width=1, style=QtCore.Qt.PenStyle.DotLine))
         self.vb.addItem(self.sensor_rect)
         self.region = None  # recorded region in sensor pixels, None = the whole sensor
-        self.thumb = RoiThumbnail(self.glw)
-        self.vb.sigResized.connect(self._place_thumb)
-        self.vb.scene().sigMouseMoved.connect(self._show_thumb)
+        self.corner = self.thumb = None  # thumb: gets the frames of this panel
+        if corner_thumbnail:
+            self.corner = self.thumb = RoiThumbnail(sensor_size, self.glw)
+            self.corner.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            self.corner.hide()
+            self.vb.sigResized.connect(self._place_corner)
+            self.vb.scene().sigMouseMoved.connect(self._show_corner)
         self.draw_roi = None
         self.overlays = []
         self.aim = pg.ScatterPlotItem(size=18, pen=pg.mkPen(theme.current().accent, width=2), brush=None,
@@ -277,60 +296,52 @@ class ImagePanel(QtWidgets.QWidget):
 
     def set_region(self, roi):
         """Fill the view with the recorded region [x0, y0, width, height] (None: the whole sensor)."""
-        region = self._part_of(roi, self.sensor_size)
+        region = part_of(roi, self.sensor_size)
         if region != self.region:
             self.region = region
-            self.set_thumbnail(region, self.sensor_size)
+            if self.corner is not None:
+                self.corner.set_roi(region, self.sensor_size)
+                self._place_corner()
             self._fit()
-
-    def set_thumbnail(self, roi, sensor):
-        """Show where roi lies on the sensor; nothing for a full frame or an unknown place (None)."""
-        roi = self._part_of(roi, sensor)
-        self.thumb.set_roi(roi, sensor)
-        self._place_thumb()
-        self._show_thumb()
-
-    @staticmethod
-    def _part_of(roi, sensor):
-        return None if roi is None or tuple(roi) == (0, 0, *sensor) else tuple(roi)
 
     def _fit(self):
         """The recorded region fills the view; the whole sensor while a new region is being drawn."""
         whole = self.region is None or self.draw_roi is not None
-        self._show_thumb()
+        self._show_corner()
         self.vb.setRange(QtCore.QRectF(*((0, 0, *self.sensor_size) if whole else self.region)), padding=0.02)
 
-    def _show_thumb(self, scene_pos=None):
+    def _show_corner(self, scene_pos=None):
         """Not while something is drawn, nor under the mouse: it would cover the image there."""
-        under = scene_pos is not None and self.thumb.geometry().contains(self.glw.mapFromScene(scene_pos))
-        self.thumb.setVisible(self.thumb.roi is not None and self.draw_roi is None
-                              and self.vb.shape_to_draw is None and not under)
+        c = self.corner
+        if c is None:
+            return
+        under = scene_pos is not None and c.geometry().contains(self.glw.mapFromScene(scene_pos))
+        c.setVisible(c.roi is not None and self.draw_roi is None and self.vb.shape_to_draw is None and not under)
 
-    def _place_thumb(self, *_):
+    def _place_corner(self, *_):
         r = self.vb.sceneBoundingRect()
-        corner = self.glw.mapFromScene(r.bottomRight())
-        self.thumb.move(corner.x() - self.thumb.width() - 8, corner.y() - self.thumb.height() - 8)
+        at = self.glw.mapFromScene(r.bottomRight())
+        self.corner.move(at.x() - self.corner.width() - 8, at.y() - self.corner.height() - 8)
 
     def start_drawing(self, shape):
         """Left drags on the image draw a "rect" or "circle", clicks a "polygon" (roi_drawn, polygon_drawn)."""
         self.vb.set_shape(shape)
-        self._show_thumb()
+        self._show_corner()
 
     def stop_drawing(self):
         self.vb.set_shape(None)
-        self._show_thumb()
+        self._show_corner()
 
     def set_channel(self, suffix: str, color: str):
         self.channel = suffix
         self.set_color(color)
 
     def set_color(self, name: str):
-        """Pseudocolour of the image, the bar beside the histogram and the thumbnail."""
+        """Pseudocolour of the image and the bar beside the histogram."""
         if name == self.color:
             return
         self.color = name
         cmap = theme.colormap(name)
-        self.thumb.set_colors(cmap.getLookupTable(0.0, 1.0, 256, alpha=False))
         self.hist.gradient.setColorMap(cmap)
         self.hist.gradient.showTicks(False)
         self.color_btn.setIcon(theme.swatch(name))
@@ -353,14 +364,14 @@ class ImagePanel(QtWidgets.QWidget):
         self.auto.setChecked(False)
         self._set_levels(0.0, float(MAX_COUNTS))
         self._show_axis(0.0, float(MAX_COUNTS))
-        self._draw_thumb()
+        self.draw_thumb()
 
     def _auto_clicked(self, on):
         if not on:
             self.full_range()
         elif self._frame is not None:
             self._auto_levels(self._frame)
-            self._draw_thumb()
+            self.draw_thumb()
 
     def _auto_levels(self, frame):
         lo, hi = np.percentile(frame[::4, ::4], (0.5, 99.8))
@@ -395,7 +406,7 @@ class ImagePanel(QtWidgets.QWidget):
             self._dragged = False
             lo, hi = self._levels
             self._zoom_axis(lo, max(hi, lo + 1))
-            self._draw_thumb()
+            self.draw_thumb()
 
     def show_frame(self, frame: np.ndarray, roi, binning: int, info: dict | None = None):
         if self.auto.isChecked():
@@ -404,8 +415,8 @@ class ImagePanel(QtWidgets.QWidget):
         rect = QtCore.QRectF(roi[0], roi[1], frame.shape[1] * binning, frame.shape[0] * binning)
         self._rect = rect
         self._draw()
-        if self.thumb.due():
-            self._draw_thumb()
+        if self.thumb is not None and self.thumb.due():
+            self.draw_thumb()
         if info is not None:
             sat = info.get("saturated", 0)
             txt = f"frame {info.get('frame', 0)}"
@@ -414,8 +425,8 @@ class ImagePanel(QtWidgets.QWidget):
                 txt += f"  {sat} saturated px"
             self.info.setText(txt)
 
-    def _draw_thumb(self):
-        if self._frame is None:
+    def draw_thumb(self):
+        if self._frame is None or self.thumb is None:
             return
         whole = self._rect == QtCore.QRectF(0, 0, *self.sensor_size)
         if whole or self.thumb.roi is not None:

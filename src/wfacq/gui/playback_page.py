@@ -19,7 +19,7 @@ from ..engine.playback import Region, divide_by_median, find_recordings
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
-from .image_panel import ImagePanel
+from .image_panel import ImagePanel, RoiThumbnail
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
@@ -171,7 +171,13 @@ class PlaybackPage(QtWidgets.QWidget):
         right.addLayout(row)
         self.plots_box = QtWidgets.QGridLayout()  # one row per channel: mean, dF/F
         self.plots_box.setSpacing(4)
-        right.addLayout(self.plots_box, 2)
+        lower = QtWidgets.QHBoxLayout()
+        lower.setSpacing(gap)
+        lower.addLayout(self.plots_box, 1)
+        self.thumb = RoiThumbnail()  # one for all channels
+        self.thumb.hide()
+        lower.addWidget(self.thumb, 0, QtCore.Qt.AlignmentFlag.AlignBottom)
+        right.addLayout(lower, 2)
         self.plots: dict[tuple, pg.PlotWidget] = {}  # (channel number, kind)
         self.cursors: list[pg.InfiniteLine] = []
         self.curves: dict = {}
@@ -288,12 +294,15 @@ class PlaybackPage(QtWidgets.QWidget):
                 panel.title.setText(m.suffix)
                 panel.set_channel(m.suffix, theme.channel_color(self.engine.cfg, m.suffix))
                 panel.set_sensor_size(m.width, m.height)
-                sensor = self.engine.sensor
-                panel.set_thumbnail(m.sensor_region(), (sensor.width, sensor.height))
                 for kind, words in zip(KINDS, ("mean", "dF/F")):
                     self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
                     self.plots[k, kind].showAxis("bottom", k == n - 1)
         self._show_plots()
+        place, sensor = rec.movies[0].sensor_region(), self.engine.sensor
+        self.thumb.clear()
+        self.thumb.set_roi(place, (sensor.width, sensor.height))
+        self.thumb.setVisible(place is not None)  # older files do not say where the region was
+        self.thumb.feed_from(self.panels[0], self.panels)
         if any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
             self.regions = []  # drawn on a recording with a larger frame
         for box, lo, hi in ((self.slider, 0, rec.n - 1), (self.frame_box, 1, rec.n)):

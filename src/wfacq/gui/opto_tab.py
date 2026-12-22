@@ -71,7 +71,7 @@ class OptoTab(QtWidgets.QWidget):
         il.addLayout(bar)
         sensor = (engine.sensor.width, engine.sensor.height)
         cam0 = engine.cfg["cameras"][0]
-        self.image = ImagePanel(f"{cam0['suffix']} · camera 0", sensor)
+        self.image = ImagePanel(f"{cam0['suffix']} · camera 0", sensor, corner_thumbnail=True)
         il.addWidget(self.image, 1)
         self.hint = QtWidgets.QLabel("Start Live, then add a target and click on the image. Drag targets to "
                                      "move them.")

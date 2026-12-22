@@ -23,7 +23,7 @@ from ..engine.files import drive_use, recording_folders
 from ..engine.timing import MODES, Roi, channels_from_config, diagram, full_roi
 from .calib_tab import CalibTab
 from .devices_page import DevicesPage, StopDialog
-from .image_panel import ImagePanel
+from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
 from .opto_tab import OptoTab
 from .playback_page import PlaybackPage
@@ -126,7 +126,12 @@ class MainWindow(QtWidgets.QMainWindow):
             p.color_chosen.connect(self._color_chosen)
         self.panels[0].clicked.connect(self._image_clicked)
         rl.addWidget(cams, 1)
-        rl.addWidget(self._build_traces())
+        strip = QtWidgets.QHBoxLayout()
+        strip.setSpacing(8)
+        strip.addWidget(self._build_traces(), 1)
+        self.thumb = RoiThumbnail(sensor)  # the recording region is the same for all channels: shown once
+        strip.addWidget(self.thumb)
+        rl.addLayout(strip)
         self.playback = PlaybackPage(engine)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
@@ -603,6 +608,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                f"frames {roi.width // b} x {roi.height // b} px")
         for p in self.panels:
             p.set_region(roi.as_list())
+        self.thumb.set_roi(roi.as_list(), (self.engine.sensor.width, self.engine.sensor.height))
         n = int(round(self.duration.value() * sched.fps))
         frame_b = (roi.width // b) * (roi.height // b) * 2 + 4
         ncam = len(sched.cameras)
@@ -669,6 +675,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for i, p in enumerate(self.panels):
             cb = self.show_boxes.get(i)
             p.setVisible((i in by_slot or not by_slot) and (cb is None or cb.isChecked()))
+        self.thumb.feed_from(next((p for p in self.panels if not p.isHidden()), self.panels[0]), self.panels)
         for i, c in list(self._trace_curves.items()):
             cb = self.show_boxes.get(i)
             c.setVisible(i in by_slot and (cb is None or cb.isChecked()))
