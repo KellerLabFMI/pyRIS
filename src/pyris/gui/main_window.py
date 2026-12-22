@@ -18,19 +18,17 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6 import QtCore, QtGui, QtWidgets
 
-from ..drivers import fixed_settings
-from ..engine import profiles
-from ..engine.config import resolve_path, rig_name
+from ..engine.config import resolve_path
 from ..engine.files import drive_use, recording_folders
 from ..engine.timing import MODES, Roi, diagram, full_roi
-from .devices_page import DevicesPage, StopDialog
+from .base_window import BaseWindow
+from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
-from .profile_dialog import ProfileDialog, ask_name
 from .session_page import SessionPage
 from .settings_page import SettingsPage
-from labstyle import SIZE, ProblemStrip, StatusDot, icon, plot_pen, set_kind
+from labstyle import SIZE, icon, plot_pen
 
 from . import theme
 
@@ -43,53 +41,6 @@ LED_COLORS = theme.SET2
 PAGE_ICONS = ("camera", "play", "lightning", "crosshair", "prism", "clipboard", "plug", "gear")
 PAGES = ("Acquire", "Playback", "Opto stimulation", "Calibration", "Optics", "Session", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
-
-
-class PageList(QtWidgets.QFrame):
-    """The list of pages: icons only, or icons with names. The button on top switches between the two."""
-
-    switched = QtCore.pyqtSignal(bool)  # names shown
-
-    def __init__(self, names_shown: bool):
-        super().__init__()
-        set_kind(self, "panel")
-        self.list = QtWidgets.QListWidget()
-        set_kind(self.list, "sidelist")
-        self.list.setIconSize(QtCore.QSize(20, 20))
-        self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        for name, icon_name in zip(PAGES, PAGE_ICONS):
-            item = QtWidgets.QListWidgetItem(theme.page_icon(icon_name), name)
-            item.setData(QtCore.Qt.ItemDataRole.AccessibleTextRole, name)
-            self.list.addItem(item)
-        self.list.setCurrentRow(0)
-        self.button = QtWidgets.QPushButton()
-        set_kind(self.button, "quiet")
-        self.button.setIcon(theme.page_icon("sidebar"))
-        self.button.setIconSize(QtCore.QSize(20, 20))
-        self.button.setShortcut("Ctrl+B")
-        self.button.clicked.connect(lambda: self._switch(not self.names_shown))
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(0, SIZE["gap"], 0, 0)
-        lay.setSpacing(0)
-        lay.addWidget(self.button, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
-        lay.addWidget(self.list, 1)
-        self.show_names(names_shown)
-
-    def _switch(self, on):
-        self.show_names(on)
-        self.switched.emit(on)
-
-    def show_names(self, on: bool) -> None:
-        self.names_shown = on
-        for i, name in enumerate(PAGES):
-            item = self.list.item(i)
-            item.setText(name if on else "")
-            item.setToolTip("" if on else name)
-        self.setFixedWidth(186 if on else 68)
-        self.button.setFixedWidth(68)  # in line with the icons below
-        text = "Show icons only" if on else "Show the page names"
-        self.button.setToolTip(f"{text} (Ctrl+B)")
-        self.button.setAccessibleName(text)
 
 
 class _MsAxis(pg.AxisItem):
@@ -138,56 +89,23 @@ class _SettingsColumn(QtWidgets.QScrollArea):
         return super().eventFilter(obj, ev)
 
 
-class MainWindow(QtWidgets.QMainWindow):
+class MainWindow(BaseWindow):
     """One engine. In a setup with several units it is a page of their window (units_window.py)."""
 
-    closed = QtCore.pyqtSignal()  # the engine has ended
+    PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    LIVE_TIP = "Live view with the real timing (board triggers, LEDs); nothing is saved"
 
     def __init__(self, engine):
-        super().__init__()
-        self.engine = engine
-        self.cfg = engine.cfg
-        self.setWindowTitle(f"pyRIS {rig_name(self.cfg)}".strip())
-        self.resize(1700, 1000)
+        super().__init__(engine)
         self._placing = None
         self._sched = None
         self._rec_t0 = None
-        self._disk_t = 0.0
         self._last_dropped = None
         self.recording = ""  # name of the recording that the footer is about
-        self._final = None            # (status, words) of the last finished recording, for the top bar
         self._rec_base = "Recording"
-        self._files_done = 0             # finished files of the running recording
+        self._files_done = 0  # finished files of the running recording
         self._record_asked = False  # the pending one: everything has been asked
-        self._may_close = False  # everything has been asked before closing
         self._record_pending = False  # Record was pressed during Live: start once Live has stopped
-        self._problems_shown = set()
-        self.cfg.setdefault("display", {})
-
-        central = QtWidgets.QWidget()
-        self.setCentralWidget(central)
-        outer = QtWidgets.QVBoxLayout(central)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-        gap = SIZE["gap"]
-        outer.addWidget(self._build_header())
-        self.pages = QtWidgets.QStackedWidget()
-        self.problems = ProblemStrip()  # errors and data problems stay here until acknowledged
-        self.page_list = PageList(bool(self.cfg["display"].get("page_names", False)))
-        self.page_list.switched.connect(lambda on: self.cfg["display"].update(page_names=on))
-        self.nav = self.page_list.list
-        body = QtWidgets.QWidget()
-        bl = QtWidgets.QVBoxLayout(body)
-        bl.setContentsMargins(gap, gap, gap, gap)
-        bl.setSpacing(gap)
-        bl.addWidget(self.problems)
-        bl.addWidget(self._build_toolbar())
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(gap)
-        row.addWidget(self.page_list)
-        row.addWidget(self.pages, 1)
-        bl.addLayout(row, 1)
-        outer.addWidget(body, 1)
 
         # ---- Acquire: settings panels on the left, toolbar, images and traces on the right
         split = QtWidgets.QSplitter()
@@ -255,24 +173,18 @@ class MainWindow(QtWidgets.QMainWindow):
                                      on_storage=self._storage_settings_changed)
         self.pages.addWidget(self.settings)
         self.nav.currentRowChanged.connect(self._page_changed)
-        outer.addWidget(self._build_footer())
+        self.outer.addWidget(self._build_footer())
 
         self._update_colors()
-        self.timer = QtCore.QTimer(self)
-        self.timer.timeout.connect(self._tick)
-        self.timer.start(33)
-        self._n_msgs = 0
         self._last_frames = {}
         self._moving = None  # the region while it is being moved in the overview of several setups
         self._dev_t = 0.0
-        self._flash_timer = QtCore.QTimer(self, singleShot=True)  # goes with the window when a profile is changed
-        self._flash_timer.timeout.connect(self.state_label.clear)
-        self.next_profile = None  # set when the program is to start again with another profile
         self._update_timing()
         self._draw_targets()
-        self._params()
-        self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
-        self._show_profile()
+        self._start()
+
+    def _profile_optics(self):
+        return self.optics.optics
 
     def _build_opto(self):
         from .calib_tab import CalibTab
@@ -291,63 +203,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.pages.addWidget(page)
 
     # ------------------------------------------------------------------ header, toolbar, footer
-    def _build_header(self):
-        """Top bar: what the program is doing, in words, with the file and the saved-frame counter."""
-        h = QtWidgets.QFrame()
-        h.setProperty("kind", "bar")
-        lay = QtWidgets.QHBoxLayout(h)
-        simulated = " (simulated)" if self.cfg.get("_simulate") else ""
-        lay.addWidget(QtWidgets.QLabel(f"pyRIS {rig_name(self.cfg)}".strip() + simulated))
-        self.state_dot = StatusDot("idle", "Idle")
-        lay.addWidget(self.state_dot)
-        self.counter = theme.label("", "numbers")
-        lay.addWidget(self.counter)
-        lay.addStretch(1)
-        lay.addWidget(theme.label("Profile"))
-        self.profile_btn = QtWidgets.QPushButton()
-        self.profile_btn.setToolTip("Save all settings under a name, or change to the settings of another profile")
-        menu = QtWidgets.QMenu(self.profile_btn)
-        self.update_action = menu.addAction(icon("floppy-disk"), "", self._update_profile)
-        menu.addAction("Save as new profile…", self._save_as_profile)
-        menu.addSeparator()
-        self.switch_action = menu.addAction("Open another profile…", self._switch_profile)
-        self.profile_btn.setMenu(menu)
-        lay.addWidget(self.profile_btn)
-        self.clock = theme.label("00:00:00", "numbers")
-        lay.addWidget(self.clock)
-        return h
-
-    def _build_toolbar(self):
-        """The main buttons. Record is the only primary button of the window."""
-        w = QtWidgets.QWidget()
-        lay = QtWidgets.QHBoxLayout(w)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(SIZE["gap"])
-        self.rec_btn = QtWidgets.QPushButton("Record")
-        set_kind(self.rec_btn, "primary")
-        self.rec_btn.setIcon(icon("record", "on_accent"))
-        self.live_btn = QtWidgets.QPushButton("Live")
-        self.live_btn.setIcon(icon("crosshair"))
-        self.live_btn.setToolTip("Live view with the real timing (board triggers, LEDs); nothing is saved")
-        self.stop_btn = QtWidgets.QPushButton("Stop")
-        self.stop_btn.setIcon(icon("stop"))
-        self.snap_btn = QtWidgets.QPushButton("Snapshot")
-        self.snap_btn.setIcon(icon("camera"))
-        self.snap_btn.setToolTip("Save the frames on screen as 16-bit PNG (save folder / snapshots)")
-        self.rec_btn.clicked.connect(self._record)
-        self.live_btn.clicked.connect(self._live)
-        self.stop_btn.clicked.connect(self._stop)
-        self.snap_btn.clicked.connect(self._snapshot)
-        for b in (self.rec_btn, self.live_btn, self.stop_btn, self.snap_btn):
-            lay.addWidget(b)
-        self.state_label = theme.label("")  # short notes that are not problems
-        lay.addWidget(self.state_label, 1)
-        self.show_boxes = {}
-        self.show_row = QtWidgets.QHBoxLayout()
-        self.show_row.setSpacing(SIZE["padding"])
-        lay.addLayout(self.show_row)
-        return w
-
     def _build_traces(self):
         """Mean intensity of each channel over the last minute (display only, from the preview frames)."""
         self.traces = pg.PlotWidget()
@@ -361,32 +216,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self._trace_curves = {}
         self._trace_t = 0.0
         return self.traces
-
-    def _build_footer(self):
-        f = QtWidgets.QFrame()
-        f.setProperty("kind", "bar")
-        lay = QtWidgets.QHBoxLayout(f)
-        lay.setSpacing(2 * SIZE["gap"])
-
-        def pair(name):
-            box = QtWidgets.QHBoxLayout()
-            box.setSpacing(5)
-            box.addWidget(theme.label(name))
-            val = theme.label("–", "numbers")
-            box.addWidget(val)
-            lay.addLayout(box)
-            return val
-
-        self.f_frames = pair("Frame")
-        self.progress = QtWidgets.QProgressBar()
-        self.progress.setTextVisible(False)
-        self.progress.setMinimumWidth(160)
-        lay.addWidget(self.progress, 1)
-        self.f_rate = pair("Rate")
-        self.f_queue = pair("Write queue")
-        self.f_dropped = pair("Dropped")
-        self.f_disk = pair("Disk free")
-        return f
 
     def _display_settings_changed(self):
         self._update_colors()
@@ -419,41 +248,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cfg["display"].setdefault("channel_colors", {})[suffix] = color
         self._update_colors()
 
-    def _flash(self, msg, ms=8000):
-        """A short note next to the buttons, for things that are not problems (also in Devices, Log)."""
-        self.state_label.setText(msg)
-        self._flash_timer.start(ms)
-
-    def state_shown(self) -> tuple[str, str]:
-        """(status kind, words) as in the top bar."""
-        return getattr(self, "_state_shown", None) or ("idle", "Starting")
-
-    def problem_text(self) -> str:
-        """The newest problem that nobody has acknowledged, or an empty text."""
-        return self._last_problem if not self.problems.isHidden() else ""
-
     def frames_saved(self) -> int:
         """Per channel, of the running recording."""
         return int(min((self.engine.cam_progress[c].get("written", 0)
                         for c in (self.engine.job or {}).get("cams", [])), default=0))
 
-    def _problem(self, message):
-        """An error or a data problem: shown in the problem strip until the user acknowledges it."""
-        if self.problems.isHidden():
-            self._problems_shown = set()
-        message = str(message)
-        if message not in self._problems_shown:
-            self._problems_shown.add(message)
-            self._last_problem = message
-            self.problems.add(message)
-
     # ------------------------------------------------------------------ left panel
-    def _group(self, title):
-        g = theme.Panel(title)
-        g.body.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
-        self.left.addWidget(g)
-        return g
-
     def _build_timing(self):
         a = self.cfg["acquisition"]
         v = self._group("Imaging timing").body
@@ -1053,13 +853,6 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.session.add_failed(str(error))
             self._error(error)
 
-    def _stop(self):
-        if self.engine.state == "recording" and self.engine.job:
-            if StopDialog(self.frames_saved(), self).exec() != QtWidgets.QDialog.DialogCode.Accepted:
-                return
-        self.engine.stop()
-        self.engine.make_safe()
-
     def _snapshot(self):
         """Frames on screen as 16-bit PNG, one per visible channel; display only, the recording is not touched."""
         if not self._last_frames:
@@ -1075,9 +868,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self._flash(f"Snapshot saved: {', '.join(saved)}")
         except Exception as error:
             self._error(error)
-
-    def _error(self, error):
-        self._problem(error)
 
     # ------------------------------------------------------------------ timer
     def _tick(self):
@@ -1194,14 +984,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.counter.clear()
             self.recording = ""
         self._update_header(state)
-        if len(self.engine.log) != self._n_msgs:
-            new = self.engine.log[self._n_msgs:]
-            self._n_msgs = len(self.engine.log)
-            for _when, level, text in new:
-                if level == "ERROR":
-                    self._problem(text)
-            if self.pages.currentIndex() == PAGES.index("Devices"):
-                self.devices.update_log()
+        if self._new_log_entries() and self.pages.currentIndex() == PAGES.index("Devices"):
+            self.devices.update_log()
         if self.pages.currentIndex() == PAGES.index("Devices"):
             self.devices.tests.update_state()
             if now - self._dev_t > 1.0:
@@ -1238,12 +1022,8 @@ class MainWindow(QtWidgets.QMainWindow):
         job = self.engine.job or {}
         if state == "recording" and job.get("board_done"):  # may take a while after a fast recording
             kinds["recording"] = ("active", "Writing to disk")
-        shown = kinds.get(state, ("idle", state.capitalize()))
-        if shown != getattr(self, "_state_shown", None):
-            self._state_shown = shown
-            self.state_dot.set_status(*shown)
-        el = int(time.time() - self._rec_t0) if (self._rec_t0 and state == "recording") else 0
-        self.clock.setText(f"{el // 3600:02d}:{el // 60 % 60:02d}:{el % 60:02d}")
+        self._show_state(*kinds.get(state, ("idle", state.capitalize())))
+        self._show_clock(time.time() - self._rec_t0 if (self._rec_t0 and state == "recording") else 0)
         if self._sched is not None:
             self.f_rate.setText(f"{self._sched.fps:.1f} Hz")
         if state != "recording" and self._last_dropped is None:
@@ -1322,98 +1102,3 @@ class MainWindow(QtWidgets.QMainWindow):
                 text = f"Live view slowed to {min(rates):.2g} images per second: the recording comes first."
         self.live_note.setText(text)
         self.live_note.setVisible(bool(text))
-
-    # ------------------------------------------------------------------ user profile
-    def _profile_changed(self) -> bool:
-        # settings that a device brings along (it may have been found after the start) are no change by the user
-        fixed = fixed_settings(self.cfg)
-        now, kept = profiles.comparable(profiles.snapshot(self.cfg)), copy.deepcopy(self._kept)
-        for path in fixed:
-            for settings in (now, kept):
-                for k in path[:-1]:
-                    settings = settings[k]
-                settings.pop(path[-1], None)
-        return now != kept
-
-    def _show_profile(self):
-        name = self.cfg.get("_profile")
-        self.profile_btn.setText((name + (" (changed)" if self._profile_changed() else "")) if name else "None")
-        self.update_action.setText(f"Update {name} with the present settings" if name else "Update profile")
-        self.update_action.setEnabled(bool(name))
-        self.switch_action.setEnabled(self.engine.state in ("idle", "live"))
-
-    def _store_profile(self, name) -> bool:
-        try:
-            self._params()
-            profiles.save(name, self.cfg, self.optics.optics)
-        except Exception as error:
-            self._problem(f"Profile {name} could not be saved: {error}")
-            return False
-        self.cfg["_profile"] = name
-        self._kept = profiles.comparable(profiles.snapshot(self.cfg))
-        self._show_profile()
-        return True
-
-    def _update_profile(self):
-        name = self.cfg.get("_profile")
-        if name and self._store_profile(name):
-            self._flash(f"Profile {name} updated.")
-
-    def _save_as_profile(self):
-        name = ask_name(self, "Save as new profile", self.cfg.get("_path"))
-        if name and self._store_profile(name):
-            profiles.remember(name, self.cfg.get("_path"))
-            self._flash(f"Profile {name} saved. It is open now.")
-
-    def _switch_profile(self):
-        """Devices are opened with the settings of the profile, so the program starts again with it."""
-        now = self.cfg.get("_profile", "")
-        d = ProfileDialog(self.cfg.get("_path"), now, self)
-        if d.exec() != QtWidgets.QDialog.DialogCode.Accepted or d.chosen == now:
-            return
-        self.next_profile = d.chosen
-        if not self.close():
-            self.next_profile = None
-
-    def _keep_changes(self) -> bool:
-        """Before closing: ask what to do with settings that are not in the profile. False: stay open."""
-        name = self.cfg["_profile"]
-        self._params()
-        if not self._profile_changed():
-            return True
-        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Profile",
-                                    f"Settings were changed since the profile {name} was opened.", parent=self)
-        box.setInformativeText("Update the profile with them?")
-        update = box.addButton("Update profile", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-        leave = box.addButton("Leave it as it was", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
-        stay = box.addButton("Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole)
-        box.setEscapeButton(stay)
-        box.setDefaultButton(update)
-        box.exec()
-        if box.clickedButton() is update:
-            return self._store_profile(name)
-        return box.clickedButton() is leave
-
-    def may_close(self, recording_asked=False) -> bool:
-        """Ask what has to be asked before closing. False: stay open."""
-        if self.engine.state == "recording" and not recording_asked:
-            if QtWidgets.QMessageBox.question(self, "Recording", "A recording is running. Stop it and quit?") != \
-                    QtWidgets.QMessageBox.StandardButton.Yes:
-                return False
-        self._may_close = not self.cfg.get("_profile") or self._keep_changes()
-        return self._may_close
-
-    def closeEvent(self, ev):
-        if not (self._may_close or self.may_close()):
-            ev.ignore()
-            return
-        self.timer.stop()
-        if not self.cfg.get("_profile"):
-            try:
-                self._params()
-                self.engine.save_settings()
-            except Exception:
-                pass
-        self.engine.shutdown()
-        ev.accept()
-        self.closed.emit()
