@@ -110,8 +110,11 @@ def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(wind
     p.show_frame(frame, (0, 0, 2048, 2048), 8)
     w.pump()
     assert p.hist_view.geometry().top() >= p.glw.geometry().bottom()
-    assert p.hist_view.height() < 0.15 * p.glw.height()
-    assert p.color_btn.geometry().left() > p.hist_view.geometry().right()
+    strip, column = p.hist_view.geometry(), [b.geometry() for b in (p.color_btn, p.full_btn, p.auto)]
+    assert strip.height() < 0.2 * p.glw.height()
+    assert all(g.left() > strip.right() for g in column)
+    assert len({(g.left(), g.width()) for g in column}) == 1  # one column
+    assert column[0].top() == strip.top() and column[-1].bottom() == strip.bottom()
     assert p._levels == (0.0, MAX_COUNTS)
 
     def at(counts):
