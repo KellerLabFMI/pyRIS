@@ -694,6 +694,58 @@ class MainWindow(QtWidgets.QMainWindow):
         st["delete_raw_after_verify"] = self.delete_raw.isChecked()
         return self.engine.params()
 
+    def acquire_settings(self) -> dict:
+        """What is set on the Acquire page, without the save folder and the note: for the other setups in this window."""
+        self._params()
+        a, st = self.cfg["acquisition"], self.cfg["storage"]
+        return copy.deepcopy({
+            "acquisition": {k: a.get(k) for k in ("mode", "enforce", "exposure_ms", "fps", "guard_ms", "simultaneous_led",
+                                                  "binning", "channel_mode", "single", "multiplexed", "roi", "duration_s")},
+            "storage": {k: st[k] for k in ("online_compression", "codec", "delete_raw_after_verify")},
+            "live_during_recording": self.live_rec.isChecked()})
+
+    def same_hardware(self, other: MainWindow) -> bool:
+        """Do the settings of the Acquire page mean the same on both?"""
+        def facts(w):
+            s = w.engine.sensor
+            return (s.width, s.height, w.engine.installed, [c["suffix"] for c in w.cfg["cameras"]],
+                    [led["name"] for led in w.cfg["leds"]])
+        return facts(self) == facts(other)
+
+    def use_acquire_settings(self, settings: dict) -> None:
+        a, st = settings["acquisition"], settings["storage"]
+        self.draw_btn.setChecked(False)  # a region that is being drawn is replaced as well
+        choices = [(self.mode, a["mode"]), (self.sim_led, a["simultaneous_led"]), (self.binning, a["binning"]),
+                   (self.ch_mode, a["channel_mode"]), (self.codec, st["codec"])]
+        chosen = a.get(a["channel_mode"]) or {}
+        if "camera" in chosen:
+            choices.append((self.ch_cam, chosen["camera"]))
+        if "led" in chosen:
+            choices.append((self.ch_led, chosen["led"]))
+        numbers = [(self.exp, a["exposure_ms"]), (self.fps, a["fps"]), (self.guard, a["guard_ms"]),
+                   (self.duration, a["duration_s"])]
+        ticks = [(self.enforce_exp, a["enforce"] != "fps"), (self.enforce_fps, a["enforce"] == "fps"),
+                 (self.online, st["online_compression"]), (self.delete_raw, st["delete_raw_after_verify"])]
+        if "leds" in chosen:
+            ticks += [(cb, j in chosen["leds"]) for j, cb in enumerate(self.ch_leds)]
+        widgets = [w for w, _ in choices + numbers + ticks]
+        for w in widgets:
+            w.blockSignals(True)  # the timing is computed once, when all are set
+        try:
+            for w, value in choices:
+                w.setCurrentIndex(w.findData(value))
+            for w, value in numbers:
+                w.setValue(value)
+            for w, on in ticks:
+                w.setChecked(bool(on))
+        finally:
+            for w in widgets:
+                w.blockSignals(False)
+        self.cfg["acquisition"]["roi"] = copy.deepcopy(a["roi"])
+        self.live_rec.setChecked(settings["live_during_recording"])
+        self._channels_changed()
+        self._restart_live_if_running()
+
     def _update_timing(self):
         params = self._params()
         sched = self.engine.plan(params)

@@ -80,6 +80,8 @@ nothing but frames while it runs (its readout time, asked then, ends the run); a
 - Stack IDs come from one counter file, which is locked while it is read and raised.
 - Record in the overview checks every ticked unit first (devices, timing, space on shared drives together) and starts all
   or none. The runs are started one after the other; the boards have no common clock.
+- Copy settings: `MainWindow.acquire_settings` / `use_acquire_settings`. To all ticked units or none: refused if one is
+  recording or has another sensor, camera or LEDs. One step can be undone.
 - With hardware, the program does not start if two units have the same camera serial number (or none) or the same board.
 
 ## 3. Timing (engine/timing.py)

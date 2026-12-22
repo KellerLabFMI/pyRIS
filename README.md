@@ -149,6 +149,9 @@ acts on all of them. Record starts all ticked setups or none, so a missing camer
 one runs. Each setup also has its own page, the usual window, with its own settings, mouse, profile and playback, and can
 be started and stopped there while the others run.
 
+"Copy settings" gives the Acquire page of one setup (timing, channels, region, duration, compression) to the other ticked
+setups. Save folder, note, session and the other pages stay as they are, and the last copy can be undone.
+
 Each camera has its own files with its own stack ID, from one common counter, in its own folder (`data/A` to `data/D`).
 Each setup has its own board, so they start within about a second of each other but do not share a clock.
 

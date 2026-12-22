@@ -67,7 +67,10 @@ class _Tile(QtWidgets.QFrame):
         mouse = e.session.get("mouse_id")
         facts = [f"Mouse {mouse}" if mouse else "No session saved"]
         if sched is not None:
-            facts += [f"{sched.fps:.1f} Hz, {sched.light_s * 1e3:.1f} ms", f"{win.duration.value():g} s"]
+            a = win.cfg["acquisition"]
+            size = (a.get("roi") or (0, 0, e.sensor.width, e.sensor.height))[2:]
+            facts += [f"{sched.fps:.1f} Hz, {sched.light_s * 1e3:.1f} ms",
+                      f"{size[0] // a['binning']} x {size[1] // a['binning']} px", f"{win.duration.value():g} s"]
         self.facts.setText("  ·  ".join(facts))
         text = win.problem_text()
         self.problem.setVisible(bool(text))
@@ -141,6 +144,21 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.stop_btn = QtWidgets.QPushButton("Stop")
         self.stop_btn.setIcon(icon("stop"))
         self.stop_btn.setToolTip("Stop every ticked setup")
+        self.copy_btn = QtWidgets.QPushButton("Copy settings")
+        self.copy_btn.setToolTip("Copy the Acquire page of one setup to the other ticked setups: timing, channels, region, "
+                                 "duration and compression.\nSave folder, note, session and everything on the other pages "
+                                 "stay as they are.")
+        menu = QtWidgets.QMenu(self.copy_btn)
+        for name in self.rig.units:
+            menu.addAction(f"From setup {name} to the other ticked setups", lambda n=name: self._copy_settings(n))
+        menu.addSeparator()
+        self.undo_action = menu.addAction("Undo the last copy", self._undo_copy)
+        self.undo_action.setEnabled(False)
+        self._before_copy = {}  # setup: (its page, its settings)
+        self.copy_btn.setMenu(menu)
+        self.note = theme.ElidedLabel()
+        self._note_timer = QtCore.QTimer(self, singleShot=True)
+        self._note_timer.timeout.connect(self.note.clear)
         self.auto = QtWidgets.QCheckBox("Auto contrast")
         self.auto.setToolTip("For all setups, here and on their pages")
         self.disk = theme.Status(short=True)
@@ -148,8 +166,10 @@ class UnitsWindow(QtWidgets.QMainWindow):
             b.clicked.connect(do)
             row.addWidget(b)
         self.auto.toggled.connect(self._auto_contrast)
+        row.addWidget(self.copy_btn)
         row.addWidget(self.auto)
         row.addWidget(self.disk, 1)
+        row.addWidget(self.note, 1)
         lay.addLayout(row)
         grid = QtWidgets.QGridLayout()
         grid.setSpacing(gap)
@@ -258,6 +278,44 @@ class UnitsWindow(QtWidgets.QMainWindow):
             if w.engine.state != "idle":
                 w.engine.stop()
                 w.engine.make_safe()
+
+    def _copy_settings(self, source: str) -> None:
+        """All other ticked setups get the Acquire page of this one, or none."""
+        wins = {n: w for n, w in self.chosen().items() if n != source}
+        src = self.wins[source]
+        problems = [] if wins else [f"No setup other than {source} is ticked."]
+        for name, w in {source: src, **wins}.items():
+            if w.engine.state == "starting" or name != source and w.engine.state not in ("idle", "live"):
+                problems.append(f"Setup {name} is busy ({w.engine.state}).")
+            elif not src.same_hardware(w):
+                problems.append(f"Setup {name} has another camera, sensor or LEDs than setup {source}.")
+        if problems:
+            self.problems.add("No settings were copied. " + "\n".join(problems))
+            return
+        settings = src.acquire_settings()
+        self._before_copy = {n: (w, w.acquire_settings()) for n, w in wins.items()}
+        for w in wins.values():
+            w.use_acquire_settings(settings)
+        self.undo_action.setEnabled(True)
+        self._say(f"Settings of setup {source} copied to {', '.join(wins)}.")
+
+    def _undo_copy(self) -> None:
+        # a page that was opened again with another profile has its own settings now
+        back = {n: b for n, b in self._before_copy.items() if self.wins.get(n) is b[0]}
+        busy = [n for n, (w, _) in back.items() if w.engine.state not in ("idle", "live")]
+        if busy:
+            self.problems.add(f"Nothing was undone. Setup {', '.join(busy)} is busy.")
+            return
+        for w, settings in back.values():
+            w.use_acquire_settings(settings)
+        self._before_copy = {}
+        self.undo_action.setEnabled(False)
+        self._say(f"Setup {', '.join(back)} has its earlier settings again." if back else "Nothing to undo.")
+
+    def _say(self, text: str) -> None:
+        self.note.setText(text)
+        self._note_timer.start(8000)
+        self._show_disk()
 
     def _auto_contrast(self, on: bool) -> None:
         for w in self.wins.values():

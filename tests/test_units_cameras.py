@@ -265,6 +265,50 @@ def test_together_all_start_or_none(four):
     w.until(lambda: set(states(w)) == {"idle"})
 
 
+def test_settings_of_one_unit_are_copied_to_the_ticked_ones(four):
+    w, folder = four
+    a, b, c, d = w.wins.values()
+    before = {n: x.acquire_settings() for n, x in w.wins.items()}
+    folders = [x.cfg["save_folder"] for x in w.wins.values()]
+    a.enforce_fps.setChecked(True)
+    a.fps.setValue(50)
+    a.binning.setCurrentIndex(1)
+    a.duration.setValue(2.5)
+    a.codec.setCurrentIndex(1)
+    a.online.setChecked(not a.online.isChecked())
+    a.cfg["acquisition"]["roi"] = [512, 768, 512, 512]
+    a._update_timing()
+    b.notes.setText("mine")
+    w.tiles["C"].box.setChecked(False)
+    d._live()
+    w._copy_settings("A")
+    want = a.acquire_settings()
+    assert want != before["A"] and b.acquire_settings() == d.acquire_settings() == want
+    assert c.acquire_settings() == before["C"]
+    assert abs(b._sched.fps - 50) < 0.1 and b._sched.fps == a._sched.fps and b.engine.params().roi.width == 512
+    assert [x.cfg["save_folder"] for x in w.wins.values()] == folders and b.notes.text() == "mine"
+    assert b.engine.session["mouse_id"] == "M-B"
+    seen = d._last_frames
+    w.until(lambda: d.engine.state == "live" and d._last_frames and d._last_frames is seen
+            and next(iter(d._last_frames.values())).shape == (256, 256))  # Live goes on with the new region
+    w._undo_copy()
+    assert b.acquire_settings() == before["B"] and d.acquire_settings() == before["D"]
+    assert a.acquire_settings() == want and not w.undo_action.isEnabled()
+    w.until(lambda: d.engine.state == "live")
+    d.engine.stop()
+    w.until(lambda: d.engine.state == "idle")
+    # to all or none
+    b._record()
+    w._copy_settings("A")
+    assert "Setup B is busy" in w.problems._messages[0] and d.acquire_settings() == before["D"]
+    w.until(lambda: b.engine.state == "idle")
+    assert b.engine.last_result["problems"] == []
+    d.cfg["leds"][0]["name"] = "LED 530"
+    w._copy_settings("A")
+    assert any("Setup D has another camera" in m for m in w.problems._messages)
+    assert b.acquire_settings() == before["B"]
+
+
 def test_changing_the_profile_of_one_unit_leaves_the_others_running(four):
     from pyris.engine import profiles
     w, _ = four
