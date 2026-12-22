@@ -43,6 +43,52 @@ PAGES = ("Acquire", "Playback", "Opto stimulation", "Calibration", "Optics", "Se
 TRACE_WINDOW_S = 60.0
 
 
+class _MsAxis(pg.AxisItem):
+    """Time axis with the unit on each tick, so that no line is needed for an axis label."""
+
+    def __init__(self):
+        super().__init__("bottom")
+        self.enableAutoSIPrefix(False)
+
+    def tickStrings(self, values, scale, spacing):
+        return [f"{v:g} ms" for v in np.round(np.asarray(values, float), 6)]
+
+
+class _SettingsColumn(QtWidgets.QScrollArea):
+    """The settings of the Acquire page. The timing diagram gives way first when the window is low or a
+    message needs lines, so that every setting stays in view; only a very low window scrolls."""
+
+    DIAGRAM = (72, 130)  # px, lowest and full height
+    diagram = None
+
+    def __init__(self):
+        super().__init__()
+        self._later = QtCore.QTimer(self)  # owned: stops with the window
+        self._later.setSingleShot(True)
+        self._later.timeout.connect(self.fit)
+
+    def fit(self):
+        w = self.widget()
+        if self.diagram is None or w is None or self.diagram.isHidden():
+            return
+        lay = w.layout()
+        width = self.viewport().width()
+        need = lay.heightForWidth(width) if lay.hasHeightForWidth() else lay.sizeHint().height()
+        low, full = self.DIAGRAM
+        height = max(low, min(full, self.viewport().height() - (need - self.diagram.height())))
+        if height != self.diagram.height():
+            self.diagram.setFixedHeight(height)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.fit()
+
+    def eventFilter(self, obj, ev):
+        if obj is self.widget() and ev.type() == QtCore.QEvent.Type.LayoutRequest:  # a row appeared or grew
+            self._later.start(0)
+        return super().eventFilter(obj, ev)
+
+
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self, engine):
         super().__init__()
@@ -92,11 +138,13 @@ class MainWindow(QtWidgets.QMainWindow):
         # ---- Acquire: settings panels on the left, toolbar, images and traces on the right
         split = QtWidgets.QSplitter()
         self.pages.addWidget(split)
-        scroll = QtWidgets.QScrollArea()
+        scroll = _SettingsColumn()
         scroll.setWidgetResizable(True)
         left = QtWidgets.QWidget()
         scroll.setWidget(left)
-        scroll.setMinimumWidth(420)
+        scroll.setMinimumWidth(490)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.left_scroll = scroll
         split.addWidget(scroll)
         self.left = QtWidgets.QVBoxLayout(left)
         self.left.setContentsMargins(0, 0, 4, 0)
@@ -113,7 +161,7 @@ class MainWindow(QtWidgets.QMainWindow):
         rl.setSpacing(8)
         split.addWidget(right)
         split.setStretchFactor(1, 3)
-        split.setSizes([440, 1400])
+        split.setSizes([490, 1350])
         cams = QtWidgets.QWidget()
         cl = QtWidgets.QHBoxLayout(cams)
         cl.setContentsMargins(0, 0, 0, 0)
@@ -144,7 +192,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
         self.pages.addWidget(self.opto)
         self.calib = CalibTab(engine)
-        self.pages.addWidget(self.calib)
+        page = QtWidgets.QScrollArea()  # taller than a low screen: must not make the whole window that high
+        page.setWidgetResizable(True)
+        page.setWidget(self.calib)
+        self.pages.addWidget(page)
         self.optics = OpticsTab(engine)
         self.pages.addWidget(self.optics)
         self.session = SessionPage(engine)
@@ -320,25 +371,26 @@ class MainWindow(QtWidgets.QMainWindow):
     # ------------------------------------------------------------------ left panel
     def _group(self, title):
         g = theme.Panel(title)
+        g.body.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.left.addWidget(g)
         return g
 
     def _build_timing(self):
         a = self.cfg["acquisition"]
-        g = self._group("Imaging timing")
-        f = theme.body_layout(g, QtWidgets.QFormLayout)
-        self.mode = QtWidgets.QComboBox()
+        v = self._group("Imaging timing").body
+        self.mode = theme.ShortCombo()
         for m in MODES:
             self.mode.addItem(MODE_LABELS[m], m)
         self.mode.setCurrentIndex(MODES.index(a["mode"]) if a["mode"] in MODES else MODES.index("minimal_crosstalk"))
-        f.addRow("Mode", self.mode)
-        en = QtWidgets.QHBoxLayout()
+        # the button above a field chooses which of the two is set by hand; the other is computed
         self.enforce_exp = QtWidgets.QRadioButton("Exposure")
+        self.enforce_exp.setToolTip("Set the exposure (LED light per frame); the frame rate is the highest possible")
         self.enforce_fps = QtWidgets.QRadioButton("Frame rate")
+        self.enforce_fps.setToolTip("Set the frame rate per channel; the exposure is the longest possible")
+        self._enforce = QtWidgets.QButtonGroup(self)  # they have different parents
+        self._enforce.addButton(self.enforce_exp)
+        self._enforce.addButton(self.enforce_fps)
         (self.enforce_fps if a["enforce"] == "fps" else self.enforce_exp).setChecked(True)
-        en.addWidget(self.enforce_exp)
-        en.addWidget(self.enforce_fps)
-        f.addRow("Enforce", en)
         self.exp = QtWidgets.QDoubleSpinBox()
         self.exp.setRange(0.01, 2000)
         self.exp.setDecimals(3)
@@ -349,49 +401,50 @@ class MainWindow(QtWidgets.QMainWindow):
         self.fps.setDecimals(3)
         self.fps.setSuffix(" Hz")
         self.fps.setValue(a["fps"])
-        f.addRow("Exposure (LED on)", self.exp)
-        f.addRow("Frame rate per channel", self.fps)
         self.guard = QtWidgets.QDoubleSpinBox()
         self.guard.setRange(0, 100)
         self.guard.setDecimals(3)
         self.guard.setSuffix(" ms")
         self.guard.setValue(a["guard_ms"])
-        f.addRow("LED switch guard", self.guard)
-        self.sim_led = QtWidgets.QComboBox()
+        self.guard.setToolTip("Minimal crosstalk: dark time between one LED and the other camera's exposure")
+        self.sim_led = theme.ShortCombo()
         self.sim_led.addItem("LEDs on continuously", "continuous")
         self.sim_led.addItem("LEDs only while all rows expose", "global")
         self.sim_led.setCurrentIndex(0 if a["simultaneous_led"] == "continuous" else 1)
-        f.addRow("Simultaneous LEDs", self.sim_led)
-        self.illum = QtWidgets.QComboBox()
+        self.illum = theme.ShortCombo()
         self.illum.addItem("LED on = exposure (while all rows expose)", "global")
         self.illum.addItem("Camera exposure = exposure (LED on first row to last row)", "full")
         self.illum.setCurrentIndex(1 if a.get("illumination", "auto") == "full" else 0)
-        self.illum.setToolTip(
+        self.illum.set_help(
             "Minimal crosstalk, rolling shutter. Either way every row integrates the exposure of LED light, "
             "the same for all rows, and no row sees the other LED.\n"
             "LED on = exposure: the LED is on for exactly the exposure, while all rows expose. The camera "
             "exposure is set to exposure + readout so that this window exists.\n"
             "Camera exposure = exposure: the LED is on from the first row starting to the last row finishing "
             "(exposure + readout), so the sample is lit longer than a row integrates.")
-        f.addRow("LED illumination", self.illum)
         self.binning = QtWidgets.QComboBox()
         for b in (1, 2, 4):
             self.binning.addItem(f"{b} x {b}", b)
         self.binning.setCurrentIndex([1, 2, 4].index(int(a["binning"])))
-        f.addRow("Binning", self.binning)
-        self._timing_form = f
-        self.timing_text = QtWidgets.QLabel("")
-        self.timing_text.setWordWrap(True)
-        set_kind(self.timing_text, "secondary")
-        f.addRow(self.timing_text)
-        self.timing_status = theme.StatusList()  # why a schedule is refused, and what to watch
-        f.addRow(self.timing_status)
-        self.diag = pg.PlotWidget()
-        self.diag.setMaximumHeight(150)
-        self.diag.setLabel("bottom", "ms")
+        self._illum_cell = theme.form_field("LED light", self.illum)  # one of the two, by mode
+        self._sim_cell = theme.form_field("LED light", self.sim_led)
+        v.addLayout(theme.side_by_side((theme.form_field("Mode", self.mode), 5), (self._illum_cell, 5),
+                                       (self._sim_cell, 5), (theme.form_field("Binning", self.binning), 3)))
+        v.addLayout(theme.side_by_side(theme.form_field(self.enforce_exp, self.exp),
+                                       theme.form_field(self.enforce_fps, self.fps),
+                                       theme.form_field("LED guard", self.guard)))
+        for w in (self.exp, self.fps, self.guard):
+            w.setFixedHeight(SIZE["control_height"])
+        self.timing_text = theme.ElidedLabel()
+        v.addWidget(self.timing_text)
+        self.timing_status = theme.StatusList(short=True)  # why a schedule is refused, and what to watch
+        v.addWidget(self.timing_status)
+        self.diag = pg.PlotWidget(axisItems={"bottom": _MsAxis()})
+        self.diag.setFixedHeight(_SettingsColumn.DIAGRAM[1])
+        self.left_scroll.diagram = self.diag
         self.diag.hideAxis("left")
         self.diag.setMouseEnabled(x=True, y=False)
-        f.addRow(self.diag)
+        v.addWidget(self.diag)
         for w in (self.mode, self.sim_led, self.illum, self.binning):
             w.currentIndexChanged.connect(self._update_timing)
         for w in (self.exp, self.fps, self.guard):
@@ -401,17 +454,15 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _build_channels(self):
         a = self.cfg["acquisition"]
-        g = self._group("Channels")
-        f = theme.body_layout(g, QtWidgets.QFormLayout)
-        self.ch_mode = QtWidgets.QComboBox()
+        v = self._group("Channels").body
+        self.ch_mode = theme.ShortCombo()
         for key, label in CHANNEL_LABELS.items():
             self.ch_mode.addItem(label, key)
         self.ch_mode.setCurrentIndex(max(0, self.ch_mode.findData(a.get("channel_mode", "separate"))))
-        f.addRow("Channels", self.ch_mode)
-        self.ch_cam = QtWidgets.QComboBox()
+        self.ch_cam = theme.ShortCombo()
         for i, c in enumerate(self.cfg["cameras"]):
             self.ch_cam.addItem(f"Camera {i} ({c['suffix']})", i)
-        self.ch_led = QtWidgets.QComboBox()
+        self.ch_led = theme.ShortCombo()
         for j, led in enumerate(self.cfg["leds"]):
             self.ch_led.addItem(led["name"], j)
         sc = a.get("single", {})
@@ -419,17 +470,20 @@ class MainWindow(QtWidgets.QMainWindow):
         cam0 = int(sc.get("camera", 0)) if a.get("channel_mode") == "single" else int(mc.get("camera", 0))
         self.ch_cam.setCurrentIndex(max(0, self.ch_cam.findData(cam0)))
         self.ch_led.setCurrentIndex(max(0, self.ch_led.findData(int(sc.get("led", 0)))))
-        f.addRow("Camera", self.ch_cam)
-        f.addRow("LED", self.ch_led)
         row = QtWidgets.QHBoxLayout()
         self.ch_leds = []
         for j, led in enumerate(self.cfg["leds"]):
             cb = QtWidgets.QCheckBox(led["name"])
             cb.setChecked(j in [int(x) for x in mc.get("leds", [0, 1])])
+            cb.setFixedHeight(SIZE["control_height"])
             row.addWidget(cb)
             self.ch_leds.append(cb)
-        f.addRow("LEDs", row)
-        self._ch_form = f
+        # which of them are shown depends on the channel mode
+        self._cam_cell = theme.form_field("Camera", self.ch_cam)
+        self._led_cell = theme.form_field("LED", self.ch_led)
+        self._leds_cell = theme.form_field("LEDs", row)
+        v.addLayout(theme.side_by_side((theme.form_field("Recorded", self.ch_mode), 3), (self._cam_cell, 3),
+                                       (self._led_cell, 3), (self._leds_cell, 4)))
         for w in (self.ch_mode, self.ch_cam, self.ch_led):
             w.currentIndexChanged.connect(self._channels_changed)
         for w in self.ch_leds:
@@ -443,101 +497,99 @@ class MainWindow(QtWidgets.QMainWindow):
     def _build_roi(self):
         g = self._group("Recording region")
         v = theme.body_layout(g, QtWidgets.QVBoxLayout)
-        self.roi_label = theme.label("", "numbers", wrap=True)
-        v.addWidget(self.roi_label)
         row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        v.addLayout(row)
+        self.roi_label = theme.ElidedLabel(kind="numbers")
+        row.addWidget(self.roi_label, 1)
         self.draw_btn = QtWidgets.QPushButton("Draw ROI")
         self.draw_btn.setCheckable(True)
         self.draw_btn.toggled.connect(self._toggle_draw)
         full = QtWidgets.QPushButton("Full frame")
         full.clicked.connect(self._full_frame)
+        self.draw_btn.setToolTip("Drag the box on the first camera's image, then press the button again to use it.\n"
+                                 "The region grows to steps the camera accepts and is kept symmetric about the "
+                                 "sensor middle (dual readout).\nA shorter region reads out faster.")
         row.addWidget(self.draw_btn)
         row.addWidget(full)
-        v.addLayout(row)
-        hint = self._secondary("Drawn on the first camera. Drag the box, then press the button again to use it. "
-                               "The region grows to steps the camera accepts and is kept symmetric about the "
-                               "sensor middle (dual readout). A shorter region reads out faster.")
-        hint.setWordWrap(True)
-        v.addWidget(hint)
 
     def _build_recording(self):
         a = self.cfg["acquisition"]
         st = self.cfg["storage"]
-        g = self._group("Recording")
-        f = theme.body_layout(g, QtWidgets.QFormLayout)
-        self.folder = QtWidgets.QLineEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
-        browse = QtWidgets.QPushButton("Browse")
-        browse.setIcon(icon("folder-open"))
-        browse.clicked.connect(lambda: self._browse(self.folder))
-        self.folder.editingFinished.connect(self._folders_changed)
-        row = QtWidgets.QHBoxLayout()
-        row.addWidget(self.folder)
-        row.addWidget(browse)
-        f.addRow("Save folder", row)
-        self.folder_free = theme.Status()  # when every camera uses this folder
-        f.addRow(self.folder_free)
+        v = self._group("Recording").body
+
+        def folder_row(edit):
+            browse = QtWidgets.QPushButton()
+            browse.setIcon(icon("folder-open"))
+            browse.setToolTip("Choose the folder")
+            browse.setAccessibleName("Browse")
+            browse.clicked.connect(lambda: self._browse(edit))
+            edit.editingFinished.connect(self._folders_changed)
+            return theme.side_by_side((edit, 1), (browse, 0))
+
+        self.folder = theme.PathEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
         own = [str(x or "") for x in self.cfg.get("camera_folders") or []]
         own += [""] * (len(self.cfg["cameras"]) - len(own))
         self.split_folders = QtWidgets.QCheckBox("Own folder for each camera")
         self.split_folders.setChecked(any(own))
         self.split_folders.setToolTip("Movies of each camera go to its own folder, for example on two drives. The "
                                       "_acq.json with the settings stays in the save folder.")
-        f.addRow(self.split_folders)
+        v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
+        v.addLayout(folder_row(self.folder))
+        self.folder_free = theme.Status(short=True)  # when every camera uses this folder
+        v.addWidget(self.folder_free)
         self.cam_folder_box = QtWidgets.QWidget()
-        box = QtWidgets.QVBoxLayout(self.cam_folder_box)
+        box = QtWidgets.QHBoxLayout(self.cam_folder_box)
         box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(SIZE["gap"])
         self.cam_folders, self.cam_free = [], []
         for i, cam in enumerate(self.cfg["cameras"]):
-            box.addWidget(theme.label(f"Folder of camera {i} ({cam['suffix']})"))
-            edit = QtWidgets.QLineEdit(str(resolve_path(self.cfg, own[i])) if own[i] else "")
-            edit.setPlaceholderText("same as the save folder")
-            b = QtWidgets.QPushButton("Browse")
-            b.setIcon(icon("folder-open"))
-            b.clicked.connect(lambda _, e=edit: self._browse(e))
-            row = QtWidgets.QHBoxLayout()
-            row.addWidget(edit)
-            row.addWidget(b)
-            box.addLayout(row)
-            edit.editingFinished.connect(self._folders_changed)
+            edit = theme.PathEdit(str(resolve_path(self.cfg, own[i])) if own[i] else "")
+            edit.setPlaceholderText("same as above")
             self.cam_folders.append(edit)
-            self.cam_free.append(theme.Status())
-            box.addWidget(self.cam_free[-1])
+            self.cam_free.append(theme.Status(short=True))
+            box.addWidget(theme.form_field(f"Folder of camera {i} ({cam['suffix']})", folder_row(edit),
+                                           self.cam_free[-1]), 1, QtCore.Qt.AlignmentFlag.AlignTop)
         self.cam_folder_box.setVisible(self.split_folders.isChecked())
         self.split_folders.toggled.connect(self.cam_folder_box.setVisible)
         self.split_folders.toggled.connect(self._folders_changed)
-        f.addRow(self.cam_folder_box)
+        v.addWidget(self.cam_folder_box)
         self.duration = QtWidgets.QDoubleSpinBox()
         self.duration.setRange(0.1, 86400)
         self.duration.setDecimals(1)
         self.duration.setSuffix(" s")
+        self.duration.setFixedHeight(SIZE["control_height"])
         self.duration.setValue(a["duration_s"])
         self.duration.editingFinished.connect(self._update_timing)
-        f.addRow("Duration", self.duration)
-        self.size_label = theme.label("", "numbers", wrap=True)
-        f.addRow("Data", self.size_label)
-        self.online = QtWidgets.QCheckBox("Compress online (background, from the raw file)")
-        self.online.setChecked(bool(st["online_compression"]))
-        self.codec = QtWidgets.QComboBox()
+        self.codec = theme.ShortCombo()
         self.codec.addItem("zstd (fast, needs HDF5 plugin in MATLAB)", "zstd")
         self.codec.addItem("gzip (plain MATLAB h5read)", "gzip")
         self.codec.setCurrentIndex(0 if st["codec"] == "zstd" else 1)
-        self.delete_raw = QtWidgets.QCheckBox("Delete raw .wid after a verified copy")
-        self.delete_raw.setChecked(bool(st["delete_raw_after_verify"]))
-        f.addRow(self.online)
-        f.addRow("Codec", self.codec)
-        f.addRow(self.delete_raw)
         self.notes = QtWidgets.QLineEdit()
-        self.notes.setPlaceholderText("saved with this recording")
-        f.addRow("Note", self.notes)
-        self.live_rec = QtWidgets.QCheckBox("Update the images while recording")
+        self.notes.setPlaceholderText("saved with it")
+        self.notes.setToolTip("A note that is saved with this recording")
+        v.addLayout(theme.side_by_side(theme.form_field("Duration", self.duration), theme.form_field("Note", self.notes),
+                                       theme.form_field("Compression", self.codec)))
+        self.size_label = theme.ElidedLabel()
+        v.addWidget(self.size_label)
+        self.online = QtWidgets.QCheckBox("Compress online")
+        self.online.setToolTip("Lossless copy, made in the background from the raw file while recording")
+        self.online.setChecked(bool(st["online_compression"]))
+        self.delete_raw = QtWidgets.QCheckBox("Delete raw")
+        self.delete_raw.setToolTip("Delete the raw .wid after its compressed copy was verified byte for byte")
+        self.delete_raw.setChecked(bool(st["delete_raw_after_verify"]))
+        self.live_rec = QtWidgets.QCheckBox("Live view")
         self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
-        self.live_rec.setToolTip("The images are copies for the display; the files are the same either way. "
-                                 "The live view slows down or pauses by itself while the recording is behind. "
-                                 "Can be changed during a recording.")
+        self.live_rec.setToolTip("Update the images while recording. They are copies for the display; the files are "
+                                 "the same either way. The live view slows down or pauses by itself while the "
+                                 "recording is behind. Can be changed during a recording.")
         self.live_rec.toggled.connect(self.engine.set_live_during_recording)
-        f.addRow(self.live_rec)
-        self.live_note = theme.label("", "secondary", wrap=True)
-        f.addRow(self.live_note)
+        row = theme.side_by_side((self.online, 0), (self.delete_raw, 0), (self.live_rec, 0))
+        row.addStretch(1)
+        v.addLayout(row)
+        self.live_note = theme.ElidedLabel()
+        self.live_note.hide()
+        v.addWidget(self.live_note)
 
     # ------------------------------------------------------------------ settings → params
     def _params(self):
@@ -591,21 +643,25 @@ class MainWindow(QtWidgets.QMainWindow):
                    "this long; the camera exposure is derived from it.") if w is self.exp else ""
             w.setToolTip("Computed maximum (the other value is enforced)" if ro else tip)
         cm = self.ch_mode.currentData()
-        f = self._ch_form
-        f.setRowVisible(self.ch_cam, cm in ("single", "multiplexed"))
-        f.setRowVisible(self.ch_led, cm == "single")
-        f.setRowVisible(self._row_of(self.ch_leds[0]), cm == "multiplexed")
+        self._cam_cell.setVisible(cm in ("single", "multiplexed"))
+        self._led_cell.setVisible(cm == "single")
+        self._leds_cell.setVisible(cm == "multiplexed")
         self._label_panels(sched)
         self.guard.setEnabled(params.mode == "minimal_crosstalk")
-        self.sim_led.setEnabled(params.mode == "simultaneous")
-        self.illum.setEnabled(params.mode == "minimal_crosstalk")
-        self.timing_text.setText(sched.describe())
+        self._sim_cell.setVisible(params.mode == "simultaneous")
+        self._illum_cell.setVisible(params.mode != "simultaneous")
+        ms = 1e3 / sched.sample_rate_hz
+        self.timing_text.setText(f"Cycle {sched.cycle_ticks * ms:.2f} ms, camera exposure "
+                                 f"{sched.exposure_ticks * ms:.2f} ms, readout {sched.readout_ticks * ms:.2f} ms",
+                                 detail=sched.describe())
         self.timing_status.set_rows([("error", e) for e in sched.errors] + [("warning", w) for w in sched.warnings])
+        self.diag.setVisible(not sched.errors)  # a refused schedule has no timing to show
         self._draw_diagram(sched)
         roi = params.roi or full_roi(self.engine.sensor)
         b = params.binning
-        self.roi_label.setText(f"x {roi.x0}, y {roi.y0}, {roi.width} x {roi.height} sensor px → "
-                               f"frames {roi.width // b} x {roi.height // b} px")
+        self.roi_label.setText(f"{roi.width} x {roi.height} at {roi.x0}, {roi.y0}",
+                               detail=f"x {roi.x0}, y {roi.y0}, {roi.width} x {roi.height} sensor px → "
+                                      f"frames {roi.width // b} x {roi.height // b} px")
         for p in self.panels:
             p.set_region(roi.as_list())
         self.thumb.set_roi(roi.as_list(), (self.engine.sensor.width, self.engine.sensor.height))
@@ -620,21 +676,14 @@ class MainWindow(QtWidgets.QMainWindow):
         minutes = float(self.cfg["storage"].get("max_file_min", 5.0))
         per_file = int(round(minutes * 60 * sched.fps))
         files = -(-n // per_file) if per_file > 0 else 1
-        self.size_label.setText((f"{files} files of up to {minutes:g} min, without a gap between them\n"
-                                 if files > 1 else "") + f"{n} frames per channel, {ncam} channel{'s' if ncam != 1 else ''}, "
-                                f"{frame_b * n * ncam / 1e9:.1f} GB, "
-                                f"{frame_b * sched.fps * ncam / 1e6:.0f} MB/s")
+        in_files = f" in {files} files" if files > 1 else ""
+        size = (f"{frame_b * n * ncam / 1e9:.1f} GB{in_files}, {n:,} frames per channel, "
+                f"{frame_b * sched.fps * ncam / 1e6:.0f} MB/s")
+        self.size_label.setText(size, detail=f"{size}, {ncam} channel{'s' if ncam != 1 else ''}"
+                                + (f"\nEach file holds up to {minutes:g} min; there is no gap between them."
+                                   if files > 1 else ""))
         self.rec_btn.setEnabled(sched.ok and self.engine.state == "idle")
         self.live_btn.setEnabled(sched.ok and self.engine.state == "idle")
-
-    def _row_of(self, widget):
-        f = self._ch_form
-        for r in range(f.rowCount()):
-            it = f.itemAt(r, QtWidgets.QFormLayout.ItemRole.FieldRole)
-            lay = it.layout() if it is not None else None
-            if lay is not None and lay.indexOf(widget) >= 0:
-                return r
-        return 0
 
     def _label_panels(self, sched):
         """Each image panel shows one channel (multiplexed channels use the idle camera's panel)."""
@@ -649,6 +698,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if names != getattr(self, "_show_names", None):
             self._show_names = names
             for cb in self.show_boxes.values():
+                cb.hide()
                 cb.deleteLater()
             self.show_boxes = {}
             for i, suffix in names:
@@ -1049,14 +1099,16 @@ class MainWindow(QtWidgets.QMainWindow):
             line.set("error", f"{d['drive']} cannot be reached.")
             return
         text = f"{d['drive']} {d['free'] / 1e9:,.0f} GB free"
-        if d["rate"] > 0:
+        # during a recording its own files already use the space
+        full = (self.engine.state != "recording"
+                and d["free"] - d["need"] < float(self.cfg["min_free_disk_gb"]) * 1e9)
+        if d["rate"] > 0 and not full:
             left = max(0.0, d["free"] - float(self.cfg["min_free_disk_gb"]) * 1e9) / d["rate"]
             text += (f", lasts {left / 3600:,.1f} h" if left >= 5400 else f", lasts {left / 60:.1f} min")
             text += f" at {d['rate'] / 1e6:,.0f} MB/s"
         if name_others and d["shared"]:
             text += " (same drive as camera " + ", ".join(map(str, d["shared"])) + ", rates added)"
-        # during a recording its own files already use the space
-        if self.engine.state != "recording" and d["free"] - d["need"] < float(self.cfg["min_free_disk_gb"]) * 1e9:
+        if full:
             line.set("error", text + f". Not enough for this recording: {d['need'] / 1e9:,.1f} GB plus "
                                      f"{float(self.cfg['min_free_disk_gb']):.0f} GB reserve.")
         else:
@@ -1074,6 +1126,7 @@ class MainWindow(QtWidgets.QMainWindow):
             elif rates and min(rates) < top:
                 text = f"Live view slowed to {min(rates):.2g} images per second: the recording comes first."
         self.live_note.setText(text)
+        self.live_note.setVisible(bool(text))
 
     # ------------------------------------------------------------------ user profile
     def _profile_changed(self) -> bool:

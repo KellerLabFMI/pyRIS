@@ -37,7 +37,8 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   Devices, Settings.
 - **Footer**: frames, rate, write queue, dropped frames and free disk.
 
-- **Acquire**: settings panels on the left (Imaging timing, Channels, Recording region, Recording);
+- **Acquire**: settings panels on the left (Imaging timing, Channels, Recording region, Recording), all in
+  view on a 1080p screen; a text that ends in "…" is shown in full when the mouse rests on it;
   Record, Live, Stop and Snapshot; a checkbox per channel to show or hide it (display only); the
   images; and a strip with the mean intensity of each channel over the last minute (display only,
   from the preview frames). Snapshot saves the frames on screen as 16-bit PNG in
@@ -83,7 +84,7 @@ never edit `labstyle/` here. Images are shown in the colour of their channel (ch
 | Simultaneous and minimal-crosstalk modes, with a to-scale timing diagram | "Mode" |
 | Recording ROI drawn on the live image, snapped to what the camera accepts | "Recording region" |
 | Live view with the real timing (board-triggered, LEDs alternating) | Live |
-| Images keep updating while recording, or not | Acquire, Recording, "Update the images while recording" |
+| Images keep updating while recording, or not | Acquire, Recording, "Live view" |
 | Play a finished recording, plot the mean of drawn ROIs (rectangle, circle, polygon) | Playback (also opens older .wid files with Open file) |
 | Recording to the lab `.wid` / `.wii` format, no frame drops, checked by the camera frame counter | Record |
 | Online compression in the background (never slows acquisition), or afterwards | "Recording" |

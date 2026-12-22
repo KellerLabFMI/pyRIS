@@ -234,6 +234,14 @@ display timer once the engine is idle; snapshots and the laser connection are en
 (`save_snapshot`, `connect_laser`). The only wait is on closing, where the window waits for the
 engine to stop and close its files.
 
+Settings of the Acquire page: all in view without scrolling in a window of 1920 x 1010 px (a maximised
+window on a 1080p screen), in every mode and with messages shown (`tests/test_acquire_layout.py`). Short
+fields share a row; the button above Exposure or Frame rate chooses which one is set by hand; fields that
+do not apply to the mode are hidden. Long texts end in an ellipsis with the whole text as tooltip
+(`theme.ElidedLabel`, `ShortCombo`, `PathEdit`, `Status(short=True)`); errors are always shown in full.
+The timing diagram gives way first when height is short (`_SettingsColumn`, 130 down to 72 px) and is
+hidden while the schedule is refused. Below about 940 px window height the column can still scroll.
+
 Pages (gui/main_window.py): Acquire, Opto stimulation, Calibration, Optics, Session
 (gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The
 intensity strip, channel checkboxes and Snapshot on Acquire use only the preview frames the

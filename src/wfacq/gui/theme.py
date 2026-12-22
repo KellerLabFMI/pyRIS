@@ -42,6 +42,118 @@ def label(text: str = "", kind: str = "secondary", wrap: bool = False) -> QtWidg
     return lab
 
 
+class ElidedLabel(QtWidgets.QLabel):
+    """One line that ends in an ellipsis when it does not fit; the whole text is then the tooltip.
+    detail: a longer text for the tooltip, shown always. wrap(True) shows everything on several lines."""
+
+    _full = _detail = ""
+
+    def __init__(self, text: str = "", kind: str = "secondary"):
+        super().__init__()
+        set_kind(self, kind)
+        self.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        self.setMinimumWidth(1)
+        self.setText(text)
+
+    def setText(self, text: str, detail: str = "") -> None:
+        self._full, self._detail = str(text), detail
+        self._elide()
+        self.updateGeometry()
+
+    def text(self) -> str:
+        return self._full
+
+    def wrap(self, on: bool) -> None:
+        if on != self.wordWrap():
+            self.setWordWrap(on)
+            self._elide()
+
+    def sizeHint(self):
+        if self.wordWrap():
+            return super().sizeHint()
+        m = self.fontMetrics()
+        return QtCore.QSize(m.horizontalAdvance(self._full) + 2, m.height())
+
+    def minimumSizeHint(self):
+        return super().minimumSizeHint() if self.wordWrap() else QtCore.QSize(1, self.fontMetrics().height())
+
+    def _elide(self):
+        shown = self._full
+        if not self.wordWrap():
+            shown = self.fontMetrics().elidedText(self._full, QtCore.Qt.TextElideMode.ElideRight, self.width())
+        if shown != super().text():
+            super().setText(shown)
+        self.setToolTip(self._detail or (self._full if shown != self._full else ""))
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._elide()
+
+    def changeEvent(self, ev):  # the style sheet sets the font later
+        super().changeEvent(ev)
+        if ev.type() in (QtCore.QEvent.Type.FontChange, QtCore.QEvent.Type.StyleChange):
+            self._elide()
+
+
+class ShortCombo(QtWidgets.QComboBox):
+    """A combo box that may be narrower than its choices: the chosen one ends in an ellipsis and is the first
+    line of the tooltip, the list shows every choice in full."""
+
+    def __init__(self, letters: int = 6):
+        super().__init__()
+        self.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(letters)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
+        self.help = ""
+        self.currentTextChanged.connect(self._tip)
+
+    def set_help(self, text: str) -> None:
+        self.help = text
+        self._tip()
+
+    def _tip(self, *_):
+        self.setToolTip("\n\n".join(t for t in (self.currentText(), self.help) if t))
+
+    def showPopup(self):
+        self.view().setMinimumWidth(self.view().sizeHintForColumn(0) + 2 * SIZE["gap"])
+        super().showPopup()
+
+    def paintEvent(self, _ev):
+        p = QtWidgets.QStylePainter(self)
+        opt = QtWidgets.QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        area = self.style().subControlRect(QtWidgets.QStyle.ComplexControl.CC_ComboBox, opt,
+                                           QtWidgets.QStyle.SubControl.SC_ComboBoxEditField, self)
+        opt.currentText = self.fontMetrics().elidedText(opt.currentText, QtCore.Qt.TextElideMode.ElideRight,
+                                                        area.width() - 4)
+        p.drawComplexControl(QtWidgets.QStyle.ComplexControl.CC_ComboBox, opt)
+        p.drawControl(QtWidgets.QStyle.ControlElement.CE_ComboBoxLabel, opt)
+
+
+class PathEdit(QtWidgets.QLineEdit):
+    """A line edit for long paths: while it is not edited a path that does not fit ends in an ellipsis,
+    and the whole path is the tooltip."""
+
+    def __init__(self, text: str = ""):
+        super().__init__(text)
+        self.setToolTip(text)
+        self.textChanged.connect(self.setToolTip)
+
+    def paintEvent(self, ev):
+        opt = QtWidgets.QStyleOptionFrame()
+        self.initStyleOption(opt)
+        area = self.style().subElementRect(QtWidgets.QStyle.SubElement.SE_LineEditContents, opt, self)
+        area.adjust(2, 0, -2, 0)
+        m = self.fontMetrics()
+        if self.hasFocus() or m.horizontalAdvance(self.text()) <= area.width():
+            return super().paintEvent(ev)
+        p = QtWidgets.QStylePainter(self)
+        p.drawPrimitive(QtWidgets.QStyle.PrimitiveElement.PE_PanelLineEdit, opt)
+        p.setPen(self.palette().color(QtGui.QPalette.ColorRole.Text))
+        p.drawText(area, QtCore.Qt.AlignmentFlag.AlignVCenter | QtCore.Qt.AlignmentFlag.AlignLeft,
+                   m.elidedText(self.text(), QtCore.Qt.TextElideMode.ElideRight, area.width()))
+
+
 class Form(QtWidgets.QFormLayout):
     """A form with each field label above its field, in the secondary role."""
 
@@ -65,13 +177,13 @@ def body_layout(panel: Panel, kind=QtWidgets.QVBoxLayout):
     return lay
 
 
-def form_field(text: str, widget, error: QtWidgets.QLabel | None = None) -> QtWidgets.QWidget:
-    """A field: secondary label above the input, and an optional message line below it."""
+def form_field(text, widget, error: QtWidgets.QLabel | None = None) -> QtWidgets.QWidget:
+    """A field: secondary label (or another widget) above the input, and an optional message line below it."""
     w = QtWidgets.QWidget()
     lay = QtWidgets.QVBoxLayout(w)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(4)
-    lay.addWidget(label(text))
+    lay.addWidget(ElidedLabel(text) if isinstance(text, str) else text)
     if isinstance(widget, QtWidgets.QLayout):
         lay.addLayout(widget)
     else:
@@ -81,6 +193,16 @@ def form_field(text: str, widget, error: QtWidgets.QLabel | None = None) -> QtWi
     return w
 
 
+def side_by_side(*cells) -> QtWidgets.QHBoxLayout:
+    """Fields in one row: widgets, or (widget, share of the width)."""
+    row = QtWidgets.QHBoxLayout()
+    row.setSpacing(SIZE["gap"])
+    for c in cells:
+        w, share = c if isinstance(c, tuple) else (c, 1)
+        row.addWidget(w, share, QtCore.Qt.AlignmentFlag.AlignBottom)  # inputs in line under labels of any height
+    return row
+
+
 def set_error(widget: QtWidgets.QWidget, on: bool) -> None:
     set_state(widget, "error" if on else "")
 
@@ -88,8 +210,9 @@ def set_error(widget: QtWidgets.QWidget, on: bool) -> None:
 class StatusList(QtWidgets.QWidget):
     """A column of statuses (dot plus words) and plain heading lines."""
 
-    def __init__(self):
+    def __init__(self, short: bool = False):
         super().__init__()
+        self._short = short  # see Status
         self._lay = QtWidgets.QVBoxLayout(self)
         self._lay.setContentsMargins(0, 0, 0, 0)
         self._lay.setSpacing(4)
@@ -100,9 +223,10 @@ class StatusList(QtWidgets.QWidget):
         while self._lay.count() > 1:
             w = self._lay.takeAt(0).widget()
             if w is not None:
+                w.hide()
                 w.deleteLater()
         for kind, text in rows:
-            w = Status(kind, text) if kind in STATUS_KINDS else QtWidgets.QLabel(text)
+            w = Status(kind, text, self._short) if kind in STATUS_KINDS else QtWidgets.QLabel(text)
             self._lay.insertWidget(self._lay.count() - 1, w)
 
     def set_error(self, text: str) -> None:
@@ -176,15 +300,17 @@ class Status(QtWidgets.QWidget):
     """A status or message line that wraps: the lab StatusDot plus words.
 
     set(kind, text) with kind ok, warning, error, idle or active shows the dot; setText(text) shows
-    a plain note without a dot.
+    a plain note without a dot. With short=True it is one line that ends in an ellipsis (whole text as
+    tooltip); an error is always shown in full.
     """
 
-    def __init__(self, kind: str = "", text: str = ""):
+    def __init__(self, kind: str = "", text: str = "", short: bool = False):
         super().__init__()
         self._dot = StatusDot("idle", "")
         self._dot.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Fixed)
-        self._label = QtWidgets.QLabel()
-        self._label.setWordWrap(True)
+        self._short = short
+        self._label = ElidedLabel(kind="") if short else QtWidgets.QLabel()
+        self._label.setWordWrap(not short)
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -197,6 +323,8 @@ class Status(QtWidgets.QWidget):
         if kind in STATUS_KINDS:
             self._dot.set_status(kind, "")
         set_kind(self._label, "" if kind in STATUS_KINDS else "secondary")
+        if self._short:
+            self._label.wrap(kind == "error")
         self._label.setText(str(text))
 
     def setText(self, text: str) -> None:
