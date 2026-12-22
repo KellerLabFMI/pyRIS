@@ -466,25 +466,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sim_led.addItem("LEDs on continuously", "continuous")
         self.sim_led.addItem("LEDs only while all rows expose", "global")
         self.sim_led.setCurrentIndex(0 if a["simultaneous_led"] == "continuous" else 1)
-        self.illum = theme.ShortCombo()
-        self.illum.addItem("LED on = exposure (while all rows expose)", "global")
-        self.illum.addItem("Camera exposure = exposure (LED on first row to last row)", "full")
-        self.illum.setCurrentIndex(1 if a.get("illumination", "auto") == "full" else 0)
-        self.illum.set_help(
-            "Minimal crosstalk, rolling shutter. Either way every row integrates the exposure of LED light, "
-            "the same for all rows, and no row sees the other LED.\n"
-            "LED on = exposure: the LED is on for exactly the exposure, while all rows expose. The camera "
-            "exposure is set to exposure + readout so that this window exists.\n"
-            "Camera exposure = exposure: the LED is on from the first row starting to the last row finishing "
-            "(exposure + readout), so the sample is lit longer than a row integrates.")
         self.binning = QtWidgets.QComboBox()
         for b in (1, 2, 4):
             self.binning.addItem(f"{b} x {b}", b)
         self.binning.setCurrentIndex([1, 2, 4].index(int(a["binning"])))
-        self._illum_cell = theme.form_field("LED light", self.illum)  # one of the two, by mode
-        self._sim_cell = theme.form_field("LED light", self.sim_led)
-        v.addLayout(theme.side_by_side((theme.form_field("Mode", self.mode), 5), (self._illum_cell, 5),
-                                       (self._sim_cell, 5), (theme.form_field("Binning", self.binning), 3)))
+        self._sim_cell = theme.form_field("LED light", self.sim_led)  # only in simultaneous mode
+        v.addLayout(theme.side_by_side((theme.form_field("Mode", self.mode), 5), (self._sim_cell, 5),
+                                       (theme.form_field("Binning", self.binning), 3)))
         v.addLayout(theme.side_by_side(theme.form_field(self.enforce_exp, self.exp),
                                        theme.form_field(self.enforce_fps, self.fps),
                                        theme.form_field("LED guard", self.guard)))
@@ -500,7 +488,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.diag.hideAxis("left")
         self.diag.setMouseEnabled(x=True, y=False)
         v.addWidget(self.diag)
-        for w in (self.mode, self.sim_led, self.illum, self.binning):
+        for w in (self.mode, self.sim_led, self.binning):
             w.currentIndexChanged.connect(self._update_timing)
         for w in (self.exp, self.fps, self.guard):
             w.editingFinished.connect(self._update_timing)
@@ -663,7 +651,6 @@ class MainWindow(QtWidgets.QMainWindow):
         a["fps"] = self.fps.value()
         a["guard_ms"] = self.guard.value()
         a["simultaneous_led"] = self.sim_led.currentData()
-        a["illumination"] = self.illum.currentData()
         a["binning"] = self.binning.currentData()
         cm = self.ch_mode.currentData()
         a["channel_mode"] = cm
@@ -713,7 +700,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self._label_panels(sched)
         self.guard.setEnabled(params.mode != "simultaneous")
         self._sim_cell.setVisible(params.mode == "simultaneous")
-        self._illum_cell.setVisible(params.mode == "minimal_crosstalk")
         ms = 1e3 / sched.sample_rate_hz
         self.timing_text.setText(f"Cycle {sched.cycle_ticks * ms:.2f} ms, camera exposure "
                                  f"{sched.exposure_ticks * ms:.2f} ms, readout {sched.readout_ticks * ms:.2f} ms",

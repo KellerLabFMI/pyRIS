@@ -143,12 +143,12 @@ class RoiThumbnail(QtWidgets.QWidget):
         """At most two new images per second."""
         return time.perf_counter() - self._t > 0.5
 
-    def set_image(self, frame, levels, full: bool):
+    def set_image(self, frame, levels, full: bool, gamma: float = 1.0):
         self._t = time.perf_counter()
         step = max(1, max(frame.shape) // (2 * self.SIDE))
         lo, hi = levels
-        v = (np.asarray(frame[::step, ::step], dtype=np.float32) - lo) * (255.0 / max(hi - lo, 1e-9))
-        v = np.ascontiguousarray(np.clip(v, 0, 255).astype(np.uint8))
+        v = np.clip((np.asarray(frame[::step, ::step], dtype=np.float32) - lo) / max(hi - lo, 1e-9), 0, 1)
+        v = np.ascontiguousarray((v ** gamma * 255).astype(np.uint8))
         h, w = v.shape
         img = QtGui.QImage(v.data, w, h, w, QtGui.QImage.Format.Format_Grayscale8).copy()
         if full:
@@ -179,12 +179,140 @@ class RoiThumbnail(QtWidgets.QWidget):
         p.drawRect(area.adjusted(0, 0, -1, -1))
 
 
+class _Scale:
+    """What the contrast of one kind of image looks like, and the user's present choice of it."""
+
+    def __init__(self, full, bounds, gap):
+        self.full = full  # shown by "Full range" and at the start
+        self.bounds = bounds  # the handles stay inside
+        self.gap = gap  # smallest distance from black to white
+        self.levels = self.axis = full
+        self.auto = False
+
+
+class _LutItem(pg.HistogramLUTItem):
+    """The histogram with its colour bar; the colours follow the gamma curve between the two limits."""
+
+    gamma = 1.0
+
+    def set_gamma(self, gamma):
+        self.gamma = float(gamma)
+        self.gradientChanged()
+
+    def _setImageLookupTable(self):
+        if self.gamma == 1.0:
+            return super()._setImageLookupTable()
+        self.imageItem().setLookupTable(self.getLookupTable)
+
+    def getLookupTable(self, img=None, n=None, alpha=None):
+        if self.gamma == 1.0:
+            return super().getLookupTable(img, n, alpha)
+        if self.lut is None:  # fine steps: a low gamma stretches the dark end
+            at = np.linspace(0, 1, 4096) ** self.gamma
+            self.lut = self.gradient.getLookupTable(1024, alpha=alpha)[np.rint(at * 1023).astype(int)]
+        return self.lut
+
+
+class _GammaCurve(pg.GraphicsObject):
+    """The curve from black to white over the histogram, with a handle in the middle that sets the gamma."""
+
+    LIMITS = (0.1, 5.0)
+    changed = QtCore.pyqtSignal(float)
+    finished = QtCore.pyqtSignal()
+
+    def __init__(self, vb):
+        super().__init__(vb)
+        self.vb = vb
+        self.gamma, self.levels = 1.0, (0.0, 1.0)
+        self._hover = False
+        self.setZValue(1000)  # above the contrast region, which would take the drag
+        self.setCursor(QtCore.Qt.CursorShape.SizeVerCursor)
+        vb.sigRangeChanged.connect(self._moved)
+        vb.sigResized.connect(self._moved)
+        self._say()
+
+    def _moved(self, *_):
+        self.prepareGeometryChange()
+        self.update()
+
+    def set(self, gamma=None, levels=None):
+        if gamma is not None:
+            self.gamma = float(gamma)
+            self._say()
+        if levels is not None:
+            self.levels = levels
+        self._moved()
+
+    def _say(self):
+        self.setToolTip(f"Gamma {self.gamma:.2f}. Drag up to brighten dark parts, down to darken them; "
+                        "double click for 1 (straight). Display only.")
+
+    def _x(self, value):
+        return self.vb.mapFromView(QtCore.QPointF(value, 0)).x()
+
+    def _y(self, share):
+        h = self.vb.rect().height()
+        return h - 4 - share * (h - 8)
+
+    def handle(self) -> QtCore.QPointF:
+        return QtCore.QPointF((self._x(self.levels[0]) + self._x(self.levels[1])) / 2, self._y(0.5 ** self.gamma))
+
+    def boundingRect(self):
+        return self.vb.rect()
+
+    def shape(self):
+        """Only the handle takes the mouse; around it the limits can be dragged as before."""
+        p = QtGui.QPainterPath()
+        p.addEllipse(self.handle(), 9, 9)
+        return p
+
+    def paint(self, p, *_):
+        t = theme.current()
+        x0, x1 = self._x(self.levels[0]), self._x(self.levels[1])
+        s = np.linspace(0, 1, 65)
+        curve = QtGui.QPolygonF([QtCore.QPointF(x0 + a * (x1 - x0), self._y(b)) for a, b in zip(s, s ** self.gamma)])
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        p.setClipRect(self.vb.rect())
+        p.setPen(pg.mkPen(t.text, width=1.5))
+        p.drawPolyline(curve)
+        p.setBrush(pg.mkBrush(t.accent if self._hover else t.panel))
+        p.drawEllipse(self.handle(), 5, 5)
+
+    def hoverEvent(self, ev):
+        on = not ev.isExit() and ev.acceptDrags(QtCore.Qt.MouseButton.LeftButton)
+        if on:
+            ev.acceptClicks(QtCore.Qt.MouseButton.LeftButton)
+        if on != self._hover:
+            self._hover = on
+            self.update()
+
+    def mouseDragEvent(self, ev):
+        if ev.button() != QtCore.Qt.MouseButton.LeftButton:
+            return ev.ignore()
+        ev.accept()
+        h = self.vb.rect().height()
+        share = float(np.clip((h - 4 - ev.pos().y()) / (h - 8), 0.001, 0.999))
+        self.changed.emit(float(np.clip(np.log(share) / np.log(0.5), *self.LIMITS)))
+        if ev.isFinish():
+            self.finished.emit()
+
+    def mouseClickEvent(self, ev):
+        if ev.button() != QtCore.Qt.MouseButton.LeftButton:
+            return ev.ignore()
+        ev.accept()
+        if ev.double():
+            self.changed.emit(1.0)
+            self.finished.emit()
+
+
 class ImagePanel(QtWidgets.QWidget):
     """Shows frames placed at their sensor position (so overlays are in sensor pixels).
 
     Contrast (histogram, colour and buttons in a strip under the image): black to white is 0 to the sensor maximum, and the histogram shows that whole range.
     "Auto contrast" follows the image; dragging the histogram handles sets the contrast by hand. In
-    both cases the histogram zooms to the chosen limits. "Full range" goes back.
+    both cases the histogram zooms to the chosen limits. "Full range" goes back. The curve over the histogram
+    shows how brightness follows the values; its handle sets the gamma (black and white stay where they are).
+    A float image is dF/F (baseline 1); it has limits of its own, and those of the counts come back after it.
 
     set_region(): the view is filled with the recorded region. Where it lies on the sensor is shown by a
     RoiThumbnail: the page's own one (feed_from), or with corner_thumbnail=True one in the corner of this
@@ -211,11 +339,8 @@ class ImagePanel(QtWidgets.QWidget):
         self.info = QtWidgets.QLabel("")
         self.info.setProperty("kind", "numbers")
         self.auto = QtWidgets.QCheckBox("Auto contrast")
-        self.auto.setToolTip("Follow the brightness of the image. Off: 0 to the sensor maximum "
-                             f"({MAX_COUNTS:,} counts), or drag the handles of the histogram.")
         self.auto.clicked.connect(self._auto_clicked)
         self.full_btn = QtWidgets.QPushButton("Full range")
-        self.full_btn.setToolTip(f"Show 0 to {MAX_COUNTS:,} counts, the largest value the camera can report")
         self.full_btn.clicked.connect(self.full_range)
         top.addWidget(self.title)
         top.addWidget(self.info, 1)
@@ -240,7 +365,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.img = pg.ImageItem()
         self.vb.addItem(self.img)
         # contrast: a low strip under the image, so that the image keeps the whole width
-        self.hist = pg.HistogramLUTItem(image=self.img, orientation="horizontal", gradientPosition="bottom")
+        self.hist = _LutItem(image=self.img, orientation="horizontal", gradientPosition="bottom")
         self.hist.vb.setFixedHeight(48)
         self.hist_view = pg.GraphicsLayoutWidget()
         self.hist_view.ci.layout.setContentsMargins(4, 0, 4, 0)
@@ -268,8 +393,14 @@ class ImagePanel(QtWidgets.QWidget):
         self.hist.region.setBrush(fill)
         for line in self.hist.region.lines:
             line.setPen(pg.mkPen(t.accent, width=1))
-        self.hist.region.setBounds((0, MAX_COUNTS))
-        self.hist.vb.setLimits(xMin=-0.03 * MAX_COUNTS, xMax=1.03 * MAX_COUNTS)
+        self.curve = _GammaCurve(self.hist.vb)
+        self.curve.changed.connect(self.set_gamma)
+        self.curve.finished.connect(self.draw_thumb)
+        top_count = float(MAX_COUNTS)
+        self._scales = {"counts": _Scale((0.0, top_count), (0.0, top_count), 1.0),
+                        "dff": _Scale((0.9, 1.1), (0.0, 3.0), 0.001)}
+        self.kind = "counts"
+        self._use_scale()
         self._frame, self._rect, self._step = None, None, 1  # newest frame in full, its place on the sensor
         self._levels = (0.0, float(MAX_COUNTS))
         self._axis = None
@@ -376,9 +507,35 @@ class ImagePanel(QtWidgets.QWidget):
     # ------------------------------------------------------------------ contrast
     def full_range(self):
         self.auto.setChecked(False)
-        self._set_levels(0.0, float(MAX_COUNTS))
-        self._show_axis(0.0, float(MAX_COUNTS))
+        self._set_levels(*self._scale.full)
+        self._show_axis(*self._scale.full)
         self.draw_thumb()
+
+    def _use_scale(self):
+        self._scale = s = self._scales[self.kind]
+        lo, hi = s.bounds
+        self.hist.region.setBounds((lo, hi))
+        self.hist.vb.setLimits(xMin=lo - 0.03 * (hi - lo), xMax=hi + 0.03 * (hi - lo))
+        a, b = s.full
+        words = f"{a:g} to {b:g} dF/F (baseline 1)" if self.kind == "dff" else \
+            f"0 to {MAX_COUNTS:,} counts, the largest value the camera can report"
+        self.full_btn.setText(f"{a:g} to {b:g}" if self.kind == "dff" else "Full range")
+        self.full_btn.setToolTip(f"Show {words}")
+        self.auto.setToolTip(f"Follow the brightness of the image. Off: {words}, or drag the handles of the histogram.")
+
+    def _set_kind(self, kind):
+        """Counts or dF/F: each keeps its own limits."""
+        old = self._scale
+        old.levels, old.axis, old.auto = self._levels, self._axis, self.auto.isChecked()
+        self.kind = kind
+        self._use_scale()
+        self.auto.setChecked(self._scale.auto)
+        self._set_levels(*self._scale.levels)
+        self._show_axis(*self._scale.axis)
+
+    def set_gamma(self, gamma: float):
+        self.curve.set(gamma=gamma)
+        self.hist.set_gamma(gamma)
 
     def _auto_clicked(self, on):
         if not on:
@@ -389,7 +546,7 @@ class ImagePanel(QtWidgets.QWidget):
 
     def _auto_levels(self, frame):
         lo, hi = np.percentile(frame[::4, ::4], (0.5, 99.8))
-        lo, hi = float(lo), float(max(hi, lo + 1))
+        lo, hi = float(lo), float(max(hi, lo + self._scale.gap))
         self._set_levels(lo, hi)
         a, b = self._axis
         if lo < a or hi > b or hi - lo < 0.4 * (b - a):  # otherwise the axis stays still
@@ -397,12 +554,14 @@ class ImagePanel(QtWidgets.QWidget):
 
     def _set_levels(self, lo, hi):
         self._levels = (lo, hi)
+        self.curve.set(levels=(lo, hi))
         self.hist.setLevels(lo, hi)
         self.img.setLevels((lo, hi))
 
     def _zoom_axis(self, lo, hi):
         margin = 0.25 * (hi - lo)
-        self._show_axis(max(0.0, lo - margin), min(float(MAX_COUNTS), hi + margin))
+        a, b = self._scale.bounds
+        self._show_axis(max(a, lo - margin), min(b, hi + margin))
 
     def _show_axis(self, lo, hi):
         self._axis = (lo, hi)
@@ -414,15 +573,19 @@ class ImagePanel(QtWidgets.QWidget):
             self._dragged = True
             self.auto.setChecked(False)
             self._levels = tuple(float(v) for v in r.getRegion())
+            self.curve.set(levels=self._levels)
 
     def _region_finished(self):
         if self._dragged and not any(line.moving for line in self.hist.region.lines):
             self._dragged = False
             lo, hi = self._levels
-            self._zoom_axis(lo, max(hi, lo + 1))
+            self._zoom_axis(lo, max(hi, lo + self._scale.gap))
             self.draw_thumb()
 
     def show_frame(self, frame: np.ndarray, roi, binning: int, info: dict | None = None):
+        kind = "dff" if frame.dtype.kind == "f" else "counts"
+        if kind != self.kind:
+            self._set_kind(kind)
         if self.auto.isChecked():
             self._auto_levels(frame)
         self._frame = frame
@@ -444,7 +607,8 @@ class ImagePanel(QtWidgets.QWidget):
             return
         whole = self._rect == QtCore.QRectF(0, 0, *self.sensor_size)
         if whole or self.thumb.roi is not None:
-            self.thumb.set_image(self._frame, self._levels, full=whole and self.thumb.roi is None)
+            self.thumb.set_image(self._frame, self._levels, full=whole and self.thumb.roi is None,
+                                 gamma=self.curve.gamma)
 
     def _screen_step(self) -> int:
         """Image pixels for one screen pixel: more would be coloured in only to be thrown away."""

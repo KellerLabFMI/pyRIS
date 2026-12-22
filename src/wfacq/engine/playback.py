@@ -6,7 +6,9 @@ slow runs in the GUI thread:
   traces  the mean of the pixels in each region, for every frame: first about 500 frames spread
           over the recording, then all the others; all regions are read in one pass.
           With step > 1 only every step-th frame is read (kept as recorded, not averaged)
-Both stop while busy() is True. During a recording the engine lets them read only its finished files and
+  median  with show_dff(True): the median image of every channel, once per recording, from MEDIAN_FRAMES
+          frames spread over it; the frames are then given as dF/F (float32): divided by it, baseline 1
+All stop while busy() is True. During a recording the engine lets them read only its finished files and
 only while cameras and disk keep up; gentle() is then True and reading is held to GENTLE_BYTES_S.
 
 Regions are in frame pixels (column x, row y of the frame as stored), the same for every channel.
@@ -31,6 +33,7 @@ from .widfile import HEADER, WidReader, read_wii
 STAMP_PIXELS = 14
 FIRST_PASS = 500
 GENTLE_BYTES_S = 80e6
+MEDIAN_FRAMES = 101  # enough for the median of a pixel, and read in seconds from a long recording
 
 
 # ------------------------------------------------------------------ files
@@ -291,6 +294,16 @@ def divide_by_median(values: np.ndarray) -> np.ndarray:
     return values / median if median > 0 else np.full(len(values), np.nan)
 
 
+def dff_image(frame: np.ndarray, median: np.ndarray) -> np.ndarray:
+    """Each pixel divided by its own median over the recording, baseline 1, as divide_by_median() does for traces.
+    The time stamp and pixels without a positive median are shown as baseline."""
+    ok = median > 0
+    out = np.ones(frame.shape, dtype=np.float32)
+    np.divide(frame, median, out=out, where=ok, dtype=np.float32, casting="unsafe")
+    out[0, :STAMP_PIXELS] = 1.0
+    return out
+
+
 @dataclass
 class Trace:
     values: np.ndarray  # NaN: not computed yet, or a blank frame
@@ -329,6 +342,11 @@ class Player:
         self._want: int | None = None
         self._shown: _Shown | None = None
         self._traces: dict[tuple, Trace] = {}  # (channel number, region key) -> Trace
+        self._dff = False
+        self._medians: dict[int, np.ndarray] = {}  # channel number -> median image, of this recording
+        self._median_part = 0.0  # share that is computed
+        self._last_index = 0  # frame on screen
+        self._wake_median = threading.Event()
         self._wake_frame = threading.Event()
         self._wake_trace = threading.Event()
         self._new_regions = False
@@ -356,6 +374,28 @@ class Player:
             self._want = None
             self._shown = None
             self._traces = {}
+            self._medians = {}
+            self._median_part = 0.0
+            self._last_index = 0
+
+    def show_dff(self, on: bool) -> None:
+        """Give the frames as dF/F. Until the median image is ready they still come as counts."""
+        self._dff = bool(on)
+        self._wake_median.set()
+        self._again()
+
+    def _again(self) -> None:
+        """Load the frame on screen once more, unless another one is already asked for."""
+        with self._lock:
+            if self.recording is not None and self._want is None:
+                self._want = self._last_index
+        self._wake_frame.set()
+
+    def median_progress(self) -> float | None:
+        """Share of the median images that is computed, None when they are ready or not wanted."""
+        with self._lock:
+            ready = self.recording is None or len(self._medians) == len(self.recording.movies)
+            return None if ready or not self._dff else self._median_part
 
     @property
     def opening(self) -> bool:
@@ -368,7 +408,7 @@ class Player:
         self._wake_frame.set()
 
     def take_frames(self):
-        """(index, {channel number: frame}) once per loaded frame, else None."""
+        """(index, {channel number: frame}) once per loaded frame, else None. uint16: counts, float32: dF/F."""
         with self._lock:
             got, self._shown = self._shown, None
         return None if got is None else (got.index, got.frames)
@@ -401,13 +441,15 @@ class Player:
         self._closing = True
         self._wake_frame.set()
         self._wake_trace.set()
+        self._wake_median.set()
         for t in self._threads:
             t.join(timeout=5)
 
     # ---------------- threads
     def _start(self):
         if not self._threads:
-            for name, fn in (("playback", self._frame_loop), ("traces", self._trace_loop)):
+            for name, fn in (("playback", self._frame_loop), ("traces", self._trace_loop),
+                             ("median", self._median_loop)):
                 t = threading.Thread(target=fn, name=name, daemon=True)
                 t.start()
                 self._threads.append(t)
@@ -436,6 +478,7 @@ class Player:
                         if gen == self._generation:
                             self.recording, self._opening, self._want = rec, None, 0
                     self._wake_trace.set()
+                    self._wake_median.set()
                 except Exception as error:
                     with self._lock:
                         if gen == self._generation:
@@ -445,17 +488,69 @@ class Player:
             with self._lock:
                 rec, want, gen = self.recording, self._want, self._generation
                 self._want = None
+                if want is not None:
+                    self._last_index = want
+                medians = dict(self._medians) if self._dff else {}
             if rec is None or want is None:
                 continue
             try:
                 frames = {k: m.frame(want) for k, m in enumerate(rec.movies) if want < m.n}
+                n_read = sum(f.nbytes for f in frames.values())
+                if len(medians) == len(rec.movies):  # all channels change together
+                    frames = {k: dff_image(f, medians[k]) for k, f in frames.items()}
             except Exception as error:
                 self._error(f"Cannot read frame {want} of {rec.base}: {error}")
                 continue
             with self._lock:
                 if gen == self._generation:
                     self._shown = _Shown(want, frames)
-            self._pace(sum(f.nbytes for f in frames.values()))
+            self._pace(n_read)
+
+    def _median_loop(self):
+        while not self._closing:
+            with self._lock:
+                rec, gen = self.recording, self._generation
+                todo = [] if rec is None or not self._dff else [k for k in range(len(rec.movies))
+                                                                if k not in self._medians]
+            if not todo or self.busy():
+                self._wake_median.wait(0.5)
+                self._wake_median.clear()
+                continue
+            k = todo[0]
+            try:
+                image = self._median_image(rec.movies[k], gen, k / len(rec.movies), 1 / len(rec.movies))
+            except Exception as error:
+                self._error(f"dF/F images of {rec.movies[k].suffix}: {error}")
+                self._dff = False  # said once; the images stay in counts
+                continue
+            if image is None:
+                continue  # interrupted: a recording has started, or another file was opened
+            with self._lock:
+                if gen == self._generation:
+                    self._medians[k] = image
+            self._again()
+
+    def _median_image(self, movie: Movie, gen: int, done: float, share: float) -> np.ndarray | None:
+        use = np.flatnonzero(~movie.blank)
+        if not len(use):
+            raise ValueError("every frame is blank")
+        use = use[np.unique(np.linspace(0, len(use) - 1, min(len(use), MEDIAN_FRAMES)).round().astype(int))]
+        # a strip of lines from all frames at a time, so that little memory is needed; the compressed copy can
+        # only be read in whole frames
+        lines = movie.height if movie.path.suffix != ".wid" else \
+            int(np.clip(64e6 // (2 * movie.width * len(use)), 1, movie.height))
+        out = np.empty((movie.height, movie.width), dtype=np.float32)
+        for y0 in range(0, movie.height, lines):
+            y1 = min(movie.height, y0 + lines)
+            stack = np.empty((len(use), y1 - y0, movie.width), dtype=np.uint16)
+            for j, part in enumerate(movie.rows(use, y0, y1)):
+                if self._closing or self.busy() or gen != self._generation or not self._dff:
+                    return None
+                stack[j] = part
+                self._pace(part.nbytes)
+            out[y0:y1] = np.median(stack, axis=0, overwrite_input=True)
+            self._median_part = done + share * y1 / movie.height
+        return out
 
     def _next_traces(self):
         """(movie, frames still to read, [(key, region, trace)]) or None. First the overview of every

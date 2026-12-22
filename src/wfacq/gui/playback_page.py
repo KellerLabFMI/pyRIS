@@ -15,7 +15,7 @@ from PyQt6 import QtCore, QtWidgets
 
 from ..engine.config import resolve_path
 from ..engine.files import recording_folders
-from ..engine.playback import Region, divide_by_median, find_recordings
+from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
@@ -49,6 +49,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._n_files = 0  # finished files of the running recording
         self._drawn_state = None
         self._plot_t = 0.0
+        self._frame_text: dict[int, str] = {}  # panel number -> what its image is
         gap = SIZE["gap"]
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -160,6 +161,16 @@ class PlaybackPage(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(gap)
         row.addWidget(self.trace_status, 1)
+        row.addWidget(theme.label("Images"))
+        self.show_images = QtWidgets.QComboBox()
+        self.show_images.addItem("Counts", False)
+        self.show_images.addItem("dF/F", True)
+        self.show_images.setAccessibleName("Images")
+        self.show_images.setToolTip("dF/F: every pixel divided by its own median over the recording (baseline is 1), "
+                                    f"from {MEDIAN_FRAMES} frames spread over it. The files are not changed.")
+        self.show_images.currentIndexChanged.connect(
+            lambda _i: self.player.show_dff(self.show_images.currentData()))
+        row.addWidget(self.show_images)
         row.addWidget(theme.label("Traces"))
         self.show_kind = QtWidgets.QComboBox()
         for text, kinds in (("Mean and dF/F", KINDS), ("Mean", ("mean",)), ("dF/F", ("dff",))):
@@ -588,7 +599,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def _set_enabled(self):
         busy = self.player.busy()
         ready = self._rec is not None and not busy
-        for w in (self.play_btn, self.slider, self.frame_box, self.speed, self.keep, *self.shape_btns.values()):
+        for w in (self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.show_images, *self.shape_btns.values()):
             w.setEnabled(ready)
         self.delete_btn.setEnabled(ready and bool(self.regions))
         self.table.setEnabled(not busy)
@@ -633,7 +644,11 @@ class PlaybackPage(QtWidgets.QWidget):
             for k, frame in frames.items():
                 m = self._rec.movies[k]
                 self.panels[k].show_frame(frame, [0, 0, m.width, m.height], 1)
-                self.panels[k].info.setText(f"frame {index + 1}" + ("  blank" if m.blank[index] else ""))
+                self._frame_text[k] = f"frame {index + 1}" + ("  blank" if m.blank[index] else "")
+        part = self.player.median_progress()
+        waiting = "" if part is None else f"  dF/F: median image {100 * part:.0f}%"
+        for k, text in self._frame_text.items():
+            self.panels[k].info.setText(text + waiting)
         now = time.perf_counter()
         if now - self._plot_t > 0.25:
             self._plot_t = now

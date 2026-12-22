@@ -22,11 +22,6 @@ def test_exposure_setting_is_led_on_time_and_light_per_row():
     assert s.cycle_ticks == 2 * (900 + 541 + 1 + 100)
 
 
-def test_full_illumination_camera_exposure_is_the_setting():
-    s = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=ROI, illumination="full"), SENSOR)
-    assert s.ok and s.exposure_ticks == 900 and s.lit_ticks[0] == 900
-
-
 def test_enforce_fps_gives_max_exposure():
     s = solve(AcqParams(mode="minimal_crosstalk", enforce="fps", fps=25, guard_s=1e-3, roi=ROI), SENSOR)
     assert s.ok and s.cycle_ticks == 4000
@@ -124,10 +119,10 @@ def _check_rows(params, rows):
         for cam in s.cameras:
             own = [v for (ch, k, led), v in light.items() if ch == cam["channel"] and led == cam["led"]]
             other = [v for (ch, k, led), v in light.items() if ch == cam["channel"] and led != cam["led"]]
-            assert max(own) - min(own) < 1e-9, (params.illumination, jitter, own)  # every row the same light
+            assert max(own) - min(own) < 1e-9, (params.mode, jitter, own)  # every row the same light
             assert abs(own[0] - s.lit_ticks[cam["channel"]] / s.sample_rate_hz) < 1e-9
             assert own[0] > 0
-            assert all(v == 0 for v in other), (params.illumination, jitter, other)  # never the other LED
+            assert all(v == 0 for v in other), (params.mode, jitter, other)  # never the other LED
     return s
 
 
@@ -135,11 +130,9 @@ def test_minimal_crosstalk_every_row_same_light_and_no_other_led():
     for roi, rows in ((ROI, ROI.height), (None, SENSOR.height), (Roi(0, 1000, 2048, 48), 48)):
         for channels in ((), ((0, 0), (0, 1))):  # two cameras; one camera multiplexed
             for exposure in (2e-3, 9e-3, 15e-3):
-                for illum in ("auto", "global", "full"):
-                    p = AcqParams(mode="minimal_crosstalk", exposure_s=exposure, guard_s=1e-3, roi=roi,
-                                  channels=channels, illumination=illum)
-                    s = _check_rows(p, rows)
-                    assert s.lit_ticks[0] == round(exposure * 1e5)
+                p = AcqParams(mode="minimal_crosstalk", exposure_s=exposure, guard_s=1e-3, roi=roi, channels=channels)
+                s = _check_rows(p, rows)
+                assert s.lit_ticks[0] == round(exposure * 1e5)
             for fps in (20, 40):
                 p = AcqParams(mode="minimal_crosstalk", enforce="fps", fps=fps, guard_s=1e-3, roi=roi,
                               channels=channels)
@@ -147,26 +140,18 @@ def test_minimal_crosstalk_every_row_same_light_and_no_other_led():
                     _check_rows(p, rows)
 
 
-def test_same_light_per_row_gives_same_rate_either_way():
-    g = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=ROI, illumination="global"), SENSOR)
-    f = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=ROI, illumination="full"), SENSOR)
-    assert g.ok and f.ok and f.lit_ticks[0] == g.lit_ticks[0]
-    assert f.cycle_ticks == g.cycle_ticks + 2 * f.led_lead_ticks  # only the LED settle time differs
-
-
 def test_no_led_edge_inside_any_row_exposure():
-    """global: the whole LED pulse is inside every row's exposure (checked by equal light per row);
-    full and sequential: no edge of the row's own LED while any row exposes."""
+    """minimal crosstalk: the whole LED pulse is inside every row's exposure (checked by equal light per row);
+    sequential: no edge of the row's own LED while any row exposes."""
     from wfacq.engine.timing import led_edges_inside_rows
-    for mode, illum in (("minimal_crosstalk", "full"),):
-        for channels in ((), ((0, 0), (0, 1)), ((0, 0),)):
-            s = solve(AcqParams(mode=mode, exposure_s=9e-3, roi=ROI, channels=channels, illumination=illum), SENSOR)
-            assert s.ok, s.errors
-            assert s.led_lead_ticks == 10
-            for c in s.cameras:
-                assert led_edges_inside_rows(s, c["channel"], 0, s.readout_ticks + 1) == 0
-    g = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=ROI, illumination="global"), SENSOR)
-    for c in g.cameras:  # global: both edges are inside the time ALL rows expose
+    for channels in ((), ((0, 0), (0, 1)), ((0, 0),)):
+        s = solve(AcqParams(mode="sequential", exposure_s=9e-3, guard_s=0, roi=ROI, channels=channels), SENSOR)
+        assert s.ok, s.errors
+        assert s.led_lead_ticks == 10  # the LED settle time, also with a guard of 0
+        for c in s.cameras:
+            assert led_edges_inside_rows(s, c["channel"], 0, s.readout_ticks + 1) == 0
+    g = solve(AcqParams(mode="minimal_crosstalk", exposure_s=9e-3, roi=ROI), SENSOR)
+    for c in g.cameras:  # both edges are inside the time ALL rows expose
         (a, b), = [w for w in g.led_windows[c["led"]]]
         assert a >= c["trigger"] + g.readout_ticks + 1 and b <= c["trigger"] + g.exposure_ticks
 

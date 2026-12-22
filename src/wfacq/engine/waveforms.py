@@ -202,7 +202,7 @@ class Generator:
                 m = np.zeros(n, dtype=bool)
                 for a, b in wins:
                     m |= (ph >= a) & (ph < b)
-                # with full illumination the LED of the first frame is on a little before its trigger
+                # in sequential mode the LED of the first frame is on a little before its trigger
                 m &= valid | ((t < 0) & (t >= -self.led_lead))
                 if self.n_cycles is not None:  # and not on again for a frame that does not come
                     m &= t < self.n_cycles * s.cycle_ticks - self.led_lead

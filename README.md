@@ -70,12 +70,15 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   cameras at 100 Hz make 1.67 GB/s; the rest waits in memory and is written after the end ("Writing to disk"). Fine for
   short recordings, but memory fills up in long ones, so Acquire warns. The 1200 x 1108 region at 100 Hz
   (530 MB/s) and both alternating modes are well below the limit. Settings, Storage, "Speed of one drive".
+- **Contrast**: drag the two edges on the histogram for black and white, and the handle on the curve between them for the
+  gamma (up brightens dark parts, double click for a straight curve). Display only.
+- **dF/F images**: Playback, Images, "dF/F" shows every pixel divided by its median over the recording (baseline 1).
 - Settings, Display: show playback when a recording has ended (off by default).
 - Stop during a recording asks "Stop recording?" first (Keep recording, or Stop).
 
 There is one look, the lab style (dark grey, sky-blue accent, Source Sans 3 and JetBrains Mono, which
 come with `labstyle/`). To change it, change it in the lab-standards repo and copy the folder again;
-never edit `labstyle/` here. Images are shown in the colour of their channel (ch525 green, ch610 red), chosen with the colour button above each image.
+never edit `labstyle/` here. Images are shown in the colour of their channel (ch525 green, ch610 red), chosen with the colour button beside the histogram.
 
 ![Acquire while recording](docs/screenshots/acquire_rec.png)
 ![Playback with regions and traces](docs/screenshots/playback.png)
@@ -125,8 +128,7 @@ Times are per camera; the frame rate is the rate of each channel.
   set longer automatically (exposure + readout). A guard time (default 1 ms) separates one LED switching
   off from the next camera starting. No row of either camera sees the wrong LED and every row gets the
   same light. Cycle = 2 x (exposure + readout + guard): 9 ms on the 1200 x 1108 ROI gives 32.4 Hz per
-  channel, full frame 25 Hz. "LED light" can instead keep the camera exposure at the set value
-  and leave the LED on from the first row starting to the last row finishing.
+  channel, full frame 25 Hz.
 - **Sequential**: LED on, one guard later its camera exposes, LED off when the camera's last row has
   finished; at that moment the other LED switches on, and so on. The exposure you set is the camera
   exposure and the light every row integrates. Cycle = 2 x (guard + exposure + readout), so the frame rate

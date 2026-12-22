@@ -122,7 +122,6 @@ acquisition:
   binning: 1
   roi: null
   simultaneous_led: continuous
-  illumination: auto            # minimal crosstalk: global = auto (LED on for exactly exposure_ms while all rows expose) | full (camera exposure = exposure_ms, LED on first row to last row)
   duration_s: 60.0
   cameras_enabled:
   - true

@@ -271,3 +271,46 @@ def test_polygon_holds_the_pixels_whose_centre_is_inside():
     with pytest.raises(ValueError):
         Region.polygon("R", [(1, 1), (2, 2)])
     assert Region.polygon("R", [(0, 0), (9, 0), (9, 9)]).key != Region.polygon("R", [(0, 0), (9, 0), (0, 9), (9, 9)]).key
+
+
+@pytest.mark.parametrize("h5", [False, True])
+def test_dff_images_are_the_frames_divided_by_the_median_image(tmp_path, player, h5):
+    raw = _make(tmp_path, n=61, blank=(3,))
+    if h5:
+        from wfacq.engine.compression import compress_wid
+        for s in raw:
+            compress_wid(tmp_path / f"S1-T1_{s}.wid")
+            (tmp_path / f"S1-T1_{s}.wid").unlink()
+    player.open(find_recordings(tmp_path)[0])
+    _wait(lambda: player.recording)
+    player.request(7)
+    _wait(lambda: (got := player.take_frames()) and got[0] == 7 and got[1][0].dtype == np.uint16)
+    player.show_dff(True)  # the frame on screen comes again, as dF/F, once both medians are there
+    seen = []
+    _wait(lambda: seen.append(player.take_frames()) or (seen[-1] and seen[-1][1][0].dtype == np.float32))
+    index, frames = seen[-1]
+    assert index == 7 and player.median_progress() is None
+    for k, s in enumerate(raw):
+        ok = np.delete(raw[s], 3, axis=0)
+        want = raw[s][7] / np.median(ok, axis=0)
+        want[0, :STAMP_PIXELS] = 1
+        assert np.allclose(frames[k], want, rtol=1e-5)
+    player.show_dff(False)
+    _wait(lambda: (got := player.take_frames()) and np.array_equal(got[1][0], raw["ch525"][7]))
+
+
+def test_no_median_image_is_read_while_a_recording_needs_the_disk(tmp_path):
+    _make(tmp_path, n=61)
+    busy = [False]
+    p = Player(busy=lambda: busy[0])
+    try:
+        p.open(find_recordings(tmp_path)[0])
+        _wait(lambda: p.recording)
+        busy[0] = True
+        p.show_dff(True)
+        time.sleep(0.7)
+        assert not p._medians and p.median_progress() == 0
+        busy[0] = False
+        _wait(lambda: p.median_progress() is None)
+    finally:
+        p.shutdown()

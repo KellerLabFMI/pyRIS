@@ -47,23 +47,22 @@ time after the trigger. All rows expose together only in `[readout + one line, e
 | Mode | Camera B trigger | LED of each camera | Shortest cycle |
 |---|---|---|---|
 | simultaneous | with camera A | continuous, or only in the all-rows window | max(exp, readout) + overhead |
-| minimal crosstalk, illumination global (default) | half a cycle after A | on for exactly exp, in the all-rows window; camera exposure = exp + readout + one line | 2 x (exp + readout + one line + guard) |
-| minimal crosstalk, illumination full | half a cycle after A | LED settle before the first row starts, until the last row has finished; camera exposure = exp | 2 x (LED settle + exp + readout + one line + guard) |
+| minimal crosstalk | half a cycle after A | on for exactly exp, in the all-rows window; camera exposure = exp + readout + one line | 2 x (exp + readout + one line + guard) |
 | sequential | when camera A's last row has finished, plus the guard | guard before its camera starts, until that camera's last row has finished; then the next LED at once; camera exposure = exp | 2 x (guard + exp + readout + one line) |
 
 Sequential: one LED takes over from the other at the same clock tick, so the sample is never dark during a run.
 No row of any camera exposes from that tick until the guard is over. The guard counts as at least
 `led_limits.settle_us`. The first LED switches on one guard before the first trigger (the preroll is made long
-enough), and no LED comes on again after the last frame. Same rate and same light per row as minimal crosstalk
-global, but the sample is lit for guard + exp + readout per frame instead of exp. `Illumination` in the .wii is
+enough), and no LED comes on again after the last frame. Same rate and same light per row as minimal crosstalk,
+but the sample is lit for guard + exp + readout per frame instead of exp. `Illumination` in the .wii is
 `full`. With `blank_laser_during_led` a stimulation plan is refused, because no laser pulse would come out.
 
-No LED artifacts in the image, in any alternating mode. Global illumination: the whole LED pulse, both
+No LED artifacts in the image, in any alternating mode. Minimal crosstalk ("global" in the .wii): the whole LED pulse, both
 edges included, lies inside every row's exposure, so all rows integrate the identical pulse (a flash, as
-the pco manual recommends for rolling shutter). Full illumination: rows start one after
-the other while the LED is on, so the LED is switched on `led_limits.settle_us` (100 µs) before the first
+the pco manual recommends for rolling shutter). Sequential ("full"): rows start one after
+the other while the LED is on, so the LED is switched on one guard before the first
 row starts and off after the last row ends; no row contains an LED edge (`timing.led_edges_inside_rows`,
-checked for every schedule; sequential works the same way with the guard as lead). These rely on the LED output being steady while on; global does not.
+checked for every schedule). This relies on the LED output being steady while on; minimal crosstalk does not.
 
 Acquisition-active output (`board.acquisition_active_line`, default port0/line5): high from the
 first camera trigger until the last frame of the last camera has been read out, then low. It is low
@@ -78,10 +77,11 @@ After Stop there is one file less than planned, so the auxiliary program should 
 count. `_acq.json` keeps the line and the gap.
 
 `exp` (the exposure setting, `acquisition.exposure_ms`) is the LED light every row integrates per frame.
-With global illumination (default; `auto` means global) the LED is on for exactly `exp`, so the sample
+In minimal crosstalk the LED is on for exactly `exp`, so the sample
 is lit for 9 ms and every row integrates those 9 ms; the camera's own exposure time is derived
-(`exp + readout + one line`) so that a window with all rows exposing exists for any ROI. With `full` the
-camera exposure is `exp` and the LED stays on `exp + readout`. The .wii `ExpTime` and `Exposure_ms` are
+(`exp + readout + one line`) so that a window with all rows exposing exists for any ROI. In sequential mode
+the camera exposure is `exp` and the LED stays on for guard + `exp` + readout. (Minimal crosstalk had a second setting
+that worked like sequential; it was removed on 2026-12-22. `acquisition.illumination` in older settings is ignored.) The .wii `ExpTime` and `Exposure_ms` are
 `exp`; `Camera_exposure_ms` is the camera setting. In minimal-crosstalk and sequential mode no row of a camera is
 exposing while the other LED is on, and every row gets the same light. Every schedule is checked row by
 row against the LED windows before it is played (`timing.row_light`), and refused if any row would
@@ -339,6 +339,14 @@ after a restart because devices are opened at start.
   "Auto contrast" or dragging the histogram handles narrows both; "Full range" goes back.
 - dF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.
+- Playback, Images "dF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
+  median image comes from 101 frames spread evenly over the recording (blank ones left out), whatever the downsampling;
+  the traces use all shown frames, so the two baselines can differ slightly. It is computed once per recording in its
+  own thread, in strips of lines (11 s for two channels of 20,000 frames, 1200 x 1107), and waits during a recording like
+  all reading. Until then the images stay in counts. The time stamp pixels are shown as baseline. Limits start at 0.9 to
+  1.1 and are kept apart from those of the counts.
+- Gamma: the curve over the histogram is the brightness between black and white, `((v - lo) / (hi - lo)) ^ gamma`; its
+  handle sets 0.1 to 5, a double click goes back to 1. Display only: files, snapshots and traces keep the counts.
 - `camera_folders` gives each camera its own folder for movies, .wii and _frames.csv ("" = the save folder);
   _acq.json, stimulation and calibration files stay in the save folder, and _acq.json lists every movie's path.
   Free space is checked per drive. Playback puts the channels together again.

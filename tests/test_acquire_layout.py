@@ -136,3 +136,53 @@ def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(wind
     assert 190 < p._levels[0] < 250 and 850 < p._levels[1] < 910
     p.full_btn.click()
     assert p._levels == (0.0, MAX_COUNTS) and not p.auto.isChecked()
+
+
+def test_gamma_handle_bends_the_curve_and_the_colours_follow(window):
+    import numpy as np
+    from PyQt6 import QtCore, QtTest
+    w = window
+    p = w.panels[0]
+    ramp = np.linspace(0, 65535, 256 * 256).reshape(256, 256).astype(np.uint16)
+    p.set_color("grey")
+    p.show_frame(ramp, (0, 0, 2048, 2048), 8)
+    w.pump()
+
+    def shown():
+        p.img.render()
+        q = p.img.qimage.convertToFormat(p.img.qimage.Format.Format_RGB32)
+        return q.pixelColor(q.width() // 2, q.height() // 2).green()  # half of the white level
+    straight = shown()
+    port, left = p.hist_view.viewport(), QtCore.Qt.MouseButton.LeftButton
+    start = p.hist_view.mapFromScene(p.curve.mapToScene(p.curve.handle()))
+    levels = p._levels
+    QtTest.QTest.mouseMove(port, start)
+    w.pump(0.05)
+    QtTest.QTest.mousePress(port, left, pos=start)
+    for k in range(1, 11):
+        QtTest.QTest.mouseMove(port, start - QtCore.QPoint(0, k))
+        w.pump(0.03)
+    QtTest.QTest.mouseRelease(port, left, pos=start - QtCore.QPoint(0, 10))
+    w.pump()
+    g = p.curve.gamma
+    assert 0.2 < g < 0.8 and p._levels == levels  # black and white stay
+    assert shown() > straight + 20
+    assert p.hist.getLookupTable(ramp)[2048][1] == p.hist.gradient.getLookupTable(1024)[
+        int(np.rint((2048 / 4095) ** g * 1023))][1]
+    p.full_btn.click()
+    assert p.curve.gamma == g  # only the double click straightens it
+    p.curve.changed.emit(1.0)
+    assert shown() == straight
+
+
+def test_dff_images_have_their_own_limits(window):
+    import numpy as np
+    p = window.panels[0]
+    counts = np.full((64, 64), 1000, np.uint16)
+    p.show_frame(counts, (0, 0, 64, 64), 1)
+    p._set_levels(500.0, 2000.0)
+    p.show_frame(np.ones((64, 64), np.float32), (0, 0, 64, 64), 1)
+    assert p._levels == (0.9, 1.1) and p.full_btn.text() == "0.9 to 1.1"
+    p.auto.click()
+    p.show_frame(counts, (0, 0, 64, 64), 1)
+    assert p._levels == (500.0, 2000.0) and not p.auto.isChecked() and p.full_btn.text() == "Full range"
