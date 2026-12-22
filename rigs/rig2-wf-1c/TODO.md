@@ -4,13 +4,13 @@ Widefield engine, one camera with two light sources, recorded frame by frame in 
 
 Known:
 
-- Camera: pco.edge 4.2, the same as on rig1-wf-2c
+- Camera: pco.edge 4.2 on Camera Link, the same as on rig1-wf-2c
 - Light: LED 470 nm and LED 405 nm
 
 To do:
 
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` (is it the PC of rig2-2p?)
-- [ ] Camera serial number, and that it is the Camera Link version
+- [ ] Camera serial number
 - [ ] File suffix of the 405 nm channel: `ch405` was chosen here, because both channels may have the same emission
 - [ ] Is 405 nm the isosbestic control for GCaMP? Then no other emission filter is needed
 - [ ] LEDs: which line switches which one (TTL), highest switching rate

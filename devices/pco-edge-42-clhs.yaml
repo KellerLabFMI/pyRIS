@@ -1,0 +1,20 @@
+# pco.edge 4.2 CLHS: Camera Link HS over a fibre optic cable with LC connectors. Values from the user manual, 1.2 and 7.3.
+name: pco.edge 4.2 CLHS
+kind: camera
+driver: pco
+match: edge 4.2  # the interface tells it from the Camera Link version. CHECK on the rig
+settings:
+  camera:
+    interface: CLHS
+  sensor:
+    width: 2048
+    height: 2048
+    line_time_us: 9.68  # fast scan; the value that the camera reports is used when it does
+    dual_half_readout: true
+    roi_x_step: 16
+    roi_y_step: 2  # the camera takes single rows
+    roi_symmetric_vertical: false  # allowed, but a region in the middle of the sensor reads out faster
+    pixel_rate_hz: 274000000
+    timestamp: binary
+    readout_overlap: true
+    frame_overhead_us: 20

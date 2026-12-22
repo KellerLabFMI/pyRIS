@@ -25,7 +25,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "data" / "_screenshots"
 SIZE = (1920, 1010)  # a maximised window on a 1080p screen
-REGION = [424, 470, 1200, 1108]
+REGION = [420, 470, 1200, 1108]
 LEFT, NO = QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.MouseButton.NoButton
 EVENT = QtCore.QEvent.Type
 

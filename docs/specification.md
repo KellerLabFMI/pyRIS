@@ -60,10 +60,13 @@ GUI process (PyQt6, pyqtgraph)            engine/ has no Qt; usable from scripts
 | Row time | 9.76 µs, two halves at once | 12.136 µs, one block | 20.56 µs (16 bit), one block |
 | Readout, full frame | 10.0 ms | 24.9 ms | 24.7 ms |
 | Next exposure during the readout | yes | yes | no (`readout_overlap: false`) |
-| Region steps | 4 x 2, symmetric | 32 x 8 | 4 x 4 (to check) |
+| Region steps | 20 x 2, symmetric | 32 x 8 | 4 x 4 (to check) |
 | Trigger delay | 50 to 150 ns | 2 rows (24 µs); the exact value depends on the settings | not known |
 | Frame number from | time stamp in the pixels | time stamp in the pixels | metadata of the frame |
 | Source | user manual | user manual, data sheet | FiberQuest's measurements |
+
+pco.edge 4.2 CLHS (fibre optic): as the Camera Link version, with 9.68 µs per row, region steps 16 x 1, no symmetry needed,
+274 instead of 272 MHz. The driver takes the pixel rate of the camera nearest to the one in `devices/`, within 2 %.
 
 Prime 95B: rules from FiberQuest's tests: port 0, speed 1, gain 1 is the only 16 bit mode; clearing "Never"; ask the camera
 nothing but frames while it runs (its readout time, asked then, ends the run); all filters in the camera off, or no start.

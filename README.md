@@ -11,9 +11,9 @@ photometry engines are not written yet. Everything has been tested with simulate
 | Setup | What | Engine | State | To do |
 |---|---|---|---|---|
 | rig1-wf-2c | widefield, two pco.edge 4.2, two LEDs, opto laser with galvos | widefield | wiring entered, not yet run on the rig | [list](rigs/rig1-wf-2c/TODO.md) |
-| rig1-wf-optostim | widefield, one pco.edge 4.2, 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring not entered | [list](rigs/rig1-wf-optostim/TODO.md) |
+| rig1-wf-optostim | widefield, one pco.edge 4.2 (CLHS, to confirm), 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring not entered | [list](rigs/rig1-wf-optostim/TODO.md) |
 | rig1-wf-1c-4x | four widefield setups A to D on one computer, each with a pco.panda, its own USB NI board and a 470 nm LED | widefield, four times | simulated only, wiring not entered | [list](rigs/rig1-wf-1c-4x/TODO.md) |
-| rig2-wf-1c | widefield, one pco.edge 4.2, 470 and 405 nm | widefield | simulated only, wiring not entered | [list](rigs/rig2-wf-1c/TODO.md) |
+| rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, wiring not entered | [list](rigs/rig2-wf-1c/TODO.md) |
 | rig2-2p | two-photon | not written yet | cannot start | [list](rigs/rig2-2p/TODO.md) |
 | rig4-2p | two-photon | not written yet | cannot start | [list](rigs/rig4-2p/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](rigs/rig8-wf-2c/TODO.md) |

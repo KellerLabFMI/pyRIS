@@ -67,6 +67,19 @@ class PcoCamera(Camera):
         except Exception as error:
             return f"could not set SMA #4 ({error}): set Status Expos, first line, in Camware"
 
+    def _pixel_rate(self) -> int:
+        """The camera's own value next to the one in the settings; another one would change the readout time."""
+        want = int(self.cfg["sensor"]["pixel_rate_hz"])
+        if not self._pixel_rates:
+            return want
+        if not want:
+            return int(self._pixel_rates[0])  # the camera's default
+        near = min(self._pixel_rates, key=lambda r: abs(r - want))
+        if abs(near - want) > 0.02 * want:
+            raise RuntimeError(f"the camera has no pixel rate near {want / 1e6:.1f} MHz, only "
+                               f"{', '.join(f'{r / 1e6:.1f}' for r in self._pixel_rates)} MHz")
+        return int(near)
+
     def configure(self, roi, binning, exposure_s, mode, fps=20.0) -> None:
         self.roi = [int(v) for v in roi]
         self.binning = int(binning)
@@ -84,7 +97,7 @@ class PcoCamera(Camera):
             "delay time": 0.0,
             "roi": roi_pco,
             "timestamp": s.get("timestamp", "binary"),
-            "pixel rate": int(s["pixel_rate_hz"] or self._pixel_rates[0]),  # the first one is the camera's default
+            "pixel rate": self._pixel_rate(),
             "trigger": trigger,
             "acquire": "auto",
             "binning": (b, b, "sum"),

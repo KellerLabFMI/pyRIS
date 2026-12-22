@@ -4,7 +4,7 @@ Widefield engine, one camera with two light sources recorded in turn, and an opt
 
 Known:
 
-- Camera: pco.edge 4.2
+- Camera: pco.edge 4.2, not Camera Link but a network-type cable
 - Light: 470 nm and 530 nm
 - Laser: Coherent OBIS, aimed by a Thorlabs galvo scan head
 
@@ -15,7 +15,7 @@ To do:
 - [ ] Laser power over USB, or analog?
 - [ ] Galvo scan head: model, volts per degree, limits, park position outside the field of view
 - [ ] Shutter: is there one, on which line?
-- [ ] Camera serial number, and that it is the Camera Link version
+- [ ] Camera: entered as pco.edge 4.2 CLHS (fibre optic cable with LC plugs), because pco lists no pco.edge 4.2 with Ethernet, only USB 3.0, Camera Link and CLHS. Check the plug and the model name on the label. The serial number
 - [ ] File suffix of the 530 nm channel: `ch610` was chosen here, as for the red channel of rig1-wf-2c
 - [ ] One emission filter for both channels: does it pass both emissions?
 - [ ] Galvo calibration with the fluorescent slide

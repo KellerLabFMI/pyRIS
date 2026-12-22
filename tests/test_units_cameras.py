@@ -51,6 +51,18 @@ def test_camera_that_cannot_expose_during_readout_is_planned_slower():
     assert s.ok and s.fps == pytest.approx(40, abs=0.5)  # data sheet
 
 
+def test_pco_pixel_rate_is_one_that_the_camera_has():
+    from pyris.drivers.camera.pco_edge import PcoCamera
+    cfg = cfg_with("pco")
+    drivers.apply(cfg, "pco-edge-42-clhs")
+    cam = PcoCamera(cfg, 0)
+    cam._pixel_rates = [100_000_000, 273_900_000]
+    assert cam._pixel_rate() == 273_900_000
+    cam._pixel_rates = [95_333_333]
+    with pytest.raises(RuntimeError, match="no pixel rate near 274.0"):
+        cam._pixel_rate()
+
+
 class FakePrime:
     """What the driver uses of pyvcam.camera.Camera 2.3."""
     names, chip = ["PMPCIECam00"], "GS144BSI"

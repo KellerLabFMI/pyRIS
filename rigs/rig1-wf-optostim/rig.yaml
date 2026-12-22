@@ -7,7 +7,7 @@ rig:
   ready: false  # true once the wiring is entered; until then only simulated devices
 hardware:
   camera: auto
-  usual_camera: pco-edge-42-cl  # tried first, and simulated
+  usual_camera: pco-edge-42-clhs  # tried first, and simulated
   board: auto
   laser: auto
   opto: true  # Coherent OBIS, aimed by a Thorlabs galvo scan head
