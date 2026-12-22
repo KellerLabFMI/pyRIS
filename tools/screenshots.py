@@ -93,7 +93,7 @@ class Program:
         work.mkdir(parents=True)
         self.folder = work.relative_to(ROOT).as_posix()  # seen in the pictures, so without the path to it
         rig = yaml.safe_load((ROOT / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
-        rig.update(save_folder=self.folder, stack_id_file=f"{self.folder}/stackid.txt",
+        rig.update(save_folder=self.folder, test_stack_id_folder=f"{self.folder}/ids",
                    optics_file=f"{self.folder}/optics.yaml", min_free_disk_gb=1)
         rig.setdefault("calibration", {})["file"] = f"{self.folder}/calibration.yaml"
         rig["acquisition"]["roi"] = list(REGION)
@@ -474,7 +474,7 @@ def four_setups(shots: Path) -> None:
     source = rigs.rigs()[name]
     shared = yaml.safe_load(source.path.read_text(encoding="utf-8"))
     at = folder.relative_to(ROOT).as_posix()
-    shared.update(stack_id_file=f"{at}/stackid.txt", min_free_disk_gb=1)
+    shared.update(test_stack_id_folder=f"{at}/ids", min_free_disk_gb=1)
     shared["acquisition"].update(duration_s=6, binning=2)
     folder.mkdir()
     (folder / "rig.yaml").write_text(yaml.safe_dump(shared), encoding="utf-8")

@@ -2,6 +2,7 @@
 rig:
   title: Setup B
 save_folder: data/B
+current_stack_id_file: data/B/current_stackid.json
 board:
   device: Dev2  # its name in NI MAX. Not checked
 cameras:  # serial: tells which of the four cameras this is

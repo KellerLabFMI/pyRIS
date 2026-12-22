@@ -136,9 +136,12 @@ def _sections(cfg):
              _Field(("led_limits", "min_off_us"), "Shortest off time", "float", lo=0, hi=100000, decimals=0,
                     suffix=" µs")]
     return [
-        ("General", ("file_prefix", "stack_id_file", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
-            _Field(("stack_id_file",), "Stack number file"),
+            _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
+                   tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
+            _Field(("current_stack_id_file",), "File with the running stack ID",
+                   tip="Written before each recording starts, for an auxiliary program that records along."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             _Field(("hardware", "camera"), "Cameras", "choice", choices("camera")),
             _Field(("hardware", "board"), "Board", "choice", choices("board")),

@@ -19,6 +19,6 @@ To do:
 - [ ] Disk: 1.3 GB/s is more than one drive of 1 GB/s writes. Use binning, a smaller region, a lower rate, or a folder on another drive for two of the setups
 - [ ] LEDs: which line switches which one (TTL), highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
-- [ ] Save folder and stack ID file
+- [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS)
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now

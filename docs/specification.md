@@ -77,7 +77,7 @@ nothing but frames while it runs (its readout time, asked then, ends the run); a
   profiles, optics) is in the unit's folder.
 - One `Engine` and one `MainWindow` per unit, all in one program: with one unit that fails, the others run on. The engine
   knows nothing of units, except `other_needs`: the space that running recordings of the others will still take.
-- Stack IDs come from one counter file, which is locked while it is read and raised.
+- Stack IDs come from the same folder as those of all other setups (section 4a).
 - Record in the overview checks every ticked unit first (devices, timing, space on shared drives together) and starts all
   or none. The runs are started one after the other; the boards have no common clock.
 - Copy settings: `MainWindow.acquire_settings` / `use_acquire_settings`. To all ticked units or none: refused if one is
@@ -178,6 +178,16 @@ channels never swap. Without the log the camera counter still shows lost frames,
 trigger is invisible and, when multiplexed, swaps the channels of every later frame. Exposures
 without a trigger are reported. A log that is empty or runs short (output not wired) falls back
 to arrival order and says so.
+
+## 4a. Stack IDs (engine/stackid.py)
+
+- One file per number, 1000 per subfolder, in a folder on the NAS. A number is taken with `open(name, "x")` (create, or fail if
+  it exists), which the file server does in one step. Listing the highest subfolder only gives the first guess: an outdated
+  list costs another try, never a number twice.
+- The folder is never made by the program: a wrong path would start again at the first number.
+- `in_time`: a file server that is gone can hold a call for minutes, so the start of a recording gives up after 15 s.
+- Simulated devices never touch the lab's folder or the file for the auxiliary program.
+- Left for later: spare numbers on the computer for when the NAS is down.
 
 ## 5. Compression
 
@@ -468,12 +478,11 @@ after a restart because devices are opened at start.
 
 ## Long recordings in several files
 
-- `storage.max_file_min` (5 min): a longer recording continues in a new file with the next stack ID from the stack
-  number file. The board plays one waveform and the cameras run once for the whole recording; only the writer
+- `storage.max_file_min` (5 min): a longer recording continues in a new file with the next stack ID. The board plays one waveform and the cameras run once for the whole recording; only the writer
   thread of each camera changes files, at the same frame number in every channel (`engine/recorder.py`), so no
   frame, LED pulse or laser pulse is touched. A second thread flushes and describes the old file meanwhile.
-- The engine takes the next stack ID 30 s (or half a file) before it is needed, in a thread, because the number file
-  can be locked. If there is none after 3 s of waiting at the change, the recording ends with an error. An ID taken
+- The engine takes the next stack ID 30 s (or half a file) before it is needed, in a thread, because the file
+  server can be slow. If there is none after 3 s of waiting at the change, the recording ends with an error. An ID taken
   for a file that was not needed (stop just before the change) stays unused; the log says so. IDs whose files
   already exist are passed over.
 - Every file is like that of a recording started by hand: .wid, .wii, frames csv (frame from 0), `_acq.json`, and the

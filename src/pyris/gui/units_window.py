@@ -349,6 +349,10 @@ class UnitsWindow(QtWidgets.QMainWindow):
             except (RuntimeError, ValueError) as error:
                 problems.append(f"Setup {name}: {error}")
             needs += [(camera_folder(w.cfg, c), size) for c, (size, _) in w._loads.items()]
+        try:  # the folder is the same for all
+            next(iter(wins.values())).engine.check_stack_ids()
+        except (RuntimeError, OSError) as error:
+            problems.append(str(error))
         full = check_disks(needs, max(float(w.cfg["min_free_disk_gb"]) for w in wins.values()))
         if full:
             problems.append(full)

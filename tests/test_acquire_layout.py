@@ -20,7 +20,7 @@ def window(tmp_path):
     apply_plot_style()
     cfg = load_config(str(tmp_path / "none.yaml"))
     cfg["save_folder"] = str(tmp_path)
-    cfg["stack_id_file"] = str(tmp_path / "id.txt")
+    cfg["test_stack_id_folder"] = str(tmp_path / "ids")
     cfg["min_free_disk_gb"] = 0
     cfg["_path"] = str(tmp_path / "widefield.yaml")
     cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")

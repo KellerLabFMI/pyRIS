@@ -62,10 +62,10 @@ microscopes:
       splitter: Camera splitter 565 LP
       splitter_use: transmit
       emission: ET630/75m
-  laser_nm: 594
+  laser_nm: null
 sample:
   fluorophores:
     ch525: GCaMP6s / 6f (Ca-bound)
     ch610: jRGECO1a
-  opsin: ChrimsonR
+  opsin: null
 imported_spectra: []

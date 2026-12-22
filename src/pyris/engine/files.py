@@ -1,60 +1,12 @@
-"""Stack IDs, file names and the disk space check."""
+"""File names and the disk space check. Stack IDs: stackid.py."""
 
 from __future__ import annotations
 
 import os
 import shutil
-import sys
-import time
 from pathlib import Path
 
 from .config import resolve_path
-
-
-def next_stack_id(path) -> int:
-    """Read the number in the file, add one, write it back (locked), return it."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists():
-        path.write_text("0\n")
-    with open(path, "r+") as f:
-        _lock(f)
-        try:
-            text = f.read().strip() or "0"
-            new = int(text) + 1
-            f.seek(0)
-            f.write(f"{new}\n")
-            f.truncate()
-            f.flush()
-            os.fsync(f.fileno())
-        finally:
-            _unlock(f)
-    return new
-
-
-def _lock(f):
-    if sys.platform == "win32":
-        import msvcrt
-        for _ in range(50):
-            try:
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-                return
-            except OSError:
-                time.sleep(0.1)
-        raise RuntimeError(f"The stackID file {f.name} is locked by another program.")
-    import fcntl
-    fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-
-
-def _unlock(f):
-    if sys.platform == "win32":
-        import msvcrt
-        f.seek(0)
-        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-    else:
-        import fcntl
-        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
 def camera_folder(cfg: dict, camera: int) -> Path:

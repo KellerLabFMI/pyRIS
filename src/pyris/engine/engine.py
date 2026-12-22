@@ -23,12 +23,12 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import opto as opto_mod
+from . import opto as opto_mod, stackid
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
 from .config import has_opto, installed_cameras, resolve_path, rig_name, save_session
-from .files import camera_folder, check_disks, next_stack_id, recording_folders, recording_names
+from .files import camera_folder, check_disks, recording_folders, recording_names
 from .laser import MissingLaser, NoLaser
 from .playback import Player
 from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, channels_from_config, full_roi,
@@ -456,7 +456,8 @@ class Engine:
         OutputLines.from_config(self.cfg)  # line assignments are checked before anything is switched
         per_file = int(round(float(self.cfg["storage"].get("max_file_min", 5.0)) * 60 * sched.fps))
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
-        stack, names = self._new_files(self.cfg, chans)
+        stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans))
+        self._tell_auxiliary(self.cfg, names["base"], [stack])
         gen = Generator(sched, OutputLines.from_config(self.cfg), n_cycles, table, park_v=self.cfg["galvo"]["park_v"],
                         blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
                         power_analog=self._power_analog(), active_signal=True, recording_signal=True,
@@ -517,16 +518,47 @@ class Engine:
     READING_HOLD_S = 10.0
 
     def _new_files(self, cfg, chans) -> tuple[int, dict]:
-        """The next stack ID and the file names for it. A number whose files already exist (the counter
-        was set back) is passed over: recorded data is never written over."""
+        """The next stack ID and the file names for it. A number whose files already exist (test numbers in a
+        folder that has some) is passed over: recorded data is never written over."""
+        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
         while True:
-            stack = next_stack_id(resolve_path(cfg, cfg["stack_id_file"]))
+            if self.test_numbers:
+                folder = resolve_path(cfg, cfg["test_stack_id_folder"])
+                folder.mkdir(parents=True, exist_ok=True)
+                stack = stackid.take(folder, 1, info)
+            else:
+                stack = stackid.take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info)
             names = recording_names(cfg, stack, [e["suffix"] for e in chans], [e["camera"] for e in chans])
             movies = [names[f"wid{i}"] for i in range(len(chans))]
             if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"))) and not names["json"].exists():
                 names["folder"].mkdir(parents=True, exist_ok=True)
                 return stack, names
             self._msg(f"{names['base']} already exists: this stack ID is not used again.", "WARN")
+
+    @property
+    def test_numbers(self) -> bool:
+        """Not the lab's stack IDs: simulated devices, or no folder is entered yet."""
+        return self.simulated or not self.cfg["stack_id_folder"]
+
+    @property
+    def simulated(self) -> bool:
+        return any(drivers.is_simulated(self.cfg, k) for k in ("camera", "board"))
+
+    def check_stack_ids(self) -> None:
+        """Raises if the folder with the stack IDs cannot be reached."""
+        if not self.test_numbers:
+            folder = resolve_path(self.cfg, self.cfg["stack_id_folder"])
+            if not stackid.in_time(folder.is_dir):
+                raise RuntimeError(f"The folder with the stack IDs cannot be reached: {folder}")
+
+    def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
+        file = resolve_path(cfg, cfg["current_stack_id_file"])
+        if self.simulated:  # an auxiliary program on a real setup must not see it
+            file = resolve_path(cfg, cfg["save_folder"]) / "current_stackid_test.json"
+        try:
+            stackid.write_current(file, recording, rig_name(cfg), stack_ids)
+        except OSError as error:  # the recording does not depend on it
+            self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
 
     def _add_part(self, job, stack, names) -> dict:
         i = len(job["parts"])
@@ -569,8 +601,8 @@ class Engine:
         return out
 
     def _next_file(self, job) -> None:
-        """Get the stack ID of the next file early (30 s, or half a file), in a thread: the counter may be
-        locked for a moment by another program. A failure is tried again until the file is needed."""
+        """Get the stack ID of the next file early (30 s, or half a file), in a thread: the file
+        server may be slow. A failure is tried again until the file is needed."""
         if job.get("stop_requested") or len(job["parts"]) >= job["n_files"]:
             return
         r = job["reserve"]
@@ -584,7 +616,10 @@ class Engine:
 
             def get():
                 try:
-                    r["files"] = self._new_files(job["cfg"], job["channels"])
+                    files = self._new_files(job["cfg"], job["channels"])
+                    self._tell_auxiliary(job["cfg"], job["parts"][0]["names"]["base"],
+                                         [p["stack"] for p in job["parts"]] + [files[0]])
+                    r["files"] = files
                 except Exception as error:
                     r["retry"] = time.time() + 1
                     r["error"] = str(error)

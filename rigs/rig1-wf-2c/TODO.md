@@ -6,6 +6,7 @@ Two pco.edge 4.2 CL, LED 470 and LED 565, NI board. The software was built for t
 
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers`
 - [ ] Check every line in `rig.yaml` (`leds`, `board`) against the cables
+- [ ] `stack_id_folder`: the lab's folder on the NAS
 - [ ] Serial numbers of both cameras into `cameras` (channel ch525 first)
 - [ ] NI board model: make `devices/<model>.yaml` with the model as `match`, so that a wrong board is refused
 - [ ] The name the camera gives itself: does it contain "edge 4.2"? (otherwise change `match` in `devices/pco-edge-42-cl.yaml`)

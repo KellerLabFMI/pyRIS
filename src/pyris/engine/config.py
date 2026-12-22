@@ -17,7 +17,12 @@ DEFAULT_CONFIG_PATH = REPO_ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml"
 DEFAULTS: dict = {
     "save_folder": "data",
     "camera_folders": ["", ""],  # movies of camera 0, 1 in their own folders ("" = save_folder)
-    "stack_id_file": "data/stackid.txt",
+    # The folder on the NAS that all setups share, one file per number: see engine/stackid.py. Empty: not in production,
+    # test numbers of this computer from 1 on. Simulated devices always get test numbers.
+    "stack_id_folder": "",
+    "test_stack_id_folder": "data/stackid_test",
+    "stack_id_first": 100000,  # where an empty folder starts
+    "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py

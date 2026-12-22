@@ -1,0 +1,99 @@
+"""Stack IDs: one small file per number in a folder that all setups share (on the NAS).
+
+  <folder>/100/100000.json ... 100999.json
+  <folder>/101/101000.json ...
+
+Taking a number is creating its file with "create it, but fail if it exists". The file server does this in one step, so
+only one program can get a number, whatever the others do at that moment; there is no lock that could stay behind. The
+highest number in the folder is only the first guess. If it was out of date, creating fails and the next one is tried.
+
+  - Never delete these files: their numbers could be given out again.
+  - All setups use the same folder, not copies of it that are synchronised.
+  - A number that was taken and not used stays unused.
+"""
+
+from __future__ import annotations
+
+import datetime
+import getpass
+import json
+import os
+import socket
+import threading
+import time
+from pathlib import Path
+
+PER_FOLDER = 1000
+ANSWER_S = 15  # a file server that is gone can otherwise hold a program for minutes
+
+
+def _highest(folder: Path, suffix: str = "") -> int | None:
+    names = [e.name for e in os.scandir(folder)]
+    numbers = [int(n.removesuffix(suffix)) for n in names if n.endswith(suffix) and n.removesuffix(suffix).isdecimal()]
+    return max(numbers, default=None)
+
+
+def take(folder, first: int, info: dict | None = None) -> int:
+    """The next free number, from now on taken. first: where an empty folder starts."""
+    folder = Path(folder)
+    if not folder.is_dir():  # never made here: it would start again at the first number
+        raise RuntimeError(f"The folder with the stack IDs cannot be reached: {folder}")
+    number, block = int(first), _highest(folder)
+    if block is not None:
+        last = _highest(folder / str(block), ".json")
+        number = max(number, block * PER_FOLDER if last is None else last + 1)
+    note = json.dumps({**(info or {}), "computer": socket.gethostname(), "user": getpass.getuser(),
+                       "taken": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}, indent=1)
+    while True:
+        file = folder / str(number // PER_FOLDER) / f"{number}.json"
+        file.parent.mkdir(exist_ok=True)
+        try:
+            f = open(file, "x", encoding="utf-8")
+        except FileExistsError:  # another program was faster
+            number += 1
+            continue
+        try:
+            with f:
+                f.write(note)
+        except OSError:
+            pass  # the number is ours all the same; only the note about it is missing
+        return number
+
+
+def in_time(do, seconds: float = ANSWER_S):
+    """do() in a thread, so that a file server that does not answer cannot stop the program."""
+    out = {}
+
+    def run():
+        try:
+            out["value"] = do()
+        except Exception as error:
+            out["error"] = error
+    t = threading.Thread(target=run, name="stack ID", daemon=True)
+    t.start()
+    t.join(seconds)
+    if "error" in out:
+        raise out["error"]
+    if "value" not in out:
+        raise RuntimeError(f"The folder with the stack IDs did not answer within {seconds:g} s.")
+    return out["value"]
+
+
+def write_current(file, recording: str, setup: str, stack_ids: list[int]) -> None:
+    """For an auxiliary program that records along: the stack IDs of the running recording, one for each of its files so
+    far. The first is there before the recording trigger rises for the first time, each next one before it rises again,
+    so the n-th rise belongs to the n-th number. The file is always complete: it is replaced as a whole."""
+    file = Path(file)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    new = file.with_name(file.name + ".new")
+    new.write_text(json.dumps({"stack_ids": stack_ids, "recording": recording, "setup": setup,
+                               "written": datetime.datetime.now().astimezone().isoformat(timespec="milliseconds")},
+                              indent=1), encoding="utf-8")
+    for last in (False,) * 24 + (True,):
+        try:
+            os.replace(new, file)
+            return
+        except PermissionError:  # it is being read at this moment
+            if last:
+                raise
+            time.sleep(0.02)

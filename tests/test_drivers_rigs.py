@@ -97,7 +97,7 @@ def test_device_settings_win_but_are_not_kept_in_profiles(lab, tmp_path):
 
 def test_engine_with_a_missing_laser_still_starts(lab, tmp_path):
     cfg = cfg_with(laser="auto")
-    cfg.update(save_folder=str(tmp_path), stack_id_file=str(tmp_path / "id.txt"))
+    cfg.update(save_folder=str(tmp_path), test_stack_id_folder=str(tmp_path / "ids"))
     e = Engine(cfg)
     try:
         e.wait_ready()
@@ -130,7 +130,7 @@ def test_every_setup(name):
 def test_every_setup_records_with_simulated_devices(name, tmp_path):
     rig = rigs.rigs()[name]
     cfg = load_config(rig.path)
-    cfg.update(_simulate=True, save_folder=str(tmp_path), stack_id_file=str(tmp_path / "id.txt"), min_free_disk_gb=0,
+    cfg.update(_simulate=True, save_folder=str(tmp_path), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
                optics_file=str(tmp_path / "optics.yaml"))
     cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
     cfg["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0)

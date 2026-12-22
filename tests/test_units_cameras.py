@@ -186,7 +186,8 @@ def test_units_differ_only_in_what_their_file_says():
     assert list(rig.units) == ["A", "B", "C", "D"] and not rigs.rigs()["rig1-wf-2c"].units
     cfgs = {n: load_config(p) for n, p in rig.units.items()}
     assert {c["hardware"]["usual_camera"] for c in cfgs.values()} == {"pco-panda-42"}
-    assert len({c["stack_id_file"] for c in cfgs.values()}) == 1  # one counter
+    assert len({c["stack_id_folder"] for c in cfgs.values()}) == 1  # one folder for the numbers
+    assert len({c["current_stack_id_file"] for c in cfgs.values()}) == 4  # each its own running number
     for key in ("save_folder", "optics_file"):
         assert len({c[key] for c in cfgs.values()}) == 4
     assert all(len(c["leds"]) == 1 for c in cfgs.values())
@@ -220,7 +221,7 @@ def four(tmp_path):
     shutil.copytree(rigs.rigs()["rig1-wf-1c-4x"].path.parent, folder,
                     ignore=shutil.ignore_patterns("session.yaml", "settings.yaml", "profiles", "optics.yaml"))
     shared = yaml.safe_load((folder / "rig.yaml").read_text(encoding="utf-8"))
-    shared.update(stack_id_file=str(tmp_path / "id.txt"), min_free_disk_gb=0, simulation={"prerendered": True})
+    shared.update(test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, simulation={"prerendered": True})
     shared["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0, duration_s=1.0)
     (folder / "rig.yaml").write_text(yaml.safe_dump(shared), encoding="utf-8")
     for n in "ABCD":

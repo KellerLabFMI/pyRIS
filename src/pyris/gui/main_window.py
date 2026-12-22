@@ -663,6 +663,12 @@ class MainWindow(QtWidgets.QMainWindow):
         row = theme.side_by_side((self.online, 0), (self.delete_raw, 0), (self.live_rec, 0))
         row.addStretch(1)
         v.addLayout(row)
+        self.numbers_note = theme.Status(short=True)
+        if self.engine.test_numbers:
+            self.numbers_note.set("warning", "Test stack IDs" + (
+                "" if self.cfg.get("_simulate") else ": the lab's folder is not entered in Settings, General"))
+        self.numbers_note.setVisible(self.engine.test_numbers)
+        v.addWidget(self.numbers_note)
         self.live_note = theme.ElidedLabel()
         self.live_note.hide()
         v.addWidget(self.live_note)

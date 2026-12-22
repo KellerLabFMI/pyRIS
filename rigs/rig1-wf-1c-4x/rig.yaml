@@ -18,7 +18,6 @@ cameras:
 - {suffix: ch610, serial: 0, led: 0, installed: false}  # this setup has one camera
 leds:  # the line is the program's default, not checked against the wiring
 - {name: LED 470, do_line: port0/line2, suffix: ch525, center_nm: 470, fwhm_nm: 25}
-stack_id_file: data/stackid.txt  # one counter for all four, so no two files get the same number
 acquisition:
   channel_mode: single
   mode: simultaneous  # one LED: on during the whole recording

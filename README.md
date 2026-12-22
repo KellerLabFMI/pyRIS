@@ -162,7 +162,7 @@ one is lost) and frames waiting to be written.
 Below each image: the free space on the drive of that setup, how long it lasts, and the save folder. Setups that save to
 the same drive share it, so the time counts all ticked setups. The line at the top is for all ticked setups together.
 
-Each camera has its own files with its own stack ID, from one common counter, in its own folder (`data/A` to `data/D`).
+Each camera has its own files with its own stack ID, in its own folder (`data/A` to `data/D`).
 Each setup has its own board, so they start within about a second of each other but do not share a clock.
 
 ![Four setups](docs/screenshots/four_setups.png)
@@ -231,6 +231,36 @@ The pco.edge 4.2 is a rolling-shutter camera: its rows start one after the other
 (about 5.4 ms for 1108 rows, 10 ms for the full chip). All rows expose together only for
 exposure − readout, so in minimal-crosstalk mode the LED is lit for that long. A shorter ROI height
 reads out faster and gives more light. Full frame needs an exposure longer than 10 ms in this mode.
+
+## Stack IDs
+
+Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in `rig.yaml` (Settings, General):
+
+```
+<folder>/100/100000.json ... 100999.json
+<folder>/101/101000.json ...
+```
+
+- Taking a number is creating its file, which the NAS allows only once per name. So no two setups get the same number, and
+  no lock can be left behind. The file says which setup, computer and user took it, and when.
+- The numbers start at 100000 (`stack_id_first`) in an empty folder. **Never delete these files**, or numbers are given out
+  again. All setups must use the same folder, not synchronised copies of it.
+- pyRIS does not make the folder itself. If it cannot be reached, or does not answer within 15 s, no recording starts. There
+  are no spare numbers on the computer for that case yet.
+- A number that was taken but not used stays unused.
+- Without a folder, and always with simulated devices, pyRIS uses **test numbers** from 1 on, only for that computer
+  (`data/stackid_test`). The Acquire page then says "Test stack IDs".
+
+**For an auxiliary program that records along** (`current_stack_id_file`, by default `data/current_stackid.json`, one per
+setup): the stack IDs of the running recording, one for each of its files so far.
+
+```
+{"stack_ids": [100000, 100001], "recording": "S1-T100000", "setup": "rig1-wf-2c", "written": "2026-12-22T22:31:04.512+01:00"}
+```
+
+The first number is there before the recording trigger rises for the first time, each next one before it rises again. So
+the n-th rise belongs to the n-th number. `written` tells a new file from that of an earlier recording. An auxiliary
+program should open the file only briefly. If it cannot be written, the recording goes on with a warning.
 
 ## Output files
 
