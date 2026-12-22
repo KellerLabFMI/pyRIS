@@ -7,8 +7,8 @@ import time
 import numpy as np
 import pytest
 
-from wfacq.engine.playback import STAMP_PIXELS, Movie, Player, Recording, Region, find_recordings
-from wfacq.engine.widfile import WidWriter
+from pyris.engine.playback import STAMP_PIXELS, Movie, Player, Recording, Region, find_recordings
+from pyris.engine.widfile import WidWriter
 
 
 def _make(folder, base="S1-T1", n=1234, shape=(40, 60), suffixes=("ch525", "ch610"), blank=()):
@@ -88,14 +88,14 @@ def test_downsampled_traces_read_only_the_kept_frames(tmp_path, player):
 
 
 def test_dff_is_the_trace_divided_by_its_median():
-    from wfacq.engine.playback import divide_by_median
+    from pyris.engine.playback import divide_by_median
     x = np.array([100.0, 110, np.nan, 90, 100, 250])  # a blank frame does not count
     np.testing.assert_allclose(divide_by_median(x), x / 100)
     assert np.isnan(divide_by_median(np.zeros(5))).all() and len(divide_by_median(np.zeros(0))) == 0
 
 
 def test_h5_copy_plays_the_same(tmp_path):
-    from wfacq.engine.compression import compress_wid
+    from pyris.engine.compression import compress_wid
     data = _make(tmp_path, n=20, suffixes=("ch525",))
     compress_wid(tmp_path / "S1-T1_ch525.wid")
     assert find_recordings(tmp_path)[0]["channels"]["ch525"].endswith(".wid")
@@ -141,7 +141,7 @@ def test_damaged_recording_is_reported(tmp_path):
 @pytest.mark.parametrize("call, expected", [("workers import _high_priority as f", 0x80),
                                             ("compression import _set_low_priority as f", 0x4000)])
 def test_process_priority_takes_effect(call, expected):
-    code = (f"from wfacq.engine.{call}; f(); import ctypes; k = ctypes.WinDLL('kernel32'); "
+    code = (f"from pyris.engine.{call}; f(); import ctypes; k = ctypes.WinDLL('kernel32'); "
             "k.GetCurrentProcess.restype = ctypes.c_void_p; "
             "print(k.GetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess())))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
@@ -149,7 +149,7 @@ def test_process_priority_takes_effect(call, expected):
 
 
 def test_preview_never_disturbs_the_reader():
-    from wfacq.engine.workers import PreviewFeeder
+    from pyris.engine.workers import PreviewFeeder
 
     class Bad:
         def put(self, *a):
@@ -189,7 +189,7 @@ def test_preview_never_disturbs_the_reader():
 
 
 def test_each_camera_can_have_its_own_folder(tmp_path):
-    from wfacq.engine.files import check_disks, recording_folders, recording_names
+    from pyris.engine.files import check_disks, recording_folders, recording_names
     cfg = {"save_folder": str(tmp_path / "main"), "file_prefix": "S1-T", "camera_folders": ["", str(tmp_path / "b")],
            "cameras": [{"suffix": "ch525"}, {"suffix": "ch610"}]}
     n = recording_names(cfg, 7)
@@ -227,7 +227,7 @@ def test_recording_split_over_two_folders_plays_as_one(tmp_path):
 
 
 def test_a_recording_faster_than_the_drive_is_told(tmp_path):
-    from wfacq.engine import files
+    from pyris.engine import files
     cfg = {"save_folder": str(tmp_path), "camera_folders": [], "storage": {"disk_mb_per_s": 1000}}
     use = files.drive_use(cfg, {0: (240e9, 800e6), 1: (240e9, 800e6)})  # 5 min at 1.6 GB/s on one drive
     assert abs(use[0]["waits"] - 180e9) < 1e6
@@ -238,7 +238,7 @@ def test_drive_use_adds_up_cameras_on_one_drive(tmp_path, monkeypatch):
     import os
     from types import SimpleNamespace
 
-    from wfacq.engine import files
+    from pyris.engine import files
     cfg = {"save_folder": str(tmp_path / "a"), "camera_folders": ["", str(tmp_path / "b")], "cameras": [{}, {}]}
     loads = {0: (10, 1), 1: (20, 2)}
     use = files.drive_use(cfg, loads)
@@ -277,7 +277,7 @@ def test_polygon_holds_the_pixels_whose_centre_is_inside():
 def test_dff_images_are_the_frames_divided_by_the_median_image(tmp_path, player, h5):
     raw = _make(tmp_path, n=61, blank=(3,))
     if h5:
-        from wfacq.engine.compression import compress_wid
+        from pyris.engine.compression import compress_wid
         for s in raw:
             compress_wid(tmp_path / f"S1-T1_{s}.wid")
             (tmp_path / f"S1-T1_{s}.wid").unlink()

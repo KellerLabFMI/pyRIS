@@ -6,13 +6,13 @@ import time
 import pytest
 import yaml
 
-from wfacq import drivers, rigs
-from wfacq.engine import profiles
-from wfacq.engine.camera import Camera
-from wfacq.engine.config import DEFAULTS, complete, installed_cameras, load_config
-from wfacq.engine.engine import Engine
-from wfacq.engine.laser import Laser
-from wfacq.engine.waveforms import OutputLines
+from pyris import drivers, rigs
+from pyris.engine import profiles
+from pyris.engine.camera import Camera
+from pyris.engine.config import DEFAULTS, complete, installed_cameras, load_config
+from pyris.engine.engine import Engine
+from pyris.engine.laser import Laser
+from pyris.engine.waveforms import OutputLines
 
 
 def cfg_with(**hardware):
@@ -154,7 +154,7 @@ def test_every_setup_records_with_simulated_devices(name, tmp_path):
 def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path):
     from PyQt6 import QtWidgets
 
-    from wfacq.gui.profile_dialog import ProfileDialog
+    from pyris.gui.profile_dialog import ProfileDialog
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     known = rigs.rigs()
     d = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=False)
@@ -207,7 +207,7 @@ def _ni_with(monkeypatch, found):
 
 
 def test_ni_board_under_another_name_is_taken_only_if_it_is_the_defined_model(monkeypatch):
-    from wfacq.drivers.board.ni import NiBoard
+    from pyris.drivers.board.ni import NiBoard
 
     def opened(match):
         b = NiBoard(cfg_with())  # board.device: Dev1
@@ -232,7 +232,7 @@ def test_obis_port_is_found_and_a_wrong_laser_gets_no_settings(monkeypatch):
     import serial
     from serial.tools import list_ports
 
-    from wfacq.drivers.laser.obis import ObisLaser
+    from pyris.drivers.laser.obis import ObisLaser
     sent = []
 
     class Port:

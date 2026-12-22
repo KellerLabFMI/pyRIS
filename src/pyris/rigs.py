@@ -18,7 +18,7 @@ RIG_FOLDER = REPO_ROOT / "rigs"
 
 # engine: what a setup needs to acquire, as (engine class, window class); None: not written yet
 ENGINES = {
-    "widefield": ("wfacq.engine.engine:Engine", "wfacq.gui.main_window:MainWindow"),
+    "widefield": ("pyris.engine.engine:Engine", "pyris.gui.main_window:MainWindow"),
     "twophoton": None,
     "fiber": None,
 }

@@ -4,10 +4,10 @@ import copy
 
 import numpy as np
 
-from wfacq.engine.config import DEFAULTS
-from wfacq.engine.exposure_log import BLANK, ExposureMatcher, FrameAssigner, edge_ticks
-from wfacq.engine.timing import AcqParams, Roi, SensorModel, solve
-from wfacq.engine.waveforms import Generator, OutputLines
+from pyris.engine.config import DEFAULTS
+from pyris.engine.exposure_log import BLANK, ExposureMatcher, FrameAssigner, edge_ticks
+from pyris.engine.timing import AcqParams, Roi, SensorModel, solve
+from pyris.engine.waveforms import Generator, OutputLines
 
 ROI = Roi(424, 470, 1200, 1108)
 

@@ -23,5 +23,5 @@ The list of setups named rig4-2p twice; there is one folder until it is clear wh
 **Software**
 
 - [ ] Specification of the two-photon engine (`docs/`)
-- [ ] New kinds of devices in `src/wfacq/drivers/`: digitizer, scanner, focus, power; each with a simulated version
-- [ ] Engine and window, entered under `twophoton` in `src/wfacq/rigs.py`
+- [ ] New kinds of devices in `src/pyris/drivers/`: digitizer, scanner, focus, power; each with a simulated version
+- [ ] Engine and window, entered under `twophoton` in `src/pyris/rigs.py`

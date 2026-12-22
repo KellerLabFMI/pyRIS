@@ -11,14 +11,14 @@ import types
 import numpy as np
 import pytest
 
-from wfacq.drivers.board.ni import NiBoard
-from wfacq.drivers.board.simulated import SimulatedBoard
-from wfacq.engine.board import hand_outputs
-from wfacq.engine.config import REPO_ROOT, complete, load_config
-from wfacq.engine.engine import Engine
-from wfacq.engine.timing import AcqParams, Roi, SensorModel, solve
-from wfacq.engine.waveforms import Generator, OutputLines, SineGenerator, pulse_generator
-from wfacq.engine.widfile import WidReader
+from pyris.drivers.board.ni import NiBoard
+from pyris.drivers.board.simulated import SimulatedBoard
+from pyris.engine.board import hand_outputs
+from pyris.engine.config import REPO_ROOT, complete, load_config
+from pyris.engine.engine import Engine
+from pyris.engine.timing import AcqParams, Roi, SensorModel, solve
+from pyris.engine.waveforms import Generator, OutputLines, SineGenerator, pulse_generator
+from pyris.engine.widfile import WidReader
 
 
 def config(tmp_path, **hardware):
@@ -234,8 +234,8 @@ def test_laser_pulse_is_timed_by_the_board():
 
 # ------------------------------------------------------------------ faults
 def test_laser_stays_off_when_the_recording_cannot_start(tmp_path, start):
-    from wfacq.engine.calibration import GalvoCalibration, fit_map
-    from wfacq.engine.opto import OptoTarget, StimEvent
+    from pyris.engine.calibration import GalvoCalibration, fit_map
+    from pyris.engine.opto import OptoTarget, StimEvent
     e = start(config(tmp_path))
     v = np.array([[x, y] for x in (-1, 0, 1) for y in (-1, 0, 1)], float)
     p = v * 200 + 1024
@@ -302,7 +302,7 @@ def test_outputs_off_and_files_closed_when_the_program_is_killed(tmp_path):
         from pathlib import Path
         if __name__ == "__main__":
             from test_rig_options import config
-            from wfacq.engine.engine import Engine
+            from pyris.engine.engine import Engine
             e = Engine(config(Path({str(tmp_path)!r}))); e.wait_ready()
             e.start_recording(duration_s=60)
             t = time.time()
@@ -435,15 +435,15 @@ def test_ni_board_tasks(fake_ni, opto, analog_power):
     b._thread.join(20)
     assert ended == [None]
     tasks = {t.name: t for t in fake_ni if t.name}
-    do = tasks["wfacq_do"]
+    do = tasks["pyris_do"]
     want, _ = gen.chunk(0, gen.total_ticks)
     assert np.array_equal(np.concatenate(do.data)[:gen.total_ticks], want)
     if opto:
-        ao = tasks["wfacq_ao"]
+        ao = tasks["pyris_ao"]
         assert do.clock == "/Dev1/ao/SampleClock" and ao.clock == "own" and do.started < ao.started
         assert len(ao.chans) == (3 if analog_power else 2)
     else:
-        assert list(tasks) == ["wfacq_do"] and do.clock == "own"
+        assert list(tasks) == ["pyris_do"] and do.clock == "own"
     assert fake_ni[-1].data[-1] == 0 or opto  # everything low at the end
     b.set_static(leds={0: True})
     assert [t for t in fake_ni if t.chans == ["Dev1/port0"]][-1].data == [1 << 2]

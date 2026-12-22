@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "src" / "wfacq"
+SRC = ROOT / "src" / "pyris"
 
 
 def _files(folder):
@@ -20,7 +20,7 @@ def test_no_colour_codes_style_sheets_or_fonts_outside_labstyle():
 
 
 def test_engine_has_no_widgets_no_labstyle_and_no_gui_code():
-    pattern = re.compile(r"QtWidgets|labstyle|from \.\.gui|wfacq\.gui")
+    pattern = re.compile(r"QtWidgets|labstyle|from \.\.gui|pyris\.gui")
     found = [str(p.relative_to(ROOT)) for p in _files(SRC / "engine") + _files(SRC / "drivers") if pattern.search(p.read_text(encoding="utf-8"))]
     assert not found, found
 
@@ -42,7 +42,7 @@ def test_snapshot_png_is_16_bit_and_lossless(tmp_path):
 
     import numpy as np
 
-    from wfacq.engine.files import write_png16
+    from pyris.engine.files import write_png16
     frame = (np.arange(6 * 5, dtype=np.uint16).reshape(6, 5) * 2000 + 7).astype(np.uint16)
     write_png16(tmp_path / "a.png", frame)
     data = (tmp_path / "a.png").read_bytes()
@@ -55,7 +55,7 @@ def test_snapshot_png_is_16_bit_and_lossless(tmp_path):
 
 
 def test_channel_colours_follow_the_channel_name_or_the_choice():
-    from wfacq.gui import theme
+    from pyris.gui import theme
     assert [theme.default_color(s) for s in ("ch450", "ch525", "ch610", "cam0")] == ["blue", "green", "red", "grey"]
     cfg = {"display": {"channel_colors": {"ch525": "cyan", "ch610": "nonsense", "ch700": "#102030"}}}
     assert [theme.channel_color(cfg, s) for s in ("ch525", "ch610", "ch700")] == ["cyan", "red", "#102030"]

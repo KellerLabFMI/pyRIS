@@ -1,4 +1,4 @@
-"""What every device driver has in common. The drivers are in wfacq/drivers/."""
+"""What every device driver has in common. The drivers are in pyris/drivers/."""
 
 from __future__ import annotations
 

@@ -6,9 +6,9 @@ import time
 import numpy as np
 import pytest
 
-from wfacq.engine.exposure_log import BLANK
-from wfacq.engine.recorder import Recorder
-from wfacq.engine.widfile import WidReader
+from pyris.engine.exposure_log import BLANK
+from pyris.engine.recorder import Recorder
+from pyris.engine.widfile import WidReader
 
 
 def _part(tmp_path, index, n_out=1):

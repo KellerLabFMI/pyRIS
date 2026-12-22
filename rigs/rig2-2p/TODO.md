@@ -20,5 +20,5 @@ Needs the two-photon engine, which is not written yet. The program lists this se
 **Software**
 
 - [ ] Specification of the two-photon engine (`docs/`)
-- [ ] New kinds of devices in `src/wfacq/drivers/`: digitizer, scanner, focus, power; each with a simulated version
-- [ ] Engine and window, entered under `twophoton` in `src/wfacq/rigs.py`
+- [ ] New kinds of devices in `src/pyris/drivers/`: digitizer, scanner, focus, power; each with a simulated version
+- [ ] Engine and window, entered under `twophoton` in `src/pyris/rigs.py`

@@ -1,28 +1,28 @@
 # pyRIS
 
-Acquisition software for all imaging setups of the lab (repository KellerLabFMI/pyRIS, package `wfacq`). The widefield
+Acquisition software for all imaging setups of the lab (repository KellerLabFMI/pyRIS, package `pyris`). The widefield
 engine works; two-photon and fibre photometry are planned (`rigs/*/TODO.md`).
 Design and decisions: `docs/specification.md`. Read the relevant section before changing a module.
 
 ## Environment
 
-- uv, Python 3.12 (the `pco` package supports up to 3.12). `uv sync`, `uv run python -m wfacq.main` (or `uv run wfacq`), `uv run pytest`.
+- uv, Python 3.12 (the `pco` package supports up to 3.12). `uv sync`, `uv run python -m pyris.main` (or `uv run pyris`), `uv run pytest`.
 - Rig: `uv sync --extra hardware`. Never use the conda `defaults` channel (no license); conda-forge/bioconda only if conda is ever needed.
 
 ## Rules
 
 - The GUI follows the Keller lab GUI guidelines (see `AGENTS.md`). The look comes only from `labstyle/`
-  (an unchanged copy, never edited here); no colour codes, fonts or `setStyleSheet` in `src/wfacq/gui/`.
+  (an unchanged copy, never edited here); no colour codes, fonts or `setStyleSheet` in `src/pyris/gui/`.
   Red means error, data at risk or a destructive action, nothing else. Go through the guidelines checklist
   before calling GUI work finished.
 
-- `src/wfacq/engine/` has no Qt imports (tested). The GUI only shows engine data and sends commands.
+- `src/pyris/engine/` has no Qt imports (tested). The GUI only shows engine data and sends commands.
 - The board is the only clock. Never time triggers, LEDs or laser pulses with sleeps or Qt timers.
 - Frames go camera → queue → file in the camera process. Only the display may skip frames.
 - `.wid` files must stay byte-compatible with the lab format (see `engine/widfile.py`). Never modify raw data in `D:\RawData`.
 - Laser off and galvos parked on stop, error and close. Never exceed `laser.max_power_mw`; refuse, do not clip.
 - After a visible change of the GUI, run `tools/screenshots.py` and commit the pictures with the change.
-- Hardware is only touched in `src/wfacq/drivers/`, one file per kind of device. Settings of a device belong in
+- Hardware is only touched in `src/pyris/drivers/`, one file per kind of device. Settings of a device belong in
   `devices/`, wiring in `rigs/<setup>/rig.yaml`. Never fall back from missing hardware to a simulated device.
 - Do not guess hardware or wiring of a setup: what is not known goes into its `TODO.md`, and `ready` stays false.
 - Every device has a simulated version; keep them in step with the real ones.

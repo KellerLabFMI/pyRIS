@@ -283,7 +283,7 @@ class MainWindow(QtWidgets.QMainWindow):
         h.setProperty("kind", "bar")
         lay = QtWidgets.QHBoxLayout(h)
         simulated = " (simulated)" if self.cfg.get("_simulate") else ""
-        lay.addWidget(QtWidgets.QLabel((rig_name(self.cfg) or "Widefield acquisition") + simulated))
+        lay.addWidget(QtWidgets.QLabel(f"pyRIS {rig_name(self.cfg)}".strip() + simulated))
         self.state_dot = StatusDot("idle", "Idle")
         lay.addWidget(self.state_dot)
         self.counter = theme.label("", "numbers")

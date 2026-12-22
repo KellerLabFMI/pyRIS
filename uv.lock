@@ -305,6 +305,48 @@ wheels = [
 ]
 
 [[package]]
+name = "pyris"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "h5py" },
+    { name = "hdf5plugin" },
+    { name = "nidaqmx" },
+    { name = "numpy" },
+    { name = "pyqt6" },
+    { name = "pyqtgraph" },
+    { name = "pyserial" },
+    { name = "pyyaml" },
+]
+
+[package.optional-dependencies]
+hardware = [
+    { name = "pco" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "h5py" },
+    { name = "hdf5plugin" },
+    { name = "nidaqmx" },
+    { name = "numpy" },
+    { name = "pco", marker = "extra == 'hardware'" },
+    { name = "pyqt6" },
+    { name = "pyqtgraph" },
+    { name = "pyserial", specifier = ">=3.5" },
+    { name = "pyyaml" },
+]
+provides-extras = ["hardware"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
+
+[[package]]
 name = "pyserial"
 version = "3.5"
 source = { registry = "https://pypi.org/simple" }
@@ -409,45 +451,3 @@ sdist = { url = "https://files.pythonhosted.org/packages/d4/a4/bbf89623456fed491
 wheels = [
     { url = "https://files.pythonhosted.org/packages/2a/6c/4df62db7d535c9b55abf7dfc92f86f15234eb82f7f45ce9ffc2be9f70743/urllib3-2.8.1-py3-none-any.whl", hash = "sha256:12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435", size = 137362, upload-time = "2026-12-15T06:58:41.065Z" },
 ]
-
-[[package]]
-name = "wfacq"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "h5py" },
-    { name = "hdf5plugin" },
-    { name = "nidaqmx" },
-    { name = "numpy" },
-    { name = "pyqt6" },
-    { name = "pyqtgraph" },
-    { name = "pyserial" },
-    { name = "pyyaml" },
-]
-
-[package.optional-dependencies]
-hardware = [
-    { name = "pco" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "h5py" },
-    { name = "hdf5plugin" },
-    { name = "nidaqmx" },
-    { name = "numpy" },
-    { name = "pco", marker = "extra == 'hardware'" },
-    { name = "pyqt6" },
-    { name = "pyqtgraph" },
-    { name = "pyserial", specifier = ">=3.5" },
-    { name = "pyyaml" },
-]
-provides-extras = ["hardware"]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest" }]

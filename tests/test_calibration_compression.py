@@ -1,8 +1,8 @@
 import numpy as np
 
-from wfacq.engine.calibration import calibrate, find_spot, grid_points
-from wfacq.engine.compression import compress_wid, h5_to_wid, verify
-from wfacq.engine.widfile import WidWriter
+from pyris.engine.calibration import calibrate, find_spot, grid_points
+from pyris.engine.compression import compress_wid, h5_to_wid, verify
+from pyris.engine.widfile import WidWriter
 
 
 def test_calibration_recovers_map():

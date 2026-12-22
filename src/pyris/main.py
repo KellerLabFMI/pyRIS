@@ -1,4 +1,4 @@
-"""Start the acquisition program: `uv run python -m wfacq.main` (or `uv run wfacq`).
+"""Start the acquisition program: `uv run python -m pyris.main` (or `uv run pyris`).
 
 The setup is the one that names this computer in its rigs/<setup>/rig.yaml; otherwise the program asks.
 `--rig NAME` chooses a setup, `--simulate` runs it without hardware. `--config path.yaml` uses a settings file outside

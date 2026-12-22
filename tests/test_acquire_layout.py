@@ -12,9 +12,9 @@ def window(tmp_path):
     from PyQt6 import QtWidgets
 
     from labstyle import apply_plot_style, apply_style
-    from wfacq.engine.config import load_config
-    from wfacq.engine.engine import Engine
-    from wfacq.gui.main_window import MainWindow
+    from pyris.engine.config import load_config
+    from pyris.engine.engine import Engine
+    from pyris.gui.main_window import MainWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     apply_style(app)
     apply_plot_style()
@@ -62,7 +62,7 @@ def test_a_refused_schedule_is_told_in_full(window):
     w.pump()
     assert not w.rec_btn.isEnabled()
     assert w.left_scroll.verticalScrollBar().maximum() == 0
-    from wfacq.gui.theme import ElidedLabel
+    from pyris.gui.theme import ElidedLabel
     shown = [x for x in w.timing_status.findChildren(ElidedLabel) if x.isVisible() and x.text() in w._sched.errors]
     assert shown and all(x.wordWrap() for x in shown)
 
@@ -70,7 +70,7 @@ def test_a_refused_schedule_is_told_in_full(window):
 def test_a_long_text_ends_in_an_ellipsis_with_the_whole_text_as_tooltip(window):
     from PyQt6 import QtWidgets
 
-    from wfacq.gui.theme import ElidedLabel
+    from pyris.gui.theme import ElidedLabel
     lab = ElidedLabel("a long text that does not fit in here")
     lab.resize(60, 20)
     lab.show()
@@ -82,8 +82,8 @@ def test_a_long_text_ends_in_an_ellipsis_with_the_whole_text_as_tooltip(window):
 
 
 def test_page_list_shows_icons_and_can_show_names(window):
-    from wfacq.engine import profiles
-    from wfacq.gui.main_window import PAGES
+    from pyris.engine import profiles
+    from pyris.gui.main_window import PAGES
     w = window
     items = [w.nav.item(i) for i in range(w.nav.count())]
     assert len(items) == len(PAGES) and not any(i.icon().isNull() for i in items)
@@ -103,7 +103,7 @@ def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(wind
     import numpy as np
     from PyQt6 import QtCore, QtTest
 
-    from wfacq.engine.widfile import MAX_COUNTS
+    from pyris.engine.widfile import MAX_COUNTS
     w = window
     p = w.panels[0]
     frame = np.random.default_rng(0).integers(200, 900, (256, 256)).astype(np.uint16)

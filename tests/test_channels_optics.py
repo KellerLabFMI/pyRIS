@@ -2,9 +2,9 @@ import copy
 
 import numpy as np
 
-from wfacq.engine import optics as om
-from wfacq.engine.config import DEFAULTS
-from wfacq.engine.timing import AcqParams, Roi, SensorModel, channels_from_config, solve
+from pyris.engine import optics as om
+from pyris.engine.config import DEFAULTS
+from pyris.engine.timing import AcqParams, Roi, SensorModel, channels_from_config, solve
 
 SENSOR = SensorModel()
 ROI = Roi(424, 470, 1200, 1108)
@@ -96,7 +96,7 @@ def test_spectrum_csv_import(tmp_path):
 
 
 def test_shutters_in_waveform():
-    from wfacq.engine.waveforms import Generator, OutputLines
+    from pyris.engine.waveforms import Generator, OutputLines
     cfg = cfg_with("separate")
     cfg["board"]["recording_trigger_line"] = ""  # on line 6 by default
     cfg["shutters"] = [{"name": "Laser shutter", "line": "port0/line6", "mode": "auto", "covers": ["laser"],
@@ -115,8 +115,8 @@ def test_shutters_in_waveform():
 
 
 def test_simulated_board_shutter_blocks_light():
-    from wfacq.drivers.board.simulated import SimulatedBoard
-    from wfacq.engine.waveforms import Generator
+    from pyris.drivers.board.simulated import SimulatedBoard
+    from pyris.engine.waveforms import Generator
     cfg = cfg_with("separate")
     cfg["shutters"] = [{"name": "LED shutter", "line": "port0/line7", "mode": "manual", "covers": ["led:0"]}]
     b = SimulatedBoard(cfg)

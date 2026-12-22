@@ -7,12 +7,12 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from wfacq.drivers.camera import pco_edge as camera
-from wfacq.engine.calibration import GalvoCalibration, fit_map
-from wfacq.engine.config import load_config
-from wfacq.engine.opto import OptoPlan, OptoTarget, StimEvent, expand
-from wfacq.engine.timing import AcqParams, Roi, SensorModel, solve
-from wfacq.engine.waveforms import Generator, OutputLines
+from pyris.drivers.camera import pco_edge as camera
+from pyris.engine.calibration import GalvoCalibration, fit_map
+from pyris.engine.config import load_config
+from pyris.engine.opto import OptoPlan, OptoTarget, StimEvent, expand
+from pyris.engine.timing import AcqParams, Roi, SensorModel, solve
+from pyris.engine.waveforms import Generator, OutputLines
 
 CFG = load_config("does-not-exist.yaml")
 

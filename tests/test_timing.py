@@ -1,4 +1,4 @@
-from wfacq.engine.timing import AcqParams, Roi, SensorModel, solve, snap_roi
+from pyris.engine.timing import AcqParams, Roi, SensorModel, solve, snap_roi
 
 SENSOR = SensorModel()
 ROI = Roi(424, 470, 1200, 1108)  # like the existing 1200 x 1107 recordings, made symmetric
@@ -59,7 +59,7 @@ def test_sequential_signals_on_the_board():
     """The digital samples as the board plays them, from the preroll to the end."""
     import numpy as np
 
-    from wfacq.engine.waveforms import Generator, OutputLines
+    from pyris.engine.waveforms import Generator, OutputLines
     for guard in (1e-3, 40e-3):  # the second is longer than the usual preroll
         s = solve(AcqParams(mode="sequential", exposure_s=9e-3, guard_s=guard, roi=ROI), SENSOR)
         lines = OutputLines(camera_trigger=[0, 1], led=[2, 3], laser=None, marker=None, active=4)
@@ -143,7 +143,7 @@ def test_minimal_crosstalk_every_row_same_light_and_no_other_led():
 def test_no_led_edge_inside_any_row_exposure():
     """minimal crosstalk: the whole LED pulse is inside every row's exposure (checked by equal light per row);
     sequential: no edge of the row's own LED while any row exposes."""
-    from wfacq.engine.timing import led_edges_inside_rows
+    from pyris.engine.timing import led_edges_inside_rows
     for channels in ((), ((0, 0), (0, 1)), ((0, 0),)):
         s = solve(AcqParams(mode="sequential", exposure_s=9e-3, guard_s=0, roi=ROI, channels=channels), SENSOR)
         assert s.ok, s.errors

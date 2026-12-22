@@ -24,8 +24,8 @@ photometry engines are not written yet. Everything has been tested with simulate
 ```
 uv sync                    # development PC (simulated devices)
 uv sync --extra hardware   # rig PC: adds the pco package
-uv run wfacq               # the program
-uv run wfacq --rig rig2-wf-1c --simulate   # a certain setup, without hardware
+uv run pyris               # the program
+uv run pyris --rig rig2-wf-1c --simulate   # a certain setup, without hardware
 uv run pytest              # tests
 ```
 
@@ -43,8 +43,8 @@ its hardware. On any other PC it offers all setups, with simulated devices.
 |---|---|---|
 | `rigs/<setup>/rig.yaml` | which kinds of devices the setup has, how they are wired, start values | LED 470 is on port0/line2 |
 | `devices/<device>.yaml` | one device of the lab: its driver, how to recognise it, the settings that belong to it | pco.edge 4.2: 2048 x 2048, 9.76 µs per line |
-| `src/wfacq/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco_edge.py`, `ni.py`, `obis.py` |
-| `src/wfacq/rigs.py` | which engine and window a setup type uses | widefield |
+| `src/pyris/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco_edge.py`, `ni.py`, `obis.py` |
+| `src/pyris/rigs.py` | which engine and window a setup type uses | widefield |
 
 **Swapping a camera, board or laser** for another one of the lab needs no change: with `hardware: {camera: auto, ...}` the
 program tries the devices in `devices/` one after the other at the start, takes the first that answers with the right
@@ -55,7 +55,7 @@ What cannot say who it is has to be entered in `rig.yaml` when it is swapped: LE
 serial numbers of two equal cameras (otherwise nothing tells which one sees which channel).
 
 - **New device of a known maker**: copy a file in `devices/`.
-- **New maker**: one file in `src/wfacq/drivers/<kind>/` with a class that has its own `driver` name and the methods of
+- **New maker**: one file in `src/pyris/drivers/<kind>/` with a class that has its own `driver` name and the methods of
   `engine/camera.py`, `engine/board.py` or `engine/laser.py`; then its file in `devices/`. Nothing else has to be changed.
 - **New setup**: a folder in `rigs/` with `rig.yaml` and `TODO.md`. With `ready: false` it only runs simulated, so outputs
   whose wiring nobody has entered are never switched.
@@ -109,7 +109,7 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   (imaging, channels, folders, colours, devices, optics, experimenter), as one file in `profiles/` of the setup.
   The profile button in the top bar updates it, saves the present settings under a new name, or changes to
   another profile (the devices are then opened again). Closing asks when settings were changed. Mouse ID,
-  notes and the stimulation plan are never part of a profile. `uv run wfacq --profile NAME` skips the question.
+  notes and the stimulation plan are never part of a profile. `uv run pyris --profile NAME` skips the question.
 - **Long recordings** are split into files of 5 min (Settings, Storage), each with its own stack ID, without a gap
   between them. If a finished file has an error or more than 1 % lost frames, the recording ends. Finished files can
   be played while the next ones are recorded; playback pauses whenever the recording needs the time.
@@ -217,9 +217,9 @@ All files of one recording share the name `S1-T<stackID>`:
 Compress afterwards, or restore a `.wid`:
 
 ```
-uv run wfacq-compress D:\RawData\mirashre\SM_260818_001 --codec zstd
-uv run wfacq-compress --to-wid file.h5
-uv run wfacq-compress --plugin-path     # folder for MATLAB's HDF5_PLUGIN_PATH (zstd codec)
+uv run pyris-compress D:\RawData\mirashre\SM_260818_001 --codec zstd
+uv run pyris-compress --to-wid file.h5
+uv run pyris-compress --plugin-path     # folder for MATLAB's HDF5_PLUGIN_PATH (zstd codec)
 ```
 
 Design notes and the rationale for each choice: [docs/specification.md](docs/specification.md).

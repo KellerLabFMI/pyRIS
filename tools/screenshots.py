@@ -86,9 +86,9 @@ class Program:
     """One start of the program, with its own folder and simulated devices."""
 
     def __init__(self, work: Path, shots: Path, change=lambda rig: None):
-        from wfacq.engine.config import load_config
-        from wfacq.engine.engine import Engine
-        from wfacq.gui.main_window import MainWindow
+        from pyris.engine.config import load_config
+        from pyris.engine.engine import Engine
+        from pyris.gui.main_window import MainWindow
         self.work, self.shots = work, shots
         work.mkdir(parents=True)
         self.folder = work.relative_to(ROOT).as_posix()  # seen in the pictures, so without the path to it
@@ -128,7 +128,7 @@ class Program:
         print("  ", name, flush=True)
 
     def page(self, name: str, wait: float = 0.6) -> None:
-        from wfacq.gui.main_window import PAGES
+        from pyris.gui.main_window import PAGES
         self.w.nav.setCurrentRow(PAGES.index(name))
         pump(wait)
 
@@ -168,7 +168,7 @@ class Program:
 
 
 def acquire(p: Program) -> None:
-    from wfacq.gui import main_window
+    from pyris.gui import main_window
     w = p.w
     p.live(3)
     p.shot("acquire_live")
@@ -379,8 +379,8 @@ def modes(p: Program) -> None:
 
 def files_and_profiles(p: Program) -> None:
     """A recording split into files, and user profiles."""
-    from wfacq.engine import profiles
-    from wfacq.gui.profile_dialog import ProfileDialog
+    from pyris.engine import profiles
+    from pyris.gui.profile_dialog import ProfileDialog
     w = p.w
     p.page("Acquire")
     p.cfg["storage"]["max_file_min"] = 0.1  # 6 s
@@ -414,8 +414,8 @@ def files_and_profiles(p: Program) -> None:
 
 
 def small_rig(p: Program) -> None:
-    from wfacq import rigs
-    from wfacq.gui.profile_dialog import ProfileDialog
+    from pyris import rigs
+    from pyris.gui.profile_dialog import ProfileDialog
     known = rigs.rigs()
     start = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=True)
     start.list.setCurrentRow(0)

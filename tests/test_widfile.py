@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
-from wfacq.engine.widfile import WidReader, WidWriter, decode_pco_timestamp, encode_pco_timestamp, read_wii, write_wii
+from pyris.engine.widfile import WidReader, WidWriter, decode_pco_timestamp, encode_pco_timestamp, read_wii, write_wii
 
 
 def test_roundtrip_and_layout(tmp_path):

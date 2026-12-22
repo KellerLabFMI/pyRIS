@@ -6,16 +6,16 @@ The raw .wid is always written first, so compression can never cost frames:
             compresses what is already on disk. If it falls behind it simply finishes
             after the recording. The raw file stays until the copy is verified (and is
             only deleted when storage.delete_raw_after_verify is on).
-  posthoc   `wfacq-compress <file or folder>` does the same for finished recordings.
+  posthoc   `pyris-compress <file or folder>` does the same for finished recordings.
 
 Output: <name>.h5 with dataset 'frames' (n, n_lines, line_length) uint16, one chunk per
 frame, plus the .wii settings as attributes. Codecs:
   zstd   Blosc2 + zstd + bit shuffle (hdf5plugin); fast. On SM_260818_001 (ch525) every level
          gave 60-62 % of the .wid size (about 1.6x); level 1 is the sensible default.
          MATLAB needs the HDF5 plugin folder: setenv('HDF5_PLUGIN_PATH', <hdf5plugin.PLUGIN_PATH>)
-         before h5read (print it with `wfacq-compress --plugin-path`).
+         before h5read (print it with `pyris-compress --plugin-path`).
   gzip   built into every HDF5 reader, plain MATLAB h5read works; slower to write.
-`wfacq-compress --to-wid file.h5` restores the exact original .wid (verified byte for byte).
+`pyris-compress --to-wid file.h5` restores the exact original .wid (verified byte for byte).
 """
 
 from __future__ import annotations

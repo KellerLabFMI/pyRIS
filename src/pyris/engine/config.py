@@ -20,7 +20,7 @@ DEFAULTS: dict = {
     "stack_id_file": "data/stackid.txt",
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
-    "rig": {},  # title, engine, computers, ready: see wfacq/rigs.py
+    "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "optics_file": "config/optics.yaml",  # a rig file without this line keeps it in its own folder
     "hardware": {  # auto | simulated | name of a file in devices/ | name of a driver: see drivers/__init__.py
         "camera": "simulated",

@@ -102,8 +102,8 @@ class NiBoard(Board):
         chunk = int(self.rate * float(b["chunk_s"]))
         total = gen.total_ticks
         ao_names = self._ao_names()
-        do = nidaqmx.Task("wfacq_do")
-        ao = nidaqmx.Task("wfacq_ao") if ao_names else None
+        do = nidaqmx.Task("pyris_do")
+        ao = nidaqmx.Task("pyris_ao") if ao_names else None
         # one task owns the sample clock and is started last; everything else runs on that clock.
         # CHECK on a rig without opto: digital output on its own clock, and counters on do/SampleClock
         master = ao or do
@@ -115,7 +115,7 @@ class NiBoard(Board):
         try:
             from nidaqmx.constants import Edge
             for i, cam in enumerate(sorted(self._matchers)):
-                t = nidaqmx.Task(f"wfacq_exp{cam}")
+                t = nidaqmx.Task(f"pyris_exp{cam}")
                 counters[cam] = [t, 0, 0]  # task, samples read, last count
                 ch = t.ci_channels.add_ci_count_edges_chan(f"{self.dev}/{ctr_names[i]}", edge=Edge.RISING,
                                                            initial_count=0)

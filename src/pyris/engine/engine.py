@@ -88,13 +88,13 @@ class Engine:
         self.cam_cmd = [self.ctx.Queue() for _ in range(self.n_cams)]
         self.cam_proc = {}  # camera number: process, of the installed cameras
         for i in self.installed:
-            p = self.ctx.Process(target=camera_worker, name=f"wfacq-cam{i}", daemon=True,
+            p = self.ctx.Process(target=camera_worker, name=f"pyris-cam{i}", daemon=True,
                                  args=(cfg, i, self.cam_cmd[i], self.status_q, self.previews[i].name, max_px,
                                        self.trigger_queues[i], self.static_state, self.exposure_queues[i]))
             p.start()
             self.cam_proc[i] = p
         self.board_cmd = self.ctx.Queue()
-        self.board_proc = self.ctx.Process(target=board_worker, name="wfacq-board", daemon=True,
+        self.board_proc = self.ctx.Process(target=board_worker, name="pyris-board", daemon=True,
                                            args=(cfg, self.board_cmd, self.status_q,
                                                  self.trigger_queues if sim else [], self.static_state,
                                                  self.exposure_queues))
@@ -680,7 +680,7 @@ class Engine:
         job["compress"] = {}
         for c in channels:
             q = job["compress"][c] = self.ctx.Queue()
-            p = self.ctx.Process(target=online_queue, daemon=False, name=f"wfacq-compress{c}",
+            p = self.ctx.Process(target=online_queue, daemon=False, name=f"pyris-compress{c}",
                                  args=(q, st["codec"], int(st["level"]), bool(st["delete_raw_after_verify"]),
                                        self.status_q))
             p.start()

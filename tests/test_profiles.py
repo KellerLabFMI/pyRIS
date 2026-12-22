@@ -3,9 +3,9 @@
 import pytest
 import yaml
 
-from wfacq.engine import optics as om
-from wfacq.engine import profiles
-from wfacq.engine.config import load_config, save_overrides, save_session
+from pyris.engine import optics as om
+from pyris.engine import profiles
+from pyris.engine.config import load_config, save_overrides, save_session
 
 
 @pytest.fixture
