@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -24,6 +25,8 @@ SITE = "https://www.fpbase.org"
 MAX_BYTES = 30_000_000
 LIST_DAYS = 30  # the kept list is asked for again when it is older
 KINDS = {"P": "Protein", "D": "Dye"}
+# FPbase lists its few opsins among the dyes, without a mark
+OPSIN = re.compile(r"opsin|chrimson|chrmine|chronos|reachr|cochr|gtacr|jaws|archt|nphr", re.IGNORECASE)
 
 
 @dataclass
@@ -36,6 +39,10 @@ class Entry:
     page: str
     ex: int  # number of the excitation (or absorption) spectrum
     em: int | None
+
+    @property
+    def is_opsin(self) -> bool:
+        return bool(OPSIN.search(self.name))
 
     @property
     def label(self) -> str:

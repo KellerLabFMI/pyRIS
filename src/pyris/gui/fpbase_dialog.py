@@ -118,7 +118,8 @@ class FPbaseDialog(QtWidgets.QDialog):
         self.list.clear()
         for e in self._hits[:SHOWN]:
             self.list.addTopLevelItem(QtWidgets.QTreeWidgetItem(
-                [e.name, e.state, fpbase.KINDS[e.kind], "excitation, emission" if e.em else "excitation"]))
+                [e.name, e.state, "Opsin" if e.is_opsin else fpbase.KINDS[e.kind],
+                 "activation" if e.is_opsin else "excitation, emission" if e.em else "excitation"]))
         if self._hits:
             self.list.setCurrentItem(self.list.topLevelItem(0))
         if self._entries and not self._busy:

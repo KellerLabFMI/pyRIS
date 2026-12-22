@@ -258,7 +258,8 @@ thread, and never needed for a recording. One request gets the list of all spect
 is typed is not sent. "Add spectra" loads excitation (absorption if there is none) and emission of one state of a protein,
 or of a dye, as a CSV into `config/spectra/`, listed in `imported_spectra` of `optics.yaml`. The names end in "FPbase", so
 that they are not mixed up with the built-in ones. Proteins without a spectrum there are not found (jGCaMP8, December
-2026). Opsins are hardly there; the built-in ones stay.
+2026). The few opsins there (ChR2, Chrimson, Chronos, ChRmine) stand among its dyes; they are known by name
+(`fpbase.OPSIN`) and added as opsins, with the absorption or excitation as activation.
 
 Legends (gui/legend.py): a click on a name hides its curve and shows it again. Hidden names stay hidden when the plot is
 drawn again, until the program is closed. Only the display changes, not the assessment.

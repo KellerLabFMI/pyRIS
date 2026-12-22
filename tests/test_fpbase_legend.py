@@ -166,11 +166,12 @@ def test_spectra_from_fpbase_are_added_and_kept(tab, site):
     assert f"{name} emission" in _shown(t.plot)
     again = om.all_dyes(t.cfg, om.load_optics(t.cfg))[name]  # after the next start, without the network
     assert "fpbase.org/protein/gcamp6f" in again.source
-    # one without an emission spectrum must not break the assessment
+    # an opsin goes to the opsins, and the assessment uses it
     d.text.setText("chrimson")
     d.add_btn.click()
     until(lambda: "Chrimson (FPbase) was added" in d.status.text())
-    t.dye_boxes["ch525"].setCurrentText("Chrimson (FPbase)")
-    assert "Cannot assess" not in " ".join(str(r) for r in getattr(t.report, "_rows", []))
-    om.evaluate(t.cfg, t.optics, t.channels())
+    assert t.dye_boxes["ch525"].findText("Chrimson (FPbase)") < 0
+    t.opsin_box.setCurrentText("Chrimson (FPbase)")
+    assert om.evaluate(t.cfg, t.optics, t.channels())["opsin"].name == "Chrimson (FPbase)"
+    assert "Chrimson (FPbase) activation" in _shown(t.plot)
     d.close()

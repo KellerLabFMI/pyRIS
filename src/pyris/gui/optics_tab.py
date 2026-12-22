@@ -481,7 +481,8 @@ class OpticsTab(QtWidgets.QWidget):
         self._fpbase.open_with(text)
 
     def _fpbase_added(self, entry, file):
-        self._keep_spectrum(entry.label, "fluorophore", Path(file).name, f"measured, from FPbase: {entry.page}")
+        self._keep_spectrum(entry.label, "opsin" if entry.is_opsin else "fluorophore", Path(file).name,
+                            f"from FPbase: {entry.page}")
         self.explorer.search.clear()
         self.explorer.show_key(f"dye:{entry.label}")
         self.view_bar.setCurrentIndex(2)
