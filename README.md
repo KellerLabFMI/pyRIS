@@ -16,7 +16,7 @@ photometry engines are not written yet. Everything has been tested with simulate
 | rig2-wf-1c | widefield, one camera | widefield | simulated only, hardware not entered | [list](rigs/rig2-wf-1c/TODO.md) |
 | rig2-2p | two-photon | not written yet | cannot start | [list](rigs/rig2-2p/TODO.md) |
 | rig4-2p | two-photon | not written yet | cannot start | [list](rigs/rig4-2p/TODO.md) |
-| rig8-wf | widefield | widefield | simulated only, hardware not entered | [list](rigs/rig8-wf/TODO.md) |
+| rig8-wf-2c | widefield, two cameras | widefield | planned; simulated only | [list](rigs/rig8-wf-2c/TODO.md) |
 | rig8-fiber | fibre photometry | not written yet | cannot start | [list](rigs/rig8-fiber/TODO.md) |
 
 ## Start

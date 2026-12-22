@@ -1,8 +1,8 @@
-# rig8-wf: to do
+# rig8-wf-2c: to do
 
-Widefield engine. Number of cameras not known yet; `rig.yaml` has the program's default of two.
+Planned setup. Widefield engine, two cameras.
 
-- [ ] One or two cameras; opto stimulation or not (`cameras`, `hardware.opto`)
+- [ ] Opto stimulation or not (`hardware.opto`)
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` (is it the PC of rig8-fiber?)
 - [ ] Imaging camera: maker, model, interface, serial number. If it is not in `devices/`: a device file, and a driver if the maker is new
 - [ ] Light sources: names, wavelengths, how they are switched (TTL line), highest switching rate
