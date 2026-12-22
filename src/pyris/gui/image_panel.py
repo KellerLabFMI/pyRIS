@@ -108,9 +108,9 @@ class RoiThumbnail(QtWidgets.QWidget):
 
     SIDE = 130
 
-    def __init__(self, sensor=(1, 1), parent=None):
+    def __init__(self, sensor=(1, 1), parent=None, words="The recorded region on the whole sensor, the same for all channels"):
         super().__init__(parent)
-        self.setToolTip("The recorded region on the whole sensor, the same for all channels")
+        self.setToolTip(words)
         self.sensor, self.roi = (1, 1), None
         self._inset = self._full = None  # QImage, 8 bit grey
         self._t = 0.0
@@ -341,7 +341,7 @@ class ImagePanel(QtWidgets.QWidget):
     color_chosen = QtCore.pyqtSignal(str, str)
 
     def __init__(self, title: str, sensor_size=(2048, 2048), parent=None, corner_thumbnail=False,
-                 vertical_lut=False):
+                 vertical_lut=False, kind="counts"):
         super().__init__(parent)
         self.sensor_size = sensor_size
         lay = QtWidgets.QVBoxLayout(self)
@@ -419,8 +419,10 @@ class ImagePanel(QtWidgets.QWidget):
         self.curve.finished.connect(self.draw_thumb)
         top_count = float(MAX_COUNTS)
         self._scales = {"counts": _Scale((0.0, top_count), (0.0, top_count), 1.0),
+                        "int16": _Scale((0.0, 32767.0), (-4000.0, 32767.0), 1.0),  # two-photon: can be below 0
                         "dff": _Scale((0.9, 1.1), (0.0, 3.0), 0.001)}
-        self.kind = "counts"
+        self._scales["int16"].auto = True  # signals are a small part of the range
+        self.kind = kind
         self._use_scale()
         self._frame, self._rect, self._step = None, None, 1  # newest frame in full, its place on the sensor
         self._levels = (0.0, float(MAX_COUNTS))
@@ -429,6 +431,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.hist.region.sigRegionChanged.connect(self._region_changed)
         self.hist.region.sigRegionChangeFinished.connect(self._region_finished)
         self.full_range()
+        self.auto.setChecked(self._scale.auto)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(theme.SIZE["gap"])
         row.addWidget(self.glw if vertical_lut else self.hist_view, 1)
@@ -544,6 +547,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.hist.vb.setLimits(**{low: lo - 0.03 * (hi - lo), high: hi + 0.03 * (hi - lo)})
         a, b = s.full
         words = f"{a:g} to {b:g} dF/F (baseline 1)" if self.kind == "dff" else \
+            "0 to 32,767, the largest value of the digitizer" if self.kind == "int16" else \
             f"0 to {MAX_COUNTS:,} counts, the largest value the camera can report"
         self.full_btn.setText(f"{a:g} to {b:g}" if self.kind == "dff" else "Full range")
         self.full_btn.setToolTip(f"Show {words}")
@@ -622,7 +626,7 @@ class ImagePanel(QtWidgets.QWidget):
             self.draw_thumb()
 
     def show_frame(self, frame: np.ndarray, roi, binning: int, info: dict | None = None):
-        kind = "dff" if frame.dtype.kind == "f" else "counts"
+        kind = {"f": "dff", "i": "int16"}.get(frame.dtype.kind, "counts")
         if kind != self.kind:
             self._set_kind(kind)
         if self.auto.isChecked():
@@ -636,7 +640,8 @@ class ImagePanel(QtWidgets.QWidget):
         if info is not None:
             sat = info.get("saturated", 0)
             txt = f"frame {info.get('frame', 0)}"
-            self.info.setToolTip(f"Camera image counter {info.get('counter', 0)}")
+            if self.kind == "counts":
+                self.info.setToolTip(f"Camera image counter {info.get('counter', 0)}")
             if sat:
                 txt += f"  {sat} saturated px"
             self.info.setText(txt)

@@ -19,6 +19,7 @@ import queue
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 from .. import stackid
 from ... import drivers
@@ -84,6 +85,7 @@ class TwoPhotonEngine:
                                    args=(cfg, self.commands, self.status_q, self._steps, [p.name for p in self.previews],
                                          max_px, self.world))
         self.process.start()
+        self.nm_range = (float(cfg["imaging_laser"]["min_nm"]), float(cfg["imaging_laser"]["max_nm"]))
         self.links = {k: self._link(k) for k in self.kinds if k not in ("scanner", "digitizer")}
 
     # ------------------------------------------------------------------ devices
@@ -93,7 +95,7 @@ class TwoPhotonEngine:
             dev, _, found = drivers.connect(self.cfg, kind, **links)
             drivers.apply(self.cfg, found)
             if kind == "imaging_laser":  # the range that the laser itself gave
-                self.cfg[kind].update({k: dev.d[k] for k in ("min_nm", "max_nm")})
+                self.nm_range = (float(dev.d["min_nm"]), float(dev.d["max_nm"]))
             return dev
         read = (lambda d: {**d.position(), "axes": d.axes}) if kind == "stage" else (lambda d: d.status())
         return Link(NAMES[kind], connect, read, {"stage": 0.1, "power": 0.1}.get(kind, 0.5))
@@ -129,6 +131,11 @@ class TwoPhotonEngine:
             if not s["connected"]:
                 raise RuntimeError(f"{NAMES[k]}: not connected{': ' + s['error'] if s['error'] else ''}. "
                                    "Check it on the Devices page.")
+
+    @property
+    def sensor(self):
+        """The full field, as the pages that all engines share ask for it."""
+        return SimpleNamespace(width=int(self.cfg["scan"]["pixels"]), height=int(self.cfg["scan"]["lines"]))
 
     @property
     def simulated(self) -> bool:
@@ -304,7 +311,8 @@ class TwoPhotonEngine:
     def update_display(self) -> None:
         """After a change of the averaging, the layer on screen, or the live view during recording."""
         if self.job:
-            self.commands.put(("display", self._display()))
+            more = {} if self.regions else {"regions": self._in_frame(self.job["scan"]), "key": self.traces.key}
+            self.commands.put(("display", self._display(**more)))
 
     def set_live_during_recording(self, on: bool) -> None:
         self.cfg["display"]["live_during_recording"] = bool(on)
@@ -318,7 +326,9 @@ class TwoPhotonEngine:
             self.commands.put(("display", self._display(regions=self._in_frame(self.job["scan"]), key=key)))
 
     def _in_frame(self, scan) -> list:
-        return [moved(r, -scan.roi[0], -scan.roi[1]) for r in self.regions]
+        _, _, w, h = scan.roi
+        return [moved(r, -scan.roi[0], -scan.roi[1]) for r in self.regions] or \
+            [Region("Whole image", "rect", w / 2, h / 2, width=w, height=h, layer=self.layer)]
 
     def latest_frame(self, i: int):
         got = self.previews[i].get(self._seq[i])

@@ -7,6 +7,7 @@ for frames and traces on a timer. While a recording runs, playback waits.
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -16,14 +17,15 @@ from PyQt6 import QtCore, QtWidgets
 from ..engine.config import resolve_path
 from ..engine.files import recording_folders
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
+from ..engine.twophoton.rois import load_rois, moved, save_rois
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
 from .image_panel import ImagePanel, RoiThumbnail
+from .regions import SHAPES, dragged, next_name, reshaped, shape_buttons
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
-SHAPES = {"rect": "Rectangle", "circle": "Circle", "polygon": "Polygon"}
 KEEP_PERCENT = (100, 50, 25, 10, 5, 2, 1)  # of the frames; 1 % is the default
 
 
@@ -36,7 +38,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.engine = engine
         self.player = engine.player
         self.regions: list[Region] = []
-        self._n_regions = 0
+        self._other_layers: dict[int, list] = {}  # ROIs on the piezo layers that are not on screen
         self._step = 100  # every step-th frame is played and used for the traces
         self._drawing = None  # shape being drawn; stays on until switched off
         self._rec = None  # the recording on screen
@@ -49,6 +51,9 @@ class PlaybackPage(QtWidgets.QWidget):
         self._n_files = 0  # finished files of the running recording
         self._drawn_state = None
         self._plot_t = 0.0
+        self._frames: dict = {}  # on screen
+        self._shown = None  # ((folder, base), layer) of the ROIs
+        self._note = ""
         self._frame_text: dict[int, str] = {}  # panel number -> what its image is
         gap = SIZE["gap"]
         lay = QtWidgets.QHBoxLayout(self)
@@ -83,14 +88,8 @@ class PlaybackPage(QtWidgets.QWidget):
         p = theme.Panel("ROI")
         body = theme.body_layout(p)
         row = QtWidgets.QHBoxLayout()
-        self.shape_btns = {}
-        for shape, words in SHAPES.items():
-            b = self.shape_btns[shape] = QtWidgets.QPushButton()
-            b.setIcon(theme.shape_icon(shape))
-            b.setCheckable(True)
-            b.setAccessibleName(f"Draw {words.lower()}")
-            b.setToolTip(f"Draw {words.lower()} ROIs. Stays on for several; click again to stop drawing.")
-            b.clicked.connect(lambda on, s=shape: self._set_drawing(s if on else None))
+        self.shape_btns = shape_buttons(self._set_drawing)
+        for b in self.shape_btns.values():
             row.addWidget(b)
         self.delete_btn = QtWidgets.QPushButton()
         self.delete_btn.setIcon(icon("trash"))
@@ -98,6 +97,17 @@ class PlaybackPage(QtWidgets.QWidget):
         self.delete_btn.setToolTip("Delete the ROI selected in the list. The recording is not changed.")
         self.delete_btn.clicked.connect(self._delete_region)
         row.addStretch(1)
+        self.load_rois_btn = QtWidgets.QPushButton("Load")
+        self.load_rois_btn.setIcon(icon("folder-open"))
+        self.load_rois_btn.setToolTip("Load ROIs from a _rois.json file. They replace the present ones.")
+        self.load_rois_btn.clicked.connect(self._choose_rois)
+        self.save_rois_btn = QtWidgets.QPushButton("Save")
+        self.save_rois_btn.setIcon(icon("floppy-disk"))
+        self.save_rois_btn.setToolTip("Save the ROIs with the images on screen as reference. The recording is not changed.")
+        self.save_rois_btn.clicked.connect(self._save_rois)
+        for b in (self.load_rois_btn, self.save_rois_btn):  # two-photon recordings only
+            b.hide()
+            row.addWidget(b)
         row.addWidget(self.delete_btn)
         body.addLayout(row)
         self.hint = theme.label("", "secondary", wrap=True)
@@ -138,6 +148,13 @@ class PlaybackPage(QtWidgets.QWidget):
         self.time_label = theme.label("", "numbers")
         self.time_label.setMinimumWidth(170)
         bar.addWidget(self.time_label)
+        self.layer_label = theme.label("Layer")
+        self.layer = QtWidgets.QComboBox()
+        self.layer.setToolTip("Piezo layer. Each layer has its own ROIs.")
+        self.layer.currentIndexChanged.connect(self._layer_chosen)
+        for w in (self.layer_label, self.layer):
+            w.hide()
+            bar.addWidget(w)
         bar.addWidget(theme.label("Downsample to"))
         self.keep = QtWidgets.QComboBox()
         for pct in KEEP_PERCENT:
@@ -266,7 +283,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _choose_file(self):
         folder = str(resolve_path(self.engine.cfg, self.engine.cfg["save_folder"]))
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open recording", folder, "Recordings (*.wid *.h5)")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open recording", folder, "Recordings (*.wid *.h5 *.bin)")
         if path:
             self.table.clearSelection()
             self.open(path)
@@ -283,8 +300,40 @@ class PlaybackPage(QtWidgets.QWidget):
         self.status.set("idle", f"Opening {name}")
         self._set_enabled()
 
+    def _layer_chosen(self, i):
+        if self._rec is not None and i not in (-1, self._rec.layer):
+            self.open({**self._rec.entry, "layer": i})
+
+    def _show_layer(self, rec):
+        """The ROIs of this piezo layer; those of the others wait."""
+        same = self._shown is not None and self._shown[0] == (str(rec.folder), rec.base)
+        if same and self._shown[1] != rec.layer:
+            self._other_layers[self._shown[1]] = self.regions
+            self.regions = self._other_layers.pop(rec.layer, [])
+        elif not same:
+            self._other_layers = {}
+            self.regions = [replace(r, layer=rec.layer) for r in self.regions]
+        self._shown = ((str(rec.folder), rec.base), rec.layer)
+        self.layer.blockSignals(True)
+        self.layer.clear()
+        self.layer.addItems([f"{k + 1} of {rec.layers}" for k in range(rec.layers)])
+        self.layer.setCurrentIndex(rec.layer)
+        self.layer.blockSignals(False)
+        for w in (self.layer, self.layer_label):
+            w.setVisible(rec.layers > 1)
+        two_photon = rec.movies[0].full_field() is not None
+        for b in (self.load_rois_btn, self.save_rois_btn):
+            b.setVisible(two_photon)
+        if two_photon and rec.n / self._step < 200:  # a short one is shown with more of its frames
+            fits = [i for i in range(self.keep.count()) if rec.n / self.keep.itemData(i) >= 200]
+            self.keep.setCurrentIndex(max(fits, default=0))
+        own = Path(rec.folder) / f"{rec.base}_rois.json"
+        if two_photon and not same and not self.regions and own.exists():  # drawn before it was recorded
+            self._load_rois(own)
+
     def _opened(self, rec):
         self._rec = rec
+        self._show_layer(rec)
         n = len(rec.movies)
         w, h = rec.movies[0].width, rec.movies[0].height
         while len(self.panels) < n:
@@ -309,9 +358,10 @@ class PlaybackPage(QtWidgets.QWidget):
                     self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
                     self.plots[k, kind].showAxis("bottom", k == n - 1)
         self._show_plots()
-        place, sensor = rec.movies[0].sensor_region(), self.engine.sensor
+        place = rec.movies[0].sensor_region()
+        full = rec.movies[0].full_field() or (self.engine.sensor.width, self.engine.sensor.height)
         self.thumb.clear()
-        self.thumb.set_roi(place, (sensor.width, sensor.height))
+        self.thumb.set_roi(place, full)
         self.thumb.setVisible(place is not None)  # older files do not say where the region was
         self.thumb.feed_from(self.panels[0], self.panels)
         if any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
@@ -322,6 +372,7 @@ class PlaybackPage(QtWidgets.QWidget):
             box.blockSignals(False)
         self._set_drawing(self._drawing)  # also on new images; a polygon begun on the old ones is dropped
         self._name_keep()
+        self._frames = {}
         self._index = -1
         self._go(0)
         for plot in self.plots.values():
@@ -467,48 +518,84 @@ class PlaybackPage(QtWidgets.QWidget):
                 text += " Click an edge of a polygon to add a corner."
         else:
             text = "Choose a shape and draw one or more ROIs on an image. They apply to every channel."
-        self.hint.setText(text)
+        self.hint.setText(f"{self._note} {text}".strip())
+        self._note = ""
 
     def _region_drawn(self, shape, x0, y0, x1, y1):
-        if shape == "circle":
-            r = float(np.hypot(x1 - x0, y1 - y0))
-            geometry = {"x": x0, "y": y0, "radius": r}
-        else:
-            geometry = {"x": (x0 + x1) / 2, "y": (y0 + y1) / 2, "width": abs(x1 - x0), "height": abs(y1 - y0)}
-        self._add_region(Region(f"R{self._n_regions + 1}", shape, **geometry))
+        self._add_region(dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer))
+
+    def _next_name(self):
+        return next_name([*self.regions, *(r for rs in self._other_layers.values() for r in rs)])
 
     def _polygon_drawn(self, corners):
         if len(corners) < 3:
             self.hint.setText("A polygon needs at least 3 corners. Click them on the image, double click the last.")
             return
-        self._add_region(Region.polygon(f"R{self._n_regions + 1}", corners))
+        self._add_region(Region.polygon(self._next_name(), corners, self._rec.layer))
 
     def _add_region(self, region):
         if not self._n_pixels(region):
             self.hint.setText("That ROI holds no pixels. Draw it again on the image.")
             return
-        self._n_regions += 1
         self.regions.append(region)
         self._regions_changed(select=len(self.regions) - 1)
 
     def _n_pixels(self, region) -> int:
         m = self._rec.movies[0]
-        return int(region.mask(m.height, m.width)[2].sum())
+        return int(region.mask(m.height, m.width, m.stamp)[2].sum())
 
     def _region_moved(self, i, x, y, size):
-        r = self.regions[i]
-        if r.shape == "polygon":
-            if len(size) >= 3:  # otherwise the old shape is drawn again
-                self.regions[i] = Region.polygon(r.name, size)
-            QtCore.QTimer.singleShot(0, lambda: self._regions_changed(select=i))
-            return
-        r.x, r.y = float(x), float(y)
-        if r.shape == "circle":
-            r.radius = abs(float(size[0])) / 2
-        else:
-            r.width, r.height = abs(float(size[0])), abs(float(size[1]))
+        self.regions[i] = reshaped(self.regions[i], x, y, size)
         # after the mouse handler of the moved item has returned, because its item is replaced
         QtCore.QTimer.singleShot(0, lambda: self._regions_changed(select=i))
+
+    # ---- files with ROIs (two-photon): in pixels of the full field, here in those of the frame
+    def _choose_rois(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load ROIs", str(self._rec.folder), "ROIs (*_rois.json)")
+        if path:
+            self._load_rois(path)
+            self._regions_changed()
+
+    def _load_rois(self, path):
+        try:
+            found = load_rois(path)
+        except ValueError as error:
+            self.problem.emit(str(error))
+            return
+        x0, y0, w, h = self._rec.movies[0].sensor_region() or (0, 0, self._rec.movies[0].width, self._rec.movies[0].height)
+        full = tuple(self._rec.movies[0].full_field() or found["full"])
+        if tuple(found["full"]) != full:
+            self.problem.emit(f"{Path(path).name}: its field has {found['full'][0]} x {found['full'][1]} pixels, this "
+                              f"recording {full[0]} x {full[1]}. The ROIs were not loaded.")
+            return
+        here = [moved(r, -x0, -y0) for r in found["regions"]]
+        inside = [r for r in here if 0 <= r.x < w and 0 <= r.y < h]
+        layers = {k: [r for r in inside if min(r.layer, self._rec.layers - 1) == k] for k in range(self._rec.layers)}
+        self.regions = layers.pop(self._rec.layer, [])
+        self._other_layers = layers
+        left_out = len(here) - len(inside)
+        self._note = f"{len(inside)} ROIs loaded from {Path(path).name}." + (
+            f" {left_out} lie outside the imaged region." if left_out else "")
+
+    def _save_rois(self):
+        rec = self._rec
+        name = time.strftime(f"{rec.base}_%Y%m%d_%H%M%S_rois.json")
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save ROIs", str(Path(rec.folder) / name), "ROIs (*_rois.json)")
+        if not path:
+            return
+        path = Path(path)
+        if not path.name.endswith("_rois.json"):
+            path = path.with_name(path.name.removesuffix(".json") + "_rois.json")
+        m = rec.movies[0]
+        x0, y0, *size = m.sensor_region() or (0, 0, m.width, m.height)
+        regions = [moved(r, x0, y0) for r in [*self.regions, *(r for rs in self._other_layers.values() for r in rs)]]
+        images = {rec.movies[k].suffix: [f] for k, f in self._frames.items() if f.dtype.kind == "i"}
+        try:
+            save_rois(path, regions, (x0, y0, *size), m.full_field() or size, images,
+                      (rec.meta.get("at_start") or {}).get("stage"), f"Drawn on {rec.base}, layer {rec.layer + 1}.")
+            self.hint.setText(f"Saved as {path.name}.")
+        except OSError as error:
+            self.problem.emit(f"The ROIs could not be saved: {error}")
 
     def _selected(self):
         rows = self.region_table.selectionModel().selectedRows()
@@ -599,7 +686,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def _set_enabled(self):
         busy = self.player.busy()
         ready = self._rec is not None and not busy
-        for w in (self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.show_images, *self.shape_btns.values()):
+        for w in (self.load_rois_btn, self.save_rois_btn, self.layer, self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.show_images, *self.shape_btns.values()):
             w.setEnabled(ready)
         self.delete_btn.setEnabled(ready and bool(self.regions))
         self.table.setEnabled(not busy)
@@ -643,6 +730,7 @@ class PlaybackPage(QtWidgets.QWidget):
             index, frames = got
             for k, frame in frames.items():
                 m = self._rec.movies[k]
+                self._frames[k] = frame
                 self.panels[k].show_frame(frame, [0, 0, m.width, m.height], 1)
                 self._frame_text[k] = f"frame {index + 1}" + ("  blank" if m.blank[index] else "")
         part = self.player.median_progress()

@@ -103,6 +103,10 @@ class Movie:
 
     stamp, dtype = STAMP_PIXELS, np.uint16
 
+    def full_field(self) -> list[int] | None:
+        """Two-photon: width and height of the whole field."""
+        return None
+
     def __init__(self, path):
         self.path = Path(path)
         self.suffix = _split_name(self.path.stem)[1] or self.path.stem
@@ -306,12 +310,13 @@ class Region:
     layer: int = 0  # piezo layer it was drawn on (two-photon)
 
     @classmethod
-    def polygon(cls, name: str, corners) -> "Region":
+    def polygon(cls, name: str, corners, layer: int = 0) -> "Region":
         c = tuple((float(x), float(y)) for x, y in corners)
         if len(c) < 3:
             raise ValueError("a polygon needs at least 3 corners")
         (x0, y0), (x1, y1) = np.min(c, axis=0).tolist(), np.max(c, axis=0).tolist()
-        return cls(name, "polygon", (x0 + x1) / 2, (y0 + y1) / 2, width=x1 - x0, height=y1 - y0, corners=c)
+        return cls(name, "polygon", (x0 + x1) / 2, (y0 + y1) / 2, width=x1 - x0, height=y1 - y0, corners=c,
+                   layer=layer)
 
     def points(self):
         return []

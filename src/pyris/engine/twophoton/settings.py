@@ -103,6 +103,7 @@ TWOPHOTON: dict = {
         "axes": {a: {"motor": None, "counts": None, "invert": False, "min": None, "max": None}
                  for a in ("x", "y", "z_fine", "z_coarse", "rotation")},
         "tolerance": 1.0,
+        "plane_um": 5.0,  # on the map, a location within this distance is in the present plane
         "timeout_s": 30.0,
         "steps_um": [1, 5, 10, 50, 100, 500],
     },

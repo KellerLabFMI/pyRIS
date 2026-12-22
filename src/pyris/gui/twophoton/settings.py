@@ -1,0 +1,95 @@
+"""The sections of the Settings page of a two-photon setup (settings_page.py)."""
+
+from __future__ import annotations
+
+from ...drivers import choices, kinds
+from ...engine.twophoton.engine import NAMES
+from ..settings_page import LIVE, RESTART, _Field as F
+
+AXES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
+
+
+def sections(cfg: dict) -> list[tuple]:
+    detectors = []
+    for k, d in enumerate(cfg["detectors"]):
+        detectors += [F(("detectors", k, "name"), f"Detector {k + 1}: name"),
+                      F(("channels", k, "suffix"), f"Detector {k + 1}: file suffix"),
+                      F(("detectors", k, "gain_line"), f"{d['name']}: gain output"),
+                      F(("detectors", k, "on_line"), f"{d['name']}: on/off line"),
+                      F(("detectors", k, "default_percent"), f"{d['name']}: gain at the start", "float", lo=0, hi=100,
+                        suffix=" %")]
+    detectors += [F(("detector", "max_percent"), "Highest gain (refused above)", "float", lo=0, hi=100, suffix=" %"),
+                  F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")]
+    stage = [F(("stage", "com_port"), "Serial port"), F(("stage", "baud"), "Baud rate", "int"),
+             F(("stage", "tolerance"), "Has arrived within", "float", lo=0.01, hi=100, suffix=" µm"),
+             F(("stage", "plane_um"), "Counts as the present plane within", "float", lo=0, hi=1000, suffix=" µm")]
+    for a in cfg["stage"]["axes"]:
+        per = "degree" if a == "rotation" else "µm"
+        stage += [F(("stage", "axes", a, "motor"), f"{AXES[a]}: motor number", "number"),
+                  F(("stage", "axes", a, "counts"), f"{AXES[a]}: counts per {per}", "number"),
+                  F(("stage", "axes", a, "min"), f"{AXES[a]}: lowest position", "number"),
+                  F(("stage", "axes", a, "max"), f"{AXES[a]}: highest position", "number"),
+                  F(("stage", "axes", a, "invert"), f"{AXES[a]}: other direction", "bool")]
+    return [
+        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "min_free_disk_gb", "hardware"), RESTART, [
+            F(("file_prefix",), "File name prefix"),
+            F(("stack_id_folder",), "Folder with the lab's stack IDs",
+              tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
+            F(("current_stack_id_file",), "File with the running stack ID",
+              tip="Written before each recording starts, for an auxiliary program that records along."),
+            F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
+            *(F(("hardware", k), NAMES[k], "choice", choices(k)) for k in kinds(cfg)),
+            F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool")]),
+        ("Scanner", ("scan", "scanner", "piezo"), RESTART, [
+            F(("scan", "resonance_hz"), "Resonant scanner", "choice", [(8000, "8 kHz"), (12000, "12 kHz")],
+              tip="Lines are recorded in both directions: 16,000 or 24,000 lines per second"),
+            F(("scan", "flyback_lines"), "Flyback of the y galvo", "int", lo=1, hi=200, suffix=" lines"),
+            F(("scan", "pixels"), "Pixels of the full field", "int", lo=64, hi=4096),
+            F(("scan", "lines"), "Lines of the full field", "int", lo=64, hi=4096),
+            F(("scan", "um_per_px"), "Size of a pixel x, y (µm)", "pair"),
+            F(("scanner", "device"), "Board"),
+            F(("scanner", "galvo_y"), "Y galvo output"), F(("scanner", "resonant_amplitude"), "Resonant amplitude output"),
+            F(("scanner", "resonant_amplitude_v"), "Resonant amplitude", "float", lo=0, hi=5, suffix=" V"),
+            F(("scanner", "galvo_v"), "Y galvo at the first and last line (V)", "pair"),
+            F(("scanner", "line_clock_in"), "Line pulses from the FPGA", tip="Terminal of the board; it clocks galvo and piezo"),
+            F(("scanner", "shutter_line"), "Shutter line"),
+            F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
+            F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
+            F(("piezo", "retrace_lines"), "Piezo moves within", "int", lo=1, hi=1000, suffix=" lines")]),
+        ("Digitizer", ("digitizer",), RESTART, [
+            F(("digitizer", "resource"), "FPGA card"), F(("digitizer", "bitfile"), "Bitfile"),
+            F(("digitizer", "signature"), "Signature of the bitfile"),
+            F(("digitizer", "start_delay"), "Start delay (brings both scan directions in line)", "int", lo=0, hi=100000,
+              suffix=" samples"),
+            F(("digitizer", "packing"), "Two channels in one FIFO word", "choice",
+              [("", "not known"), ("interleaved", "one after the other"), ("two_int16", "two 16 bit halves")]),
+            F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]),
+        ("Detectors", ("detectors", "detector", "channels"), RESTART, detectors),
+        ("Imaging laser", ("imaging_laser", "power"), RESTART, [
+            F(("imaging_laser", "name"), "Name"), F(("imaging_laser", "com_port"), "Serial port"),
+            F(("imaging_laser", "baud"), "Baud rate", "int"),
+            F(("power", "max_percent"), "Highest power (refused above)", "float", lo=0, hi=100, suffix=" %"),
+            F(("power", "max_power_mw"), "Highest power at the sample (refused above)", "float", lo=0, hi=1000, suffix=" mW"),
+            F(("power", "com_port"), "Rotation stage: serial port"),
+            F(("power", "zero_deg"), "Rotation stage: angle with the least light (°)", "number"),
+            F(("power", "counts_per_deg"), "Rotation stage: counts per degree", "number"),
+            F(("power", "analog_line"), "Pockels cell: output"),
+            F(("power", "zero_v"), "Pockels cell: volts with the least light", "number"),
+            F(("power", "full_v"), "Pockels cell: volts with the most light", "number")]),
+        ("Stage", ("stage",), RESTART, stage),
+        ("Laser", ("laser",), RESTART, [
+            F(("laser", "name"), "Name"), F(("laser", "com_port"), "Serial port"),
+            F(("laser", "wavelength_nm"), "Wavelength", "float", lo=0, hi=2000, decimals=0, suffix=" nm"),
+            F(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW")]),
+        ("Z series", ("zseries",), LIVE, [
+            F(("zseries", "settle_frames"), "Frames left out after each move", "int", lo=1, hi=1000)]),
+        ("Storage", ("storage",), LIVE, [
+            F(("storage", "max_file_min"), "Longest file (longer recordings continue in a new file and stack ID)", "float",
+              lo=0.1, hi=1440, decimals=1, suffix=" min"),
+            F(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost", "float", lo=0,
+              hi=100, suffix=" %")]),
+        ("Display", ("display",), LIVE, [
+            F(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
+            F(("display", "live_during_recording"), "Update the images while recording (display copies only)", "bool"),
+            F(("display", "live_rate_hz"), "Live images while recording, at most", "int", lo=1, hi=30, suffix=" per second")]),
+    ]

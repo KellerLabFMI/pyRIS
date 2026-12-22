@@ -1,0 +1,164 @@
+"""Imaging laser, laser power, PMTs, and the opto laser. Every value is the one that the device has: what is refused goes
+back to it, with the reason under the controls."""
+
+from __future__ import annotations
+
+from PyQt6 import QtCore, QtWidgets
+
+from labstyle import SIZE, StatusDot
+from labstyle.widgets import SliderWithBox
+
+from .. import theme
+
+
+def show_value(slider: SliderWithBox, value: float) -> None:
+    """Without telling the device."""
+    slider.blockSignals(True)
+    slider._box.setValue(value)
+    slider.blockSignals(False)
+
+
+def in_use(slider: SliderWithBox) -> bool:
+    return slider._slider.isSliderDown() or slider._box.hasFocus()
+
+
+class LaserPanel(theme.Panel):
+    def __init__(self, engine):
+        super().__init__("Laser and detectors")
+        self.engine = engine
+        cfg = engine.cfg
+        v = self.body
+        v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
+
+        # ---- imaging laser
+        self.nm = QtWidgets.QSpinBox()
+        self.nm.setSuffix(" nm")
+        self.nm.setKeyboardTracking(False)
+        self.nm.setRange(100, 3000)
+        self.nm.setAccessibleName("Wavelength")
+        self.nm.editingFinished.connect(self._wavelength)
+        self.shutter = self._toggle("Shutter", "The shutter of the laser itself. The one of the microscope opens and closes "
+                                    "with Live and Record.", self.engine.set_laser_shutter)
+        self.laser_state = StatusDot("idle", "Not connected")
+        v.addWidget(theme.label(cfg["imaging_laser"]["name"]))
+        v.addLayout(theme.side_by_side((self.nm, 2), (self.shutter, 2), (self.laser_state, 3)))
+
+        # ---- power
+        self.power_words = theme.ElidedLabel("Power at the sample")
+        self.power = SliderWithBox(0, float(cfg["power"]["max_percent"]), 0, 0.5, "%")
+        self.power.value_changed.connect(self._power)
+        v.addWidget(theme.form_field(self.power_words, self.power))
+
+        # ---- PMTs
+        self.pmts = []
+        for k, d in enumerate(cfg["detectors"]):
+            on = self._toggle(d["name"], f"Switch {d['name']} on or off", lambda x, k=k: self.engine.set_pmt(k, x))
+            gain = SliderWithBox(0, float(cfg["detector"]["max_percent"]), 0, 1.0, "%")
+            gain.setToolTip("Gain: control voltage in % of its highest value")
+            gain.value_changed.connect(lambda x, k=k: self._try(lambda: self.engine.set_gain(k, x)))
+            v.addLayout(theme.side_by_side((on, 0), (gain, 1)))
+            on.setFixedWidth(120)
+            self.pmts.append((on, gain))
+
+        # ---- opto laser
+        self.opto = None
+        if engine.has_opto:
+            nm = float(cfg["laser"].get("wavelength_nm") or 0)
+            self.opto = self._toggle("Opto laser", "Emission of the optogenetic laser. Off when the program is closed and "
+                                     "after Stop.", lambda on: self.engine.set_opto(on, self.opto_mw.value()))
+            self.opto.setFixedWidth(120)
+            self.opto_mw = QtWidgets.QDoubleSpinBox()
+            self.opto_mw.setRange(0, float(cfg["laser"]["max_power_mw"]))
+            self.opto_mw.setSuffix(" mW")
+            self.opto_mw.setKeyboardTracking(False)
+            self.opto_mw.valueChanged.connect(self._opto_power)
+            self.opto_state = theme.ElidedLabel()
+            self.opto_name = f"{cfg['laser']['name']}" + (f", {nm:g} nm" if nm else "")
+            v.addLayout(theme.side_by_side((self.opto, 0), (self.opto_mw, 1), (self.opto_state, 2)))
+        self.status = theme.Status()
+        self.status.hide()
+        v.addWidget(self.status)
+        self._hide = QtCore.QTimer(self, singleShot=True)
+        self._hide.timeout.connect(self.status.hide)
+
+    def _toggle(self, words, tip, do):
+        b = QtWidgets.QPushButton(words)
+        b.setCheckable(True)
+        b.setIcon(theme.own_icon("power"))
+        b.setToolTip(tip)
+        b.clicked.connect(lambda on: self._try(lambda: do(on)))
+        return b
+
+    def _try(self, do):
+        try:
+            do()
+            self.status.hide()
+        except Exception as error:
+            self.status.set("error", str(error))
+            self.status.show()
+            self._hide.start(10000)
+
+    def _wavelength(self):
+        if self.nm.value() != round(self.engine.wavelength_nm):
+            self._try(lambda: self.engine.set_wavelength(float(self.nm.value())))
+
+    def _power(self, percent):
+        self._try(lambda: self.engine.set_power(percent))
+        if not self.status.isHidden():
+            show_value(self.power, self.engine.links["power"].state.get("percent", 0.0))
+
+    def _opto_power(self, mw):
+        if self.opto.isChecked():
+            self._try(lambda: self.engine.set_opto(True, mw))
+
+    def update_state(self):
+        """What the devices say now."""
+        links = self.engine.links
+        laser, power, pmt = (links[k] for k in ("imaging_laser", "power", "detector"))
+        s = laser.state
+        for w in (self.nm, self.shutter):
+            w.setEnabled(laser.connected)
+        if laser.connected:
+            lo, hi = self.engine.nm_range
+            if (self.nm.minimum(), self.nm.maximum()) != (int(lo), int(hi)):
+                self.nm.setRange(int(lo), int(hi))
+                self.nm.setToolTip(f"{lo:g} to {hi:g} nm")
+            self.nm.setEnabled(self.engine.state != "recording")
+            if not self.nm.hasFocus():
+                self.nm.blockSignals(True)
+                self.nm.setValue(round(s.get("wavelength_nm") or 0))
+                self.nm.blockSignals(False)
+            self.shutter.setChecked(bool(s.get("shutter")))
+            self.shutter.setText("Shutter open" if s.get("shutter") else "Shutter closed")
+            watts = f", {s['output_w']:.2f} W" if s.get("output_w") is not None else ""
+            self._dot("ok" if s.get("ready") else "warning", f"{s.get('text') or 'Ready'}{watts}")
+        else:
+            self._dot("error" if laser.answered else "idle", "Not connected" if laser.answered else "Connecting")
+        percent = float(power.state.get("percent", 0.0))
+        self.power.setEnabled(power.connected)
+        if not in_use(self.power):
+            show_value(self.power, percent)
+        mw = self.engine.power_mw(percent)
+        self.power_words.setText("Laser power" + (f", {mw:.1f} mW at the sample" if mw is not None else
+                                                  ", mW at the sample not measured"))
+        for k, (on, gain) in enumerate(self.pmts):
+            for w in (on, gain):
+                w.setEnabled(pmt.connected)
+            if pmt.connected:
+                on.setChecked(bool(pmt.state["on"][k]))
+                on.setText(f"{self.engine.cfg['detectors'][k]['name']} {'on' if pmt.state['on'][k] else 'off'}")
+                if not in_use(gain):
+                    show_value(gain, pmt.state["gain"][k])
+        if self.opto is not None:
+            link = links["laser"]
+            for w in (self.opto, self.opto_mw):
+                w.setEnabled(link.connected)
+            on = bool(link.state.get("emission"))
+            self.opto.setChecked(on)
+            self.opto.setText("Opto on" if on else "Opto off")
+            self.opto_state.setText(self.opto_name if link.connected else "Not connected")
+
+    def _dot(self, kind, words):
+        if (kind, words) != getattr(self, "_shown", None):
+            self._shown = (kind, words)
+            self.laser_state.set_status(kind, words)
