@@ -415,6 +415,17 @@ def test_overview_shows_the_free_space(four, monkeypatch):
     assert set(states(w)) == {"idle"} and "Not enough disk space" in w.problems._messages[0]
 
 
+def test_binning_can_be_changed_in_live(four):
+    w, _ = four
+    a = w.wins["A"]
+    a._live()
+    w.until(lambda: a._last_frames)
+    assert a._last_frames[0].shape == (128, 256)
+    a.binning.setCurrentIndex(1)
+    w.until(lambda: a._last_frames[0].shape == (64, 128))
+    assert a.engine.state == "live" and not a.problem_text()
+
+
 def test_changing_the_profile_of_one_unit_leaves_the_others_running(four):
     from pyris.engine import profiles
     w, _ = four

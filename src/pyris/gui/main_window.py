@@ -513,6 +513,7 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addWidget(self.diag)
         for w in (self.mode, self.sim_led, self.binning):
             w.currentIndexChanged.connect(self._update_timing)
+        self.binning.currentIndexChanged.connect(self._restart_live_if_running)  # the running one has the old size
         for w in (self.exp, self.fps, self.guard):
             w.editingFinished.connect(self._update_timing)
         for w in (self.enforce_exp, self.enforce_fps):
