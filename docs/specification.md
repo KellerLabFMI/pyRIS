@@ -293,14 +293,15 @@ after a restart because devices are opened at start.
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
 - Image contrast starts at 0 to 65,535 counts (the largest value of the 16-bit camera), with the histogram over
-  that whole range. "Auto contrast" or dragging the histogram handles narrows both; "Full range" goes back.
+  that whole range. It lies in a 72 px strip under the image, with colour, Full range and Auto contrast to its right.
+  "Auto contrast" or dragging the histogram handles narrows both; "Full range" goes back.
 - dF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.
 - `camera_folders` gives each camera its own folder for movies, .wii and _frames.csv ("" = the save folder);
   _acq.json, stimulation and calibration files stay in the save folder, and _acq.json lists every movie's path.
   Free space is checked per drive. Playback puts the channels together again.
 - Channel colours: `display.channel_colors` (default ch525 green, ch610 red; other names from the wavelength in
-  them, else grey), black to that colour, also in the bar beside the histogram. One choice for every page. Files
+  them, else grey), black to that colour, also in the bar under the histogram. One choice for every page. Files
   and snapshot PNGs keep the grey counts.
 - The recording region fills the view. One thumbnail for all channels, in grey because the region is common, shows it
   on the whole sensor: at the bottom right of Acquire and Playback, beside the traces, with the first channel shown and

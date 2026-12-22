@@ -182,7 +182,7 @@ class RoiThumbnail(QtWidgets.QWidget):
 class ImagePanel(QtWidgets.QWidget):
     """Shows frames placed at their sensor position (so overlays are in sensor pixels).
 
-    Contrast: black to white is 0 to the sensor maximum, and the histogram shows that whole range.
+    Contrast (histogram, colour and buttons in a strip under the image): black to white is 0 to the sensor maximum, and the histogram shows that whole range.
     "Auto contrast" follows the image; dragging the histogram handles sets the contrast by hand. In
     both cases the histogram zooms to the chosen limits. "Full range" goes back.
 
@@ -228,9 +228,6 @@ class ImagePanel(QtWidgets.QWidget):
         menu.addSeparator()
         menu.addAction("Other colour…", self._other_color)
         self.color_btn.setMenu(menu)
-        top.addWidget(self.color_btn)
-        top.addWidget(self.auto)
-        top.addWidget(self.full_btn)
         lay.addLayout(top)
         self.glw = pg.GraphicsLayoutWidget()
         self.vb = _DrawBox()
@@ -242,8 +239,23 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb.invertY(True)
         self.img = pg.ImageItem()
         self.vb.addItem(self.img)
-        self.hist = pg.HistogramLUTItem(image=self.img)
-        self.glw.addItem(self.hist)
+        # contrast: a low strip under the image, so that the image keeps the whole width
+        self.hist = pg.HistogramLUTItem(image=self.img, orientation="horizontal", gradientPosition="bottom")
+        self.hist.vb.setFixedHeight(28)
+        self.hist_view = pg.GraphicsLayoutWidget()
+        self.hist_view.ci.layout.setContentsMargins(4, 0, 4, 0)
+        self.hist_view.addItem(self.hist)
+        self.hist_view.setFixedHeight(72)
+        controls = QtWidgets.QGridLayout()
+        controls.setSpacing(theme.SIZE["gap"])
+        controls.addWidget(self.color_btn, 0, 0)
+        controls.addWidget(self.full_btn, 0, 1)
+        controls.addWidget(self.auto, 1, 0, 1, 2)
+        controls.setRowStretch(2, 1)
+        self.contrast_row = QtWidgets.QHBoxLayout()
+        self.contrast_row.setSpacing(theme.SIZE["gap"])
+        self.contrast_row.addWidget(self.hist_view, 1)
+        self.contrast_row.addLayout(controls)
         g = self.hist.gradient  # the bar only shows the colours; they are chosen with the colour button
         g.allowAdd = False
         g.showMenu = lambda _ev: None
@@ -256,7 +268,7 @@ class ImagePanel(QtWidgets.QWidget):
         for line in self.hist.region.lines:
             line.setPen(pg.mkPen(t.accent, width=1))
         self.hist.region.setBounds((0, MAX_COUNTS))
-        self.hist.vb.setLimits(yMin=-0.03 * MAX_COUNTS, yMax=1.03 * MAX_COUNTS)
+        self.hist.vb.setLimits(xMin=-0.03 * MAX_COUNTS, xMax=1.03 * MAX_COUNTS)
         self._frame, self._rect, self._step = None, None, 1  # newest frame in full, its place on the sensor
         self._levels = (0.0, float(MAX_COUNTS))
         self._axis = None
@@ -265,6 +277,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.hist.region.sigRegionChangeFinished.connect(self._region_finished)
         self.full_range()
         lay.addWidget(self.glw, 1)
+        lay.addLayout(self.contrast_row)
         self.sensor_rect = QtWidgets.QGraphicsRectItem(0, 0, *sensor_size)
         self.sensor_rect.setPen(pg.mkPen(theme.current().idle, width=1, style=QtCore.Qt.PenStyle.DotLine))
         self.vb.addItem(self.sensor_rect)
@@ -337,7 +350,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.set_color(color)
 
     def set_color(self, name: str):
-        """Pseudocolour of the image and the bar beside the histogram."""
+        """Pseudocolour of the image and the bar under the histogram."""
         if name == self.color:
             return
         self.color = name

@@ -97,3 +97,39 @@ def test_page_list_shows_icons_and_can_show_names(window):
     w.nav.setCurrentRow(3)
     w.page_list.button.click()
     assert w.pages.currentIndex() == 3 and w.cfg["display"]["page_names"] is False
+
+
+def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(window):
+    import numpy as np
+    from PyQt6 import QtCore, QtTest
+
+    from wfacq.engine.widfile import MAX_COUNTS
+    w = window
+    p = w.panels[0]
+    frame = np.random.default_rng(0).integers(200, 900, (256, 256)).astype(np.uint16)
+    p.show_frame(frame, (0, 0, 2048, 2048), 8)
+    w.pump()
+    assert p.hist_view.geometry().top() >= p.glw.geometry().bottom()
+    assert p.hist_view.height() < 0.15 * p.glw.height()
+    assert p.color_btn.geometry().left() > p.hist_view.geometry().right()
+    assert p._levels == (0.0, MAX_COUNTS)
+
+    def at(counts):
+        scene = p.hist.vb.mapViewToScene(QtCore.QPointF(counts, p.hist.vb.viewRect().center().y()))
+        return p.hist_view.mapFromScene(scene)
+    port, left = p.hist_view.viewport(), QtCore.Qt.MouseButton.LeftButton
+    start, end = at(MAX_COUNTS), at(20000)
+    QtTest.QTest.mouseMove(port, start)
+    QtTest.QTest.mousePress(port, left, pos=start)
+    for k in range(1, 11):
+        QtTest.QTest.mouseMove(port, start + (end - start) * k / 10)
+        w.pump(0.03)
+    QtTest.QTest.mouseRelease(port, left, pos=end)
+    w.pump()
+    lo, hi = p._levels
+    assert lo == 0 and abs(hi - 20000) < 800
+    assert p.hist.getHistogramRange()[1] < 30000  # zoomed to the chosen limits
+    p.auto.click()
+    assert 190 < p._levels[0] < 250 and 850 < p._levels[1] < 910
+    p.full_btn.click()
+    assert p._levels == (0.0, MAX_COUNTS) and not p.auto.isChecked()
