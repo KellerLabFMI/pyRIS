@@ -9,7 +9,7 @@ import copy
 from PyQt6 import QtCore, QtWidgets
 
 from ..drivers import choices, fixed_settings
-from ..engine.config import DEFAULTS, clear_overrides, complete, installed_cameras, save_overrides
+from ..engine.config import DEFAULTS, complete, has_opto, installed_cameras, save_overrides
 from . import theme
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
@@ -112,9 +112,7 @@ def _sections(cfg):
                  _Field(("cameras", i, "serial"), f"Camera {i}: serial", "int"),
                  _Field(("cameras", i, "interface"), f"Camera {i}: interface"),
                  _Field(("board", "camera_trigger_lines"), "Trigger lines (board → cameras, in camera order)", "list")
-                 if i == 0 else None,
-                 _Field(("cameras", i, "flip_x"), f"Camera {i}: flip left-right", "bool"),
-                 _Field(("cameras", i, "flip_y"), f"Camera {i}: flip up-down", "bool")]
+                 if i == 0 else None]
     cams = [f for f in cams if f is not None]
     cams += [_Field(("sensor", "line_time_us"), "Line time (if not read from the camera)", "float", lo=1, hi=100,
                     decimals=3, suffix=" µs"),
@@ -135,7 +133,7 @@ def _sections(cfg):
              _Field(("led_limits", "min_on_us"), "Shortest on time", "float", lo=0, hi=100000, decimals=0, suffix=" µs"),
              _Field(("led_limits", "min_off_us"), "Shortest off time", "float", lo=0, hi=100000, decimals=0,
                     suffix=" µs")]
-    return [
+    sections = [
         ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
@@ -212,6 +210,7 @@ def _sections(cfg):
                    suffix=" per second"),
         ]),
     ]
+    return [s for s in sections if s[0] not in ("Laser", "Galvo") or has_opto(cfg)]
 
 
 class SettingsPage(QtWidgets.QWidget):
@@ -431,7 +430,3 @@ class SettingsPage(QtWidgets.QWidget):
             # device settings: saved for the next start, the running program keeps what it opened
             self.cfg.setdefault("_pending", {}).update(copy.deepcopy(changed))
             self.msg.set("warning", f"Saved to {path.name}. Restart the program to use them.")
-
-    def clear_section(self):
-        _name, keys, _note, _spec = self._current()
-        clear_overrides(self.cfg, keys)

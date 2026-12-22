@@ -52,7 +52,7 @@ def test_camera_that_cannot_expose_during_readout_is_planned_slower():
 
 
 def test_pco_pixel_rate_is_one_that_the_camera_has():
-    from pyris.drivers.camera.pco_edge import PcoCamera
+    from pyris.drivers.camera.pco import PcoCamera
     cfg = cfg_with("pco")
     drivers.apply(cfg, "pco-edge-42-clhs")
     cam = PcoCamera(cfg, 0)

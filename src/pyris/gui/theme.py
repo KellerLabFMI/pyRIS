@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pyqtgraph as pg
 from PyQt6 import QtCore, QtGui, QtWidgets
 
-from labstyle import COLOR, SIZE, Panel, StatusDot, icon, plot_pen, set_kind, set_state  # noqa: F401
+from labstyle import COLOR, SIZE, Panel, StatusDot, icon, set_kind, set_state  # noqa: F401
 from labstyle.tokens import IMAGE_COLORMAP_ALTERNATIVE, IMAGE_COLORMAP_DEFAULT, PLOT_LINES
 
 # plot lines, opto targets, LED rows in the timing diagram: colours that carry no meaning
@@ -107,10 +107,6 @@ class ShortCombo(QtWidgets.QComboBox):
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
         self.help = ""
         self.currentTextChanged.connect(self._tip)
-
-    def set_help(self, text: str) -> None:
-        self.help = text
-        self._tip()
 
     def _tip(self, *_):
         self.setToolTip("\n\n".join(t for t in (self.currentText(), self.help) if t))

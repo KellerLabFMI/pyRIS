@@ -44,7 +44,7 @@ its hardware. On any other PC it offers all setups, with simulated devices.
 |---|---|---|
 | `rigs/<setup>/rig.yaml` | which kinds of devices the setup has, how they are wired, start values | LED 470 is on port0/line2 |
 | `devices/<device>.yaml` | one device of the lab: its driver, how to recognise it, the settings that belong to it | pco.edge 4.2: 2048 x 2048, 9.76 µs per line |
-| `src/pyris/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco_edge.py`, `photometrics.py`, `ni.py`, `obis.py` |
+| `src/pyris/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco.py`, `photometrics.py`, `ni.py`, `obis.py` |
 | `src/pyris/rigs.py` | which engine and window a setup type uses | widefield |
 
 **Swapping a camera, board or laser** for another one of the lab needs no change: with `hardware: {camera: auto, ...}` the
@@ -140,7 +140,7 @@ never edit `labstyle/` here. Images are shown in the colour of their channel (ch
 ![Devices](docs/screenshots/devices.png)
 ![Settings](docs/screenshots/settings_1_cameras.png)
 
-More pictures are in `docs/screenshots`. All of them are made by `uv run python tools/screenshots.py`, with simulated devices.
+`uv run python tools/screenshots.py` makes these and pictures of all other pages, with simulated devices (all in `data/screenshots`).
 
 ### Several setups in one window
 

@@ -69,17 +69,11 @@ def find_spot(frame: np.ndarray, background: np.ndarray | None = None, blur_px: 
     return {"x": cx, "y": cy, "peak": peak, "snr": peak / mad}
 
 
-def image_to_sensor(x, y, roi, binning: int, flip_x: bool = False, flip_y: bool = False, sensor=None):
+def image_to_sensor(x, y, roi, binning: int):
     """Image pixel (of a frame with this ROI/binning) -> sensor pixel (pixel centres)."""
     sx = roi[0] + (np.asarray(x) + 0.5) * binning - 0.5
     sy = roi[1] + (np.asarray(y) + 0.5) * binning - 0.5
     return sx, sy
-
-
-def sensor_to_image(sx, sy, roi, binning: int):
-    x = (np.asarray(sx) + 0.5 - roi[0]) / binning - 0.5
-    y = (np.asarray(sy) + 0.5 - roi[1]) / binning - 0.5
-    return x, y
 
 
 def _design(xy: np.ndarray, model: str) -> np.ndarray:
@@ -126,10 +120,6 @@ class GalvoCalibration:
 
     def pixels_to_volts(self, xy) -> np.ndarray:
         return apply_map(self.px_to_volts, xy)
-
-    def volts_to_pixel(self, vx, vy) -> tuple[float, float]:
-        p = apply_map(self.volts_to_px, [[vx, vy]])[0]
-        return float(p[0]), float(p[1])
 
     def summary(self) -> str:
         s = (f"{self.time}: {len(self.points)} spots, camera {self.camera}, model {self.px_to_volts['model']}, "

@@ -7,7 +7,7 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from pyris.drivers.camera import pco_edge as camera
+from pyris.drivers.camera import pco as camera
 from pyris.engine.calibration import GalvoCalibration, fit_map
 from pyris.engine.config import load_config
 from pyris.engine.opto import OptoPlan, OptoTarget, StimEvent, expand

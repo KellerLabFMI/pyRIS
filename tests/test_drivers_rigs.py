@@ -35,8 +35,9 @@ def lab(tmp_path, monkeypatch):
         def close(self):
             Fake.closed.append(self.match)
 
-    real = drivers.drivers
-    monkeypatch.setattr(drivers, "drivers", lambda kind: {**real(kind), **({"fake": Fake} if kind == "laser" else {})})
+    names, load = drivers.drivers, drivers.load
+    monkeypatch.setattr(drivers, "drivers", lambda kind: names(kind) + (("fake",) if kind == "laser" else ()))
+    monkeypatch.setattr(drivers, "load", lambda kind, name: Fake if name == "fake" else load(kind, name))
     monkeypatch.setattr(drivers, "DEVICE_FOLDER", tmp_path)
     for name, power, extra in (("blue", 100, {}), ("red", 30, {}), ("hand", 10, {"automatic": False})):
         (tmp_path / f"{name}.yaml").write_text(yaml.safe_dump(
@@ -47,9 +48,9 @@ def lab(tmp_path, monkeypatch):
 
 def test_every_driver_and_device_file_can_be_used():
     for kind, base in (("camera", Camera), ("laser", Laser)):
-        assert all(issubclass(c, base) for c in drivers.drivers(kind).values())
+        assert all(issubclass(drivers.load(kind, n), base) for n in drivers.drivers(kind))
     for kind in drivers.KINDS:
-        assert drivers.drivers(kind)["simulated"].simulated
+        assert drivers.load(kind, "simulated").simulated
     known = drivers.devices()
     assert known
     for d in known.values():

@@ -6,7 +6,6 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-import numpy as np
 import pyqtgraph as pg
 from PyQt6 import QtCore, QtWidgets
 
@@ -14,7 +13,6 @@ from ..engine import optics as om
 from ..engine.config import has_opto, installed_cameras, resolve_path
 from ..engine.timing import channels_from_config
 from . import theme
-from .fpbase_dialog import FPbaseDialog
 from .legend import ToggleLegend
 from .lightpath import LightPathView
 from .spectrum_view import SpectrumExplorer
@@ -476,6 +474,7 @@ class OpticsTab(QtWidgets.QWidget):
 
     def _find_on_fpbase(self, text):
         if self._fpbase is None:
+            from .fpbase_dialog import FPbaseDialog
             self._fpbase = FPbaseDialog(resolve_path(self.cfg, "config/spectra"), self)
             self._fpbase.added.connect(self._fpbase_added)
         self._fpbase.open_with(text)

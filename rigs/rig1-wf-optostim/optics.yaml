@@ -1,0 +1,61 @@
+# Microscopes, filters and dichroics for the Optics tab (edited there; hand edits are fine too).
+# Bands in nm. type: bandpass | multiband | longpass | shortpass | dichroic (transmits above
+# 'edge', reflects below) | measured. od = blocking outside the bands.
+current: Example, filters not entered
+microscopes:
+- name: Example, filters not entered
+  notes: 'Example set-up: edit to match the rig (Optics tab).'
+  components:
+  - name: ET470/40x
+    type: bandpass
+    bands:
+    - - 450
+      - 490
+  - name: ET560/40x
+    type: bandpass
+    bands:
+    - - 540
+      - 580
+  - name: Dual-band dichroic 495/580
+    type: multiband
+    bands:
+    - - 503
+      - 548
+    - - 590
+      - 800
+    t_max: 0.93
+    od: 2.0
+    edge_nm: 3.0
+  - name: ET525/50m
+    type: bandpass
+    bands:
+    - - 500
+      - 550
+  - name: ET630/75m
+    type: bandpass
+    bands:
+    - - 592.5
+      - 667.5
+  - name: Dual-band emitter 525/50 + 630/75
+    type: multiband
+    bands:
+    - - 500
+      - 550
+    - - 592.5
+      - 667.5
+  led_filters:
+    '0': ET470/40x
+    '1': null
+  main_dichroic: Dual-band dichroic 495/580
+  camera_paths:
+    '0':
+      splitter: null
+      splitter_use: transmit
+      emission: ET525/50m
+  laser_nm: 594
+sample:
+  fluorophores:
+    ch525: GCaMP6s / 6f (Ca-bound)
+    ch610: jRGECO1a
+  opsin: ChrimsonR
+imported_spectra: []

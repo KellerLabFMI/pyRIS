@@ -61,7 +61,6 @@ class Engine:
         self.cam_progress = [{} for _ in range(self.n_cams)]
         self.board_error = ""
         self.run_id = 0  # number of the last board run, kept with its job: a message about an earlier run must not touch the present one
-        self.board_progress: dict = {}
         self.board_label = ""
         self.board_static = {}
         self.board_ok = False
@@ -75,7 +74,8 @@ class Engine:
                              folders=lambda: recording_folders(self.cfg))
         self.other_needs = lambda: []  # (folder, bytes) that recordings of other engines will still write
         self.opto_plan = opto_mod.OptoPlan()
-        self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"]))
+        self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"])) if self.has_opto \
+            else None
 
         max_px = self.sensor.width * self.sensor.height
         self.previews = [Preview(None, max_px, create=True) for _ in range(self.n_slots)]
@@ -102,6 +102,7 @@ class Engine:
         self.board_proc.start()
 
         self.compressors = []
+        self._disk_hold = self.ctx.Value("d", 0.0, lock=False)  # compression leaves the disk alone until this time
         self._check_lines()
 
     def _open_laser(self) -> bool:
@@ -208,7 +209,7 @@ class Engine:
             elif kind == "progress":
                 self.cam_progress[i] = {**data, "time": time.time()}
                 if data.get("peak", 0) > self.READING_MAX_WAITING:
-                    self._no_reading_until = time.time() + self.READING_HOLD_S
+                    self._no_reading_until = self._disk_hold.value = time.time() + self.READING_HOLD_S
             elif kind in ("part_started", "part_checked", "part_done"):
                 if self.job is not None and self.job["kind"] == "record":
                     getattr(self, "_" + kind)(self.job, i, data)
@@ -238,8 +239,6 @@ class Engine:
                 self.board_label = data["label"]
                 drivers.apply(self.cfg, data["device"])
                 self._msg(f"Board: {data['label']}")
-            elif kind == "progress":
-                self.board_progress = data
             elif kind == "static":
                 self.board_static = data
             elif kind == "run_done":
@@ -601,7 +600,7 @@ class Engine:
         return out
 
     def _next_file(self, job) -> None:
-        """Get the stack ID of the next file early (30 s, or half a file), in a thread: the file
+        """Get the stack ID of the next file early (60 s, or half a file), in a thread: the file
         server may be slow. A failure is tried again until the file is needed."""
         if job.get("stop_requested") or len(job["parts"]) >= job["n_files"]:
             return
@@ -609,7 +608,7 @@ class Engine:
         if r is None or (r.get("error") and time.time() > r["retry"]):
             seen = max((self.cam_progress[c].get("received", 0) / len(es)
                         for c, es in self.channels_by_camera(job["channels"]).items()), default=0)
-            if seen < len(job["parts"]) * job["per_file"] - min(30 * job["schedule"].fps, job["per_file"] / 2):
+            if seen < len(job["parts"]) * job["per_file"] - min(60 * job["schedule"].fps, job["per_file"] / 2):
                 return
             told = bool(r)
             r = job["reserve"] = {}
@@ -729,7 +728,7 @@ class Engine:
             q = job["compress"][c] = self.ctx.Queue()
             p = self.ctx.Process(target=online_queue, daemon=False, name=f"pyris-compress{c}",
                                  args=(q, st["codec"], int(st["level"]), bool(st["delete_raw_after_verify"]),
-                                       self.status_q))
+                                       self.status_q, self._disk_hold))
             p.start()
             q.put(str(job["names"][f"wid{c}"]))
             self.compressors.append(p)
@@ -775,9 +774,12 @@ class Engine:
                 self.job, self.state = None, "idle"
                 self._laser_off()
             return
-        if job.get("stop_requested") and time.time() - job["stop_requested"] > 15:
-            for c in job.get("cams", []):  # a camera that does not answer Stop must not block the program
-                if c not in results:
+        if job.get("stop_requested"):
+            # a camera that does not answer Stop must not block the program; one that still writes frames to the
+            # disk says so all the time
+            for c in job.get("cams", []):
+                if c not in results and time.time() - max(job["stop_requested"],
+                                                          self.cam_progress[c].get("time", 0)) > 15:
                     results[c] = {"error": "the camera did not answer Stop", "received": 0, "written": 0, "spots": []}
                     self._msg(f"Camera {c} did not answer Stop.", "ERROR")
         if job["kind"] == "record":
@@ -1287,9 +1289,9 @@ class Engine:
             if self.state != "idle":
                 was_saving = self.state in ("recording", "calibrating")
                 self.stop()
-                # let the cameras write out what they hold and close their files before they are told to quit
-                t = time.time()
-                while was_saving and self.state != "idle" and time.time() - t < 60:
+                # let the cameras write out what they hold and close their files, however long the disk takes (one
+                # that does not answer is given up in _check_job), before they are told to quit
+                while was_saving and self.state != "idle":
                     self.poll()
                     time.sleep(0.05)
             self.board_cmd.put(("safe",))

@@ -4,7 +4,8 @@
   drivers/board/    classes of engine.board.Board
   drivers/laser/    classes of engine.laser.Laser
 
-A new driver is a new file here with one class that has its own `driver` name. Nothing else has to be changed.
+A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed.
+Only the files of the drivers that a setup needs are loaded, and each loads its maker's package when it opens a device.
 
 The hardware of the lab is defined in devices/*.yaml: which driver a device needs and the settings that belong to
 the device itself (sensor, line time, highest power). A rig file says under `hardware` for camera, board and laser:
@@ -26,6 +27,7 @@ import copy
 import importlib
 import pkgutil
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
@@ -50,25 +52,30 @@ class Device:
     settings: dict = field(default_factory=dict)  # section -> values; 'camera' is the entry of this camera
 
 
-def drivers(kind: str) -> dict:
-    """Driver name -> class, of every file in drivers/<kind>/."""
+@lru_cache
+def drivers(kind: str) -> tuple:
+    """Names of the drivers in drivers/<kind>/. Nothing is loaded."""
     if kind not in KINDS:
         raise ValueError(f"There is no kind of device called {kind!r}.")
-    out = {}
-    for m in pkgutil.iter_modules([str(Path(__file__).parent / kind)]):
-        module = importlib.import_module(f"{__name__}.{kind}.{m.name}")
-        for cls in vars(module).values():
-            if isinstance(cls, type) and cls.__module__ == module.__name__ and cls.__dict__.get("driver"):
-                if cls.driver in out:
-                    raise ValueError(f"Two {kind} drivers are called {cls.driver}.")
-                out[cls.driver] = cls
-    return out
+    return tuple(m.name for m in pkgutil.iter_modules([str(Path(__file__).parent / kind)]))
+
+
+def load(kind: str, name: str) -> type:
+    """The class of one driver."""
+    module = importlib.import_module(f"{__name__}.{kind}.{name}")
+    return next(c for c in vars(module).values() if isinstance(c, type) and c.__dict__.get("driver") == name)
 
 
 def devices(kind: str | None = None, folder: Path | None = None) -> dict:
     """Device id -> Device, sorted by id."""
+    return {i: d for i, d in _read(Path(folder or DEVICE_FOLDER)).items() if kind in (None, d.kind)}
+
+
+@lru_cache
+def _read(folder: Path) -> dict:
+    """The files are read once: the program asks for the devices all the time."""
     out = {}
-    for p in sorted(Path(folder or DEVICE_FOLDER).glob("*.yaml")):
+    for p in sorted(folder.glob("*.yaml")):
         data = yaml.safe_load(p.read_text(encoding="utf-8"))
         try:
             d = Device(id=p.stem, **data)
@@ -76,8 +83,7 @@ def devices(kind: str | None = None, folder: Path | None = None) -> dict:
             raise ValueError(f"devices/{p.name}: {error}") from None
         if d.kind not in KINDS or d.driver not in drivers(d.kind):
             raise ValueError(f"devices/{p.name}: there is no {d.kind} driver {d.driver!r}.")
-        if kind in (None, d.kind):
-            out[d.id] = d
+        out[d.id] = d
     return out
 
 
@@ -85,7 +91,7 @@ def choices(kind: str) -> list[tuple[str, str]]:
     """(value, words) for the settings."""
     out = [(AUTO, "Found automatically"), (SIMULATED, "Simulated")]
     out += [(d.id, d.name) for d in devices(kind).values()]
-    return out + [(n, f"{c.title} (driver only)") for n, c in drivers(kind).items() if n != SIMULATED]
+    return out + [(n, f"{n} (driver only)") for n in drivers(kind) if n != SIMULATED]
 
 
 def is_simulated(cfg: dict, kind: str) -> bool:
@@ -99,20 +105,20 @@ def expected(cfg: dict, kind: str) -> str:
 
 
 def _candidates(cfg: dict, kind: str) -> list[tuple]:
-    """(Device or None, class) to try, in this order."""
+    """(Device or None, driver name) to try, in this order."""
     choice, known = cfg["hardware"][kind], drivers(kind)
     defined, first = devices(kind), expected(cfg, kind)
     if choice == AUTO and first and first not in defined:
         raise ValueError(f"hardware.usual_{kind}: there is no device called {first!r}.")
     if is_simulated(cfg, kind):  # with the settings of the device it stands for, if the rig names one
-        return [(defined.get(first), known[SIMULATED])]
+        return [(defined.get(first), SIMULATED)]
     if choice == AUTO:
-        return [(d, known[d.driver]) for d in sorted(defined.values(), key=lambda d: d.id != first)
+        return [(d, d.driver) for d in sorted(defined.values(), key=lambda d: d.id != first)
                 if d.automatic or d.id == first]
     if choice in defined:
-        return [(defined[choice], known[defined[choice].driver])]
+        return [(defined[choice], defined[choice].driver)]
     if choice in known:
-        return [(None, known[choice])]
+        return [(None, choice)]
     raise ValueError(f"hardware.{kind}: there is no device or driver called {choice!r}.")
 
 
@@ -150,7 +156,8 @@ def connect(cfg: dict, kind: str, index: int = 0, **links):
     """Open the device that the rig file asks for. Returns (driver object, what its open() gave, device id or "").
     With 'auto' the defined devices are tried one after the other. RuntimeError with the reasons if none opens."""
     problems = []
-    for d, cls in _candidates(cfg, kind):
+    for d, driver in _candidates(cfg, kind):
+        cls = load(kind, driver)
         own = copy.deepcopy(cfg)
         if d is not None:
             apply(own, d.id, index)

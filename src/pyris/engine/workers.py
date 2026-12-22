@@ -17,6 +17,7 @@ Processes run at high priority on Windows. Messages go back on one status queue 
 
 from __future__ import annotations
 
+import gc
 import multiprocessing as mp
 import queue
 import sys
@@ -61,6 +62,24 @@ def _keep_awake(on: bool) -> None:
                 ctypes.c_uint(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0)))
         except Exception:
             pass
+
+
+def _queue_bytes() -> float:
+    """How much may wait in memory for the disk, per camera: 4 GB, but never so much that Windows starts to move memory
+    to the disk (up to four cameras can record at once, and Windows itself keeps written files in memory for a while)."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+                    (n, ctypes.c_ulonglong) for n in ("total", "free", "p1", "p2", "v1", "v2", "x")]
+            s = Status(length=ctypes.sizeof(Status))
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)):
+                return min(4e9, 0.15 * s.free)
+        except Exception:
+            pass
+    return 4e9
 
 
 class Preview:
@@ -238,6 +257,10 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
         job = cmd[1]
         try:
             _keep_awake(bool(job.get("record")))
+            if job.get("record"):  # Python's search for unused objects would stop the camera loop now and then
+                gc.collect()
+                gc.freeze()
+                gc.disable()
             _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
                      exposure_queue)
         except Exception as error:
@@ -251,6 +274,8 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
             except Exception:
                 pass
             _keep_awake(False)
+            gc.enable()
+            gc.unfreeze()
     try:
         if cam is not None:
             cam.close()
@@ -276,7 +301,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     names = list(job.get("preview_names") or [preview.name])
     previews = [preview if nm == preview.name else Preview(nm, preview.max_pixels, create=False) for nm in names]
     frame_bytes = cam.frame_shape[0] * cam.frame_shape[1] * 2 + 4
-    max_queue = max(16, int(float(job.get("queue_bytes", 4e9)) // frame_bytes))
+    max_queue = max(16, int(_queue_bytes() // frame_bytes))
 
     counters: list[int] = []
     arrival: list[float] = []
@@ -428,7 +453,16 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         if p is not preview:
             p.close()
     if record:
-        recorder.close(meanwhile=commands)
+        def still_writing():  # tells the engine that this camera is not stuck but busy with the disk
+            nonlocal last_status
+            commands()
+            if time.perf_counter() - last_status > 0.25:
+                last_status = time.perf_counter()
+                send("progress", {"received": received, "written": min(recorder.written),
+                                  "queue": recorder.queue.qsize(), "peak": 0, "lost": recorder.lost,
+                                  "target": n_target, "live_hz": 0.0})
+
+        recorder.close(meanwhile=still_writing)
         result["written"] = sum(recorder.written)
         result["written_per_channel"] = list(recorder.written)
         result["max_queue"] = recorder.max_fill

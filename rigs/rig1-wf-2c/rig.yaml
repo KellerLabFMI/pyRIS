@@ -26,14 +26,10 @@ cameras:  # installed: false = this camera is not on the rig
   installed: true
   serial: 0  # needed with two cameras: it tells which one sees which channel
   led: 0
-  flip_x: false
-  flip_y: false
 - suffix: ch610
   installed: true
   serial: 0
   led: 1
-  flip_x: false
-  flip_y: false
 sensor:
   trigger_delay_us: 0  # measured on the rig
   fifo_frames: 2000

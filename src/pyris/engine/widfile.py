@@ -98,16 +98,6 @@ class WidReader:
             raise ValueError(f"Frame size changed inside {self.path}.")
         return np.frombuffer(rec, dtype="<u2", offset=4).reshape(h, w)
 
-    def iter_frames(self, start: int = 0, stop: int | None = None):
-        stop = len(self) if stop is None else stop
-        with open(self.path, "rb", buffering=8 * 1024 * 1024) as f:
-            f.seek(start * self.record)
-            for _ in range(start, stop):
-                rec = f.read(self.record)
-                if len(rec) < self.record:
-                    return
-                yield self._decode(rec)
-
     def memmap(self) -> np.ndarray:
         """All frames as a read-only (n, n_lines, line_length) view, without the headers."""
         n = len(self)

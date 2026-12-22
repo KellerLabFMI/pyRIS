@@ -65,7 +65,6 @@ import math
 from dataclasses import asdict, dataclass, field
 
 MODES = ("simultaneous", "minimal_crosstalk", "sequential")
-CHANNEL_MODES = ("separate", "single", "multiplexed")
 
 
 def channels_from_config(cfg: dict) -> list[dict]:
@@ -353,10 +352,6 @@ def camera_exposure_ticks(params: AcqParams, sensor: SensorModel, light_ticks: i
     if _global_window(params, sensor):
         return int(light_ticks) + _readout_ticks(params, sensor) + _line_ticks(params, sensor)
     return int(light_ticks)
-
-
-def _roi_rows(params: AcqParams, sensor: SensorModel) -> int:
-    return (params.roi or full_roi(sensor)).height
 
 
 def _readout_ticks(params: AcqParams, sensor: SensorModel) -> int:

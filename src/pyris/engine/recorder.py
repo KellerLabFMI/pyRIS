@@ -41,7 +41,8 @@ class _Part:
 
 
 class Recorder:
-    WAIT_S = 3.0  # for the names of the next files, if the engine is late; frames wait in the queue
+    WAIT_S = 10.0  # for the names of the next files, if the engine is late; frames wait in the queue
+    STUCK_S = 120.0  # nothing written for so long: the disk or the network does not answer any more
 
     def __init__(self, first: dict, frames_per_file: int, max_queue: int, send, write_info, done_marker=False):
         """write_info(path, extra) writes the .wii; send(kind, data) reports to the engine."""
@@ -91,8 +92,17 @@ class Recorder:
         self.max_fill = max(self.max_fill, self.queue.qsize())
 
     def close(self, meanwhile=None) -> None:
-        """Write what is waiting and finish every file. meanwhile() is called while waiting."""
+        """Write what is waiting and finish every file. meanwhile() is called while waiting and something happens."""
         ended = False
+        meanwhile = meanwhile or (lambda: None)
+        seen, since = None, 0.0
+
+        def tell():
+            nonlocal seen, since
+            if seen != (now := (list(self.written), self._writer.is_alive())):
+                seen, since = now, time.perf_counter()
+            if time.perf_counter() - since < self.STUCK_S:
+                meanwhile()
         while self._writer.is_alive():
             if not ended:
                 try:
@@ -101,22 +111,29 @@ class Recorder:
                 except queue.Full:
                     pass
             self._writer.join(0.05)
-            if meanwhile:
-                meanwhile()
+            tell()
         for i in sorted(self._open):
             self._finish.put(self._open.pop(i))
         self._finish.put(None)
-        self._finisher.join()
+        while self._finisher.is_alive():
+            self._finisher.join(0.05)
+            tell()
 
     # ---------------- writer thread
     def _begin(self, index: int) -> _Part:
         with self._more:
-            if not self._more.wait_for(lambda: index in self._specs, timeout=self.WAIT_S):
+            end = time.perf_counter() + self.WAIT_S
+            while index not in self._specs and time.perf_counter() < end and not self._half_full():
+                self._more.wait(0.1)
+            if index not in self._specs:
                 raise RuntimeError("no stack ID for the next file")
             spec = self._specs.pop(index)
         part = self._open[index] = _Part(spec, self._last_counter)
         self.send("part_started", {"index": index})
         return part
+
+    def _half_full(self) -> bool:
+        return self.queue.qsize() > self.queue.maxsize / 2
 
     def _write_loop(self):
         try:

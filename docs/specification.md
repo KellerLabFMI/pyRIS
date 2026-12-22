@@ -29,9 +29,15 @@ GUI process (PyQt6, pyqtgraph)            engine/ has no Qt; usable from scripts
 
 - Raw data first: cameras and file writing are in their own high-priority processes; the display only
   reads the newest frame from shared memory and may skip frames. A busy GUI cannot cost frames.
-- The pco driver FIFO (2000 frames, `sensor.fifo_frames`) and the write queue (about 4 GB) absorb short
-  disk stalls. The pco image counter in each frame's time stamp is checked for gaps; the result is in
+- The pco driver FIFO (2000 frames, `sensor.fifo_frames`) and the write queue (4 GB per camera, or 15 % of the free memory
+  if that is less) absorb short disk stalls. The pco image counter in each frame's time stamp is checked for gaps; the result is in
   the `.wii`, `_frames.csv` and `_acq.json`, and shown after the recording.
+- While a recording runs, Python's search for unused objects is off in the camera processes, and online compression
+  leaves the disk alone for 10 s whenever more than 4 frames wait.
+- After Stop or at the end, a camera that still writes waiting frames says so four times a second. The engine gives up a
+  camera only after 15 s without a word, and closing the program waits for the files.
+- Only what a setup needs is loaded: the drivers of its devices, the opto and calibration pages with `hardware.opto`, the
+  compression with online compression, the FPbase search when it is opened (`tests/test_recording_first.py`).
 - Every device has a simulated version with the same interface.
 
 ## 2a. Setups, devices and drivers (rigs.py, drivers/)
@@ -481,8 +487,9 @@ after a restart because devices are opened at start.
 - `storage.max_file_min` (5 min): a longer recording continues in a new file with the next stack ID. The board plays one waveform and the cameras run once for the whole recording; only the writer
   thread of each camera changes files, at the same frame number in every channel (`engine/recorder.py`), so no
   frame, LED pulse or laser pulse is touched. A second thread flushes and describes the old file meanwhile.
-- The engine takes the next stack ID 30 s (or half a file) before it is needed, in a thread, because the file
-  server can be slow. If there is none after 3 s of waiting at the change, the recording ends with an error. An ID taken
+- The engine takes the next stack ID 60 s (or half a file) before it is needed, in a thread, because the file
+  server can be slow. If there is none after 10 s of waiting at the change (or once the write
+  queue is half full), the recording ends with an error. An ID taken
   for a file that was not needed (stop just before the change) stays unused; the log says so. IDs whose files
   already exist are passed over.
 - Every file is like that of a recording started by hand: .wid, .wii, frames csv (frame from 0), `_acq.json`, and the

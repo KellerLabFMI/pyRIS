@@ -38,10 +38,8 @@ DEFAULTS: dict = {
     # 'led' is the index of the LED that excites the fluorophore this camera records.
     # 'installed': False = this rig does not have the camera; the others keep their numbers.
     "cameras": [
-        {"suffix": "ch525", "serial": 0, "interface": "Camera Link ME4", "led": 0,
-         "flip_x": False, "flip_y": False, "installed": True},
-        {"suffix": "ch610", "serial": 0, "interface": "Camera Link ME4", "led": 1,
-         "flip_x": False, "flip_y": False, "installed": True},
+        {"suffix": "ch525", "serial": 0, "interface": "Camera Link ME4", "led": 0, "installed": True},
+        {"suffix": "ch610", "serial": 0, "interface": "Camera Link ME4", "led": 1, "installed": True},
     ],
     # pco.edge 4.2 CL sensor model. The line time is read from the camera when it opens;
     # the value here is used by the simulator and for planning without a camera.
@@ -202,7 +200,7 @@ def has_opto(cfg: dict) -> bool:
 def complete(cfg: dict) -> dict:
     """Entries of the camera list replace the defaults as a whole: add what an older file does not say."""
     for c in cfg["cameras"]:
-        for key, value in {"installed": True, "serial": 0, "interface": "", "flip_x": False, "flip_y": False}.items():
+        for key, value in {"installed": True, "serial": 0, "interface": ""}.items():
             c.setdefault(key, value)
     return cfg
 
@@ -279,18 +277,6 @@ def save_overrides(cfg: dict, sections: dict) -> Path:
     return path
 
 
-def clear_overrides(cfg: dict, keys) -> None:
-    path = Path(cfg.get("_path") or DEFAULT_CONFIG_PATH).with_name("settings.yaml")
-    if not path.exists():
-        return
-    with open(path, "r", encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
-    for k in keys:
-        data.pop(k, None)
-    with open(path, "w", encoding="utf-8") as f:
-        yaml.safe_dump(data, f, sort_keys=False)
-
-
 def save_session(cfg: dict) -> None:
     """Keep the app's last settings in session.yaml beside the rig file; the rig file (with its comments) is not touched.
     With a user profile open only the session details are kept, in the profile; the rest when it is updated."""
@@ -301,14 +287,6 @@ def save_session(cfg: dict) -> None:
     path = Path(cfg.get("_path") or DEFAULT_CONFIG_PATH).with_name("session.yaml")
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump({k: cfg[k] for k in SESSION_KEYS}, f, sort_keys=False)
-
-
-def save_config(cfg: dict, path: str | Path | None = None) -> None:
-    path = Path(path or cfg.get("_path") or DEFAULT_CONFIG_PATH)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = {k: v for k, v in cfg.items() if not k.startswith("_")}
-    with open(path, "w", encoding="utf-8") as f:
-        yaml.safe_dump(data, f, sort_keys=False)
 
 
 def resolve_path(cfg: dict, value: str) -> Path:

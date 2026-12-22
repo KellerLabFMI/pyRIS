@@ -457,7 +457,6 @@ class ImagePanel(QtWidgets.QWidget):
         self._frame_rect = None  # where the image item is, and its size
         self.vb.sigRangeChanged.connect(self._view_changed)
         self.vb.sigResized.connect(self._view_changed)
-        self.saturated = 0
         self.set_color("grey")
 
     def set_sensor_size(self, width, height):

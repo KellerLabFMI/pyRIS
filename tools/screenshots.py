@@ -1,14 +1,15 @@
-"""Take every picture in docs/screenshots again, from the program as it is now.
+"""Take the pictures of the program again, as it is now.
 
     uv run python tools/screenshots.py [output folder]
 
 Run it after every visible change of the GUI. It uses the real window with simulated devices, in the
-folder data/_screenshots (removed at the end): no device, no setting of this PC and no recording is touched. Pictures in docs/screenshots
-that this script does not make are deleted, so nothing outdated stays behind (never in another output folder).
+folder data/_screenshots (removed at the end): no device, no setting of this PC and no recording is touched.
+All pictures go to data/screenshots, which is not in git; those that the README shows also to docs/screenshots.
 Takes about 3 minutes.
 """
 
 import os
+import re
 import shutil
 import sys
 import time
@@ -110,7 +111,7 @@ class Program:
         self.w.session.experimenter.setCurrentText("Tester")
         self.w.session.project.setText("Test project")
         self.w.session.save()
-        self.auto_contrast(self.w.panels + [self.w.opto.image])
+        self.auto_contrast(self.w.panels + ([self.w.opto.image] if self.w.opto else []))
         self.w.nav.setFocus()
         pump(0.5)
 
@@ -561,7 +562,7 @@ def shutter(rig: dict) -> None:
 def main() -> None:
     from labstyle import apply_plot_style, apply_style
     docs = ROOT / "docs" / "screenshots"
-    out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else docs
+    out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "data" / "screenshots"
     app = QtWidgets.QApplication([])
     apply_style(app)
     apply_plot_style()
@@ -586,10 +587,9 @@ def main() -> None:
         new = {f.name for f in shots.glob("*.png")}
         for f in shots.glob("*.png"):
             shutil.copy(f, out / f.name)
-        for f in docs.glob("*.png") if out == docs else ():
-            if f.name not in new:
-                print("outdated, deleted:", f.name)
-                f.unlink()
+        shown = set(re.findall(r"docs/screenshots/(\w+\.png)", (ROOT / "README.md").read_text(encoding="utf-8")))
+        for name in shown if len(sys.argv) == 1 else ():
+            shutil.copy(shots / name, docs / name)
         print(len(new), "pictures in", out)
     finally:
         shutil.rmtree(WORK, ignore_errors=True)

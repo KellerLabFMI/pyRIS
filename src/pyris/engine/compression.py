@@ -61,9 +61,9 @@ def _set_low_priority() -> None:
 
 
 def compress_wid(wid_path, out_path=None, codec: str = "zstd", level: int = 3, follow_done_file=None,
-                 progress=None, poll_s: float = 0.2) -> Path:
+                 progress=None, poll_s: float = 0.2, wait=lambda: None) -> Path:
     """Compress a .wid. With follow_done_file, keep following the growing file until
-    that marker file exists and every frame has been compressed."""
+    that marker file exists and every frame has been compressed. wait() is called before each batch."""
     import h5py
 
     wid_path = Path(wid_path)
@@ -89,9 +89,10 @@ def compress_wid(wid_path, out_path=None, codec: str = "zstd", level: int = 3, f
         if wii.exists():
             for k, v in read_wii(wii).items():
                 h5.attrs[k] = v
-        batch = 32
+        batch = 32 if follow_done_file is None else 8  # beside a recording: short turns at the disk
         last_growth = time.time()
         while True:
+            wait()
             size = os.path.getsize(wid_path)
             available = size // record - done
             finished = follow_done_file is None or Path(follow_done_file).exists()
@@ -120,10 +121,11 @@ def compress_wid(wid_path, out_path=None, codec: str = "zstd", level: int = 3, f
     return out_path
 
 
-def _digest_wid(path, chunk=64 * 1024 * 1024) -> str:
+def _digest_wid(path, chunk=64 * 1024 * 1024, wait=lambda: None) -> str:
     h = hashlib.blake2b(digest_size=20)
     with open(path, "rb") as f:
         while True:
+            wait()
             b = f.read(chunk)
             if not b:
                 break
@@ -131,7 +133,7 @@ def _digest_wid(path, chunk=64 * 1024 * 1024) -> str:
     return h.hexdigest()
 
 
-def _digest_h5_as_wid(path) -> str:
+def _digest_h5_as_wid(path, wait=lambda: None) -> str:
     import h5py
     h = hashlib.blake2b(digest_size=20)
     with h5py.File(path, "r") as f:
@@ -139,6 +141,7 @@ def _digest_h5_as_wid(path) -> str:
         n, n_lines, line_length = ds.shape
         head = HEADER.pack(line_length, n_lines)
         for i in range(0, n, 32):
+            wait()
             block = ds[i:i + 32]
             for fr in block:
                 h.update(head)
@@ -146,9 +149,9 @@ def _digest_h5_as_wid(path) -> str:
     return h.hexdigest()
 
 
-def verify(wid_path, h5_path) -> bool:
+def verify(wid_path, h5_path, wait=lambda: None) -> bool:
     """True if the HDF5 file decodes to exactly the bytes of the .wid file."""
-    return _digest_wid(wid_path) == _digest_h5_as_wid(h5_path)
+    return _digest_wid(wid_path, wait=wait) == _digest_h5_as_wid(h5_path, wait=wait)
 
 
 def h5_to_wid(h5_path, wid_path=None) -> Path:
@@ -165,12 +168,12 @@ def h5_to_wid(h5_path, wid_path=None) -> Path:
     return wid_path
 
 
-def online_worker(wid_path: str, done_file: str, codec: str, level: int, delete_raw: bool, status_queue=None) -> None:
-    """Entry point of the background compression process."""
-    _set_low_priority()
+def online_worker(wid_path: str, done_file: str, codec: str, level: int, delete_raw: bool, status_queue=None,
+                  wait=lambda: None) -> None:
+    """Compress and check one file of a recording that may still be running."""
     try:
-        out = compress_wid(wid_path, codec=codec, level=level, follow_done_file=done_file)
-        ok = verify(wid_path, out)
+        out = compress_wid(wid_path, codec=codec, level=level, follow_done_file=done_file, wait=wait)
+        ok = verify(wid_path, out, wait)
         try:
             os.remove(done_file)
         except OSError:
@@ -193,12 +196,17 @@ def online_worker(wid_path: str, done_file: str, codec: str, level: int, delete_
             status_queue.put(("compression", "done", {"file": str(wid_path), "ok": False, "message": f"compression failed: {error}"}))
 
 
-def online_queue(jobs, codec: str, level: int, delete_raw: bool, status_queue=None) -> None:
+def online_queue(jobs, codec: str, level: int, delete_raw: bool, status_queue=None, hold=None) -> None:
     """One process per channel for a whole recording: compresses its files one after the other, so that a
-    recording of many files never has more of them than channels. None in jobs ends it."""
+    recording of many files never has more of them than channels. None in jobs ends it.
+    hold: time until which the disk belongs to the cameras, because frames are waiting to be written."""
     import multiprocessing as mp
     import queue
     _set_low_priority()
+
+    def wait():
+        while hold is not None and time.time() < hold.value:
+            time.sleep(0.2)
     while True:
         try:
             wid = jobs.get(timeout=5)
@@ -209,7 +217,7 @@ def online_queue(jobs, codec: str, level: int, delete_raw: bool, status_queue=No
             continue
         if wid is None:
             return
-        online_worker(wid, wid + ".done", codec, level, delete_raw, status_queue)
+        online_worker(wid, wid + ".done", codec, level, delete_raw, status_queue, wait)
 
 
 def main(argv=None) -> int:

@@ -296,7 +296,6 @@ class LightPathView(QtWidgets.QGraphicsView):
             cam_st = {i: ("planned" if any(c["camera"] == i for c in channels) else "unused") for i in cams}
             chans = channels
         cam_on = {i: cam_st[i] not in ("idle", "unused") for i in cams}
-        any_light = any(led_lit) or laser_lit
 
         # --- layout: default positions (upright microscope), overridden by dragged positions
         AX = 470

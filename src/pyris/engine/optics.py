@@ -588,7 +588,3 @@ def emission_at_cameras(cfg: dict, scope: dict, dyes: list, lit_leds: list, lase
                          for lt in lights for d in dyes if d.em is not None) if any(
                 d.em is not None for d in dyes) else 1.0
     return out
-
-
-def best_led_nm(dye: Dye) -> float:
-    return dye.ex_peak

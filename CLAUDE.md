@@ -21,7 +21,7 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 - Frames go camera → queue → file in the camera process. Only the display may skip frames.
 - `.wid` files must stay byte-compatible with the lab format (see `engine/widfile.py`). Never modify raw data in `D:\RawData`.
 - Laser off and galvos parked on stop, error and close. Never exceed `laser.max_power_mw`; refuse, do not clip.
-- After a visible change of the GUI, run `tools/screenshots.py` and commit the pictures with the change.
+- After a visible change of the GUI, run `tools/screenshots.py` and commit the pictures with the change (only those that the README shows are in git).
 - Hardware is only touched in `src/pyris/drivers/`, one file per kind of device. Settings of a device belong in
   `devices/`, wiring in `rigs/<setup>/rig.yaml`. Never fall back from missing hardware to a simulated device.
 - Do not guess hardware or wiring of a setup: what is not known goes into its `TODO.md`, and `ready` stays false.

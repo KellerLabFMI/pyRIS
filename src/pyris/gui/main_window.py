@@ -22,12 +22,10 @@ from ..drivers import fixed_settings
 from ..engine import profiles
 from ..engine.config import resolve_path, rig_name
 from ..engine.files import drive_use, recording_folders
-from ..engine.timing import MODES, Roi, channels_from_config, diagram, full_roi
-from .calib_tab import CalibTab
+from ..engine.timing import MODES, Roi, diagram, full_roi
 from .devices_page import DevicesPage, StopDialog
 from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
-from .opto_tab import OptoTab
 from .playback_page import PlaybackPage
 from .profile_dialog import ProfileDialog, ask_name
 from .session_page import SessionPage
@@ -240,18 +238,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
         self.pages.addWidget(self.playback)
-        self.opto = OptoTab(engine)
-        self.opto.changed.connect(self._draw_targets)
-        self.opto.place_requested.connect(self._start_placing)
-        self.opto.image.clicked.connect(self._image_clicked)
-        self.opto.image.color_chosen.connect(self._color_chosen)
-        self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
-        self.pages.addWidget(self.opto)
-        self.calib = CalibTab(engine)
-        page = QtWidgets.QScrollArea()  # taller than a low screen: must not make the whole window that high
-        page.setWidgetResizable(True)
-        page.setWidget(self.calib)
-        self.pages.addWidget(page)
+        self.opto = self.calib = None  # only on setups with laser and galvos
+        if engine.has_opto:
+            self._build_opto()
+        else:
+            for name in ("Opto stimulation", "Calibration"):  # an empty page keeps the numbers of the others
+                self.pages.addWidget(QtWidgets.QWidget())
+                self.nav.item(PAGES.index(name)).setHidden(True)
         self.optics = OpticsTab(engine)
         self.pages.addWidget(self.optics)
         self.session = SessionPage(engine)
@@ -262,9 +255,6 @@ class MainWindow(QtWidgets.QMainWindow):
                                      on_storage=self._storage_settings_changed)
         self.pages.addWidget(self.settings)
         self.nav.currentRowChanged.connect(self._page_changed)
-        if not self.engine.has_opto:
-            for name in ("Opto stimulation", "Calibration"):
-                self.nav.item(PAGES.index(name)).setHidden(True)
         outer.addWidget(self._build_footer())
 
         self._update_colors()
@@ -283,6 +273,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self._params()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
+
+    def _build_opto(self):
+        from .calib_tab import CalibTab
+        from .opto_tab import OptoTab
+        self.opto = OptoTab(self.engine)
+        self.opto.changed.connect(self._draw_targets)
+        self.opto.place_requested.connect(self._start_placing)
+        self.opto.image.clicked.connect(self._image_clicked)
+        self.opto.image.color_chosen.connect(self._color_chosen)
+        self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
+        self.pages.addWidget(self.opto)
+        self.calib = CalibTab(self.engine)
+        page = QtWidgets.QScrollArea()  # taller than a low screen: must not make the whole window that high
+        page.setWidgetResizable(True)
+        page.setWidget(self.calib)
+        self.pages.addWidget(page)
 
     # ------------------------------------------------------------------ header, toolbar, footer
     def _build_header(self):
@@ -310,10 +316,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.clock = theme.label("00:00:00", "numbers")
         lay.addWidget(self.clock)
         return h
-
-    @staticmethod
-    def _secondary(text):
-        return theme.label(text)
 
     def _build_toolbar(self):
         """The main buttons. Record is the only primary button of the window."""
@@ -408,7 +410,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.session.refresh()
 
     def _update_colors(self):
-        for p in self.panels + [self.opto.image]:
+        for p in self.panels + ([self.opto.image] if self.opto else []):
             p.set_color(theme.channel_color(self.cfg, p.channel))
         self.playback.update_colors()
 
@@ -858,7 +860,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 p.title.setText(f"{e['suffix']}  ·  camera {e['camera']}, {e['led_name']}"
                                 + ("  ·  multiplexed" if multi else ""))
                 p.set_channel(e["suffix"], theme.channel_color(self.cfg, e["suffix"]))
-                if i == self.ref:  # the Opto page shows the same frames
+                if self.opto and i == self.ref:  # the Opto page shows the same frames
                     self.opto.image.set_channel(p.channel, p.color)
         self._by_slot = by_slot
         self._apply_show()
@@ -974,6 +976,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.opto.hint.setText(f"Click on the image to place the {shape}.")
 
     def _image_clicked(self, x, y):
+        if not self.opto:
+            return
         if self._placing:
             self.opto.add_target(self._placing, x, y)
             self._placing = None
@@ -983,6 +987,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.panels[self.ref].set_aim((x, y))
 
     def _draw_targets(self):
+        if not self.opto:
+            return
         for panel in (self.panels[self.ref], self.opto.image):
             panel.set_targets(self.engine.opto_plan.targets, self.opto.selected_target(), editable=True,
                               on_moved=self.opto.target_moved)
@@ -1093,7 +1099,8 @@ class MainWindow(QtWidgets.QMainWindow):
         running = state in ("live", "recording")
         if running != getattr(self, "_opto_running", None):
             self._opto_running = running
-            self.opto.set_running(running)
+            if self.opto:
+                self.opto.set_running(running)
         if running and (not getattr(self, "_trace_running", False) or state != getattr(self, "_trace_kind", "")):
             self._trace = {}  # a new run starts a new trace (start_live / start_recording switch state at once)
             self._trace_t0 = now
@@ -1109,7 +1116,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     continue  # from before the region or binning was changed
                 self._last_frames[i] = frame
                 p.show_frame(frame, roi, binning, info)
-                if i == self.ref:  # targets are in this camera's coordinates
+                if self.opto and i == self.ref:  # targets are in this camera's coordinates
                     self.opto.add_frame(frame, roi, binning, info,
                                         state in ("live", "recording"))
                 if state in ("live", "recording"):
@@ -1120,13 +1127,13 @@ class MainWindow(QtWidgets.QMainWindow):
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self._draw_traces()
-        if True:  # cheap: keep the buttons in step with the engine state
-            busy = state != "idle"
-            self.live_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
-            self.rec_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
+        busy = state != "idle"
+        self.live_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
+        self.rec_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
+        if self.calib:
             self.calib.run.setEnabled(not busy)
-            for w in (self.mode, self.binning, self.draw_btn, self.duration, self.online, self.codec):
-                w.setEnabled(state in ("idle", "live"))
+        for w in (self.mode, self.binning, self.draw_btn, self.duration, self.online, self.codec):
+            w.setEnabled(state in ("idle", "live"))
         if self._record_pending and state == "idle":
             self._record_pending = False
             QtCore.QTimer.singleShot(300, lambda: self._record(asked=self._record_asked))
