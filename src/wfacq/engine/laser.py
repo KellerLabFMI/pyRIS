@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import time
 
+from .config import has_opto
+
 
 class Laser:
     label = "laser"
@@ -151,7 +153,25 @@ class ObisLaser(Laser):
         self.emission = bool(on)
 
 
+class NoLaser(Laser):
+    """A rig without opto stimulation: never connected, cannot be switched on."""
+
+    label = "none"
+
+    def open(self) -> None:
+        pass
+
+    def set_power(self, mw: float) -> None:
+        raise RuntimeError("This rig has no opto stimulation (Settings, General).")
+
+    def set_emission(self, on: bool) -> None:
+        if on:
+            raise RuntimeError("This rig has no opto stimulation (Settings, General).")
+
+
 def create_laser(cfg: dict) -> Laser:
+    if not has_opto(cfg):
+        return NoLaser(cfg)
     kind = cfg["hardware"]["laser"]
     if kind == "obis":
         return ObisLaser(cfg)

@@ -49,7 +49,11 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   `.wid` / `.wii` files are unchanged), and remembered in `config/session.yaml`. Recording without a
   saved session asks first. The table lists today's recordings in the save folder with their status.
 - **Devices**: a card per camera, the board, galvos, laser, LEDs and shutters with address and
-  status; Rescan and Connect all; the log with INFO, WARN and ERROR.
+  status; Rescan and Connect all; the log with INFO, WARN and ERROR. **Test outputs** switches every light
+  source, shutter and trigger line by hand to check the wiring. All of them go off when you leave the page or start
+  Live or a recording.
+- **Rigs without opto stimulation or with one camera**: Settings, General ("Opto stimulation is on this rig") and
+  Settings, Cameras ("Camera 1 is on this rig"), then restart. The pages and choices that need them disappear.
 - **Settings**: a side list (General, Cameras, LEDs, Laser, Galvo, Board, Shutters, Storage,
   Display) with Restore defaults, Cancel and Apply. Applied sections are kept in
   `config/settings.yaml`, which is read over `widefield.yaml` at start (so the comments in
@@ -62,6 +66,10 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
 - **Long recordings** are split into files of 5 min (Settings, Storage), each with its own stack ID, without a gap
   between them. If a finished file has an error or more than 1 % lost frames, the recording ends. Finished files can
   be played while the next ones are recorded; playback pauses whenever the recording needs the time.
+- **Disk speed**: this PC's drive D: writes 1.0 GB/s for as long as you like (measured with 20 GB files). Two full-frame
+  cameras at 100 Hz make 1.67 GB/s; the rest waits in memory and is written after the end ("Writing to disk"). Fine for
+  short recordings, but memory fills up in long ones, so Acquire warns. The 1200 x 1108 region at 100 Hz
+  (530 MB/s) and both alternating modes are well below the limit. Settings, Storage, "Speed of one drive".
 - Settings, Display: show playback when a recording has ended (off by default).
 - Stop during a recording asks "Stop recording?" first (Keep recording, or Stop).
 
@@ -92,6 +100,8 @@ never edit `labstyle/` here. Images are shown in the colour of their channel (ch
 | Opto targets (point, circle, rectangle) drawn on the camera image on the Opto page: live frame, or a max / mean projection of the last seconds (Hold keeps it while placing) | "Opto stimulation" page |
 | Stimulation sequence planned before the start: times, targets, pulses, power, repeats; sequence generator (sequential or random blocks) | "Opto stimulation" tab |
 | Digital output high while a recording acquires, low once it is complete (or stopped) | `board.acquisition_active_line` |
+| Recording trigger for an auxiliary program: high during a recording, with a 10 ms drop before each new file | `board.recording_trigger_line` (port0/line6) |
+| Every output switched by hand to test wiring and light sources | Devices page, "Test outputs" |
 | Galvo calibration with a fluorescent slide: galvo volts ↔ camera pixels, plus camera-to-camera registration | "Calibration" page |
 | Click on the image to aim the galvos; test pulse on a target | both tabs |
 | Channels: separate cameras (one channel each), a single channel, or one camera with LEDs multiplexed frame by frame (one .wid per channel, with a warning about the shared emission filter) | "Channels" in "Imaging timing" |
@@ -122,6 +132,16 @@ Times are per camera; the frame rate is the rate of each channel.
   exposure and the light every row integrates. Cycle = 2 x (guard + exposure + readout), so the frame rate
   is the same as in minimal crosstalk, but the sample is lit longer: 15.4 ms instead of 9 ms per frame
   on the 1200 x 1108 ROI. The LED must be steady while it is on.
+
+Which one to use:
+
+- **One channel**: Simultaneous with the LED on continuously. The alternating modes only cost frame rate.
+- **Two channels**: Minimal crosstalk. It gives the least light on the sample for the same signal, and all rows
+  see the same moment.
+- **Two channels with a lot of stray light** (screens, room light): Sequential. The camera collects for a shorter
+  time (9 instead of 14.4 ms on the 1200 x 1108 ROI), so less background. The sample is lit about 70 % longer.
+- **Two channels faster than alternating allows**: Simultaneous, if a control with one LED at a time shows that the
+  other channel stays dark.
 
 The pco.edge 4.2 is a rolling-shutter camera: its rows start one after the other, over the readout time
 (about 5.4 ms for 1108 rows, 10 ms for the full chip). All rows expose together only for

@@ -43,6 +43,8 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from .config import has_opto
+
 WL = np.arange(300.0, 901.0, 1.0)
 
 # ---------------------------------------------------------------------------- built-in spectra
@@ -389,6 +391,8 @@ def _nm_from_name(name: str) -> float | None:
 
 
 def laser_nm(cfg: dict, scope: dict) -> float | None:
+    if not has_opto(cfg):
+        return None
     v = scope.get("laser_nm") or cfg["laser"].get("wavelength_nm") or _nm_from_name(cfg["laser"].get("name", ""))
     return float(v) if v else None
 

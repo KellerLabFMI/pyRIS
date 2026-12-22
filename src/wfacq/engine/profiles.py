@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from .config import DEFAULT_CONFIG_PATH, DEFAULTS, _merge, load_config
+from .config import DEFAULT_CONFIG_PATH, DEFAULTS, _merge, complete, load_config
 
 # what describes the rig, not the user: differences are shown before a profile is opened
 DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "laser", "galvo", "shutters",
@@ -122,7 +122,7 @@ def load(name: str, cfg_path=None) -> dict:
     cfg["session_info"].update(NOT_KEPT)
     cfg["_path"] = str(path)
     cfg["_profile"] = name
-    return cfg
+    return complete(cfg)
 
 
 def save(name: str, cfg: dict, optics: dict) -> Path:

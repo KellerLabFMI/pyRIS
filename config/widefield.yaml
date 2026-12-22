@@ -16,14 +16,17 @@ hardware:
   camera: simulated
   board: simulated
   laser: simulated
-cameras:
+  opto: true  # false: no laser and no galvos on this rig; their pages are hidden, analog outputs are not used
+cameras:  # installed: false = this camera is not on the rig
 - suffix: ch525
+  installed: true
   serial: 0
   interface: Camera Link ME4
   led: 0
   flip_x: false
   flip_y: false
 - suffix: ch610
+  installed: true
   serial: 0
   interface: Camera Link ME4
   led: 1
@@ -68,6 +71,10 @@ board:
   frame_marker_line: ''
   acquisition_active_line: port0/line5  # high while a recording acquires, low when done
   acquisition_active_in_live: false
+  # For an auxiliary program that records along: up with the first camera trigger of a recording, down at its end.
+  # In a recording of several files it drops this long before each new file and rises with the file's first trigger.
+  recording_trigger_line: port0/line6  # '' = none; never up during live view
+  recording_trigger_gap_ms: 10
   galvo_x: ao0
   galvo_y: ao1
   # Exposure output of each camera ("Status Expos", set by the program) wired to a board counter input,
@@ -91,8 +98,8 @@ galvo:
 #   mode manual: opened and closed from the Light path view (also during a run)
 #   covers: led:<index> and/or laser; open_ms: opening time, the first trigger waits for it
 # shutters:
-#   - {name: Laser shutter, line: port0/line6, mode: auto, covers: [laser], open_ms: 20}
-#   - {name: LED shutter, line: port0/line7, mode: manual, covers: ["led:0", "led:1"], open_ms: 20}
+#   - {name: Laser shutter, line: port0/line7, mode: auto, covers: [laser], open_ms: 20}
+#   - {name: LED shutter, line: port0/line8, mode: manual, covers: ["led:0", "led:1"], open_ms: 20}
 shutters: []
 
 laser:
@@ -127,6 +134,7 @@ storage:
   level: 1
   delete_raw_after_verify: false
   max_file_min: 5.0  # longer recordings continue in a new file with a new stack ID, without a gap
+  disk_mb_per_s: 1000  # what one drive writes for minutes on end (measured on this PC's D: 1000); see README, Disk speed
   max_lost_percent: 1.0  # a finished file with more lost frames than this, or any error, ends the recording
 calibration:
   file: config/galvo_calibration.yaml

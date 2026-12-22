@@ -31,8 +31,9 @@ class CalibTab(QtWidgets.QWidget):
         intro.setProperty("kind", "secondary")
         f.addRow(intro)
         self.camera = QtWidgets.QComboBox()
-        self.camera.addItems([c["suffix"] for c in engine.cfg["cameras"]])
-        self.camera.setCurrentIndex(int(cc["camera"]))
+        for i in engine.installed:
+            self.camera.addItem(engine.cfg["cameras"][i]["suffix"], i)
+        self.camera.setCurrentIndex(max(0, self.camera.findData(int(cc["camera"]))))
         self.cx = self._spin(cc["center_v"][0], -10, 10)
         self.cy = self._spin(cc["center_v"][1], -10, 10)
         self.half = self._spin(cc["half_range_v"], 0.01, 10)
@@ -65,7 +66,7 @@ class CalibTab(QtWidgets.QWidget):
         mf = theme.body_layout(m, QtWidgets.QFormLayout)
         self.gx = self._spin(0, -10, 10)
         self.gy = self._spin(0, -10, 10)
-        self.laser_on = QtWidgets.QCheckBox("Laser TTL open (CAUTION)")
+        self.laser_on = QtWidgets.QCheckBox("Laser on at the power above (CAUTION)")
         move = QtWidgets.QPushButton("Move")
         move.clicked.connect(self._move)
         park = QtWidgets.QPushButton("Park and close")
@@ -101,7 +102,7 @@ class CalibTab(QtWidgets.QWidget):
 
     def _run(self):
         try:
-            info = self.engine.run_calibration(camera=self.camera.currentIndex(), center_v=[self.cx.value(), self.cy.value()],
+            info = self.engine.run_calibration(camera=self.camera.currentData(), center_v=[self.cx.value(), self.cy.value()],
                                                half_range_v=self.half.value(), n=self.n.value(),
                                                exposure_ms=self.exp.value(), power_mw=self.power.value())
             self.engine.cfg["calibration"]["model"] = self.model.currentText()
@@ -111,7 +112,8 @@ class CalibTab(QtWidgets.QWidget):
 
     def _move(self):
         try:
-            self.engine.set_static(galvo=(self.gx.value(), self.gy.value()), laser=self.laser_on.isChecked())
+            self.engine.set_static(galvo=(self.gx.value(), self.gy.value()), laser=self.laser_on.isChecked(),
+                                   power_mw=self.power.value())
         except Exception as error:
             self.status.set("error", str(error))
 
@@ -121,7 +123,7 @@ class CalibTab(QtWidgets.QWidget):
 
     def aim_at(self, sx, sy):
         try:
-            v = self.engine.aim_pixel(sx, sy, laser=self.laser_on.isChecked())
+            v = self.engine.aim_pixel(sx, sy, laser=self.laser_on.isChecked(), power_mw=self.power.value())
             self.gx.setValue(v[0])
             self.gy.setValue(v[1])
             self.status.setText(f"Aimed at sensor px {sx:.0f}, {sy:.0f}: {v[0]:.3f}, {v[1]:.3f} V")

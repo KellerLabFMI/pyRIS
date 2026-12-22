@@ -40,6 +40,113 @@ class _Card(QtWidgets.QWidget):
         self.detail.setVisible(bool(detail))
 
 
+class _TestRow:
+    """One output: name, line, and a button that switches it and shows what the board has set."""
+
+    def __init__(self, out, grid, row, switch):
+        self.key, self.kind = out["key"], out["kind"]
+        self.dot = StatusDot("idle", "Off")
+        self.button = QtWidgets.QPushButton("Switch on")
+        self.button.setAccessibleName(f"Switch {out['name']}")
+        self.button.setFixedWidth(120)
+        self.button.clicked.connect(lambda: switch(self))
+        self.on = None
+        self.has_line = bool(out["line"])
+        grid.addWidget(QtWidgets.QLabel(out["name"]), row, 0)
+        grid.addWidget(theme.label(out["line"] or "no line", "numbers"), row, 1)
+        grid.addWidget(self.dot, row, 2)
+        grid.addWidget(self.button, row, 3)
+
+    def show(self, on, enabled):
+        self.button.setEnabled(enabled and self.has_line)
+        if on != self.on:
+            self.on = on
+            words = ("Open", "Closed", "Close", "Open") if self.kind == "shutter" else \
+                ("On", "Off", "Switch off", "Switch on")
+            self.dot.set_status("active" if on else "idle", words[0] if on else words[1])
+            self.button.setText(words[2] if on else words[3])
+
+
+class TestPanel(theme.Panel):
+    """Switch every output by hand, to check wiring and light sources while nothing is running."""
+
+    __test__ = False  # not a test class for pytest
+    HEADINGS = {"light": "Light sources", "shutter": "Shutters", "trigger": "Triggers and markers"}
+
+    def __init__(self, engine):
+        super().__init__("Test outputs")
+        self.engine = engine
+        v = theme.body_layout(self)
+        v.addWidget(theme.label("For checking wiring and light sources while nothing runs. An output stays on until "
+                                "you switch it off, leave this page, or start Live or a recording.", wrap=True))
+        grid = QtWidgets.QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(6)
+        grid.setColumnStretch(0, 1)
+        self.rows = {}
+        self.power = None
+        self.status = theme.Status()
+        try:
+            outputs = engine.outputs()
+        except ValueError as error:  # two outputs on one line: also told in the problem strip
+            outputs = []
+            self.status.set("error", str(error))
+        r = 0
+        for kind, heading in self.HEADINGS.items():
+            outs = [o for o in outputs if o["kind"] == kind]
+            if not outs:
+                continue
+            grid.addWidget(theme.label(heading), r, 0, 1, 4)
+            r += 1
+            for o in outs:
+                self.rows[o["key"]] = _TestRow(o, grid, r, self._switch)
+                r += 1
+                if o["key"] == "laser":
+                    self.power = QtWidgets.QDoubleSpinBox()
+                    self.power.setRange(0, float(engine.laser.status()["max_mw"]))
+                    self.power.setDecimals(2)
+                    self.power.setSuffix(" mW")
+                    self.power.setValue(float(engine.cfg["calibration"]["laser_power_mw"]))
+                    self.power.setToolTip("Used when the laser is switched on here")
+                    grid.addWidget(theme.label("Laser power"), r, 0)
+                    grid.addWidget(self.power, r, 1, 1, 2)
+                    r += 1
+        v.addLayout(grid)
+        v.addWidget(self.status)
+        self.off = QtWidgets.QPushButton("All off")
+        self.off.clicked.connect(self.all_off)
+        v.addLayout(theme.side_by_side((self.off, 0), (QtWidgets.QWidget(), 1)))
+        v.addStretch(1)
+        self.update_state()
+
+    def _switch(self, row):
+        try:
+            self.engine.set_output(row.key, not row.on, self.power.value() if self.power else None)
+            self.status.clear()
+        except Exception as error:
+            self.status.set("error", str(error))
+
+    def all_off(self):
+        """Lights and triggers; manual shutters stay as they are."""
+        if self.engine.state != "idle" or not self.rows:
+            return
+        self.engine.tests_off()
+        self.status.clear()
+
+    def update_state(self):
+        if not self.rows:
+            return
+        ready = self.engine.state == "idle" and self.engine.board_ok
+        any_on = False
+        for o in self.engine.outputs():
+            row = self.rows.get(o["key"])
+            if row is not None:
+                ok = ready and (o["key"] != "laser" or self.engine.laser.connected)
+                row.show(bool(o["on"]), ok)
+                any_on |= bool(o["on"]) and row.kind != "shutter"
+        self.off.setEnabled(ready and any_on)
+
+
 class DevicesPage(QtWidgets.QWidget):
     def __init__(self, engine, parent=None):
         super().__init__(parent)
@@ -62,13 +169,17 @@ class DevicesPage(QtWidgets.QWidget):
             self.cards[key] = c
             v.addWidget(c)
 
-        for i, cam in enumerate(self.cfg["cameras"]):
+        for i in engine.installed:
+            cam = self.cfg["cameras"][i]
             addr = "simulated" if hw["camera"] == "simulated" else f"{cam.get('interface', '')}, serial {cam.get('serial', 0)}"
             card(f"cam{i}", f"Camera {i} · {cam['suffix']}", addr)
         card("board", "NI board", "simulated" if hw["board"] == "simulated" else b.get("device", "Dev1"))
-        card("galvo", "Galvo scan head", f"{b.get('device', 'Dev1')}/{b.get('galvo_x', 'ao0')}, {b.get('galvo_y', 'ao1')}")
-        laser_addr = "simulated" if hw["laser"] == "simulated" else (self.cfg["laser"].get("com_port") or "no COM port")
-        card("laser", self.cfg["laser"].get("name", "Laser"), laser_addr)
+        if engine.has_opto:
+            card("galvo", "Galvo scan head",
+                 f"{b.get('device', 'Dev1')}/{b.get('galvo_x', 'ao0')}, {b.get('galvo_y', 'ao1')}")
+            laser_addr = "simulated" if hw["laser"] == "simulated" else \
+                (self.cfg["laser"].get("com_port") or "no COM port")
+            card("laser", self.cfg["laser"].get("name", "Laser"), laser_addr)
         for j, led in enumerate(self.cfg["leds"]):
             card(f"led{j}", led["name"], led.get("do_line", ""))
         for sh in self.cfg.get("shutters") or []:
@@ -77,14 +188,14 @@ class DevicesPage(QtWidgets.QWidget):
         self.rescan = QtWidgets.QPushButton("Rescan")
         self.rescan.setToolTip("Read every device's status again")
         self.connect_btn = QtWidgets.QPushButton("Connect all")
-        self.connect_btn.setToolTip("Connect devices that are not connected (laser). Cameras and the board are "
-                                    "opened when the program starts; a change of their settings needs a restart.")
+        self.connect_btn.setToolTip("Try again to connect cameras, board and laser that are not connected, for "
+                                    "example after switching one on. Changed settings need a restart.")
         self.connect_btn.setIcon(icon("plug"))
         row.addWidget(self.rescan)
         row.addWidget(self.connect_btn)
         row.addStretch(1)
         v.addLayout(row)
-        sim = [k for k, val in hw.items() if val == "simulated"]
+        sim = [k for k, val in hw.items() if val == "simulated" and (k != "laser" or engine.has_opto)]
         if sim:
             note = QtWidgets.QLabel("Simulated: " + ", ".join(sim) + ". Change in Settings → General.")
             note.setProperty("kind", "secondary")
@@ -92,6 +203,10 @@ class DevicesPage(QtWidgets.QWidget):
             v.addWidget(note)
         v.addStretch(1)
         lay.addWidget(p)
+
+        self.tests = TestPanel(engine)
+        self.tests.setFixedWidth(500)
+        lay.addWidget(self.tests)
 
         p2 = theme.Panel("Log")
         v2 = theme.body_layout(p2)
@@ -105,7 +220,10 @@ class DevicesPage(QtWidgets.QWidget):
         self.connect_btn.clicked.connect(self._connect_all)
 
     def _connect_all(self):
-        self.engine.connect_laser()
+        try:
+            self.engine.connect_devices()
+        except RuntimeError as error:
+            self.tests.status.set("error", str(error))
         self.update_status()
 
     # ------------------------------------------------------------------ status
@@ -124,20 +242,25 @@ class DevicesPage(QtWidgets.QWidget):
             elif e.state == "starting":
                 c.set("idle", "Starting")
             else:
-                c.set("error", "Not found")
+                c.set("error", "Not found", e.cam_error.get(i, ""))
         if e.board_ok:
             self.cards["board"].set("active" if e.state in ("live", "recording", "calibrating") else "ok",
                                     "Running" if e.state in ("live", "recording", "calibrating") else "Connected",
                                     e.board_label)
             cal = e.calibration
-            self.cards["galvo"].set("ok" if cal else "warning", "Calibrated" if cal else "Not calibrated",
-                                    cal.summary() if cal else "Run Calibration before targeting stimulation.")
+            if "galvo" in self.cards:
+                self.cards["galvo"].set("ok" if cal else "warning", "Calibrated" if cal else "Not calibrated",
+                                        cal.summary() if cal else "Run Calibration before targeting stimulation.")
         else:
             for k in ("board", "galvo"):
-                self.cards[k].set("idle" if e.state == "starting" else "error",
-                                  "Starting" if e.state == "starting" else "Not found")
+                if k in self.cards:
+                    self.cards[k].set("idle" if e.state == "starting" else "error",
+                                      "Starting" if e.state == "starting" else "Not found",
+                                      e.board_error if k == "board" else "")
         ls = e.laser.status()
-        if not ls["connected"]:
+        if "laser" not in self.cards:
+            pass
+        elif not ls["connected"]:
             self.cards["laser"].set("error", "Not found", getattr(e.laser, "message", "") or "")
         else:
             self.cards["laser"].set("warning" if ls["emission"] else "ok",

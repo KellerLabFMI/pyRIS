@@ -24,14 +24,16 @@ DEFAULTS: dict = {
         "camera": "simulated",  # simulated | pco
         "board": "simulated",  # simulated | ni
         "laser": "simulated",  # simulated | obis | gate_only
+        "opto": True,  # False: no laser and no galvos on this rig; the board's analog outputs are not used
     },
     # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
     # 'led' is the index of the LED that excites the fluorophore this camera records.
+    # 'installed': False = this rig does not have the camera; the others keep their numbers.
     "cameras": [
         {"suffix": "ch525", "serial": 0, "interface": "Camera Link ME4", "led": 0,
-         "flip_x": False, "flip_y": False},
+         "flip_x": False, "flip_y": False, "installed": True},
         {"suffix": "ch610", "serial": 0, "interface": "Camera Link ME4", "led": 1,
-         "flip_x": False, "flip_y": False},
+         "flip_x": False, "flip_y": False, "installed": True},
     ],
     # pco.edge 4.2 CL sensor model. The line time is read from the camera when it opens;
     # the value here is used by the simulator and for planning without a camera.
@@ -74,6 +76,11 @@ DEFAULTS: dict = {
         # (also low after Stop, an error or closing the program). Empty = not used.
         "acquisition_active_line": "port0/line5",
         "acquisition_active_in_live": False,  # also high during Live view
+        # For an auxiliary program that records along: high from the first camera trigger of a recording to its
+        # end. Between two files of one recording it is low for the last gap_ms of the old file and rises with
+        # the first trigger of the new one: one rising edge per stack ID. Only in recordings. Empty = not used.
+        "recording_trigger_line": "port0/line6",
+        "recording_trigger_gap_ms": 10,
         "galvo_x": "ao0",
         "galvo_y": "ao1",
         # Exposure output of each camera (pco "Status Expos" on the camera's status output), wired to a
@@ -131,6 +138,7 @@ DEFAULTS: dict = {
         "level": 1,  # higher levels gained 0-3 % on real recordings and are much slower
         "delete_raw_after_verify": False,
         "max_file_min": 5.0,  # longer recordings continue in a new file with a new stack ID, without a gap
+        "disk_mb_per_s": 1000,  # what one drive can write for minutes on end; a faster recording is warned about
         "max_lost_percent": 1.0,  # a finished file with more lost frames, or any error, ends the recording
     },
     "calibration": {
@@ -156,6 +164,7 @@ DEFAULTS: dict = {
     },
     "simulation": {
         "prerendered": False,  # hand out copies of a few drawn frames: keeps up with the full data rate
+        "not_connected": [],  # "camera 1", "board": a simulated device that cannot be opened (tests)
         "missed_triggers": {},  # {camera: [trigger numbers]} the simulated camera ignores (tests)
         "true_volts_to_px": [[180.0, 8.0, 1024.0], [-6.0, 175.0, 1024.0]],
         "spot_sigma_px": 6.0,
@@ -171,6 +180,23 @@ def _merge(base: dict, extra: dict) -> dict:
         else:
             out[key] = copy.deepcopy(value)
     return out
+
+
+def installed_cameras(cfg: dict) -> list[int]:
+    """Numbers of the cameras this rig has."""
+    return [i for i, c in enumerate(cfg["cameras"]) if c.get("installed", True)]
+
+
+def has_opto(cfg: dict) -> bool:
+    """Laser and galvos are on this rig."""
+    return bool(cfg["hardware"].get("opto", True))
+
+
+def complete(cfg: dict) -> dict:
+    """Entries of the camera list replace the defaults as a whole: add what an older file does not say."""
+    for c in cfg["cameras"]:
+        c.setdefault("installed", True)
+    return cfg
 
 
 def load_config(path: str | Path | None = None) -> dict:
@@ -189,7 +215,7 @@ def load_config(path: str | Path | None = None) -> dict:
         with open(session, "r", encoding="utf-8") as f:
             cfg = _merge(cfg, yaml.safe_load(f) or {})
     cfg["_path"] = str(path)
-    return cfg
+    return complete(cfg)
 
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "storage", "display", "session_info")

@@ -96,6 +96,8 @@ class SimulatedCamera(Camera):
         self.target_mode = False  # fluorescent slide instead of a brain
 
     def open(self) -> dict:
+        if f"camera {self.index}" in (self.cfg["simulation"].get("not_connected") or []):
+            raise RuntimeError("simulated: not connected")
         self._make_world()
         return {"model": self.name, "sensor": (self.sensor_width, self.sensor_height),
                 "line_time_s": float(self.cfg["sensor"]["line_time_us"]) * 1e-6, "serial": 1000 + self.index}
@@ -185,7 +187,8 @@ class SimulatedCamera(Camera):
             img = np.full(self._base.shape, 100.0 + 0.02 * scale, np.float32)
         else:
             gain_own = 1.0 if self.index == 0 else 0.7
-            own_l = np.float32(scale * (gain_own * leds[own] + 0.12 * leds[1 - own]))
+            others = sum(v for j, v in enumerate(leds) if j != own)
+            own_l = np.float32(scale * (gain_own * leds[own] + 0.12 * others))
             img = self._base * own_l
             img += np.float32(100.0)
             for m, (_, _, f) in zip(self._blob_maps, self._blobs):

@@ -9,12 +9,13 @@ chunk while the previous ones play.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-
 import re
+from dataclasses import dataclass, field
+from itertools import zip_longest
 
 import numpy as np
 
+from .config import has_opto
 from .opto import PulseTable
 from .timing import Schedule
 
@@ -49,6 +50,7 @@ class OutputLines:
     laser: int | None
     marker: int | None = None
     active: int | None = None
+    recording: int | None = None  # recording trigger for auxiliary programs
     # shutters: name -> {"bit", "mode" (auto | manual), "covers" [led:j | laser], "open_ms"}
     shutters: dict = field(default_factory=dict)
 
@@ -74,7 +76,8 @@ class OutputLines:
         used = {}
         named = [(f"camera {i} trigger", b) for i, b in enumerate(self.camera_trigger)]
         named += [(f"LED {j}", b) for j, b in enumerate(self.led)]
-        named += [("laser", self.laser), ("frame marker", self.marker), ("acquisition active", self.active)]
+        named += [("laser", self.laser), ("frame marker", self.marker), ("acquisition active", self.active),
+                  ("recording trigger", self.recording)]
         named += [(f"shutter {n}", sh["bit"]) for n, sh in self.shutters.items()]
         for name, bit in named:
             if bit is None:
@@ -87,7 +90,6 @@ class OutputLines:
 
     @classmethod
     def from_config(cls, cfg: dict) -> "OutputLines":
-        b = cfg["board"]
         out = cls._from_config(cfg)
         out.check()
         return out
@@ -96,11 +98,14 @@ class OutputLines:
     def _from_config(cls, cfg: dict) -> "OutputLines":
         b = cfg["board"]
         return cls(
-            camera_trigger=[line_bit(x) for x in b["camera_trigger_lines"]],
+            camera_trigger=[line_bit(x) if c.get("installed", True) else None
+                            for c, x in zip_longest(cfg["cameras"], b["camera_trigger_lines"][:len(cfg["cameras"])],
+                                                    fillvalue="")],
             led=[line_bit(x["do_line"]) for x in cfg["leds"]],
-            laser=line_bit(b["laser_line"]),
+            laser=line_bit(b["laser_line"]) if has_opto(cfg) else None,
             marker=line_bit(b.get("frame_marker_line", "")),
             active=line_bit(b.get("acquisition_active_line", "")),
+            recording=line_bit(b.get("recording_trigger_line", "")),
             shutters=shutters_from_config(cfg),
         )
 
@@ -116,7 +121,8 @@ class Generator:
                  table: PulseTable | None = None, park_v=(0.0, 0.0), preroll_s: float = 0.02,
                  tail_s: float = 0.02, leds_enabled: bool = True, blank_laser_during_led: bool = False,
                  power_analog: dict | None = None, laser_static_on: bool = False, active_signal: bool = False,
-                 manual_shutters_open=()):
+                 manual_shutters_open=(), recording_signal: bool = False, cycles_per_file: int | None = None,
+                 file_gap_s: float = 0.01):
         self.s = schedule
         # auto shutters: open for the whole run (the preroll covers their opening time);
         # manual shutters: as set by the user, may be changed while the run plays
@@ -131,6 +137,10 @@ class Generator:
         rate = schedule.sample_rate_hz
         self.preroll = int(round(preroll_s * rate))
         self.active_signal = active_signal
+        self.recording_signal = recording_signal and n_cycles is not None
+        self.file_ticks = int(cycles_per_file or n_cycles or 1) * schedule.cycle_ticks
+        # low before the next file: at least one tick, never more than half a file
+        self.file_gap = min(max(1, int(round(file_gap_s * rate))), max(1, self.file_ticks // 2))
         # end of the acquisition: the last camera has finished reading out its last frame
         if n_cycles is not None:
             last = max((c["trigger"] for c in schedule.cameras), default=0)
@@ -212,6 +222,13 @@ class Generator:
                 act &= t < self.active_end
             do |= act.astype(np.uint32) << np.uint32(self.lines.active)
 
+        if self.recording_signal and self.lines.recording is not None:
+            # up with the first trigger of every file, down shortly before the next file or at the very end
+            rec = (t >= 0) & (t < self.active_end)
+            left = self.n_cycles * s.cycle_ticks - (t - t % self.file_ticks)  # from the start of this file
+            rec &= (left <= self.file_ticks) | (t % self.file_ticks < self.file_ticks - self.file_gap)
+            do |= rec.astype(np.uint32) << np.uint32(self.lines.recording)
+
         # Laser TTL and galvo from the pulse table (ticks counted from the first trigger).
         laser = np.zeros(n, dtype=bool)
         tb = self.table
@@ -255,8 +272,24 @@ class Generator:
         return do, ao
 
 
+def pulse_generator(cfg: dict, lines: OutputLines, seconds: float, galvo_v=None, power_mw: float = 0.0,
+                    power_analog: dict | None = None) -> Generator:
+    """One laser pulse timed by the board, without cameras: the galvos go to galvo_v, then the laser opens."""
+    rate = float(cfg["board"]["sample_rate_hz"])
+    n = max(1, int(round(seconds * rate)))
+    s = Schedule("test", rate, n + 1, n, 0, 1)
+    before = np.array([-(2 ** 40)], dtype=np.int64)  # from the start of the run
+    park = cfg["galvo"]["park_v"]
+    table = PulseTable(np.array([0], dtype=np.int64), np.array([n], dtype=np.int64), before,
+                       np.asarray([galvo_v if galvo_v is not None else park], dtype=float),
+                       before if power_analog else np.zeros(0, dtype=np.int64),
+                       np.array([power_mw]) if power_analog else np.zeros(0), [], [])
+    return Generator(s, lines, 1, table, park_v=park, power_analog=power_analog)
+
+
 def calibration_generator(schedule: Schedule, lines: OutputLines, volts: np.ndarray, park_v, settle_ticks: int,
-                          preroll_s: float = 0.05) -> tuple[Generator, int]:
+                          preroll_s: float = 0.05, power_mw: float = 0.0,
+                          power_analog: dict | None = None) -> tuple[Generator, int]:
     """Frame 0: laser closed (background). Frame k>=1: laser at grid point k-1.
 
     The laser is open from the trigger until the last row has finished exposing, and the
@@ -277,7 +310,9 @@ def calibration_generator(schedule: Schedule, lines: OutputLines, volts: np.ndar
         off.append(t0 + on_len)
     gt.append((n_points + 1) * s.cycle_ticks)
     gv.append(park_v)
+    pt = np.zeros(1 if power_analog else 0, dtype=np.int64)
     table = PulseTable(np.array(on, dtype=np.int64), np.array(off, dtype=np.int64), np.array(gt, dtype=np.int64),
-                       np.asarray(gv, dtype=float).reshape(-1, 2), np.zeros(0, dtype=np.int64), np.zeros(0), [], [])
-    gen = Generator(s, lines, n_points + 1, table, park_v=park_v, preroll_s=preroll_s, leds_enabled=False)
+                       np.asarray(gv, dtype=float).reshape(-1, 2), pt, np.full(len(pt), float(power_mw)), [], [])
+    gen = Generator(s, lines, n_points + 1, table, park_v=park_v, preroll_s=preroll_s, leds_enabled=False,
+                    power_analog=power_analog)
     return gen, n_points + 1

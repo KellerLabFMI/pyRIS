@@ -4,6 +4,8 @@ NiBoard (NI X-series, e.g. PCIe-6321/6343 via nidaqmx):
   - analog output task (galvo x, galvo y[, laser power]) with a continuous sample clock
   - digital output task on one hardware-timed port (port0), clocked by the AO sample
     clock, so every TTL and galvo sample share one clock
+    (a rig without opto stimulation has no galvos: the digital task then runs on its own clock
+    and the analog outputs are not touched)
   - no regeneration: the samples are streamed in chunks from the Generator while the
     board plays them (buffer of a few seconds), so any recording length works
   - any underflow is an error: outputs are made safe and the run is reported as failed
@@ -21,6 +23,7 @@ import time
 
 import numpy as np
 
+from .config import has_opto
 from .exposure_log import ExposureMatcher, edge_ticks
 from .waveforms import Generator, OutputLines
 
@@ -29,6 +32,14 @@ def exposure_inputs(cfg: dict) -> list[str]:
     """Counter input terminal of each camera's exposure output ('' = not wired)."""
     ins = list(cfg["board"].get("camera_exposure_in") or [])
     return [str(ins[i]).strip() if i < len(ins) and ins[i] else "" for i in range(len(cfg["cameras"]))]
+
+
+def hand_outputs(lines: OutputLines) -> dict:
+    """Outputs that can be switched by hand besides LEDs, laser and manual shutters: key -> line."""
+    out = {f"camera:{i}": b for i, b in enumerate(lines.camera_trigger)}
+    out.update(recording=lines.recording, active=lines.active, marker=lines.marker)
+    out.update({f"shutter:{n}": lines.shutters[n]["bit"] for n in lines.auto_shutters()})
+    return {k: b for k, b in out.items() if b is not None}
 
 
 class Board:
@@ -47,9 +58,12 @@ class Board:
         self.error = None
         self._stop = threading.Event()
         self._thread = None
-        self.static = {"leds": [False] * len(self.lines.led), "laser": False, "galvo": self.park,
-                       "shutters": self._closed_shutters()}
+        self.static = self._all_off(self._closed_shutters())
         self._gen = None
+
+    def _all_off(self, shutters: dict) -> dict:
+        return {"leds": [False] * len(self.lines.led), "laser": False, "galvo": self.park, "power_v": 0.0,
+                "tests": {}, "shutters": shutters}
 
     def _closed_shutters(self) -> dict:
         return {n: False for n, sh in self.lines.shutters.items() if sh["mode"] == "manual"}
@@ -68,6 +82,8 @@ class Board:
             self._hw_close()
 
     def run(self, gen: Generator, on_done=None) -> None:
+        if self._thread is not None:
+            self._thread.join(timeout=2)  # the last run may still be switching its outputs off
         if self.running:
             raise RuntimeError("The board is already running.")
         self.ticks_done = 0
@@ -89,13 +105,13 @@ class Board:
                     self._exp_end(gen)
                 except Exception as error:
                     self.error = (self.error or "") + f" / exposure log: {error}"
-                self.running = False
                 self._gen = None
                 try:
                     # a normal end keeps the manual shutters as the user set them; an error closes them
                     self.make_safe(keep_shutters=self.error is None)
                 except Exception as error:
                     self.error = (self.error or "") + f" / make_safe failed: {error}"
+                self.running = False  # only now: a new run must not meet the outputs of this one
                 if on_done:
                     on_done(self.error)
 
@@ -143,11 +159,15 @@ class Board:
             self._thread.join(timeout=5)
             self._thread = None
 
-    def set_static(self, leds=None, laser=None, galvo=None) -> None:
-        """Untimed outputs, for aiming and testing. Refused while a run is playing."""
+    def set_static(self, leds=None, laser=None, galvo=None, power_v=None, tests=None) -> None:
+        """Untimed outputs, for aiming and testing. Refused while a run is playing. tests: {key: on} of
+        hand_outputs(); power_v: laser power command, only where the power is an analog output."""
         if self.running:
             raise RuntimeError("Stop the acquisition first.")
-        if leds is not None:
+        if isinstance(leds, dict):  # some of them; the others stay
+            for j, on in leds.items():
+                self.static["leds"][j] = bool(on)
+        elif leds is not None:
             self.static["leds"] = [bool(x) for x in leds]
         if laser is not None:
             self.static["laser"] = bool(laser)
@@ -156,6 +176,11 @@ class Board:
             if abs(x) > self.limit or abs(y) > self.limit:
                 raise ValueError(f"Galvo position {x:.3f}, {y:.3f} V is outside ±{self.limit} V.")
             self.static["galvo"] = (x, y)
+        for key, on in (tests or {}).items():
+            if key not in hand_outputs(self.lines):
+                raise ValueError(f"No output called {key}.")
+            self.static["tests"][key] = bool(on)
+        self.static["power_v"] = float(power_v or 0.0) if self.static["laser"] else 0.0
         self._hw_static(self._static_word(), self.static["galvo"])
 
     def set_shutters(self, states: dict) -> None:
@@ -177,8 +202,7 @@ class Board:
     def make_safe(self, keep_shutters: bool = False) -> None:
         """All TTLs low (LEDs and laser off, shutters closed unless kept), galvos parked."""
         shutters = dict(self.static.get("shutters", {})) if keep_shutters else self._closed_shutters()
-        self.static = {"leds": [False] * len(self.lines.led), "laser": False, "galvo": self.park,
-                       "shutters": shutters}
+        self.static = self._all_off(shutters)
         self._hw_static(self._static_word(), self.park)
 
     def _static_word(self) -> int:
@@ -189,6 +213,9 @@ class Board:
         if self.static["laser"] and self.lines.laser is not None:
             word |= 1 << self.lines.laser
         word |= self.lines.shutter_word([n for n, o in self.static.get("shutters", {}).items() if o])
+        for key, bit in hand_outputs(self.lines).items():
+            if self.static["tests"].get(key):
+                word |= 1 << bit
         # an automatic shutter also opens for a source switched on by hand (aiming, LED test)
         on = {f"led:{j}" for j, v in enumerate(self.static["leds"]) if v}
         if self.static["laser"]:
@@ -218,7 +245,12 @@ class SimulatedBoard(Board):
         self.static_state = static_state
         # triggers the simulated cameras ignore, to test the exposure log: {camera: [trigger numbers]}
         sim = (cfg.get("simulation") or {}).get("missed_triggers") or {}
+        self.sim_absent = "board" in ((cfg.get("simulation") or {}).get("not_connected") or [])
         self.sim_missed = {int(k): set(int(x) for x in v) for k, v in sim.items()}
+
+    def _hw_open(self):
+        if self.sim_absent:
+            raise RuntimeError("simulated: not connected")
 
     def _hw_static(self, word, galvo):
         if self.static_state is not None:
@@ -312,9 +344,12 @@ class NiBoard(Board):
         self.nidaqmx = None
         self.dev = str(cfg["board"]["device"])
         lp = cfg["laser"]
-        self.power_line = lp.get("analog_line") if lp.get("power_control") == "analog" else None
+        self.opto = has_opto(cfg)
+        self.power_line = lp.get("analog_line") if self.opto and lp.get("power_control") == "analog" else None
 
     def _ao_names(self):
+        if not self.opto:
+            return []
         b = self.cfg["board"]
         names = [f"{self.dev}/{b['galvo_x']}", f"{self.dev}/{b['galvo_y']}"]
         if self.power_line:
@@ -333,16 +368,27 @@ class NiBoard(Board):
 
     def _hw_static(self, word, galvo):
         nidaqmx = self.nidaqmx
-        with nidaqmx.Task() as ao:
-            names = self._ao_names()
-            for name in names:
-                ao.ao_channels.add_ao_voltage_chan(name, min_val=-10.0, max_val=10.0)
-            # galvos, and the laser power command (if analog) at 0 V whenever no run is playing
-            ao.write([float(galvo[0]), float(galvo[1])] + [0.0] * (len(names) - 2), auto_start=True)
         from nidaqmx.constants import LineGrouping
-        with nidaqmx.Task() as do:
-            do.do_channels.add_do_chan(f"{self.dev}/port0", line_grouping=LineGrouping.CHAN_FOR_ALL_LINES)
-            do.write(int(word), auto_start=True)
+
+        def digital():
+            with nidaqmx.Task() as do:
+                do.do_channels.add_do_chan(f"{self.dev}/port0", line_grouping=LineGrouping.CHAN_FOR_ALL_LINES)
+                do.write(int(word), auto_start=True)
+
+        def analog():
+            names = self._ao_names()
+            if not names:
+                return
+            with nidaqmx.Task() as ao:
+                for name in names:
+                    ao.ao_channels.add_ao_voltage_chan(name, min_val=-10.0, max_val=10.0)
+                # galvos, and the laser power command (if analog): 0 V unless the laser is on by hand
+                ao.write([float(galvo[0]), float(galvo[1])] + [self.static["power_v"]] * (len(names) - 2),
+                         auto_start=True)
+        # light off first, whatever happens with the analog outputs; light on only once the galvos are there
+        first, then = (analog, digital) if self.static["laser"] else (digital, analog)
+        first()
+        then()
 
     def _hw_play(self, gen: Generator) -> None:
         nidaqmx = self.nidaqmx
@@ -353,9 +399,14 @@ class NiBoard(Board):
         buf = int(self.rate * float(b["buffer_s"]))
         chunk = int(self.rate * float(b["chunk_s"]))
         total = gen.total_ticks
-        ao = nidaqmx.Task("wfacq_ao")
+        ao_names = self._ao_names()
         do = nidaqmx.Task("wfacq_do")
-        # exposure outputs: one buffered edge counter per wired camera, sampled on the AO clock, so
+        ao = nidaqmx.Task("wfacq_ao") if ao_names else None
+        # one task owns the sample clock and is started last; everything else runs on that clock.
+        # CHECK on a rig without opto: digital output on its own clock, and counters on do/SampleClock
+        master = ao or do
+        clock = f"/{self.dev}/{'ao' if ao else 'do'}/SampleClock"
+        # exposure outputs: one buffered edge counter per wired camera, sampled on the same clock, so
         # sample i of a counter is board tick i (CHECK on the rig: first sample at tick 0 or 1)
         counters = {}
         ctr_names = list(b.get("exposure_counters") or ["ctr0", "ctr1", "ctr2", "ctr3"])
@@ -363,17 +414,16 @@ class NiBoard(Board):
             from nidaqmx.constants import Edge
             for i, cam in enumerate(sorted(self._matchers)):
                 t = nidaqmx.Task(f"wfacq_exp{cam}")
+                counters[cam] = [t, 0, 0]  # task, samples read, last count
                 ch = t.ci_channels.add_ci_count_edges_chan(f"{self.dev}/{ctr_names[i]}", edge=Edge.RISING,
                                                            initial_count=0)
                 ch.ci_count_edges_term = f"/{self.dev}/{exposure_inputs(self.cfg)[cam]}"
-                t.timing.cfg_samp_clk_timing(self.rate, source=f"/{self.dev}/ao/SampleClock",
+                t.timing.cfg_samp_clk_timing(self.rate, source=clock,
                                              sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=buf)
-                counters[cam] = [t, 0, 0]  # task, samples read, last count
         except Exception:
-            for t, _, _ in counters.values():
-                t.close()
-            ao.close()
-            do.close()
+            for t in (ao, do, *[st[0] for st in counters.values()]):
+                if t is not None:
+                    t.close()
             raise
 
         def read_counters():
@@ -387,18 +437,20 @@ class NiBoard(Board):
                 st[1] += len(counts)
                 self._exp_edges(cam, ticks)
         try:
-            for name in self._ao_names():
-                ao.ao_channels.add_ao_voltage_chan(name, min_val=-10.0, max_val=10.0)
-            ao.timing.cfg_samp_clk_timing(self.rate, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=buf)
-            ao.out_stream.regen_mode = RegenerationMode.DONT_ALLOW_REGENERATION
-            ao.out_stream.output_buf_size = buf
+            aw = None
+            if ao is not None:
+                for name in ao_names:
+                    ao.ao_channels.add_ao_voltage_chan(name, min_val=-10.0, max_val=10.0)
+                ao.timing.cfg_samp_clk_timing(self.rate, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=buf)
+                ao.out_stream.regen_mode = RegenerationMode.DONT_ALLOW_REGENERATION
+                ao.out_stream.output_buf_size = buf
+                aw = AnalogMultiChannelWriter(ao.out_stream, auto_start=False)
             # CHECK: port0 width on the rig's board (8 lines on 6321, 32 on 6343)
             do.do_channels.add_do_chan(f"{self.dev}/port0", line_grouping=LineGrouping.CHAN_FOR_ALL_LINES)
-            do.timing.cfg_samp_clk_timing(self.rate, source=f"/{self.dev}/ao/SampleClock",
+            do.timing.cfg_samp_clk_timing(self.rate, **({"source": clock} if ao is not None else {}),
                                           sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=buf)
             do.out_stream.regen_mode = RegenerationMode.DONT_ALLOW_REGENERATION
             do.out_stream.output_buf_size = buf
-            aw = AnalogMultiChannelWriter(ao.out_stream, auto_start=False)
             dw = DigitalSingleChannelWriter(do.out_stream, auto_start=False)
 
             pos = 0
@@ -407,21 +459,25 @@ class NiBoard(Board):
                 nonlocal pos
                 d, a = gen.chunk(pos, n)
                 dw.write_many_sample_port_uint32(np.ascontiguousarray(d, dtype=np.uint32), timeout=10.0)
-                aw.write_many_sample(np.ascontiguousarray(a, dtype=np.float64), timeout=10.0)
+                if aw is not None:
+                    if len(a) < len(ao_names):  # a run without the laser: its power command stays 0 V
+                        a = np.vstack([a, np.zeros((len(ao_names) - len(a), n))])
+                    aw.write_many_sample(np.ascontiguousarray(a, dtype=np.float64), timeout=10.0)
                 pos += n
 
             write(buf)  # pre-fill; the tail of a finite run is safe samples (all low, parked)
             for t, _, _ in counters.values():
-                t.start()  # waits for the AO sample clock
-            do.start()  # waits for the AO sample clock
-            ao.start()
+                t.start()  # waits for the sample clock
+            if ao is not None:
+                do.start()  # waits for the AO sample clock
+            master.start()
             while not self._stop.is_set():
-                generated = ao.out_stream.total_samp_per_chan_generated
+                generated = master.out_stream.total_samp_per_chan_generated
                 self.ticks_done = min(generated, total) if total is not None else generated
                 read_counters()
                 if total is not None and generated >= total:
                     break
-                space = ao.out_stream.space_avail
+                space = master.out_stream.space_avail
                 if space >= chunk:
                     write(chunk)
                 else:
@@ -430,6 +486,8 @@ class NiBoard(Board):
             read_counters()  # the last exposures
         finally:
             for task in (ao, do, *[st[0] for st in counters.values()]):
+                if task is None:
+                    continue
                 try:
                     task.stop()
                 except Exception:

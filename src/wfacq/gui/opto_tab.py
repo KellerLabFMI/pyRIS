@@ -70,8 +70,9 @@ class OptoTab(QtWidgets.QWidget):
         bar.addWidget(self.stack_label)
         il.addLayout(bar)
         sensor = (engine.sensor.width, engine.sensor.height)
-        cam0 = engine.cfg["cameras"][0]
-        self.image = ImagePanel(f"{cam0['suffix']} · camera 0", sensor, corner_thumbnail=True)
+        first = engine.installed[0]
+        self.image = ImagePanel(f"{engine.cfg['cameras'][first]['suffix']} · camera {first}", sensor,
+                                corner_thumbnail=True)
         il.addWidget(self.image, 1)
         self.hint = QtWidgets.QLabel("Start Live, then add a target and click on the image. Drag targets to "
                                      "move them.")
@@ -104,6 +105,8 @@ class OptoTab(QtWidgets.QWidget):
         self.aim_btn = QtWidgets.QPushButton("Aim galvos here")
         self.aim_btn.clicked.connect(self._aim)
         self.test_btn = QtWidgets.QPushButton("Test pulse 50 ms")
+        self.test_btn.setToolTip("One pulse on the selected target, timed by the board, at the power of the target's "
+                                 "first event (without an event: the laser power on the Calibration page)")
         self.test_btn.clicked.connect(self._test_pulse)
         row.addWidget(self.del_target)
         row.addWidget(self.aim_btn)
@@ -369,8 +372,10 @@ class OptoTab(QtWidgets.QWidget):
             return
         t = self.plan.targets[i]
         try:
-            self.engine.aim_pixel(t.x, t.y, laser=True)
-            QtCore.QTimer.singleShot(50, lambda: self.engine.set_static(laser=False))
+            power = next((e.power_mw for e in self.plan.events if t.name in e.targets),
+                         float(self.engine.cfg["calibration"]["laser_power_mw"]))
+            self.engine.laser_pulse(t.x, t.y, 0.05, power)
+            self.result.setText(f"Test pulse on {t.name}: 50 ms at {power:g} mW.")
         except Exception as error:
             self.result.set("error", str(error))
 

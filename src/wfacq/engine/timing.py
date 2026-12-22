@@ -90,7 +90,7 @@ def channels_from_config(cfg: dict) -> list[dict]:
         return [{"camera": c, "led": int(j), "suffix": led_suffix(int(j))} for j in mc.get("leds", [0, 1])]
     enabled = a.get("cameras_enabled", [True] * len(cams))
     return [{"camera": i, "led": int(c["led"]), "suffix": c["suffix"]} for i, c in enumerate(cams)
-            if i >= len(enabled) or enabled[i]]
+            if c.get("installed", True) and (i >= len(enabled) or enabled[i])]
 
 
 @dataclass

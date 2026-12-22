@@ -8,7 +8,7 @@ import copy
 
 from PyQt6 import QtCore, QtWidgets
 
-from ..engine.config import DEFAULTS, clear_overrides, save_overrides
+from ..engine.config import DEFAULTS, clear_overrides, complete, installed_cameras, save_overrides
 from . import theme
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
@@ -105,7 +105,8 @@ def _sections(cfg):
     """(name, top-level keys saved, note, [fields] or a custom builder name)."""
     cams = []
     for i, _ in enumerate(cfg["cameras"]):
-        cams += [_Field(("cameras", i, "suffix"), f"Camera {i}: file suffix"),
+        cams += [_Field(("cameras", i, "installed"), f"Camera {i} is on this rig", "bool"),
+                 _Field(("cameras", i, "suffix"), f"Camera {i}: file suffix"),
                  _Field(("cameras", i, "serial"), f"Camera {i}: serial", "int"),
                  _Field(("cameras", i, "interface"), f"Camera {i}: interface"),
                  _Field(("board", "camera_trigger_lines"), "Trigger lines (board → cameras, in camera order)", "list")
@@ -141,6 +142,9 @@ def _sections(cfg):
             _Field(("hardware", "board"), "Board", "choice", [("simulated", "Simulated"), ("ni", "NI DAQ")]),
             _Field(("hardware", "laser"), "Laser", "choice",
                    [("simulated", "Simulated"), ("obis", "OBIS (serial)"), ("gate_only", "TTL gate only")]),
+            _Field(("hardware", "opto"), "Opto stimulation is on this rig (laser and galvos)", "bool",
+                   tip="Off: the program works without laser and galvos, hides their pages, and does not use the "
+                       "board's analog outputs."),
         ]),
         ("Cameras", ("cameras", "sensor", "board"), RESTART, cams),
         ("LEDs", ("leds", "led_limits"), RESTART, leds),
@@ -167,6 +171,11 @@ def _sections(cfg):
                    suffix=" µs"),
             _Field(("board", "acquisition_active_line"), "Acquisition-active output (empty: none)"),
             _Field(("board", "acquisition_active_in_live"), "Acquisition-active also during live view", "bool"),
+            _Field(("board", "recording_trigger_line"), "Recording trigger output (empty: none)",
+                   tip="For an auxiliary program that records along: high from the first camera trigger of a "
+                       "recording to its end, with a short drop before each new file. Not during live view."),
+            _Field(("board", "recording_trigger_gap_ms"), "Recording trigger: low before a new file", "float",
+                   lo=0.01, hi=1000, suffix=" ms"),
             _Field(("board", "frame_marker_line"), "Frame marker output (empty: none)"),
             _Field(("board", "camera_exposure_in"), "Camera exposure outputs in (counter inputs, e.g. PFI0, PFI1)",
                    "list", tip="Each camera's 'Status Expos' output, wired to the board. Frames are then "
@@ -181,6 +190,9 @@ def _sections(cfg):
                    "float", lo=0.1, hi=1440, decimals=1, suffix=" min"),
             _Field(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost",
                    "float", lo=0, hi=100, decimals=2, suffix=" %"),
+            _Field(("storage", "disk_mb_per_s"), "Speed of one drive", "int", lo=10, hi=100000, suffix=" MB/s",
+                   tip="What the drive writes for minutes on end. A recording that is faster gets a warning, because "
+                       "the difference waits in memory."),
             _Field(("storage", "online_compression"), "Compress online (lossless, from the raw file)", "bool"),
             _Field(("storage", "codec"), "Codec", "choice",
                    [("zstd", "zstd (fast, needs the HDF5 plugin in MATLAB)"), ("gzip", "gzip (plain MATLAB h5read)")]),
@@ -289,7 +301,7 @@ class SettingsPage(QtWidgets.QWidget):
         add = QtWidgets.QPushButton("Add shutter")
         rem = QtWidgets.QPushButton("Remove")
         add.clicked.connect(lambda: self._sh_row({"name": f"Shutter {self.sh_table.rowCount() + 1}",
-                                                  "line": "port0/line6", "mode": "auto", "covers": ["laser"],
+                                                  "line": "port0/line7", "mode": "auto", "covers": ["laser"],
                                                   "open_ms": 20}))
         rem.clicked.connect(lambda: [self.sh_table.removeRow(r) for r in
                                      sorted({i.row() for i in self.sh_table.selectedIndexes()}, reverse=True)])
@@ -364,7 +376,7 @@ class SettingsPage(QtWidgets.QWidget):
         for key in ("cameras", "leds"):
             while len(d[key]) < len(self.cfg[key]):
                 d[key].append(copy.deepcopy(self.cfg[key][len(d[key])]))
-        self.load(d)
+        self.load(complete(d))
         self.msg.setText("Defaults shown. Apply to keep them.")
 
     def apply(self):
@@ -379,6 +391,9 @@ class SettingsPage(QtWidgets.QWidget):
                     _set(new, f.path, f.value())
         except Exception as error:
             self.msg.set("error", str(error))
+            return
+        if not installed_cameras(new):
+            self.msg.set("error", "At least one camera has to be on this rig.")
             return
         if name == "Laser" and float(new["laser"]["max_power_mw"]) < float(self.engine.laser.status()["power_mw"]):
             self.msg.set("error", "The laser is set above this maximum now; lower its power first.")

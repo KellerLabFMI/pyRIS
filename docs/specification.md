@@ -69,6 +69,14 @@ Acquisition-active output (`board.acquisition_active_line`, default port0/line5)
 first camera trigger until the last frame of the last camera has been read out, then low. It is low
 during Live (unless `acquisition_active_in_live`), calibration, after Stop and after any error.
 
+Recording trigger (`board.recording_trigger_line`, default port0/line6), for an auxiliary program that records
+along: up at the first camera trigger of a recording, down when its last frame has been read out. In a recording of
+several files it goes down `recording_trigger_gap_ms` (10 ms) before the first trigger of the next file and up again at
+that trigger, so there is one rising edge per file. Frames continue through the gap: the last 10 ms of a file fall
+in it. It is part of the board's sample-exact waveform, never up in Live, and down after Stop and after any error.
+After Stop there is one file less than planned, so the auxiliary program should end on the falling edge, not on a
+count. `_acq.json` keeps the line and the gap.
+
 `exp` (the exposure setting, `acquisition.exposure_ms`) is the LED light every row integrates per frame.
 With global illumination (default; `auto` means global) the LED is on for exactly `exp`, so the sample
 is lit for 9 ms and every row integrates those 9 ms; the camera's own exposure time is derived
@@ -163,6 +171,16 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   `n x (max(exposure, readout) + overhead)` for the one camera. Both channels go through the
   same emission filter: it must pass both emissions, and each channel also collects what its LED
   excites in the other fluorophore; the Optics tab quantifies this.
+
+## 6c. Rigs without opto stimulation or a second camera
+
+- `hardware.opto: false`: no laser is opened (`NoLaser`), the stimulation plan is ignored, the pages Opto stimulation
+  and Calibration are hidden, and the board uses no analog output: the digital outputs run on their own sample clock
+  (`do/SampleClock`), which the exposure counters then use too. A board without analog outputs is enough.
+- `cameras[i].installed: false`: no process is started for that camera and no channel offers it. Camera numbers stay
+  as they are. One camera can still record two LEDs multiplexed; there is one display per LED at least.
+- An installed device that does not open is not fatal: it is reported, the rest is usable, Connect all on the Devices
+  page tries again, and a run that needs it is refused with its name.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)
 
@@ -262,7 +280,17 @@ after a restart because devices are opened at start.
 
 - All TTLs low and galvos parked on stop, on errors (board thread `finally`), and on close.
 - Laser emission off at stop and close. Power above `laser.max_power_mw` is refused, never clipped.
-- Manual laser TTL in the calibration tab is off by default and marked CAUTION.
+- Emission is switched on only after every check of a run has passed, and off again if its start fails. A laser that
+  does not confirm "off" is reported as an error (its TTL line is low all the same).
+- Manual laser in the calibration tab is off by default and marked CAUTION; it uses the power set there.
+- Test outputs (Devices page, `Engine.outputs`, `set_output`): every digital output by hand, only while idle. They go
+  off when the page is left and before every run. The button shows the state the board has confirmed.
+- The test pulse of the Opto page is a board waveform (`pulse_generator`), so its length does not depend on the window.
+- If the program is killed, the camera and board processes notice it, switch the outputs off, close the files and end.
+  Windows cuts nothing off by itself: when the PC loses power, the board's power-up state decides, so set all lines
+  low in NI MAX.
+- The board process ending, or a camera that gets no frames for 3 s, is reported during the run, not after it.
+- Windows does not go to sleep during a recording.
 
 ## 9. To check on the rig
 
@@ -274,11 +302,17 @@ after a restart because devices are opened at start.
 3. LED rise/fall times against `led_limits.min_on_us` and the guard time.
 4. OBIS: digital modulation mode and the commands in `ObisLaser.COMMANDS`.
 5. Galvo scale and limits (`galvo.limit_v`, `galvo.park_v`, `galvo.settle_us`).
-6. Write speed of the data disk: 2 cameras x 1200 x 1108 x 2 bytes x 100 Hz = 530 MB/s.
+6. Write speed of the data disk (`storage.disk_mb_per_s`; 1.0 GB/s measured on the PC this was written on, a RAID
+   behind a PERC H730P; Windows takes more for a while by keeping it in memory): 2 cameras x 1200 x 1108 x 2 bytes x 100 Hz = 530 MB/s.
 7. Meaning of `ROI_Constant`, `ROI_height`, `ROI_width` in the existing `.wii` files.
 8. Exposure outputs: the PFI wiring from each camera's SMA #4, that `configureHWIO_4_statusExpos`
    works with the rig's firmware, and whether counter sample 0 is board tick 0 or 1
    (`NiBoard._hw_play`).
+9. Recording trigger: that the auxiliary program sees the 10 ms drop between files (otherwise raise
+   `board.recording_trigger_gap_ms`).
+10. Without opto: digital outputs on their own clock (needs a board whose port0 is hardware timed, M or X series).
+11. Test outputs on the Devices page: go through all of them once with a scope or by eye. A camera trigger switched by
+    hand starts no picture, because the cameras are armed only for a run.
 
 ## Live view during a recording, and playback
 

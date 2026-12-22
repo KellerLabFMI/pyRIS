@@ -11,7 +11,7 @@ import pyqtgraph as pg
 from PyQt6 import QtCore, QtWidgets
 
 from ..engine import optics as om
-from ..engine.config import resolve_path
+from ..engine.config import has_opto, installed_cameras, resolve_path
 from ..engine.timing import channels_from_config
 from . import theme
 from .lightpath import LightPathView
@@ -60,7 +60,8 @@ class OpticsTab(QtWidgets.QWidget):
         self.laser_nm.setDecimals(0)
         self.laser_nm.setSuffix(" nm")
         self.laser_nm.editingFinished.connect(self._paths_edited)
-        f.addRow("Opto laser", self.laser_nm)
+        if has_opto(self.cfg):
+            f.addRow("Opto laser", self.laser_nm)
         left.addWidget(p)
 
         # --- components
@@ -390,7 +391,8 @@ class OpticsTab(QtWidgets.QWidget):
         self.main_box = self._combo(s.get("main_dichroic"), names)
         self.paths_form.addRow("Main dichroic", self.main_box)
         self.cam_boxes = {}
-        for i, cam in enumerate(self.cfg["cameras"]):
+        for i in installed_cameras(self.cfg):
+            cam = self.cfg["cameras"][i]
             cp = s.get("camera_paths", {}).get(str(i), {})
             sp = self._combo(cp.get("splitter"), names)
             use = QtWidgets.QComboBox()
@@ -417,9 +419,12 @@ class OpticsTab(QtWidgets.QWidget):
 
         s["led_filters"] = {str(j): val(b) for j, b in self.led_boxes.items()}
         s["main_dichroic"] = val(self.main_box)
-        s["camera_paths"] = {str(i): {"splitter": val(sp), "splitter_use": use.currentText(), "emission": val(em)}
-                             for i, (sp, use, em) in self.cam_boxes.items()}
-        s["laser_nm"] = float(self.laser_nm.value()) or None
+        # the path of a camera that is not on this rig is kept as it was
+        s["camera_paths"] = {**(s.get("camera_paths") or {}),
+                             **{str(i): {"splitter": val(sp), "splitter_use": use.currentText(), "emission": val(em)}
+                                for i, (sp, use, em) in self.cam_boxes.items()}}
+        if has_opto(self.cfg):
+            s["laser_nm"] = float(self.laser_nm.value()) or None
         self._save()
         self.refresh()
 

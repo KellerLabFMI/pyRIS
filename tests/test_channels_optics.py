@@ -98,6 +98,7 @@ def test_spectrum_csv_import(tmp_path):
 def test_shutters_in_waveform():
     from wfacq.engine.waveforms import Generator, OutputLines
     cfg = cfg_with("separate")
+    cfg["board"]["recording_trigger_line"] = ""  # on line 6 by default
     cfg["shutters"] = [{"name": "Laser shutter", "line": "port0/line6", "mode": "auto", "covers": ["laser"],
                         "open_ms": 30},
                        {"name": "LED shutter", "line": "port0/line7", "mode": "manual", "covers": ["led:0"]}]

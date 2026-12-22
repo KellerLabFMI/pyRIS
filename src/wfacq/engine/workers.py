@@ -17,7 +17,7 @@ Processes run at high priority on Windows. Messages go back on one status queue 
 
 from __future__ import annotations
 
-import os
+import multiprocessing as mp
 import queue
 import sys
 import threading
@@ -41,6 +41,24 @@ def _high_priority() -> None:
             k = ctypes.windll.kernel32
             k.GetCurrentProcess.restype = ctypes.c_void_p
             k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), HIGH_PRIORITY_CLASS)
+        except Exception:
+            pass
+
+
+def _program_gone() -> bool:
+    """The program that started this process has ended without telling it (crashed or was killed)."""
+    parent = mp.parent_process()
+    return parent is not None and not parent.is_alive()
+
+
+def _keep_awake(on: bool) -> None:
+    """While recording, Windows must not put the PC to sleep (it counts keyboard and mouse only)."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+            ctypes.windll.kernel32.SetThreadExecutionState(
+                ctypes.c_uint(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0)))
         except Exception:
             pass
 
@@ -187,17 +205,28 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
     def send(kind, data=None):
         status_q.put((src, kind, data))
 
-    try:
-        info = cam.open()
-        send("opened", info)
-    except Exception as error:
-        send("error", f"Camera {index} did not open: {error}")
-        info = None
+    def open_camera():
+        try:
+            info = cam.open()
+            send("opened", info)
+            return info
+        except Exception as error:
+            send("open_failed", str(error))
+            return None
 
+    info = open_camera()
     while True:
-        cmd = cmd_q.get()
+        try:
+            cmd = cmd_q.get(timeout=1)
+        except queue.Empty:
+            if _program_gone():
+                break
+            continue
         if cmd is None or cmd[0] == "quit":
             break
+        if cmd[0] == "open":  # try again (Devices, Connect all)
+            info = info or open_camera()
+            continue
         if cmd[0] == "target_mode":
             if hasattr(cam, "target_mode"):
                 cam.target_mode = bool(cmd[1])
@@ -206,6 +235,7 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
             continue
         job = cmd[1]
         try:
+            _keep_awake(bool(job.get("record")))
             _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
                      exposure_queue)
         except Exception as error:
@@ -218,11 +248,15 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
                 cam.stop()
             except Exception:
                 pass
+            _keep_awake(False)
     try:
         cam.close()
     finally:
         preview.close()
-        send("closed")
+        if _program_gone():
+            status_q.cancel_join_thread()  # nobody reads the messages any more
+        else:
+            send("closed")
 
 
 def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
@@ -262,9 +296,14 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     blank = np.zeros(cam.frame_shape, dtype=np.uint16)
 
     stop_requested = False
+    looked = time.perf_counter()
 
     def commands():
-        nonlocal stop_requested
+        nonlocal stop_requested, looked
+        if time.perf_counter() - looked > 1:
+            looked = time.perf_counter()
+            if _program_gone():  # write out what is there and close the files
+                stop_requested = True
         while True:
             try:
                 cmd = cmd_q.get_nowait()
@@ -403,42 +442,57 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
     from .board import create_board
 
     _high_priority()
-    board = create_board(cfg, trigger_queues=trigger_queues, static_state=static_state,
-                         exposure_queues=exposure_queues)
+    board = None
+    run_id = None
 
     def send(kind, data=None):
         status_q.put(("board", kind, data))
 
-    try:
-        send("opened", board.open())
-        ok = True
-    except Exception as error:
-        send("error", f"The board did not open: {error}")
-        ok = False
+    def open_board():
+        nonlocal board
+        try:
+            board = create_board(cfg, trigger_queues=trigger_queues, static_state=static_state,
+                                 exposure_queues=exposure_queues)
+            send("opened", board.open())
+        except Exception as error:
+            board = None
+            send("open_failed", str(error))
 
     def done(error):
-        send("run_done", {"error": error, "ticks": board.ticks_done, "total": board.total,
+        send("run_done", {"error": error, "ticks": board.ticks_done, "total": board.total, "run": run_id,
                           "exposures": dict(board.exposure_report)})
         send("static", dict(board.static))
+
+    open_board()
 
     last = 0.0
     while True:
         try:
             cmd = cmd_q.get(timeout=0.2)
         except queue.Empty:
-            if board.running and time.perf_counter() - last > 0.25:
+            if _program_gone():
+                break  # closing the board below switches everything off
+            if board is not None and board.running and time.perf_counter() - last > 0.25:
                 send("progress", {"ticks": board.ticks_done, "total": board.total})
                 last = time.perf_counter()
             continue
         if cmd is None or cmd[0] == "quit":
             break
-        if not ok:
-            send("error", "The board is not open.")
+        if cmd[0] == "open":
+            if board is None:
+                open_board()
+            continue
+        if board is None:
+            if cmd[0] not in ("stop", "safe"):
+                send("error", "The board is not connected.")
             continue
         try:
             if cmd[0] == "run":
+                if board.running:
+                    raise RuntimeError("The board is already running.")
+                run_id = cmd[2]
                 board.run(cmd[1], on_done=done)
-                send("running", {"total": board.total})
+                send("running", {"total": board.total, "run": run_id})
                 send("static", dict(board.static))
             elif cmd[0] == "stop":
                 board.stop()
@@ -455,7 +509,11 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
         except Exception as error:
             send("error", str(error))
     try:
-        board.close()
+        if board is not None:
+            board.close()
     except Exception as error:
         send("error", f"closing the board: {error}")
-    send("closed")
+    if _program_gone():
+        status_q.cancel_join_thread()
+    else:
+        send("closed")

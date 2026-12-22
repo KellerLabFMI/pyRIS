@@ -18,6 +18,7 @@ import numpy as np
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from ..engine import optics as om
+from ..engine.config import installed_cameras
 from labstyle import SIZE
 
 from . import theme
@@ -247,7 +248,7 @@ class LightPathView(QtWidgets.QGraphicsView):
         hit.setData(0, f"shutter:{name}" if sh["mode"] == "manual" else None)
         if sh["mode"] == "manual":
             hit.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-        lab = self._text(x, y + 22, f"{name}\n{state}", color=t.warning if not sh["open"] else t.text2, size=7.5,
+        lab = self._text(x, y + 22, f"{name}\n{state}", color=t.text2, size=7.5,
                          anchor="center")
         lab.setData(0, hit.data(0))
 
@@ -271,7 +272,7 @@ class LightPathView(QtWidgets.QGraphicsView):
         comps = paths.components
         main = comps.get(scope.get("main_dichroic") or "")
         n_led = len(cfg["leds"])
-        n_cam = len(cfg["cameras"])
+        cams = installed_cameras(cfg)
         live = state is not None
         dim = t.border
         shutters = (state or {}).get("shutters") or {}
@@ -284,7 +285,7 @@ class LightPathView(QtWidgets.QGraphicsView):
             las = state["laser"]
             laser_lit = las["status"] in ("on", "firing") and not las["blocked"]
             laser_armed = las["status"] == "armed" and not las["blocked"]
-            cam_st = {i: state["cameras"].get(i, "idle") for i in range(n_cam)}
+            cam_st = {i: state["cameras"].get(i, "idle") for i in cams}
             chans = state.get("channels") or []
         else:
             used = {c["led"] for c in channels}
@@ -292,9 +293,9 @@ class LightPathView(QtWidgets.QGraphicsView):
             led_blk = [False] * n_led
             led_lit = [j in used for j in range(n_led)]
             laser_lit, laser_armed = False, True
-            cam_st = {i: ("planned" if any(c["camera"] == i for c in channels) else "unused") for i in range(n_cam)}
+            cam_st = {i: ("planned" if any(c["camera"] == i for c in channels) else "unused") for i in cams}
             chans = channels
-        cam_on = {i: cam_st[i] not in ("idle", "unused") for i in range(n_cam)}
+        cam_on = {i: cam_st[i] not in ("idle", "unused") for i in cams}
         any_light = any(led_lit) or laser_lit
 
         # --- layout: default positions (upright microscope), overridden by dragged positions
@@ -474,32 +475,32 @@ class LightPathView(QtWidgets.QGraphicsView):
 
         # --- emission: sample -> objective -> main dichroic -> splitter -> filters -> cameras (up)
         cps = scope.get("camera_paths", {})
-        split_name = next((cps.get(str(i), {}).get("splitter") for i in range(n_cam)
+        split_name = next((cps.get(str(i), {}).get("splitter") for i in cams
                            if cps.get(str(i), {}).get("splitter")), "")
         split = comps.get(split_name or "")
         branch = {}
-        for i in range(n_cam):
+        for i in cams:
             cp = cps.get(str(i), {})
             if split is not None and cp.get("splitter") == split_name:
                 branch[i] = "reflect" if cp.get("splitter_use") == "reflect" else "transmit"
             else:
                 branch[i] = "direct"
         det_col = {}
-        for i in range(n_cam):
+        for i in cams:
             c = om.band_center(paths.detection[i])
             det_col[i] = om.wavelength_color(c) if c else t.text2
         if live:
             chosen = [dyes[n] for n in (sample.get("fluorophores") or {}).values() if n and n in dyes]
             lit_leds = [j for j in range(n_led) if led_lit[j]]
             reach = om.emission_at_cameras(cfg, scope, chosen, lit_leds, laser_lit)
-            em_on = {i: reach.get(i, 0.0) > 0.02 for i in range(n_cam)}
+            em_on = {i: reach.get(i, 0.0) > 0.02 for i in cams}
         else:
-            em_on = {i: cam_on[i] for i in range(n_cam)}
+            em_on = {i: cam_on[i] for i in cams}
 
         up_to_D = join(route_v(S_top, (O[0], O[1] + 18)), [(O[0], O[1] + 18), (O[0], O[1] - 18)],
                        route_v((O[0], O[1] - 18), D))
         k = 0
-        for i in range(n_cam):
+        for i in cams:
             if em_on[i]:
                 self._beam(up_to_D, det_col[i], 2.5, offset=14 + k * 5, arrow=k == 0)
                 k += 1
@@ -512,7 +513,7 @@ class LightPathView(QtWidgets.QGraphicsView):
             self._plate(snode, -soff[0], -soff[1], "/")
             sc.addItem(snode)
             k = 0
-            for i in range(n_cam):
+            for i in cams:
                 if em_on[i]:
                     self._beam(route_v(D, Sp), det_col[i], 2.5, offset=k * 5, arrow=k == 0)
                     k += 1
@@ -520,7 +521,7 @@ class LightPathView(QtWidgets.QGraphicsView):
                 self._beam(route_v(D, Sp), dim, 1.5, dash=True, arrow=False)
 
         n_direct = 0
-        for i in range(n_cam):
+        for i in cams:
             cp = cps.get(str(i), {})
             em = comps.get(cp.get("emission") or "")
             on_ = em_on[i]

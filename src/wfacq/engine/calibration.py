@@ -186,7 +186,7 @@ def calibrate(volts: np.ndarray, spots: list[list[dict | None]], camera: int = 0
                                     float(spots[camera][i]["sy"]), float(spots[camera][i]["snr"])] for i in keep])
     other = 1 - camera
     if len(spots) > 1:
-        both = [i for i in keep if spots[other][i] and spots[other][i]["snr"] >= min_snr]
+        both = [i for i in keep if i < len(spots[other]) and spots[other][i] and spots[other][i]["snr"] >= min_snr]
         if len(both) >= 3:
             b = np.array([[spots[other][i]["sx"], spots[other][i]["sy"]] for i in both])
             a = np.array([[spots[camera][i]["sx"], spots[camera][i]["sy"]] for i in both])

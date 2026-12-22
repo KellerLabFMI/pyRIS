@@ -226,6 +226,14 @@ def test_recording_split_over_two_folders_plays_as_one(tmp_path):
     assert "no movie file found for ch610" in "; ".join(Recording(find_recordings(main)[0]).problems)
 
 
+def test_a_recording_faster_than_the_drive_is_told(tmp_path):
+    from wfacq.engine import files
+    cfg = {"save_folder": str(tmp_path), "camera_folders": [], "storage": {"disk_mb_per_s": 1000}}
+    use = files.drive_use(cfg, {0: (240e9, 800e6), 1: (240e9, 800e6)})  # 5 min at 1.6 GB/s on one drive
+    assert abs(use[0]["waits"] - 180e9) < 1e6
+    assert files.drive_use(cfg, {0: (240e9, 800e6)})[0]["waits"] == 0
+
+
 def test_drive_use_adds_up_cameras_on_one_drive(tmp_path, monkeypatch):
     import os
     from types import SimpleNamespace

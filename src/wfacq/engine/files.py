@@ -152,7 +152,9 @@ def check_disks(needs: list[tuple], min_free_gb: float) -> str | None:
 def drive_use(cfg: dict, loads: dict) -> dict:
     """What each camera's drive has and gets. loads: {camera: (bytes of the recording, bytes per second)}.
     Out: {camera: {folder, drive, free (None: cannot be reached), need, rate, shared (other cameras)}};
-    need and rate are the sum of all cameras on that drive. Makes no folders."""
+    need and rate are the sum of all cameras on that drive; waits: bytes that come faster than the drive
+    writes (storage.disk_mb_per_s) and have to wait in memory by the end. Makes no folders."""
+    disk = float((cfg.get("storage") or {}).get("disk_mb_per_s", 1000)) * 1e6
     out = {}
     for c in loads:
         folder = there = camera_folder(cfg, c)
@@ -167,6 +169,7 @@ def drive_use(cfg: dict, loads: dict) -> dict:
         same = [k for k, o in out.items() if o["dev"] == d["dev"]]
         d["need"] = sum(loads[k][0] for k in same)
         d["rate"] = sum(loads[k][1] for k in same)
+        d["waits"] = d["need"] * (1 - disk / d["rate"]) if d["rate"] > disk else 0.0
         d["shared"] = [k for k in same if k != c]
     return out
 

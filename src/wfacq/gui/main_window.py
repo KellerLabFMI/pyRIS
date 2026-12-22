@@ -10,6 +10,7 @@ from __future__ import annotations
 import shutil
 import time
 from collections import deque
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -214,12 +215,12 @@ class MainWindow(QtWidgets.QMainWindow):
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(8)
         sensor = (self.engine.sensor.width, self.engine.sensor.height)
-        self.panels = [ImagePanel(f"{c['suffix']} ({self.cfg['leds'][c['led']]['name']})", sensor)
-                       for c in self.cfg["cameras"]]
+        self.panels = [ImagePanel("", sensor) for _ in range(self.engine.n_slots)]  # see _label_panels
+        self.ref = self.engine.installed[0]  # the camera on which regions and targets are drawn
         for p in self.panels:
             cl.addWidget(p)
             p.color_chosen.connect(self._color_chosen)
-        self.panels[0].clicked.connect(self._image_clicked)
+        self.panels[self.ref].clicked.connect(self._image_clicked)
         rl.addWidget(cams, 1)
         strip = QtWidgets.QHBoxLayout()
         strip.setSpacing(8)
@@ -253,6 +254,9 @@ class MainWindow(QtWidgets.QMainWindow):
                                      on_storage=self._storage_settings_changed)
         self.pages.addWidget(self.settings)
         self.nav.currentRowChanged.connect(self._page_changed)
+        if not self.engine.has_opto:
+            for name in ("Opto stimulation", "Calibration"):
+                self.nav.item(PAGES.index(name)).setHidden(True)
         outer.addWidget(self._build_footer())
 
         self._update_colors()
@@ -384,6 +388,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_timing()  # number of files
 
     def _page_changed(self, i):
+        if self.pages.currentIndex() == PAGES.index("Devices") and PAGES[i] != "Devices":
+            self.devices.tests.all_off()  # nothing stays lit behind the user's back
         self.pages.setCurrentIndex(i)
         if PAGES[i] == "Devices":
             self.devices.update_status()
@@ -505,12 +511,14 @@ class MainWindow(QtWidgets.QMainWindow):
         a = self.cfg["acquisition"]
         v = self._group("Channels").body
         self.ch_mode = theme.ShortCombo()
+        cams = self.engine.installed
         for key, label in CHANNEL_LABELS.items():
-            self.ch_mode.addItem(label, key)
+            if not (key == "separate" and len(cams) < 2 or key == "multiplexed" and len(self.cfg["leds"]) < 2):
+                self.ch_mode.addItem(label, key)
         self.ch_mode.setCurrentIndex(max(0, self.ch_mode.findData(a.get("channel_mode", "separate"))))
         self.ch_cam = theme.ShortCombo()
-        for i, c in enumerate(self.cfg["cameras"]):
-            self.ch_cam.addItem(f"Camera {i} ({c['suffix']})", i)
+        for i in cams:
+            self.ch_cam.addItem(f"Camera {i} ({self.cfg['cameras'][i]['suffix']})", i)
         self.ch_led = theme.ShortCombo()
         for j, led in enumerate(self.cfg["leds"]):
             self.ch_led.addItem(led["name"], j)
@@ -518,7 +526,10 @@ class MainWindow(QtWidgets.QMainWindow):
         mc = a.get("multiplexed", {})
         cam0 = int(sc.get("camera", 0)) if a.get("channel_mode") == "single" else int(mc.get("camera", 0))
         self.ch_cam.setCurrentIndex(max(0, self.ch_cam.findData(cam0)))
-        self.ch_led.setCurrentIndex(max(0, self.ch_led.findData(int(sc.get("led", 0)))))
+        led = int(sc.get("led", 0))
+        if self.ch_mode.currentData() != a.get("channel_mode") or int(sc.get("camera", 0)) not in cams:
+            led = int(self.cfg["cameras"][self.ch_cam.currentData()]["led"])  # changed here: the camera's own LED
+        self.ch_led.setCurrentIndex(max(0, self.ch_led.findData(led)))
         row = QtWidgets.QHBoxLayout()
         self.ch_leds = []
         for j, led in enumerate(self.cfg["leds"]):
@@ -579,8 +590,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.folder = theme.PathEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
         own = [str(x or "") for x in self.cfg.get("camera_folders") or []]
         own += [""] * (len(self.cfg["cameras"]) - len(own))
+        two = len(self.engine.installed) > 1
         self.split_folders = QtWidgets.QCheckBox("Own folder for each camera")
-        self.split_folders.setChecked(any(own))
+        self.split_folders.setChecked(any(own) and two)
+        self.split_folders.setVisible(two)
         self.split_folders.setToolTip("Movies of each camera go to its own folder, for example on two drives. The "
                                       "_acq.json with the settings stays in the save folder.")
         v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
@@ -597,8 +610,9 @@ class MainWindow(QtWidgets.QMainWindow):
             edit.setPlaceholderText("same as above")
             self.cam_folders.append(edit)
             self.cam_free.append(theme.Status(short=True))
-            box.addWidget(theme.form_field(f"Folder of camera {i} ({cam['suffix']})", folder_row(edit),
-                                           self.cam_free[-1]), 1, QtCore.Qt.AlignmentFlag.AlignTop)
+            cell = theme.form_field(f"Folder of camera {i} ({cam['suffix']})", folder_row(edit), self.cam_free[-1])
+            box.addWidget(cell, 1, QtCore.Qt.AlignmentFlag.AlignTop)
+            cell.setVisible(i in self.engine.installed)
         self.cam_folder_box.setVisible(self.split_folders.isChecked())
         self.split_folders.toggled.connect(self.cam_folder_box.setVisible)
         self.split_folders.toggled.connect(self._folders_changed)
@@ -704,7 +718,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.timing_text.setText(f"Cycle {sched.cycle_ticks * ms:.2f} ms, camera exposure "
                                  f"{sched.exposure_ticks * ms:.2f} ms, readout {sched.readout_ticks * ms:.2f} ms",
                                  detail=sched.describe())
-        self.timing_status.set_rows([("error", e) for e in sched.errors] + [("warning", w) for w in sched.warnings])
+        self.timing_status.set_rows([("error", e) for e in sched.errors] + [("warning", w) for w in sched.warnings]
+                                    + self._faster_with_one_channel(params, sched))
         self.diag.setVisible(not sched.errors)  # a refused schedule has no timing to show
         self._draw_diagram(sched)
         roi = params.roi or full_roi(self.engine.sensor)
@@ -734,6 +749,15 @@ class MainWindow(QtWidgets.QMainWindow):
                                    if files > 1 else ""))
         self.rec_btn.setEnabled(sched.ok and self.engine.state == "idle")
         self.live_btn.setEnabled(sched.ok and self.engine.state == "idle")
+
+    def _faster_with_one_channel(self, params, sched) -> list:
+        """With one channel there is no other LED to keep out: say what the LED pauses cost."""
+        if len(sched.cameras) != 1 or params.mode == "simultaneous" or params.enforce == "fps" or sched.errors:
+            return []
+        best = self.engine.plan(replace(params, mode="simultaneous", simultaneous_led="continuous"))
+        if best.errors or best.fps < 1.1 * sched.fps:
+            return []
+        return [("idle", f"One channel: Simultaneous, LEDs on continuously, reaches {best.fps:.1f} Hz.")]
 
     def _label_panels(self, sched):
         """Each image panel shows one channel (multiplexed channels use the idle camera's panel)."""
@@ -765,7 +789,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 p.title.setText(f"{e['suffix']}  ·  camera {e['camera']}, {e['led_name']}"
                                 + ("  ·  multiplexed" if multi else ""))
                 p.set_channel(e["suffix"], theme.channel_color(self.cfg, e["suffix"]))
-                if i == 0:  # the Opto page shows the same frames
+                if i == self.ref:  # the Opto page shows the same frames
                     self.opto.image.set_channel(p.channel, p.color)
         self._by_slot = by_slot
         self._apply_show()
@@ -825,7 +849,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------------ ROI and targets
     def _toggle_draw(self, on):
-        p = self.panels[0]
+        if on:  # the region is the same for all cameras: draw it on an image that is shown
+            self._roi_panel = next((x for x in self.panels if not x.isHidden()), self.panels[self.ref])
+        p = getattr(self, "_roi_panel", self.panels[self.ref])
         if on:
             roi = self.cfg["acquisition"].get("roi")
             p.start_roi_drawing(roi)
@@ -862,10 +888,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.opto.hint.setText("Drag targets to move them; select a row to highlight it.")
         elif self.calib.click_aim.isChecked():
             self.calib.aim_at(x, y)
-            self.panels[0].set_aim((x, y))
+            self.panels[self.ref].set_aim((x, y))
 
     def _draw_targets(self):
-        for panel in (self.panels[0], self.opto.image):
+        for panel in (self.panels[self.ref], self.opto.image):
             panel.set_targets(self.engine.opto_plan.targets, self.opto.selected_target(), editable=True,
                               on_moved=self.opto.target_moved)
 
@@ -986,7 +1012,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     continue  # from before the region or binning was changed
                 self._last_frames[i] = frame
                 p.show_frame(frame, roi, binning, info)
-                if i == 0:  # targets are in camera 0 coordinates
+                if i == self.ref:  # targets are in this camera's coordinates
                     self.opto.add_frame(frame, roi, binning, info,
                                         state in ("live", "recording"))
                 if state in ("live", "recording"):
@@ -1068,9 +1094,11 @@ class MainWindow(QtWidgets.QMainWindow):
                     self._problem(text)
             if self.pages.currentIndex() == PAGES.index("Devices"):
                 self.devices.update_log()
-        if self.pages.currentIndex() == PAGES.index("Devices") and now - self._dev_t > 1.0:
-            self._dev_t = now
-            self.devices.update_status()
+        if self.pages.currentIndex() == PAGES.index("Devices"):
+            self.devices.tests.update_state()
+            if now - self._dev_t > 1.0:
+                self._dev_t = now
+                self.devices.update_status()
         if state == "idle" and before == "starting":
             self._update_timing()
 
@@ -1096,8 +1124,12 @@ class MainWindow(QtWidgets.QMainWindow):
     def _update_header(self, state):
         # the state in words (guidelines 4.3): the user can always see whether data is being saved
         kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"),
-                 "calibrating": ("active", "Calibrating, not saving"), "starting": ("idle", "Starting"),
+                 "calibrating": ("active", "Calibrating, not saving"),
+                 "testing": ("active", "Test pulse, not saving"), "starting": ("idle", "Starting"),
                  "idle": self._final or ("idle", "Idle")}
+        job = self.engine.job or {}
+        if state == "recording" and job.get("board_done"):  # may take a while after a fast recording
+            kinds["recording"] = ("active", "Writing to disk")
         shown = kinds.get(state, ("idle", state.capitalize()))
         if shown != getattr(self, "_state_shown", None):
             self._state_shown = shown
@@ -1161,6 +1193,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if full:
             line.set("error", text + f". Not enough for this recording: {d['need'] / 1e9:,.1f} GB plus "
                                      f"{float(self.cfg['min_free_disk_gb']):.0f} GB reserve.")
+        elif d["waits"] > 10e9:  # a little in memory is normal and harmless
+            line.set("warning", f"{d['rate'] / 1e6:,.0f} MB/s is more than {d['drive']} writes "
+                                f"({float(self.cfg['storage'].get('disk_mb_per_s', 1000)):,.0f} MB/s): up to "
+                                f"{d['waits'] / 1e9:,.0f} GB wait in memory, and frames are lost when it is full. Use a "
+                                f"smaller region, a lower rate, or a drive for each camera. {text}")
         else:
             line.set("ok", text)
 
