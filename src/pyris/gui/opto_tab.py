@@ -222,7 +222,7 @@ class OptoTab(QtWidgets.QWidget):
         elif mode == "max":
             img = np.maximum.reduce(frames)
         else:
-            img = np.rint(np.mean(np.stack(frames), axis=0)).astype(frames[-1].dtype)  # float would count as dF/F
+            img = np.rint(np.mean(np.stack(frames), axis=0)).astype(frames[-1].dtype)  # float would count as ΔF/F
         roi, binning, _ = self._roi
         image.show_frame(img, list(roi), binning, getattr(self, "_info", None))
         n = len(frames)

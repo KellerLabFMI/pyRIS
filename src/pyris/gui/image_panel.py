@@ -335,7 +335,7 @@ class ImagePanel(QtWidgets.QWidget):
     "Auto contrast" follows the image; dragging the histogram handles sets the contrast by hand. In
     both cases the histogram zooms to the chosen limits. "Full range" goes back. The curve over the histogram
     shows how brightness follows the values; its handle sets the gamma (black and white stay where they are).
-    A float image is dF/F (baseline 1); it has limits of its own, and those of the counts come back after it.
+    A float image is ΔF/F (baseline 1); it has limits of its own, and those of the counts come back after it.
 
     set_region(): the view is filled with the recorded region. Where it lies on the sensor is shown by a
     RoiThumbnail: the page's own one (feed_from), or with corner_thumbnail=True one in the corner of this
@@ -614,7 +614,7 @@ class ImagePanel(QtWidgets.QWidget):
         low, high = ("yMin", "yMax") if self.vertical_lut else ("xMin", "xMax")
         self.hist.vb.setLimits(**{low: lo - 0.03 * (hi - lo), high: hi + 0.03 * (hi - lo)})
         a, b = s.full
-        words = f"{a:g} to {b:g} dF/F (baseline 1)" if self.kind == "dff" else \
+        words = f"{a:g} to {b:g} ΔF/F (baseline 1)" if self.kind == "dff" else \
             "0 to 32,767, the largest value of the digitizer" if self.kind == "int16" else \
             f"0 to {MAX_COUNTS:,} counts, the largest value the camera can report"
         self.full_btn.setText(f"{a:g} to {b:g}" if self.kind == "dff" else "Full range")
@@ -622,7 +622,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.auto.setToolTip(f"Follow the brightness of the image. Off: {words}, or drag the handles of the histogram.")
 
     def _set_kind(self, kind):
-        """Counts or dF/F: each keeps its own limits."""
+        """Counts or ΔF/F: each keeps its own limits."""
         old = self._scale
         old.levels, old.axis, old.auto = self._levels, self._axis, self.auto.isChecked()
         self.kind = kind

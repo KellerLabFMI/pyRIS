@@ -74,7 +74,7 @@ For rig2-2p and rig4-2p: a resonant scanner, two PMTs read by an NI FPGA card, a
 637 nm opto laser. 750 x 400 pixels, 2 channels at 60 Hz (that needs the 12 kHz scanner).
 
 `uv run pyris --rig rig2-2p --simulate` shows it with simulated tissue. The window is laid out like the widefield one: same
-images with LUTs and pseudocolours, ROIs, dF/F or mean traces, live view during a recording, playback and session pages.
+images with LUTs and pseudocolours, ROIs, ΔF/F or mean traces, live view during a recording, playback and session pages.
 What both windows share (top bar, problem strip, profiles, contrast) is described [below](#look).
 
 **Not yet run on a microscope.** The drivers were written from the published version (2020) of the present LabVIEW
@@ -200,7 +200,7 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   (530 MB/s) and both alternating modes are well below the limit. Settings, Storage, "Speed of one drive".
 - **Contrast**: drag the two edges on the histogram for black and white, and the handle on the curve between them for the
   gamma (up brightens dark parts, double click for a straight curve). Display only.
-- **dF/F images**: Playback, Images, "dF/F" shows every pixel divided by its median over the recording (baseline 1).
+- **ΔF/F images**: Playback, Images, "ΔF/F" shows every pixel divided by its median over the recording (baseline 1).
 - Settings, Display: show playback when a recording has ended (off by default).
 - Stop during a recording asks "Stop recording?" first (Keep recording, or Stop).
 
@@ -210,7 +210,7 @@ never edit `labstyle/` here. Images are shown in the colour of their channel (ch
 
 ![Acquire while recording](docs/screenshots/acquire_rec.png)
 ![Playback with regions and traces](docs/screenshots/playback.png)
-![Playback as dF/F images](docs/screenshots/playback_dff.png)
+![Playback as ΔF/F images](docs/screenshots/playback_dff.png)
 ![A problem stays until acknowledged](docs/screenshots/problem.png)
 ![Session](docs/screenshots/session.png)
 ![Devices](docs/screenshots/devices.png)

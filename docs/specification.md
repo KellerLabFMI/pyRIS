@@ -441,10 +441,10 @@ after a restart because devices are opened at start.
   stacked to its right in a column of the same height. In the overview of several units it is a vertical column to the
   right of the image (`ImagePanel(vertical_lut=True)`), so that the low tiles keep their height for the image.
   "Auto contrast" or dragging the histogram handles narrows both; "Full range" goes back.
-- Playback opens with the dF/F traces; "Traces" also offers the mean, or both.
-- dF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
+- Playback opens with the ΔF/F traces; "Traces" also offers the mean, or both.
+- ΔF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.
-- Playback, Images "dF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
+- Playback, Images "ΔF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
   median image comes from 101 frames spread evenly over the recording (blank ones left out), whatever the downsampling;
   the traces use all shown frames, so the two baselines can differ slightly. It is computed once per recording in its
   own thread, in strips of lines (11 s for two channels of 20,000 frames, 1200 x 1107), and waits during a recording like

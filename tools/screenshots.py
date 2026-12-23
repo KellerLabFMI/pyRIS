@@ -255,7 +255,7 @@ def playback(p: Program) -> None:
     page._go(130)
     page.region_table.selectRow(1)
     p.shot("playback")
-    page.show_images.setCurrentIndex(page.show_images.findText("dF/F"))
+    page.show_images.setCurrentIndex(page.show_images.findText("ΔF/F"))
     until(lambda: page.panels[0].kind == "dff" and page.player.median_progress() is None, "the median image")
     p.shot("playback_dff")
     page.show_images.setCurrentIndex(0)

@@ -7,7 +7,7 @@ slow runs in the GUI thread:
           over the recording, then all the others; all regions are read in one pass.
           With step > 1 only every step-th frame is read (kept as recorded, not averaged)
   median  with show_dff(True): the median image of every channel, once per recording, from MEDIAN_FRAMES
-          frames spread over it; the frames are then given as dF/F (float32): divided by it, baseline 1
+          frames spread over it; the frames are then given as ΔF/F (float32): divided by it, baseline 1
 All stop while busy() is True. During a recording the engine lets them read only its finished files and
 only while cameras and disk keep up; gentle() is then True and reading is held to GENTLE_BYTES_S.
 
@@ -377,8 +377,8 @@ class Region:
 
 
 def divide_by_median(values: np.ndarray) -> np.ndarray:
-    """dF/F as in the lab's metafiles (act): the trace divided by its own median, so baseline is 1.
-    NaN (blank frames) are ignored; without a positive median there is no dF/F (all NaN)."""
+    """ΔF/F as in the lab's metafiles (act): the trace divided by its own median, so baseline is 1.
+    NaN (blank frames) are ignored; without a positive median there is no ΔF/F (all NaN)."""
     ok = np.isfinite(values)
     median = float(np.median(values[ok])) if ok.any() else 0.0
     return values / median if median > 0 else np.full(len(values), np.nan)
@@ -469,7 +469,7 @@ class Player:
             self._last_index = 0
 
     def show_dff(self, on: bool) -> None:
-        """Give the frames as dF/F. Until the median image is ready they still come as counts."""
+        """Give the frames as ΔF/F. Until the median image is ready they still come as counts."""
         self._dff = bool(on)
         self._wake_median.set()
         self._again()
@@ -498,7 +498,7 @@ class Player:
         self._wake_frame.set()
 
     def take_frames(self):
-        """(index, {channel number: frame}) once per loaded frame, else None. uint16: counts, float32: dF/F."""
+        """(index, {channel number: frame}) once per loaded frame, else None. uint16: counts, float32: ΔF/F."""
         with self._lock:
             got, self._shown = self._shown, None
         return None if got is None else (got.index, got.frames)
@@ -610,7 +610,7 @@ class Player:
             try:
                 image = self._median_image(rec.movies[k], gen, k / len(rec.movies), 1 / len(rec.movies))
             except Exception as error:
-                self._error(f"dF/F images of {rec.movies[k].suffix}: {error}")
+                self._error(f"ΔF/F images of {rec.movies[k].suffix}: {error}")
                 self._dff = False  # said once; the images stay in counts
                 continue
             if image is None:

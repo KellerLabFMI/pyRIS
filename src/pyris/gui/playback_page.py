@@ -181,23 +181,23 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(theme.label("Images"))
         self.show_images = QtWidgets.QComboBox()
         self.show_images.addItem("Counts", False)
-        self.show_images.addItem("dF/F", True)
+        self.show_images.addItem("ΔF/F", True)
         self.show_images.setAccessibleName("Images")
-        self.show_images.setToolTip("dF/F: every pixel divided by its own median over the recording (baseline is 1), "
+        self.show_images.setToolTip("ΔF/F: every pixel divided by its own median over the recording (baseline is 1), "
                                     f"from {MEDIAN_FRAMES} frames spread over it. The files are not changed.")
         self.show_images.currentIndexChanged.connect(
             lambda _i: self.player.show_dff(self.show_images.currentData()))
         row.addWidget(self.show_images)
         row.addWidget(theme.label("Traces"))
         self.show_kind = QtWidgets.QComboBox()
-        for text, kinds in (("dF/F", ("dff",)), ("Mean", ("mean",)), ("Mean and dF/F", KINDS)):
+        for text, kinds in (("ΔF/F", ("dff",)), ("Mean", ("mean",)), ("Mean and ΔF/F", KINDS)):
             self.show_kind.addItem(text, kinds)
-        self.show_kind.setToolTip("dF/F: the mean of the ROI divided by its own median over the recording "
+        self.show_kind.setToolTip("ΔF/F: the mean of the ROI divided by its own median over the recording "
                                   "(baseline is 1), as in the metafiles")
         self.show_kind.currentIndexChanged.connect(self._show_plots)
         row.addWidget(self.show_kind)
         right.addLayout(row)
-        self.plots_box = QtWidgets.QGridLayout()  # one row per channel: mean, dF/F
+        self.plots_box = QtWidgets.QGridLayout()  # one row per channel: mean, ΔF/F
         self.plots_box.setSpacing(4)
         lower = QtWidgets.QHBoxLayout()
         lower.setSpacing(gap)
@@ -355,7 +355,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 panel.set_channel(m.suffix, theme.channel_color(self.engine.cfg, m.suffix))
                 panel.set_aspect(m.aspect)
                 panel.set_sensor_size(m.width, m.height)
-                for kind, words in zip(KINDS, ("mean", "dF/F")):
+                for kind, words in zip(KINDS, ("mean", "ΔF/F")):
                     self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
                     self.plots[k, kind].showAxis("bottom", k == n - 1)
         self._show_plots()
@@ -668,7 +668,7 @@ class PlaybackPage(QtWidgets.QWidget):
         elif len(known) == len(traces) and not any(t.missing(self._step) for t in known):
             blank = sum(int(m.blank.sum()) for m in rec.movies)
             which = "every frame" if self._step == 1 else f"1 of every {self._step} frames"
-            text = f"Mean raw pixel value (counts) of each ROI, {which}. dF/F: that mean divided by its median."
+            text = f"Mean raw pixel value (counts) of each ROI, {which}. ΔF/F: that mean divided by its median."
             if blank:
                 text += f" {blank} blank frames (triggers without a frame) are left out."
             self.trace_status.set("ok", text)
@@ -738,7 +738,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 self.panels[k].show_frame(frame, [0, 0, m.width, m.height], 1)
                 self._frame_text[k] = f"frame {index + 1}" + ("  blank" if m.blank[index] else "")
         part = self.player.median_progress()
-        waiting = "" if part is None else f"  dF/F: median image {100 * part:.0f}%"
+        waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f}%"
         for k, text in self._frame_text.items():
             self.panels[k].info.setText(text + waiting)
         now = time.perf_counter()

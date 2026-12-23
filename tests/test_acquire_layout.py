@@ -190,4 +190,4 @@ def test_dff_images_have_their_own_limits(window):
 
 def test_playback_starts_with_the_dff_traces(window):
     page = window.playback
-    assert page.show_kind.currentText() == "dF/F" and page.show_kind.currentData() == ("dff",)
+    assert page.show_kind.currentText() == "ΔF/F" and page.show_kind.currentData() == ("dff",)
