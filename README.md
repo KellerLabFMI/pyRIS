@@ -5,11 +5,11 @@
   </picture>
 </h1>
 
-Python data acquisition interface across all setups of the lab: widefield, two-photon, fibre photometry and auxiliary signals.
+Acquisition and control software across all lab setups: two-photon, widefield, ePhys, fibre photometry and everything else.
 
 One program for all of them. Every device has its own driver, every setup its own folder, and the program finds by
 itself which setup it is on and which hardware is there. **Working now: the widefield and the two-photon engine.** The fibre
-photometry engine is not written yet. Everything has been tested with simulated devices only, on Windows and Linux; nothing on a
+photometry and ePhys engines are not written yet. Everything has been tested with simulated devices only, on Windows and Linux; nothing on a
 rig so far.
 
 **[Screenshot library](https://claude.ai/artifact/5m3kWZwCQPbDZN8vHnHeM8)**: pictures of every page and feature, for widefield and two-photon.
