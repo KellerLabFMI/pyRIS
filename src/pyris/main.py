@@ -68,7 +68,7 @@ def main(argv=None) -> int:
     if known and known[path.parent.name].units:
         from .gui.units_window import start
         return start(app, known[path.parent.name], simulate)
-    engine_name = known[path.parent.name].engine if known else "widefield"
+    engine_name = known[path.parent.name].engine if known else load_config(path)["rig"].get("engine", "widefield")
     Engine, Window = rigs.load_class(engine_name), rigs.load_class(engine_name, window=True)
     while True:
         cfg = profiles.load(name, path) if name else load_config(path)

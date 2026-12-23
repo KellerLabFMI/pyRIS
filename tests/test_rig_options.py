@@ -447,3 +447,25 @@ def test_ni_board_tasks(fake_ni, opto, analog_power):
     assert fake_ni[-1].data[-1] == 0 or opto  # everything low at the end
     b.set_static(leds={0: True})
     assert [t for t in fake_ni if t.chans == ["Dev1/port0"]][-1].data == [1 << 2]
+
+
+def test_a_settings_file_of_a_two_photon_setup_opens_its_engine(tmp_path, monkeypatch):
+    from PySide6 import QtWidgets
+
+    from pyris import main, rigs
+    asked = []
+
+    def load_class(name, window=False):
+        asked.append(name)
+        raise KeyboardInterrupt  # far enough
+    monkeypatch.setattr(rigs, "load_class", load_class)
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    monkeypatch.setattr(QtWidgets, "QApplication", lambda *a: app)
+    monkeypatch.setattr("labstyle.apply_style", lambda app: None)
+    monkeypatch.setattr("pyris.gui.base_window.tell_unexpected_errors", lambda: None)
+    file = tmp_path / "rig.yaml"
+    for text, engine in (("rig: {engine: twophoton}", "twophoton"), ("save_folder: data", "widefield")):
+        file.write_text(text, encoding="utf-8")
+        with pytest.raises(KeyboardInterrupt):
+            main.main(["--config", str(file), "--profile", ""])
+        assert asked.pop() == engine
