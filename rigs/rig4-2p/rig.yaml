@@ -32,6 +32,12 @@ scanner:
   resonant_amplitude_v: 4.5
   galvo_delay_lines: 4  # 0.17 ms, seen in the flyback of an image of a brain slice (2026-12-23)
 
+flicker:  # of the monitor in front of the animal, as in the present program
+  line: port0/line1
+  inverted_line: port0/line9  # for a projector
+  clock_in: /Dev2/PFI2  # one pulse per period of the resonant scanner
+  counter: ctr2
+
 piezo:
   um_per_v: null  # only to show the distance of the layers in µm
   retrace_lines: 150

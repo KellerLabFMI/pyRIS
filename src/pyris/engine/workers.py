@@ -278,15 +278,18 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
             _keep_awake(False)
             gc.enable()
             gc.unfreeze()
+    problem = ""
     try:
         if cam is not None:
             cam.close()
+    except Exception as error:
+        problem = str(error) or type(error).__name__
     finally:
         preview.close()
         if _program_gone():
             status_q.cancel_join_thread()  # nobody reads the messages any more
         else:
-            send("closed")
+            send("closed", problem)
 
 
 def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
@@ -571,13 +574,14 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
                 send("static", dict(board.static))
         except Exception as error:
             send("error", str(error))
+    problem = ""
     try:
         if board is not None:
             board.close()
     except Exception as error:
-        send("error", f"closing the board: {error}")
+        problem = str(error) or type(error).__name__
     _empty(trigger_queues)
     if _program_gone():
         status_q.cancel_join_thread()
     else:
-        send("closed")
+        send("closed", problem)

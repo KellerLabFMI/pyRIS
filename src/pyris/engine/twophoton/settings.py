@@ -57,6 +57,14 @@ TWOPHOTON: dict = {
         "opto_counters": ["", ""],  # two free counters of the board: they place the light in the turn-round of every line
         "turn_margin_us": 1.0,  # dark between the last pixel and the light, and between the light and the next pixel
     },
+    "flicker": {  # of the monitor in front of the animal: dark while pixels are recorded (flicker.py). Lines of scanner.device
+        "line": "",  # hardware timed digital line, high = lit
+        "inverted_line": "",  # the opposite of it, for a projector; may stay empty
+        "clock_in": "",  # terminal with one pulse per period of the resonant scanner, also between scans
+        "counter": "",  # a free counter of the board: starts the times anew with every pulse
+        "timing_us": None,  # lit, dark, lit, dark after the pulse, then lit until the next one; None: calculated from the start delay
+        "margin_us": 1.0,  # of the calculated times: dark before the first and after the last pixel of a line
+    },
     "piezo": {
         "max_layers": 4,
         "um_per_v": None,  # only to show the distance of the layers in µm

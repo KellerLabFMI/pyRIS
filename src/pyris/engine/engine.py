@@ -31,6 +31,7 @@ from .config import check_save_folder, has_opto, installed_cameras, resolve_path
 from .files import camera_folder, check_disks, recording_folders, recording_names
 from .laser import MissingLaser, NoLaser
 from .playback import Player
+from .shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, channels_from_config, full_roi,
                      snap_roi, solve)
 from .waveforms import Generator, OutputLines, calibration_generator, pulse_generator
@@ -38,6 +39,8 @@ from .workers import Preview, board_worker, camera_worker
 
 
 class Engine:
+    CLOSING_S = 10  # at the end of the program: for a process to close its device
+
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.ctx = mp.get_context("spawn")
@@ -104,6 +107,10 @@ class Engine:
         self.board_proc.start()
 
         self.compressors = []
+        self._compress_queues = []  # kept: a process that is still starting cannot open a queue that has gone with its job
+        self._compression_failed: list[str] = []
+        self._ending = False
+        self._closed: dict[str, str] = {}  # process that has closed its device: what went wrong, or ""
         self._disk_hold = self.ctx.Value("d", 0.0, lock=False)  # compression leaves the disk alone until this time
         self._check_lines()
 
@@ -146,6 +153,8 @@ class Engine:
 
     def _open_leds(self) -> None:
         """Only after the board has opened: from then on its lines are low, and the LEDs stay dark in TTL mode."""
+        if self._ending:
+            return
         for j, led in enumerate(self.cfg["leds"]):
             if j in self.led_sources:
                 continue
@@ -210,6 +219,13 @@ class Engine:
         self.log.append((now, level, str(text)))
 
     def poll(self) -> list[tuple]:
+        out = self._read_messages()
+        if self.state == "starting":
+            self._check_start()
+        self._check_job()
+        return out
+
+    def _read_messages(self) -> list[tuple]:
         out = []
         while True:
             try:
@@ -218,9 +234,6 @@ class Engine:
                 break
             out.append(item)
             self._handle(*item)
-        if self.state == "starting":
-            self._check_start()
-        self._check_job()
         return out
 
     def _check_start(self) -> None:
@@ -251,7 +264,9 @@ class Engine:
                 raise RuntimeError(f"{name} has no trigger line (Settings, Cameras).")
 
     def _handle(self, src: str, kind: str, data) -> None:
-        if src.startswith("cam"):
+        if kind == "closed":
+            self._closed[src] = data or ""
+        elif src.startswith("cam"):
             i = int(src[3:])
             if kind == "open_failed":
                 self.cam_error[i] = str(data)
@@ -332,6 +347,8 @@ class Engine:
                         self.stop()
         elif src == "compression":
             self._msg(data["message"], "INFO" if data.get("ok", True) else "ERROR")
+            if not data.get("ok", True):
+                self._compression_failed.append(data["message"])
 
     def wait_ready(self, timeout_s: float = 60) -> None:
         t = time.time()
@@ -808,6 +825,7 @@ class Engine:
             p.start()
             q.put(str(job["names"][f"wid{c}"]))
             self.compressors.append(p)
+            self._compress_queues.append(q)
 
     def stop(self) -> None:
         """Stop live view, a recording or a calibration. Files stay valid."""
@@ -1362,31 +1380,123 @@ class Engine:
     def save_settings(self) -> None:
         save_session(self.cfg)
 
-    def shutdown(self) -> None:
+    def shutdown(self, checklist: Checklist | None = None) -> Checklist:
+        """Everything off, closed and ended, step by step (shutdown.py). Light first; what takes long comes last."""
+        c = checklist if checklist is not None else Checklist()
+        if self._ending:
+            return c
+        self._ending = True  # nothing is opened any more
+        steps = [("Recording", self._end_run), ("Lights, shutters and board", self._end_board)]
+        if self.has_opto:
+            steps.append(("Opto laser", self._end_laser))
+        if self.led_sources:
+            steps.append(("LED drivers", self._end_leds))
+        steps += [(f"Camera {i} ({self.cfg['cameras'][i]['suffix']})", lambda item, i=i: self._end_camera(i))
+                  for i in self.installed]
+        steps.append(("Playback", lambda item: self.player.shutdown() or "Files closed"))
+        if self.compressors:
+            steps.append(("Compression", lambda item: self._end_compression(item, c.restart)))
+        c.work(*steps, ("Processes and memory", self._end_processes))
+        for item in c.failed:
+            self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
+        return c
+
+    def _end_run(self, item) -> str:
+        """Let the cameras write out what they hold and close their files, however long the disk takes. One that does not answer
+        is given up in _check_job."""
+        saving, told = self.state in ("recording", "calibrating"), len(self.log)
+        recording, live = self.state == "recording", self.state == "live"
+        if self.state not in ("idle", "starting"):
+            self.stop()
+        while saving and self.state != "idle":
+            self.poll()
+            item.text = f"Writing, {sum(p.get('queue', 0) for p in self.cam_progress)} frames wait for the disk"
+            time.sleep(0.05)
+        if not recording:
+            return "Live view stopped" if live else "None was running"
+        return files_told(self.last_result, [text for _, level, text in self.log[told:] if level == "ERROR"])
+
+    def _end_board(self, item) -> str:
+        """Its process switches everything off, closes the board and says so. The cameras are told to end at the same time."""
+        ended_before = not self.board_proc.is_alive()
+        self.board_cmd.put(("safe",))
+        self.board_cmd.put(("quit",))
+        for i in self.installed:
+            self.cam_cmd[i].put(("quit",))
+        look = "Check that LEDs and laser are off."
+        if not self.board_label and self.board_error:  # it never opened
+            if not end_process(self.board_proc, self.CLOSING_S, self._read_messages):
+                raise RuntimeError(f"Its process did not answer and was ended. {look}")
+            raise NotUsed("Not connected, nothing was switched")
+        if ended_before:
+            raise RuntimeError(f"The process of the board had ended before. {look}")
+        self._wait_closed("board", end_process(self.board_proc, self.CLOSING_S, self._read_messages), look)
+        return "All lines low, shutters closed" + (", galvo parked" if self.has_opto else "") + ", board closed"
+
+    def _end_laser(self, item) -> str:
+        if not self.laser.connected:
+            raise NotUsed("Not connected")
         try:
-            self.player.shutdown()
-            if self.state != "idle":
-                was_saving = self.state in ("recording", "calibrating")
-                self.stop()
-                # let the cameras write out what they hold and close their files, however long the disk takes (one
-                # that does not answer is given up in _check_job), before they are told to quit
-                while was_saving and self.state != "idle":
-                    self.poll()
-                    time.sleep(0.05)
-            self.board_cmd.put(("safe",))
-            self.board_cmd.put(("quit",))
-            for i in self.installed:
-                self.cam_cmd[i].put(("quit",))
-            for p in [*self.cam_proc.values(), self.board_proc]:
-                p.join(timeout=5)
-                if p.is_alive():
-                    p.terminate()
-            if self.led_sources:
-                self._with_leds(list(self.led_sources), lambda s: s.stop())[0].join(5)
-        finally:
-            try:
-                self.laser.close()
-            except Exception:
-                pass
-            for pv in self.previews:
-                pv.close(unlink=True)
+            self.laser.close()
+        except Exception as error:
+            raise RuntimeError(f"It did not confirm that its emission is off: {error}. Check the laser.") from error
+        return "Emission off, connection closed"
+
+    def _end_leds(self, item) -> str:
+        names = {j: self.cfg["leds"][j]["name"] for j, s in self.led_sources.items() if s.connected}
+        if not names:
+            raise NotUsed("Not connected")
+        t, answers = self._with_leds(list(names), lambda s: s.stop())
+        t.join(5)
+        if t.is_alive():
+            raise RuntimeError(f"{', '.join(names.values())}: no answer. Check that the output is off.")
+        failed = [f"{names[int(src[3:])]}: {data}" for src, kind, data in answers if kind == "failed"]
+        if failed:
+            raise RuntimeError("; ".join(failed) + ". Check that the output is off.")
+        return f"Output off: {', '.join(names.values())}"
+
+    def _end_camera(self, i: int) -> str:
+        by_itself = end_process(self.cam_proc[i], self.CLOSING_S, self._read_messages)
+        if by_itself and not self.cam_info[i]:
+            raise NotUsed("Not connected")
+        self._wait_closed(f"cam{i}", by_itself, "If the camera is not found at the next start, switch it off and on.")
+        return "Stopped and closed"
+
+    def _wait_closed(self, src: str, by_itself: bool, look: str) -> None:
+        """An error if the process, which has ended, did not say that its device is closed."""
+        if by_itself:  # its last words can come a moment later
+            wait_for(lambda: src in self._closed, 1, self._read_messages)
+        problem = self._closed.get(src, "It did not say that it is closed")
+        if not by_itself:
+            problem = "It did not answer and was ended"
+        if problem:
+            raise RuntimeError(f"{problem}. {look}")
+
+    def _end_compression(self, item, restart: bool) -> str:
+        """The files of the last recordings may still be compressed. The raw file is only deleted after the check."""
+        def left():
+            self._read_messages()
+            return sum(p.is_alive() for p in self.compressors)
+        for q in ((self.job or {}).get("compress") or {}).values():  # of a recording that could not be finished
+            q.put(None)
+        n = left()
+        if n and restart:
+            raise NotUsed("Goes on in the background")
+        while n:
+            item.text = f"The files of {n} channel{'s' * (n > 1)} are still being compressed and checked"
+            time.sleep(0.1)
+            n = left()
+        self._read_messages()
+        died = sum(p.exitcode != 0 for p in self.compressors)
+        failed = self._compression_failed + ([f"{died} ended too early"] if died else [])
+        if failed:
+            raise RuntimeError("; ".join(failed) + ". The raw files are kept.")
+        return "All files compressed and checked"
+
+    def _end_processes(self, item) -> str:
+        for pv in self.previews:
+            pv.close(unlink=True)
+        left = [p.name for p in [*self.cam_proc.values(), self.board_proc] if p.is_alive()]
+        if left:
+            raise RuntimeError(f"Still running: {', '.join(left)}. End them in the Task Manager before the next start.")
+        return "None left behind"

@@ -23,12 +23,14 @@ from types import SimpleNamespace
 
 from .. import stackid
 from ... import drivers
-from ..config import check_save_folder, has_opto, resolve_path, rig_name, save_session
+from ..config import check_save_folder, has_opto, resolve_path, rig_name, save_overrides, save_session
 from ..calibration import GalvoCalibration
 from ..files import check_disks, recording_folders, write_png16
 from ..opto import OptoPlan
 from ..playback import Player, Region
+from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..savefile import replace as replace_file
+from . import flicker
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values
 from .devices import AXES, WORLD, check_power, measured_nm, mw_at
@@ -65,6 +67,7 @@ class TwoPhotonEngine:
         self.channels = [c["suffix"] for c in cfg["channels"]]
         self.scan_state: dict[str, dict] = {}  # scanner, digitizer: {"label"} or {"error"}
         self.layer = 0  # on screen
+        self.flicker = {"mode": "off", "times": []}  # of the monitor; off at every start
         self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
         self.has_opto = has_opto(cfg)
         self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k != "laser" or self.has_opto))
@@ -101,6 +104,8 @@ class TwoPhotonEngine:
         self._run = 0
         self._way = None  # of a go-to that is still going on
         self._closing = threading.Event()
+        self._closed: dict | None = None  # when the acquisition process has closed its devices: what went wrong
+        self._parked = False
         self._parking = None  # the thread that parks the scanner when the acquisition process has died
         self._nm = None  # the wavelength that the laser is tuned to, until it is there
         self._heard = time.monotonic()  # the last message of the acquisition process
@@ -256,9 +261,44 @@ class TwoPhotonEngine:
         """(pulses, errors, warnings) of a plan with the present settings."""
         if not self.has_opto:
             return None, ["This setup has no opto laser (Settings, General)."], []
+        if self.flicker["mode"] == "flicker":
+            return None, ["not while the monitor flickers: the NI board has only one timing for digital lines. Switch the flicker off."], []
         if self.calibration_outdated and any(ev.targets for ev in plan.events):
             return None, ["the settings of the scanner have changed since the scan head was calibrated. Calibrate it again."], []
         return make_pulses(plan, self.cfg, scan.line_rate_hz, duration_s, self.calibration)
+
+    def set_flicker(self, mode: str) -> None:
+        """Of the monitor: off (lit all the time), flicker or dark. It goes on between the scans."""
+        if mode not in flicker.MODES:
+            raise ValueError(f"Monitor flicker: {mode}?")
+        self._need("scanner")
+        times = []
+        if mode == "flicker":
+            times = flicker.times_of(self.cfg)
+            wrong = flicker.problem(times, self.cfg)
+            if wrong:
+                raise ValueError(wrong)
+            if self.job is not None and self.job.get("pulses") is not None:
+                raise RuntimeError("The monitor cannot flicker while opto pulses are played: the NI board has only one timing for digital lines.")
+        self.flicker = {"mode": mode, "times": times}  # corrected when the board refuses
+        self.commands.put(("flicker", (mode, times)))
+        self._note({"off": "Monitor lit all the time", "dark": "Monitor dark",
+                    "flicker": f"Monitor flicker, {' / '.join(map(str, times))} µs"}[mode])
+
+    def set_flicker_times(self, times=None) -> None:
+        """Lit, dark, lit, dark after the pulse of a period, in µs; None: calculated. They belong to the setup and are kept."""
+        self._not_recording("The times of the monitor flicker")
+        times = flicker.calculated(self.cfg) if times is None else [int(t) for t in times]
+        wrong = flicker.problem(times, self.cfg)
+        if wrong:
+            raise ValueError(wrong)
+        self.cfg["flicker"]["timing_us"] = times
+        waiting = self.cfg.get("_pending") or {}
+        if "flicker" in waiting:  # lines that were changed in Settings and wait for a restart
+            waiting["flicker"]["timing_us"] = list(times)
+        if self.flicker["mode"] == "flicker":
+            self.set_flicker("flicker")
+        save_overrides(self.cfg, {"flicker": waiting.get("flicker") or self.cfg["flicker"]})
 
     @property
     def calibration_outdated(self) -> bool:
@@ -943,6 +983,7 @@ class TwoPhotonEngine:
             out.setdefault(k, {})
         out["power_mw"] = self.power_mw(float(out["power"].get("percent", 0)))
         out["stage"] = self._stage_info()
+        out["monitor_flicker"] = {"mode": self.flicker["mode"], "lit_dark_lit_dark_us": list(self.flicker["times"])}
         return out
 
     def _save_part(self, job, part, ended: bool) -> None:
@@ -1035,12 +1076,7 @@ class TwoPhotonEngine:
     # ------------------------------------------------------------------ messages
     def poll(self) -> None:
         """To be called regularly (the GUI does it 30 times a second)."""
-        while True:
-            try:
-                _, kind, data = self.status_q.get_nowait()
-            except queue.Empty:
-                break
-            self._handle(kind, data)
+        self._read_messages()
         if self.job is not None and "ended" in self.job:
             leader = self.job.get("leader")
             if leader is None or not leader.is_alive():  # it puts stage, power and gain back first
@@ -1067,6 +1103,14 @@ class TwoPhotonEngine:
                 self.job["stop"].set()
                 self.job["ended"] = {"run": self.job["run"], "lost": 0, "saved": self._from_disk(self.job), "error": "the acquisition process ended"}
 
+    def _read_messages(self) -> None:
+        while True:
+            try:
+                _, kind, data = self.status_q.get_nowait()
+            except queue.Empty:
+                return
+            self._handle(kind, data)
+
     def _from_disk(self, job) -> int:
         """After the acquisition process has ended: what is in the files that it was writing, so that they are described. Returns
         the frames per channel of all files."""
@@ -1082,6 +1126,7 @@ class TwoPhotonEngine:
         """Instead of the process that ended: opening and closing the scanner closes its shutter and parks the galvo."""
         try:
             drivers.connect(self.cfg, "scanner", world=self.world)[0].close()
+            self._parked = True
             self._msg("Shutter closed and galvo parked")
         except Exception as error:
             self._msg(f"The shutter could not be closed: {error}", "ERROR")
@@ -1106,7 +1151,9 @@ class TwoPhotonEngine:
     def _handle(self, kind, data) -> None:
         job = self.job
         self._heard = time.monotonic()
-        if kind == "opened":
+        if kind == "closed":
+            self._closed = data
+        elif kind == "opened":
             self.scan_state[data["kind"]] = {"label": data["label"]}
             drivers.apply(self.cfg, data["device"])
         elif kind == "ready":
@@ -1124,6 +1171,11 @@ class TwoPhotonEngine:
                 job["errors"].append(data)
                 job["stop"].set()
                 self.make_safe()
+        elif kind == "flicker":
+            if data["error"]:
+                self.flicker = {"mode": "off", "times": []}
+                self._note("Monitor flicker stopped, lit all the time")
+                self._msg(f"Monitor flicker: {data['error']}", "ERROR")
         elif kind == "display_failed":
             self._msg(f"The live images and traces stopped, the scan goes on: {data}", "ERROR")
         elif kind == "part_started" and job is not None:
@@ -1202,40 +1254,103 @@ class TwoPhotonEngine:
     def save_settings(self) -> None:
         save_session(self.cfg)
 
-    def shutdown(self) -> None:
-        """Everything off: shutters closed, PMTs off, laser power 0, galvo parked, stage standing."""
+    def shutdown(self, checklist: Checklist | None = None) -> Checklist:
+        """Everything off, step by step (../shutdown.py): shutters closed, PMTs off, laser power 0, galvo parked, stage
+        standing. Dark first, the files may take longer."""
+        c = checklist if checklist is not None else Checklist()
+        if self._closing.is_set():
+            return c
+        self._closing.set()
+        self._was_recording = self.state == "recording"
+
+        def link(kind, done, look):
+            return NAMES[kind], lambda item: self._end_link(self.links[kind], done, look)
+        steps = [("Scan", self._end_scan)]
+        steps += [link(kind, done, look) for kind, done, look in (
+            ("imaging_laser", "Its shutter is closed; the laser itself stays on, warm", "Check that its shutter is closed."),
+            ("power", "0 %", "Check the laser power before the next scan."),
+            ("detector", "Off, gain 0", "Check that the PMTs are off before the room light goes on."),
+            ("laser", "Emission off", "Check that it is off.")) if kind in self.links]
+        if self.sample_power.meter is not None:
+            steps.append((NAMES["power_meter"], lambda item: self._end_link(self.sample_power.meter, "Connection closed", "")))
+        steps += [("Recording", self._end_files), link("stage", "Standing, connection closed", "Check that it stands still."),
+                  ("Scanner and digitizer", self._end_scanner), ("Playback", lambda item: self.player.shutdown() or "Files closed"),
+                  ("Processes and memory", self._end_processes)]
+        c.work(*steps)
+        for item in c.failed:
+            self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
+        return c
+
+    def _end_scan(self, item) -> str:
+        self._cancel_jobs()
+        self._way = None
+        if self.job is None:
+            return "None was running"
+        leader = self.job.get("leader")
+        self.stop()
+        if leader is not None:
+            leader.join(timeout=10)
+            if leader.is_alive():
+                raise RuntimeError("The z series did not end: it waits for a device.")
+        return "Stopped"
+
+    def _end_link(self, link, done: str, look: str) -> str:
         try:
-            self.player.shutdown()
-            self._cancel_jobs()
-            self._closing.set()
-            self._way = None
-            if self.sample_power.meter is not None:
-                self.sample_power.meter.close()
-            if self.job is not None:
-                leader = self.job.get("leader")
-                self.stop()
-                if leader is not None:
-                    leader.join(timeout=10)
-            for kind in ("imaging_laser", "power", "detector", "laser"):  # dark first, the files may take longer
-                if kind in self.links:
-                    self.links[kind].close()
-            self._heard = time.monotonic()
-            while self.job is not None:  # the files are finished, however long the disk takes, as long as it goes on
-                self.poll()
-                if time.monotonic() - self._heard > self.SILENT_S:
-                    self._msg("The acquisition process does not answer: it is ended. The last file may be incomplete.", "ERROR")
-                    self.process.terminate()
-                    self.process.join(timeout=5)
-                    self._heard = time.monotonic()
-                time.sleep(0.02)
-            self.commands.put(("quit",))
-            self.links["stage"].close()
-            self.process.join(timeout=10)
-            if self.process.is_alive():
+            if not link.close():
+                raise NotUsed("Not connected")
+        except RuntimeError as error:
+            raise RuntimeError(f"Not confirmed: {error}. {look}".strip()) from error
+        return done
+
+    def _end_files(self, item) -> str:
+        """The files are finished, however long the disk takes, as long as it goes on."""
+        for link in self.links.values():  # told in the step of that device
+            for text in link.take_errors():
+                self._msg(text, "ERROR")
+        told, self._heard = len(self.log), time.monotonic()
+        while self.job is not None:
+            self.poll()
+            item.text = f"Writing, {self.progress.get('queue', 0)} frames wait for the disk"
+            if time.monotonic() - self._heard > self.SILENT_S:
+                self._msg("The acquisition process does not answer: it is ended. The last file may be incomplete.", "ERROR")
                 self.process.terminate()
+                self.process.join(timeout=5)
+                self._heard = time.monotonic()
+            time.sleep(0.02)
+        if not self._was_recording:
+            return "None was running"
+        return files_told(self.last_result, [text for _, level, text in self.log[told:] if level == "ERROR"])
+
+    def _end_scanner(self, item) -> str:
+        look = "Check that the shutter is closed and the scanner is off."
+        used = [k for k in ("scanner", "digitizer") if "label" in self.scan_state.get(k, {})]
+        self.commands.put(("quit",))
+        if self._parking is None and self.process.exitcode is None:
+            if end_process(self.process, 10, self._read_messages):
+                wait_for(lambda: self._closed is not None, 1, self._read_messages)
+                if self._closed is None:
+                    raise RuntimeError(f"The acquisition process did not say that they are closed. {look}")
+                if self._closed:
+                    raise RuntimeError("; ".join(f"{NAMES[k]}: {v}" for k, v in self._closed.items()) + f". {look}")
+                if not used:
+                    raise NotUsed("Not connected")
+                return "Shutter closed, galvo parked, resonant scanner off" if "scanner" in used else "Digitizer closed"
+            self._park_scanner()
+            how = "did not answer and was ended"
+        elif self._parking is None and not used:  # it did not even start
+            raise NotUsed("Not connected")
+        else:
+            if self._parking is None:  # it has ended since the last look
                 self._park_scanner()
-            elif self._parking is not None:
+            else:
                 self._parking.join(timeout=10)
-        finally:
-            for p in self.previews:
-                p.close(unlink=True)
+            how = "had ended before"
+        raise RuntimeError(f"The acquisition process {how}. " + (
+            "The shutter was closed and the galvo parked without it. " if self._parked else "The shutter could not be closed. ") + look)
+
+    def _end_processes(self, item) -> str:
+        for p in self.previews:
+            p.close(unlink=True)
+        if self.process.is_alive():
+            raise RuntimeError("Still running: pyris-scan. End it in the Task Manager before the next start.")
+        return "None left behind"

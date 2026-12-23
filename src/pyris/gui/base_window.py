@@ -17,9 +17,11 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import fixed_settings
 from ..engine import profiles
 from ..engine.config import rig_name
+from ..engine.shutdown import Checklist
 from .detach import Detacher
 from .devices_page import StopDialog
 from .profile_dialog import ProfileDialog, ask_name
+from .shutdown_panel import shut_down
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
 
 from . import theme
@@ -137,6 +139,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._disk_t = 0.0
         self._final = None  # (status, words) of the last finished recording, for the top bar
         self._may_close = False  # everything has been asked before closing
+        self._profile_told = "Not changed"
+        self.ending = self.ended = False  # the checklist of shutdown_panel.py is being worked through, is finished
         self._problems_shown = set()
         self._last_problem = ""
         self._n_msgs = 0
@@ -408,7 +412,9 @@ class BaseWindow(QtWidgets.QMainWindow):
         box.setDefaultButton(update)
         box.exec()
         if box.clickedButton() is update:
+            self._profile_told = "Updated"
             return self._store_profile(name)
+        self._profile_told = "Left as it was, as chosen"
         return box.clickedButton() is leave
 
     def may_close(self, recording_asked=False) -> bool:
@@ -421,23 +427,33 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._may_close = not self.cfg.get("_profile") or self._keep_changes()
         return self._may_close
 
-    def closeEvent(self, ev):
-        if not (self._may_close or self.may_close()):
-            ev.ignore()
-            return
+    def begin_end(self) -> Checklist:
+        """First part of closing, in the thread of the window. The rest is done by the engine with the checklist."""
+        self.ending = True
+        self.setEnabled(False)
         self.timer.stop()
         self.detach.store()
         self.detach.end()
-        not_kept = ""
-        if not self.cfg.get("_profile"):
-            try:
-                self._params()
-                self.engine.save_settings()
-            except Exception as error:
-                not_kept = str(error) or type(error).__name__
-        self.engine.shutdown()
-        if not_kept:  # told only now: light off comes first
-            QtWidgets.QMessageBox.warning(self, "Settings", f"The settings could not be kept for the next start: {not_kept}")
+        checklist = Checklist(rig_name(self.cfg), restart=self.next_profile is not None)
+        name = self.cfg.get("_profile")
+        checklist.work((f"Profile {name}", lambda item: self._profile_told) if name else ("Settings", self._keep_settings))
+        return checklist
+
+    def _keep_settings(self, item) -> str:
+        try:
+            self._params()
+            self.engine.save_settings()
+        except Exception as error:
+            raise RuntimeError(f"They could not be kept for the next start: {error or type(error).__name__}") from error
+        return "Kept for the next start"
+
+    def closeEvent(self, ev):
+        if not self.ended:
+            if self.ending or not (self._may_close or self.may_close()):
+                ev.ignore()
+                return
+            shut_down([self])
         ev.accept()
-        self.open_windows.discard(self)
-        self.closed.emit()
+        if self in self.open_windows:
+            self.open_windows.discard(self)
+            self.closed.emit()

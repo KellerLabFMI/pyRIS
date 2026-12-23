@@ -31,6 +31,13 @@ scanner:
   line_clock_in: ""  # terminal of Dev2 on which the line pulses of the FPGA arrive
   resonant_amplitude_v: 4.5
 
+flicker:  # of the monitor in front of the animal, as in the present program
+  line: port0/line10
+  inverted_line: port0/line11  # for a projector
+  clock_in: /Dev2/PFI2  # one pulse per period of the resonant scanner
+  counter: ctr2
+  timing_us: [9, 18, 23, 20]  # lit, dark, lit, dark; as in the present program
+
 piezo:
   um_per_v: null  # only to show the distance of the layers in µm
   retrace_lines: 150

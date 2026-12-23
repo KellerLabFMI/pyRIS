@@ -5,7 +5,8 @@ digitizer makes (scanner.line_clock_in). The same samples are repeated, so nothi
 amplitude of the resonant scanner is a fixed voltage; it is set first, because without resonance there is no line pulse. It stays
 on between scans, until the driver is closed: the animal must not hear when a scan starts.
 
-Pulses of the opto laser are played on one digital line (PulseOutput), on the same line pulses.
+Pulses of the opto laser are played on one digital line (PulseOutput), on the same line pulses. The monitor flicker has a line of its own
+(MonitorOutput). Both are hardware timed digital outputs, and the board has only one timing for these: they exclude each other.
 
 On rig4 only resonance() and pulses_per_second() have run. CHECK there: that the board keeps the amplitude when the task takes over its output, and that the
 first line of a frame in the digitizer is the first sample here.
@@ -16,7 +17,8 @@ import time
 
 import numpy as np
 
-from ...engine.twophoton.devices import Scanner, do_all
+from ...engine.twophoton.devices import Device, Scanner, do_all
+from ...engine.twophoton.flicker import pattern, problem
 from ...engine.twophoton.scan import waveforms
 
 
@@ -123,6 +125,104 @@ class PulseOutput:
         self.dark()
 
 
+class MonitorOutput:
+    """The digital lines of the monitor. Flicker: a counter gives one tick per µs, as many as the pattern is long, started anew by
+    every period of the resonant scanner; the lines take the next sample at each tick and keep the last one, which is lit, until
+    the next period. So nothing drifts, and without the scanner the monitor is lit. The same way as in Iris.
+
+    CHECK on the rig with a photodiode or an oscilloscope: dark while pixels are recorded, lit when the program has ended."""
+
+    COUNT_S = 0.2
+
+    def __init__(self, cfg):
+        self.cfg, self.f, self.dev = cfg, cfg["flicker"], cfg["scanner"]["device"]
+        self.lines = [f"{self.dev}/{name}" for name in (self.f["line"], self.f["inverted_line"]) if name]
+        self.tasks, self.used, self.clock_seen = [], False, False
+
+    def flicker(self, times):
+        """The resonant scanner has to swing already."""
+        import nidaqmx
+        from nidaqmx.constants import AcquisitionType, RegenerationMode
+        wrong = problem(times, self.cfg)
+        if wrong:
+            raise ValueError(wrong)
+        Device.need(self.f, "flicker", "line", "clock_in", "counter")
+        lit = pattern(times)
+        self._end()
+        self.used = True
+        try:
+            if not self.clock_seen:
+                self._check_clock()
+            ticks = nidaqmx.Task()
+            self.tasks.append(ticks)
+            ticks.co_channels.add_co_pulse_chan_freq(f"{self.dev}/{self.f['counter']}", freq=1e6, duty_cycle=0.5)
+            ticks.timing.cfg_implicit_timing(sample_mode=AcquisitionType.FINITE, samps_per_chan=len(lit))
+            ticks.triggers.start_trigger.cfg_dig_edge_start_trig(str(self.f["clock_in"]))
+            ticks.triggers.start_trigger.retriggerable = True
+            t = nidaqmx.Task()
+            self.tasks.append(t)
+            for line in self.lines:
+                t.do_channels.add_do_chan(line)
+            t.do_channels.all.do_use_only_on_brd_mem = True  # the computer has no part in it
+            t.timing.cfg_samp_clk_timing(1e6, source=f"/{self.dev}/{str(self.f['counter']).capitalize()}InternalOutput",
+                                         sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=len(lit))
+            t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
+            t.write(np.stack([lit, ~lit][:len(self.lines)]) if len(self.lines) > 1 else lit, auto_start=False)
+            t.start()
+            ticks.start()  # last: the first tick finds the lines ready
+        except Exception:
+            self.steady(True)
+            raise
+
+    def _check_clock(self):
+        """Counted once: a wrong terminal would leave the monitor lit, and nobody would know why."""
+        import nidaqmx
+        with nidaqmx.Task() as t:
+            c = t.ci_channels.add_ci_count_edges_chan(f"{self.dev}/{self.f['counter']}")
+            c.ci_count_edges_term = str(self.f["clock_in"])
+            t.start()
+            first, begin = t.read(), time.perf_counter()
+            time.sleep(self.COUNT_S)
+            last, end = t.read(), time.perf_counter()
+        found, wanted = (last - first) / (end - begin), float(self.cfg["scan"]["resonance_hz"])
+        if abs(found / wanted - 1) > 0.05:
+            raise RuntimeError(f"{self.f['clock_in']} gives {found:.0f} pulses per second instead of {wanted:.0f}, one per period of the "
+                               "resonant scanner (flicker.clock_in).")
+        self.clock_seen = True
+
+    def steady(self, lit):
+        """Lit or dark all the time."""
+        import nidaqmx
+        Device.need(self.f, "flicker", "line")
+        self._end()
+        self.used = True
+        for line, level in zip(self.lines, (bool(lit), not lit)):
+            with nidaqmx.Task() as t:
+                t.do_channels.add_do_chan(line)
+                t.write(level, auto_start=True)
+
+    def _end(self):
+        while self.tasks:
+            try:
+                self.tasks.pop(0).close()
+            except Exception:  # a task that failed; the lines are set afterwards in any case
+                pass
+
+    @property
+    def problem(self):
+        try:
+            for t in self.tasks:
+                t.is_task_done()  # raises what went wrong on the board
+        except Exception as error:
+            return f"The monitor flicker stopped: {error}"
+        return ""
+
+    def close(self):
+        """Lit, so that the screen can be used. Lines that were never switched stay as they are."""
+        if self.used:
+            self.steady(True)
+
+
 class NiResonant(Scanner):
     driver, title = "ni_resonant", "Resonant scanner on an NI board"
 
@@ -134,6 +234,7 @@ class NiResonant(Scanner):
         self.first_layer_v, self.layered = 0.0, False
         self.is_open = True  # the shutter; not known at first
         self.swinging_v = None  # amplitude of the resonant scanner, None: not known
+        self.monitor = MonitorOutput(cfg)
 
     def _ao(self, name):
         return f"{self.s['device']}/{self.s[name]}"
@@ -153,7 +254,7 @@ class NiResonant(Scanner):
     def close(self):
         try:
             if self.connected:
-                do_all(self.stop, self._opto_dark, lambda: self.resonance(False))
+                do_all(self.stop, self._opto_dark, self.monitor.close, lambda: self.resonance(False))
         finally:
             self.connected = False
 
@@ -178,6 +279,10 @@ class NiResonant(Scanner):
                 return "The galvo stopped."
         return ""
 
+    @property
+    def flicker_problem(self):
+        return self.monitor.problem
+
     def _volts(self, names, values):
         import nidaqmx
         limit = max(float(self.s["galvo_limit_v"]), float(self.s["resonant_limit_v"]),
@@ -192,6 +297,8 @@ class NiResonant(Scanner):
         from nidaqmx.constants import AcquisitionType, RegenerationMode
         if pulses is not None:
             self.need(self.s, "scanner", "opto_line")
+            if self.monitor.tasks:
+                raise RuntimeError("the opto pulses and the monitor flicker need the same timing of the board")
             if pulses.galvo_v is not None:
                 raise RuntimeError("the scan head of the opto laser has no driver yet (hardware.opto_scan_head)")
             if pulses.turn_us is not None and not all(self.s["opto_counters"]):
@@ -228,6 +335,16 @@ class NiResonant(Scanner):
         if not 0 <= volts <= float(self.s["resonant_limit_v"]):
             raise RuntimeError("scanner.resonant_amplitude_v is outside 0 to scanner.resonant_limit_v.")
         self._swing(volts)
+
+    def set_flicker(self, mode, times=()):
+        if mode != "flicker":
+            self.monitor.steady(mode != "dark")
+            return
+        if self.output is not None:
+            raise RuntimeError("the opto pulses and the monitor flicker need the same timing of the board")
+        if not self.swinging_v:
+            self.resonance(True)  # its pulses are the clock
+        self.monitor.flicker(times)
 
     def _swing(self, volts):
         if volts == self.swinging_v:
