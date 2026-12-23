@@ -7,6 +7,8 @@ where; it is kept with the other settings, so every user profile has its own.
 
 from __future__ import annotations
 
+import weakref
+
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -275,17 +277,22 @@ class Detacher(QtCore.QObject):
                 self._hook(view, part)
 
     def _hook(self, view, part):
-        """pyqtgraph takes the right clicks on its images and plots: into its menu, or shown where it has none."""
+        """pyqtgraph takes the right clicks on its images and plots: into its menu, or shown where it has none.
+
+        The menus of pyqtgraph belong to no window. What they call must hold the window only weakly: otherwise the menu keeps the window
+        and the window keeps the menu, for ever (Python cannot see what a signal of PySide6 holds).
+        """
         if hasattr(view, "part_of"):
             return
         view.part_of = part if view is getattr(part, "glw", None) else self._part_at(view) or part
+        me, seen_in = weakref.ref(self), weakref.ref(view)
         for box in [x for x in view.scene().items() if isinstance(x, pg.ViewBox) and x.menu is not None]:
             action = QtGui.QAction("Detach", box.menu)
-            action.triggered.connect(lambda _=False, p=view.part_of: self.switch(p))
+            action.triggered.connect(lambda _=False: me().switch(seen_in().part_of))
             box.menu.insertAction(box.menu.actions()[0], action)
             box.menu.insertSeparator(box.menu.actions()[1])
-            box.menu.aboutToShow.connect(lambda a=action, p=view.part_of: a.setText(self._words(p)))
-        view.scene().sigMouseClicked.connect(lambda ev, v=view: self._clicked(v, ev))
+            box.menu.aboutToShow.connect(lambda a=weakref.ref(action): a().setText(me()._words(seen_in().part_of)))
+        view.scene().sigMouseClicked.connect(lambda ev: me()._clicked(seen_in(), ev))
 
     def _clicked(self, view, ev):
         if ev.button() == Qt.MouseButton.RightButton and not ev.isAccepted():

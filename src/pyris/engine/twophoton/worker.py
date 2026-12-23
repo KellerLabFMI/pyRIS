@@ -9,7 +9,7 @@ off while a recording runs. Only the display may skip frames. A frame that the d
 their time; blank frames are marked in <file>_frames.csv.
 
 Commands: ("open",) ("start", job) ("segment", {...}) ("part", {...}) ("grab", {...}) ("line_offset", samples)
-("display", {...}) ("stop",) ("quit",)
+("display", {...}) ("flicker", (mode, times)) ("stop",) ("quit",)
 """
 
 from __future__ import annotations
@@ -435,6 +435,12 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
                     for q in (status, steps):
                         q.cancel_join_thread()
                     break
+                if "scanner" in device and device["scanner"].flicker_problem:  # the images go on, with light of the monitor in them
+                    tell("flicker", {"error": device["scanner"].flicker_problem})
+                    try:
+                        device["scanner"].set_flicker("off")
+                    except Exception as error:
+                        tell("flicker", {"error": str(error)})
             try:
                 cmd = commands.get(timeout=0.2) if run is None else commands.get_nowait()
             except queue.Empty:
@@ -446,6 +452,11 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
                         break
                     if kind == "open":
                         open_devices()
+                    elif kind == "flicker":
+                        try:
+                            device["scanner"].set_flicker(*data)
+                        except Exception as error:  # a scan goes on
+                            tell("flicker", {"error": str(error) or type(error).__name__})
                     elif kind == "stop" and run is not None:
                         end()
                     elif kind == "start":
@@ -489,10 +500,12 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
         try:
             end()
         finally:
-            for dev in device.values():
+            problems = {}
+            for kind, dev in device.items():
                 try:
                     dev.close()
-                except Exception:
-                    pass
+                except Exception as error:
+                    problems[kind] = str(error) or type(error).__name__
             for p in previews:
                 p.close()
+            tell("closed", problems)

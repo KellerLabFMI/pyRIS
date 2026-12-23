@@ -195,6 +195,7 @@ def test_record_from_live(window):  # noqa: F811
     w = window
     w.engine.session = {"mouse_id": "M1"}
     w.duration.setValue(1.0)
+    w.exp.setValue(50)  # ms. Two simulated cameras at 100 full frames per second need more than the 2 cores of GitHub's computer
     w.pump()
     w.live_btn.click()
     end = time.time() + 20

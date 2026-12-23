@@ -17,6 +17,7 @@ class ObisLaser(Laser):
         "handshake_on": "SYST:COMM:HAND ON",
         "emission_on": "SOUR:AM:STAT ON",
         "emission_off": "SOUR:AM:STAT OFF",
+        "emission": "SOUR:AM:STAT?",
         "set_power": "SOUR:POW:LEV:IMM:AMPL {watts:.5f}",
         "power": "SOUR:POW:LEV?",
         "mode": "SOUR:AM:SOUR?",
@@ -68,8 +69,14 @@ class ObisLaser(Laser):
         return found[0]
 
     def close(self) -> None:
+        """The laser itself has to say that its emission is off. CHECK on the rig: the answer is OFF."""
         try:
+            asked = self.connected
             super().close()
+            if asked:
+                answer = self._query(self.COMMANDS["emission"])
+                if answer.upper() != "OFF":
+                    raise RuntimeError(f"asked for its emission it said {answer!r}")
         finally:
             if self.port is not None:
                 self.port.close()

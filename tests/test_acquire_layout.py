@@ -2,12 +2,15 @@
 
 import os
 import time
+import types
 
 import pytest
 
 
 @pytest.fixture
-def window(tmp_path):
+def window(tmp_path, monkeypatch):
+    # an almost full disk gives a message of several lines: the layout must not depend on the computer that runs the test
+    monkeypatch.setattr("shutil.disk_usage", lambda folder: types.SimpleNamespace(total=8e12, used=4e12, free=4e12))
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6 import QtWidgets
 

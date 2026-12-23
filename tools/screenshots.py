@@ -861,7 +861,8 @@ def auxrec(shots: Path) -> None:
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import AuxRecWindow
     cfg = load_config(ROOT / "rigs" / "rig4-aux" / "rig.yaml")
-    cfg.update(_simulate=True, save_folder=str(WORK / "aux"), test_stack_id_folder=str(WORK / "aux_ids"))
+    # not "aux": Windows reserves that name
+    cfg.update(_simulate=True, save_folder=str(WORK / "auxrec"), test_stack_id_folder=str(WORK / "aux_ids"))
     cfg["simulation"].update(first_s=2, high_s=5, period_s=8)
     w = AuxRecWindow(AuxRecEngine(cfg))
     w.show()
