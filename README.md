@@ -92,7 +92,7 @@ What differs from the widefield window:
 
 - **Laser and detectors**: PMT 1 (ch525) and PMT 2 (ch610). The channel in brackets also ends the file names; both names are in
   Settings, *Detectors*, and change after a restart. Wavelength and shutter of the tuneable laser, laser power (half-wave plate on a rotation stage, or
-  a Pockels cell), gain and on/off of each PMT, power of the opto laser. Too much power or gain is refused, not reduced.
+  a Pockels cell), gain and on/off of each PMT (its button is green while it is on), power of the opto laser. Too much power or gain is refused, not reduced.
 - **Flip** (Settings, *Image view*): shows the images of both PMTs mirrored, left to right or top to bottom. **Only the view changes, never
   the saved files.** ROIs, thumbnail, playback, the map of the locations and the arrows of the stage follow the view, and "View flipped"
   stands above each image.

@@ -363,8 +363,10 @@ def test_closing_leaves_everything_off(tmp_path):
 def test_window(tmp_path, rig):
     from PySide6 import QtWidgets
 
+    from labstyle import COLOR, apply_style
     from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
     e = TwoPhotonEngine(make(tmp_path, rig))
     w = TwoPhotonWindow(e)
     w.show()
@@ -473,6 +475,18 @@ def test_window(tmp_path, rig):
         assert w.optics.wavelength() == 1010 and e.wavelength_nm == nm
         w.optics.live_box.setChecked(False)
         # the names of the PMTs: refused when two files would have the same name, used after a restart
+        # a PMT that is on is a green button, one that is off or not connected is not
+        def fill(b):
+            return b.grab().toImage().pixelColor(6, b.height() // 2).name().upper()
+        (on, _), (off, _) = w.laser.pmts
+        until(lambda: on.lit)
+        assert fill(on) == COLOR["ok"] and fill(off) == COLOR["control"] and off.text() == "PMT 2 (ch610) off"
+        link = e.links["detector"]
+        driver, link.driver = link.driver, None
+        w.laser.update_state()
+        assert not on.lit and fill(on) != COLOR["ok"] and on.text() == "PMT 1 (ch525)"
+        link.driver = driver
+        w.laser.update_state()
         assert w.laser.pmts[0][0].text() == "PMT 1 (ch525) on" and w.panels[1].title.text() == "PMT 2 (ch610)"
         w.settings.nav.setCurrentRow([s[0] for s in w.settings.sections].index("Detectors"))
         field = next(f.widget for f in w.settings.fields["Detectors"] if f.path == ("channels", 1, "suffix"))
