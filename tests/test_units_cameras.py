@@ -210,7 +210,7 @@ def test_units_that_mean_the_same_device_are_refused():
 @pytest.fixture
 def four(tmp_path):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6 import QtWidgets
+    from PySide6 import QtCore, QtWidgets
 
     from labstyle import apply_plot_style, apply_style
     from pyris.gui.units_window import UnitsWindow
@@ -243,6 +243,8 @@ def four(tmp_path):
         x.engine.session = {"mouse_id": f"M-{n}"}
     yield w, tmp_path
     w.close()
+    w.deleteLater()  # PySide6 keeps a window that was only closed, and each one more makes the next slower to open
+    app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
 def states(w):

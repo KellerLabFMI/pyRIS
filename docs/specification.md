@@ -322,7 +322,7 @@ Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
 
 ## 7a. Look and layout (labstyle/, gui/theme.py)
 
-The GUI follows the Keller lab GUI guidelines v1.0.0 (KellerLabFMI/lab-standards, see `AGENTS.md`).
+The GUI follows the Keller lab GUI guidelines v2.0.0 (KellerLabFMI/lab-standards, see `AGENTS.md`).
 `labstyle/` in the project root is an unchanged copy of the guidelines' style folder; `pyris.main`
 calls `apply_style(app)` and `apply_plot_style()` once, before any window exists. GUI code holds no
 colour codes, font names or `setStyleSheet` calls (tested in `tests/test_gui_guidelines.py`); painted
