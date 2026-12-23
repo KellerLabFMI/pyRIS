@@ -220,6 +220,27 @@ class NiResonant(Scanner):
             self.output = PulseOutput(self.s, pulses)
             self.output.start()
 
+    def resonance(self, is_on):
+        """Only the resonant scanner, for a test of the digitizer (tools/card_test.py). Galvo, piezo and shutter stay as they are."""
+        volts = float(self.s["resonant_amplitude_v"]) if is_on else 0.0
+        if not 0 <= volts <= float(self.s["resonant_limit_v"]):
+            raise RuntimeError("scanner.resonant_amplitude_v is outside 0 to scanner.resonant_limit_v.")
+        self._volts(["resonant_amplitude"], [volts])
+        if is_on:
+            time.sleep(float(self.s["resonant_start_ms"]) / 1000)  # until it swings fully
+
+    def pulses_per_second(self, terminal, seconds=1.0, counter="ctr0"):
+        """Counts the pulses on a terminal of the board: finds the one that gets the line pulses."""
+        import nidaqmx
+        with nidaqmx.Task() as t:
+            c = t.ci_channels.add_ci_count_edges_chan(f"{self.s['device']}/{counter}")
+            c.ci_count_edges_term = f"/{self.s['device']}/{terminal}"
+            t.start()
+            first, begin = t.read(), time.perf_counter()
+            time.sleep(seconds)
+            last, end = t.read(), time.perf_counter()
+        return (last - first) / (end - begin)
+
     def _put_piezo(self, volts):
         if volts != self.piezo_at:
             self._volts(["piezo"], [volts])

@@ -15,6 +15,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
       Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
       525/50 and 607/70: are they in this microscope? 607/70 (572 to 642 nm) would let light of a 637 nm laser through.
       Also where the opto laser is coupled in
+- [ ] Windows of the PC: the lab wiki says Server 2016 (no date). The window of pyRIS (PyQt6 6.12) most likely does not start there: Qt from
+      6.8 on needs Windows 10 / Server 2019 (1809) or newer. The card test below works without the window
 - [ ] Windows name of the PC into `rig.computers` (settings file: keller-rig4-2pi)
 - [ ] Lines and ports in `rig.yaml` are still those of the old settings file
 
@@ -25,6 +27,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
       check packing, samples per pixel, start-up delay and filter in `devices/` against its source
 - [ ] FPGA: packing, samples per pixel, start-up delay and filter were read from the source of Iris (`LV2018/Drivers/FPGA/5772_DFT_2ch_new.vi` and
       `D_FPGA_5772_2ch_Rig4.vi`), not measured. First test with the laser shutter closed: 750 pixels should take 15 µs of a line
+- [ ] First test of the card, without light: `tools/card_test.py`. It opens the card, takes frames with the resonant scanner on, and counts the
+      pulses on PFI1 and PFI2 (`scanner.line_clock_in`)
 - [ ] Terminal of the NI board that gets the line pulses (`scanner.line_clock_in`). Iris names /Dev2/PFI1 and
       /Dev2/PFI2 and connects one to the other; which one clocks the galvo was not settled from its code
 - [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and

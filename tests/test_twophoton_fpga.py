@@ -4,6 +4,7 @@ The bitfiles are not in this repository. With PYRIS_BITFILES = a folder that has
 through the real nifpga, on a driver library that is replaced: names, types and lengths of all registers have to fit."""
 
 import ctypes
+import importlib.util
 import math
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import pytest
 
 from pyris import drivers, rigs
 from pyris.drivers.digitizer.iris_fpga import IrisFpga
-from pyris.engine.config import load_config
+from pyris.engine.config import REPO_ROOT, load_config
 from pyris.engine.twophoton.scan import make_plan
 
 CARDS = {"rig2-2p": "ni5772-7965r", "rig4-2p": "ni5772-7975r"}
@@ -107,3 +108,40 @@ def test_driver_fits_the_real_bitfile(rig, channels, monkeypatch):
             assert frame[1, 0, 0] == first + 1
     assert ctypes.sizeof(d.fifo._ctype_type) == 4
     d.close()
+
+
+def card_test():
+    spec = importlib.util.spec_from_file_location("card_test", REPO_ROOT / "tools" / "card_test.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_card_test_turns_the_scanner_off(fails, monkeypatch, tmp_path):
+    """The real driver of the card and the real bitfile; the volts and the counter of the NI board are replaced."""
+    path = bitfile(config("rig4-2p")["digitizer"]["signature"])
+    import nifpga.session
+    tool, library, volts = card_test(), Library(), []
+    monkeypatch.setattr(nifpga.session, "_NiFpga", lambda: library)
+    monkeypatch.setattr(tool.NiResonant, "_volts", lambda self, names, values: volts.append((names, values)))
+
+    def count(self, terminal):
+        if fails:
+            raise RuntimeError("no such terminal")
+        return 24000.0
+    monkeypatch.setattr(tool.NiResonant, "pulses_per_second", count)
+    monkeypatch.setattr("builtins.input", lambda text: "yes")
+    code = tool.main(["rig4-2p", str(path), "--scan", "--seconds", "0.2", "--folder", str(tmp_path)])
+    assert volts == [(["resonant_amplitude"], [4.5]), (["resonant_amplitude"], [0.0])]
+    text = next(tmp_path.glob("*.txt")).read_text(encoding="utf-8")
+    assert code == int(fails) and ("no such terminal" in text) == fails and "OK: the card is open" in text
+    assert len(list(tmp_path.glob("*.npy"))) == (not fails)
+
+
+def test_card_test_does_nothing_without_a_yes(monkeypatch, tmp_path):
+    tool = card_test()
+    monkeypatch.setattr("builtins.input", lambda text: "")
+    monkeypatch.setattr(tool, "IrisFpga", None)
+    assert tool.main(["rig4-2p", "none.lvbitx", "--scan", "--folder", str(tmp_path)]) == 1
+    assert not list(tmp_path.iterdir())
