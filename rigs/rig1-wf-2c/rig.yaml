@@ -33,6 +33,8 @@ cameras:  # installed: false = this camera is not on the rig
 sensor:
   trigger_delay_us: 0  # measured on the rig
   fifo_frames: 2000
+# driver: the program sets the LED's current source over USB (drivers/led/) to TTL mode, at current_percent of the
+#   LED's highest current; without it the source is set by hand
 leds:  # suffix: file name of this LED's channel when multiplexed on one camera; center/fwhm: LED spectrum
 - name: LED 470
   do_line: port0/line2
@@ -44,6 +46,8 @@ leds:  # suffix: file name of this LED's channel when multiplexed on one camera;
   suffix: ch610
   center_nm: 565
   fwhm_nm: 30
+  driver: dc22  # Thorlabs SOLIS-565D on a DC22
+  current_percent: 80
 led_limits:
   max_rate_hz: 1000
   min_on_us: 100

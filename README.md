@@ -73,6 +73,7 @@ Settings, profiles, session and galvo calibration made on a setup are kept in it
 - TTL-controlled LEDs (up to 1 kHz)
 - optional opto laser (Coherent OBIS, or any laser with a TTL input) aimed by a Thorlabs galvo scan head
 - one NI board as the master clock for every camera trigger, LED, laser pulse and galvo sample
+- LED current sources with USB (Thorlabs DC22) are put into TTL mode at a set current when the program starts
 
 ## Look
 

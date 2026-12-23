@@ -8,7 +8,7 @@ import copy
 
 from PyQt6 import QtCore, QtWidgets
 
-from ..drivers import choices, fixed_settings
+from ..drivers import choices, drivers, fixed_settings
 from ..engine.config import DEFAULTS, complete, has_opto, installed_cameras, save_overrides
 from . import theme
 
@@ -127,7 +127,14 @@ def _sections(cfg):
                  _Field(("leds", j, "center_nm"), f"LED {j}: centre", "float", lo=200, hi=1100, decimals=0,
                         suffix=" nm"),
                  _Field(("leds", j, "fwhm_nm"), f"LED {j}: width (FWHM)", "float", lo=1, hi=300, decimals=0,
-                        suffix=" nm")]
+                        suffix=" nm"),
+                 _Field(("leds", j, "driver"), f"LED {j}: current source set by the program", "choice",
+                        [("", "None, set by hand")] + [(n, n.upper()) for n in drivers("led") if n != "simulated"],
+                        tip="It is put into TTL mode when the program starts.")]
+        if cfg["leds"][j].get("driver"):
+            leds += [_Field(("leds", j, "current_percent"), f"LED {j}: current", "float", lo=1, hi=100, decimals=0,
+                            suffix=" % of the limit"),
+                     _Field(("leds", j, "driver_serial"), f"LED {j}: serial number of the source (if several)")]
     leds += [_Field(("led_limits", "max_rate_hz"), "Maximum switching rate", "float", lo=1, hi=100000, decimals=0,
                     suffix=" Hz"),
              _Field(("led_limits", "min_on_us"), "Shortest on time", "float", lo=0, hi=100000, decimals=0, suffix=" µs"),

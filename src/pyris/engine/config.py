@@ -61,6 +61,8 @@ DEFAULTS: dict = {
     "leds": [
         # 'suffix' names the file of this LED's channel in multiplexed (one camera) recordings;
         # 'center_nm' / 'fwhm_nm' are used for the spectra in the Optics tab.
+        # 'driver' (a file in drivers/led/): the program sets the LED's current source over USB to its TTL mode, at
+        # 'current_percent' of the highest current; 'driver_serial' only if there are several. Empty: set by hand.
         {"name": "LED 470", "do_line": "port0/line2", "suffix": "ch525", "center_nm": 470, "fwhm_nm": 25},
         {"name": "LED 565", "do_line": "port0/line3", "suffix": "ch610", "center_nm": 565, "fwhm_nm": 30},
     ],
@@ -202,6 +204,9 @@ def complete(cfg: dict) -> dict:
     for c in cfg["cameras"]:
         for key, value in {"installed": True, "serial": 0, "interface": ""}.items():
             c.setdefault(key, value)
+    for led in cfg["leds"]:
+        for key, value in {"driver": "", "driver_serial": "", "current_percent": 80}.items():
+            led.setdefault(key, value)
     return cfg
 
 

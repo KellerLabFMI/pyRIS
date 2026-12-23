@@ -80,6 +80,8 @@ class Engine:
         max_px = self.sensor.width * self.sensor.height
         self.previews = [Preview(None, max_px, create=True) for _ in range(self.n_slots)]
         self._preview_seq = [-1] * self.n_slots
+        self.led_sources: dict = {}  # LED number: its current source, for LEDs that name a driver
+        self._led_lock = threading.Lock()
         self._open_laser()  # before the board process starts, which reads the laser's settings
         sim = drivers.is_simulated(cfg, "camera") or drivers.is_simulated(cfg, "board")
         self.trigger_queues = [self.ctx.Queue() for _ in range(self.n_cams)] if sim else [None] * self.n_cams
@@ -122,6 +124,68 @@ class Engine:
             self._msg("This laser has another power control than the board was started with: restart the program.",
                       "ERROR")
         return True
+
+    # LED sources answer over USB, which can take long: every call is made in a thread of its own
+    def _with_leds(self, leds, do) -> tuple:
+        """do(source) for these LEDs, one after the other. Returns the thread and the list that gets the answers,
+        which also arrive as messages of "led<number>"."""
+        answers = []
+
+        def work():
+            with self._led_lock:
+                for j in leds:
+                    try:
+                        answers.append((f"led{j}", "answer", do(self.led_sources[j])))
+                    except Exception as error:
+                        self.led_sources[j].connected = False
+                        answers.append((f"led{j}", "failed", str(error)))
+                    self.status_q.put(answers[-1])
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        return t, answers
+
+    def _open_leds(self) -> None:
+        """Only after the board has opened: from then on its lines are low, and the LEDs stay dark in TTL mode."""
+        for j, led in enumerate(self.cfg["leds"]):
+            if j in self.led_sources:
+                continue
+            try:
+                source = drivers.led_source(self.cfg, j)
+            except ValueError as error:
+                self._msg(f"{led['name']}: {error}", "ERROR")
+                continue
+            if source is not None:
+                self.led_sources[j] = source
+
+        def start(source):
+            source.start()
+            return f"{source.label}, {source.words()}"
+        todo = [j for j, s in self.led_sources.items() if not s.connected]
+        if todo:
+            self._with_leds(todo, start)
+
+    def _check_leds(self, chans) -> None:
+        """Before a run: the sources of its LEDs still follow the board. One that fails here is told and stops the
+        start, once; after that it counts as set by hand."""
+        if not self.led_sources:
+            return
+        late = "The current source of an LED does not answer. Check that it is in TTL mode, then start again."
+        if not self._led_lock.acquire(timeout=5):  # still being set, just after the start of the program
+            raise RuntimeError(late)
+        self._led_lock.release()
+        used = sorted({e["led"] for e in chans} & {j for j, s in self.led_sources.items() if s.connected})
+        if not used:
+            return
+        t, answers = self._with_leds(used, lambda s: s.check())
+        t.join(5)
+        if t.is_alive():
+            for j in used:
+                self.led_sources[j].connected = False
+            raise RuntimeError(late)
+        for src, kind, data in answers:
+            if kind == "failed":
+                raise RuntimeError(f"{self.cfg['leds'][int(src[3:])]['name']}: its current source could not be set: {data}. "
+                                   "Set it by hand to TTL mode, then start again.")
 
     def _check_lines(self) -> None:
         """Line assignments that cannot work are told at the start, not at the first recording."""
@@ -228,6 +292,13 @@ class Engine:
                     self.job["armed"].add(i)  # its failure result counts
                     if not self.job.get("stop_requested"):
                         self.stop()  # one camera failed: end the run, files stay valid
+        elif src.startswith("led"):
+            name = self.cfg["leds"][int(src[3:])]["name"]
+            if kind == "failed":
+                self._msg(f"{name}: its current source could not be set: {data}. Set it by hand to TTL mode, or connect "
+                          "it and press Connect all on the Devices page.", "ERROR")
+            elif data:
+                self._msg(f"{name}: {data}", "WARN" if "by hand" in data else "INFO")
         elif src == "board":
             if kind in ("running", "run_done") and data.get("run") != (self.job or {}).get("run"):
                 return  # the end of an earlier run
@@ -239,6 +310,7 @@ class Engine:
                 self.board_label = data["label"]
                 drivers.apply(self.cfg, data["device"])
                 self._msg(f"Board: {data['label']}")
+                self._open_leds()
             elif kind == "static":
                 self.board_static = data
             elif kind == "run_done":
@@ -397,6 +469,7 @@ class Engine:
             raise ValueError("Not enough display slots for these channels.")
         by_cam = self.channels_by_camera(chans)
         self.tests_off()
+        self._check_leds(chans)
         self.channels = chans
         self.cam_progress = [{} for _ in range(self.n_cams)]
         self.job = {"kind": "live", "cams": list(by_cam), "schedule": sched, "channels": chans, "armed": set(),
@@ -453,6 +526,7 @@ class Engine:
             raise RuntimeError(err)
 
         OutputLines.from_config(self.cfg)  # line assignments are checked before anything is switched
+        self._check_leds(chans)
         per_file = int(round(float(self.cfg["storage"].get("max_file_min", 5.0)) * 60 * sched.fps))
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
         stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans))
@@ -475,6 +549,7 @@ class Engine:
                     "duration_s": duration_s, "t_start": time.time(), "waiting_board": True,
                     "frame_bytes": frame_bytes,
                     "session": dict(self.session),
+                    "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
                     "per_file": per_file, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None}
         part = self._add_part(self.job, stack, names)
         self._no_reading_until = 0.0
@@ -950,7 +1025,7 @@ class Engine:
                       "frame_tick": "preroll + (first_frame + frame) * cycle_ticks + channel trigger offset"},
             "roi_sensor": (params.roi or full_roi(self.sensor)).as_list(), "binning": params.binning,
             "cameras": [dict(cfg["cameras"][c], info=self.cam_info[c]) for c in job["cams"]],
-            "leds": cfg["leds"], "laser": self.laser.status(),
+            "leds": cfg["leds"], "led_sources": job["led_sources"], "laser": self.laser.status(),
             "opto_events": len(self.opto_plan.events), "laser_segments": int(len(job["table"].laser_on)),
             "calibration": self.calibration.summary() if self.calibration else None,
             "result": summary,
@@ -1259,8 +1334,11 @@ class Engine:
             self.board_error = ""
             self.board_cmd.put(("open",))
             self.state = "starting"
+        leds = [j for j, s in self.led_sources.items() if not s.connected]
+        if leds and self.board_ok:
+            self._open_leds()
         if not self.has_opto or self.laser.connected:
-            if self.state == "idle" and not dead:
+            if not leds and self.state == "idle" and not dead:
                 self._msg("All devices already connected.")
             return
         if self._open_laser():
@@ -1302,6 +1380,8 @@ class Engine:
                 p.join(timeout=5)
                 if p.is_alive():
                     p.terminate()
+            if self.led_sources:
+                self._with_leds(list(self.led_sources), lambda s: s.stop())[0].join(5)
         finally:
             try:
                 self.laser.close()

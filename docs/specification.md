@@ -50,6 +50,13 @@ GUI process (PyQt6, pyqtgraph)            engine/ has no Qt; usable from scripts
 - `auto` never ends in a simulated device. A laser that is missing is a `MissingLaser`, which refuses everything.
 - The NI board is taken under another name than `board.device` only when its model is defined (`match`) and it is the only
   one of that model: the outputs of another board may belong to another program.
+- An LED with `driver` in the rig file has a current source that is set over USB (`engine/led.py`, `drivers/led/dc22.py`). After
+  the board has opened (its lines are low): output off, TTL mode, `current_percent` of the lower one of the LED's own limit
+  and the limit set in the source, output on, everything read back. Not the DC22's MOD mode: there the voltage sets the
+  current (2 A/V), so the board's 5 V would give the full limit.
+- Before each live view and recording the source is read again. Another mode is put right; a current changed with the knob
+  stays, with a warning. If it does not answer, that start is refused once; then it counts as set by hand. While something runs it is never
+  asked. Its state is saved as `led_sources` in `_acq.json`. When the program closes, its output goes off.
 - COM ports are not probed. Only a port whose USB description names the laser is opened.
 - `hardware.usual_camera` (with `camera: auto`): tried first; its sensor is used for planning until a camera has answered,
   and for the simulated one. Every camera file sets the same keys (tested), so nothing of the last camera is left.
