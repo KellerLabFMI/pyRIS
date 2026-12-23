@@ -43,9 +43,6 @@ digitizer:
   resource: RIO0
   bitfile: ""  # path on this PC
   start_delay: 2512
-  packing: ""
-  cosine: []
-  sine: []
 
 detectors:
   - {name: PMT 1, gain_line: Dev3/ao0, on_line: Dev3/port0/line0, default_percent: 50}

@@ -49,11 +49,11 @@ def test_pulses_are_counted_in_lines(cfg):
 
 def test_light_in_the_turn_round(cfg):
     start, length = turn_round(cfg, RATE)
-    line, image, first = 1e6 / RATE, 750 * 32 / 800, 2512 / 800
+    line, image, first = 1e6 / RATE, 750 * 4 / 200, 2512 / 200
     assert start == pytest.approx(first + image + 1) and start + length == pytest.approx(line + first - 1)  # up to the next image
     p = make_pulses(OptoPlan(events=[event()]), cfg, RATE)[0]
     assert p.mean_mw == pytest.approx(20 * length / line)
-    cfg["digitizer"]["samples_per_pixel"] = 44  # the image takes the whole line
+    cfg["digitizer"]["samples_per_pixel"] = 11  # the image takes the whole line
     assert "no time is left" in make_pulses(OptoPlan(events=[event()]), cfg, RATE)[1][0]
     cfg["acquisition"]["opto_turn_round"] = False
     p, errors, warnings = make_pulses(OptoPlan(events=[event()]), cfg, RATE)

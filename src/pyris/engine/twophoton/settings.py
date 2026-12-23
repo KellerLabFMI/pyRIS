@@ -67,10 +67,12 @@ TWOPHOTON: dict = {
         "resource": "RIO0",
         "bitfile": "",  # path of the FPGA bitfile on this computer; it is not part of this repository
         "signature": "",
+        # "samples" are counted as the FPGA program does: one per cycle of its 200 MHz clock, in which 4 values of the 800 MS/s arrive
         "start_delay": 2512,  # samples from the line trigger to the first pixel; brings the two directions in line
-        "samples_per_pixel": 32,
-        "sample_rate_mhz": 800.0,
-        "packing": "",  # interleaved | two_int16: how the FPGA puts two channels into its 32 bit FIFO
+        "samples_per_pixel": 4,
+        "sample_rate_mhz": 200.0,
+        "startup_delay": None,  # register StartupDelay; None: left as the bitfile has it
+        "packing": "",  # interleaved | two_int16: how the FPGA puts its two channels into its 32 bit FIFO
         "cosine": [],  # coefficients of the 80 MHz filter
         "sine": [],
         "buffer_s": 2.0,

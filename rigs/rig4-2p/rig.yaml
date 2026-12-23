@@ -40,12 +40,9 @@ acquisition:
   piezo_offset_v: 0.0
 
 digitizer:
-  resource: RIO0
+  resource: PXI1Slot4  # as in the present program (D_FPGA_5772_2ch_Rig4.vi). CHECK in NI MAX
   bitfile: ""  # path on this PC
   start_delay: 2540
-  packing: ""
-  cosine: []
-  sine: []
 
 detectors:
   - {name: PMT 1, gain_line: PMTCrtl/ao0, on_line: PMTCrtl/port0/line0, default_percent: 50}

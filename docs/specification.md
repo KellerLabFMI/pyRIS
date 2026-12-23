@@ -566,6 +566,13 @@ each frame it moves there from the layer before; these lines are not at one dept
 stop it goes back to the first layer. `piezo.um_per_v` is only for showing µm. That the amplitude of the present program is the
 whole way, too, is an assumption.
 
+**FPGA card.** The values that belong to a bitfile are in `devices/ni5772-*.yaml` with its signature; another bitfile is refused. They
+were read from the source of Iris (r289, June 2020), and nothing was measured on a card. The program counts in cycles of the 200 MHz
+data clock of the 5772, each with 4 values of the 800 MS/s; these cycles are the "samples" of `start_delay`, `samples_per_pixel` and
+the line offset. 4 of them are a pixel, so 750 pixels take 15.0 µs. That fits the start delay of 2512 (12.6 µs): the image is then in
+the middle of the 41.7 µs of a line. Both channels are always sent, one 32 bit number each, in turn. `tests/test_twophoton_fpga.py`
+compares the driver with the real bitfiles if `PYRIS_BITFILES` names their folder (they are not in this repository).
+
 **Line offset.** Samples added to `digitizer.start_delay`. One sample more moves the lines of one direction to the left and those
 of the other to the right, so the two are 2 / `samples_per_pixel` pixels further apart. *Measure* compares every second line
 with the mean of its neighbours (`scan.line_shift`) and refuses if they are not alike. It can change in live view, not during a
@@ -585,8 +592,8 @@ is a line number of the scanner, counted from the first line of the recording (4
   and the recording ends.
 - *Light only while the scanner turns round* (on by default, as in the lab's papers, for example
   [eLife 85111](https://doi.org/10.7554/eLife.85111)): in each line the light is on from the last pixel to the first one of the next line, less
-  `scanner.turn_margin_us` on both sides. At 12 kHz the image takes 30.0 of 41.7 µs, so 9.7 µs or 23 % remain, and the mean power
-  during a pulse is 23 % of the set one. The window is computed from `digitizer.start_delay`, `samples_per_pixel` and
+  `scanner.turn_margin_us` on both sides. At 12 kHz the image takes 15.0 of 41.7 µs, so 24.7 µs or 59 % remain, and the mean power
+  during a pulse is 59 % of the set one. The window is computed from `digitizer.start_delay`, `samples_per_pixel` and
   `sample_rate_mhz`; it has not been measured. Two counters place it, because it lasts beyond the next line pulse.
 - One power per recording, set over USB before the start; more than `laser.max_power_mw` is refused. Emission goes on before the start,
   with the gate low, and off when the run has ended.

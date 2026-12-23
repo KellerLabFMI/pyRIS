@@ -2,13 +2,15 @@
 
 The FPGA program (bitfile) turns the 800 MS/s signal into pixels: it waits for the line trigger of the scanner, sums
 samples_per_pixel samples through its 80 MHz filter for each pixel, and puts the lines of both directions into a FIFO. It
-also makes the line pulse that clocks the galvo.
+also makes the line pulse that clocks the galvo. Its samples are cycles of its 200 MHz clock; in each, 4 values arrive.
+It always sends both channels, also when only one is wanted.
 
 The bitfile is not part of this repository (its licence has to be cleared); digitizer.bitfile is its path on the PC.
 What the bitfile does not say about itself has to be entered: how two channels share the 32 bit FIFO (digitizer.packing)
-and the coefficients of the filter. Without them the driver refuses to open.
+and the coefficients of the filter. They are in devices/, next to the signature of the bitfile that they belong to. Without
+them the driver refuses to open.
 
-Written from the names of its registers, not yet run on a card. CHECK every line there.
+Written from the names of its registers and the source of the present software (r289), not yet run on a card. CHECK every line there.
 """
 
 import ctypes
@@ -22,6 +24,7 @@ from ...engine.twophoton.devices import Digitizer, turn_lines
 class IrisFpga(Digitizer):
     driver, title = "iris_fpga", "NI 5772 with the FPGA program of the lab"
     FIFO = "FIFO 5772"
+    CHANNELS = 2  # in the FIFO, whatever is recorded
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
@@ -51,9 +54,11 @@ class IrisFpga(Digitizer):
 
     def start(self, plan):
         x0, _, width, height = plan.roi
+        if plan.channels > self.CHANNELS:
+            raise RuntimeError(f"The FPGA card has {self.CHANNELS} channels, not {plan.channels}.")
         per_pixel = int(self.d["samples_per_pixel"])
         self.plan, self.n = plan, 0
-        self.per_frame = height * width * (1 if self.d["packing"] == "two_int16" else plan.channels)
+        self.per_frame = height * width * (1 if self.d["packing"] == "two_int16" else self.CHANNELS)
         self.left = 0
         self.session.abort()
         self.session.reset()  # sets all registers to their defaults, so it comes before they are written
@@ -64,6 +69,8 @@ class IrisFpga(Digitizer):
             raise RuntimeError("Until it is checked on the rig, the region has to be in the middle of the lines (x).")
         self.running = True
         self.set_line_offset(self.line_offset)
+        if self.d["startup_delay"] is not None:
+            self._write("StartupDelay", int(self.d["startup_delay"]))
         self._write("cos coeff", list(self.d["cosine"]))
         self._write("sine coeff", list(self.d["sine"]))
         self.fifo = self.session.fifos[self.FIFO]
@@ -101,7 +108,7 @@ class IrisFpga(Digitizer):
         if self.d["packing"] == "two_int16":
             lines = data.astype("<i4").view("<i2").reshape(h, w, 2).transpose(2, 0, 1)[:c]
         else:
-            lines = np.clip(data, -32768, 32767).astype(np.int16).reshape(h, w, c).transpose(2, 0, 1)
+            lines = np.clip(data, -32768, 32767).astype(np.int16).reshape(h, w, self.CHANNELS).transpose(2, 0, 1)[:c]
         i, self.n = self.n, self.n + 1
         return i, turn_lines(lines, i * h)
 
