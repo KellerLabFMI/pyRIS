@@ -235,7 +235,8 @@ New are:
   The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
   not in the reference images; `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
 - **Stage**: position of every axis; arrows as on a keyboard for x and y with the rotation beside them, and a pair each for fine and coarse z
-  (at the start 10 µm and 0.2 degrees a step); *Set origin*, *Stop stage*, and saved locations on a map. A small arrow beside a location
+  (at the start 10 µm and 0.2 degrees a step); *Set origin*, *Stop stage*; a relative z that *Zero* sets to 0
+  anywhere without changing the origin; and saved locations on a map. A small arrow beside a location
   says that it is above or below the present plane. **z is fine + coarse z.** Every *go to* moves fine z only; coarse z is
   moved by hand only. To put the objective back after adding water: *keep this z*, lift with coarse z, lower it roughly,
   then *go to* the kept z. The distance that fine z may go by itself has a limit (500 µm).

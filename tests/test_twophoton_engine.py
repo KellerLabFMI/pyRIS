@@ -17,6 +17,7 @@ from pyris.engine.twophoton.binfile import BinReader, read_ini
 from pyris.engine.twophoton.devices import WORLD
 from pyris.engine.twophoton.engine import TwoPhotonEngine
 from pyris.engine.twophoton.rois import load_rois
+from pyris.engine.twophoton.stage import StageMap, depth
 
 
 def make(tmp_path, rig="rig2-2p", **simulation):
@@ -397,6 +398,23 @@ def test_window(tmp_path, rig):
             b.click()
             until(lambda: all(abs(e.position()[a] - v - (by if a == axis else 0)) < 0.01 for a, v in at.items()))
         assert all(abs(e.position()[a] - v) < 0.02 for a, v in start.items())
+        # the relative z has a zero of its own
+        w.stage.update_state()
+        assert w.stage.relative.text() == "–"
+        origin = dict(e.map.origin)
+        w.stage.zero.click()
+        w.stage._step("z_fine", 1)
+        w.stage._step("z_coarse", -1)
+        w.stage._step("z_coarse", -1)
+        until(lambda: e.relative_z == pytest.approx(-10, abs=0.02))
+        w.stage.update_state()
+        assert w.stage.relative.text() == "-10.0 µm" and e.map.origin == origin
+        w.stage._set_origin()
+        assert e.relative_z == pytest.approx(-10, abs=0.02)
+        assert StageMap.load(e.map.path).zero_z == e.map.zero_z
+        e.map.set_origin(origin)
+        e.go({"z_fine": start["z_fine"], "z_coarse": start["z_coarse"]})
+        until(lambda: abs(depth(e.position()) - depth(start)) < 0.02)
         w.rois._drawn("rect", 210, 110, 230, 130)
         assert [r.name for r in e.regions] == ["R1"]
         until(lambda: len(e.traces.t) > 20)

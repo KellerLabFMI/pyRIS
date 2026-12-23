@@ -35,6 +35,7 @@ class StageMap:
     origin: dict = field(default_factory=dict)
     locations: list = field(default_factory=list)
     kept_z: float | None = None  # fine + coarse, to come back to
+    zero_z: float | None = None  # fine + coarse: where the relative z is 0; has nothing to do with the origin
     calibration: dict = field(default_factory=dict)  # {"px_per_um": 2 x 2, "rotation", "measured"}, see finder.py
 
     @classmethod
@@ -47,6 +48,7 @@ class StageMap:
         out.origin = {k: float(v) for k, v in (data.get("origin") or {}).items()}
         out.locations = [Location(**d) for d in data.get("locations") or []]
         out.kept_z = None if data.get("kept_z") is None else float(data["kept_z"])
+        out.zero_z = None if data.get("zero_z") is None else float(data["zero_z"])
         out.calibration = data.get("calibration") or {}
         return out
 
@@ -59,7 +61,7 @@ class StageMap:
 
     def to_dict(self) -> dict:
         return {"origin": dict(self.origin), "locations": [asdict(x) for x in self.locations],
-                "kept_z": self.kept_z, "calibration": dict(self.calibration)}
+                "kept_z": self.kept_z, "zero_z": self.zero_z, "calibration": dict(self.calibration)}
 
     def relative(self, at: dict) -> dict:
         """As it is shown: counted from the origin."""
@@ -75,6 +77,10 @@ class StageMap:
     def set_calibration(self, px_per_um, rotation: float) -> None:
         self.calibration = {"px_per_um": [[round(float(v), 6) for v in row] for row in px_per_um],
                             "rotation": float(rotation), "measured": time.strftime("%Y-%m-%d %H:%M")}
+        self.save()
+
+    def set_zero_z(self, z: float) -> None:
+        self.zero_z = round(float(z), 3)
         self.save()
 
     def keep_z(self, z: float) -> None:

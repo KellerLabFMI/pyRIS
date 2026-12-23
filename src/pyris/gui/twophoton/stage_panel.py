@@ -174,6 +174,13 @@ class StagePanel(theme.Panel):
                 grid.setColumnStretch(c, 1)
         v.addLayout(grid)
         if at_z:
+            self.relative = theme.label("–", "numbers")
+            self.relative.setToolTip("Fine + coarse z from where it was last set to 0")
+            self.zero = QtWidgets.QPushButton("Zero")
+            self.zero.setToolTip("Count the relative z from the present position. The stage does not move; the origin, saved locations "
+                                 "and the kept z stay as they are.")
+            self.zero.clicked.connect(lambda: self._try(engine.zero_z))
+            v.addLayout(theme.side_by_side((theme.form_field("Relative z", self.relative), 2), (self.zero, 1)))
             self.values["z"].setToolTip("Fine and coarse z together. Saved locations and the depths of a z series are counted "
                                         "in this z.")
             self.keep = theme.icon_button("set-here", "Keep this z, to come back to it exactly: for example before the objective "
@@ -252,6 +259,11 @@ class StagePanel(theme.Panel):
             text = number(shown.get(a), a)
             if w.text() != text:
                 w.setText(text)
+        if "z" in self.values:
+            text = number(self.engine.relative_z)
+            if self.relative.text() != text:
+                self.relative.setText(text)
+            self.zero.setEnabled(link.connected)
         if shown:
             kept = self.engine.map.kept_z
             if kept is None:

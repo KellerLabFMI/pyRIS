@@ -323,12 +323,28 @@ class TwoPhotonEngine:
         self._way = mark = object()
         threading.Thread(target=self._go_steps, args=(way, mark), name="stage way", daemon=True).start()
 
-    def keep_z(self) -> None:
-        """Remember this z (fine + coarse), for example before the objective is lifted."""
+    def _z_now(self) -> float:
         at = self.position()
         if not any(a.startswith("z") for a in at):
             raise RuntimeError("The stage gives no z position.")
-        self.map.keep_z(depth(at))
+        return depth(at)
+
+    def zero_z(self) -> None:
+        """The relative z counts from here. Nothing moves, and neither the origin nor saved places change."""
+        self.map.set_zero_z(self._z_now())
+
+    @property
+    def relative_z(self) -> float | None:
+        """Fine + coarse z from where it was last set to 0. None: it never was, or the stage gives no z."""
+        at = self.position()
+        if self.map.zero_z is None or not any(a.startswith("z") for a in at):
+            return None
+        return depth(at) - self.map.zero_z
+
+    def keep_z(self) -> None:
+        """Remember this z (fine + coarse), for example before the objective is lifted."""
+        at = self.position()
+        self.map.keep_z(self._z_now())
         self._msg(f"z kept: {depth(self.map.relative(at)):.1f} µm (fine + coarse)")
 
     def go_to_z(self, z: float | None = None) -> None:
