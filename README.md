@@ -118,6 +118,9 @@ What differs from the widefield window:
 - **Piezo and lines**: number of piezo layers, amplitude (volts from the first to the last layer) and offset (volts of the first
   layer; with one layer the piezo is off and stands there). Volts outside the limits of the setup are refused. *Line offset* brings the
   two scan directions in line, by hand or with *Measure*, also during live view.
+- **Monitor flicker**: the monitor in front of the animal is dark while pixels are recorded and lit while the scanner turns round, so that its
+  light stays out of the images. *Flicker* runs until you switch it off, also between scans; *Dark* turns the monitor dark. The four times
+  (lit, dark, lit, dark) are set as in Iris, or with *Calculate*. Not together with opto pulses yet. Not yet tried with a monitor.
 - **Proportions**: the scanned field of 750 x 400 pixels is shown as a square, less the lines of the flyback: the image is 3.5 %
   lower than wide. The files keep their pixels.
 - **Overlay** (above the images): both channels on top of each other in one image, each in its own colour and with its own contrast, in live view

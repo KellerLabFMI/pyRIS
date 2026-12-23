@@ -654,6 +654,27 @@ is a line number of the scanner, counted from the first line of the recording (4
   `_opto.yaml` (the plan), and `opto` in `_acq.json`. A recording of several files has a `_stim.csv` for each.
 - The plan is not kept for the next start, nor in a profile.
 
+**Monitor flicker** (`flicker.py`, `ni_resonant.MonitorOutput`, `gui/twophoton/flicker_panel.py`), the successor of the plugin `MonitorFlickerer` of
+Iris (r289). The light of the monitor in front of the animal reaches the PMTs, so the monitor is dark while pixels are recorded and lit
+while the resonant scanner turns round.
+
+- One period of the resonant scanner has two lines. After its pulse the monitor is lit, dark, lit, dark for the four times in
+  `flicker.timing_us` (whole µs), then lit until the next pulse. Times that do not end 2 µs before it are refused, because the counter would
+  miss the pulse.
+- How it is played: a counter, started anew by every pulse on `flicker.clock_in`, gives one tick per µs; a digital output takes the next
+  sample of the pattern at each tick, from the memory of the board. Before the first start the pulses are counted for 0.2 s and
+  refused when they are not one per period.
+- What is known of Iris: the names of its controls, its help text and its settings files; the block diagram was not read. That high is lit, and
+  the order of the times, follow from these: 0, 9, 18, 23, 20 µs of rig 2 (the first one, a shift, was always 0 and is left out) put
+  both dark times on the pixels that `digitizer.start_delay` gives (12.6 to 27.6 µs, and 41.7 µs later).
+- *Calculate* takes the times from the start delay, with `flicker.margin_us` on both sides, and takes for granted that the pulse of the period
+  comes together with the one of its first line. Used as long as none were entered. New times are kept with the setup (`settings.yaml`).
+- It is off at every start and is switched on by hand. It goes on between the scans, so that the animal sees no change of brightness when one
+  starts; therefore it turns the resonant scanner on. The monitor is lit when the program closes. If it fails during a recording, the
+  recording goes on, with a message.
+- *Dark* keeps the monitor dark all the time. Mode and times are in `at_start.monitor_flicker` of `_acq.json`, later changes in `changes`.
+- Not together with opto pulses: an X series board has one timing engine for digital outputs, and `PulseOutput` uses it.
+
 **A scan head for the opto laser** (`hardware.opto_scan_head`, none now). Without it the laser lights the whole field and an event with
 targets is refused. With it the page has the targets of the widefield setups, on the two-photon image or made from the ROIs, in pixels
 of the full field, and sequences of them. Expansion and checks are `engine/opto.expand`, with lines as ticks. This works in the

@@ -69,6 +69,12 @@ def sections(cfg: dict) -> list[tuple]:
             F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
             F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
             F(("piezo", "retrace_lines"), "Piezo moves within", "int", lo=1, hi=1000, suffix=" lines")]),
+        ("Monitor flicker", ("flicker",), RESTART, [
+            F(("flicker", "line"), "Digital line of the monitor (high = lit)", tip="On the board of the scanner, for example port0/line10"),
+            F(("flicker", "inverted_line"), "Line with the opposite, for a projector"),
+            F(("flicker", "clock_in"), "Pulses of the resonant scanner, one per period", tip="Terminal of the board, for example /Dev2/PFI2"),
+            F(("flicker", "counter"), "Counter", tip="A free one of the board, for example ctr2. Not one of the opto laser's"),
+            F(("flicker", "margin_us"), "Calculated times: dark before and after the pixels for", "float", lo=0, hi=20, suffix=" µs")]),
         ("Digitizer", ("digitizer",), RESTART, [
             F(("digitizer", "resource"), "FPGA card"), F(("digitizer", "bitfile"), "Bitfile"),
             F(("digitizer", "signature"), "Signature of the bitfile"),

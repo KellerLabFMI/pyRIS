@@ -81,6 +81,11 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Does the FPGA program make pixels of equal width along a line, or of equal time? With equal time they are narrower near the ends
 - [ ] Fine z in steps of 0.5 µm: does it make even steps, and how much does its reading vary at rest?
 - [ ] From which signal on is the digitizer cut off (the PSF page leaves out beads above 70 % of the 16 bit range)?
+- [ ] Monitor flicker (`flicker:` in `rig.yaml`, from the settings file of Iris): the line really goes to the monitor, and high is lit; /Dev2/PFI2 gets one pulse per
+      period without Iris, which connects PFI1 and PFI2 inside the board (if not: PFI1).
+      Which line is the inverted one, for a projector: port0/line9 or line2? The two public
+      settings files differ. Times: 12, 30, 37, 27 µs in one of them only fit an 8 kHz scanner, so pyRIS calculates them. With a photodiode or an oscilloscope: dark while pixels are recorded, the same brightness with
+      and without a scan, lit after the program was closed. Not while Iris runs its flicker: both would use counter 2 and the same line
 - [ ] `load_bin` and `readini` read a new recording
 - [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
       `current_stack_id_file` (json) and stack IDs from the lab's new folder
@@ -94,6 +99,9 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 **Not in the program yet**
 
+- [ ] Monitor flicker together with opto pulses: the NI board has only one timing for digital outputs, so pyRIS refuses it. Iris has a variant
+      for it (`monitor_flickerer_optoctrl.vi`, a second line `monitor.flickerer.DO2`), whose code was not readable
+- [ ] Monitor flicker: the monitor turned dark by an external signal, with a probability and for a set time (`monitor.flickerer.dark.trigger`)
 - [ ] A scan head for the opto laser (none now). The page, the plan, the files and the simulated scanner know it
       (`hardware.opto_scan_head: true`); its driver is not written. The calibration to the two-photon field is, but was only tried in the
       simulation: with the real one, find power and time per spot on a fluorescent slide, then *Check aim* at three depths.
