@@ -36,7 +36,7 @@ class RoiBar(QtWidgets.QWidget):
         for b in self.shapes.values():
             lay.addWidget(b)
         self.names = QtWidgets.QComboBox()
-        self.names.setMinimumWidth(90)
+        self.names.setMinimumWidth(70)
         self.names.setAccessibleName("Selected ROI")
         self.names.setToolTip("Selected ROI")
         self.names.currentIndexChanged.connect(self._draw_regions)
@@ -76,8 +76,7 @@ class RoiBar(QtWidgets.QWidget):
         self.average = QtWidgets.QSpinBox()
         self.average.setRange(1, 200)
         self.average.setValue(int(engine.cfg["acquisition"]["average"]))
-        self.average.setSuffix(" frames")
-        self.average.setToolTip("Running average of the images on screen. Files and traces keep every frame.")
+        self.average.setToolTip("Running average of the images on screen, in frames. Files and traces keep every frame.")
         self.average.valueChanged.connect(self._average)
         lay.addWidget(self.average)
         lay.addWidget(theme.label("Traces"))

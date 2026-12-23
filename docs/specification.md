@@ -525,6 +525,20 @@ The display gets copies. Slow devices (PMTs, imaging laser, laser power, stage, 
 and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 40 Hz at 8 kHz and 60 Hz
 at 12 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
 
+**Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
+program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
+`pyris.flyback_lines` are shown whole.
+
+**Piezo.** Layer k of n stands at offset + amplitude x k / (n - 1) volts, 1 to 4 layers. In the first `piezo.retrace_lines` lines of
+each frame it moves there from the layer before; these lines are not at one depth. With one layer it stands at the offset. After a
+stop it goes back to the first layer. `piezo.um_per_v` is only for showing µm. That the amplitude of the present program is the
+whole way, too, is an assumption.
+
+**Line offset.** Samples added to `digitizer.start_delay`. One sample more moves the lines of one direction to the left and those
+of the other to the right, so the two are 2 / `samples_per_pixel` pixels further apart. *Measure* compares every second line
+with the mean of its neighbours (`scan.line_shift`) and refuses if they are not alike. It can change in live view, not during a
+recording. The `.ini` has the sum in `CRS.startdelay` and the offset in `pyris.line_offset`.
+
 **What is recorded** (`acquisition.py`). A list of segments, each a number of rounds at one depth (a round: one frame of each piezo
 layer). A thread moves the stage and sets power and gain; then the acquisition process saves the wanted number of frames,
 counted by frame number, after `zseries.settle_frames` frames. Nothing is timed by a sleep. Compensation: power exponential

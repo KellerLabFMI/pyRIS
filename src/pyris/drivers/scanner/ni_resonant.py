@@ -23,6 +23,8 @@ class NiResonant(Scanner):
         super().__init__(cfg, world)
         self.s = cfg["scanner"]
         self.task = None
+        self.piezo_at = None  # V, None: not known
+        self.first_layer_v, self.layered = 0.0, False
 
     def _ao(self, name):
         return f"{self.s['device']}/{self.s[name]}"
@@ -52,13 +54,17 @@ class NiResonant(Scanner):
         import nidaqmx
         from nidaqmx.constants import AcquisitionType, RegenerationMode
         wave = waveforms(plan, self.s, self.cfg["piezo"])
-        if "piezo" in wave:
+        if "piezo" in wave or plan.piezo_v[0]:
             self.need(self.s, "scanner", "piezo")
+        if self.s["piezo"]:  # without layers it stands at the offset
+            self._put_piezo(float(wave["piezo"][0]) if "piezo" in wave else plan.piezo_v[0])
         amplitude = float(self.s["resonant_amplitude_v"])
         self._volts(["resonant_amplitude", "galvo_y"], [amplitude, wave["galvo_y"][0]])
         names = ["galvo_y", "resonant_amplitude"] + (["piezo"] if "piezo" in wave else [])
         n = len(wave["galvo_y"])
         data = np.stack([wave.get(k, np.full(n, amplitude)) for k in names])
+        if "piezo" in wave:
+            self.first_layer_v, self.layered, self.piezo_at = plan.piezo_v[0], True, None
         t = self.task = nidaqmx.Task()
         for k, row in zip(names, data):
             top = max(1.0, float(np.abs(row).max()))
@@ -68,6 +74,12 @@ class NiResonant(Scanner):
         t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
         t.write(data, auto_start=False)
         t.start()  # moves with the first line pulse
+
+    def _put_piezo(self, volts):
+        if volts != self.piezo_at:
+            self._volts(["piezo"], [volts])
+            self.piezo_at = volts
+            time.sleep(float(self.cfg["piezo"]["settle_ms"]) / 1000)  # before the scan; no frame is timed by this
 
     def set_shutter(self, is_open):
         import nidaqmx
@@ -85,3 +97,6 @@ class NiResonant(Scanner):
                 self.task.close()
                 self.task = None
             self._volts(["galvo_y", "resonant_amplitude"], [float(self.s["galvo_park_v"]), 0.0])
+            if self.layered:  # from somewhere between the layers back to the first one
+                self.layered = False
+                self._put_piezo(self.first_layer_v)

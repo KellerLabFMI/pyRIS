@@ -26,6 +26,7 @@ from .devices_page import DevicesPage
 from .find_panel import FindPanel
 from .laser_panel import LaserPanel
 from .roi_bar import LiveTraces, RoiBar
+from .piezo_panel import PiezoPanel
 from .settings import sections
 from .stage_panel import LocationsPanel, StagePanel
 
@@ -78,6 +79,9 @@ class TwoPhotonWindow(BaseWindow):
         self.left.setSpacing(SIZE["gap"])
         self.laser = LaserPanel(engine)
         self.left.addWidget(self.laser)
+        self.scan_box = PiezoPanel(engine, self._live_images, self._problem)
+        self.scan_box.changed.connect(self._settings_changed)
+        self.left.addWidget(self.scan_box)
         self.acq = AcquisitionPanel(engine, self._problem)
         self.acq.changed.connect(self._settings_changed)
         self.left.addWidget(self.acq)
@@ -215,7 +219,12 @@ class TwoPhotonWindow(BaseWindow):
             v.addWidget(note)
 
     # ------------------------------------------------------------------ settings
+    def _live_images(self):
+        """Without the lines of the flyback."""
+        return [p.live[0] for p in self.panels if p.live is not None and not p.isHidden()]
+
     def _params(self):
+        self.scan_box.store()
         self.acq.store()
         self.cfg["save_folder"] = self.folder.text()
 
@@ -223,13 +232,17 @@ class TwoPhotonWindow(BaseWindow):
         """Anything on the Acquire page: what it gives, and what is wrong with it."""
         self._scan, self._plan = scan, plan = self.engine.plan()
         self.acq.show_plan(scan, plan)
+        self.scan_box.show_plan(scan)
         if scan is not None:
-            x, y, w, h = scan.roi
-            self.roi_label.setText(f"{w} x {h} at {x}, {y}")
+            x, y, w, h = scan.shown
+            skip = scan.flyback_lines
+            self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}. The .bin files have {skip} lines "
+                                   "more at the top of every frame, in which the galvo flies back.")
             self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else ""))
             for p in self.panels:
-                p.set_region(scan.roi)
-            self.thumb.set_roi(scan.roi, scan.full)
+                p.set_field((0, skip, scan.full[0], scan.full[1] - skip))
+                p.set_region(scan.shown)
+            self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip))  # it begins below the flyback
             self.rois.set_layers(scan.layers)
             size = plan.rounds * scan.layers * scan.frame_bytes * scan.channels
             rate = scan.frame_rate_hz * scan.frame_bytes * scan.channels
@@ -246,7 +259,7 @@ class TwoPhotonWindow(BaseWindow):
         if on:
             self._roi_panel = p
             self.rois.draw(None)
-            p.start_roi_drawing(self.cfg["acquisition"]["roi"])
+            p.start_roi_drawing(self._scan.shown if self._scan and self.cfg["acquisition"]["roi"] else None)
             self.draw_btn.setText("Use it")
             return
         drawn = p.drawn_roi()
@@ -383,11 +396,11 @@ class TwoPhotonWindow(BaseWindow):
         for i, p in enumerate(self.panels):
             got = self.engine.latest_frame(i)
             if got is not None and running is not None and got[0].shape == running.shape:
-                p.show_live(got[0], running.roi, got[1], shown=not self.rois.ref_btn.isChecked())
+                p.show_live(got[0][running.flyback_lines:], running.shown, got[1], shown=not self.rois.ref_btn.isChecked())
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData())
-            for w in (self.laser, self.acq, self.stage, self.find, self.locations, self.rois):
+            for w in (self.laser, self.scan_box, self.acq, self.stage, self.find, self.locations, self.rois):
                 w.update_state()
         possible = state == "idle" and self._scan is not None
         self.live_btn.setEnabled(possible)

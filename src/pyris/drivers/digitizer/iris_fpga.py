@@ -26,6 +26,7 @@ class IrisFpga(Digitizer):
         super().__init__(cfg, world)
         self.d = cfg["digitizer"]
         self.session = None
+        self.running = False
 
     def open(self):
         self.need(self.d, "digitizer", "resource", "bitfile", "signature", "packing", "cosine", "sine")
@@ -58,7 +59,8 @@ class IrisFpga(Digitizer):
         # the region is cut out by waiting longer; on the way back its other edge comes first. CHECK the direction
         if x0 + x0 + width != plan.full[0]:
             raise RuntimeError("Until it is checked on the rig, the region has to be in the middle of the lines (x).")
-        self._write("samples to wait after trigger", int(self.d["start_delay"]) + x0 * per_pixel)
+        self.running = True
+        self.set_line_offset(self.line_offset)
         self._write("cos coeff", list(self.d["cosine"]))
         self._write("sine coeff", list(self.d["sine"]))
         self.fifo = self.session.fifos[self.FIFO]
@@ -67,6 +69,15 @@ class IrisFpga(Digitizer):
         self.fifo.start()
         self.session.reset()
         self.session.run()
+
+    def set_line_offset(self, samples):
+        """The register is read at every line trigger. CHECK that it may be written during a scan."""
+        wait = int(self.d["start_delay"]) + int(samples)
+        if wait < 0:
+            raise ValueError(f"The line offset has to be at least {-int(self.d['start_delay'])} samples.")
+        super().set_line_offset(samples)
+        if self.running:
+            self._write("samples to wait after trigger", wait + self.plan.roi[0] * int(self.d["samples_per_pixel"]))
 
     def read(self, timeout_s):
         import nifpga
@@ -88,6 +99,7 @@ class IrisFpga(Digitizer):
         return self.left // max(1, self.per_frame)
 
     def stop(self):
+        self.running = False
         if self.session is not None and hasattr(self, "fifo"):
             self.session.abort()
             self.fifo.stop()

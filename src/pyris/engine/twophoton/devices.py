@@ -71,6 +71,12 @@ class Scanner(Device):
 
 
 class Digitizer(Device):
+    line_offset = 0  # samples, on top of digitizer.start_delay
+
+    def set_line_offset(self, samples: int) -> None:
+        """Brings the two scan directions in line. Also while it runs."""
+        self.line_offset = int(samples)
+
     def start(self, plan) -> None:
         raise NotImplementedError
 

@@ -13,7 +13,7 @@ class SimulatedScanner(Scanner):
         self._tell(shutter=0)
 
     def start(self, plan):
-        waveforms(plan, self.cfg["scanner"], {**self.cfg["piezo"], "um_per_v": self.cfg["piezo"]["um_per_v"] or 40.0})
+        waveforms(plan, self.cfg["scanner"], self.cfg["piezo"])
 
     def set_shutter(self, is_open):
         self._tell(shutter=is_open)

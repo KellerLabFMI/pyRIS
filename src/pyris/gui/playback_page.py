@@ -360,6 +360,9 @@ class PlaybackPage(QtWidgets.QWidget):
         self._show_plots()
         place = rec.movies[0].sensor_region()
         full = rec.movies[0].full_field() or (self.engine.sensor.width, self.engine.sensor.height)
+        skip = getattr(rec.movies[0], "skip", 0)  # the thumbnail begins below the flyback, too
+        if place and skip:
+            place, full = (place[0], place[1] - skip, *place[2:]), (full[0], full[1] - skip)
         self.thumb.clear()
         self.thumb.set_roi(place, full)
         self.thumb.setVisible(place is not None)  # older files do not say where the region was

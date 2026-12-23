@@ -64,16 +64,10 @@ class AcquisitionPanel(theme.Panel):
         # ---- time
         self.duration = _number(0.1, 86400, a["duration_s"], " s")
         self.duration_cell = theme.form_field("Duration", self.duration)
-        self.layers = _number(1, int(cfg["piezo"]["max_layers"]), int(a["layers"]), decimals=0,
-                              tip="Planes that the piezo visits in turn, frame by frame. Each is seen at the frame rate divided "
-                                  "by their number.")
-        self.layer_um = _number(1, 400, a["layer_um"], " µm")
-        self.layer_um_cell = theme.form_field("Layer distance", self.layer_um)
         self.max_file = _number(0.1, 1440, cfg["storage"]["max_file_min"], " min",
                                 tip="Longer recordings go on without a gap in a new file with its own stack ID. Stacks are "
                                     "never divided unless one is longer than this.")
-        v.addLayout(theme.side_by_side(self.duration_cell, theme.form_field("Longest file", self.max_file),
-                                       theme.form_field("Piezo layers", self.layers), self.layer_um_cell))
+        v.addLayout(theme.side_by_side(self.duration_cell, theme.form_field("Longest file", self.max_file)))
 
         # ---- z
         self.z_box = QtWidgets.QWidget()
@@ -169,7 +163,7 @@ class AcquisitionPanel(theme.Panel):
         v.addWidget(self.words)
         self.status = theme.StatusList(short=True)
         v.addWidget(self.status)
-        for w in (self.duration, self.layers, self.layer_um, self.max_file, self.step, self.frames, self.depth_s,
+        for w in (self.duration, self.max_file, self.step, self.frames, self.depth_s,
                   self.repeats, self.interval):
             w.editingFinished.connect(self._changed)
             w.valueChanged.connect(self._changed)
@@ -187,7 +181,7 @@ class AcquisitionPanel(theme.Panel):
     def store(self) -> None:
         """The fields into cfg."""
         a, z = self.engine.cfg["acquisition"], self.engine.cfg["zseries"]
-        a.update(type=self.type, duration_s=self.duration.value(), layers=self.layers.value(), layer_um=self.layer_um.value())
+        a.update(type=self.type, duration_s=self.duration.value())
         self.engine.cfg["storage"]["max_file_min"] = self.max_file.value()
         z.update(step_um=self.step.value(), frames=self.frames.value(), depth_duration_s=self.depth_s.value(),
                  go_back=self.go_back.isChecked(), order=self.order.currentData(), repeats=self.repeats.value(),
@@ -210,7 +204,6 @@ class AcquisitionPanel(theme.Panel):
         self.interval_cell.setVisible(not series)
         self.frames_cell.setVisible(not series)
         self.depth_s_cell.setVisible(series)
-        self.layer_um_cell.setVisible(self.layers.value() > 1)
         power, gain = self.comp_power.isChecked(), self.comp_gain.isChecked()
         self.comp_box.setVisible(power or gain)
         for p, gains in self.comp.values():
@@ -293,7 +286,7 @@ class AcquisitionPanel(theme.Panel):
             known = self._absolute(key) is not None
             self.set_btns[key].setEnabled(free and there and (key != "middle" or known))
             self.go_btns[key].setEnabled(free and there and known)
-        for w in (*self.types.values(), self.duration, self.max_file, self.layers, self.layer_um, self.at["start"],
+        for w in (*self.types.values(), self.duration, self.max_file, self.at["start"],
                   self.at["stop"], self.step, self.frames, self.depth_s, self.order, self.repeats, self.interval,
                   self.comp_power, self.comp_gain, self.go_back, self.comp_box):
             w.setEnabled(free)

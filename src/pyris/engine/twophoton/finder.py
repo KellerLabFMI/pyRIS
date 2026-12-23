@@ -96,7 +96,7 @@ class Finder:
             return None
         stacks = [f["images"][s] for s in self.e.channels]
         layer = min(self.e.layer, len(stacks[0]) - 1)
-        return Picture.of([s[layer] for s in stacks], f["roi"], self._skip())
+        return Picture.of([s[layer] for s in stacks], f["roi"])
 
     def _skip(self) -> int:
         return int(self.e.cfg["scan"]["flyback_lines"])

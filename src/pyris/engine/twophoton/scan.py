@@ -19,12 +19,19 @@ class ScanPlan:
     line_rate_hz: float
     flyback_lines: int
     layers: int = 1
-    layer_um: float = 0.0
+    piezo_v: tuple = (0.0,)  # of each layer
+    layer_um: float = 0.0  # distance of the layers, 0: not known
     channels: int = 2
 
     @property
     def shape(self) -> tuple[int, int]:
         return self.roi[3], self.roi[2]
+
+    @property
+    def shown(self) -> tuple[int, int, int, int]:
+        """The region without the lines in which the galvo flies back. They are in the .bin file and nowhere else."""
+        x, y, w, h = self.roi
+        return x, y + self.flyback_lines, w, h - self.flyback_lines
 
     @property
     def frame_rate_hz(self) -> float:
@@ -63,18 +70,29 @@ def make_plan(cfg: dict) -> ScanPlan:
     scan, a, piezo = cfg["scan"], cfg["acquisition"], cfg["piezo"]
     full = (int(scan["pixels"]), int(scan["lines"]))
     roi = snap_roi(a["roi"], scan) if a.get("roi") else (0, 0, *full)
-    layers, layer_um = int(a["layers"]), float(a["layer_um"])
+    layers = int(a["layers"])
     if not 1 <= layers <= int(piezo["max_layers"]):
         raise ValueError(f"{layers} piezo layers: 1 to {piezo['max_layers']} are possible.")
     if layers > 1:
-        if not 0 < (layers - 1) * layer_um <= float(piezo["range_um"]):
-            raise ValueError(f"{layers} layers {layer_um:g} µm apart need {(layers - 1) * layer_um:g} µm; the piezo has "
-                             f"{float(piezo['range_um']):g} µm.")
         if roi[3] <= int(piezo["retrace_lines"]):
             raise ValueError(f"With piezo layers the region needs more than {piezo['retrace_lines']} lines: the piezo "
                              "moves during these.")
-    return ScanPlan(full, roi, 2 * float(scan["resonance_hz"]), int(scan["flyback_lines"]), layers,
-                    layer_um if layers > 1 else 0.0, len(cfg["channels"]))
+    levels = piezo_levels(layers, float(a["piezo_amplitude_v"]), float(a["piezo_offset_v"]), piezo)
+    apart = (levels[1] - levels[0]) * float(piezo["um_per_v"]) if layers > 1 and piezo.get("um_per_v") else 0.0
+    return ScanPlan(full, roi, 2 * float(scan["resonance_hz"]), int(scan["flyback_lines"]), layers, levels, round(apart, 3),
+                    len(cfg["channels"]))
+
+
+def piezo_levels(layers: int, amplitude_v: float, offset_v: float, piezo: dict) -> tuple:
+    """Volts of each layer: the first at the offset, the last at offset + amplitude, the others evenly between."""
+    if layers > 1 and amplitude_v <= 0:
+        raise ValueError("With piezo layers the piezo amplitude has to be more than 0 V.")
+    out = tuple(round(offset_v + (amplitude_v * k / (layers - 1) if layers > 1 else 0.0), 6) for k in range(layers))
+    lo, hi = (float(v) for v in piezo["limit_v"])
+    if min(out) < lo or max(out) > hi:
+        what = "Piezo offset + amplitude reach" if layers > 1 else "The piezo offset is"
+        raise ValueError(f"{what} {max(out) if max(out) > hi else min(out):g} V; {lo:g} to {hi:g} V are allowed (piezo.limit_v).")
+    return out
 
 
 def _ease(n: int) -> np.ndarray:
@@ -94,13 +112,32 @@ def waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
         raise ValueError("The y galvo would leave its limit (scanner.galvo_limit_v).")
     out = {"galvo_y": np.tile(galvo, plan.layers)}
     if plan.layers > 1:
-        if not piezo.get("um_per_v"):
-            raise ValueError("piezo.um_per_v is not entered in the rig file.")
-        level = np.arange(plan.layers) * plan.layer_um / float(piezo["um_per_v"]) + float(piezo["limit_v"][0])
-        if level.max() > float(piezo["limit_v"][1]):
-            raise ValueError("The piezo would leave its range (piezo.limit_v).")
+        level = np.array(plan.piezo_v)
         v, r = np.repeat(level, h), int(piezo["retrace_lines"])
         for k in range(plan.layers):
             v[k * h:k * h + r] = level[k - 1] + (level[k] - level[k - 1]) * _ease(r)
         out["piezo"] = v
     return out
+
+
+def line_shift(image: np.ndarray, first_line: int = 0, most: int = 24) -> tuple[float, float]:
+    """By how many pixels the lines of the second scan direction are off, and the correlation there: every second line is
+    compared with the mean of its two neighbours. odd(x) looks like even(x + shift). first_line: which line of the frame the image begins with."""
+    a = np.asarray(image, float)[first_line % 2:]
+    a = a[:len(a) // 2 * 2]
+    even, odd = (a[:-2:2] + a[2::2]) / 2, a[1:-1:2]
+    w = a.shape[1]
+    most = min(most, w // 4)
+    shifts, scores = np.arange(-most, most + 1), []
+    middle = odd[:, most:w - most]
+    middle = middle - middle.mean(axis=1, keepdims=True)
+    for s in shifts:
+        other = even[:, most + s:w - most + s]
+        other = other - other.mean(axis=1, keepdims=True)
+        scores.append((middle * other).sum() / max(np.sqrt((middle ** 2).sum() * (other ** 2).sum()), 1e-9))
+    k = int(np.argmax(scores))
+    if k in (0, len(shifts) - 1):
+        return float(shifts[k]), 0.0
+    left, top, right = scores[k - 1:k + 2]
+    bend = left - 2 * top + right
+    return float(shifts[k] + (0.5 * (left - right) / bend if bend < 0 else 0.0)), float(top)

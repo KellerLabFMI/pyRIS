@@ -1,0 +1,101 @@
+"""Piezo layers and line offset: what the scan does within one round of frames."""
+
+from __future__ import annotations
+
+from PyQt6 import QtCore, QtWidgets
+
+from labstyle import SIZE
+
+from .. import theme
+
+
+def _spin(low, high, value, suffix, step, decimals, tip):
+    w = QtWidgets.QDoubleSpinBox() if decimals else QtWidgets.QSpinBox()
+    if decimals:
+        w.setDecimals(decimals)
+    w.setRange(low, high)
+    w.setSingleStep(step)
+    w.setValue(value)
+    w.setSuffix(suffix)
+    w.setKeyboardTracking(False)
+    w.setToolTip(tip)
+    return w
+
+
+class PiezoPanel(theme.Panel):
+    """images(): the live images of all channels that are shown."""
+
+    changed = QtCore.pyqtSignal()  # the scan has to start anew
+
+    def __init__(self, engine, images, problem):
+        super().__init__("Piezo and lines")
+        self.engine, self.images, self.problem = engine, images, problem
+        a, piezo = engine.cfg["acquisition"], engine.cfg["piezo"]
+        low, high = (float(v) for v in piezo["limit_v"])
+        v = self.body
+        v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
+        self.layers = _spin(1, int(piezo["max_layers"]), int(a["layers"]), "", 1, 0,
+                            "Planes that the piezo visits in turn, frame by frame. Each is seen at the frame rate divided by "
+                            "their number.")
+        self.amplitude = _spin(0, high - low, float(a["piezo_amplitude_v"]), " V", 0.1, 2,
+                               "Volts from the first to the last layer. The others are evenly between.")
+        self.offset = _spin(low, high, float(a["piezo_offset_v"]), " V", 0.1, 2,
+                            "Volts of the first layer. With one layer the piezo stands there.")
+        v.addLayout(theme.side_by_side(theme.form_field("Piezo layers", self.layers), theme.form_field("Amplitude", self.amplitude),
+                                       theme.form_field("Offset", self.offset)))
+        self.words = theme.ElidedLabel()
+        v.addWidget(self.words)
+        self.line = _spin(-1000, 1000, int(a["line_offset"]), " samples", 1, 0,
+                          "Brings the lines of the two scan directions in line: change it until edges are smooth. "
+                          f"{int(engine.cfg['digitizer']['samples_per_pixel'])} samples are one pixel. It is added to the start "
+                          "delay of the setup. Not during a recording.")
+        self.auto = QtWidgets.QPushButton("Measure")
+        self.auto.setToolTip("Measure the line offset in the live images and use it. Needs cells in view.")
+        self.auto.clicked.connect(self._measure)
+        v.addLayout(theme.side_by_side((theme.form_field("Line offset", self.line), 2),
+                                       (theme.form_field("From the live image", self.auto), 1)))
+        for w in (self.layers, self.amplitude, self.offset):
+            w.valueChanged.connect(self._changed)
+        self.line.valueChanged.connect(self._line)
+        self.store()
+
+    def store(self) -> None:
+        self.engine.cfg["acquisition"].update(layers=self.layers.value(), piezo_amplitude_v=self.amplitude.value(),
+                                              piezo_offset_v=self.offset.value())
+        self.amplitude.setEnabled(self.layers.value() > 1)
+
+    def _changed(self, *_):
+        self.store()
+        self.changed.emit()
+
+    def _line(self, samples):
+        try:
+            self.engine.set_line_offset(samples)
+        except Exception as error:
+            self.problem(str(error))
+            self.line.blockSignals(True)
+            self.line.setValue(int(self.engine.cfg["acquisition"]["line_offset"]))
+            self.line.blockSignals(False)
+
+    def _measure(self):
+        try:
+            self.line.setValue(self.engine.line_offset_from(self.images()))
+        except Exception as error:
+            self.problem(str(error))
+
+    def show_plan(self, scan):
+        if scan is None:
+            self.words.setText("")  # what is wrong is said below the acquisition
+        elif scan.layers == 1:
+            self.words.setText(f"One layer, piezo at {scan.piezo_v[0]:g} V")
+        else:
+            apart = f", {scan.layer_um:.1f} µm apart" if scan.layer_um else ", µm per volt not measured"
+            self.words.setText("Layers at " + ", ".join(f"{x:.2f}".rstrip("0").rstrip(".") for x in scan.piezo_v) + f" V{apart}")
+
+    def update_state(self):
+        e = self.engine
+        free = e.state != "recording" and not e.finder.busy
+        for w in (self.layers, self.offset, self.line):
+            w.setEnabled(free)
+        self.amplitude.setEnabled(free and self.layers.value() > 1)
+        self.auto.setEnabled(free and e.state == "live")

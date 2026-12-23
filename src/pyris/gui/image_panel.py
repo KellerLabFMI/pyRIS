@@ -443,6 +443,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.sensor_rect.setPen(pg.mkPen(theme.current().idle, width=1, style=QtCore.Qt.PenStyle.DotLine))
         self.vb.addItem(self.sensor_rect)
         self.region = None  # recorded region in sensor pixels, None = the whole sensor
+        self.field = None  # set_field
         self.corner = self.thumb = None  # thumb: gets the frames of this panel
         if corner_thumbnail:
             self.corner = self.thumb = RoiThumbnail(sensor_size, self.glw)
@@ -467,6 +468,11 @@ class ImagePanel(QtWidgets.QWidget):
         self.sensor_rect.setRect(0, 0, width, height)
         self._fit()
 
+    def set_field(self, field):
+        """(x0, y0, width, height): all that can be seen, if that is less than the sensor_size."""
+        self.field = tuple(field)
+        self.sensor_rect.setRect(*self.field)
+
     def set_region(self, roi):
         """Fill the view with the recorded region [x0, y0, width, height] (None: the whole sensor)."""
         region = part_of(roi, self.sensor_size)
@@ -481,7 +487,7 @@ class ImagePanel(QtWidgets.QWidget):
         """The recorded region fills the view; the whole sensor while a new region is being drawn."""
         whole = self.region is None or self.draw_roi is not None
         self._show_corner()
-        self.vb.setRange(QtCore.QRectF(*((0, 0, *self.sensor_size) if whole else self.region)), padding=0.02)
+        self.vb.setRange(QtCore.QRectF(*((self.field or (0, 0, *self.sensor_size)) if whole else self.region)), padding=0.02)
 
     def _show_corner(self, scene_pos=None):
         """Not while something is drawn, nor under the mouse: it would cover the image there."""
@@ -649,7 +655,7 @@ class ImagePanel(QtWidgets.QWidget):
     def draw_thumb(self):
         if self._frame is None or self.thumb is None:
             return
-        whole = self._rect == QtCore.QRectF(0, 0, *self.sensor_size)
+        whole = self._rect == QtCore.QRectF(*(self.field or (0, 0, *self.sensor_size)))
         if whole or self.thumb.roi is not None:
             self.thumb.set_image(self._frame, self._levels, full=whole and self.thumb.roi is None,
                                  gamma=self.curve.gamma)

@@ -32,7 +32,7 @@ from .devices import AXES, WORLD, check_power, mw_at_full
 from .finder import Finder
 from .link import Link
 from .rois import LiveTraces, moved, save_rois
-from .scan import ScanPlan, make_plan, snap_roi, waveforms
+from .scan import ScanPlan, line_shift, make_plan, snap_roi, waveforms
 from .stage import StageMap, depth, moves
 from .worker import BinPreview, scan_worker
 
@@ -334,17 +334,34 @@ class TwoPhotonEngine:
         """What the present settings give; what is wrong with them is in .errors."""
         try:
             scan = make_plan(self.cfg)
-            piezo = self.cfg["piezo"]
-            if drivers.is_simulated(self.cfg, "scanner") and not piezo["um_per_v"]:
-                piezo = {**piezo, "um_per_v": 40.0}
-            waveforms(scan, self.cfg["scanner"], piezo)
+            waveforms(scan, self.cfg["scanner"], self.cfg["piezo"])
         except ValueError as error:
             return None, Acquisition(self.cfg["acquisition"]["type"], errors=[str(error)])
         return scan, plan_acquisition(self.cfg, scan, self.wavelength_nm)
 
+    def set_line_offset(self, samples: int) -> None:
+        """Samples added to the start delay, so that the lines of both directions fit. At once in live view."""
+        self._not_recording("The line offset")
+        if int(self.cfg["digitizer"]["start_delay"]) + int(samples) < 0:
+            raise ValueError("The line offset would start the lines before their trigger.")
+        self.cfg["acquisition"]["line_offset"] = int(samples)
+        if self.state == "live":
+            self.commands.put(("line_offset", int(samples)))
+
+    def line_offset_from(self, images) -> int:
+        """The offset at which the two directions would fit in these images: of the running live view, without the flyback."""
+        first = int(self.cfg["scan"]["flyback_lines"])
+        shift, sure = max((line_shift(a, first) for a in images), key=lambda x: x[1], default=(0.0, 0.0))
+        if sure < 0.25:
+            raise RuntimeError("The images show too little to measure the line offset. Go to bright cells or average more frames.")
+        # one sample more moves the lines of one direction to the left and those of the other to the right
+        return int(self.cfg["acquisition"]["line_offset"]) + round(shift * float(self.cfg["digitizer"]["samples_per_pixel"]) / 2)
+
     def roi_from_drawing(self, *roi) -> list[int]:
-        """The imaging region that the scanner can do."""
-        return list(snap_roi(roi, self.cfg["scan"]))
+        """The imaging region that shows what was drawn: the lines of the flyback come on top."""
+        x, y, w, h = roi
+        top = max(0, y - int(self.cfg["scan"]["flyback_lines"]))
+        return list(snap_roi((x, top, w, y + h - top), self.cfg["scan"]))
 
     def _display(self, **extra) -> dict:
         d = self.cfg["display"]
@@ -385,7 +402,7 @@ class TwoPhotonEngine:
     def save_rois(self, path, images: dict | None = None) -> list:
         """The ROIs with the images on screen as reference."""
         scan, _ = self.plan()
-        roi, full = (scan.roi, scan.full) if scan else ((0, 0, 0, 0), (0, 0))
+        roi, full = (scan.shown, scan.full) if scan else ((0, 0, 0, 0), (0, 0))
         return save_rois(path, self.regions, roi, full, images, self._stage_info())
 
     def _stage_info(self) -> dict:
@@ -426,7 +443,7 @@ class TwoPhotonEngine:
             raise ValueError("\n".join(plan.errors))
         job = self._begin(scan, "live")
         self.state = "live"
-        self.commands.put(("start", {"run": job["run"], "plan": scan, "display": self._display(
+        self.commands.put(("start", {"run": job["run"], "plan": scan, "line_offset": self.cfg["acquisition"]["line_offset"], "display": self._display(
             regions=self._in_frame(scan), key=self.traces.key)}))
         return scan
 
@@ -459,7 +476,8 @@ class TwoPhotonEngine:
         self.state = "recording"
         self._reading_from = time.time() + 5
         first = plan.segments[0]
-        start = {"run": job["run"], "plan": scan, "rounds": plan.rounds, "part": self._part_spec(job, part),
+        start = {"run": job["run"], "plan": scan, "rounds": plan.rounds, "line_offset": self.cfg["acquisition"]["line_offset"],
+                 "part": self._part_spec(job, part),
                  "display": self._display(regions=self._in_frame(scan), key=self.traces.key)}
         if not plan.uses_z:
             start["segment"] = {"number": 0, "rounds": first.rounds, "skip": 0, "not_before": 0}
@@ -667,12 +685,12 @@ class TwoPhotonEngine:
         if r["error"]:
             problems.append(f"write error: {r['error']}")
         problems += job["errors"] if ended else []
-        images = None if r["mean"] is None else {s: r["mean"][:, k] for k, s in enumerate(self.channels)}
+        images = None if r["mean"] is None else {s: r["mean"][:, k, scan.flyback_lines:] for k, s in enumerate(self.channels)}
         try:
             stage, z = job["at_start"]["stage"], self._reference_of(plan, part)[2]
             if z is not None:
                 stage = {**stage, "position": {**stage["position"], "z_fine": z - float(stage["position"].get("z_coarse", 0.0))}}
-            save_rois(names["rois"], job["regions"], scan.roi, scan.full, images, stage,
+            save_rois(names["rois"], job["regions"], scan.shown, scan.full, images, stage,
                       "The reference images are the mean of " + ("this file." if z is None else f"the frames at z {z:g} µm (fine + coarse)."))
         except OSError as error:
             problems.append(f"ROIs and reference images: {error}")
@@ -693,7 +711,7 @@ class TwoPhotonEngine:
             "duration_s": round(part["rounds"] / scan.rate_hz, 6), "frames_per_channel": part["rounds"],
             "recording": {"file": part["index"] + 1, "of": len(plan.files), "first_stack_id": job["parts"][0]["names"]["stack"],
                           "first_frame": part["first"], "frames_per_channel": plan.rounds},
-            "acquisition": plan.kind, "scan": scan.to_dict(), "um_per_px": self.finder.um_per_px() or cfg["scan"]["um_per_px"],
+            "acquisition": plan.kind, "scan": {**scan.to_dict(), "line_offset": cfg["acquisition"]["line_offset"]}, "um_per_px": self.finder.um_per_px() or cfg["scan"]["um_per_px"],
             "files": {s: str(p) for s, p in zip(self.channels, names["bin"])},
             "segments": segments, "zseries": cfg["zseries"] if plan.uses_z else None,
             "at_start": job["at_start"], "changes": [{k: v for k, v in c.items() if k != "key"} for c in job["changes"]],

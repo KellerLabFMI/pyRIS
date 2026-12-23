@@ -14,7 +14,7 @@ from pyris.engine.twophoton.devices import WORLD, check_power, turn_lines
 from pyris.engine.twophoton.finder import Anchor
 from pyris.engine.twophoton.register import Picture, best_depth, find, move_for
 from pyris.engine.twophoton.rois import LiveTraces, load_rois, save_rois
-from pyris.engine.twophoton.scan import make_plan, snap_roi, waveforms
+from pyris.engine.twophoton.scan import line_shift, make_plan, snap_roi, waveforms
 from pyris.engine.twophoton.settings import TWOPHOTON
 from pyris.engine.twophoton.stage import ABOVE, BELOW, IN_PLANE, StageMap, moves
 
@@ -41,20 +41,42 @@ def test_region_is_what_the_scanner_can_do(cfg):
 
 
 def test_waveforms_stay_in_their_limits_and_close(cfg):
-    cfg["acquisition"].update(layers=3, layer_um=20)
+    cfg["acquisition"].update(layers=3, piezo_amplitude_v=1.0, piezo_offset_v=0.5)
     plan = make_plan(cfg)
-    with pytest.raises(ValueError, match="um_per_v"):
-        waveforms(plan, cfg["scanner"], cfg["piezo"])  # not guessed
+    assert plan.piezo_v == (0.5, 1.0, 1.5) and plan.layer_um == 0  # µm are not guessed
     cfg["piezo"]["um_per_v"] = 40.0
+    assert make_plan(cfg).layer_um == 20
     out = waveforms(plan, cfg["scanner"], cfg["piezo"])
     assert len(out["galvo_y"]) == len(out["piezo"]) == 1200
     lo, hi = cfg["scanner"]["galvo_v"]
     assert out["galvo_y"].min() >= lo - 1e-9 and out["galvo_y"].max() <= hi + 1e-9
-    assert np.allclose([out["piezo"][399], out["piezo"][799], out["piezo"][1199]], [0, 0.5, 1.0])
+    assert np.allclose([out["piezo"][399], out["piezo"][799], out["piezo"][1199]], [0.5, 1.0, 1.5])
     assert abs(out["piezo"][0] - out["piezo"][-1]) < 0.01  # played again and again: no jump
-    cfg["piezo"]["limit_v"] = [0, 0.8]
-    with pytest.raises(ValueError, match="piezo"):
-        waveforms(plan, cfg["scanner"], cfg["piezo"])
+
+
+def test_piezo_outside_its_limits_is_refused(cfg):
+    a = cfg["acquisition"]
+    for wrong in ({"layers": 5}, {"layers": 0}, {"layers": 4, "piezo_amplitude_v": 9.0, "piezo_offset_v": 1.5},
+                  {"layers": 2, "piezo_amplitude_v": 0.0}, {"layers": 1, "piezo_offset_v": -0.1}):
+        cfg["acquisition"] = {**a, **wrong}
+        with pytest.raises(ValueError, match="iezo"):
+            make_plan(cfg)
+    cfg["acquisition"] = {**a, "layers": 1, "piezo_offset_v": 2.5, "piezo_amplitude_v": 9.0}
+    assert make_plan(cfg).piezo_v == (2.5,)  # one layer: the amplitude does not count
+
+
+@pytest.mark.parametrize("offset", [-40, -7, 0, 12, 60])
+def test_line_offset_is_measured(cfg, offset):
+    from pyris.drivers.digitizer.simulated import SimulatedDigitizer
+    cfg["simulation"].update(speed=1000, tissue_at=[0, 0, -150, 0])
+    d = SimulatedDigitizer(cfg)
+    d.open()
+    d.set_line_offset(offset)
+    d.start(make_plan(cfg))
+    image = np.mean([d.read(1)[1][0] for _ in range(4)], axis=0)
+    shift, sure = line_shift(image[cfg["scan"]["flyback_lines"] + 1:], 1)
+    assert sure > 0.25
+    assert abs(offset + shift * cfg["digitizer"]["samples_per_pixel"] / 2) <= 2
 
 
 def test_every_second_line_is_turned():
@@ -205,6 +227,7 @@ def test_ini_has_the_keys_of_the_present_program(cfg, tmp_path):
     cfg["acquisition"]["layers"] = 4
     write_ini(tmp_path / "a.ini", ini_values(cfg, make_plan(cfg), "ch525", 1e9, {"note": 'a="b"\nc'}))
     lines = (tmp_path / "a.ini").read_text().splitlines()
+    assert 'piezo.amplitude="4"' in lines and 'pyris.piezo_offset_v="0"' in lines
     assert 'piezo.nbrlayers="4"' in lines and all(line.count("=") == 1 for line in lines)
     ini = read_ini(tmp_path / "a.ini")
     assert ini["CRS.noScanLines"] == "400" and ini["name"] == "525" and float(ini["pyris.framerate_per_layer_hz"]) == 10
@@ -226,7 +249,11 @@ def test_bin_recording_is_found_and_played_by_layer(cfg, tmp_path):
     assert [r["base"] for r in found] == ["S1-T5"] and set(found[0]["channels"]) == {"ch525", "ch610"}
     m = BinMovie(tmp_path / "S1-T5_ch525.bin", layer=1)
     assert m.n == 3 and m.fps == plan.rate_hz and m.frame(2).max() == 5 and m.blank.tolist() == [False, True, False]
-    assert m.sensor_region() == [100, 40, 64, 160] and m.full_field() == [750, 400]
+    assert m.sensor_region() == [100, 54, 64, 146] and m.full_field() == [750, 400]  # without the lines of the flyback
+    assert m.frame(0).shape == (m.height, m.width) == (146, 64) and next(iter(m.rows([0], 140, 146))).shape == (6, 64)
+    ini = tmp_path / "S1-T5_ch525.ini"
+    ini.write_text("\n".join(x for x in ini.read_text().splitlines() if "flyback" not in x))
+    assert BinMovie(tmp_path / "S1-T5_ch525.bin").frame(0).shape == (160, 64)  # a file that does not say it is shown whole
 
 
 def test_rois_and_reference_image_come_back(tmp_path):

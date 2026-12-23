@@ -8,6 +8,7 @@ from ...engine.twophoton.devices import WORLD, Digitizer
 
 PER_UM3 = 1 / 45_000  # cells in the tissue
 BOX = 1200.0  # the tissue repeats itself after this many µm
+UM_PER_V = 10.0  # of the simulated piezo, if the rig file does not say it
 LIGHT_LENGTH = 130.0  # µm in which the light is reduced to 1/e
 
 
@@ -54,7 +55,7 @@ class SimulatedDigitizer(Digitizer):
     def _look(self, w, layer):
         """Background and the cells in view, for the place where the stage is. Kept until it moves."""
         tx, ty, tz, turn = self.cfg["simulation"]["tissue_at"]
-        depth = w["z_fine"] + w["z_coarse"] + layer * self.plan.layer_um - tz
+        depth = w["z_fine"] + w["z_coarse"] + self.plan.piezo_v[layer] * (self.cfg["piezo"]["um_per_v"] or UM_PER_V) - tz
         key = (round(w["x"], 1), round(w["y"], 1), round(depth, 1), round(w["rotation"], 1))
         if self._seen.get(layer, (None,))[0] == key:
             return self._seen[layer][1:]
@@ -105,6 +106,8 @@ class SimulatedDigitizer(Digitizer):
                 elif self.red[n]:
                     f[where] += 1.3 * shape
             f *= np.float32(900 * light * gain * tuned)
+            if self.line_offset != self.cfg["simulation"]["line_offset"]:
+                f = self._out_of_line(f)
             f[:plan.flyback_lines] = f[:plan.flyback_lines][::-1] * 0.6
             h, v = plan.shape
             k = (7 * i + 3 * c) % 97
@@ -114,6 +117,17 @@ class SimulatedDigitizer(Digitizer):
             f += noise * np.sqrt(f * np.float32(18 * max(gain, 0.05)) + 25)
             np.clip(f, -32768, 32767, out=f)
             out[c] = f
+        return out
+
+    def _out_of_line(self, f):
+        """The first pixel comes too early or too late: to one side in one direction, to the other side in the other."""
+        by = (self.line_offset - self.cfg["simulation"]["line_offset"]) / float(self.cfg["digitizer"]["samples_per_pixel"])
+        w, out = f.shape[1], np.empty_like(f)
+        for first, d in ((0, by), (1, -by)):
+            x = np.clip(np.arange(w) + d, 0, w - 1)
+            i = np.minimum(x.astype(int), w - 2)
+            t = (x - i).astype(np.float32)
+            out[first::2] = f[first::2, i] * (1 - t) + f[first::2, i + 1] * t
         return out
 
     def stop(self):

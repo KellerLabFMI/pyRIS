@@ -205,7 +205,11 @@ class BinMovie(Movie):
             self.layers = 1
         self.layer = min(int(layer), self.layers - 1)
         self._bin = BinReader(self.path, self.layers, self.layer)
+        self.skip = (self._region("flyback_lines") or [0])[0]  # first lines, not part of the image. Older files do not say it
         self.height, self.width = self._bin.shape
+        if not 0 <= self.skip < self.height:
+            self.skip = 0
+        self.height -= self.skip
         self.n = self._bin.n
         if self._bin.left_over:
             self.problems.append(f"{self.path.name} ends inside a frame ({self._bin.left_over} extra bytes)")
@@ -236,16 +240,17 @@ class BinMovie(Movie):
             return None
 
     def sensor_region(self) -> list[int] | None:
-        return self._region("roi_x0", "roi_y0", "roi_width", "roi_height")
+        r = self._region("roi_x0", "roi_y0", "roi_width", "roi_height")
+        return r and [r[0], r[1] + self.skip, r[2], r[3] - self.skip]
 
     def full_field(self) -> list[int] | None:
         return self._region("full_width", "full_height")
 
     def frame(self, i: int) -> np.ndarray:
-        return self._bin.frame(i)
+        return self._bin.frame(i)[self.skip:]
 
     def rows(self, indices, y0: int, y1: int):
-        yield from self._bin.rows(indices, y0, y1)
+        yield from self._bin.rows(indices, y0 + self.skip, y1 + self.skip)
 
 
 class Recording:

@@ -61,6 +61,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("scanner", "shutter_line"), "Shutter line"),
             F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
             F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
+            F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
             F(("piezo", "retrace_lines"), "Piezo moves within", "int", lo=1, hi=1000, suffix=" lines")]),
         ("Digitizer", ("digitizer",), RESTART, [
             F(("digitizer", "resource"), "FPGA card"), F(("digitizer", "bitfile"), "Bitfile"),

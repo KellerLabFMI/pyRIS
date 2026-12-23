@@ -6,7 +6,8 @@
 Only the display may skip frames. A frame that the digitizer lost is written as a blank one, so that all others stay at
 their time; blank frames are marked in <file>_frames.csv.
 
-Commands: ("open",) ("start", job) ("segment", {...}) ("part", {...}) ("grab", {...}) ("display", {...}) ("stop",) ("quit",)
+Commands: ("open",) ("start", job) ("segment", {...}) ("part", {...}) ("grab", {...}) ("line_offset", samples)
+("display", {...}) ("stop",) ("quit",)
 """
 
 from __future__ import annotations
@@ -130,6 +131,8 @@ class Display:
             h, w = self.plan.shape
             for region in d["regions"]:  # in pixels of the frame
                 y0, y1, mask = region.mask(h, w, stamp=0)
+                hidden = max(0, self.plan.flyback_lines - y0)  # not part of the image
+                y0, mask = y0 + hidden, mask[hidden:]
                 cols = np.flatnonzero(mask.any(axis=0))
                 if not len(cols):
                     self.jobs.append(None)
@@ -188,6 +191,7 @@ class Run:
     def start(self):
         self.scanner.start(self.plan)
         self.scanner.set_shutter(True)
+        self.digitizer.set_line_offset(self.job.get("line_offset", 0))
         self.digitizer.start(self.plan)
 
     def arm(self, s: dict) -> None:
@@ -329,6 +333,8 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
                         tell("running", {"run": data["run"]})
                     elif run is not None and kind == "segment":
                         run.arm(data)
+                    elif run is not None and kind == "line_offset":
+                        run.digitizer.set_line_offset(data)
                     elif run is not None and kind == "grab":
                         run.take(data)
                     elif run is not None and kind == "part":

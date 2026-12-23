@@ -21,7 +21,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Terminal of the NI board that gets the line pulses (`scanner.line_clock_in`)
 - [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and
       the lines it needs to fly back (`scan.flyback_lines`)
-- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`)
+- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Is the amplitude of the present
+      program (9 V) the way from the first to the last layer, as pyRIS takes it? Its code does not say. It has no offset
 - [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
       (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
@@ -35,7 +36,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 **To check with the real devices**
 
-- [ ] Images: both scan directions in line (`digitizer.start_delay`), first line at the start of the frame, no lost frames
+- [ ] Images: both scan directions in line (*Line offset* on the Acquire page, then into
+      `digitizer.start_delay`), also when the offset is changed in live view, first line at the start of the frame, no lost frames
       over a long recording
 - [ ] Shutter closes with Stop, at the end, and when the program is closed; PMTs off and power at 0 after closing
 - [ ] *Find reference* in real tissue: move the stage by a known way and compare. It was only tested on simulated tissue

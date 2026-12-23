@@ -209,10 +209,15 @@ New are:
 
 - **Laser and detectors**: wavelength and shutter of the tuneable laser, laser power (half-wave plate on a rotation stage, or
   a Pockels cell), gain and on/off of each PMT, power of the opto laser. Too much power or gain is refused, not reduced.
-- **Acquisition**: time series, z series, or both (whole stacks repeated, or a time series at each depth), with up to 8 piezo
+- **Acquisition**: time series, z series, or both (whole stacks repeated, or a time series at each depth), with 1 to 4 piezo
   layers. Start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the
   depth. Long recordings continue in a new file after 5 minutes, or the time you enter.
+- **Piezo and lines**: number of piezo layers, amplitude (volts from the first to the last layer) and offset (volts of the first
+  layer; with one layer the piezo stands there). Volts outside the limits of the setup are refused. *Line offset* brings the
+  two scan directions in line, by hand or with *Measure*, also during live view.
 - **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
+  The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
+  not in the reference images; `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
 - **Stage**: position and steps of every axis, *Set origin*, and saved locations on a map. A small arrow beside a location
   says that it is above or below the present plane. **z is fine + coarse z.** Every *go to* moves fine z only; coarse z is
   moved by hand only. To put the objective back after adding water: *keep this z*, lift with coarse z, lower it roughly,

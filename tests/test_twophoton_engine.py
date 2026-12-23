@@ -73,8 +73,8 @@ def test_time_series_in_several_files(engine):
             assert float(read_ini(p.replace(".bin", ".ini"))["pyris.framerate_hz"]) == 200
         back = load_rois(e_folder(e) / f"{m['base']}_rois.json")
         mean = np.mean([BinReader(m["files"]["ch525"]).frame(i) for i in range(m["frames_per_channel"])], axis=0)
-        assert back["regions"] == e.regions and back["roi"] == (200, 100, 128, 80)
-        assert np.abs(back["images"]["ch525"][0].astype(float) - np.clip(mean, 0, None)).max() < 1  # the reference
+        assert back["regions"] == e.regions and back["roi"] == (200, 114, 128, 66)  # without the flyback
+        assert np.abs(back["images"]["ch525"][0].astype(float) - np.clip(mean[14:], 0, None)).max() < 1  # the reference
     assert e.world[WORLD.index("shutter")] == 0
 
 
@@ -126,6 +126,29 @@ def stacks_with_layers(e):
     assert BinReader(m["files"]["ch610"], 2).n == 20 and m["scan"]["layers"] == 2
     assert read_ini(m["files"]["ch525"].replace(".bin", ".ini"))["piezo.nbrlayers"] == "2"
     assert len(load_rois(e_folder(e) / f"{m['base']}_rois.json")["images"]["ch525"]) == 2
+
+
+def test_line_offset_in_live_view_and_in_the_files(tmp_path):
+    e = TwoPhotonEngine(make(tmp_path, line_offset=20))
+    try:
+        e.wait_ready()
+        e.start_recording()
+        time.sleep(0.1)
+        with pytest.raises(RuntimeError):
+            e.set_line_offset(5)
+        e.wait_idle(20)
+        e.set_line_offset(20)
+        with pytest.raises(ValueError):
+            e.set_line_offset(-100_000)
+        e.start_recording()
+        assert e.wait_idle(20)["problems"] == []
+        m = details(e)
+        ini = read_ini(m["files"]["ch525"].replace(".bin", ".ini"))
+        assert m["scan"]["line_offset"] == 20 and ini["pyris.line_offset"] == "20" and ini["CRS.startdelay"] == "2532"
+        with pytest.raises(RuntimeError, match="too little"):
+            e.line_offset_from([np.random.default_rng(0).normal(size=(80, 128))])
+    finally:
+        e.shutdown()
 
 
 def test_time_series_at_each_depth_and_stop(engine):
@@ -377,7 +400,7 @@ def test_window(tmp_path, rig):
         w.nav.setCurrentRow(PAGES.index("Playback"))
         until(lambda: w.playback._rec is not None and w.playback._frames)
         r = w.playback.regions[0]
-        assert (r.x, r.y) == (20, 20)  # from the corner of the imaged region
+        assert (r.x, r.y) == (20, 6)  # from the corner of the image, 14 lines below that of the region
         w.nav.setCurrentRow(0)
         w.rois.set_regions([])
         w.rois.load(next(e_folder(e).glob("*_rois.json")))

@@ -31,8 +31,12 @@ scanner:
   resonant_amplitude_v: 4.5
 
 piezo:
-  um_per_v: null  # present amplitude: 8 V for all layers
+  um_per_v: null  # only to show the distance of the layers in µm
   retrace_lines: 150
+
+acquisition:
+  piezo_amplitude_v: 8.0  # first to last layer, as in the present program
+  piezo_offset_v: 0.0
 
 digitizer:
   resource: RIO0

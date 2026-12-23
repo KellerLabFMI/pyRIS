@@ -48,11 +48,11 @@ TWOPHOTON: dict = {
         "shutter_open_ms": 20,
     },
     "piezo": {
-        "max_layers": 8,
-        "um_per_v": None,
-        "limit_v": [0.0, 10.0],
-        "range_um": 400.0,
+        "max_layers": 4,
+        "um_per_v": None,  # only to show the distance of the layers in µm
+        "limit_v": [0.0, 10.0],  # refused outside
         "retrace_lines": 150,  # it reaches the next layer within this many lines
+        "settle_ms": 50,  # before the scan starts, after the piezo was somewhere else
     },
     "digitizer": {
         "resource": "RIO0",
@@ -122,7 +122,9 @@ TWOPHOTON: dict = {
         "duration_s": 300.0,
         "roi": None,  # [x0, y0, width, height] in pixels of the full field
         "layers": 1,  # planes that the piezo visits in turn, frame by frame
-        "layer_um": 15.0,
+        "piezo_amplitude_v": 4.0,  # from the first to the last layer
+        "piezo_offset_v": 0.0,  # first layer; without layers the piezo stands there
+        "line_offset": 0,  # samples added to digitizer.start_delay: brings the two scan directions in line
         "average": 4,  # frames averaged for the display
     },
     "zseries": {
@@ -160,6 +162,7 @@ TWOPHOTON: dict = {
         "lose_frames": [],  # frame numbers that the simulated digitizer does not deliver (tests)
         "not_connected": [],  # kinds of devices that cannot be opened (tests)
         "stage_um_per_s": 1500.0,
+        "line_offset": 0,  # the offset at which the simulated lines are in line (tests)
         "tissue_at": [0.0, 0.0, 0.0, 0.0],  # x, y, z, turn: the mouse is mounted differently (tests, trying it out)
         "speed": 1.0,  # faster than real time (tests)
     },
