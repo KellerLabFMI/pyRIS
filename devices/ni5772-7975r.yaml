@@ -1,0 +1,8 @@
+# FPGA card PXIe-7975R with an NI 5772, as rig4 has it. The bitfile is on the setup's PC (digitizer.bitfile in rig.yaml).
+name: NI 5772 on PXIe-7975R
+kind: digitizer
+driver: iris_fpga
+automatic: false  # used only where a rig file names it
+settings:
+  digitizer:
+    signature: 41C1AAB65C2D85D2F1836454B116DE6F  # of Iris-Rig4_FPGATarget_5772DFT2chnew_1bZOHz2KPv0.lvbitx

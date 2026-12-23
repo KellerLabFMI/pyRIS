@@ -9,9 +9,10 @@ import yaml
 from pyris import drivers, rigs
 from pyris.engine import profiles
 from pyris.engine.camera import Camera
-from pyris.engine.config import DEFAULTS, complete, installed_cameras, load_config
+from pyris.engine.config import DEFAULTS, complete, defaults, installed_cameras, load_config
 from pyris.engine.engine import Engine
 from pyris.engine.laser import Laser
+from pyris.engine.twophoton import devices as twophoton
 from pyris.engine.waveforms import OutputLines
 
 
@@ -47,18 +48,28 @@ def lab(tmp_path, monkeypatch):
 
 
 def test_every_driver_and_device_file_can_be_used():
-    for kind, base in (("camera", Camera), ("laser", Laser)):
+    for kind, base in (("camera", Camera), ("laser", Laser), ("scanner", twophoton.Scanner), ("digitizer", twophoton.Digitizer),
+                       ("detector", twophoton.Detector), ("imaging_laser", twophoton.ImagingLaser),
+                       ("power", twophoton.Power), ("stage", twophoton.Stage)):
         assert all(issubclass(drivers.load(kind, n), base) for n in drivers.drivers(kind))
     for kind in drivers.KINDS:
         assert drivers.load(kind, "simulated").simulated
     known = drivers.devices()
     assert known
     for d in known.values():
-        cfg = cfg_with()
-        drivers.apply(cfg, d.id)  # its settings go into sections that exist
+        # its settings go into sections that exist; the opto lasers are on both kinds of setups
+        engines = [e for e in ("widefield", "twophoton") if all(k == "camera" or k in defaults(e) for k in d.settings)
+                   and d.kind in defaults(e)["hardware"]]
+        assert engines, d.id
+        have = {}
+        for e in engines:
+            cfg = complete(copy.deepcopy(defaults(e)))
+            drivers.apply(cfg, d.id)
+            for section in d.settings:
+                have.setdefault(section, set()).update(
+                    DEFAULTS["cameras"][0] if section == "camera" else defaults(e)[section])
         for section, values in d.settings.items():
-            have = DEFAULTS["cameras"][0] if section == "camera" else DEFAULTS[section]
-            assert not set(values) - set(have), d.id
+            assert not set(values) - have[section], d.id
 
 
 def test_swapped_device_is_found_with_its_own_settings(lab):
@@ -117,17 +128,19 @@ def test_every_setup(name):
     rig = rigs.rigs()[name]
     assert rig.title and (rig.path.parent / "TODO.md").exists()
     cfg = load_config(rig.path)
-    assert cfg["optics_file"] == f"rigs/{name}/optics.yaml"
-    assert cfg["calibration"]["file"] == f"rigs/{name}/galvo_calibration.yaml"
+    if rig.engine != "twophoton":
+        assert cfg["optics_file"] == f"rigs/{name}/optics.yaml"
+        assert cfg["calibration"]["file"] == f"rigs/{name}/galvo_calibration.yaml"
     if not rig.available:
         assert not rig.ready and "not written yet" in rigs.why_not(rig)
         return
-    OutputLines.from_config(cfg)
-    for kind in drivers.KINDS:
+    if rig.engine == "widefield":
+        OutputLines.from_config(cfg)
+    for kind in drivers.kinds(cfg):
         drivers._candidates(cfg, kind)  # a device that does not exist is an error
 
 
-@pytest.mark.parametrize("name", [r.id for r in rigs.rigs().values() if r.available])
+@pytest.mark.parametrize("name", [r.id for r in rigs.rigs().values() if r.engine == "widefield"])
 def test_every_setup_records_with_simulated_devices(name, tmp_path):
     rig = rigs.rigs()[name]
     cfg = load_config(rig.path)
@@ -163,7 +176,9 @@ def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path):
     d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-wf-1c"))
     assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()  # wiring not entered
     d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-2p"))
-    assert not d.open_btn.isEnabled() and "two-photon engine" in d.info._label.text()
+    assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()
+    d.rig_box.setCurrentIndex(d.rig_box.findData("rig8-fiber"))
+    assert not d.open_btn.isEnabled() and "photometry engine" in d.info._label.text()
     d.deleteLater()
     app.processEvents()
 

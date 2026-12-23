@@ -105,6 +105,9 @@ TWOPHOTON: dict = {
         "tolerance": 1.0,
         "plane_um": 5.0,  # on the map, a location within this distance is in the present plane
         "timeout_s": 30.0,
+        "backlash_um": 10.0,  # play: every go-to ends with a move of this length from above (searching: also in x and y)
+        "max_goto_um": 500.0,  # a go-to moves only fine z; a depth farther away is refused: bring coarse z nearer first
+        "calibration_um": 30.0,  # moved in x and y to measure how the image moves with the stage
         "steps_um": [1, 5, 10, 50, 100, 500],
     },
     "laser": {
@@ -123,7 +126,7 @@ TWOPHOTON: dict = {
         "average": 4,  # frames averaged for the display
     },
     "zseries": {
-        "start_um": None,  # positions of the fine z axis, as the stage counts them
+        "start_um": None,  # fine + coarse z, as the stage counts them; only fine z moves
         "stop_um": None,
         "step_um": 5.0,
         "frames": 20,  # per depth
@@ -157,6 +160,7 @@ TWOPHOTON: dict = {
         "lose_frames": [],  # frame numbers that the simulated digitizer does not deliver (tests)
         "not_connected": [],  # kinds of devices that cannot be opened (tests)
         "stage_um_per_s": 1500.0,
+        "tissue_at": [0.0, 0.0, 0.0, 0.0],  # x, y, z, turn: the mouse is mounted differently (tests, trying it out)
         "speed": 1.0,  # faster than real time (tests)
     },
 }

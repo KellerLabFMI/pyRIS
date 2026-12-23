@@ -26,6 +26,10 @@ hardware = [
 photometrics = [
     "pyvcam",
 ]
+# For the two-photon setups. Also needs the NI R Series / FlexRIO driver (NI-RIO) installed on the computer.
+twophoton = [
+    "nifpga",
+]
 
 [project.scripts]
 pyris = "pyris.main:main"

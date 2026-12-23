@@ -30,7 +30,7 @@ class StageMapView(QtWidgets.QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setMinimumHeight(170)
+        self.setMinimumHeight(150)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
         self.map, self.now, self.field, self.selected, self.plane = StageMap(), {}, (100.0, 100.0), None, 5.0
         self._places = []
@@ -81,9 +81,18 @@ class StageMapView(QtWidgets.QWidget):
         p.setPen(pg.mkPen(t.accent, width=2))
         p.drawRect(QtCore.QRectF(-w / 2, -h / 2, w, h))
         p.restore()
-        for i, s in enumerate(self.map.locations):
+        names = []  # (point, names) of places that are drawn at the same point
+        for s in self.map.locations:
             c = at(s.at.get("x", 0.0), s.at.get("y", 0.0))
-            self._places.append(c)
+            same = next((n for n in names if math.hypot(n[0].x() - c.x(), n[0].y() - c.y()) < 9), None)
+            same[1].append(s.name) if same else names.append((c, [s.name]))
+        words, order = [], list(enumerate(self.map.locations))
+        if self.selected is not None and self.selected < len(order):
+            order.insert(0, order.pop(self.selected))  # its name comes first
+        self._places = [None] * len(order)
+        for i, s in order:
+            c = at(s.at.get("x", 0.0), s.at.get("y", 0.0))
+            self._places[i] = c
             where = StageMap.direction(s, self.now, self.plane)
             on = i == self.selected
             p.setPen(pg.mkPen(t.accent if on else t.text, width=2))
@@ -98,16 +107,25 @@ class StageMapView(QtWidgets.QWidget):
                 p.drawLine(QtCore.QPointF(x, tip + back), QtCore.QPointF(x + 3, tip))
                 p.drawLine(QtCore.QPointF(x + 6, tip + back), QtCore.QPointF(x + 3, tip))
                 x += 11
-            p.setPen(pg.mkPen(t.accent if on else t.text2))
-            m = p.fontMetrics()
-            if x + m.horizontalAdvance(s.name) > self.width() - 4:
-                x = c.x() - 9 - m.horizontalAdvance(s.name)
-            p.drawText(QtCore.QPointF(x, c.y() + m.ascent() / 2 - 1), s.name)
+            group = next(n for _, n in names if s.name in n)
+            if on or (group[0] == s.name and self._name(self.selected) not in group):
+                text = s.name + (f" +{len(group) - 1}" if len(group) > 1 else "")
+                p.setPen(pg.mkPen(t.accent if on else t.text2))
+                m = p.fontMetrics()
+                if x + m.horizontalAdvance(text) > self.width() - 4:
+                    x = c.x() - 9 - m.horizontalAdvance(text)
+                room = QtCore.QRectF(x, c.y() - m.height() / 2, m.horizontalAdvance(text), m.height())
+                if not any(room.intersects(w) for w in words):  # else the name is in the list and in the tooltip
+                    words.append(room)
+                    p.drawText(QtCore.QPointF(x, c.y() + m.ascent() / 2 - 1), text)
         bar = next(b for e in range(7) for b in (10 ** e, 2 * 10 ** e, 5 * 10 ** e) if b / k > 36)
         y = self.height() - 10
         p.setPen(pg.mkPen(t.text2, width=2))
         p.drawLine(QtCore.QPointF(10, y), QtCore.QPointF(10 + bar / k, y))
         p.drawText(QtCore.QPointF(10, y - 6), f"{bar:,} µm")
+
+    def _name(self, i) -> str | None:
+        return self.map.locations[i].name if i is not None and i < len(self.map.locations) else None
 
     def _near(self, pos):
         d = [(math.hypot(c.x() - pos.x(), c.y() - pos.y()), i) for i, c in enumerate(self._places)]
@@ -151,7 +169,20 @@ class StagePanel(theme.Panel):
                   "z_fine": ("arrow-up", "arrow-down", "up, away from the tissue", "down, deeper"),
                   "z_coarse": ("arrow-up", "arrow-down", "up, away from the tissue", "down, deeper"),
                   "rotation": ("rotate-left", "rotate-right", "to the left", "to the right")}
+        at_z = min((i for i, a in enumerate(self.axes) if a.startswith("z")), default=None)
+        if at_z is not None:  # fine and coarse together, above the two
+            self.values["z"] = theme.label("–", "numbers")
+            self.values["z"].setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+            self.values["z"].setToolTip("Fine and coarse z together. Saved locations and the depths of a z series are counted "
+                                        "in this z.")
+            self.keep = theme.icon_button("set-here", "Keep this z, to come back to it exactly: for example before the objective "
+                                          "is lifted for water", lambda: self._try(engine.keep_z))
+            self.back = theme.icon_button("go-to", "", lambda: self._try(engine.go_to_z))
+            grid.addWidget(theme.label("z (fine + coarse)"), at_z, 0)
+            for c, w in enumerate((self.values["z"], self.keep, self.back)):
+                grid.addWidget(w, at_z, c + 1)
         for r, a in enumerate(self.axes):
+            r += at_z is not None and r >= at_z
             less, more, words_less, words_more = arrows[a]
             value = self.values[a] = theme.label("–", "numbers")
             value.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
@@ -206,17 +237,28 @@ class StagePanel(theme.Panel):
     def update_state(self):
         link = self.engine.links["stage"]
         shown = self.engine.shown_position()
+        if shown and "z" in self.values:
+            shown["z"] = depth(shown)
         for a, w in self.values.items():
             text = number(shown.get(a), a)
             if w.text() != text:
                 w.setText(text)
         if shown:
-            self.depth.setText(f"Depth (fine + coarse z) {depth(shown):,.1f} µm")
+            kept = self.engine.map.kept_z
+            if kept is None:
+                self.depth.setText("No z kept")
+            else:
+                by = kept - depth(self.engine.position())
+                there = f"{number(kept - depth(self.engine.map.origin))}"
+                self.depth.setText(f"Kept z {there}, " + ("here" if abs(by) < 0.1 else f"{abs(by):,.1f} µm {'deeper' if by > 0 else 'higher'}"))
         else:
             self.depth.setText("Not connected" if link.answered else "Connecting", detail=link.error)
-        free = link.connected and self.engine.state != "recording"
+        free = link.connected and self.engine.state != "recording" and not self.engine.finder.busy
         for b in (*self.buttons, self.origin):
             b.setEnabled(free)
+        if "z" in self.values:
+            self.keep.setEnabled(free)
+            self.back.setEnabled(free and self.engine.map.kept_z is not None)
         self.stop.setEnabled(link.connected)
 
 
@@ -226,6 +268,17 @@ class LocationsPanel(theme.Panel):
         self.engine, self.problem = engine, problem
         v = self.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
+        self.source = QtWidgets.QComboBox()
+        self.source.addItem("Of this setup", "own")
+        self.source.addItem("Of the loaded file", "file")
+        self.source.setToolTip("The locations saved here, or everything that was saved with the loaded ROIs: its reference, "
+                               "its locations and ROIs, and the other recordings of the same mouse and day")
+        self.source.currentIndexChanged.connect(lambda: self.fill())
+        self.source.setVisible(False)
+        v.addWidget(self.source)
+        self.hint = theme.Status(short=True)
+        self.hint.setVisible(False)
+        v.addWidget(self.hint)
         self.view = StageMapView()
         self.view.chosen.connect(lambda i: self.table.selectRow(i))
         v.addWidget(self.view, 2)
@@ -248,15 +301,19 @@ class LocationsPanel(theme.Panel):
         self.save.clicked.connect(self._save)
         self.go = QtWidgets.QPushButton("Go to")
         self.go.setIcon(theme.own_icon("go-to"))
-        self.go.setToolTip("Move the stage to the selected location. Upward moves come first and downward moves last.")
+        self.go.setToolTip("Move the stage to the selected location. Its z is reached with fine z alone, coarse z never "
+                           "moves by itself. Upward moves come first and downward moves last.")
         self.go.clicked.connect(self._go)
+        self.go_z = QtWidgets.QPushButton("Only z")
+        self.go_z.setToolTip("Go to the z of the selected location (fine + coarse), with fine z alone. x, y and rotation stay.")
+        self.go_z.clicked.connect(lambda: self._go(only_z=True))
         self.delete = QtWidgets.QPushButton()
         self.delete.setIcon(icon("trash"))
         self.delete.setFixedWidth(40)
         self.delete.setToolTip("Delete the selected location from the list")
         self.delete.setAccessibleName("Delete location")
         self.delete.clicked.connect(self._delete)
-        v.addLayout(theme.side_by_side((self.save, 1), (self.go, 1), (self.delete, 0)))
+        v.addLayout(theme.side_by_side((self.save, 1), (self.go, 1), (self.go_z, 1), (self.delete, 0)))
         self.fill()
 
     def selected(self):
@@ -264,15 +321,19 @@ class LocationsPanel(theme.Panel):
         return rows[0].row() if rows else None
 
     def fill(self, select=None):
-        m = self.engine.map
+        self.map = self._map()
+        m, own = self.map, self.own
         self.table.blockSignals(True)
+        if select is None:
+            self.table.clearSelection()
         self.table.setRowCount(len(m.locations))
         for i, s in enumerate(m.locations):
             at = m.relative(s.at)
             for c, text in enumerate((s.name, f"{at.get('x', 0):,.0f}", f"{at.get('y', 0):,.0f}", f"{depth(at):,.0f}")):
                 item = QtWidgets.QTableWidgetItem(text)
-                if c:
+                if c or not own:
                     item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
+                if c:
                     item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(i, c, item)
         self.table.blockSignals(False)
@@ -280,11 +341,28 @@ class LocationsPanel(theme.Panel):
             self.table.selectRow(select)
         self.update_state()
 
+    @property
+    def own(self) -> bool:
+        return self.source.currentData() == "own"
+
+    def _map(self) -> StageMap:
+        """What the list and the map show."""
+        e = self.engine
+        return e.map if self.own else StageMap(None, e.map.origin, e.finder.places())
+
+    def file_loaded(self):
+        """Another file, or its reference was found."""
+        there = bool(self.engine.finder.places())
+        self.source.setVisible(there)
+        self.source.setCurrentIndex(1 if there else 0)
+        self.fill()
+
     def _save(self):
         try:
             self.engine.save_location()
         except Exception as error:
             return self.problem(str(error))
+        self.source.setCurrentIndex(0)
         self.fill(select=len(self.engine.map.locations) - 1)
 
     def _renamed(self, item):
@@ -295,17 +373,17 @@ class LocationsPanel(theme.Panel):
                 self.problem(str(error))
             self.fill(select=item.row())
 
-    def _go(self):
+    def _go(self, _checked=False, only_z=False):
         i = self.selected()
         if i is not None:
             try:
-                self.engine.go(self.engine.map.locations[i].at)
+                self.engine.go_to(self.map.locations[i].at, only_z)
             except Exception as error:
                 self.problem(str(error))
 
     def _delete(self):
         i = self.selected()
-        if i is not None:
+        if i is not None and self.own:
             self.engine.map.remove(i)
             self.table.clearSelection()
             self.fill()
@@ -313,10 +391,16 @@ class LocationsPanel(theme.Panel):
     def update_state(self):
         e = self.engine
         scan = e.cfg["scan"]
-        field = (scan["pixels"] * scan["um_per_px"][0], scan["lines"] * scan["um_per_px"][1])
+        um = e.finder.um_per_px() or scan["um_per_px"]
+        field = (round(scan["pixels"] * um[0]), round(scan["lines"] * um[1]))
+        known = self.own or e.finder.anchor is not None
+        self.hint.setVisible(not known)
+        if not known:
+            self.hint.set("warning", "As saved. First find the reference")
         i = self.selected()
-        self.view.show_map(e.map, e.position(), field, i, float(e.cfg["stage"]["plane_um"]))
-        ready = e.links["stage"].connected
+        self.view.show_map(self.map, e.position(), field, i, float(e.cfg["stage"]["plane_um"]))
+        ready = e.links["stage"].connected and not e.finder.busy
         self.save.setEnabled(ready)
-        self.go.setEnabled(ready and i is not None and e.state != "recording")
-        self.delete.setEnabled(i is not None)
+        for b in (self.go, self.go_z):
+            b.setEnabled(ready and known and i is not None and e.state != "recording")
+        self.delete.setEnabled(i is not None and self.own)

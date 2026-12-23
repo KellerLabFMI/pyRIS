@@ -1,27 +1,51 @@
 # rig4-2p: to do
 
-Needs the two-photon engine, which is not written yet. The program lists this setup but cannot start it.
+The two-photon engine and its window work with simulated devices. The drivers for the real ones are written from the
+lab's present program (Iris) and from manuals; **none of them has run on hardware yet**. What the program does not know it
+refuses to guess: the device then stays "not found", with the missing setting in words.
 
-The list of setups named rig4-2p twice; there is one folder until it is clear what the second one is.
+**To confirm**
 
-**Hardware**
+- [ ] Resonant scanner: 8 or 12 kHz (`scan.resonance_hz`, nothing else)
+- [ ] Imaging laser: Mai Tai or InSight. Either is found by itself, only its port is needed (`imaging_laser.com_port`)
+- [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
+- [ ] Opto laser: 673 nm as told, 637 nm in the lab's papers. If it is 637: change `devices/obis-673.yaml`
+- [ ] Windows name of the PC into `rig.computers` (settings file: keller-rig4-2pi)
+- [ ] Lines and ports in `rig.yaml` are still those of the old settings file
 
-- [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers`
-- [ ] Second rig4-2p in the list: another setup, or a slip?
-- [ ] Scanner: resonant or galvo-galvo, frame rate, how it is driven, line and frame trigger signals
-- [ ] Digitizer or board: model, channels, sample rate, driver for Python
-- [ ] Detectors: PMTs, gain control, shutter or gating
-- [ ] Laser: model, wavelength control, power control (Pockels cell, AOM), shutter
-- [ ] Focus: piezo or voice coil, number of layers, travel, flyback
-- [ ] Stage and auxiliary signals
+**To find out or measure**
 
-**Decide first**
+- [ ] FPGA (PXIe-7975R with NI 5772): path of the bitfile, and whether its licence (CC BY-SA 3.0) and authors allow its use here; how two
+      channels share one FIFO word (`digitizer.packing`); the filter coefficients (`cosine`, `sine`). The FPGA code or the
+      person who wrote it can tell
+- [ ] Terminal of the NI board that gets the line pulses (`scanner.line_clock_in`)
+- [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and
+      the lines it needs to fly back (`scan.flyback_lines`)
+- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`)
+- [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
+      (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
+- [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
+      after it was switched off
+- [ ] Power at the sample at 100 % for a few wavelengths (`power.mw_at_full`). Without it the program can only show and limit
+      percent, not mW
+- [ ] Size of a pixel and direction of the stage axes: press *Calibrate* on the Acquire page (load any ROIs with a reference
+      image first), it measures both. Compare the pixel size it writes into the log with a grid
+- [ ] Play of the stage: the last part of a go-to (`stage.backlash_um`, now 10 µm) has to be longer. And does coarse z count
+      right after a long way up and down? If not, a kept z is wrong by as much
+- [ ] Power meter on Dev2/ai0 and the dark trigger on Dev2/ai8: are they used?
 
-- [ ] Which program runs it now, and in which file format does it save? The new files have to stay readable by the lab's pipeline
-- [ ] Is pyRIS to replace that program, or only to start and record along with it?
+**To check with the real devices**
 
-**Software**
+- [ ] Images: both scan directions in line (`digitizer.start_delay`), first line at the start of the frame, no lost frames
+      over a long recording
+- [ ] Shutter closes with Stop, at the end, and when the program is closed; PMTs off and power at 0 after closing
+- [ ] *Find reference* in real tissue: move the stage by a known way and compare. It was only tested on simulated tissue
+- [ ] `load_bin` and `readini` read a new recording
+- [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
+      `current_stack_id_file` (json) and stack IDs from the lab's new folder
 
-- [ ] Specification of the two-photon engine (`docs/`)
-- [ ] New kinds of devices in `src/pyris/drivers/`: digitizer, scanner, focus, power; each with a simulated version
-- [ ] Engine and window, entered under `twophoton` in `src/pyris/rigs.py`
+**Not in the program yet**
+
+- [ ] Opto stimulation during a recording: only power and emission of the laser can be set. Pulses have to come while the
+      scanner turns round, and how this is wired is not known
+- [ ] Imaging regions that are not in the middle of a line (x): the FPGA driver refuses them until the scan direction is checked

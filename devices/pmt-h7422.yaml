@@ -1,0 +1,8 @@
+name: Hamamatsu H7422 PMTs
+kind: detector
+driver: ni_pmt
+automatic: false
+settings:
+  detector:
+    volts_at_100: 0.9  # the highest control voltage
+    max_percent: 90.0  # the present program also warns above this

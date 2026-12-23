@@ -266,8 +266,11 @@ def mw_at_full(power: dict, nm: float) -> float | None:
 
 
 def check_power(power: dict, percent: float, nm: float) -> None:
-    """The limit in mW at the sample, where it is known what 100 % is."""
+    """The limit in mW at the sample, where it is known what 100 % is. At a wavelength that was not measured (or is not
+    known, because the laser does not answer) the highest measured value counts."""
     full = mw_at_full(power, nm)
+    if full is None and power.get("mw_at_full"):
+        full = max(float(v) for v in power["mw_at_full"].values())
     if full is not None and percent / 100 * full > float(power["max_power_mw"]) + 1e-9:
         raise ValueError(f"Laser power {percent:g} % is {percent / 100 * full:.1f} mW at {nm:g} nm, more than the "
                          f"allowed {float(power['max_power_mw']):g} mW (power.max_power_mw).")

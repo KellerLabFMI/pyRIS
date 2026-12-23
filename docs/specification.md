@@ -508,3 +508,51 @@ after a restart because devices are opened at start.
   difference collects in memory, and between 90 and 135 s the write queue (4 GB per camera) was full. Use a drive
   per camera, an ROI or binning for longer recordings at that rate. 330 s in minimal crosstalk (2 x 25 Hz full frame,
   0.42 GB/s, file change at 300 s, playback open): at most 1 frame waiting, none lost.
+
+## Two-photon engine (engine/twophoton/, gui/twophoton/)
+
+**Processes.** The scanner and the digitizer are in a process of their own (`worker.py`): digitizer, queue, writer thread, file.
+The display gets copies. Slow devices (PMTs, imaging laser, laser power, stage, opto laser) have a thread each (`link.py`).
+
+**Clock.** The resonant scanner gives the line, the FPGA counts lines and gives one pulse per line, and this clocks the y galvo
+and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 40 Hz at 8 kHz and 60 Hz
+at 12 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
+
+**What is recorded** (`acquisition.py`). A list of segments, each a number of rounds at one depth (a round: one frame of each piezo
+layer). A thread moves the stage and sets power and gain; then the acquisition process saves the wanted number of frames,
+counted by frame number, after `zseries.settle_frames` frames. Nothing is timed by a sleep. Compensation: power exponential
+between start and stop, gain linear. Power and gain that would leave their limits are refused before the start.
+
+**Files** (`binfile.py`). `.bin`: two int16 (lines, pixels), then the frames as int16, little endian, line by line; one file per
+channel, piezo layers in turn. `.ini`: the keys of the present program, plus `pyris.*`. A lost frame is written as a blank one
+and listed in `_frames.csv`. `_acq.json` has all settings, which frames were recorded at which depth, and every change of power
+or gain. `_rois.json` has the ROIs in pixels of the full field, the position of the stage and its saved locations; `_ref_*.png` are
+the mean of the file (z series: of its middle depth), 16 bit, negative values 0.
+
+**z.** A depth is fine + coarse z, for saved locations, the depths of a z series, and the kept z. Only fine z is moved by a go-to
+(`engine.go_to`, `stage.moves`); coarse z moves only with its own arrows. A way goes up first, then sideways, then down, and
+always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um`: refused.
+
+**Finding a reference again** (`register.py`, `finder.py`).
+
+1. *Calibrate*: the stage moves by -30, 0 and +30 µm in x, then in y. The shifts of the image give the 2 x 2 matrix from µm of the
+   stage to pixels. It is refused if the two halves differ by more than 6 %. It is kept in `stage.yaml` with the rotation of the
+   stage at which it was measured, and holds only there.
+2. Depth: mean images every 3 µm over the chosen range, then every 1 µm around the best one. The similarity is the normalised
+   cross-correlation of what overlaps, over all shifts and angles from -10 to 10 degrees, after taking away the slow
+   background. A parabola through the best five depths gives z.
+3. Shift and angle at that depth: least squares at full size, for fractions of a pixel. The even and the odd frames are measured
+   apart as well; half their difference is shown as the error (tooltip). This is the effect of noise only.
+4. The result counts only if it is at least 1.4 times as good as any other place. Otherwise nothing is suggested. If the best depth
+   is the first or the last one, the panel says that the reference is probably farther.
+5. After the move x and y are measured once more.
+
+The other places of the file are turned by the angle around the reference and shifted with it. An angle that is wrong by 0.1
+degree is 1.7 µm at 1 mm, and a tilt of the tissue is not corrected: measure again at the new place with its own reference.
+On simulated tissue x and y are right to about 0.2 µm and z to about 0.6 µm (`tests/test_twophoton_*.py`). In a mouse it depends
+on movement, brightness and how much the cells have changed; this has not been tested.
+
+**Safety.** On stop, error and close: shutter closed first, galvo parked. On close also: laser shutter closed, power 0, PMTs off
+with gain 0, opto laser off, stage stopped. PMTs stay off at the start.
+
+**To check on the rig**: `rigs/rig2-2p/TODO.md`, `rigs/rig4-2p/TODO.md`.

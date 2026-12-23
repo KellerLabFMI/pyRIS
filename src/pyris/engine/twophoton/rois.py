@@ -48,8 +48,8 @@ def save_rois(path, regions, roi, full, images: dict | None = None, stage: dict 
     return [path, *out]
 
 
-def load_rois(path) -> dict:
-    """{"regions", "roi", "full", "stage", "images": {suffix: [layer][line, pixel]}}. ValueError if it is no ROI file."""
+def load_rois(path, images: bool = True) -> dict:
+    """{"regions", "roi", "full", "saved", "stage", "images": {suffix: [layer][line, pixel]}}. ValueError if it is no ROI file."""
     path = Path(path)
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
@@ -59,13 +59,14 @@ def load_rois(path) -> dict:
         roi, full = tuple(d["imaged_region"]), tuple(d["full_field"])
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise ValueError(f"{path.name} is not a file with ROIs: {error}") from None
-    images = {}
-    for suffix, names in (d.get("reference") or {}).items():
+    found = {}
+    for suffix, names in ((d.get("reference") or {}) if images else {}).items():
         try:
-            images[suffix] = [read_png16(path.with_name(n)) for n in names]
+            found[suffix] = [read_png16(path.with_name(n)) for n in names]
         except (OSError, ValueError):
             pass  # the ROIs can be used without it
-    return {"regions": regions, "roi": roi, "full": full, "stage": d.get("stage") or {}, "images": images}
+    return {"regions": regions, "roi": roi, "full": full, "saved": str(d.get("saved", "")), "stage": d.get("stage") or {},
+            "images": found}
 
 
 def read_png16(path) -> np.ndarray:

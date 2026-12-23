@@ -18,7 +18,7 @@ from .scan import ScanPlan
 @dataclass(frozen=True)
 class Segment:
     rounds: int
-    z_um: float | None = None  # fine z of the stage; None: it stays where it is
+    z_um: float | None = None  # fine + coarse z of the stage; None: it stays where it is
     depth: int = 0  # number of the depth
     stack: int = 0  # number of the stack
     power: float | None = None  # %; None: unchanged

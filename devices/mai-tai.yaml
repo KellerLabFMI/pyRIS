@@ -1,0 +1,10 @@
+name: Spectra-Physics Mai Tai
+kind: imaging_laser
+driver: spectra_physics
+match: MaiTai  # must be in its answer to *IDN?. CHECK on the rig
+settings:
+  imaging_laser:
+    name: Mai Tai
+    baud: 9600
+    min_nm: 690  # CHECK against its data sheet; the laser's own limits hold if they are narrower
+    max_nm: 1040

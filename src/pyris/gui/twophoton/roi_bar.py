@@ -22,6 +22,7 @@ class RoiBar(QtWidgets.QWidget):
     """The buttons in one row. The ROIs are engine.regions, in pixels of the full field like the images."""
 
     reference_switched = QtCore.pyqtSignal(bool)
+    loaded = QtCore.pyqtSignal()
 
     def __init__(self, engine, panels, flash, problem):
         super().__init__()
@@ -198,9 +199,11 @@ class RoiBar(QtWidgets.QWidget):
         except ValueError as error:
             return self.problem(str(error))
         self.engine.reference = {"images": found["images"], "roi": found["roi"], "name": Path(path).name}
+        self.engine.finder.set_file(path, found)
         self.stage_at = (found["stage"].get("position") or None)
         self.set_regions(found["regions"])
         self.ref_btn.setChecked(False)
+        self.loaded.emit()
         self.flash(f"{len(found['regions'])} ROIs loaded from {Path(path).name}.")
 
     def _save(self):
@@ -218,14 +221,14 @@ class RoiBar(QtWidgets.QWidget):
 
     def _go(self):
         try:
-            self.engine.go(self.stage_at)
+            self.engine.go_to(self.stage_at)
         except Exception as error:
             self.problem(str(error))
 
     def update_state(self):
         ref = self.engine.reference
         self.ref_btn.setEnabled(bool(ref and ref["images"]))
-        self.there.setEnabled(bool(self.stage_at) and self.engine.links["stage"].connected and self.engine.state != "recording")
+        self.there.setEnabled(bool(self.stage_at) and self.engine.links["stage"].connected and self.engine.state != "recording" and not self.engine.finder.busy)
 
 
 class LiveTraces(QtWidgets.QWidget):

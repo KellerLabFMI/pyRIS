@@ -1,0 +1,325 @@
+"""Two-photon: planning, files, stage, ROIs and limits, without the engine."""
+
+import copy
+import struct
+
+import numpy as np
+import pytest
+
+from pyris import drivers
+from pyris.engine.playback import BinMovie, Region, find_recordings
+from pyris.engine.twophoton.acquisition import depths, plan_acquisition
+from pyris.engine.twophoton.binfile import BinReader, BinWriter, ini_values, read_ini, write_ini
+from pyris.engine.twophoton.devices import WORLD, check_power, turn_lines
+from pyris.engine.twophoton.finder import Anchor
+from pyris.engine.twophoton.register import Picture, best_depth, find, move_for
+from pyris.engine.twophoton.rois import LiveTraces, load_rois, save_rois
+from pyris.engine.twophoton.scan import make_plan, snap_roi, waveforms
+from pyris.engine.twophoton.settings import TWOPHOTON
+from pyris.engine.twophoton.stage import ABOVE, BELOW, IN_PLANE, StageMap, moves
+
+
+@pytest.fixture
+def cfg():
+    return copy.deepcopy(TWOPHOTON)
+
+
+def test_frame_rate_follows_scanner_region_and_layers(cfg):
+    assert make_plan(cfg).frame_rate_hz == 40
+    cfg["scan"]["resonance_hz"] = 12000  # the only change for the other scanner
+    assert make_plan(cfg).frame_rate_hz == 60
+    cfg["acquisition"].update(layers=4)
+    assert make_plan(cfg).rate_hz == 15
+    cfg["acquisition"].update(layers=1, roi=[100, 100, 300, 200])
+    assert make_plan(cfg).frame_rate_hz == 120 and make_plan(cfg).shape == (200, 300)
+
+
+def test_region_is_what_the_scanner_can_do(cfg):
+    x, y, w, h = snap_roi((701.3, -20, 20, 10), cfg["scan"])
+    assert (w, h) == (64, 64) and x + w <= 750 and y == 0 and x % 2 == 0
+    assert snap_roi((-5, -5, 5000, 5000), cfg["scan"]) == (0, 0, 750, 400)
+
+
+def test_waveforms_stay_in_their_limits_and_close(cfg):
+    cfg["acquisition"].update(layers=3, layer_um=20)
+    plan = make_plan(cfg)
+    with pytest.raises(ValueError, match="um_per_v"):
+        waveforms(plan, cfg["scanner"], cfg["piezo"])  # not guessed
+    cfg["piezo"]["um_per_v"] = 40.0
+    out = waveforms(plan, cfg["scanner"], cfg["piezo"])
+    assert len(out["galvo_y"]) == len(out["piezo"]) == 1200
+    lo, hi = cfg["scanner"]["galvo_v"]
+    assert out["galvo_y"].min() >= lo - 1e-9 and out["galvo_y"].max() <= hi + 1e-9
+    assert np.allclose([out["piezo"][399], out["piezo"][799], out["piezo"][1199]], [0, 0.5, 1.0])
+    assert abs(out["piezo"][0] - out["piezo"][-1]) < 0.01  # played again and again: no jump
+    cfg["piezo"]["limit_v"] = [0, 0.8]
+    with pytest.raises(ValueError, match="piezo"):
+        waveforms(plan, cfg["scanner"], cfg["piezo"])
+
+
+def test_every_second_line_is_turned():
+    lines = np.arange(12).reshape(4, 3)
+    assert turn_lines(lines).tolist() == [[0, 1, 2], [5, 4, 3], [6, 7, 8], [11, 10, 9]]
+    assert turn_lines(lines, first_line=1).tolist() == [[2, 1, 0], [3, 4, 5], [8, 7, 6], [9, 10, 11]]
+
+
+def test_time_series_is_divided_at_the_chosen_length(cfg):
+    a = plan_acquisition(cfg, make_plan(cfg), 930)
+    assert not a.errors and a.rounds == 12000 and a.files == [12000]  # 5 min fit into one file
+    cfg["acquisition"]["duration_s"] = 660
+    assert plan_acquisition(cfg, make_plan(cfg), 930).files == [12000, 12000, 2400]
+    cfg["storage"]["max_file_min"] = 20
+    assert plan_acquisition(cfg, make_plan(cfg), 930).files == [26400]
+
+
+def test_z_series_up_down_and_both(cfg):
+    cfg["acquisition"]["type"] = "z"
+    assert plan_acquisition(cfg, make_plan(cfg), 930).errors
+    z = cfg["zseries"]
+    z.update(start_um=100, stop_um=50, step_um=20, frames=5)
+    a = plan_acquisition(cfg, make_plan(cfg), 930)
+    assert a.depths == [100, 80, 60] and [s.z_um for s in a.segments] == [100, 80, 60] and a.files == [15]
+    cfg["acquisition"]["type"] = "time_z"
+    z.update(repeats=3, interval_s=60)
+    a = plan_acquisition(cfg, make_plan(cfg), 930)
+    assert len(a.segments) == 9 and sum(a.files) == 45 and [s.start_round for s in a.segments[::3]] == [0, 2400, 4800]
+    z.update(order="depths", depth_duration_s=2)
+    a = plan_acquisition(cfg, make_plan(cfg), 930)
+    assert [s.rounds for s in a.segments] == [80, 80, 80]
+    assert depths(0, 10, 2.5).tolist() == [0, 2.5, 5, 7.5, 10]
+
+
+def test_compensation_and_its_limits(cfg):
+    cfg["acquisition"]["type"] = "z"
+    z = cfg["zseries"]
+    z.update(start_um=0, stop_um=100, step_um=50, power_on=True, power_percent=[10, 40], gain_on=True,
+             gain_percent=[[40, 50], [60, 70]])
+    a = plan_acquisition(cfg, make_plan(cfg), 930)
+    assert np.allclose([s.power for s in a.segments], [10, 20, 40])  # exponential
+    assert [s.gains for s in a.segments] == [(40, 50), (50, 60), (60, 70)]
+    cfg["power"]["mw_at_full"] = {930: 200}
+    assert "50 mW" in plan_acquisition(cfg, make_plan(cfg), 930).errors[0]  # 80 mW at the deepest: refused, not clipped
+    cfg["power"]["mw_at_full"] = {}
+    z["gain_percent"][1] = [95, 50]
+    assert "gain" in plan_acquisition(cfg, make_plan(cfg), 930).errors[0].lower()
+
+
+def test_power_limit_in_mw(cfg):
+    p = cfg["power"]
+    check_power(p, 100, 930)  # nothing measured: only percent can be limited
+    p["mw_at_full"] = {920: 100, 1040: 60}
+    check_power(p, 50, 920)
+    with pytest.raises(ValueError, match="more than the allowed"):
+        check_power(p, 51, 920)
+    check_power(p, 80, 1040)
+    with pytest.raises(ValueError):
+        check_power(p, 60, 0)  # wavelength not known: the highest measured value counts
+
+
+def test_devices_refuse_what_is_outside_and_what_is_not_entered(cfg):
+    world = [0.0] * len(WORLD)
+    pmt = drivers.connect(cfg, "detector", world=world)[0]
+    with pytest.raises(ValueError):
+        pmt.set_gain(0, 91)
+    pmt.set_gain(0, 60)
+    pmt.set_on(0, True)
+    assert world[WORLD.index("on0")] == 1
+    pmt.close()
+    assert world[WORLD.index("on0")] == 0 and world[WORLD.index("gain0")] == 0
+    laser = drivers.connect(cfg, "imaging_laser", world=world)[0]
+    with pytest.raises(ValueError):
+        laser.set_wavelength(1200)
+    laser.set_shutter(True)
+    laser.close()
+    assert world[WORLD.index("beam")] == 0
+    cfg["stage"]["axes"]["x"].update(min=-100, max=100)
+    stage = drivers.connect(cfg, "stage", world=world)[0]
+    with pytest.raises(ValueError, match="allowed travel"):
+        stage.move_to({"x": 101.0})
+    for kind, name in (("scanner", "ni_resonant"), ("digitizer", "iris_fpga"), ("detector", "ni_pmt"), ("power", "rotation_stage"),
+                       ("power", "pockels_cell"), ("stage", "mcm5000"), ("imaging_laser", "spectra_physics")):
+        cfg["hardware"][kind] = name
+        with pytest.raises(RuntimeError, match="not entered"):
+            drivers.connect(cfg, kind, world=world)
+
+
+def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
+    import serial
+    sent = []
+
+    class Port:
+        def __init__(self, *a, **k):
+            self.at = {"1": 0, "3": 2560}
+
+        def reset_input_buffer(self): ...
+
+        def write(self, data):
+            text = data.decode()
+            sent.append(text)
+            m, c = text[1], text[2:].strip()
+            if c == "?8R":
+                self.answer = f"/0{self.at[m]}R\r"
+            else:
+                if c[0] == "A":
+                    self.at[m] = int(c[1:-1])
+                self.answer = "/0okR\r"
+
+        def read_until(self, _end):
+            return self.answer.encode()
+
+        def close(self): ...
+    monkeypatch.setattr(serial, "Serial", Port)
+    cfg["stage"]["com_port"] = "COM9"
+    cfg["stage"]["axes"]["x"].update(motor=1, counts=2.0, min=-500, max=500)
+    cfg["stage"]["axes"]["z_fine"].update(motor=3, counts=25.6, invert=True, min=-500, max=500)
+    cfg["hardware"]["stage"] = "mcm5000"
+    stage = drivers.connect(cfg, "stage")[0]
+    assert stage.axes == ("x", "z_fine") and stage.position() == {"x": 0, "z_fine": -100}
+    stage.move_to({"x": 10.0, "z_fine": 50.0})
+    assert "/1A20R\r" in sent and "/3A-1280R\r" in sent and stage.position() == {"x": 10, "z_fine": 50}
+    n = len(sent)
+    with pytest.raises(ValueError):
+        stage.move_to({"x": 10.0, "z_fine": 501.0})
+    assert len(sent) == n  # refused before anything moved
+
+
+# ---------------------------------------------------------------------- files
+def test_bin_file_as_load_bin_reads_it(tmp_path):
+    rng = np.random.default_rng(1)
+    frames = rng.integers(-300, 3000, (7, 4, 6), dtype=np.int16)
+    w = BinWriter(tmp_path / "a.bin", (4, 6))
+    for f in frames:
+        w.write(f)
+    w.close()
+    raw = (tmp_path / "a.bin").read_bytes()
+    assert struct.unpack("<hh", raw[:4]) == (4, 6) and len(raw) == 4 + 7 * 48
+    assert np.array_equal(np.frombuffer(raw[4:], "<i2").reshape(7, 4, 6), frames)
+    r = BinReader(tmp_path / "a.bin", layers=2, layer=1)
+    assert r.n == 3 and np.array_equal(r.frame(2), frames[5])
+    assert np.array_equal(next(r.rows([1], 1, 3)), frames[3][1:3])
+    with pytest.raises(FileExistsError):
+        BinWriter(tmp_path / "a.bin", (4, 6))
+
+
+def test_ini_has_the_keys_of_the_present_program(cfg, tmp_path):
+    cfg["acquisition"]["layers"] = 4
+    write_ini(tmp_path / "a.ini", ini_values(cfg, make_plan(cfg), "ch525", 1e9, {"note": 'a="b"\nc'}))
+    lines = (tmp_path / "a.ini").read_text().splitlines()
+    assert 'piezo.nbrlayers="4"' in lines and all(line.count("=") == 1 for line in lines)
+    ini = read_ini(tmp_path / "a.ini")
+    assert ini["CRS.noScanLines"] == "400" and ini["name"] == "525" and float(ini["pyris.framerate_per_layer_hz"]) == 10
+
+
+def test_bin_recording_is_found_and_played_by_layer(cfg, tmp_path):
+    cfg["acquisition"].update(layers=2, roi=[100, 40, 64, 160])
+    cfg["piezo"]["retrace_lines"] = 100
+    plan = make_plan(cfg)
+    for s in ("ch525", "ch610"):
+        w = BinWriter(tmp_path / f"S1-T5_{s}.bin", plan.shape)
+        for i in range(6):
+            w.write(np.full(plan.shape, i, np.int16))
+        w.close()
+        write_ini(tmp_path / f"S1-T5_{s}.ini", ini_values(cfg, plan, s, 1e9))
+    (tmp_path / "S1-T5_ch525_frames.csv").write_text("frame,status\n" + "".join(
+        f"{i},{'blank' if i == 3 else 'ok'}\n" for i in range(6)))
+    found = find_recordings([tmp_path])
+    assert [r["base"] for r in found] == ["S1-T5"] and set(found[0]["channels"]) == {"ch525", "ch610"}
+    m = BinMovie(tmp_path / "S1-T5_ch525.bin", layer=1)
+    assert m.n == 3 and m.fps == plan.rate_hz and m.frame(2).max() == 5 and m.blank.tolist() == [False, True, False]
+    assert m.sensor_region() == [100, 40, 64, 160] and m.full_field() == [750, 400]
+
+
+def test_rois_and_reference_image_come_back(tmp_path):
+    regions = [Region("R1", "circle", 120.5, 80, radius=9), Region.polygon("R2", [(1, 2), (30, 4), (9, 40)], layer=1),
+               Region("R3", "rect", 50, 60, width=10, height=20)]
+    rng = np.random.default_rng(0)
+    image = rng.integers(-50, 2000, (2, 30, 40), dtype=np.int16)
+    path = tmp_path / "S1-T5_rois.json"
+    save_rois(path, regions, (10, 20, 40, 30), (750, 400), {"ch525": image}, {"position": {"x": 3.0}})
+    back = load_rois(path)
+    assert back["regions"] == regions and back["roi"] == (10, 20, 40, 30) and back["stage"]["position"] == {"x": 3.0}
+    assert np.array_equal(back["images"]["ch525"], np.clip(image, 0, None))
+    with pytest.raises(FileExistsError):
+        save_rois(path, regions, (0, 0, 1, 1), (750, 400))
+    (tmp_path / "bad_rois.json").write_text("{}")
+    with pytest.raises(ValueError, match="not a file with ROIs"):
+        load_rois(tmp_path / "bad_rois.json")
+
+
+def test_live_traces_keep_a_minute_and_give_dff():
+    t = LiveTraces()
+    key = t.set_regions([1, 2])
+    t.add(key, [(i / 10, [[100.0 + (i == 700), 50.0], [10.0, np.nan]]) for i in range(1000)])
+    x, v = t.get("dff")
+    assert x[-1] - x[0] <= 60 and v.shape[:2] == (2, 2) and np.allclose(np.median(v[0, 0]), 1) and np.isclose(v[0, 0].max(), 1.01)
+    t.add(key - 1, [(200.0, [[0, 0], [0, 0]])])  # of the ROIs before
+    assert t.t[-1] < 100
+
+
+# ---------------------------------------------------------------------- stage
+def test_origin_and_locations(tmp_path):
+    m = StageMap.load(tmp_path / "stage.yaml")
+    here = {"x": 100.0, "y": 50.0, "z_fine": 20.0, "z_coarse": 1000.0, "rotation": 0.0}
+    m.add(here)
+    m.set_origin(here)
+    assert set(m.relative(here).values()) == {0.0}
+    m.add({**here, "z_coarse": 1100.0}, "deep")
+    m.add({**here, "z_fine": 0.0, "z_coarse": 1020.0}, "same")  # the other axis moved, the plane is the same
+    with pytest.raises(ValueError):
+        m.add(here, "deep")
+    again = StageMap.load(tmp_path / "stage.yaml")
+    assert [x.name for x in again.locations] == ["L1", "deep", "same"] and again.origin == here
+    assert [m.direction(x, here, 5) for x in again.locations] == [IN_PLANE, BELOW, IN_PLANE]
+    assert m.direction(again.locations[0], again.locations[1].at, 5) == ABOVE
+
+
+def test_way_to_a_location_goes_up_first_and_down_last():
+    now = {"x": 0, "y": 0, "z_fine": 100, "z_coarse": 100}
+    assert moves(now, {"x": 5, "z_fine": 50, "z_coarse": 100}, play=10) == [{"z_fine": 40}, {"x": 5}, {"z_fine": 50}]
+    # coarse z was changed since: fine z makes up for it, coarse z is never moved
+    assert moves(now, {"x": 0, "z_fine": 50, "z_coarse": 200}, play=10) == [{"z_fine": 150}]
+    assert moves(now, {"x": 5}) == [{"x": 5}]
+
+
+# ---------------------------------------------------------------------- registration
+def tissue(cfg, frames, turn=0.0, tissue_turn=0.0, first=0, **at):
+    """Mean of simulated frames at a place of the stage."""
+    cfg["simulation"].update(speed=1e6, tissue_at=[0, 0, 0, tissue_turn])
+    world = [0.0] * len(WORLD)
+    for k, v in {**dict(power=15, gain0=50, gain1=50, on0=1, on1=1, shutter=1, beam=1, nm=960, rotation=turn), **at}.items():
+        world[WORLD.index(k)] = v
+    d = drivers.connect(cfg, "digitizer", world=world)[0]
+    d.start(make_plan(cfg))
+    return Picture.of(sum(d._frame(first + i).astype(float) for i in range(frames)) / frames, (0, 0, 750, 400), 14)
+
+
+def test_shift_and_turn_are_measured_to_a_fraction_of_a_pixel(cfg):
+    m = np.array([[-2.0, 0.0], [0.0, -1 / 0.75]])  # px per µm of the simulated stage
+    ref = tissue(cfg, 60, x=100, y=50, z_fine=150)
+    for dx, dy, turn in ((23.7, -14.2, 0.0), (-80.0, 60.0, 0.0), (3.0, 2.0, -5.0)):
+        got = find(ref, tissue(cfg, 20, first=5000, x=100 + dx, y=50 + dy, z_fine=150, tissue_turn=turn), m)
+        assert got.clear and abs(got.angle - turn) < 0.1
+        if not turn:
+            assert np.allclose(move_for(got.shift, m), [-dx, -dy], atol=0.25)  # µm
+    small = tissue({**copy.deepcopy(cfg)}, 20, first=900, x=110, y=50, z_fine=150)
+    part = Picture(small.images[:, 100:250, 200:500], 200, 114)  # another imaging region
+    assert np.allclose(move_for(find(ref, part, m).shift, m), [-10, 0], atol=0.2)
+
+
+@pytest.mark.parametrize("at", [dict(x=500, y=350, z_fine=150), dict(x=100, y=50, z_fine=210), dict(x=100, y=50, z_fine=150, power=0)])
+def test_another_place_is_not_taken_for_the_reference(cfg, at):
+    ref = tissue(cfg, 60, x=100, y=50, z_fine=150)
+    assert not find(ref, tissue(cfg, 20, first=700, **at), np.array([[-2.0, 0.0], [0.0, -1 / 0.75]])).clear
+
+
+def test_best_depth_between_the_measured_ones():
+    z = np.arange(100, 111.0)
+    at, inside = best_depth(z, 1 - 0.01 * (z - 104.3) ** 2)
+    assert inside and abs(at - 104.3) < 1e-6
+    assert best_depth(z, z) == (110, False)
+
+
+def test_other_places_follow_the_reference(cfg):
+    a = Anchor({"x": 0.0, "y": 0.0, "z_fine": 10.0, "z_coarse": 5.0}, {"x": 7.0, "y": -3.0, "z_fine": 30.0, "z_coarse": 5.0}, 90.0, ())
+    got = a.present({"x": 100.0, "y": 0.0, "z_fine": 12.0, "z_coarse": 5.0})
+    assert np.allclose([got[k] for k in ("x", "y", "z_fine", "z_coarse")], [7, 97, 32, 5])

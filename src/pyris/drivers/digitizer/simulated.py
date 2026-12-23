@@ -53,14 +53,16 @@ class SimulatedDigitizer(Digitizer):
 
     def _look(self, w, layer):
         """Background and the cells in view, for the place where the stage is. Kept until it moves."""
-        depth = w["z_fine"] + w["z_coarse"] + layer * self.plan.layer_um
+        tx, ty, tz, turn = self.cfg["simulation"]["tissue_at"]
+        depth = w["z_fine"] + w["z_coarse"] + layer * self.plan.layer_um - tz
         key = (round(w["x"], 1), round(w["y"], 1), round(depth, 1), round(w["rotation"], 1))
         if self._seen.get(layer, (None,))[0] == key:
             return self._seen[layer][1:]
         (x0, y0, wide, high), um = self.plan.roi, self.cfg["scan"]["um_per_px"]
-        mid = np.array([w["x"], w["y"]]) + BOX / 2
+        a = np.deg2rad(turn)  # of the tissue around its middle
+        mid = np.array([w["x"] - tx, w["y"] - ty]) @ np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]) + BOX / 2
         d = (self.cells[:, :2] - mid + BOX / 2) % BOX - BOX / 2
-        a = np.deg2rad(w["rotation"])
+        a = np.deg2rad(w["rotation"] - turn)
         d = d @ np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
         dz = self.cells[:, 2] - depth
         fx, fy = self.plan.full

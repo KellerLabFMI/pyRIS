@@ -34,6 +34,8 @@ class StageMap:
     path: Path | None = None
     origin: dict = field(default_factory=dict)
     locations: list = field(default_factory=list)
+    kept_z: float | None = None  # fine + coarse, to come back to
+    calibration: dict = field(default_factory=dict)  # {"px_per_um": 2 x 2, "rotation", "measured"}, see finder.py
 
     @classmethod
     def load(cls, path) -> "StageMap":
@@ -44,6 +46,8 @@ class StageMap:
             return out
         out.origin = {k: float(v) for k, v in (data.get("origin") or {}).items()}
         out.locations = [Location(**d) for d in data.get("locations") or []]
+        out.kept_z = None if data.get("kept_z") is None else float(data["kept_z"])
+        out.calibration = data.get("calibration") or {}
         return out
 
     def save(self) -> None:
@@ -54,7 +58,8 @@ class StageMap:
         os.replace(new, self.path)
 
     def to_dict(self) -> dict:
-        return {"origin": dict(self.origin), "locations": [asdict(x) for x in self.locations]}
+        return {"origin": dict(self.origin), "locations": [asdict(x) for x in self.locations],
+                "kept_z": self.kept_z, "calibration": dict(self.calibration)}
 
     def relative(self, at: dict) -> dict:
         """As it is shown: counted from the origin."""
@@ -65,6 +70,15 @@ class StageMap:
 
     def set_origin(self, at: dict) -> None:
         self.origin = {a: float(v) for a, v in at.items()}
+        self.save()
+
+    def set_calibration(self, px_per_um, rotation: float) -> None:
+        self.calibration = {"px_per_um": [[round(float(v), 6) for v in row] for row in px_per_um],
+                            "rotation": float(rotation), "measured": time.strftime("%Y-%m-%d %H:%M")}
+        self.save()
+
+    def keep_z(self, z: float) -> None:
+        self.kept_z = round(float(z), 3)
         self.save()
 
     def add(self, at: dict, name: str = "", mouse: str = "", roi=None) -> Location:
@@ -99,10 +113,13 @@ class StageMap:
         return IN_PLANE if abs(d) <= plane_um else BELOW if d > 0 else ABOVE
 
 
-def moves(now: dict, target: dict) -> list[dict]:
-    """The order of the axes for a longer way: away from the tissue first, sideways, and down at the end."""
-    z = {a: v for a, v in target.items() if a.startswith("z")}
-    rest = {a: v for a, v in target.items() if a not in z}
-    up = {a: v for a, v in z.items() if v < now.get(a, v)}
-    down = {a: v for a, v in z.items() if a not in up}
-    return [step for step in (up, rest, down) if step]
+def moves(now: dict, at: dict, play: float = 0.0) -> list[dict]:
+    """The way to a saved location. Its depth is reached with fine z alone: coarse z is only ever moved by hand. Away from the
+    tissue first, then sideways, then down; the last `play` µm always downwards, so that the same depth is the same place."""
+    sideways = {a: float(v) for a, v in at.items() if a in now and not a.startswith("z") and v != now[a]}
+    if "z_fine" not in now or not any(a in at for a in ("z_fine", "z_coarse")):
+        return [sideways] if sideways else []
+    z = depth(at) - float(now.get("z_coarse", 0.0))
+    above = z - play
+    up = [{"z_fine": above}] if now["z_fine"] > above else []
+    return [*up, *([sideways] if sideways else []), {"z_fine": z}]

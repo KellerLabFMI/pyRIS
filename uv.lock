@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.12.*"
 
 [[package]]
@@ -92,6 +92,15 @@ wheels = [
 ]
 
 [[package]]
+name = "future"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a7/b2/4140c69c6a66432916b26158687e821ba631a4c9273c474343badf84d3ba/future-1.0.0.tar.gz", hash = "sha256:bd2968309307861edae1458a4f8a4f3598c03be43b97521076aebf5d94c07b05", size = 1228490, upload-time = "2024-02-21T11:52:38.461Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/da/71/ae30dadffc90b9006d77af76b393cb9dfbfc9629f339fc1574a1c52e6806/future-1.0.0-py3-none-any.whl", hash = "sha256:929292d34f5872e70396626ef385ec22355a1fae8ad29e1a734c3e43f9fbc216", size = 491326, upload-time = "2024-02-21T11:52:35.956Z" },
+]
+
+[[package]]
 name = "h5py"
 version = "3.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -173,6 +182,17 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ff/71/0cf5d3809271d3339124e81105060326779dd5395921c3dcceff8832199e/nidaqmx-1.7.0.tar.gz", hash = "sha256:078cd238ae3084c1a570b910b38a5116f2155a5dfcb80b71e20bf4b3f8f3d131", size = 491207, upload-time = "2026-10-26T14:04:26.811Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d7/03/a1b51933d39e06560976539f61dcbddc0f0642ba8700476e1a0a08c54499/nidaqmx-1.7.0-py3-none-any.whl", hash = "sha256:74c42d18c6c83d6b4a8d9ffc3c185a2f49c4567d448057e8456d1799698cf67c", size = 554296, upload-time = "2026-10-26T14:04:24.347Z" },
+]
+
+[[package]]
+name = "nifpga"
+version = "22.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "future" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/31/e8/d48ff01b18eec5e0f49a7e79038481308d0b3e76dd4043159a17dbeae579/nifpga-22.0.0-py3-none-any.whl", hash = "sha256:51e858f810bd331be6ad84ed58a87b2a6aa37b529eb2294e4e087fc6b12fe36d", size = 38316, upload-time = "2022-11-16T20:51:25.397Z" },
 ]
 
 [[package]]
@@ -326,6 +346,9 @@ hardware = [
 photometrics = [
     { name = "pyvcam" },
 ]
+twophoton = [
+    { name = "nifpga" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -337,6 +360,7 @@ requires-dist = [
     { name = "h5py" },
     { name = "hdf5plugin" },
     { name = "nidaqmx" },
+    { name = "nifpga", marker = "extra == 'twophoton'" },
     { name = "numpy" },
     { name = "pco", marker = "extra == 'hardware'" },
     { name = "pyqt6" },
@@ -345,7 +369,7 @@ requires-dist = [
     { name = "pyvcam", marker = "extra == 'photometrics'" },
     { name = "pyyaml" },
 ]
-provides-extras = ["hardware", "photometrics"]
+provides-extras = ["hardware", "photometrics", "twophoton"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest" }]

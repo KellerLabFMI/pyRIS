@@ -22,10 +22,16 @@ def sections(cfg: dict) -> list[tuple]:
                   F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")]
     stage = [F(("stage", "com_port"), "Serial port"), F(("stage", "baud"), "Baud rate", "int"),
              F(("stage", "tolerance"), "Has arrived within", "float", lo=0.01, hi=100, suffix=" µm"),
-             F(("stage", "plane_um"), "Counts as the present plane within", "float", lo=0, hi=1000, suffix=" µm")]
+             F(("stage", "plane_um"), "Counts as the present plane within", "float", lo=0, hi=1000, suffix=" µm"),
+             F(("stage", "max_goto_um"), "Go-to with fine z, at most", "float", lo=0, hi=100000, suffix=" µm",
+               tip="A go-to never moves coarse z. A depth farther away than this is refused: bring coarse z nearer by hand."),
+             F(("stage", "backlash_um"), "Last part of a go-to, always from above", "float", lo=0, hi=1000, suffix=" µm",
+               tip="More than the play of the stage, so that the same z is the same place again"),
+             F(("stage", "calibration_um"), "Calibrate: move by", "float", lo=1, hi=1000, suffix=" µm")]
+    axes = {}
     for a in cfg["stage"]["axes"]:
         per = "degree" if a == "rotation" else "µm"
-        stage += [F(("stage", "axes", a, "motor"), f"{AXES[a]}: motor number", "number"),
+        axes[a] = [F(("stage", "axes", a, "motor"), f"{AXES[a]}: motor number", "number"),
                   F(("stage", "axes", a, "counts"), f"{AXES[a]}: counts per {per}", "number"),
                   F(("stage", "axes", a, "min"), f"{AXES[a]}: lowest position", "number"),
                   F(("stage", "axes", a, "max"), f"{AXES[a]}: highest position", "number"),
@@ -77,6 +83,8 @@ def sections(cfg: dict) -> list[tuple]:
             F(("power", "zero_v"), "Pockels cell: volts with the least light", "number"),
             F(("power", "full_v"), "Pockels cell: volts with the most light", "number")]),
         ("Stage", ("stage",), RESTART, stage),
+        *((words, ("stage",), RESTART, [f for a in some if a in axes for f in axes[a]])
+          for words, some in (("Stage x, y, rotation", ("x", "y", "rotation")), ("Stage z", ("z_fine", "z_coarse")))),
         ("Laser", ("laser",), RESTART, [
             F(("laser", "name"), "Name"), F(("laser", "com_port"), "Serial port"),
             F(("laser", "wavelength_nm"), "Wavelength", "float", lo=0, hi=2000, decimals=0, suffix=" nm"),

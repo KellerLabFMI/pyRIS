@@ -1,0 +1,402 @@
+"""The two-photon engine and its window with simulated devices."""
+
+import json
+import os
+import time
+
+import numpy as np
+import pytest
+import yaml
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from pyris import rigs
+from pyris.engine.config import load_config
+from pyris.engine.playback import Region
+from pyris.engine.twophoton.binfile import BinReader, read_ini
+from pyris.engine.twophoton.devices import WORLD
+from pyris.engine.twophoton.engine import TwoPhotonEngine
+from pyris.engine.twophoton.rois import load_rois
+
+
+def make(tmp_path, rig="rig2-2p", **simulation):
+    folder = tmp_path / rig
+    folder.mkdir()
+    (folder / "rig.yaml").write_text((rigs.RIG_FOLDER / rig / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    cfg = load_config(folder / "rig.yaml")
+    cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"),
+               min_free_disk_gb=0)
+    cfg["simulation"].update(simulation)
+    cfg["acquisition"].update(roi=[200, 100, 128, 80], duration_s=0.5)
+    return cfg
+
+
+@pytest.fixture
+def engine(tmp_path):
+    e = TwoPhotonEngine(make(tmp_path))
+    e.wait_ready()
+    yield e
+    e.shutdown()
+
+
+def light(e):
+    e.set_laser_shutter(True)
+    e.set_power(15)
+    e.set_pmt(0, True)
+    e.set_pmt(1, True)
+
+
+def details(e, k=-1):
+    return json.loads(sorted(e_folder(e).glob("*_acq.json"), key=lambda p: p.stat().st_mtime)[k].read_text(encoding="utf-8"))
+
+
+def e_folder(e):
+    from pathlib import Path
+    return Path(e.cfg["save_folder"])
+
+
+def test_time_series_in_several_files(engine):
+    e = engine
+    light(e)
+    e.set_regions([Region("R1", "circle", 250, 130, radius=8)])
+    e.cfg["storage"]["max_file_min"] = 0.2 / 60  # 40 frames at 200 Hz
+    info = e.start_recording("a note")
+    r = e.wait_idle(30)
+    assert info["frames"] == 100 and r["problems"] == [] and r["frames"] == 100 and len(r["files"]) == 3
+    metas = sorted((json.loads(p.read_text(encoding="utf-8")) for p in e_folder(e).glob("*_acq.json")), key=lambda m: m["stack_id"])
+    assert [m["frames_per_channel"] for m in metas] == [40, 40, 20]
+    assert [m["recording"]["first_frame"] for m in metas] == [0, 40, 80] and metas[0]["notes"] == "a note"
+    for m in metas:
+        for s, p in m["files"].items():
+            b = BinReader(p)
+            assert b.shape == (80, 128) and b.total == m["frames_per_channel"] and not b.left_over
+            assert float(read_ini(p.replace(".bin", ".ini"))["pyris.framerate_hz"]) == 200
+        back = load_rois(e_folder(e) / f"{m['base']}_rois.json")
+        mean = np.mean([BinReader(m["files"]["ch525"]).frame(i) for i in range(m["frames_per_channel"])], axis=0)
+        assert back["regions"] == e.regions and back["roi"] == (200, 100, 128, 80)
+        assert np.abs(back["images"]["ch525"][0].astype(float) - np.clip(mean, 0, None)).max() < 1  # the reference
+    assert e.world[WORLD.index("shutter")] == 0
+
+
+def test_z_series_moves_compensates_and_returns(engine):
+    e = engine
+    light(e)
+    e.cfg["acquisition"]["type"] = "z"
+    e.cfg["zseries"].update(start_um=150.0, stop_um=210.0, step_um=30.0, frames=6, power_on=True, power_percent=[10, 40],
+                            gain_on=True, gain_percent=[[50, 50], [70, 60]])
+    e.start_recording()
+    seen = set()
+    while e.state == "recording":
+        e.poll()
+        if e.progress.get("saving"):
+            seen.add(round(e.position()["z_fine"]))
+        with pytest.raises(RuntimeError):
+            e.go({"x": 100.0}) if e.state == "recording" else (_ for _ in ()).throw(RuntimeError())
+        time.sleep(0.005)
+    assert e.last_result["problems"] == [] and e.last_result["frames"] == 18
+    m = details(e)
+    assert [(s["first_frame"], s["frames"], s["z_um"]) for s in m["segments"]] == [(0, 6, 150), (6, 6, 180), (12, 6, 210)]
+    assert np.allclose([s["power_percent"] for s in m["segments"]], [10, 20, 40])
+    t = time.time()
+    while time.time() - t < 5 and (abs(e.position()["z_fine"] - 150) > 1 or e.links["power"].state["percent"] != 15
+                                   or e.links["detector"].state["gain"] != [50, 50]):
+        time.sleep(0.05)
+    assert abs(e.position()["z_fine"] - 150) <= 1 and e.links["power"].state["percent"] == 15  # as before
+    assert e.links["detector"].state["gain"] == [50, 50]
+
+
+def test_repeated_stacks_with_piezo_layers(tmp_path):
+    cfg = make(tmp_path)
+    cfg["piezo"]["retrace_lines"] = 40
+    e = TwoPhotonEngine(cfg)
+    try:
+        e.wait_ready()
+        stacks_with_layers(e)
+    finally:
+        e.shutdown()
+
+
+def stacks_with_layers(e):
+    e.cfg["acquisition"].update(type="time_z", layers=2)
+    e.cfg["zseries"].update(start_um=150.0, stop_um=170.0, step_um=20.0, frames=5, repeats=2, interval_s=0.0)
+    e.start_recording()
+    r = e.wait_idle(30)
+    assert r["problems"] == [] and r["frames"] == 20
+    m = details(e)
+    assert BinReader(m["files"]["ch610"], 2).n == 20 and m["scan"]["layers"] == 2
+    assert read_ini(m["files"]["ch525"].replace(".bin", ".ini"))["piezo.nbrlayers"] == "2"
+    assert len(load_rois(e_folder(e) / f"{m['base']}_rois.json")["images"]["ch525"]) == 2
+
+
+def test_time_series_at_each_depth_and_stop(engine):
+    e = engine
+    e.cfg["acquisition"]["type"] = "time_z"
+    e.cfg["zseries"].update(start_um=150.0, stop_um=250.0, step_um=50.0, order="depths", depth_duration_s=1.0)
+    e.start_recording()
+    t = time.time()
+    while e.progress.get("saved", 0) < 250 and time.time() - t < 20:
+        e.poll()
+        time.sleep(0.01)
+    e.stop()
+    r = e.wait_idle(20)
+    assert r["stopped"] and 250 <= r["frames"] < 600 and "stopped" in r["problems"][0]
+    m = details(e)
+    assert BinReader(m["files"]["ch525"]).total == r["frames"] == sum(s["frames"] for s in m["segments"])
+    assert e.world[WORLD.index("shutter")] == 0
+
+
+def test_lost_frames_keep_the_others_at_their_time(tmp_path):
+    e = TwoPhotonEngine(make(tmp_path, lose_frames=[10, 11, 50]))
+    try:
+        e.wait_ready()
+        e.start_recording()
+        r = e.wait_idle(30)
+        assert r["lost"] == 3 and r["frames"] == 100 and "3 frames lost" in r["problems"][0]
+        m = details(e)
+        b = BinReader(m["files"]["ch525"])
+        assert b.total == 100 and not b.frame(10).any() and not b.frame(50).any() and b.frame(12).any()
+        rows = (e_folder(e) / f"{m['base']}_ch525_frames.csv").read_text().splitlines()[1:]
+        assert [i for i, row in enumerate(rows) if row.endswith("blank")] == [10, 11, 50]
+    finally:
+        e.shutdown()
+
+
+def test_missing_devices_say_so_and_limits_hold(tmp_path):
+    e = TwoPhotonEngine(make(tmp_path, not_connected=["stage", "power"]))
+    try:
+        e.wait_ready()
+        assert e.state == "idle" and not e.device_state("stage")["connected"] and "no stage" in e.device_state("stage")["error"]
+        e.start_live()  # needs neither
+        t = time.time()
+        while e.latest_frame(0) is None and time.time() - t < 10:
+            e.poll()
+            time.sleep(0.01)
+        e.stop()
+        e.wait_idle(10)
+        e.cfg["acquisition"]["type"] = "z"
+        e.cfg["zseries"].update(start_um=0.0, stop_um=10.0)
+        with pytest.raises(RuntimeError, match="Stage: not connected"):
+            e.start_recording()
+        e.cfg["power"]["mw_at_full"] = {930: 200}
+        with pytest.raises(ValueError, match="50 mW"):
+            e.set_power(30)
+        with pytest.raises(ValueError):
+            e.set_power(101)
+    finally:
+        e.shutdown()
+
+
+def test_origin_and_locations_are_kept(engine, tmp_path):
+    e = engine
+    e.go({"x": 40.0, "z_fine": 170.0})
+    t = time.time()
+    while time.time() - t < 5 and (abs(e.position()["x"] - 40) > 0.01 or abs(e.position()["z_fine"] - 170) > 0.01):
+        time.sleep(0.05)
+    e.set_origin()
+    e.save_location("V1")
+    assert abs(e.shown_position()["x"]) < 0.01
+    saved = yaml.safe_load((tmp_path / "rig2-2p" / "stage_simulated.yaml").read_text())  # not mixed with the real stage's
+    assert saved["locations"][0]["name"] == "V1" and saved["origin"]["x"] == 40
+
+
+def until(e, done, seconds=60):
+    t = time.time()
+    while not done():
+        assert time.time() - t < seconds, e.log
+        e.poll()
+        time.sleep(0.005)
+
+
+def stands_at(e, **at):
+    return lambda: all(abs(e.position()[a] - v) < 0.01 for a, v in at.items())
+
+
+def test_go_to_uses_fine_z_only(engine):
+    e = engine
+    e.go({"x": 30.0, "z_fine": 150.0, "z_coarse": 1000.0})
+    until(e, stands_at(e, x=30, z_coarse=1000))
+    e.keep_z()
+    e.save_location("V1")
+    e.step_stage("z_coarse", -900)  # lifted for water
+    until(e, stands_at(e, z_coarse=100))
+    with pytest.raises(ValueError, match="bring coarse z nearer"):
+        e.go_to_z()
+    e.go({"z_coarse": 970.0, "x": 0.0})  # back, roughly
+    until(e, stands_at(e, z_coarse=970, x=0))
+    e.go_to_z()
+    until(e, stands_at(e, z_fine=180))
+    assert e.position()["z_coarse"] == 970 and e.position()["x"] == 0  # the same z as before, by fine z alone
+    e.go({"z_fine": 100.0})
+    until(e, stands_at(e, z_fine=100))
+    e.go_to(e.map.locations[0].at)
+    until(e, stands_at(e, x=30, z_fine=180))
+    assert e.position()["z_coarse"] == 970
+    # the depths of a z series are the same places as well
+    e.cfg["acquisition"]["type"] = "z"
+    e.cfg["zseries"].update(start_um=1140.0, stop_um=1160.0, step_um=10.0, frames=4)
+    e.start_recording()
+    seen = set()
+    while e.state == "recording":
+        e.poll()
+        if e.progress.get("saving"):
+            seen.add(round(e.position()["z_fine"]))
+        time.sleep(0.002)
+    assert e.last_result["problems"] == [] and seen <= {170, 180, 190} and e.position()["z_coarse"] == 970
+
+
+def test_reference_is_found_again_and_the_other_places_with_it(tmp_path):
+    first = make(tmp_path)
+    first["acquisition"].update(roi=None, duration_s=1.0)
+    e = TwoPhotonEngine(first)
+    try:
+        e.wait_ready()
+        light(e)
+        e.session = {"mouse_id": "M1"}
+        e.go({"x": 100.0, "y": 50.0, "z_fine": 150.0})
+        until(e, stands_at(e, x=100, y=50))
+        e.map.add({**e.position(), "x": 400.0, "y": -150.0, "z_fine": 170.0}, "B")
+        e.set_regions([Region("R1", "circle", 250, 130, radius=8)])
+        e.start_recording()
+        assert e.wait_idle(30)["problems"] == []
+    finally:
+        e.shutdown()
+    path = next((tmp_path / "data").glob("*_rois.json"))
+    (tmp_path / "later").mkdir()
+    cfg = make(tmp_path / "later", tissue_at=[21.4, -12.6, 5.3, 2.0])  # the mouse is mounted a little differently
+    cfg["acquisition"]["roi"] = None
+    e = TwoPhotonEngine(cfg)
+    f = e.finder
+    a = np.deg2rad(2.0)
+
+    def now_at(x, y):
+        return np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]) @ [x, y] + [21.4, -12.6]
+    try:
+        e.wait_ready()
+        light(e)
+        e.go({"x": 100.0, "y": 50.0, "z_fine": 150.0})
+        until(e, stands_at(e, x=100, y=50))
+        f.set_file(path, load_rois(path))
+        with pytest.raises(RuntimeError, match="Calibrate"):
+            f.measure(12)
+        f.calibrate()
+        with pytest.raises(RuntimeError, match="wait, or press Stop"):
+            e.go({"x": 0.0})
+        until(e, lambda: not f.busy)
+        assert not f.error and np.allclose(f.um_per_px(), [0.5, 0.75], rtol=0.01)
+        f.measure(12)
+        until(e, lambda: not f.busy)
+        r = f.result
+        assert r is not None and r.sure, (f.error, r)
+        until(e, stands_at(e, x=100, y=50, z_fine=150))  # it went back
+        assert abs(r.move["z_fine"] - 5.3) < 1.0 and abs(r.angle - 2.0) < 0.1
+        b = {p.name: p.at for p in f.places()}
+        assert np.allclose([b["S1-T1"]["x"], b["S1-T1"]["y"]], now_at(100, 50), atol=0.3)
+        assert np.allclose([b["B"]["x"], b["B"]["y"]], now_at(400, -150), atol=0.8)
+        assert abs(b["B"]["z_fine"] - 175.3) < 1.0 and "ROI R1" in b
+        f.move()
+        until(e, lambda: not f.busy)
+        assert f.result.remaining and max(abs(v) for v in f.result.move.values()) < 0.3
+        # far away it says that this is not the place
+        e.go({"x": 700.0, "y": 500.0})
+        until(e, stands_at(e, x=700, y=500))
+        f.measure(0)
+        until(e, lambda: not f.busy)
+        assert not f.result.clear
+        with pytest.raises(RuntimeError):
+            f.move()
+        f.measure(12)
+        e.stop()
+        e.wait_idle(10)
+        until(e, lambda: not f.busy)
+        assert f.error == "Stopped."
+    finally:
+        e.shutdown()
+
+
+def test_closing_leaves_everything_off(tmp_path):
+    e = TwoPhotonEngine(make(tmp_path))
+    e.wait_ready()
+    light(e)
+    e.set_opto(True, 5)
+    e.start_recording()
+    time.sleep(0.3)
+    e.shutdown()  # in the middle of a recording
+    w = dict(zip(WORLD, e.world))
+    assert w["shutter"] == w["beam"] == w["power"] == w["on0"] == w["on1"] == w["gain0"] == 0
+    assert not e.links["laser"].driver.emission
+    assert details(e)["result"]["channels"]["ch525"]["written"] >= 0  # what was recorded is described
+
+
+@pytest.mark.parametrize("rig", ["rig2-2p", "rig4-2p"])
+def test_window(tmp_path, rig):
+    from PyQt6 import QtWidgets
+
+    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    e = TwoPhotonEngine(make(tmp_path, rig))
+    w = TwoPhotonWindow(e)
+    w.show()
+
+    def until(done, seconds=15):
+        t = time.time()
+        while not done():
+            assert time.time() - t < seconds, e.log
+            app.processEvents()
+            time.sleep(0.005)
+    try:
+        until(lambda: e.state == "idle")
+        e.session = {"mouse_id": "M1", "state": "awake"}
+        w.laser.shutter.click()
+        w.laser.power._box.setValue(12)
+        w.laser.pmts[0][0].click()
+        until(lambda: e.links["power"].state.get("percent") == 12 and e.links["detector"].state["on"] == [True, False])
+        w.live_btn.click()
+        until(lambda: all(p.live is not None for p in w.panels))
+        w.rois._drawn("rect", 210, 110, 230, 130)
+        assert [r.name for r in e.regions] == ["R1"]
+        until(lambda: len(e.traces.t) > 20)
+        # start and stop from where the stage is, and the way back to the middle
+        w.acq.types["z"].click()
+        w.acq.set_btns["start"].click()
+        e.go({"z_fine": 190.0})
+        until(lambda: abs(e.position()["z_fine"] - 190) < 0.01)
+        w.acq.update_state()
+        w.acq.set_btns["stop"].click()
+        w.acq.update_state()
+        w.acq.go_btns["middle"].click()
+        until(lambda: abs(e.position()["z_fine"] - 170) < 0.01)
+        w.acq.step.setValue(20)
+        w.acq.frames.setValue(4)
+        assert w._plan.depths == [150, 170, 190] and w._plan.rounds == 12
+        w.rec_btn.click()  # live stops, then the recording starts
+        until(lambda: e.last_result is not None and e.state == "idle")
+        assert e.last_result["problems"] == [] and not w.problem_text()
+        w._tick()
+        assert w.state_shown() == ("ok", "Saved")
+        # its ROIs come back, in Playback and on Acquire
+        w.nav.setCurrentRow(PAGES.index("Playback"))
+        until(lambda: w.playback._rec is not None and w.playback._frames)
+        r = w.playback.regions[0]
+        assert (r.x, r.y) == (20, 20)  # from the corner of the imaged region
+        w.nav.setCurrentRow(0)
+        w.rois.set_regions([])
+        w.rois.load(next(e_folder(e).glob("*_rois.json")))
+        assert e.regions[0].x == 220 and e.reference["images"]
+        w.rois.update_state()
+        w.rois.ref_btn.click()
+        assert "reference" in w.panels[0].info.text()
+        for i in range(len(PAGES)):
+            w.nav.setCurrentRow(i)
+            app.processEvents()
+        for i in range(w.settings.nav.count()):
+            w.settings.nav.setCurrentRow(i)
+            w.settings.apply()
+            assert w.settings.msg.text() == "Nothing changed.", w.settings.sections[i][0]
+        w._draw = w.draw_btn.click()
+        w.draw_btn.click()
+        assert e.cfg["acquisition"]["roi"] == [200, 100, 128, 80]
+        w.full_btn.click()
+        assert w._scan.is_full and w.thumb.roi is None
+    finally:
+        w.close()
+        app.processEvents()

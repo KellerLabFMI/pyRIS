@@ -3,8 +3,8 @@
 Acquisition software for the lab's imaging setups: widefield, fibre photometry and two-photon.
 
 One program for all of them. Every device has its own driver, every setup its own folder, and the program finds by
-itself which setup it is on and which hardware is there. **Working now: the widefield engine.** The two-photon and fibre
-photometry engines are not written yet. Everything has been tested with simulated devices only, nothing on a rig so far.
+itself which setup it is on and which hardware is there. **Working now: the widefield and the two-photon engine.** The fibre
+photometry engine is not written yet. Everything has been tested with simulated devices only, nothing on a rig so far.
 
 ## Setups
 
@@ -14,8 +14,8 @@ photometry engines are not written yet. Everything has been tested with simulate
 | rig1-wf-optostim | widefield, one pco.edge 4.2 CLHS, 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring not entered | [list](rigs/rig1-wf-optostim/TODO.md) |
 | rig1-wf-1c-4x | four widefield setups A to D on one computer, each with a pco.panda, its own USB NI board and a 470 nm LED | widefield, four times | simulated only, wiring not entered | [list](rigs/rig1-wf-1c-4x/TODO.md) |
 | rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, wiring not entered | [list](rigs/rig2-wf-1c/TODO.md) |
-| rig2-2p | two-photon | not written yet | cannot start | [list](rigs/rig2-2p/TODO.md) |
-| rig4-2p | two-photon | not written yet | cannot start | [list](rigs/rig4-2p/TODO.md) |
+| rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](rigs/rig2-2p/TODO.md) |
+| rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](rigs/rig4-2p/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](rigs/rig8-wf-2c/TODO.md) |
 | rig8-fiber | fibre photometry | not written yet | cannot start | [list](rigs/rig8-fiber/TODO.md) |
 
@@ -24,6 +24,7 @@ photometry engines are not written yet. Everything has been tested with simulate
 ```
 uv sync                    # development PC (simulated devices)
 uv sync --extra hardware   # rig PC: adds the pco package
+uv sync --extra twophoton  # two-photon PC: adds nifpga
 uv run pyris               # the program
 uv run pyris --rig rig2-wf-1c --simulate   # a certain setup, without hardware
 uv run pytest              # tests
@@ -198,6 +199,32 @@ Each setup has its own board, so they start within about a second of each other 
 | Session details saved with every recording; today's recordings | Session page |
 | Every frame matched to the trigger that started it, from the cameras' exposure outputs counted by the board: an ignored trigger or a lost frame gets a marked blank frame, so frames keep their time and multiplexed channels never swap | `board.camera_exposure_in` |
 | Device status and the log | Devices page |
+
+## Two-photon
+
+`uv run pyris --rig rig2-2p --simulate` shows it with simulated tissue. The window is laid out like the widefield one: same
+images with LUTs and pseudocolours, ROIs, dF/F or mean traces, live view during a recording, playback and session pages.
+New are:
+
+- **Laser and detectors**: wavelength and shutter of the tuneable laser, laser power (half-wave plate on a rotation stage, or
+  a Pockels cell), gain and on/off of each PMT, power of the opto laser. Too much power or gain is refused, not reduced.
+- **Acquisition**: time series, z series, or both (whole stacks repeated, or a time series at each depth), with up to 8 piezo
+  layers. Start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the
+  depth. Long recordings continue in a new file after 5 minutes, or the time you enter.
+- **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
+- **Stage**: position and steps of every axis, *Set origin*, and saved locations on a map. A small arrow beside a location
+  says that it is above or below the present plane. **z is fine + coarse z.** Every *go to* moves fine z only; coarse z is
+  moved by hand only. To put the objective back after adding water: *keep this z*, lift with coarse z, lower it roughly,
+  then *go to* the kept z. The distance that fine z may go by itself has a limit (500 µm).
+- **ROIs and reference images** are saved with every recording (`_rois.json` and `_ref_*.png`) and can be loaded again.
+- **Find reference**: after loading, *Measure shift* compares the live image with the reference at depths around the present
+  one and says how far x, y and z are off, how much the tissue is turned, and how similar the images are. *Move there* makes
+  this move and measures again. If no place is clearly the right one it says so. Once the reference is found, all other
+  places of that file (its locations, its ROIs, the other recordings of that mouse and day) can be gone to directly.
+  *Calibrate* is needed once: it measures how the image moves with the stage.
+
+Files are the `.bin` and `.ini` files of the present program, one pair per channel. How to add what is missing before the first
+image on a real setup: the to-do lists of [rig2-2p](rigs/rig2-2p/TODO.md) and [rig4-2p](rigs/rig4-2p/TODO.md).
 
 ## Imaging modes
 

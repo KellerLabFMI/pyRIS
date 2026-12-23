@@ -23,6 +23,7 @@ from ..session_page import SessionPage
 from ..settings_page import SettingsPage
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
+from .find_panel import FindPanel
 from .laser_panel import LaserPanel
 from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
@@ -116,17 +117,25 @@ class TwoPhotonWindow(BaseWindow):
 
         # ---- right: stage
         right = QtWidgets.QWidget()
-        right.setFixedWidth(330)
+        right_scroll = QtWidgets.QScrollArea()
+        right_scroll.setWidgetResizable(True)
+        right_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        right_scroll.setFixedWidth(368)
+        right_scroll.setWidget(right)
         rl = QtWidgets.QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setContentsMargins(0, 0, 4, 0)
         rl.setSpacing(SIZE["gap"])
         self.stage = StagePanel(engine, self._problem)
         self.locations = LocationsPanel(engine, self._problem)
+        self.find = FindPanel(engine, self.panels, self._problem)
+        self.rois.loaded.connect(self.locations.file_loaded)
+        self.find.found.connect(self.locations.file_loaded)
         self.stage.origin_changed.connect(self.locations.fill)
         self.stage.origin_changed.connect(self.acq.show_places)
         rl.addWidget(self.stage)
+        rl.addWidget(self.find)
         rl.addWidget(self.locations, 1)
-        row.addWidget(right)
+        row.addWidget(right_scroll)
 
         self.show_boxes = {}
         for p in self.panels:
@@ -378,11 +387,11 @@ class TwoPhotonWindow(BaseWindow):
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData())
-            for w in (self.laser, self.acq, self.stage, self.locations, self.rois):
+            for w in (self.laser, self.acq, self.stage, self.find, self.locations, self.rois):
                 w.update_state()
         possible = state == "idle" and self._scan is not None
         self.live_btn.setEnabled(possible)
-        self.rec_btn.setEnabled(state in ("idle", "live") and bool(self._plan and not self._plan.errors))
+        self.rec_btn.setEnabled(state in ("idle", "live") and bool(self._plan and not self._plan.errors) and not self.engine.finder.busy)
         self.stop_btn.setEnabled(state in ("live", "recording"))
         for w in (self.draw_btn, self.full_btn, self.folder):
             w.setEnabled(state != "recording")

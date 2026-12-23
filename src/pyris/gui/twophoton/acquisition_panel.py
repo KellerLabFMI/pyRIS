@@ -7,6 +7,7 @@ from PyQt6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ...engine.twophoton.stage import depth
 from .. import theme
 
 TYPES = {"time": ("Time series", "time-series"), "z": ("Z series", "z-series"), "time_z": ("Time + z", "time-z-series")}
@@ -219,7 +220,7 @@ class AcquisitionPanel(theme.Panel):
 
     # ------------------------------------------------------------------ start, middle, stop
     def _origin(self) -> float:
-        return self.engine.map.origin.get("z_fine", 0.0)
+        return depth(self.engine.map.origin)
 
     def _absolute(self, key) -> float | None:
         z = self.engine.cfg["zseries"]
@@ -243,8 +244,9 @@ class AcquisitionPanel(theme.Panel):
         self.changed.emit()
 
     def _set_here(self, key):
-        z, now = self.engine.cfg["zseries"], self.engine.position().get("z_fine")
-        if now is None:
+        z, at = self.engine.cfg["zseries"], self.engine.position()
+        now = depth(at)  # fine + coarse
+        if "z_fine" not in at:
             return self.problem("The stage gives no position.")
         if key == "middle":
             by = now - self._absolute("middle")
@@ -257,7 +259,7 @@ class AcquisitionPanel(theme.Panel):
 
     def _go(self, key):
         try:
-            self.engine.go({"z_fine": self._absolute(key)})
+            self.engine.go_to_z(self._absolute(key))
         except Exception as error:
             self.problem(str(error))
 

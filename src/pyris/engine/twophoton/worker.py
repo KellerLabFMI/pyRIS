@@ -6,7 +6,7 @@
 Only the display may skip frames. A frame that the digitizer lost is written as a blank one, so that all others stay at
 their time; blank frames are marked in <file>_frames.csv.
 
-Commands: ("open",) ("start", job) ("segment", {...}) ("part", {...}) ("display", {...}) ("stop",) ("quit",)
+Commands: ("open",) ("start", job) ("segment", {...}) ("part", {...}) ("grab", {...}) ("display", {...}) ("stop",) ("quit",)
 """
 
 from __future__ import annotations
@@ -64,7 +64,8 @@ class Writer(threading.Thread):
                     with open(f.path.with_name(f.path.stem + "_frames.csv"), "x", encoding="utf-8", newline="") as csv:
                         csv.write("frame,status\n" + "".join(
                             f"{k},{'blank' if k in lost else 'ok'}\n" for lost in [set(blank)] for k in range(n)))
-            use = max(1, (n - len(blank)) // self.plan.layers)
+            a, b = part["mean_of"]
+            use = max(1, (min(b, n) - a - sum(a <= k < b for k in blank)) // self.plan.layers)
             mean = None if total is None else np.clip(total / use, -32768, 32767).astype(np.int16)
             self.tell("part_done", {"index": part["index"], "written": n, "lost": len(blank), "mean": mean,
                                     "error": self.error})
@@ -88,7 +89,7 @@ class Writer(threading.Thread):
                 if frame is None:
                     blank.append(n)
                     frame = np.zeros((self.plan.channels, *self.plan.shape), np.int16)
-                else:
+                elif part["mean_of"][0] <= n < part["mean_of"][1]:
                     total[n % self.plan.layers] += frame
                 for f, channel in zip(files, frame):
                     f.write(channel)
@@ -179,8 +180,10 @@ class Run:
         self.writer = Writer(self.plan, tell) if self.total else None
         self.segment, self.next, self.lost, self.saved, self.ended = None, 0, 0, 0, False
         self._t = 0.0
-        if job.get("segment"):
-            self.arm(job["segment"])
+        self.grab = None  # {"number", "layer", "from", "left", "halves"}
+        first = job.get("segment")
+        if first:  # from the very first frame
+            self.segment = (first["number"], 0, first["rounds"] * self.plan.layers)
 
     def start(self):
         self.scanner.start(self.plan)
@@ -189,9 +192,26 @@ class Run:
 
     def arm(self, s: dict) -> None:
         """Save `rounds` rounds, beginning `skip` whole rounds from now but not before `not_before`."""
-        now = -(-self.next // self.plan.layers)
+        # frames that wait to be read were taken earlier, perhaps while the stage still moved
+        now = -(-(self.next + self.digitizer.waiting()) // self.plan.layers)
         begin = max(now + (s["skip"] + 1 if s["skip"] else 0), s["not_before"])
         self.segment = (s["number"], begin * self.plan.layers, (begin + s["rounds"]) * self.plan.layers)
+
+    def take(self, s: dict) -> None:
+        """Mean images for the finder: `frames` frames of a layer, `skip` rounds from now. The even and the odd ones apart."""
+        begin = -(-(self.next + self.digitizer.waiting()) // self.plan.layers) + s["skip"] + 1
+        self.grab = {**s, "from": begin * self.plan.layers, "n": 0,
+                     "sums": np.zeros((2, self.plan.channels, *self.plan.shape), np.int64)}
+
+    def _take(self, i, frame) -> None:
+        g = self.grab
+        if i < g["from"] or i % self.plan.layers != min(g["layer"], self.plan.layers - 1):
+            return
+        g["sums"][g["n"] % 2] += frame
+        g["n"] += 1
+        if g["n"] >= 2 * max(1, g["frames"] // 2):
+            self.grab = None
+            self.tell("grabbed", {"number": g["number"], "halves": (g["sums"] / (g["n"] / 2)).astype(np.float32)})
 
     def step(self) -> None:
         got = self.digitizer.read(0.2)
@@ -204,6 +224,8 @@ class Run:
             self.next = i + 1
             behind = self.writer is not None and (waiting > 3 or self.writer.q.qsize() > 20)
             self.display.frame(i, frame, behind)
+            if self.grab is not None:
+                self._take(i, frame)
             self.behind = behind
         if self.writer is not None and self.writer.error:
             raise RuntimeError(self.writer.error)
@@ -248,14 +270,14 @@ class Run:
 
 
 def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
-    """steps: a queue of its own for finished segments, read by the thread that moves the stage."""
+    """steps: a queue of its own for finished segments and mean images, read by the thread that moves the stage."""
     _high_priority()
 
     def tell(kind, data=None):
-        (steps if kind == "segment_done" else status).put(("scan", kind, data))
+        (steps if kind in ("segment_done", "grabbed") else status).put(("scan", kind, data))
     previews = [BinPreview(n, max_px, create=False) for n in preview_names]
     device: dict = {}
-    run = None
+    run = starting = None
 
     def open_devices():
         errors = {}
@@ -297,7 +319,9 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
                         end()
                     elif kind == "start":
                         end()
+                        starting = data["run"]
                         run = Run(data, device["scanner"], device["digitizer"], previews, tell)
+                        starting = None
                         if run.writer is not None:
                             _keep_awake(True)
                             run.writer.parts.put(data["part"])
@@ -305,6 +329,8 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
                         tell("running", {"run": data["run"]})
                     elif run is not None and kind == "segment":
                         run.arm(data)
+                    elif run is not None and kind == "grab":
+                        run.take(data)
                     elif run is not None and kind == "part":
                         run.writer.parts.put(data)
                     elif run is not None and kind == "display":
@@ -316,6 +342,9 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
                         end()
             except Exception as error:
                 tell("error", str(error) or type(error).__name__)
+                if starting is not None:  # there is no run that could end
+                    tell("run_done", {"run": starting, "lost": 0, "saved": 0, "error": str(error), "max_waiting": 0})
+                    starting = None
                 try:
                     end()
                 except Exception as error2:

@@ -1,0 +1,10 @@
+name: Spectra-Physics InSight
+kind: imaging_laser
+driver: spectra_physics
+match: InSight  # must be in its answer to *IDN?. CHECK on the rig
+settings:
+  imaging_laser:
+    name: InSight
+    baud: 115200
+    min_nm: 680  # CHECK against its data sheet; the laser's own limits hold if they are narrower
+    max_nm: 1300

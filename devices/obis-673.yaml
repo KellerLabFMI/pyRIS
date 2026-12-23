@@ -1,0 +1,10 @@
+# Opto laser of the two-photon setups. CHECK the wavelength: 673 nm was given for it, the lab's papers say 637 nm.
+name: Coherent OBIS 673 nm
+kind: laser
+driver: obis
+match: '673'  # must be in its answer to *IDN?
+settings:
+  laser:
+    name: OBIS 673
+    wavelength_nm: 673
+    max_power_mw: 50.0  # the lower one of this and the rig file's value holds
