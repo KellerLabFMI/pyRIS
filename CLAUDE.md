@@ -37,6 +37,11 @@ The open issues and draft pull requests on GitHub are the work plan.
   and the files each one changes. If someone is working on the files you need, tell the user before editing.
 - Before starting: open or claim an issue that says what will change and which files or modules it touches.
 - On the first day: push a branch and open a draft pull request that links the issue. No direct commits to `master`.
+- **No merge to `master` before all tests have passed on Windows**, on the last commit of the branch and with the present `master`
+  merged into it. This holds for everybody: people, Claude and other agents, small changes too. GitHub runs them for every pull
+  request (check "All tests on Windows"); on a PC it is `uv run --locked --extra twophoton pytest`, the whole suite, on Windows.
+  A failed, skipped or unfinished run is not a pass: find the cause, or open an issue and ask the user. Never switch a test off to
+  get a merge. The pull request says what was run and what was not (hardware, FPGA bitfiles). After a merge, look at the run on `master`.
 - One topic per pull request, merged within a day or two. Update from `master` at least daily while it is open.
 - Large renames, moves, and reformatting go in a pull request of their own, agreed with the others first.
 - Close the issue, or say in it that the work has stopped.

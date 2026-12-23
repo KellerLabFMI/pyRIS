@@ -1,0 +1,29 @@
+# All tests, on Windows as on the setups, with simulated devices. No merge to master before this is green (CLAUDE.md).
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:  # a new push stops the run of the one before
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: All tests on Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      QT_QPA_PLATFORM: offscreen
+      QT_QPA_FONTDIR: C:/Windows/Fonts
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx install uv
+      - run: uv sync --locked --extra twophoton
+      - run: uv run --locked --extra twophoton python -X faulthandler -m pytest -ra --durations=15
