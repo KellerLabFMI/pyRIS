@@ -33,6 +33,7 @@ from .finder import Finder
 from .link import Link
 from .rois import LiveTraces, moved, save_rois
 from .scan import ScanPlan, line_shift, make_plan, snap_roi, waveforms
+from .settings import pmt_name
 from .stage import StageMap, depth, moves
 from .worker import BinPreview, scan_worker
 
@@ -182,11 +183,11 @@ class TwoPhotonEngine:
     def set_gain(self, k: int, percent: float) -> None:
         self._not_compensated("gain_on", "The PMT gain")
         self.links["detector"].do(lambda d: d.set_gain(k, percent), f"gain{k}")
-        self._note(f"{self.cfg['detectors'][k]['name']} gain {percent:g} %", key=f"gain{k}")
+        self._note(f"{pmt_name(self.cfg, k)} gain {percent:g} %", key=f"gain{k}")
 
     def set_pmt(self, k: int, on: bool) -> None:
         self.links["detector"].do(lambda d: d.set_on(k, on), f"on{k}")
-        self._note(f"{self.cfg['detectors'][k]['name']} {'on' if on else 'off'}")
+        self._note(f"{pmt_name(self.cfg, k)} {'on' if on else 'off'}")
 
     def set_opto(self, on: bool, power_mw: float | None = None) -> None:
         def do(d):
@@ -194,6 +195,17 @@ class TwoPhotonEngine:
                 d.set_power(power_mw)
             d.set_emission(on)
         self.links["laser"].do(do, "opto")
+
+    def light_state(self) -> dict:
+        """What is lit and what detects right now, for the light path on the Optics page."""
+        laser, power, pmt, opto = (self.links[k].state if k in self.links and self.links[k].connected else {}
+                                   for k in ("imaging_laser", "power", "detector", "laser"))
+        percent = float(power.get("percent", 0.0))
+        return {"state": self.state, "scanning": self.state in ("live", "recording"),
+                "nm": float(laser.get("wavelength_nm") or 0), "laser_shutter": bool(laser.get("shutter")),
+                "percent": round(percent, 1), "mw": self.power_mw(percent) if laser else None,
+                "pmts": [bool(on) for on in pmt.get("on", [])] or [False] * len(self.channels),
+                "opto": bool(opto.get("emission")), "opto_mw": float(opto.get("power_mw") or 0)}
 
     def _not_recording(self, what):
         if self.state == "recording":

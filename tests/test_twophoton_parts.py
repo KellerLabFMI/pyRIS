@@ -376,3 +376,60 @@ def test_circle_is_round_on_the_screen(cfg, tmp_path):
     save_rois(tmp_path / "a_rois.json", [r], (0, 14, 750, 386), (750, 400))
     assert load_rois(tmp_path / "a_rois.json")["regions"] == [r]
     assert reshaped(r, 310, 210, (60, 60 * k)).aspect == k
+
+
+def test_pmt_names_and_channels_that_cannot_be_used(cfg):
+    from pyris.engine.twophoton.settings import check_channels, pmt_name
+    assert [pmt_name(cfg, k) for k in (0, 1)] == ["PMT 1 (ch525)", "PMT 2 (ch610)"]
+    check_channels(cfg)
+    for name in ("", "ch_610", "a/b", "ch 6", "CH525"):  # the last one is the same file as ch525 on Windows
+        cfg["channels"][1]["suffix"] = name
+        with pytest.raises(ValueError):
+            check_channels(cfg)
+        with pytest.raises(ValueError):
+            make_plan(cfg)  # and no recording starts
+
+
+def test_light_path_of_a_two_photon_setup(cfg):
+    from pyris.engine import optics as om
+    from pyris.engine.twophoton import optics as tp
+    cfg["laser"]["wavelength_nm"] = 673
+    optics = tp.example(cfg)
+    scope = optics["microscopes"][0]
+    paths = tp.light_paths(cfg, scope)
+    assert tp.at(paths.laser, 930) > 0.9 and tp.at(paths.laser, 525) < 0.05
+    assert tp.at(paths.detection[0], 525) > 0.8 and tp.at(paths.detection[0], 610) < 1e-4
+    assert tp.at(paths.detection[1], 610) > 0.8 and tp.at(paths.detection[1], 525) < 1e-4
+    assert all(tp.at(d, 930) < 1e-8 for d in paths.detection.values())
+
+    def seen(nm):
+        green, red = tp.evaluate(cfg, optics, nm)["channels"]
+        return green["excitation"], red["excitation"], next(iter(red["crosstalk"].values()))
+    (g1, r1, x1), (g2, r2, x2) = seen(930), seen(1040)
+    assert g1 > 0.9 > 0.2 > r1 and r2 > 0.9 > 0.2 > g2 and x1 > 10 * x2
+    res = tp.evaluate(cfg, optics, 930)
+    assert any("are an example" in text for _, text in res["first"])
+    assert res["laser_nm"] == 673 and res["channels"][0]["opto_leak_od"] > 6
+    scope["blocker"] = ""  # without it the filters alone keep the lasers out
+    assert tp.at(tp.light_paths(cfg, scope).detection[0], 930) > 1e5 * tp.at(paths.detection[0], 930)
+    scope["main_use"] = "transmit"  # wrong way round: no light at the sample, none at the PMTs
+    paths = tp.light_paths(cfg, scope)
+    assert tp.at(paths.laser, 930) < 0.05 and tp.at(paths.detection[0], 525) < 0.05
+
+    scope["main_use"] = "reflect"
+    optics["sample"]["fluorophores"]["ch610"] = "mScarlet"  # no two-photon spectrum: said, not guessed
+    assert om.builtin_dyes()["mScarlet"].ex2p is None
+    row = tp.evaluate(cfg, optics, 930)["channels"][1]
+    assert row["excitation"] is None and any("no spectrum of mScarlet" in text for _, text in row["items"])
+    res = tp.evaluate(cfg, optics, 0)  # the laser is not connected
+    assert any("not known" in text for _, text in res["notes"]) and res["channels"][0]["collection"] > 0.5
+
+
+def test_optics_file_of_a_two_photon_setup(cfg, tmp_path):
+    from pyris.engine import optics as om
+    cfg["optics_file"] = str(tmp_path / "optics.yaml")
+    optics = om.load_optics(cfg)
+    assert optics["current"].startswith("Example") and "blocker" in optics["microscopes"][0]
+    optics["microscopes"][0]["name"] = optics["current"] = "Rig 2"
+    om.save_optics(cfg, optics)
+    assert om.load_optics(cfg) == optics

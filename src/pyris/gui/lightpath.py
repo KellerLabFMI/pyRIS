@@ -556,16 +556,21 @@ class LightPathView(QtWidgets.QGraphicsView):
                 node.setPen(QtGui.QPen(QtGui.QColor(t.accent), 2))
             sc.addItem(node)
 
-        note = QtWidgets.QGraphicsTextItem(
+        self._finish(
             ("Live: coloured beams carry light now; grey dashed paths are dark. Pulsed LEDs alternate faster than "
              "the display, so both show while they run. Click a manual shutter to open or close it. "
              if live else "Plan: coloured beams are used by the chosen channels. ")
             + "Curves: transmission (T) of each element, 380-750 nm. Click an element to open it in the "
-              "spectrum explorer; drag it to match your set-up.")
+              "spectrum explorer; drag it to match your set-up.", P("note", 0, Y_CAM - 20))
+
+    def _finish(self, words, where):
+        """The note beside the drawing, then the whole of it in view."""
+        t, sc = theme.current(), self.scene()
+        note = QtWidgets.QGraphicsTextItem(words)
         note.setFont(_font())
         note.setDefaultTextColor(QtGui.QColor(t.text2))
         note.setTextWidth(250)
-        note.setPos(*P("note", 0, Y_CAM - 20))
+        note.setPos(*where)
         sc.addItem(note)
         r = sc.itemsBoundingRect().adjusted(-20, -20, 20, 20)
         if getattr(self, "_keep_rect", None) is not None:

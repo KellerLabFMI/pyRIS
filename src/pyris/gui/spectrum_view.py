@@ -16,6 +16,7 @@ ROLE = QtCore.Qt.ItemDataRole.UserRole
 
 
 class SpectrumExplorer(QtWidgets.QWidget):
+    PLOT_NM = (350, 750)
     fpbase_wanted = QtCore.pyqtSignal(str)  # what was typed in the search field
 
     def __init__(self, parent=None):
@@ -65,7 +66,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
         right.setSpacing(4)
         self.plot = pg.PlotWidget()
         self.plot.setLabel("bottom", "wavelength (nm)")
-        self.plot.setXRange(350, 750)
+        self.plot.setXRange(*self.PLOT_NM)
         self.legend = ToggleLegend(self.plot)
         right.addWidget(self.plot, 1)
         self.readout = QtWidgets.QLabel("Move the cursor over the plot to read values.")
@@ -83,7 +84,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
         """Rebuild the list from the current set-up; keep what was ticked."""
         self._ctx = (cfg, optics, scope, dyes, channels)
         keep = set(self._checked_order)
-        paths = om.light_paths(cfg, scope)
+        paths = self._paths(cfg, scope)
         self._curves = {}
         self.tree.blockSignals(True)
         self.tree.clear()
@@ -110,34 +111,22 @@ class SpectrumExplorer(QtWidgets.QWidget):
         for name, d in sorted(dyes.items(), key=lambda kv: (kv[0] not in chosen, kv[0].lower())):
             if d.kind != "fluorophore":
                 continue
-            curves = [("ex", d.ex, "dash")]
-            if d.em is not None:
-                curves.append(("em", d.em, "solid"))
-            peak = f"ex {d.ex_peak:.0f}" + (f" / em {d.em_peak:.0f} nm" if d.em_peak else " nm")
-            add(g, f"dye:{name}", f"{name}{'  ✓' if name in chosen else ''}", curves, f"{peak}\n{d.source}")
+            curves, peak = self._dye_curves(d)
+            if curves:
+                add(g, f"dye:{name}", f"{name}{'  ✓' if name in chosen else ''}", curves, f"{peak}\n{d.source}")
         g = group("Opsins")
         for name, d in sorted(dyes.items()):
             if d.kind == "opsin":
                 add(g, f"dye:{name}", name + ("  ✓" if name == sample.get("opsin") else ""),
                     [("activation", d.ex, "dot")], f"peak {d.ex_peak:.0f} nm\n{d.source}")
-        g = group("LEDs")
-        for j, led in enumerate(cfg["leds"]):
-            c = om.wavelength_color(float(led.get("center_nm") or 470))
-            add(g, f"led:{j}", f"{led['name']} (bare)", [("", om.led_spectrum(led), "solid")], color=c)
-            ex = paths.excitation[j]
-            if ex.max() > 0:
-                add(g, f"ledpath:{j}", f"{led['name']} at the sample", [("", ex / ex.max(), "fill")],
-                    "After its excitation filter and the main dichroic (normalised)", color=c)
+        self._add_sources(group, add, cfg, paths)
         g = group("Filters and dichroics")
         for name, comp in paths.components.items():
             curves = [("T", comp.transmission(), "solid")]
             if comp.type == "dichroic" or name == scope.get("main_dichroic"):
                 curves.append(("R", comp.reflection(), "dash"))
             add(g, f"component:{name}", name, curves, comp.describe())
-        g = group("Camera detection")
-        for i, cam in enumerate(cfg["cameras"]):
-            add(g, f"camera:{i}", f"Camera {i} ({cam['suffix']})", [("", paths.detection[i], "fill")],
-                "Everything in front of this camera: main dichroic, splitter and emission filter")
+        self._add_detection(group, add, cfg, paths)
         lnm = om.laser_nm(cfg, scope)
         if lnm:
             g = group("Laser")
@@ -148,6 +137,33 @@ class SpectrumExplorer(QtWidgets.QWidget):
         self._checked_order = [k for k in self._checked_order if k in self._curves]
         self._filter(self.search.text())
         self.redraw()
+
+    # ---- what the explorer of another engine replaces
+    def _paths(self, cfg, scope):
+        return om.light_paths(cfg, scope)
+
+    def _dye_curves(self, d):
+        """[(label, curve, style)] of a fluorophore, and its peaks in words."""
+        curves = [("ex", d.ex, "dash")]
+        if d.em is not None:
+            curves.append(("em", d.em, "solid"))
+        return curves, f"ex {d.ex_peak:.0f}" + (f" / em {d.em_peak:.0f} nm" if d.em_peak else " nm")
+
+    def _add_sources(self, group, add, cfg, paths):
+        g = group("LEDs")
+        for j, led in enumerate(cfg["leds"]):
+            c = om.wavelength_color(float(led.get("center_nm") or 470))
+            add(g, f"led:{j}", f"{led['name']} (bare)", [("", om.led_spectrum(led), "solid")], color=c)
+            ex = paths.excitation[j]
+            if ex.max() > 0:
+                add(g, f"ledpath:{j}", f"{led['name']} at the sample", [("", ex / ex.max(), "fill")],
+                    "After its excitation filter and the main dichroic (normalised)", color=c)
+
+    def _add_detection(self, group, add, cfg, paths):
+        g = group("Camera detection")
+        for i, cam in enumerate(cfg["cameras"]):
+            add(g, f"camera:{i}", f"Camera {i} ({cam['suffix']})", [("", paths.detection[i], "fill")],
+                "Everything in front of this camera: main dichroic, splitter and emission filter")
 
     def select_defaults(self, channels, sample):
         """Tick the spectra that matter for the current channels."""
@@ -221,7 +237,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
         self.plot.clear()
         self.legend.clear()
         log = self.log.isChecked()
-        self.plot.setXRange(350, 750, padding=0)
+        self.plot.setXRange(*self.PLOT_NM, padding=0)
         self.tree.blockSignals(True)
         for key in self._curves:
             it = self._find(key)
@@ -257,7 +273,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
                     self.plot.addItem(line)
                     self.legend.addItem(pg.PlotDataItem(pen=pg.mkPen(color, width=2)), name, also=[line])
                     continue
-                if (label == "ex" and not self.show_ex.isChecked()) or (label == "em" and not self.show_em.isChecked()):
+                if (label in ("ex", "2P") and not self.show_ex.isChecked()) or (label == "em" and not self.show_em.isChecked()):
                     continue
                 yy = np.clip(y, FLOOR, None) if log else y
                 pen = {"solid": pg.mkPen(color, width=2),
@@ -272,7 +288,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
                 self.plot.plot(om.WL, yy, pen=pen, name=name, **kw)
                 self._visible.append((name, y, color))
         self.plot.getPlotItem().vb.disableAutoRange()
-        self.plot.setXRange(350, 750, padding=0)
+        self.plot.setXRange(*self.PLOT_NM, padding=0)
         if log:
             self.plot.setYRange(np.log10(FLOOR), 0.05, padding=0)
         else:

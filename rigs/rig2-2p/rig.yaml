@@ -47,8 +47,8 @@ digitizer:
   sine: []
 
 detectors:
-  - {name: PMT 525, gain_line: Dev3/ao0, on_line: Dev3/port0/line0, default_percent: 50}
-  - {name: PMT 610, gain_line: Dev3/ao1, on_line: Dev3/port0/line1, default_percent: 50}
+  - {name: PMT 1, gain_line: Dev3/ao0, on_line: Dev3/port0/line0, default_percent: 50}
+  - {name: PMT 2, gain_line: Dev3/ao1, on_line: Dev3/port0/line1, default_percent: 50}
 
 imaging_laser:
   com_port: ""

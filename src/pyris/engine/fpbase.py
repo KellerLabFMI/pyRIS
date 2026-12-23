@@ -39,6 +39,7 @@ class Entry:
     page: str
     ex: int  # number of the excitation (or absorption) spectrum
     em: int | None
+    ex2p: int | None = None  # two-photon excitation, only of some
 
     @property
     def is_opsin(self) -> bool:
@@ -78,7 +79,7 @@ def _entries(spectra: list) -> list[Entry]:
             found.setdefault(s["subtype"], int(s["id"]))
     out = []
     for (kind, number), (o, found) in owners.items():
-        ex = found.get("EX", found.get("AB"))
+        ex, ex2p = found.get("EX", found.get("AB")), found.get("2P", found.get("A_2P"))
         if ex is None:
             continue
         slug = str(o.get("slug") or "")
@@ -87,7 +88,7 @@ def _entries(spectra: list) -> list[Entry]:
         if state in ("default", name.lower().replace("-", " ")):
             state = ""
         page = f"{SITE}/protein/{o['url']}/" if kind == "P" and o.get("url") else SITE
-        out.append(Entry(number, kind, name, state, page, ex, found.get("EM")))
+        out.append(Entry(number, kind, name, state, page, ex, found.get("EM"), ex2p))
     return sorted(out, key=lambda e: (e.name.lower(), e.state))
 
 
@@ -95,8 +96,10 @@ def index(file: Path, fresh: bool = False) -> tuple[list[Entry], str]:
     """All proteins and dyes with an excitation spectrum, and a note if the list is an old one."""
     file, kept, age = Path(file), None, 0.0
     try:
-        kept = [Entry(**e) for e in json.loads(file.read_text(encoding="utf-8"))]
+        rows = json.loads(file.read_text(encoding="utf-8"))
+        kept = [Entry(**e) for e in rows]
         age = (time.time() - file.stat().st_mtime) / 86400
+        fresh = fresh or not all("ex2p" in e for e in rows)  # kept by a version that did not ask for two-photon spectra
     except (OSError, ValueError, TypeError):
         pass
     if kept and not fresh and age < LIST_DAYS:
@@ -124,7 +127,7 @@ def search(entries: list[Entry], text: str) -> list[Entry]:
 
 def download(entry: Entry, folder: Path) -> Path:
     """Write the spectra of one entry as a CSV on the grid of the program. Returns the file."""
-    wanted = {"ex": entry.ex, **({"em": entry.em} if entry.em else {})}
+    wanted = {"ex": entry.ex, **({"em": entry.em} if entry.em else {}), **({"ex2p": entry.ex2p} if entry.ex2p else {})}
     got = _ask("{ " + " ".join(f"{k}: spectrum(id: {int(n)}) {{ data }}" for k, n in wanted.items()) + " }")
     curves = {}
     for k in wanted:
@@ -132,16 +135,18 @@ def download(entry: Entry, folder: Path) -> Path:
             points = np.array(got[k]["data"], float)
             curves[k] = _resample(points[:, 0], points[:, 1])
         except (KeyError, TypeError, ValueError, IndexError):
+            if k == "ex2p":
+                continue  # useful without it
             raise ValueError(f"FPbase has no usable {'excitation' if k == 'ex' else 'emission'} spectrum of "
                              f"{entry.name}.") from None
-        if curves[k].max() <= 0:
+        if curves[k].max() <= 0 and k != "ex2p":
             raise ValueError(f"The spectrum of {entry.name} lies outside {WL[0]:.0f} to {WL[-1]:.0f} nm.")
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     file = folder / f"fpbase_{entry.kind}{int(entry.id)}.csv"
     with open(file, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["wavelength", *curves])
+        w.writerow(["wavelength", *("2p" if k == "ex2p" else k for k in curves)])
         for i, nm in enumerate(WL):
             w.writerow([f"{nm:.0f}", *(f"{c[i]:.5f}" for c in curves.values())])
     return file

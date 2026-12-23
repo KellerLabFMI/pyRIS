@@ -1,6 +1,6 @@
 """Spectra and filters: does a microscope set-up suit the fluorophores and opsin being used?
 
-Model (all curves on a 1 nm grid, 300-900 nm):
+Model (all curves on a 1 nm grid, 300-1300 nm: the lasers of the two-photon setups are beyond 900 nm):
   LED            Gaussian (centre, FWHM) from config `leds`
   filter         band-pass, long-pass, short-pass or multi-band: transmission `t_max` in the
                  bands with soft edges (`edge_nm` wide), `od` blocking outside; or measured
@@ -26,6 +26,8 @@ For each channel (camera + LED + fluorophore) the report gives:
   opsin        activation of the opsin by the imaging light (should be low) and by the laser
                (should be high)
 
+Two-photon setups have a light path of their own (twophoton/optics.py) and use the spectra, filters and files of this module.
+
 The built-in spectra are approximations from published peak wavelengths and shapes; they are
 good for choosing filters, not for quantitative unmixing. Import measured spectra for that.
 No Qt here (engine rule).
@@ -45,7 +47,7 @@ import yaml
 
 from .config import has_opto
 
-WL = np.arange(300.0, 901.0, 1.0)
+WL = np.arange(300.0, 1301.0, 1.0)
 
 # ---------------------------------------------------------------------------- built-in spectra
 # name: (kind, excitation peak, (ex sigma blue side, red side), emission peak, (em sigma blue, red),
@@ -81,6 +83,19 @@ _LIB = {
     "Jaws": ("opsin", 600, (50, 40), None, None, [], "Chuong 2014 (inhibitory)"),
 }
 
+# Two-photon excitation: peak of the long-wavelength band, source. Papers give the peak, not the width; the width here is a
+# rough one (TWOPHOTON_SIGMA). What is not listed has no published value that was checked: it is not guessed.
+_TWOPHOTON = {
+    "EGFP": (927, "Drobizhev 2011"),
+    "GCaMP6s / 6f (Ca-bound)": (940, "imaged at 940 nm, Chen 2013"),
+    "YFP / Venus": (965, "Ricard 2018"),
+    "jRGECO1a": (1040, "red calcium indicators, Dana 2016"),
+    "jRCaMP1b": (1040, "red calcium indicators, Dana 2016"),
+    "tdTomato": (1050, "Drobizhev 2011"),
+    "mCherry": (1080, "Drobizhev 2011"),
+}
+TWOPHOTON_SIGMA = (45, 40)
+
 
 def _skew_gauss(peak, sig):
     left, right = sig
@@ -96,6 +111,11 @@ class Dye:
     em: np.ndarray | None
     source: str = "built-in (approximate)"
     note: str = ""
+    ex2p: np.ndarray | None = None  # two-photon excitation over the wavelength of the laser, 1 at its peak; None: not known
+
+    @property
+    def ex2p_peak(self) -> float | None:
+        return None if self.ex2p is None else float(WL[int(np.argmax(self.ex2p))])
 
     @property
     def ex_peak(self) -> float:
@@ -114,6 +134,10 @@ def builtin_dyes() -> dict[str, Dye]:
             ex = np.maximum(ex, rel * _skew_gauss(nm, (sg, sg)))
         em = _skew_gauss(emp, ems) if emp else None
         out[name] = Dye(name, kind, ex / ex.max(), None if em is None else em / em.max(), note=note)
+        if name in _TWOPHOTON:
+            peak, source = _TWOPHOTON[name]
+            out[name].ex2p = _skew_gauss(peak, TWOPHOTON_SIGMA)
+            out[name].note = f"{note}; two-photon peak {peak} nm ({source}), width approximate".lstrip("; ")
     return out
 
 
@@ -159,10 +183,17 @@ def read_spectrum_csv(path) -> dict[str, np.ndarray]:
 
 def dye_from_csv(path, name: str | None = None, kind: str = "fluorophore") -> Dye:
     cols = read_spectrum_csv(path)
+    two = next((c for c in cols if re.search(r"(?<![0-9a-z])2p(?![0-9a-z])|two.?photon", c.lower())), None)
+    ex2p = cols.pop(two) if two else None
+    if ex2p is not None and ex2p.max() <= 0:
+        ex2p = None
+    if not cols:  # two-photon data alone
+        return Dye(name or Path(path).stem, kind, np.zeros_like(WL), None, f"imported from {Path(path).name}",
+                   ex2p=None if ex2p is None else ex2p / ex2p.max())
     ex = em = None
     for col, v in cols.items():
         low = col.lower()
-        if re.search(r"\b(ex|exc|excitation|abs|absorption|action|activation)\b", low) and "2p" not in low:
+        if re.search(r"\b(ex|exc|excitation|abs|absorption|action|activation)\b", low):
             ex = v if ex is None else ex
         elif re.search(r"\b(em|emission)\b", low):
             em = v if em is None else em
@@ -174,7 +205,8 @@ def dye_from_csv(path, name: str | None = None, kind: str = "fluorophore") -> Dy
     ex = ex / max(ex.max(), 1e-12)
     if em is not None:
         em = em / max(em.max(), 1e-12)
-    return Dye(name or Path(path).stem, kind, ex, em, source=f"imported from {Path(path).name}")
+    return Dye(name or Path(path).stem, kind, ex, em, source=f"imported from {Path(path).name}",
+               ex2p=None if ex2p is None else ex2p / ex2p.max())
 
 
 # ---------------------------------------------------------------------------- filters
@@ -320,19 +352,22 @@ def example_optics(cfg: dict) -> dict:
 
 def load_optics(cfg: dict) -> dict:
     """The microscope set-ups: of the open user profile, else (or if it has none) optics.yaml of the setup."""
+    if "detectors" in cfg:
+        from .twophoton.optics import example
+        base = example(cfg)
+    else:
+        base = DEFAULT_OPTICS
     if cfg.get("_profile"):
         from .profiles import read
         own = read(cfg["_profile"], cfg.get("_path")).get("optics")
         if own:
-            return {**copy.deepcopy(DEFAULT_OPTICS), **own}
+            return {**copy.deepcopy(base), **own}
     p = optics_path(cfg)
     if p.exists():
         with open(p, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
-        out = copy.deepcopy(DEFAULT_OPTICS)
-        out.update(data)
-        return out
-    return example_optics(cfg)
+        return {**copy.deepcopy(base), **data}
+    return copy.deepcopy(base) if "detectors" in cfg else example_optics(cfg)
 
 
 def save_optics(cfg: dict, optics: dict) -> None:

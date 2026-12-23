@@ -3,6 +3,8 @@
 None and empty texts stand for what is not known: a driver refuses to start without them, it never guesses.
 """
 
+import re
+
 TWOPHOTON: dict = {
     "save_folder": "data",
     "stack_id_folder": "",
@@ -66,8 +68,8 @@ TWOPHOTON: dict = {
         "buffer_s": 2.0,
     },
     "detectors": [  # one per channel
-        {"name": "PMT 525", "gain_line": "", "on_line": "", "default_percent": 50.0},
-        {"name": "PMT 610", "gain_line": "", "on_line": "", "default_percent": 50.0},
+        {"name": "PMT 1", "gain_line": "", "on_line": "", "default_percent": 50.0},
+        {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0},
     ],
     "detector": {
         "volts_at_100": 0.9,  # Hamamatsu H7422: control voltage 0 to 0.9 V
@@ -168,3 +170,18 @@ TWOPHOTON: dict = {
     },
 }
 KINDS = ("scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "laser")
+
+
+def pmt_name(cfg: dict, k: int) -> str:
+    """PMT 1 (ch525): the detector and, in brackets, the channel that its files are named after."""
+    return f"{cfg['detectors'][k]['name']} ({cfg['channels'][k]['suffix']})"
+
+
+def check_channels(cfg: dict) -> None:
+    """The channel names end the file names: two alike would write into the same file."""
+    names = [str(c["suffix"]) for c in cfg["channels"]]
+    for name in names:
+        if not re.fullmatch(r"[A-Za-z0-9-]+", name):
+            raise ValueError(f"Channel name {name!r}: it ends the file names, so only letters, digits and - are possible.")
+    if len({n.lower() for n in names}) < len(names):
+        raise ValueError(f"Every PMT needs a channel name of its own, not {' and '.join(names)}.")

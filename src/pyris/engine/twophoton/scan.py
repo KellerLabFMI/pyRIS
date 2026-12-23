@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
+from .settings import check_channels
+
 
 @dataclass(frozen=True)
 class ScanPlan:
@@ -72,6 +74,7 @@ def snap_roi(roi, scan: dict) -> tuple[int, int, int, int]:
 
 
 def make_plan(cfg: dict) -> ScanPlan:
+    check_channels(cfg)
     scan, a, piezo = cfg["scan"], cfg["acquisition"], cfg["piezo"]
     full = (int(scan["pixels"]), int(scan["lines"]))
     roi = snap_roi(a["roi"], scan) if a.get("roi") else (0, 0, *full)

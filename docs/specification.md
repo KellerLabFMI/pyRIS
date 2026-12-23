@@ -549,6 +549,19 @@ layer). A thread moves the stage and sets power and gain; then the acquisition p
 counted by frame number, after `zseries.settle_frames` frames. Nothing is timed by a sleep. Compensation: power exponential
 between start and stop, gain linear. Power and gain that would leave their limits are refused before the start.
 
+**Optics** (`optics.py`, `gui/twophoton/optics_page.py`, `lightpath.py`). Spectra, filters, FPbase and `optics.yaml` are those of 6b.
+The light path is its own: the laser passes the primary dichroic, which reflects the emission (`main_use: transmit` for the other way
+round); then the infrared blocker, the splitter and one emission filter per PMT (`camera_paths`, numbered like the PMTs). Excitation is
+read from the two-photon spectrum at the wavelength of the laser, or at `imaging_nm` to plan with; this never sets the laser. Crosstalk
+assumes equal brightness and expression. Built in are only two-photon peaks that were found published (EGFP, tdTomato, mCherry:
+[Drobizhev 2011](https://doi.org/10.1038/nmeth.1596); YFP: [Ricard 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC6119111); red calcium
+indicators, about 1040 nm: [Dana 2016](https://elifesciences.org/articles/12727); GCaMP6: the 940 nm it is imaged at) with a rough width;
+others say that there is no spectrum until one comes from FPbase or a CSV with a column `2p`. More than OD 8 is not promised for filters
+in a row. The filters of the example set-up are not those of the microscopes.
+
+**Names of the PMTs.** `detectors[k].name` and in brackets `channels[k].suffix`, which ends the file names: letters, digits and `-`, and
+every PMT its own (`settings.check_channels`), or two files would have the same name.
+
 **Files** (`binfile.py`). `.bin`: two int16 (lines, pixels), then the frames as int16, little endian, line by line; one file per
 channel, piezo layers in turn. `.ini`: the keys of the present program, plus `pyris.*`. A lost frame is written as a blank one
 and listed in `_frames.csv`. `_acq.json` has all settings, which frames were recorded at which depth, and every change of power

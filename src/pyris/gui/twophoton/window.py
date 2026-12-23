@@ -1,7 +1,7 @@
 """The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
 
 Acquire: laser, detectors, acquisition, region and recording on the left; images, ROIs and traces in the middle; stage and
-saved locations on the right. Then Playback, Session, Devices and Settings.
+saved locations on the right. Then Playback, Optics, Session, Devices and Settings.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from PyQt6 import QtCore, QtWidgets
 from labstyle import SIZE, icon
 
 from ...engine.config import resolve_path
+from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import theme
 from ..base_window import BaseWindow
 from ..image_panel import ImagePanel, RoiThumbnail
@@ -25,13 +26,14 @@ from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import FindPanel
 from .laser_panel import LaserPanel
-from .roi_bar import LiveTraces, RoiBar
+from .optics_page import OpticsPage
 from .piezo_panel import PiezoPanel
+from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
 from .stage_panel import LocationsPanel, StagePanel
 
-PAGES = ("Acquire", "Playback", "Session", "Devices", "Settings")
-PAGE_ICONS = ("camera", "play", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "Playback", "Optics", "Session", "Devices", "Settings")
+PAGE_ICONS = ("camera", "play", "prism", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -102,8 +104,8 @@ class TwoPhotonWindow(BaseWindow):
         images = QtWidgets.QHBoxLayout()  # side by side as in Playback: square images are largest so
         images.setSpacing(SIZE["gap"])
         middle.addLayout(images, 1)
-        for suffix in engine.channels:
-            p = ScanPanel(suffix, full, kind="int16")
+        for k, suffix in enumerate(engine.channels):
+            p = ScanPanel(pmt_name(self.cfg, k), full, kind="int16")
             p.set_channel(suffix, theme.channel_color(self.cfg, suffix))
             p.color_chosen.connect(self._color_chosen)
             self.panels.append(p)
@@ -145,8 +147,8 @@ class TwoPhotonWindow(BaseWindow):
         row.addWidget(right_scroll)
 
         self.show_boxes = {}
-        for p in self.panels:
-            cb = self.show_boxes[p.channel] = QtWidgets.QCheckBox(p.channel)
+        for k, p in enumerate(self.panels):
+            cb = self.show_boxes[p.channel] = QtWidgets.QCheckBox(pmt_name(self.cfg, k))
             cb.setChecked(True)
             cb.setToolTip("Show this channel (display only, the recording keeps every channel)")
             cb.toggled.connect(self._apply_show)
@@ -156,17 +158,21 @@ class TwoPhotonWindow(BaseWindow):
         self.playback = PlaybackPage(engine)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
+        self.optics = OpticsPage(engine)
         self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                                     sections=sections(self.cfg))
-        for w in (self.playback, self.session, self.devices, self.settings):
+                                     sections=sections(self.cfg), check=check_channels)
+        for w in (self.playback, self.optics, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._apply_show()
         self._settings_changed()
         self._start()
+
+    def _profile_optics(self):
+        return self.optics.optics
 
     # ------------------------------------------------------------------ left column
     def _build_region(self):
@@ -406,6 +412,8 @@ class TwoPhotonWindow(BaseWindow):
             self.traces.draw(self.rois.kind.currentData())
             for w in (self.laser, self.scan_box, self.acq, self.stage, self.find, self.locations, self.rois):
                 w.update_state()
+            if self.pages.currentIndex() == PAGES.index("Optics"):
+                self.optics.update_live(self.engine.light_state())
         possible = state == "idle" and self._scan is not None
         self.live_btn.setEnabled(possible)
         self.rec_btn.setEnabled(state in ("idle", "live") and bool(self._plan and not self._plan.errors) and not self.engine.finder.busy)

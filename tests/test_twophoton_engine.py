@@ -420,6 +420,29 @@ def test_window(tmp_path, rig):
             w.settings.nav.setCurrentRow(i)
             w.settings.apply()
             assert w.settings.msg.text() == "Nothing changed.", w.settings.sections[i][0]
+        # Optics: the wavelength of the laser, or one to plan with, which does not touch the laser
+        w.nav.setCurrentRow(PAGES.index("Optics"))
+        nm = e.wavelength_nm
+        until(lambda: w.optics.wavelength() == nm)
+        assert w.optics.nm.value() == nm and not w.optics.nm.isEnabled()
+        for view in range(3):
+            w.optics.show_view(view)
+            app.processEvents()
+        assert not [i for i in w.optics.lightpath.scene().items() if "Cannot draw" in getattr(i, "text", str)()]
+        w.optics.follow.setChecked(False)
+        w.optics.nm.setValue(1010)
+        assert w.optics.wavelength() == 1010 and e.wavelength_nm == nm
+        w.optics.live_box.setChecked(False)
+        # the names of the PMTs: refused when two files would have the same name, used after a restart
+        assert w.laser.pmts[0][0].text() == "PMT 1 (ch525) on" and w.panels[1].title.text() == "PMT 2 (ch610)"
+        w.settings.nav.setCurrentRow([s[0] for s in w.settings.sections].index("Detectors"))
+        field = next(f.widget for f in w.settings.fields["Detectors"] if f.path == ("channels", 1, "suffix"))
+        field.setText("ch525")
+        w.settings.apply()
+        assert "of its own" in w.settings.msg.text() and "_pending" not in e.cfg
+        field.setText("ch700")
+        w.settings.apply()
+        assert e.cfg["_pending"]["channels"][1]["suffix"] == "ch700" and e.channels == ["ch525", "ch610"]
         w._draw = w.draw_btn.click()
         w.draw_btn.click()
         assert e.cfg["acquisition"]["roi"] == [200, 100, 128, 80]

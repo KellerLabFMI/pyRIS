@@ -7,6 +7,7 @@ from PyQt6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ...engine.twophoton.settings import pmt_name
 from ...engine.twophoton.stage import depth
 from .. import theme
 
@@ -142,7 +143,7 @@ class AcquisitionPanel(theme.Panel):
         g.setContentsMargins(0, 0, 0, 0)
         g.setHorizontalSpacing(SIZE["gap"])
         g.setVerticalSpacing(4)
-        for c, words in enumerate(("Laser", *(d["name"] for d in cfg["detectors"]))):
+        for c, words in enumerate(("Laser", *(pmt_name(cfg, k) for k in range(len(cfg["detectors"]))))):
             g.addWidget(theme.label(words), 0, c + 1)
         self.comp = {}
         for r, end in enumerate(("start", "stop")):

@@ -12,13 +12,15 @@ AXES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotatio
 def sections(cfg: dict) -> list[tuple]:
     detectors = []
     for k, d in enumerate(cfg["detectors"]):
-        detectors += [F(("detectors", k, "name"), f"Detector {k + 1}: name"),
-                      F(("channels", k, "suffix"), f"Detector {k + 1}: file suffix"),
+        detectors += [F(("detectors", k, "name"), f"Detector {k + 1}: name", tip="Shown with the channel in brackets"),
+                      F(("channels", k, "suffix"), f"Detector {k + 1}: channel",
+                        tip="Shown in brackets, and the end of the file names (S1-T1000000_ch525.bin): letters, digits and -. "
+                            "The colour follows the number until you choose one."),
                       F(("detectors", k, "gain_line"), f"{d['name']}: gain output"),
-                      F(("detectors", k, "on_line"), f"{d['name']}: on/off line"),
-                      F(("detectors", k, "default_percent"), f"{d['name']}: gain at the start", "float", lo=0, hi=100,
-                        suffix=" %")]
-    detectors += [F(("detector", "max_percent"), "Highest gain (refused above)", "float", lo=0, hi=100, suffix=" %"),
+                      F(("detectors", k, "on_line"), f"{d['name']}: on/off line")]
+    detectors += [*(F(("detectors", k, "default_percent"), f"{d['name']}: gain at the start", "float", lo=0, hi=100, suffix=" %")
+                    for k, d in enumerate(cfg["detectors"])),
+                  F(("detector", "max_percent"), "Highest gain (refused above)", "float", lo=0, hi=100, suffix=" %"),
                   F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")]
     stage = [F(("stage", "com_port"), "Serial port"), F(("stage", "baud"), "Baud rate", "int"),
              F(("stage", "tolerance"), "Has arrived within", "float", lo=0.01, hi=100, suffix=" µm"),

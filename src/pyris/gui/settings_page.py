@@ -229,8 +229,10 @@ def _sections(cfg):
 
 
 class SettingsPage(QtWidgets.QWidget):
-    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None):
+    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None, check=None):
+        """check(cfg): raises ValueError with the reason when the settings cannot be used."""
         super().__init__(parent)
+        self.check = check
         self.engine = engine
         self.cfg = engine.cfg
         self.on_display = on_display
@@ -412,6 +414,8 @@ class SettingsPage(QtWidgets.QWidget):
             else:
                 for f in spec:
                     _set(new, f.path, f.value())
+            if self.check is not None:
+                self.check(new)
         except Exception as error:
             self.msg.set("error", str(error))
             return

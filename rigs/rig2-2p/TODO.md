@@ -11,6 +11,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Imaging laser: Mai Tai or InSight. Either is found by itself, only its port is needed (`imaging_laser.com_port`)
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
 - [ ] Opto laser: 673 nm as told, 637 nm in the lab's papers. If it is 637: change `devices/obis-673.yaml`
+- [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
+      Also where the opto laser is coupled in
 - [ ] Windows name of the PC into `rig.computers` (settings file: keller-rig2-2pi)
 - [ ] Lines and ports in `rig.yaml` are still those of the old settings file
 

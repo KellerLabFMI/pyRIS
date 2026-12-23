@@ -8,6 +8,7 @@ from labstyle import icon, set_kind
 
 from ...drivers import is_simulated
 from ...engine.twophoton.engine import NAMES
+from ...engine.twophoton.settings import pmt_name
 from .. import theme
 from ..devices_page import _Card
 
@@ -74,8 +75,8 @@ class DevicesPage(QtWidgets.QWidget):
         if k == "power":
             return "ok", "Connected", f"{label}, {s.get('percent', 0):.1f} %"
         if k == "detector":
-            return "ok", "Connected", ", ".join(f"{d['name']} {'on' if on else 'off'} at {g:g} %" for d, on, g in zip(
-                e.cfg["detectors"], s.get("on", []), s.get("gain", [])))
+            return "ok", "Connected", ", ".join(f"{pmt_name(e.cfg, i)} {'on' if on else 'off'} at {g:g} %" for i, (on, g) in
+                                              enumerate(zip(s.get("on", []), s.get("gain", []))))
         if k == "laser":
             return ("warning" if s.get("emission") else "ok", "Emission on" if s.get("emission") else "Connected",
                     f"{label}, {s.get('power_mw', 0):.1f} mW (max {s.get('max_mw', 0):.0f} mW)")

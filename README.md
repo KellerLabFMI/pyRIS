@@ -207,8 +207,13 @@ Each setup has its own board, so they start within about a second of each other 
 images with LUTs and pseudocolours, ROIs, dF/F or mean traces, live view during a recording, playback and session pages.
 New are:
 
-- **Laser and detectors**: wavelength and shutter of the tuneable laser, laser power (half-wave plate on a rotation stage, or
+- **Laser and detectors**: PMT 1 (ch525) and PMT 2 (ch610). The channel in brackets also ends the file names; both names are in
+  Settings, *Detectors*, and change after a restart. Wavelength and shutter of the tuneable laser, laser power (half-wave plate on a rotation stage, or
   a Pockels cell), gain and on/off of each PMT, power of the opto laser. Too much power or gain is refused, not reduced.
+- **Optics**: the page of the widefield setups for this kind of microscope: primary dichroic, infrared blocker, splitter and emission
+  filter of each PMT, two-photon spectra, a light path that shows what is lit now, and an assessment of excitation at the present
+  wavelength (or one to plan with), collection, crosstalk, and what of the imaging and the opto laser reaches the PMTs. The filters
+  shown at first are an example and are marked as such.
 - **Acquisition**: time series, z series, or both (whole stacks repeated, or a time series at each depth), with 1 to 4 piezo
   layers. Start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the
   depth. Long recordings continue in a new file after 5 minutes, or the time you enter.

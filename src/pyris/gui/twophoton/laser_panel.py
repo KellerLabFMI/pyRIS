@@ -8,6 +8,7 @@ from PyQt6 import QtCore, QtWidgets
 from labstyle import SIZE, StatusDot
 from labstyle.widgets import SliderWithBox
 
+from ...engine.twophoton.settings import pmt_name
 from .. import theme
 
 
@@ -51,13 +52,13 @@ class LaserPanel(theme.Panel):
 
         # ---- PMTs
         self.pmts = []
-        for k, d in enumerate(cfg["detectors"]):
-            on = self._toggle(d["name"], f"Switch {d['name']} on or off", lambda x, k=k: self.engine.set_pmt(k, x))
+        for k in range(len(cfg["detectors"])):
+            on = self._toggle(pmt_name(cfg, k), f"Switch {pmt_name(cfg, k)} on or off", lambda x, k=k: self.engine.set_pmt(k, x))
             gain = SliderWithBox(0, float(cfg["detector"]["max_percent"]), 0, 1.0, "%")
             gain.setToolTip("Gain: control voltage in % of its highest value")
             gain.value_changed.connect(lambda x, k=k: self._try(lambda: self.engine.set_gain(k, x)))
             v.addLayout(theme.side_by_side((on, 0), (gain, 1)))
-            on.setFixedWidth(120)
+            on.setFixedWidth(150)
             self.pmts.append((on, gain))
 
         # ---- opto laser
@@ -66,7 +67,7 @@ class LaserPanel(theme.Panel):
             nm = float(cfg["laser"].get("wavelength_nm") or 0)
             self.opto = self._toggle("Opto laser", "Emission of the optogenetic laser. Off when the program is closed and "
                                      "after Stop.", lambda on: self.engine.set_opto(on, self.opto_mw.value()))
-            self.opto.setFixedWidth(120)
+            self.opto.setFixedWidth(150)
             self.opto_mw = QtWidgets.QDoubleSpinBox()
             self.opto_mw.setRange(0, float(cfg["laser"]["max_power_mw"]))
             self.opto_mw.setSuffix(" mW")
@@ -146,7 +147,7 @@ class LaserPanel(theme.Panel):
                 w.setEnabled(pmt.connected)
             if pmt.connected:
                 on.setChecked(bool(pmt.state["on"][k]))
-                on.setText(f"{self.engine.cfg['detectors'][k]['name']} {'on' if pmt.state['on'][k] else 'off'}")
+                on.setText(f"{pmt_name(self.engine.cfg, k)} {'on' if pmt.state['on'][k] else 'off'}")
                 if not in_use(gain):
                     show_value(gain, pmt.state["gain"][k])
         if self.opto is not None:
