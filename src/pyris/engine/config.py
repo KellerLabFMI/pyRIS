@@ -1,12 +1,15 @@
 """Settings: one YAML file, merged over built-in defaults.
 
 Everything that differs between rigs (line names, COM ports, camera serials, limits)
-lives in rigs/<setup>/rig.yaml; what belongs to a device itself in devices/ (see drivers/). The defaults below make the program run fully simulated.
+lives in rigs/<setup>/rig.yaml; what belongs to a device itself in devices/ (see drivers/). What must not be public
+(network folders, computer names) is in a second rig.yaml, in the lab's private repository (LAB_REPO). The defaults below
+make the program run fully simulated.
 """
 
 from __future__ import annotations
 
 import copy
+import os
 from pathlib import Path
 
 import yaml
@@ -230,14 +233,59 @@ def whole_setup(path: Path) -> Path | None:
     return above if path.name == "rig.yaml" and above.exists() else None
 
 
+LAB_REPO = "lab-config"  # the lab's private repository on GitHub, and the folder of its clone. Also named in README.md
+
+
+def private_file(path: Path) -> Path | None:
+    """The private file that belongs to this rig file: pyris/rigs/<setup>/rig.yaml in the clone of LAB_REPO, which is
+    beside the pyRIS folder or where LAB_CONFIG says. None for a settings file outside rigs/."""
+    folder = Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
+    own = path.resolve()
+    return folder / own.relative_to(REPO_ROOT) if own.is_relative_to(REPO_ROOT / "rigs") else None
+
+
+def private_missing(path: Path) -> str:
+    """What to do if the private settings of this setup are not on this computer, or an empty text."""
+    file = private_file(whole_setup(path) or path)
+    if file is None or file.is_file():
+        return ""
+    return (f"The private settings of this setup are missing: {file}\nClone KellerLabFMI/{LAB_REPO} beside the pyRIS "
+            "folder, or name its folder in the environment variable LAB_CONFIG. Without them no hardware is used.")
+
+
+LAB_KEYS = ("stack_id_folder", "current_stack_id_file")  # not the user's choice once the private settings have them
+
+
+def apply_lab(cfg: dict, path: Path) -> dict:
+    """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value."""
+    files = [read_yaml(private_file(p)) for p in (whole_setup(path), path) if p is not None]
+    cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
+    rig = read_rig(path)
+    cfg.update({k: rig[k] for k in cfg["_lab"]})
+    return cfg
+
+
+def read_yaml(path: Path | None) -> dict:
+    """Empty if there is no such file."""
+    if path is None or not path.exists():
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (UnicodeDecodeError, yaml.YAMLError) as error:
+        raise ValueError(f"{path} cannot be read: {error}") from error
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} cannot be read: it has no settings in it.")
+    return data
+
+
 def read_rig(path: Path) -> dict:
     """Defaults and rig file. Files of a setup are in its own folder unless the rig file says otherwise.
-    A unit of a larger setup has what the rig file above says, and over it what its own file says."""
+    A unit of a larger setup has what the rig file above says, and over it what its own file says.
+    Over each of them comes its private file."""
     data = {}
     for p in (whole_setup(path), path):
-        if p is not None and p.exists():
-            with open(p, "r", encoding="utf-8") as f:
-                data = _merge(data, yaml.safe_load(f) or {})
+        if p is not None:
+            data = _merge(_merge(data, read_yaml(p)), read_yaml(private_file(p)))
     cfg = _merge(defaults((data.get("rig") or {}).get("engine", "widefield")), data)
     if path.name == "rig.yaml":
         if "optics_file" not in data:
@@ -272,7 +320,7 @@ def load_config(path: str | Path | None = None) -> dict:
         with open(session, "r", encoding="utf-8") as f:
             cfg = _merge(cfg, yaml.safe_load(f) or {})
     cfg["_path"] = str(path)
-    return complete(cfg)
+    return complete(apply_lab(cfg, path))
 
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder")
