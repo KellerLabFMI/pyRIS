@@ -989,7 +989,9 @@ def main() -> None:
         WORK = WORK.with_name(f"_screenshots_{parts[0]}")
     docs = ROOT / "docs" / "screenshots"
     out = Path(a.folder).resolve() if a.folder else ROOT / "data" / "screenshots"
+    from pyris.gui.base_window import free_memory_between_events
     app = QtWidgets.QApplication([])
+    memory = free_memory_between_events()  # noqa: F841, as the program does it
     apply_style(app)
     apply_plot_style()
     shutil.rmtree(WORK, ignore_errors=True)  # of a run that was interrupted

@@ -46,9 +46,10 @@ def main(argv=None) -> int:
     app = QtWidgets.QApplication(sys.argv[:1])
     apply_style(app)  # the only place where the look is set
     apply_plot_style()
-    from .gui.base_window import tell_unexpected_errors
+    from .gui.base_window import free_memory_between_events, tell_unexpected_errors
     from .gui.profile_dialog import ProfileDialog
     tell_unexpected_errors()
+    memory = free_memory_between_events()  # noqa: F841, has to live as long as the program
 
     name, path = a.profile, a.config or (known[rig].path if rig else None)
     if name is not None and not path:

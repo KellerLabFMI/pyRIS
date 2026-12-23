@@ -333,6 +333,13 @@ items (plots, the light path) read colours and sizes from labstyle's tokens. `gu
 small helpers on top: forms with the label above the field, `Status` (the lab status dot plus words
 that wrap) and `StatusList`. There are no themes.
 
+Two habits of PySide6 (it replaced PyQt6 on 2026-12-23):
+
+- Python must not look for unused objects while Qt makes a graphics item, or the program crashes now and then while ROIs are
+  drawn. `free_memory_between_events()` (gui/base_window.py) turns the automatic search off and does it from a timer.
+- A closed window stays in memory for ever if a signal is connected to a `lambda` or `partial` that uses it. Call `deleteLater()`
+  on every window that is closed while the program goes on; `tests/conftest.py` does it for the tests.
+
 Window, top to bottom (guidelines 5.4):
 
 | Part | Content |
