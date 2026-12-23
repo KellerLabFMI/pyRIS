@@ -358,8 +358,8 @@ in the colour of their wavelength (data, not style).
 
 Nothing slow runs in the GUI thread: Record pressed during Live stops Live and starts from the
 display timer once the engine is idle; snapshots and the laser connection are engine calls
-(`save_snapshot`, `connect_laser`). The only wait is on closing, where the window waits for the
-engine to stop and close its files.
+(`save_snapshot`, `connect_laser`). On closing the engine ends in a thread of its own while the
+shutdown panel shows its checklist (section 8).
 
 Settings of the Acquire page: all in view without scrolling in a window of 1920 x 1010 px (a maximised
 window on a 1080p screen), in every mode and with messages shown (`tests/test_acquire_layout.py`). Short
@@ -396,6 +396,20 @@ after a restart because devices are opened at start.
 - If the program is killed, the camera and board processes notice it, switch the outputs off, close the files and end.
   Windows cuts nothing off by itself: when the PC loses power, the board's power-up state decides, so set all lines
   low in NI MAX.
+- **Shutdown checklist** (Shreyas, 2026-12-23; `engine/shutdown.py`, `gui/shutdown_panel.py`). Closing the main window hides it and shows
+  what is being done, step by step: settings or profile kept, recording stopped and its files closed, lights, shutters and board, opto
+  laser, LED drivers, each camera, playback, compression, no process left behind; two-photon: scan, imaging laser shutter, laser power 0,
+  PMTs, opto laser, files, stage, scanner and digitizer. If nothing failed the panel closes by itself after 2 s. If a step failed it stays,
+  with what to check, until somebody closes it; the program ends with it.
+  - Green means confirmed: a process says that its device closed without an error, a driver raised none. Grey ("Not used") is a device that was
+    never connected; it does not keep the panel open. A device that was lost during the session is red: nobody knows what it does now.
+  - A step that fails does not keep the others from being done. Light goes off first, waiting for files and compression comes later.
+  - A process that does not answer for 10 s is ended, which is red. Files are waited for as long as they are being written.
+  - A recording that is shorter than planned because of the closing is no failure; lost frames and write errors are.
+  - Closing waits for the compression of the last recordings. When only the profile is changed it goes on in the background.
+  - Several setups in one window end at the same time, each with its own list.
+  - The panel says what the devices have reported. It does not measure light: an LED switched to CW by hand is not seen, for example.
+  - Every engine has `shutdown(checklist)`; its steps go through `Checklist.work`.
 - The board process ending, or a camera that gets no frames for 3 s, is reported during the run, not after it.
 - Windows does not go to sleep during a recording.
 

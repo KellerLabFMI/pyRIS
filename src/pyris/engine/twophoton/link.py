@@ -23,9 +23,11 @@ class Link:
         self.name, self._connect, self._read, self.period = name, connect, read, period_s
         self.driver, self.state, self.error, self.label = None, {}, "", ""
         self.answered = False  # opened, or failed to
+        self.lost = False  # it was let go because it did not answer: nobody knows what it does now
         self._todo: OrderedDict = OrderedDict()
         self._count = 0
         self._errors: list[str] = []
+        self.close_error = ""
         self._wake = threading.Condition()
         self._closing = False
         self._reopen = True
@@ -71,7 +73,7 @@ class Link:
         try:
             driver = self._connect()
             self.state = self._read(driver)
-            self.driver, self.error, self.label = driver, "", driver.label
+            self.driver, self.error, self.label, self.lost = driver, "", driver.label, False
         except Exception as error:
             self.error = str(error) or type(error).__name__
         self.answered = True
@@ -119,15 +121,25 @@ class Link:
         driver, self.driver = self.driver, None
         if driver is None:
             return
-        self.state, self.error, self.label = {}, why, ""
+        self.state, self.error, self.label, self.lost = {}, why, "", bool(why)
         try:
             driver.close()
         except Exception as error:
+            self.close_error = str(error) or type(error).__name__
             if not why:  # else it is known
                 self._fail(f"{self.name}: {error}")
 
-    def close(self) -> None:
+    def close(self) -> bool:
+        """Leaves the device in its safe state. False: there was none. An error if it did not confirm that."""
+        connected = self.connected
         with self._wake:
             self._closing = True
             self._wake.notify()
         self._thread.join(timeout=10)
+        if self._thread.is_alive():
+            raise RuntimeError("it does not answer")
+        if self.lost:
+            raise RuntimeError(f"the connection was lost before ({self.error})")
+        if self.close_error:
+            raise RuntimeError(self.close_error)
+        return connected
