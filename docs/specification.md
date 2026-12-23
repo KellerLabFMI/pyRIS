@@ -540,7 +540,10 @@ wait for the disk. After Stop, and when the program is closed, all frames that w
 are 72 MB/s. Time per frame on 1 core of a server, of 16.7 ms: conversion of the FPGA data 0.8 ms, writing 0.3 ms, reference sum 0.4 ms.
 Tested in the simulation in real time for 40 s with 40 ROIs, overlay, changing pages with playback, and all cores busy: no frame lost, at
 most 2 waited, and every 7th frame compared bit by bit with what the digitizer had given. A slow disk and Stop with frames waiting:
-`tests/test_twophoton_faults.py`. Not tested: the FPGA card, whose buffer holds `digitizer.buffer_s` (2 s).
+`tests/test_twophoton_faults.py`. Not tested: the FPGA card, whose buffer holds `digitizer.buffer_s` (2 s; rig4: 13.5 s).
+The card writes into that buffer by DMA (`FIFO 5772` of the bitfile, target to host), and a loop does nothing but read it frame by frame and
+pass the frame on, as in the LabVIEW program. While a scan runs nothing slow may be done in that loop: an image test that turned the PMTs on
+between two reads ended with a full buffer (rig4, 2026-12-23; most likely for this reason).
 
 **Clock.** The resonant scanner gives the line, the FPGA counts lines and gives one pulse per line, and this clocks the y galvo
 and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both

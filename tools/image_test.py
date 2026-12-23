@@ -12,7 +12,9 @@ the brightness stretched.
 """
 
 import argparse
+import queue
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -31,55 +33,92 @@ from pyris.engine.twophoton.scan import line_shift, make_plan
 SETTLE_FRAMES = 30  # left out after every change
 
 
-def mean_of(card, scanner, frames, first_wait_s=1.0):
-    """Mean of so many frames that were taken after this call, and how many were lost."""
-    left_out, total, n, last, lost = SETTLE_FRAMES + card.waiting(), None, 0, None, 0
-    end = time.monotonic() + first_wait_s
-    while n < frames:
-        got = card.read(0.2)
-        if scanner.problem:
-            raise RuntimeError(scanner.problem)
-        if got is None:
-            if time.monotonic() > end:
-                raise RuntimeError("no more frames come")
-            continue
-        end = time.monotonic() + 1.0
-        i, frame = got
-        lost += 0 if last is None else i - last - 1
-        last = i
-        if left_out > 0:
-            left_out -= 1
-            continue
-        total = frame.astype(np.int64) if total is None else total + frame
-        n += 1
-    return total / n, lost
+class Reader(threading.Thread):
+    """Empties the buffer of the card all the time, also while PMTs and shutter are switched: it holds only digitizer.buffer_s."""
+
+    def __init__(self, card):
+        super().__init__(name="reader", daemon=True)
+        self.card, self.frames, self.end, self.error = card, queue.Queue(), threading.Event(), None
+        self.n, self.lost, self.busy_s, self.most_waiting = 0, 0, 0.0, 0
+
+    def run(self):
+        last = None
+        try:
+            while not self.end.is_set():
+                begin = time.perf_counter()
+                got = self.card.read(0.2)
+                if got is None:
+                    continue
+                self.lost += 0 if last is None else got[0] - last - 1
+                last = got[0]
+                self.n += 1
+                waiting = self.card.waiting()
+                self.most_waiting = max(self.most_waiting, waiting)
+                if waiting:  # else part of the time was waiting for the frame
+                    self.busy_s = max(self.busy_s, time.perf_counter() - begin)
+                self.frames.put(got)
+        except Exception as error:
+            self.error = error
+
+    def mean(self, frames, scanner, first_wait_s=1.0):
+        """Mean of so many frames that were taken after this call."""
+        left_out, total, n = SETTLE_FRAMES + self.card.waiting() + self.frames.qsize() + 1, None, 0
+        end = time.monotonic() + first_wait_s
+        while n < frames:
+            try:
+                _, frame = self.frames.get(timeout=0.2)
+            except queue.Empty:
+                if self.error is not None:
+                    raise self.error
+                if scanner.problem:
+                    raise RuntimeError(scanner.problem)
+                if time.monotonic() > end:
+                    raise RuntimeError("no more frames come")
+                continue
+            end = time.monotonic() + 1.0
+            if left_out > 0:
+                left_out -= 1
+                continue
+            total = frame.astype(np.int64) if total is None else np.add(total, frame, out=total)
+            n += 1
+        return total / n
 
 
 def take(cfg, scanner, card, pmts, gain, frames, say):
     """{"pmts_off", "pmts_on", "image"}: mean images. Everything that gives light is off again when this ends."""
-    plan, out = make_plan(cfg), {}
+    plan, out, reader, begin = make_plan(cfg), {}, Reader(card), time.perf_counter()
+
+    def step(text, do, *args):  # each with its time: shows where a run ended, and what was slow
+        say(f"{time.perf_counter() - begin:6.2f} s  {text}")
+        return do(*args)
     try:
-        scanner.start(plan)
-        card.start(plan)
-        out["pmts_off"], lost = mean_of(card, scanner, 60, 5.0)
+        step("scanner on", scanner.start, plan)
+        step("card on", card.start, plan)
+        reader.start()
+        out["pmts_off"] = step("frames with the PMTs off", reader.mean, 60, scanner, 5.0)
         for k in range(len(cfg["detectors"])):
-            pmts.set_gain(k, gain)
-            pmts.set_on(k, True)
-        out["pmts_on"], more = mean_of(card, scanner, 60)
-        lost += more
-        scanner.set_shutter(True)
-        out["image"], more = mean_of(card, scanner, frames)
-        scanner.set_shutter(False)
-        lost += more
+            step(f"PMT {k + 1}: gain", pmts.set_gain, k, gain)
+            step(f"PMT {k + 1}: on", pmts.set_on, k, True)
+        out["pmts_on"] = step("frames with the PMTs on", reader.mean, 60, scanner)
+        step("shutter open", scanner.set_shutter, True)
+        out["image"] = step("frames of the image", reader.mean, frames, scanner)
     finally:
-        do_all(lambda: scanner.set_shutter(False), pmts.all_off, scanner.stop, card.stop)
+        def stop_reading():
+            reader.end.set()
+            if reader.is_alive():
+                reader.join(2)
+        try:
+            do_all(lambda: scanner.set_shutter(False), pmts.all_off, scanner.stop, stop_reading, card.stop)
+            say(f"{time.perf_counter() - begin:6.2f} s  shutter closed, PMTs off, galvo parked")
+        finally:
+            say(f"{reader.n} frames read; at most {reader.most_waiting} waited in the buffer; the slowest of these took {1000 * reader.busy_s:.0f} ms")
     for name, images in out.items():
         for k, image in enumerate(images[:, plan.flyback_lines:]):
             say(f"{name}, channel {k + 1}: mean {image.mean():.1f}, darkest line {image.mean(axis=1).min():.1f}, brightest pixel {image.max():.1f}")
     for k, image in enumerate(out["image"]):
         shift, alike = line_shift(image[plan.flyback_lines:], plan.flyback_lines)
         say(f"Channel {k + 1}: the two scan directions are {shift:.2f} pixels apart (likeness {alike:.2f}; below 0.5 this says nothing)")
-    say(f"{'OK' if not lost else 'PROBLEM'}: {lost} frames were lost.")
+    say(f"{'OK' if not reader.lost else 'PROBLEM'}: {reader.lost} frames were lost.")
     return out
 
 

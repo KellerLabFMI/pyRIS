@@ -43,6 +43,7 @@ digitizer:
   resource: PXI1Slot4  # as in the present program (D_FPGA_5772_2ch.vi for the 7975R). CHECK in NI MAX
   bitfile: ""  # path on this PC
   start_delay: 2538
+  buffer_s: 13.5  # memory of the PC that the card fills by DMA, 1.9 GB. Iris asks for 500 million numbers there, 13.9 s
 
 detectors:
   - {name: PMT 1, gain_line: PMTCrtl/ao0, on_line: PMTCrtl/port0/line0, default_percent: 50}

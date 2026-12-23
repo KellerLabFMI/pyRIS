@@ -1,6 +1,7 @@
 """tools/image_test.py with simulated devices: what it saves, and that the shutter and the PMTs are off afterwards."""
 
 import importlib.util
+import time
 
 import numpy as np
 import pytest
@@ -63,6 +64,25 @@ def test_all_is_off_after_an_error(tool, tmp_path, monkeypatch):
     monkeypatch.setattr(tool.IrisFpga, "read", fails)
     assert tool.main(["rig4-2p", "none", "--gain", "50", "--frames", "10", "--folder", str(tmp_path)]) == 1
     assert {"shutter": True} in tool.log and is_dark(tool) and not list(tmp_path.glob("*.npz"))
+
+
+def test_slow_pmts_do_not_fill_the_buffer(tool, tmp_path, monkeypatch):
+    """On rig4 the test ended with a full buffer (2026-12-23): nothing was read while the PMTs were turned on."""
+    set_on = tool.NiPmt.set_on
+
+    def slow(self, k, on):
+        time.sleep(1.5 if on else 0)
+        set_on(self, k, on)
+    monkeypatch.setattr(tool.NiPmt, "set_on", slow)
+    start = tool.IrisFpga.start
+
+    def real_speed(self, plan):
+        self.cfg["simulation"]["speed"] = 1  # the simulated card then fills up as the real one
+        start(self, plan)
+    monkeypatch.setattr(tool.IrisFpga, "start", real_speed)
+    assert tool.main(["rig4-2p", "none", "--gain", "50", "--frames", "10", "--folder", str(tmp_path)]) == 0
+    text = next(tmp_path.glob("*.txt")).read_text(encoding="utf-8")
+    assert "OK: 0 frames were lost" in text and "PMT 2: on" in text
 
 
 def test_too_much_gain_is_refused(tool, tmp_path):
