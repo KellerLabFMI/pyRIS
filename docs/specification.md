@@ -509,15 +509,13 @@ after a restart because devices are opened at start.
 - A whole page: right click in the list of pages. A note takes its number in the page stack; choosing the page in the list
   brings its window to the front. A part of a page that is outside can still have a window of its own.
 - The widget itself moves into a `PartWindow`, so signals, live images and drawing go on as before; a note with a button to
-  put it back
-  keeps its place in the layout. Closing the window puts it back. A part that is hidden (a channel that is not shown) takes
-  its window along.
+  put it back keeps its place in the layout. Closing the window puts it back. A part that is hidden (a channel that is not
+  shown) takes its window along.
 - Every such window says in words what the program is doing and shows the newest unacknowledged problem, because it may
   cover the main window. It stays above the main window and is minimised with it.
 - A page with a part outside counts as seen (`detach.seen`): what it only does while it is open goes on.
 - `gui/snapping.py`: while a window is dragged or resized its edges snap (12 px at 100 %) to those of the other windows of
-  this program, the main one included, but not to the
-  edges of the screen. It changes the rectangle in Windows' own
+  this program, the main one included, but not to the edges of the screen. It changes the rectangle in Windows' own
   WM_MOVING and WM_SIZING messages. The invisible border that Windows adds is taken into account.
 - `display.windows` lists which parts are out, where (screen coordinates without the frame, for normal, maximised or full
   screen) and, if there are any, where the main window is. So the profile keeps the whole arrangement; moving a window is a
