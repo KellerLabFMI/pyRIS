@@ -1,7 +1,6 @@
 """tools/new_bitfile.py: a bitfile that fits is entered, any other changes nothing. The bitfiles are made here, with only what the tool reads."""
 
 import importlib.util
-import shutil
 
 import pytest
 import yaml
@@ -29,7 +28,8 @@ def setup(tmp_path):
     spec = importlib.util.spec_from_file_location("new_bitfile", REPO_ROOT / "tools" / "new_bitfile.py")
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
-    shutil.copy(REPO_ROOT / "devices" / "ni5772-7975r-phase.yaml", tmp_path)
+    device = (REPO_ROOT / "devices" / "ni5772-7975r-phase.yaml").read_text(encoding="utf-8")
+    (tmp_path / "ni5772-7975r-phase.yaml").write_text(tool.replace_line(device, "signature", '""'), encoding="utf-8")
     present, new = tmp_path / "bitfile-v0" / "rig.yaml", tmp_path / "bitfile-new" / "rig.yaml"
     present.parent.mkdir()
     text = (rigs.RIG_FOLDER / "rig4-2p" / "no-stage.yaml").read_text(encoding="utf-8")
@@ -71,4 +71,4 @@ def test_both_devices_differ_only_in_the_signature():
     def values(name):
         return yaml.safe_load((REPO_ROOT / "devices" / f"{name}.yaml").read_text(encoding="utf-8"))["settings"]["digitizer"]
     old, new = values("ni5772-7975r"), values("ni5772-7975r-phase")
-    assert old.pop("signature") == V0 and new.pop("signature") in ("", None) and old == new
+    assert old.pop("signature") == V0 and len(new.pop("signature")) == 32 and old == new

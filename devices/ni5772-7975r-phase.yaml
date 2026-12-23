@@ -6,7 +6,7 @@ driver: iris_fpga
 automatic: false  # used only where a rig file names it
 settings:
   digitizer:
-    signature: ""  # NOT KNOWN YET: tools/new_bitfile.py enters it, if the file fits. Until then the driver refuses
+    signature: "276F76099B4B32C21B6BD6B582D9BBE8"  # of rig4_5772_DFT_2ch_phase_v1.lvbitx; card, registers and FIFO are those of ni5772-7975r.yaml
     # Meant to be the same as in ni5772-7975r.yaml. Not yet run on the card.
     packing: interleaved  # one 32 bit number per channel; the card always sends both channels
     samples_per_pixel: 4  # of the clock of the FPGA program, 4 samples of the 5772 each
