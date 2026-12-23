@@ -432,8 +432,7 @@ class TwoPhotonWindow(BaseWindow):
                 p.show_frame(p.live[0], p.live[1], 1)
                 p.info.setText("")
 
-    def _page_changed(self, i):
-        self.pages.setCurrentIndex(i)
+    def page_opened(self, i):
         if PAGES[i] == "Devices":
             self.devices.update_status()
             self.devices.update_log()
@@ -445,6 +444,8 @@ class TwoPhotonWindow(BaseWindow):
             self.psf.refresh()
         elif PAGES[i] == "Session":
             self.session.refresh()
+        elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
+            self.playback.look()
 
     # ------------------------------------------------------------------ run
     def frames_saved(self) -> int:
@@ -532,7 +533,7 @@ class TwoPhotonWindow(BaseWindow):
                 self.opto.update_state()
             self.psf.update_state()
             self.sample_power.update_state()
-            if self.pages.currentIndex() == PAGES.index("Optics"):
+            if seen(self.optics):
                 self.optics.update_live(self.engine.light_state())
         touring = bool(self.engine.tour.busy or self.engine.sample_power.busy)
         if self.engine.tour.busy and state == "recording" and before != "recording":

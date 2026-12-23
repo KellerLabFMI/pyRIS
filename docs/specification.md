@@ -505,7 +505,9 @@ after a restart because devices are opened at start.
 
 - `gui/detach.py`: a right click on an image, a plot or a panel offers Detach. A part is every `Panel` and `ImagePanel` of the
   pages, and what `mark()` names (traces, region, ROI bar). `detachable = False` on a class keeps it on its page: so do the
-  light tests on Devices, which go off when the page is left.
+  light tests on Devices, which go off when the page is left (or when the window of the whole page closes).
+- A whole page: right click in the list of pages. A note takes its number in the page stack; choosing the page in the list
+  brings its window to the front. A part of a page that is outside can still have a window of its own.
 - The widget itself moves into a `PartWindow`, so signals, live images and drawing go on as before; a note with Put back
   keeps its place in the layout. Closing the window puts it back. A part that is hidden (a channel that is not shown) takes
   its window along.

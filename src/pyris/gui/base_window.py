@@ -49,6 +49,16 @@ def tell_unexpected_errors() -> None:
     threading.excepthook = lambda a: tell(a.exc_type, a.exc_value, a.exc_traceback)
 
 
+class _Pages(QtWidgets.QListWidget):
+    """A right click is for the menu (detach.py); it does not open the page."""
+
+    def mousePressEvent(self, ev):
+        if ev.button() == QtCore.Qt.MouseButton.RightButton:
+            ev.accept()
+        else:
+            super().mousePressEvent(ev)
+
+
 class PageList(QtWidgets.QFrame):
     """The list of pages: icons only, or icons with names. The button on top switches between the two."""
 
@@ -58,7 +68,7 @@ class PageList(QtWidgets.QFrame):
         super().__init__()
         set_kind(self, "panel")
         self.pages = pages
-        self.list = QtWidgets.QListWidget()
+        self.list = _Pages()
         set_kind(self.list, "sidelist")
         self.list.setIconSize(QtCore.QSize(20, 20))
         self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -163,6 +173,14 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._show_profile()
         self.detach.place_main()
         QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
+
+    def _page_changed(self, i):
+        self.pages.setCurrentIndex(i)
+        self.page_opened(i)
+        self.detach.page_chosen(i)
+
+    def page_opened(self, i):
+        """A page came on the screen, here or in its own window: bring it up to date."""
 
     def contextMenuEvent(self, ev):
         self.detach.context_menu(self, ev)

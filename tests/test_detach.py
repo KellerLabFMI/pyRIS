@@ -175,10 +175,10 @@ def test_right_click_offers_to_detach(start):
         group = group.parentWidget()
     at = QtCore.QPoint(5, group.height() - 3)
     app.sendEvent(group, QtGui.QContextMenuEvent(QtGui.QContextMenuEvent.Reason.Mouse, at, group.mapToGlobal(at)))
-    assert words() == ["Detach Imaging timing"]
+    assert words() == ["Detach Imaging timing", "Detach page Acquire"]
     right = QtCore.Qt.MouseButton.RightButton
     QtTest.QTest.mouseClick(w.traces.viewport(), right, pos=QtCore.QPoint(300, 60))
-    assert words() == ["Detach Traces"]
+    assert words() == ["Detach Traces", "Detach page Acquire"]
     p = w.panels[0]
     QtTest.QTest.mouseClick(p.glw.viewport(), right, pos=QtCore.QPoint(200, 200))
     texts = words()
@@ -186,6 +186,86 @@ def test_right_click_offers_to_detach(start):
     w.detach.switch(p)
     QtTest.QTest.mouseClick(p.glw.viewport(), right, pos=QtCore.QPoint(200, 200))
     assert words()[0].startswith("Put ch525")
+
+
+def _click_page(w, name, button):
+    from PySide6 import QtCore, QtGui, QtTest, QtWidgets
+    at = w.nav.visualItemRect(w.nav.item(w.PAGES.index(name))).center()
+    QtTest.QTest.mouseClick(w.nav.viewport(), button, pos=at)
+    if button == QtCore.Qt.MouseButton.RightButton:
+        QtWidgets.QApplication.sendEvent(w.nav.viewport(), QtGui.QContextMenuEvent(
+            QtGui.QContextMenuEvent.Reason.Mouse, at, w.nav.viewport().mapToGlobal(at)))
+    w.pump(0.1)
+
+
+@pytest.mark.parametrize("two_photon", [False, True])
+def test_every_page_goes_into_its_own_window_from_the_list(start, two_photon):
+    from PySide6 import QtCore, QtWidgets
+    w = start(two_photon=two_photon)
+    names = [n for i, n in enumerate(w.PAGES) if not w.nav.item(i).isHidden()]
+    pages = {n: w.pages.widget(w.PAGES.index(n)) for n in names}
+    for name in names:
+        _click_page(w, name, QtCore.Qt.MouseButton.RightButton)
+        menu = QtWidgets.QApplication.activePopupWidget()
+        assert menu.actions()[0].text() == f"Detach page {name}"
+        assert w.nav.currentRow() == 0  # a right click opens no page
+        menu.actions()[0].trigger()
+        menu.close()
+        w.pump(0.1)
+        page = pages[name]
+        assert page.window() is not w and page.window().isVisible() and page.isVisible(), name
+        assert page.window().windowTitle().startswith(name)
+        assert w.pages.count() == len(w.PAGES) and w.pages.indexOf(page) < 0
+    for name in names:  # the list goes on working: it shows the note and brings the window to the front
+        _click_page(w, name, QtCore.Qt.MouseButton.LeftButton)
+        assert w.pages.currentIndex() == w.PAGES.index(name) and w.pages.currentWidget().isVisible()
+    w.nav.setCurrentRow(0)
+    for name in names:
+        pages[name].window().close()
+        w.pump(0.05)
+        assert w.pages.indexOf(pages[name]) == w.PAGES.index(name) and pages[name].window() is w, name
+        assert pages[name].isVisible() == (name == "Acquire")
+    assert not w.detach.out and w.pages.count() == len(w.PAGES)
+
+
+def test_page_and_a_part_of_it_in_two_windows_come_back_with_the_profile(start):
+    w = start()
+    image, acquire, session = w.panels[0], w.pages.widget(0), w.session
+    w.detach.take_out(image)
+    w.detach.take_out(acquire)
+    w.detach.take_out(session)
+    assert len({x.window() for x in (image, acquire, session, w)}) == 4 and image.isVisible()
+    assert w._store_profile("Anna")
+    w.detach.put_back(image)  # into the page, which is outside
+    assert image.window() is acquire.window() and image.isVisible()
+    w.detach.all_back()
+    assert image.window() is acquire.window() is w
+    w._may_close = True
+    w.close()
+    w = start("Anna")
+    w.pump()
+    image, acquire, session = w.panels[0], w.panels[1].part_page, w.session
+    assert len({x.window() for x in (image, acquire, session, w)}) == 4
+    assert all(x.isVisible() for x in (image, acquire, session)) and not w._profile_changed()
+
+
+def test_light_tests_go_off_when_their_window_closes(start):
+    w = start()
+    calls = []
+    w.devices.tests.all_off = lambda: calls.append(1)
+    w.detach.take_out(w.devices)
+    w.nav.setCurrentRow(5)
+    w.nav.setCurrentRow(6)
+    w.nav.setCurrentRow(0)
+    assert not calls and w.devices.isVisible()  # still on the screen
+    w.devices.window().close()
+    assert len(calls) == 1
+    w.nav.setCurrentRow(6)
+    w.detach.take_out(w.devices)
+    w.detach.put_back(w.devices)
+    assert len(calls) == 1  # the page is open here
+    w.nav.setCurrentRow(0)
+    assert len(calls) == 2
 
 
 def test_profile_keeps_the_windows_and_opens_them_again(start):

@@ -240,6 +240,10 @@ class PlaybackPage(QtWidgets.QWidget):
     def showEvent(self, ev):
         super().showEvent(ev)
         self.timer.start(33)
+        self.look()
+
+    def look(self):
+        """The page was chosen: the list as it is now, and a new recording."""
         self.refresh()
         if self.engine.state not in ("recording", "calibrating"):
             self._open_newest()
