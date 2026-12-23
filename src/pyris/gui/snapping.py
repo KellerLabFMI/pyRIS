@@ -16,24 +16,21 @@ def _nearest(lines, distance):
     return min((s for s in lines if abs(s) <= distance), key=abs, default=0)
 
 
-def snap(rect, others, area, distance, edges=None):
-    """rect, others and area: (left, top, right, bottom); area is the screen without its task bar, or None. edges: the ones
-    that are dragged, some of "ltrb"; None moves the whole window. Gives the rect with its edges on those of a close window:
-    beside it, or in line with it."""
+def snap(rect, others, distance, edges=None):
+    """rect and others: (left, top, right, bottom). edges: the ones that are dragged, some of "ltrb"; None moves the whole
+    window. Gives the rect with its edges on those of a close window: beside it, or in line with it. Screen edges do not count."""
     out = list(rect)
     for lo, hi, names, a, b in ((0, 2, "lr", 1, 3), (1, 3, "tb", 0, 2)):
         near = [o for o in others if out[a] <= o[b] + distance and out[b] >= o[a] - distance]
         if edges is None:
             shifts = [x for o in near for x in (o[hi] - out[lo], o[lo] - out[hi], o[lo] - out[lo], o[hi] - out[hi])]
-            if area:
-                shifts += [area[lo] - out[lo], area[hi] - out[hi]]
             by = _nearest(shifts, distance)
             out[lo] += by
             out[hi] += by
             continue
         for edge, name in ((lo, names[0]), (hi, names[1])):
             if name in edges:
-                shifts = [o[k] - out[edge] for o in near for k in (lo, hi)] + ([area[edge] - out[edge]] if area else [])
+                shifts = [o[k] - out[edge] for o in near for k in (lo, hi)]
                 out[edge] += _nearest(shifts, distance)
     return tuple(out)
 
@@ -45,16 +42,9 @@ if sys.platform == "win32":
     WM_SIZING, WM_MOVING, WM_ENTERSIZEMOVE = 0x0214, 0x0216, 0x0231
     EDGES = {1: "l", 2: "r", 3: "t", 4: "lt", 5: "rt", 6: "b", 7: "lb", 8: "rb"}  # WMSZ_...
 
-    class _MonitorInfo(ctypes.Structure):
-        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
-                    ("dwFlags", wintypes.DWORD)]
-
     _user, _dwm = ctypes.WinDLL("user32"), ctypes.WinDLL("dwmapi")  # own copies: the types below are only for here
     _user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     _user.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
-    _user.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
-    _user.MonitorFromPoint.restype = wintypes.HMONITOR
-    _user.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MonitorInfo)]
     _dwm.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
 
     def _tuple(r):
@@ -76,11 +66,6 @@ if sys.platform == "win32":
         p = wintypes.POINT()
         _user.GetCursorPos(ctypes.byref(p))
         return p
-
-    def _work_area(at):
-        info = _MonitorInfo(cbSize=ctypes.sizeof(_MonitorInfo))
-        monitor = _user.MonitorFromPoint(at, 2)  # the nearest
-        return _tuple(info.rcWork) if _user.GetMonitorInfoW(monitor, ctypes.byref(info)) else None
 
     class SnapDrag:
         """Of one window. message() from its nativeEvent; True: Windows is to use the changed rectangle."""
@@ -108,13 +93,13 @@ if sys.platform == "win32":
             self._grip = at.x - real[0], at.y - real[1]
 
         def _snap(self, r, edges):
-            at = _cursor()
             now = _tuple(r)
             if edges is None:  # where the mouse has it: from the last, snapped place a slow drag would never get away
+                at = _cursor()
                 x, y = at.x - self._grip[0], at.y - self._grip[1]
                 now = x, y, x + r.right - r.left, y + r.bottom - r.top
             seen = tuple(a + b for a, b in zip(now, self._border))
-            to = snap(seen, [seen_rect(h) for h in self.others()], _work_area(at), round(DISTANCE * self.scale()), edges)
+            to = snap(seen, [seen_rect(h) for h in self.others()], round(DISTANCE * self.scale()), edges)
             r.left, r.top, r.right, r.bottom = (a - b for a, b in zip(to, self._border))
 else:
     SnapDrag = None

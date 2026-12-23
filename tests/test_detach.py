@@ -11,19 +11,19 @@ from pyris.gui.snapping import snap
 
 # ------------------------------------------------------------------ geometry
 def test_a_moved_window_snaps_beside_and_in_line_with_a_close_one():
-    other, area = (100, 100, 500, 400), (0, 0, 1920, 1040)
-    assert snap((508, 107, 908, 507), [other], area, 12) == (500, 100, 900, 500)  # to its right, tops in line
-    assert snap((95, 409, 495, 700), [other], area, 12) == (100, 400, 500, 691)  # below
-    assert snap((520, 130, 920, 530), [other], area, 12) == (520, 130, 920, 530)  # too far away
-    assert snap((508, 700, 908, 900), [other], area, 12) == (508, 700, 908, 900)  # beside its edge, but far below it
-    assert snap((8, 300, 408, 1035), [], area, 12) == (0, 305, 400, 1040)  # the screen
+    other = (100, 100, 500, 400)
+    assert snap((508, 107, 908, 507), [other], 12) == (500, 100, 900, 500)  # to its right, tops in line
+    assert snap((95, 409, 495, 700), [other], 12) == (100, 400, 500, 691)  # below
+    assert snap((520, 130, 920, 530), [other], 12) == (520, 130, 920, 530)  # too far away
+    assert snap((508, 700, 908, 900), [other], 12) == (508, 700, 908, 900)  # beside its edge, but far below it
+    assert snap((8, 300, 408, 1035), [], 12) == (8, 300, 408, 1035)  # the edges of the screen do not count
 
 
 def test_only_the_dragged_edges_of_a_resized_window_snap():
     other = (500, 100, 900, 400)
-    assert snap((90, 95, 492, 392), [other], None, 12, "r") == (90, 95, 500, 392)
-    assert snap((90, 95, 492, 392), [other], None, 12, "rb") == (90, 95, 500, 400)
-    assert snap((90, 95, 492, 392), [other], None, 12, "") == (90, 95, 492, 392)
+    assert snap((90, 95, 492, 392), [other], 12, "r") == (90, 95, 500, 392)
+    assert snap((90, 95, 492, 392), [other], 12, "rb") == (90, 95, 500, 400)
+    assert snap((90, 95, 492, 392), [other], 12, "") == (90, 95, 492, 392)
 
 
 def test_a_window_of_a_missing_monitor_comes_to_one_that_is_there():
