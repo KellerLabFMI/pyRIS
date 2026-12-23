@@ -12,7 +12,7 @@ import traceback
 import weakref
 from pathlib import Path
 
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
 from ..engine import profiles
@@ -51,7 +51,7 @@ def tell_unexpected_errors() -> None:
 class PageList(QtWidgets.QFrame):
     """The list of pages: icons only, or icons with names. The button on top switches between the two."""
 
-    switched = QtCore.pyqtSignal(bool)  # names shown
+    switched = QtCore.Signal(bool)  # names shown
 
     def __init__(self, pages, icons, names_shown: bool):
         super().__init__()
@@ -105,7 +105,7 @@ class BaseWindow(QtWidgets.QMainWindow):
     PAGE_ICONS: tuple = ()
     LIVE_TIP = ""
 
-    closed = QtCore.pyqtSignal()  # the engine has ended
+    closed = QtCore.Signal()  # the engine has ended
     open_windows = weakref.WeakSet()  # of this program
 
     def __init__(self, engine):

@@ -210,7 +210,7 @@ def test_units_that_mean_the_same_device_are_refused():
 @pytest.fixture
 def four(tmp_path):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PyQt6 import QtWidgets
+    from PySide6 import QtCore, QtWidgets
 
     from labstyle import apply_plot_style, apply_style
     from pyris.gui.units_window import UnitsWindow
@@ -243,6 +243,8 @@ def four(tmp_path):
         x.engine.session = {"mouse_id": f"M-{n}"}
     yield w, tmp_path
     w.close()
+    w.deleteLater()  # PySide6 keeps a window that was only closed, and each one more makes the next slower to open
+    app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
 def states(w):
@@ -401,7 +403,7 @@ def test_contrast_is_the_same_in_the_overview_and_on_the_page(four):
 
 def test_contrast_of_a_tile_stands_beside_the_image(four):
     import numpy as np
-    from PyQt6 import QtCore, QtTest
+    from PySide6 import QtCore, QtTest
     w, _ = four
 
     def pump(seconds):
@@ -514,7 +516,7 @@ def test_changing_the_profile_of_one_unit_leaves_the_others_running(four):
 
 
 def test_start_dialog_for_several_units():
-    from PyQt6 import QtWidgets
+    from PySide6 import QtWidgets
 
     from pyris.gui.profile_dialog import ProfileDialog
     QtWidgets.QApplication.instance() or QtWidgets.QApplication([])

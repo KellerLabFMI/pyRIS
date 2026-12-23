@@ -6,7 +6,7 @@ import time
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.widfile import MAX_COUNTS
 from . import theme
@@ -31,8 +31,8 @@ class _DrawBox(pg.ViewBox):
     A polygon is clicked corner by corner: double click finishes it, right click takes the last corner
     back; dragging moves the view as usual."""
 
-    drawn = QtCore.pyqtSignal(str, float, float, float, float)  # shape, start x, y, end x, y
-    polygon_drawn = QtCore.pyqtSignal(object)  # [(x, y), ...]
+    drawn = QtCore.Signal(str, float, float, float, float)  # shape, start x, y, end x, y
+    polygon_drawn = QtCore.Signal(object)  # [(x, y), ...]
 
     aspect = 1.0  # width / height of an image pixel on the screen
 
@@ -249,8 +249,8 @@ class _GammaCurve(pg.GraphicsObject):
     Along the values the curve follows the histogram; brightness goes up, or to the right if the histogram is vertical."""
 
     LIMITS = (0.1, 5.0)
-    changed = QtCore.pyqtSignal(float)
-    finished = QtCore.pyqtSignal()
+    changed = QtCore.Signal(float)
+    finished = QtCore.Signal()
 
     def __init__(self, vb, vertical=False):
         super().__init__(vb)
@@ -365,10 +365,10 @@ class ImagePanel(QtWidgets.QWidget):
     color_chosen(channel, colour).
     """
 
-    clicked = QtCore.pyqtSignal(float, float)
-    roi_drawn = QtCore.pyqtSignal(str, float, float, float, float)
-    polygon_drawn = QtCore.pyqtSignal(object)
-    color_chosen = QtCore.pyqtSignal(str, str)
+    clicked = QtCore.Signal(float, float)
+    roi_drawn = QtCore.Signal(str, float, float, float, float)
+    polygon_drawn = QtCore.Signal(object)
+    color_chosen = QtCore.Signal(str, str)
 
     def __init__(self, title: str, sensor_size=(2048, 2048), parent=None, corner_thumbnail=False,
                  vertical_lut=False, kind="counts"):

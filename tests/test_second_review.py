@@ -231,7 +231,7 @@ def test_what_is_wrong_in_the_filter_table_stays_on_screen(window):  # noqa: F81
 
 
 def test_no_nan_and_no_wrong_file_in_the_stimulation_plan(window, tmp_path, monkeypatch):  # noqa: F811
-    from PyQt6 import QtWidgets
+    from PySide6 import QtWidgets
     o = window.opto
     o.add_target("point", 100, 100)
     o._add_event()
@@ -264,7 +264,7 @@ def test_nan_power_is_refused():
 
 
 def test_the_text_of_the_calibration_dialog_is_not_cut_off():
-    from PyQt6 import QtWidgets
+    from PySide6 import QtWidgets
 
     from labstyle import apply_style
     from pyris.gui.twophoton.opto_page import CalibrationDialog
@@ -299,7 +299,7 @@ def test_the_board_process_ends_with_triggers_that_nobody_read():
 
 @pytest.mark.parametrize("kind", ["widefield", "two-photon"])
 def test_looking_at_the_optics_makes_no_file(tmp_path, kind):
-    from PyQt6 import QtWidgets
+    from PySide6 import QtWidgets
 
     from pyris.engine.config import load_config
     from pyris.gui.optics_tab import OpticsTab

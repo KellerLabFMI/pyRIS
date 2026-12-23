@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from ..engine import opto as opto_mod
 from .image_panel import TARGET_COLORS, ImagePanel
@@ -27,10 +27,10 @@ E_COLS = ["start_s", "targets", "pulse_ms", "freq_hz", "n_pulses", "power_mw", "
 class OptoTab(QtWidgets.QWidget):
     aspect = 1.0  # height / width in pixels of something round
 
-    changed = QtCore.pyqtSignal()  # targets changed (redraw overlays)
-    place_requested = QtCore.pyqtSignal(str)  # shape to place with the next click on camera 1
+    changed = QtCore.Signal()  # targets changed (redraw overlays)
+    place_requested = QtCore.Signal(str)  # shape to place with the next click on camera 1
 
-    live_requested = QtCore.pyqtSignal(bool)  # True: start Live view, False: stop it
+    live_requested = QtCore.Signal(bool)  # True: start Live view, False: stop it
     IMAGE = "Camera image"
 
     def __init__(self, engine, parent=None, targets: bool = True):

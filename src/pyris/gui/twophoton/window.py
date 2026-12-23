@@ -10,7 +10,7 @@ import shutil
 import time
 
 import numpy as np
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon
 

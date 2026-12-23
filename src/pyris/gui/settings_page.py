@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import copy
 
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from ..drivers import choices, drivers, fixed_settings
 from ..engine.config import complete, defaults, has_opto, installed_cameras, save_overrides

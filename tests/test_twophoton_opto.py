@@ -389,7 +389,7 @@ def test_scan_head_is_calibrated_with_marks_and_then_hits(tmp_path):
 
 @pytest.mark.parametrize("head", [False, True])
 def test_the_page(tmp_path, head):
-    from PyQt6 import QtWidgets
+    from PySide6 import QtWidgets
 
     from labstyle import apply_plot_style, apply_style
     from pyris.gui.opto_tab import E_COLS, SequenceDialog

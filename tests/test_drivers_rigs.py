@@ -166,7 +166,7 @@ def test_every_setup_records_with_simulated_devices(name, tmp_path):
 
 
 def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path):
-    from PyQt6 import QtWidgets
+    from PySide6 import QtWidgets
 
     from pyris.gui.profile_dialog import ProfileDialog
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])

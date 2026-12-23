@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pyqtgraph as pg
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from ...engine.opto import OptoPlan, OptoTarget
 from ...engine.twophoton.settings import pmt_name
@@ -93,7 +93,7 @@ class CalibrationDialog(QtWidgets.QDialog):
 
 class OptoPage(OptoTab):
     IMAGE = "Two-photon image"
-    settings_changed = QtCore.pyqtSignal()  # the plan of the recording has to be looked at again
+    settings_changed = QtCore.Signal()  # the plan of the recording has to be looked at again
 
     def __init__(self, engine, problem):
         self.problem = problem

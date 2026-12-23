@@ -5,7 +5,7 @@ sizes are written. GUI code never contains these values; it asks for a
 role (see guidelines/03-styling.md and guidelines/04-colour-meaning.md).
 """
 
-STYLE_VERSION = "1.0.0"
+STYLE_VERSION = "2.0.0"
 
 # Colours. The key is the role, not the look.
 COLOR = {

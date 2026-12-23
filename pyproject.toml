@@ -7,7 +7,9 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "numpy",
-    "pyqt6",
+    # Stay on 6.7 for the PC of rig 4 (Windows Server 2016): from 6.8 on, Qt needs
+    # SetThreadDescription in kernel32.dll, which is missing there.
+    "pyside6-essentials>=6.7.3,<6.8",
     "pyqtgraph",
     "pyyaml",
     "pyserial>=3.5",

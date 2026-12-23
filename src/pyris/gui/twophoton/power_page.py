@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pyqtgraph as pg
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon
 
@@ -16,7 +16,7 @@ COLUMNS = ("Date", "Time", "Laser", "Steps", "Highest", "mW per %", "Reading", "
 
 
 class PowerPage(QtWidgets.QWidget):
-    changed = QtCore.pyqtSignal()  # another curve holds now
+    changed = QtCore.Signal()  # another curve holds now
 
     def __init__(self, engine, problem):
         super().__init__()

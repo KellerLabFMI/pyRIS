@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine import optics as om
 from . import theme
@@ -17,7 +17,7 @@ ROLE = QtCore.Qt.ItemDataRole.UserRole
 
 class SpectrumExplorer(QtWidgets.QWidget):
     PLOT_NM = (350, 750)
-    fpbase_wanted = QtCore.pyqtSignal(str)  # what was typed in the search field
+    fpbase_wanted = QtCore.Signal(str)  # what was typed in the search field
 
     def __init__(self, parent=None):
         super().__init__(parent)

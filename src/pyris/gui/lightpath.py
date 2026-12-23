@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine import optics as om
 from ..engine.config import installed_cameras
@@ -154,8 +154,8 @@ def _elide(text, font, width):
 
 
 class LightPathView(QtWidgets.QGraphicsView):
-    element_clicked = QtCore.pyqtSignal(str)  # "component:<name>", "led:<j>", "camera:<i>", "laser", "dye:<name>"
-    layout_moved = QtCore.pyqtSignal(str, float, float)  # layout key, new anchor position
+    element_clicked = QtCore.Signal(str)  # "component:<name>", "led:<j>", "camera:<i>", "laser", "dye:<name>"
+    layout_moved = QtCore.Signal(str, float, float)  # layout key, new anchor position
 
     def __init__(self, parent=None):
         super().__init__(parent)

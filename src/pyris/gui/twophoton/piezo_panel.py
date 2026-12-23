@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
@@ -25,7 +25,7 @@ def _spin(low, high, value, suffix, step, decimals, tip):
 class PiezoPanel(theme.Panel):
     """images(): the live images of all channels that are shown."""
 
-    changed = QtCore.pyqtSignal()  # the scan has to start anew
+    changed = QtCore.Signal()  # the scan has to start anew
 
     def __init__(self, engine, images, problem):
         super().__init__("Piezo and lines")
