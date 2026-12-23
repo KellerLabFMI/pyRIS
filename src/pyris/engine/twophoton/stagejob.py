@@ -66,12 +66,16 @@ class StageJob:
             do(*args)
         except Cancelled:
             self.error = "Stopped."
-            self.e.links["stage"].do(lambda d: d.stop())
+            self._halt()
         except Exception as error:
             self.error = str(error) or type(error).__name__
             self.e._msg(f"{self.TITLE}: {self.error}", "ERROR")
         finally:
             self.busy = ""
+
+    def _halt(self) -> None:
+        """After Stop."""
+        self.e.links["stage"].do(lambda d: d.stop())
 
     def _cancelled(self) -> bool:
         return self._cancel.is_set() or self._job["stop"].is_set()

@@ -97,6 +97,11 @@ def sections(cfg: dict) -> list[tuple]:
             F(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW")]),
         ("Z series", ("zseries",), LIVE, [
             F(("zseries", "settle_frames"), "Frames left out after each move", "int", lo=1, hi=1000)]),
+        ("Power meter", ("power_meter",), LIVE, [
+            F(("power_meter", "folder"), "Folder of the measured laser powers and their log"),
+            F(("power_meter", "library"), "TLPM library of Thorlabs"),
+            F(("power_meter", "serial"), "Serial number of the meter", tip="Only needed if several are connected"),
+            F(("power_meter", "readings"), "Readings averaged at each step", "int", lo=1, hi=1000)]),
         ("PSF", ("psf",), LIVE, [
             F(("psf", "folder"), "Folder of the measurements and their log"),
             F(("psf", "middle"), "Measure beads only in this middle part of the lines", "float", lo=0.1, hi=1, decimals=2,

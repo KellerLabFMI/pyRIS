@@ -172,6 +172,7 @@ def test_the_table(tmp_path):
         light(e)
         e.session = {"mouse_id": "M1"}
         wait(lambda: e.links["power"].state.get("percent") == 15 and all(e.links["detector"].state["on"]))
+        assert not w.tour.isVisible() and w.strip.isVisible()
         w.acq.across.click()
         assert w.tour.isVisible() and not w.strip.isVisible() and not w.tour.ready
         w.locations.save.click()
@@ -200,8 +201,8 @@ def test_the_table(tmp_path):
         wait(lambda: e.tour.busy)
         wait(lambda: not w.rec_btn.isEnabled() and w.stop_btn.isEnabled() and not t.isEnabled() and not w.locations.delete.isEnabled())
         wait(lambda: not e.tour.busy)
-        w._tick()
-        assert t.item(1, col["State"]).text() == e.tour.saved["L2"][0] and "2 of 2" in w.tour.words.text() and not told[1:]
+        wait(lambda: t.item(1, col["State"]).text() == e.tour.saved["L2"][0])
+        assert "2 of 2" in w.tour.words.text() and not told[1:]
         assert [m["location"]["name"] for m in metas(e)] == ["L1", "L2"]
         # the settings of one for all: its z range moves with the depth
         a.at["z_fine"] += 25

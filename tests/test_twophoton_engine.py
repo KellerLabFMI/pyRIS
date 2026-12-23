@@ -27,6 +27,7 @@ def make(tmp_path, rig="rig2-2p", **simulation):
     cfg = load_config(folder / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"),
                min_free_disk_gb=0)
+    cfg["power_meter"].update(folder=str(tmp_path / "power"), sensor_max_mw=500, settle_s=0.05, readings=2)
     cfg["simulation"].update(simulation)
     cfg["acquisition"].update(roi=[200, 100, 128, 80], duration_s=0.5)
     cfg["scan"]["resonance_hz"] = 8000  # 200 Hz with 80 lines

@@ -21,6 +21,7 @@ TWOPHOTON: dict = {
         "imaging_laser": "simulated",
         "power": "simulated",
         "stage": "simulated",
+        "power_meter": "simulated",  # for the power at the sample; connected only when it is used
         "laser": "simulated",  # the optogenetic laser
         "opto": True,
         "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
@@ -93,8 +94,8 @@ TWOPHOTON: dict = {
         "name": "Laser power",
         "com_port": "",
         "max_percent": 100.0,  # of the light that the modulator lets through at most; refused above
-        "max_power_mw": 50.0,  # at the sample; refused above, once mw_at_full is entered
-        "mw_at_full": {},  # {wavelength in nm: mW at the sample at 100 %}, measured. Empty: power in % only
+        "max_power_mw": 50.0,  # at the sample; refused above, once it was measured (Laser power page) or mw_at_full is entered
+        "mw_at_full": {},  # {wavelength in nm: mW at the sample at 100 %}, measured. Not needed with the Laser power page
         "zero_deg": None,  # rotation stage: angle of the half-wave plate with the least light
         "counts_per_deg": None,
         "motor": 1,
@@ -170,6 +171,17 @@ TWOPHOTON: dict = {
         "gain_on": False,
         "gain_percent": [[50.0, 50.0], [60.0, 60.0]],  # at start and at stop, one per detector; linear in between
     },
+    "power_meter": {  # laser power at the sample, measured on the days of recordings (powerlog.py)
+        "folder": "data/laser_power",  # all measurements and their log
+        "library": r"C:\Program Files\IVI Foundation\VISA\Win64\Bin\TLPM_64.dll",  # comes with Thorlabs Optical Power Monitor
+        "serial": "",  # of the meter, if several are connected
+        "from_percent": 0.0,
+        "to_percent": 100.0,
+        "step_percent": 5.0,
+        "sensor_max_mw": None,  # the most that the sensor takes: the measurement ends before it
+        "settle_s": 2.0,  # after each step; a thermal sensor is slow
+        "readings": 10,  # averaged at each step
+    },
     "psf": {  # point spread function, measured with fluorescent beads (psf.py)
         "folder": "data/psf",  # all measurements and their log
         "bead_um": None,  # diameter
@@ -207,6 +219,8 @@ TWOPHOTON: dict = {
         "line_offset": 0,  # the offset at which the simulated lines are in line (tests)
         "tissue_at": [0.0, 0.0, 0.0, 0.0],  # x, y, z, turn: the mouse is mounted differently (tests, trying it out)
         "scan_head": [4.0, 1.06, 14.0, -9.0],  # how the simulated scan head is mounted: turned, scaled, shifted in x and y (pixels)
+        "mw_at_full": 180.0,  # under the objective at 930 nm
+        "room_light_mw": 0.05,  # on the sensor of the simulated power meter
         "bead_um": 0.2,  # of the simulated slide, which is there while the scan is zoomed
         "psf_um": [0.55, 0.60, 3.5],  # width of the simulated PSF in x, y and z (FWHM), without the size of the beads
         "speed": 1.0,  # faster than real time (tests)

@@ -663,6 +663,24 @@ the z range, the range is moved so that this depth is its middle. Imaging region
 
 *Keep* in the list of a loaded file copies its places into the saved locations, with what was recorded there if the file says so.
 
+**Laser power at the sample** (`powerlog.py`, `gui/twophoton/power_page.py`, `drivers/power_meter/`). Measured about once on a day of recordings.
+
+1. The user puts the sensor under the objective and confirms it for each measurement. `power_meter.sensor_max_mw` has to be entered. The limit
+   for animals (`power.max_power_mw`) does not hold meanwhile: the measurement usually goes to 100 %.
+2. Power 0, PMTs off. With a meter: its wavelength is set, and the light of the room is read with the shutter closed and later subtracted.
+3. The scan starts as in live view, so the reading is the mean power of a scanned beam. At each step (0 to 100 % in steps of 5 %): set, wait
+   (`settle_s`), mean of `readings`; without a meter the program waits for the typed value. *Back* repeats the step before.
+4. Before each step the reading is predicted from the last two. The measurement ends before a step above what the sensor takes.
+5. Power 0, shutter closed, then the PMTs on again and the power back, if the limit allows it. The same after Stop and after an error; then nothing is stored.
+
+The newest usable measurement of a wavelength counts within 5 nm, whatever its age; between two measured wavelengths a straight line, outside none.
+Between two steps a straight line, above the last one the same share. `mw_at` and `check_power` (`devices.py`) use it for the display, the files and the limit. Readings more than 3 %
+of the highest off a straight line give a warning: the percentages are those of the light, so the angle or voltage with the least light has changed. A
+measurement without light on the sensor is kept, but not used. `.ini`: `pyris.laser_power_mw`, `pyris.laser_power_measured`; `_acq.json`: `laser_power_measured`, with all steps.
+
+The Thorlabs driver uses their library TLPM (from Optical Power Monitor) and has not been tried with a meter. The meter is only connected while the
+page uses it, since one program at a time can have it. In the simulation 180 mW and the light of the room are recovered within 2 %.
+
 **Point spread function** (`psf.py`, `beads.py`, `gui/twophoton/psf_page.py`). Measured with fluorescent beads of a known diameter.
 
 1. *Zoom.* A pixel of the full field (0.5 to 0.75 µm) is as large as the PSF is wide. `ScanPlan.zoom` divides the amplitude of the resonant

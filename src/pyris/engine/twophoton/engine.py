@@ -31,11 +31,12 @@ from ..opto import OptoPlan
 from ..playback import Player, Region
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values
-from .devices import AXES, WORLD, check_power, mw_at_full
+from .devices import AXES, WORLD, check_power, measured_nm, mw_at
 from .finder import Finder
 from .link import Link
 from .head import HeadCalibration, geometry
 from .opto import Pulses, make_pulses, write_stim
+from .powerlog import PowerMeasurement
 from .psf import PsfMeasurement
 from .rois import LiveTraces, moved, save_rois
 from .scan import ScanPlan, line_shift, make_plan, snap_roi, waveforms
@@ -45,7 +46,7 @@ from .tour import Tour, present_settings
 from .worker import BinPreview, scan_worker
 
 NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "imaging_laser": "Imaging laser",
-         "power": "Laser power", "stage": "Stage", "laser": "Opto laser"}
+         "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter"}
 
 
 class TwoPhotonEngine:
@@ -66,7 +67,7 @@ class TwoPhotonEngine:
         self.layer = 0  # on screen
         self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
         self.has_opto = has_opto(cfg)
-        self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "laser" or self.has_opto)
+        self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k != "laser" or self.has_opto))
         for kind in self.kinds:
             drivers.apply(cfg, drivers.expected(cfg, kind))
         folder = Path(cfg["_path"]).parent if cfg.get("_path") else None
@@ -92,6 +93,8 @@ class TwoPhotonEngine:
         self.finder = Finder(self)
         self.psf = PsfMeasurement(self)
         self.tour = Tour(self)
+        self.sample_power = PowerMeasurement(self)
+        self.sample_power.log  # noqa: B018 - read now: the limit in mW holds from the start
         self.traces = LiveTraces()
         self.regions: list[Region] = []  # in pixels of the full field
         self.reference = None  # {"images", "roi"} of loaded ROIs
@@ -182,6 +185,7 @@ class TwoPhotonEngine:
 
     def set_wavelength(self, nm: float) -> None:
         self._not_recording("The wavelength")
+        self._not_measuring_power()
         lo, hi = self.nm_range
         if not lo <= nm <= hi:
             raise ValueError(f"{nm:g} nm is outside {lo:g} to {hi:g} nm.")
@@ -198,26 +202,28 @@ class TwoPhotonEngine:
                 self._nm = None
             wanted = now if self._nm is None else self._nm
         lo, hi = sorted((now, wanted))
-        return [now, wanted, *(v for v in map(float, self.cfg["power"].get("mw_at_full") or {}) if lo < v < hi)]
+        return [now, wanted, *(v for v in measured_nm(self.cfg["power"], self.cfg.get("_power_curves")) if lo < v < hi)]
 
     def _check_light(self, percent: float, wanted: float | None = None) -> None:
         for nm in self._on_the_way(wanted):
-            check_power(self.cfg["power"], percent, nm)
+            check_power(self.cfg["power"], percent, nm, self.cfg.get("_power_curves"))
 
     def set_laser_shutter(self, is_open: bool) -> None:
         """The laser's own shutter. The one of the microscope follows the scan."""
+        if is_open:
+            self._not_measuring_power()
         self.links["imaging_laser"].do(lambda d: d.set_shutter(is_open), "shutter")
         self._note(f"Laser shutter {'opened' if is_open else 'closed'}")
 
     def power_mw(self, percent: float) -> float | None:
         """mW at the sample, None where it was not measured."""
-        full = mw_at_full(self.cfg["power"], self.wavelength_nm)
-        return None if full is None else full * percent / 100
+        return mw_at(self.cfg["power"], percent, self.wavelength_nm, self.cfg.get("_power_curves"))
 
     def set_power(self, percent: float) -> None:
         if not 0 <= percent <= float(self.cfg["power"]["max_percent"]):
             raise ValueError(f"Laser power {percent:g} % is outside 0 to {float(self.cfg['power']['max_percent']):g} %.")
         self._not_compensated("power_on", "The laser power")
+        self._not_measuring_power()
         self._check_light(percent)
         self.links["power"].do(lambda d: d.set_percent(percent), "power")
         self._note(f"Laser power {percent:g} %", key="power")
@@ -228,10 +234,15 @@ class TwoPhotonEngine:
         self._note(f"{pmt_name(self.cfg, k)} gain {percent:g} %", key=f"gain{k}")
 
     def set_pmt(self, k: int, on: bool) -> None:
+        if on:
+            self._not_measuring_power()
         self.links["detector"].do(lambda d: d.set_on(k, on), f"on{k}")
         self._note(f"{pmt_name(self.cfg, k)} {'on' if on else 'off'}")
 
     def set_opto(self, on: bool, power_mw: float | None = None) -> None:
+        if on:
+            self._not_measuring_power()
+
         def do(d):
             if power_mw is not None:
                 d.set_power(power_mw)
@@ -289,10 +300,14 @@ class TwoPhotonEngine:
             raise RuntimeError(f"{what} cannot be changed during a recording.")
 
     def _not_finding(self):
-        for job in (self.finder, self.psf):
+        for job in (self.finder, self.psf, self.sample_power):
             if job.busy:
                 raise RuntimeError(f"{job.busy}: wait, or press Stop.")
         self._not_touring()
+
+    def _not_measuring_power(self):
+        if self.sample_power.busy:
+            raise RuntimeError("The laser power at the sample is being measured: wait, or press Stop.")
 
     def _not_touring(self):
         if self.tour.busy and not self.tour.starting:
@@ -301,10 +316,10 @@ class TwoPhotonEngine:
     @property
     def busy_with(self) -> str:
         """The job that has the stage or the live view for itself, in words."""
-        return self.finder.busy or self.psf.busy or self.head.busy or self.tour.busy
+        return self.finder.busy or self.psf.busy or self.head.busy or self.tour.busy or self.sample_power.busy
 
     def _cancel_jobs(self) -> None:
-        for job in (self.finder, self.psf, self.tour):
+        for job in (self.finder, self.psf, self.tour, self.sample_power):
             job.cancel()
 
     def _not_calibrating(self):
@@ -484,7 +499,7 @@ class TwoPhotonEngine:
             waveforms(scan, self.cfg["scanner"], self.cfg["piezo"])
         except ValueError as error:
             return None, Acquisition(self.cfg["acquisition"]["type"], errors=[str(error)])
-        nm = max(self._on_the_way(), key=lambda v: mw_at_full(self.cfg["power"], v) or 0)  # the one with the most light
+        nm = max(self._on_the_way(), key=lambda v: mw_at(self.cfg["power"], 100, v, self.cfg.get("_power_curves")) or 0)  # the one with the most light
         plan = plan_acquisition(settings or self.cfg, scan, nm)
         if self.has_opto and self.opto_plan.events:
             if plan.uses_z:
@@ -588,6 +603,7 @@ class TwoPhotonEngine:
         if self.state != "idle":
             raise RuntimeError(f"Not possible now ({self.state}).")
         self._not_touring()
+        self._not_measuring_power()
 
     def _begin(self, scan, kind, **job) -> dict:
         self._run += 1
@@ -837,7 +853,8 @@ class TwoPhotonEngine:
                  "file_of_recording": f"{part['index'] + 1} of {len(job['plan'].files)}",
                  "first_stack_id": job["parts"][0]["names"]["stack"], "first_frame_in_recording": part["first"],
                  "wavelength_nm": now["imaging_laser"].get("wavelength_nm", 0), "laser_power_percent": now["power"].get("percent", 0),
-                 "laser_power_mw": now["power_mw"] if now["power_mw"] is not None else "not measured"}
+                 "laser_power_mw": now["power_mw"] if now["power_mw"] is not None else "not measured",
+                 "laser_power_measured": (self.sample_power.log.last(now["imaging_laser"].get("wavelength_nm") or 0) or {}).get("measured", "never")}
         extra.update({f"stage_{a}_{'deg' if a == 'rotation' else 'um'}": round(v, 3) for a, v in now["stage"]["position"].items()})
         if job["place"]:
             p = job["place"]
@@ -963,6 +980,7 @@ class TwoPhotonEngine:
             "files": {s: str(p) for s, p in zip(self.channels, names["bin"])},
             "segments": segments, "opto": opto, "zseries": cfg["zseries"] if plan.uses_z else None,
             "at_start": job["at_start"], "changes": [{k: v for k, v in c.items() if k != "key"} for c in job["changes"]],
+            "laser_power_measured": self.sample_power.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
             "psf": self.psf.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
             "stage_locations": self.map.to_dict()["locations"],
             "result": {"channels": {s: {"written": written, "lost": r["lost"]} for s in self.channels}, "problems": problems},
@@ -1009,6 +1027,7 @@ class TwoPhotonEngine:
                 self._msg(text, "ERROR")
         self.head.poll()
         self.tour.poll()
+        self.sample_power.poll()
         if self.state == "starting":
             self._check_start()
         elif not self.process.is_alive() and "digitizer" in self.scan_state and "error" not in self.scan_state["digitizer"]:
@@ -1167,6 +1186,8 @@ class TwoPhotonEngine:
             self._cancel_jobs()
             self._closing.set()
             self._way = None
+            if self.sample_power.meter is not None:
+                self.sample_power.meter.close()
             if self.job is not None:
                 leader = self.job.get("leader")
                 self.stop()

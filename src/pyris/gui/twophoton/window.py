@@ -29,14 +29,15 @@ from .laser_panel import LaserPanel
 from .optics_page import OpticsPage
 from .opto_page import OptoPage
 from .piezo_panel import PiezoPanel
+from .power_page import PowerPage
 from .psf_page import PsfPage
 from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
 from .stage_panel import LocationsPanel, StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "PSF", "Session", "Devices", "Settings")
-PAGE_ICONS = ("camera", "play", "lightning", "prism", "psf", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Laser power", "PSF", "Session", "Devices", "Settings")
+PAGE_ICONS = ("camera", "play", "lightning", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -120,6 +121,7 @@ class TwoPhotonWindow(BaseWindow):
         self.rois.reference_switched.connect(self._show_reference)
         middle.addWidget(self.rois)
         self.tour = TourPanel(engine, self._problem)
+        self.tour.hide()
         middle.addWidget(self.tour)
         self.acq.across.toggled.connect(self._across)
         self.tour.changed.connect(self._show_size)
@@ -193,6 +195,8 @@ class TwoPhotonWindow(BaseWindow):
         else:
             self.nav.item(PAGES.index("Opto stimulation")).setHidden(True)
         self.optics = OpticsPage(engine)
+        self.sample_power = PowerPage(engine, self._problem)
+        self.sample_power.changed.connect(self._settings_changed)
         self.psf = PsfPage(engine, self._problem)
         self.psf.image.color_chosen.connect(self._color_chosen)
         self.psf.stage.origin_changed.connect(self.stage.origin_changed)
@@ -200,7 +204,7 @@ class TwoPhotonWindow(BaseWindow):
         self.devices = DevicesPage(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=sections(self.cfg), check=check_channels)
-        for w in (self.playback, self.opto or QtWidgets.QWidget(), self.optics, self.psf, self.session, self.devices, self.settings):
+        for w in (self.playback, self.opto or QtWidgets.QWidget(), self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -258,11 +262,16 @@ class TwoPhotonWindow(BaseWindow):
         v.addLayout(theme.side_by_side((theme.form_field("Note", self.notes), 1), (self.live_rec, 0)))
         self.size_label = theme.ElidedLabel()
         v.addWidget(self.size_label)
+        self.power_note = theme.Status(short=True)
+        self.power_note.hide()
+        notes = QtWidgets.QHBoxLayout()  # what is not as it should be for a real recording
+        notes.addWidget(self.power_note, 3)
         if self.engine.test_numbers:
             note = theme.Status(short=True)
             note.set("warning", "Test stack IDs" + ("" if self.engine.simulated else
                                                     ": the lab's folder is not entered in Settings, General"))
-            v.addWidget(note)
+            notes.addWidget(note, 2)
+        v.addLayout(notes)
 
     # ------------------------------------------------------------------ settings
     def _live_images(self):
@@ -416,6 +425,8 @@ class TwoPhotonWindow(BaseWindow):
             self.devices.update_log()
         elif PAGES[i] == "Opto stimulation" and self.opto:
             self.opto.check()  # the length of the recording may have changed
+        elif PAGES[i] == "Laser power":
+            self.sample_power.refresh()
         elif PAGES[i] == "PSF":
             self.psf.refresh()
         elif PAGES[i] == "Session":
@@ -505,10 +516,11 @@ class TwoPhotonWindow(BaseWindow):
             if self.opto:
                 self.opto.update_state()
             self.psf.update_state()
+            self.sample_power.update_state()
             if self.pages.currentIndex() == PAGES.index("Optics"):
                 self.optics.update_live(self.engine.light_state())
-        touring = bool(self.engine.tour.busy)
-        if touring and state == "recording" and before != "recording":
+        touring = bool(self.engine.tour.busy or self.engine.sample_power.busy)
+        if self.engine.tour.busy and state == "recording" and before != "recording":
             self._recording_started(self.engine.tour.info)
         possible = state == "idle" and self._scan is not None and not touring
         self.live_btn.setEnabled(possible)
@@ -586,6 +598,8 @@ class TwoPhotonWindow(BaseWindow):
             kinds["recording"] = ("active", self.engine.tour.busy)
         if self.engine.psf.busy:
             kinds["live"] = ("active", "Measuring the PSF")
+        if self.engine.sample_power.busy:
+            kinds["live"] = kinds["idle"] = ("active", "Measuring the laser power")
         if state == "recording" and self.engine.job["plan"].uses_z and not self.engine.progress.get("saving"):
             kinds["recording"] = ("active", f"{kinds['recording'][1]}, moving to the next depth")
         self._show_state(*kinds[state])
@@ -595,6 +609,11 @@ class TwoPhotonWindow(BaseWindow):
             self._disk_t = now
             self._show_free()
             self._show_profile()
+            missing = self.engine.sample_power.missing_today()
+            self.power_note.setVisible(bool(missing))
+            if missing:
+                self.power_note.set("warning", "Laser power not measured today")
+                self.power_note.setToolTip(f"Last measured: {missing}. Do it on the Laser power page, usually once on a day of recordings.")
 
     def _show_free(self):
         folder = resolve_path(self.cfg, self.folder.text() or ".")

@@ -34,7 +34,7 @@ class TourPanel(theme.Panel):
     def __init__(self, engine, problem):
         super().__init__("Record at several locations")
         self.engine, self.tour, self.problem = engine, engine.tour, problem
-        self.ready, self.bytes, self._t = False, 0, None
+        self.ready, self.bytes, self._t = False, 0, ""
         cfg = engine.cfg
         v = self.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
