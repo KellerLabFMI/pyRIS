@@ -415,9 +415,9 @@ class TwoPhotonWindow(BaseWindow):
         self._marked = (over, words, off)
         names = [pmt_name(self.cfg, k) for k in range(len(self.panels))]
         for k, p in enumerate(self.panels):
-            # one image of all channels: named in the first one; the frame would say that nothing is recorded
+            # one image of all channels: named in the first one
             which = [n for n, x in zip(names, off) if x] if over and k == 0 else [names[k]] if off[k] and not over else []
-            p.set_mark(f"{words}: {', '.join(which)}" if which else "", frame=not over or all(off))
+            p.set_mark(f"{words}: {', '.join(which)}" if which else "")
 
     def _apply_show(self, *_):
         """The channels side by side or in one image."""

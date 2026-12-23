@@ -527,15 +527,13 @@ class ImagePanel(QtWidgets.QWidget):
             self.corner.set_flip(*self.flip)
         self._place_labels()
 
-    def set_mark(self, words: str = "", frame: bool = True):
-        """Words that cannot be overlooked in the upper left corner of the image, with a frame around it; "" for none."""
+    def set_mark(self, words: str = ""):
+        """Large grey words in the upper left corner of the image; "" for none."""
         if self.mark is not None:
             self.vb.scene().removeItem(self.mark)
             self.mark = None
-        color = theme.COLOR["warning"]
-        self.vb.setBorder(pg.mkPen(color, width=4) if words and frame else None)
         if words:
-            self.mark = pg.TextItem(words, color=color, fill=theme.COLOR["window"], border=pg.mkPen(color, width=1))
+            self.mark = pg.TextItem(words, color=theme.current().text2)
             font = self.font()
             font.setBold(True)
             font.setPixelSize(round(1.4 * theme.SIZE["font_title"]))
