@@ -656,7 +656,7 @@ class PlaybackPage(QtWidgets.QWidget):
             for kind, y in zip(KINDS, (mean, divide_by_median(mean))):
                 curve = self.curves.get((k, i, kind))
                 if curve is None:
-                    curve = self.curves[k, i, kind] = self.plots[k, kind].plot(pen=plot_pen(i), connect="finite")
+                    curve = self.curves[k, i, kind] = theme.add_trace(self.plots[k, kind], plot_pen(i))
                 curve.setData(at / rec.fps, y)
         for plot in self.plots.values():
             plot.enableAutoRange(axis="y")

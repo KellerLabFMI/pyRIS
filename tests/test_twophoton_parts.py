@@ -295,6 +295,18 @@ def test_live_traces_keep_a_minute_and_give_dff():
     assert t.t[-1] < 100
 
 
+def test_traces_on_screen_keep_their_peaks_with_few_points():
+    from pyris.gui.twophoton.roi_bar import thinned
+    t = np.arange(3600) / 60 + 5
+    v = np.random.default_rng(0).normal(size=(3, 3600))
+    v[1, 1777], v[2, 100:200] = 50, np.nan
+    at, few = thinned(t, v, 700)
+    assert len(at) == few.shape[1] and 500 < len(at) <= 760 and few[1].max() == 50
+    assert np.isnan(few[2]).any() and not np.isnan(few[:2]).any() and np.all(np.diff(at) > 0)
+    assert abs(at[np.argmax(few[1])] - t[1777]) < 0.25
+    assert thinned(t[:300], v[:, :300], 700)[0] is not at and len(thinned(t[:300], v[:, :300], 700)[0]) == 300
+
+
 # ---------------------------------------------------------------------- stage
 def test_origin_and_locations(tmp_path):
     m = StageMap.load(tmp_path / "stage.yaml")

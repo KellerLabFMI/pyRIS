@@ -521,6 +521,15 @@ after a restart because devices are opened at start.
 **Processes.** The scanner and the digitizer are in a process of their own (`worker.py`): digitizer, queue, writer thread, file.
 The display gets copies. Slow devices (PMTs, imaging laser, laser power, stage, opto laser) have a thread each (`link.py`).
 
+**The recording comes first.** The loop of that process only reads a frame, puts it into the queue of the writer and hands a reference to the
+display thread; it waits for neither. When more than 6 frames wait to be read or written, live images and traces pause for 5 s and go on
+at half the rate (`Display.offer`), and playback waits. Python's search for unused memory is off while a recording runs. Up to 4 GB may
+wait for the disk. After Stop, and when the program is closed, all frames that wait are written first. 750 x 400 pixels, 2 channels at 60 Hz
+are 72 MB/s. Time per frame on 1 core of a server, of 16.7 ms: conversion of the FPGA data 0.8 ms, writing 0.3 ms, reference sum 0.4 ms.
+Tested in the simulation in real time for 40 s with 40 ROIs, overlay, changing pages with playback, and all cores busy: no frame lost, at
+most 2 waited, and every 7th frame compared bit by bit with what the digitizer had given. A slow disk and Stop with frames waiting:
+`tests/test_twophoton_faults.py`. Not tested: the FPGA card, whose buffer holds `digitizer.buffer_s` (2 s).
+
 **Clock.** The resonant scanner gives the line, the FPGA counts lines and gives one pulse per line, and this clocks the y galvo
 and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both
 setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz` is the only value to change for the other scanner.

@@ -50,6 +50,8 @@ class SimulatedDigitizer(Digitizer):
         if self.last is not None and self.n >= self.last:
             time.sleep(timeout_s)
             return None
+        if self.speed <= 1 and self.waiting() > float(self.cfg["digitizer"]["buffer_s"]) * self.plan.frame_rate_hz:  # as the real card
+            raise RuntimeError("this computer was too slow: the buffer of the FPGA card is full")
         wait = (self.n + 1) / (self.plan.frame_rate_hz * self.speed) + self.t0 - time.perf_counter()
         if wait > 0:
             time.sleep(min(wait, timeout_s))

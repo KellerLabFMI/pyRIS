@@ -1,7 +1,9 @@
 """What goes wrong during a two-photon scan: the light goes off, what was recorded is described, and the program goes on."""
 
+import gc
 import json
 import multiprocessing as mp
+import queue
 import sys
 import threading
 import time
@@ -124,6 +126,8 @@ def test_the_screen_fails_but_not_the_recording(tmp_path):
     run.start()
     for _ in range(5):
         run.step()
+    until(lambda: "display_failed" in told)
+    run.stop()
     assert run.next == 5 and told.count("display_failed") == 1
 
 
@@ -138,6 +142,54 @@ def test_reference_counts_the_lost_frames_of_its_layer(tmp_path):
         w.put(None if i in (2, 4) else np.full((2, *plan.shape), 10 * (1 + i % 2), np.int16))  # both of the first layer
     w.finish()
     assert told["part_done"]["lost"] == 2 and (told["part_done"]["mean"][0] == 10).all() and (told["part_done"]["mean"][1] == 20).all()
+
+
+def test_slow_disk_loses_nothing_and_the_screen_waits(tmp_path, monkeypatch):
+    """Stop comes, and the program is closed, while most frames still wait in memory."""
+    write, gc_on = worker.BinWriter.write, []
+
+    def slow(self, frame):
+        gc_on.append(gc.isenabled())
+        time.sleep(0.006)
+        write(self, frame)
+    monkeypatch.setattr(worker.BinWriter, "write", slow)
+    monkeypatch.setattr(worker, "_high_priority", lambda: None)
+    cfg, w = make(tmp_path), [0.0] * len(WORLD)
+    plan, n = make_plan(cfg), 150  # they come in 0.75 s, writing takes 1.8 s
+    commands, status, steps = queue.Queue(), queue.Queue(), queue.Queue()
+    part = {"index": 0, "frames": n, "mean_of": (0, n), "bin": [str(tmp_path / f"{c}.bin") for c in "ab"],
+            "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {}, "time_now": False} for c in "ab"]}
+    commands.put(("start", {"run": 1, "plan": plan, "rounds": n, "part": part,
+                            "segment": {"number": 0, "rounds": n, "skip": 0, "not_before": 0}}))
+    commands_after = threading.Timer(0.9, lambda: commands.put(("quit",)))
+    commands_after.start()
+    worker.scan_worker(cfg, commands, status, steps, [], 0, w)
+    told = [(kind, data) for _, kind, data in status.queue]
+    progress = [d for kind, d in told if kind == "progress"]
+    assert max(d["queue"] for d in progress) > 50 and any(d["behind"] for d in progress)
+    assert len({d["saved"] for d in progress}) > 4 and not [d for kind, d in told if kind == "error"]
+    a = BinReader(tmp_path / "a.bin")
+    assert a.total == n and dict(told)["run_done"]["saved"] == n and dict(told)["run_done"]["max_waiting"] > 50
+    again = drivers.connect(cfg, "digitizer", world=w)[0]  # what the digitizer gave, once more
+    again.start(plan)
+    w[:] = [0.0] * len(WORLD)
+    w[WORLD.index("shutter")] = 1
+    assert all(np.array_equal(a.frame(i), again._frame(i)[0]) for i in range(0, n, 10))
+    assert not any(gc_on) and gc.isenabled()
+
+
+def test_the_loop_does_not_wait_for_the_screen(tmp_path):
+    plan = make_plan(make(tmp_path))
+    d = worker.Display(plan, [])
+    d.frame = lambda i, frame: time.sleep(0.05)
+    d.start()
+    frame, start = np.zeros((2, *plan.shape), np.int16), time.perf_counter()
+    for i in range(300):
+        d.offer(i, frame, 0)
+    assert time.perf_counter() - start < 0.1 and len(d._todo) <= d.ROOM + 1
+    d.offer(300, frame, 20)  # frames wait: pause, then half the rate
+    assert d.paused and d.share == 0.5
+    d.close()
 
 
 # ---------------------------------------------------------------------- devices

@@ -290,6 +290,14 @@ def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.Q
     return b
 
 
+def add_trace(plot, pen):
+    """A line of many noisy points, with gaps where a value is missing. Drawn piece by piece: Qt needs about ten times as long
+    for one long line of this width, and the window would stand still."""
+    line = plot.plot(pen=pen, connect="finite")
+    line.curve.setSegmentedLineMode("on")
+    return line
+
+
 def page_icon(name: str) -> QtGui.QIcon:
     """An icon of the page list: from labstyle, or one of gui/icons that labstyle does not have (drawn for
     this program in the same line style). Secondary colour, normal text colour while its page is open."""

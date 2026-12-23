@@ -230,6 +230,34 @@ class RoiBar(QtWidgets.QWidget):
         self.there.setEnabled(bool(self.stage_at) and self.engine.links["stage"].connected and self.engine.state != "recording" and not self.engine.finder.busy)
 
 
+class TracePlot(pg.PlotWidget):
+    """Knows how long it took to paint."""
+
+    def __init__(self):
+        super().__init__()
+        self.took = 0.0
+
+    def paintEvent(self, ev):
+        start = time.perf_counter()
+        super().paintEvent(ev)
+        self.took = time.perf_counter() - start
+
+
+def thinned(t, lines, points: int):
+    """Lines [ROI, time] with about so many points: of every few neighbours the lowest and the highest, so that no peak is lost."""
+    n = 2 * len(t) // points
+    if n < 3:
+        return t, lines
+    n += n % 2
+    first = -round(t[0] / max(t[1] - t[0], 1e-9)) % n  # the groups stay the same while the window of time moves on
+    k = (len(t) - first) // n
+    if not k:
+        return t, lines
+    groups = lines[:, first:first + k * n].reshape(len(lines), k, n)
+    out = np.stack([np.fmin.reduce(groups, axis=2), np.fmax.reduce(groups, axis=2)], axis=2).reshape(len(lines), 2 * k)
+    return t[first:first + k * n:n // 2], out
+
+
 class LiveTraces(QtWidgets.QWidget):
     """One plot per channel with a line for each ROI; without ROIs the mean of the whole image."""
 
@@ -241,7 +269,7 @@ class LiveTraces(QtWidgets.QWidget):
         lay.setSpacing(SIZE["gap"])
         self.plots, self.curves = [], []
         for name in engine.channels:
-            p = pg.PlotWidget()
+            p = TracePlot()
             p.setFixedHeight(172)
             p.setLabel("left", name)
             p.setLabel("bottom", "Time (s)")
@@ -252,26 +280,27 @@ class LiveTraces(QtWidgets.QWidget):
             lay.addWidget(p, 1)
             self.plots.append(p)
             self.curves.append([])
-        self._drawn = None
+        self._drawn, self._next = None, 0.0
 
     def draw(self, kind):
-        """At most a few times per second."""
+        """A few times per second, and less often when it takes long (many ROIs, a busy PC): the window stays quick."""
         traces = self.engine.traces
         state = (traces.key, len(traces.t), traces.t[-1] if traces.t else 0, kind)
-        if state == self._drawn:
+        now = time.perf_counter()
+        if state == self._drawn or (now < self._next and self._drawn is not None and self._drawn[::3] == state[::3]):
             return
-        self._drawn = state
+        self._drawn, self._next = state, now + 8 * sum(p.took for p in self.plots)
         t, v = traces.get(kind)
         words = "dF/F" if kind == "dff" else "mean"
         for c, (plot, curves) in enumerate(zip(self.plots, self.curves)):
             plot.setLabel("left", f"{self.engine.channels[c]} {words}")
             lines = v[c] if len(t) else np.zeros((0, 0))
             while len(curves) < len(lines):
-                curves.append(plot.plot(pen=plot_pen(len(curves)), connect="finite"))
-            step = max(1, len(t) // 1500)
+                curves.append(theme.add_trace(plot, plot_pen(len(curves))))
+            at, lines = thinned(t, lines, 2 * max(100, plot.width() - 70))
             for i, curve in enumerate(curves):
                 if i < len(lines):
-                    curve.setData(t[::step], lines[i][::step])
+                    curve.setData(at, lines[i])
                 else:
                     curve.setData([], [])
             if len(t):
