@@ -13,6 +13,7 @@ from labstyle import SIZE, icon
 from ...engine.twophoton.scan import MAX_ZOOM
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
+from ..detach import seen
 from ..image_panel import ImagePanel
 from .laser_panel import LaserPanel
 from .stage_panel import StagePanel
@@ -329,7 +330,7 @@ class PsfPage(QtWidgets.QWidget):
 
     def add_frame(self, frame, roi, info, k: int):
         """Of any live view or recording: the full field helps to find the beads."""
-        if k == self.channel.currentIndex() and self.isVisible():
+        if k == self.channel.currentIndex() and seen(self):
             self.image.show_frame(frame, roi, 1, info)
 
     def show_scan(self, scan):
@@ -338,11 +339,11 @@ class PsfPage(QtWidgets.QWidget):
         self.image.set_region(scan.shown)
 
     def update_state(self):
-        e, psf, seen = self.engine, self.psf, self.isVisible()
+        e, psf, shown = self.engine, self.psf, seen(self)
         if e.state == "idle" and self._then:
             do, self._then = self._then, None
             do()
-        if psf.shown and not psf.busy and not seen and self._then is None:
+        if psf.shown and not psf.busy and not self.image.isVisible() and self._then is None:
             e.stop()  # nobody looks at the beads any more
         if psf.result is not None and psf.result is not self._shown and not psf.busy:
             self._shown = psf.result
@@ -350,7 +351,7 @@ class PsfPage(QtWidgets.QWidget):
             skip = int(e.cfg["scan"]["flyback_lines"])
             self.marks.setData([b["pixel"] for b in psf.result["beads"]], [b["line"] + skip for b in psf.result["beads"]])
             self._changed()
-        if not seen:
+        if not shown:
             return
         self.laser.update_state()
         self.stage.update_state()
