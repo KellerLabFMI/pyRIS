@@ -140,6 +140,8 @@ def main(args=None) -> int:
     a.add_argument("bitfile", nargs="?", help="default: the one of the settings file")
     a.add_argument("--dark", action="store_true", help="the shutter stays closed, also for the frames of the image")
     a.add_argument("--raw", action="store_true", help="also keep every frame of the image (.npy: frame, channel, line, pixel), 1.2 MB each")
+    a.add_argument("--reversed", action="store_true", help="the coefficients of the filter in reverse order within each group of 4, the samples "
+                   "of one tick of the FPGA: shows which of the 4 is the newest")
     a.add_argument("--gain", type=float, required=True, help="of both PMTs, in percent as in Iris")
     a.add_argument("--frames", type=int, default=120, help="in the mean image")
     a.add_argument("--folder", type=Path, default=REPO_ROOT / "data" / "image_test")
@@ -151,10 +153,15 @@ def main(args=None) -> int:
     for kind in ("digitizer", "detector"):
         drivers.apply(cfg, cfg["hardware"][kind])
     a.bitfile = cfg["digitizer"]["bitfile"] = a.bitfile or cfg["digitizer"]["bitfile"]
+    if a.reversed:
+        for key in ("cosine", "sine"):
+            c = cfg["digitizer"][key]
+            cfg["digitizer"][key] = [v for i in range(0, len(c), 4) for v in reversed(c[i:i + 4])]
     cfg["acquisition"].update(roi=None, layers=1)
     scanner, card, pmts = NiResonant(cfg), IrisFpga(cfg), NiPmt(cfg)
     pmts.check_gain(a.gain)
-    print(f"{a.rig}: {a.bitfile}")
+    order = "reversed in groups of 4" if a.reversed else "normal"
+    print(f"{a.rig}: {a.bitfile}, order of the coefficients: {order}")
     print(f"The scanner and both PMTs ({a.gain:g} %) will be turned on" + (", the shutter stays closed.\nIs Iris closed and the room dark?" if a.dark else
           f", and the shutter opened for about {a.frames / 60 + 1:.0f} s.\n"
           "Is Iris closed, the room dark, a test slide under the objective (no animal), and the laser at a low power that you know?"))
@@ -162,13 +169,13 @@ def main(args=None) -> int:
         print("Nothing was done.")
         return 1
     a.folder.mkdir(parents=True, exist_ok=True)
-    name = a.folder / f"{a.rig}_{datetime.now():%Y%m%d_%H%M%S}"
+    name = a.folder / f"{a.rig}_{datetime.now():%Y%m%d_%H%M%S}{'_reversed' if a.reversed else ''}"
     with open(name.with_suffix(".txt"), "w", encoding="utf-8") as log:
         def say(text):
             print(text)
             log.write(text + "\n")
             log.flush()
-        say(f"{a.rig}, gain {a.gain:g} %, {a.frames} frames, {a.bitfile}, signature {cfg['digitizer']['signature']}{', DARK: shutter closed' if a.dark else ''}")
+        say(f"{a.rig}, gain {a.gain:g} %, {a.frames} frames, {a.bitfile}, signature {cfg['digitizer']['signature']}, coefficients {order}{', DARK: shutter closed' if a.dark else ''}")
         try:
             try:
                 for device in (pmts, scanner, card):  # opening turns the PMTs off, closes the shutter and stops the scanner
@@ -180,7 +187,7 @@ def main(args=None) -> int:
             say(f"PROBLEM: {type(error).__name__}: {error}")
             print("Check that the shutter is closed and the PMTs are off before you turn on the light.")
             return 1
-        np.savez_compressed(name.with_suffix(".npz"), bitfile=a.bitfile, signature=cfg["digitizer"]["signature"], gain=a.gain,
+        np.savez_compressed(name.with_suffix(".npz"), bitfile=a.bitfile, signature=cfg["digitizer"]["signature"], gain=a.gain, coefficients=order,
                             **{k: v.astype(np.float32) for k, v in images.items()})
         if a.raw:
             np.save(name.with_suffix(".npy"), raw)
