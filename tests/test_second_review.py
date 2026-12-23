@@ -259,3 +259,17 @@ def test_nan_power_is_refused():
     plan = OptoPlan(targets=[OptoTarget("A", "point", 1024, 1024)], events=[StimEvent(0.2, ["A"], power_mw=float("nan"))])
     assert expand(plan, _cal(), 1e5, CFG["galvo"], CFG["laser"], duration_s=1)[1]
     assert np.isnan(plan.events[0].power_mw)
+
+
+def test_the_text_of_the_calibration_dialog_is_not_cut_off():
+    from PyQt6 import QtWidgets
+
+    from labstyle import apply_style
+    from pyris.gui.twophoton.opto_page import CalibrationDialog
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    d = CalibrationDialog(copy.deepcopy(TWOPHOTON))
+    d.show()
+    app.processEvents()
+    assert d.about.height() >= d.about.heightForWidth(d.about.width()) > 60
+    d.close()

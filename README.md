@@ -6,6 +6,8 @@ One program for all of them. Every device has its own driver, every setup its ow
 itself which setup it is on and which hardware is there. **Working now: the widefield and the two-photon engine.** The fibre
 photometry engine is not written yet. Everything has been tested with simulated devices only, nothing on a rig so far.
 
+**[Screenshot library](https://claude.ai/artifact/5m3kWZwCQPbDZN8vHnHeM8)**: pictures of every page and feature, for widefield and two-photon.
+
 ## Setups
 
 | Setup | What | Engine | State | To do |

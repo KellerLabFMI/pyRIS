@@ -44,16 +44,22 @@ def targets_from(regions, aspect: float, taken=()) -> list[OptoTarget]:
 class CalibrationDialog(QtWidgets.QDialog):
     """What the calibration of the scan head does, and its settings."""
 
+    WIDTH = 420  # of the text
+
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Calibrate the scan head")
         g, self.cfg = cfg["galvo"], cfg
         form = QtWidgets.QFormLayout(self)
-        form.addRow(theme.label(
+        about = self.about = theme.label(
             "Put a slide with a thin, even fluorescent layer that the opto laser can bleach under the objective, and focus on it in live "
             "view. The opto laser then bleaches a grid of spots, one after the other. Each is found in the image, and the volts "
             "of the scan head are fitted to these places. At the end five more spots show how exactly it hits.\n\n"
-            "Not on tissue. Repeat it after a change of the objective, the scan settings or the wavelength.", wrap=True))
+            "Not on tissue. Repeat it after a change of the objective, the scan settings or the wavelength.", wrap=True)
+        about.ensurePolished()
+        about.setFixedWidth(self.WIDTH)  # a form asks a wrapped text for its height at another width, and cuts it off
+        about.setMinimumHeight(about.heightForWidth(self.WIDTH))
+        form.addRow(about)
 
         def spin(value, low, high, decimals, unit, tip):
             s = QtWidgets.QDoubleSpinBox()
