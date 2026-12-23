@@ -1,8 +1,8 @@
 """The few lab widgets that Qt does not provide. Use them instead of writing new ones."""
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import (
     QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget,
 )
 
@@ -76,7 +76,7 @@ class SliderWithBox(QWidget):
     value_changed is sent once for every change, from the slider or the box.
     """
 
-    value_changed = pyqtSignal(float)
+    value_changed = Signal(float)
 
     def __init__(self, minimum: float, maximum: float, value: float, step: float = 1.0, unit: str = ""):
         super().__init__()

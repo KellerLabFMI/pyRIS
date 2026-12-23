@@ -361,7 +361,7 @@ def test_closing_leaves_everything_off(tmp_path):
 
 @pytest.mark.parametrize("rig", ["rig2-2p", "rig4-2p"])
 def test_window(tmp_path, rig):
-    from PyQt6 import QtWidgets
+    from PySide6 import QtWidgets
 
     from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])

@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 import pyqtgraph as pg
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from ..engine import optics as om
 from ..engine.config import has_opto, installed_cameras, resolve_path

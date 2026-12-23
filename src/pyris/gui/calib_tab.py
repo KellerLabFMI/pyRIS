@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6 import QtWidgets
+from PySide6 import QtWidgets
 
 from ..drivers import is_simulated
 from ..engine.calibration import apply_map

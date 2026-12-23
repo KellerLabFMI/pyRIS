@@ -6,7 +6,7 @@ from datetime import datetime
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon
 

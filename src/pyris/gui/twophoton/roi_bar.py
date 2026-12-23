@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon, plot_pen
 
@@ -21,8 +21,8 @@ from ..regions import dragged, next_name, reshaped, shape_buttons
 class RoiBar(QtWidgets.QWidget):
     """The buttons in one row. The ROIs are engine.regions, in pixels of the full field like the images."""
 
-    reference_switched = QtCore.pyqtSignal(bool)
-    loaded = QtCore.pyqtSignal()
+    reference_switched = QtCore.Signal(bool)
+    loaded = QtCore.Signal()
 
     def __init__(self, engine, panels, flash, problem):
         super().__init__()

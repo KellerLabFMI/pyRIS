@@ -19,7 +19,7 @@ places to check there are marked `CHECK` in the code and listed in section 9.
 ## 2. Architecture
 
 ```
-GUI process (PyQt6, pyqtgraph)            engine/ has no Qt; usable from scripts
+GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   └─ Engine: planning, laser over USB, job control, result files
        ├─ camera process 0: read thread → queue (≤4 GB) → write thread → .wid ; newest frame → shared memory
        ├─ camera process 1: same
@@ -322,7 +322,7 @@ Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
 
 ## 7a. Look and layout (labstyle/, gui/theme.py)
 
-The GUI follows the Keller lab GUI guidelines v1.0.0 (KellerLabFMI/lab-standards, see `AGENTS.md`).
+The GUI follows the Keller lab GUI guidelines v2.0.0 (KellerLabFMI/lab-standards, see `AGENTS.md`).
 `labstyle/` in the project root is an unchanged copy of the guidelines' style folder; `pyris.main`
 calls `apply_style(app)` and `apply_plot_style()` once, before any window exists. GUI code holds no
 colour codes, font names or `setStyleSheet` calls (tested in `tests/test_gui_guidelines.py`); painted

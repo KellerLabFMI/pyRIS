@@ -3,7 +3,7 @@ origin of the stage; each of start, middle and stop can be set to where the stag
 
 from __future__ import annotations
 
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
@@ -37,7 +37,7 @@ class _Icon(QtWidgets.QLabel):
 
 
 class AcquisitionPanel(theme.Panel):
-    changed = QtCore.pyqtSignal()  # a setting was changed: cfg is up to date
+    changed = QtCore.Signal()  # a setting was changed: cfg is up to date
 
     def __init__(self, engine, problem):
         super().__init__("Acquisition")

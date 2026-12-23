@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 
 import pyqtgraph as pg
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon
 
@@ -29,7 +29,7 @@ class StageMapView(QtWidgets.QWidget):
     like these (Settings, Image view). A small arrow
     beside a location says that it is above or below the plane that is in focus now."""
 
-    chosen = QtCore.pyqtSignal(int)
+    chosen = QtCore.Signal(int)
 
     def __init__(self):
         super().__init__()
@@ -157,7 +157,7 @@ class StageMapView(QtWidgets.QWidget):
 class StagePanel(theme.Panel):
     """problem(text) is called with what the stage refuses."""
 
-    origin_changed = QtCore.pyqtSignal()
+    origin_changed = QtCore.Signal()
 
     def __init__(self, engine, problem):
         super().__init__("Stage")
@@ -291,7 +291,7 @@ class StagePanel(theme.Panel):
 
 
 class LocationsPanel(theme.Panel):
-    edited = QtCore.pyqtSignal()  # a location of this setup is new, renamed or gone
+    edited = QtCore.Signal()  # a location of this setup is new, renamed or gone
 
     def __init__(self, engine, problem):
         super().__init__("Saved locations")

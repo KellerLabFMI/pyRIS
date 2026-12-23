@@ -6,7 +6,7 @@ import queue
 import threading
 from pathlib import Path
 
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from ..engine import fpbase
 from . import theme
@@ -18,7 +18,7 @@ class FPbaseDialog(QtWidgets.QDialog):
     """Stays beside the main window, so that a recording can be watched and stopped meanwhile. The network is only
     used in a thread; its answers are fetched with a timer."""
 
-    added = QtCore.pyqtSignal(object, str)  # entry, file
+    added = QtCore.Signal(object, str)  # entry, file
 
     def __init__(self, folder: Path, parent=None):
         super().__init__(parent)

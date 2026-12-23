@@ -23,7 +23,7 @@ if sys.platform == "win32":
 
 import numpy as np
 import yaml
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "data" / "_screenshots"

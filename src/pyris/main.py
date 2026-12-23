@@ -22,7 +22,7 @@ def main(argv=None) -> int:
     p.add_argument("--profile", default=None, help='user profile to open without asking ("" for none)')
     a = p.parse_args(argv)
 
-    from PyQt6 import QtWidgets
+    from PySide6 import QtWidgets
 
     from labstyle import apply_plot_style, apply_style
 

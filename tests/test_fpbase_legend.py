@@ -79,7 +79,7 @@ def test_answers_that_cannot_be_read(monkeypatch, tmp_path):
 @pytest.fixture
 def tab(tmp_path, monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PyQt6 import QtWidgets
+    from PySide6 import QtWidgets
 
     from labstyle import apply_plot_style, apply_style
     from pyris.gui import optics_tab
@@ -112,7 +112,7 @@ def tab(tmp_path, monkeypatch):
 
 def _click(plot, legend, name, app):
     """A real mouse click on the name in the legend."""
-    from PyQt6 import QtCore, QtTest
+    from PySide6 import QtCore, QtTest
     app.processEvents()
     label = next(lab for _, lab in legend.items if lab.text == name)
     at = plot.mapFromScene(label.mapToScene(label.boundingRect().center()))

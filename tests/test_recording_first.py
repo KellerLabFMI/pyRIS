@@ -114,7 +114,7 @@ def test_the_queue_in_memory_is_never_larger_than_4_gb():
 LOADED = """
 import json, os, sys
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
-from PyQt6 import QtWidgets
+from PySide6 import QtWidgets
 from labstyle import apply_style
 from pyris.engine.config import load_config, REPO_ROOT
 from pyris.engine.engine import Engine

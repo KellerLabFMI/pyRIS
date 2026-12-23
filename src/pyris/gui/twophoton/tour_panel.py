@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
@@ -32,7 +32,7 @@ PAIR = "One value, or two for a z series: 15 to 25 is 15 at its start and 25 at 
 
 
 class TourPanel(theme.Panel):
-    changed = QtCore.pyqtSignal()
+    changed = QtCore.Signal()
 
     def __init__(self, engine, problem):
         super().__init__("Record at several locations")
