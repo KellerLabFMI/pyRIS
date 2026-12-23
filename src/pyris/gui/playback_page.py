@@ -55,6 +55,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._plot_t = 0.0
         self._frames: dict = {}  # on screen
         self._shown = None  # ((folder, base), layer) of the ROIs
+        self._hidden: set[str] = set()  # channels ticked off
         self._note = ""
         self._frame_text: dict[int, str] = {}  # panel number -> what its image is
         gap = SIZE["gap"]
@@ -125,7 +126,14 @@ class PlaybackPage(QtWidgets.QWidget):
         lay.addLayout(right, 1)
         self.status = theme.Status()
         self.status.set("idle", "No recording open. Choose one in the list, or use Open file.")
-        right.addWidget(self.status)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(gap)
+        row.addWidget(self.status, 1)
+        self.show_row = QtWidgets.QHBoxLayout()  # a tick for each channel of a two-photon recording
+        self.show_row.setSpacing(SIZE["padding"])
+        self.show_boxes: list[QtWidgets.QCheckBox] = []
+        row.addLayout(self.show_row)
+        right.addLayout(row)
         self.images = QtWidgets.QHBoxLayout()
         self.images.setSpacing(gap)
         right.addLayout(self.images, 3)
@@ -325,6 +333,10 @@ class PlaybackPage(QtWidgets.QWidget):
         elif not same:
             self._other_layers = {}
             self.regions = [replace(r, layer=rec.layer) for r in self.regions]
+            # as on the Acquire page during the recording; older files do not say it, then all are shown
+            names = {m.suffix for m in rec.movies}
+            shown = names & set(rec.meta.get("shown_channels") or names)
+            self._hidden = names - shown if shown else set()
         self._shown = ((str(rec.folder), rec.base), rec.layer)
         self.layer.blockSignals(True)
         self.layer.clear()
@@ -360,7 +372,6 @@ class PlaybackPage(QtWidgets.QWidget):
                 if (k, kind) not in self.plots:
                     self._add_plot(k, kind)
         for k, panel in enumerate(self.panels):
-            panel.setVisible(k < n)
             if k < n:
                 m = rec.movies[k]
                 panel.title.setText(m.suffix)
@@ -371,8 +382,8 @@ class PlaybackPage(QtWidgets.QWidget):
                 for kind, words in zip(KINDS, ("mean", "ΔF/F")):
                     self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
                     self.plots[k, kind].part_name = f"{m.suffix} {words}"
-                    self.plots[k, kind].showAxis("bottom", k == n - 1)
-        self._show_plots()
+        self._name_ticks(rec)
+        self._show_channels()
         place = rec.movies[0].sensor_region()
         full = rec.movies[0].full_field() or (self.engine.sensor.width, self.engine.sensor.height)
         skip = getattr(rec.movies[0], "skip", 0)  # the thumbnail begins below the flyback, too
@@ -382,7 +393,6 @@ class PlaybackPage(QtWidgets.QWidget):
         self.thumb.clear()
         self.thumb.set_roi(place, full, rec.movies[0].aspect)
         self.thumb.setVisible(place is not None)  # older files do not say where the region was
-        self.thumb.feed_from(self.panels[0], self.panels)
         if any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
             self.regions = []  # drawn on a recording with a larger frame
         for box, lo, hi in ((self.slider, 0, rec.n - 1), (self.frame_box, 1, rec.n)):
@@ -408,10 +418,44 @@ class PlaybackPage(QtWidgets.QWidget):
         self._regions_changed()
         self.opened.emit()
 
+    def _name_ticks(self, rec):
+        two_photon = rec.movies[0].full_field() is not None
+        names = [m.suffix for m in rec.movies] if two_photon and len(rec.movies) > 1 else []
+        while len(self.show_boxes) < len(names):
+            box = QtWidgets.QCheckBox()
+            box.setToolTip("Show this channel (display only, the files keep every channel). A recording opens with the "
+                           "channels that were shown while it was made.")
+            box.toggled.connect(lambda on, k=len(self.show_boxes): self._channel_ticked(k, on))
+            self.show_boxes.append(box)
+            self.show_row.addWidget(box)
+        for k, box in enumerate(self.show_boxes):
+            box.setVisible(k < len(names))
+            if k < len(names):
+                box.blockSignals(True)
+                box.setText(names[k])
+                box.setChecked(names[k] not in self._hidden)
+                box.blockSignals(False)
+
+    def _channel_ticked(self, k, on):
+        (self._hidden.discard if on else self._hidden.add)(self._rec.movies[k].suffix)
+        self._show_channels()
+
+    def _on_screen(self) -> list[int]:
+        """Numbers of the channels that are shown."""
+        return [k for k, m in enumerate(self._rec.movies) if m.suffix not in self._hidden] if self._rec else []
+
+    def _show_channels(self):
+        on = self._on_screen()
+        for k, panel in enumerate(self.panels):
+            panel.setVisible(k in on)
+        self.thumb.feed_from(self.panels[on[0] if on else 0], self.panels)
+        self._show_plots()
+
     def _show_plots(self):
-        n = len(self._rec.movies) if self._rec else 0
+        on = self._on_screen()
         for (k, kind), plot in self.plots.items():
-            plot.setVisible(k < n and kind in self.show_kind.currentData())
+            plot.setVisible(k in on and kind in self.show_kind.currentData())
+            plot.showAxis("bottom", k == max(on, default=k))  # the time below the last one
         for c, kind in enumerate(KINDS):
             self.plots_box.setColumnStretch(c, int(kind in self.show_kind.currentData()))
 
@@ -706,7 +750,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def _set_enabled(self):
         busy = self.player.busy()
         ready = self._rec is not None and not busy
-        for w in (self.load_rois_btn, self.save_rois_btn, self.layer, self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.show_images, *self.shape_btns.values()):
+        for w in (self.load_rois_btn, self.save_rois_btn, self.layer, self.play_btn, self.slider, self.frame_box, self.speed, self.keep, self.show_images, *self.show_boxes, *self.shape_btns.values()):
             w.setEnabled(ready)
         self.delete_btn.setEnabled(ready and bool(self.regions))
         self.table.setEnabled(not busy)

@@ -615,6 +615,10 @@ the overlay of the reference; a smaller region keeps the same proportions (`Scan
 only how it looks: files, snapshots and ROI coordinates stay in pixels. A circle is drawn round on the screen, so in pixels it is
 wider than high (`Region.aspect`).
 
+**Channels on screen.** The ticks above the images hide a channel in the view; every channel is recorded. `shown_channels` in `_acq.json` are the
+channels that were ticked when the file was finished. Playback opens with them (`PlaybackPage._hidden`) and has ticks of its own, which
+change no file and hold until another recording is opened. Files without the entry, or with none ticked, open with all channels.
+
 **Flip of the view.** `display.flip_x` and `flip_y` (Settings, Image view) mirror how the images of all PMTs are shown, for a microscope whose
 image comes out mirrored. Both PMTs flip together, as they come from the same scan. It is done in the view alone (`ImagePanel.set_flip` turns the
 axes of the view round), so ROIs, imaging region, opto targets and clicks keep their pixels of the scan, and a go-to or the laser goes to the same

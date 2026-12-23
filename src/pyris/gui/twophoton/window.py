@@ -412,6 +412,7 @@ class TwoPhotonWindow(BaseWindow):
             on = self.show_boxes[p.channel].isChecked()
             p.setVisible(on)
             plot.setVisible(on)
+        self.engine.shown_channels = [c for c, b in self.show_boxes.items() if b.isChecked()]
         self.thumb.feed_from(next((p for p in self.panels if not p.isHidden()), self.panels[0]), self.panels)
 
     def _update_colors(self):

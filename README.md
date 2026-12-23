@@ -130,6 +130,8 @@ What differs from the widefield window:
   lower than wide. The files keep their pixels.
 - **Overlay** (above the images): both channels on top of each other in one image, each in its own colour and with its own contrast, in live view
   and while recording. Again: side by side.
+- **Channel ticks** (above the images): show or hide a channel. Only the view changes, **the files always have both channels**.
+  Playback opens a recording with the channels that were ticked when it ended, and has the same ticks to change that.
 - **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
   The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
   not in the reference images; `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.

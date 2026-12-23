@@ -65,6 +65,7 @@ class TwoPhotonEngine:
         self.last_result: dict | None = None
         self.progress: dict = {}
         self.channels = [c["suffix"] for c in cfg["channels"]]
+        self.shown_channels = list(self.channels)  # on screen on the Acquire page; every channel is recorded
         self.scan_state: dict[str, dict] = {}  # scanner, digitizer: {"label"} or {"error"}
         self.layer = 0  # on screen
         self.flicker = {"mode": "off", "times": []}  # of the monitor; off at every start
@@ -1031,6 +1032,7 @@ class TwoPhotonEngine:
             "location": job["place"],  # one of several, see tour.py
             "acquisition": plan.kind, "scan": {**scan.to_dict(), "line_offset": cfg["acquisition"]["line_offset"]}, "um_per_px": self.finder.um_per_px() or cfg["scan"]["um_per_px"],
             "files": {s: str(p) for s, p in zip(self.channels, names["bin"])},
+            "shown_channels": list(self.shown_channels),  # Playback opens with these; the files have all
             "segments": segments, "opto": opto, "zseries": cfg["zseries"] if plan.uses_z else None,
             "at_start": job["at_start"], "changes": [{k: v for k, v in c.items() if k != "key"} for c in job["changes"]],
             "laser_power_measured": self.sample_power.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),

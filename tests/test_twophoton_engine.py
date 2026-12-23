@@ -509,3 +509,68 @@ def test_window(tmp_path, rig):
     finally:
         w.close()
         app.processEvents()
+
+
+def test_playback_opens_with_the_channels_that_were_shown(tmp_path):
+    """A channel ticked off on Acquire is recorded all the same; Playback hides it until it is ticked there."""
+    from PySide6 import QtWidgets
+
+    from labstyle import apply_style
+    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    e = TwoPhotonEngine(make(tmp_path))
+    w = TwoPhotonWindow(e)
+    w.show()
+
+    def until(done, seconds=30):
+        t = time.time()
+        while not done():
+            assert time.time() - t < seconds, e.log
+            app.processEvents()
+            time.sleep(0.005)
+
+    def record():
+        e.last_result = None
+        w.nav.setCurrentRow(0)
+        until(w.rec_btn.isEnabled)
+        w.rec_btn.click()
+        until(lambda: e.last_result is not None and e.state == "idle")
+        base = details(e)["base"]
+        w.nav.setCurrentRow(PAGES.index("Playback"))
+        until(lambda: w.playback._rec is not None and w.playback._rec.base == base and w.playback._frames)
+
+    def shown():
+        p = w.playback
+        images, plots = ([not x.isHidden() for x in xs] for xs in (p.panels, [p.plots[k, "dff"] for k in range(2)]))
+        assert images == plots == [b.isChecked() for b in p.show_boxes]
+        return images
+    try:
+        until(lambda: e.state == "idle")
+        light(e)
+        w.show_boxes["ch610"].click()
+        record()
+        first = w.playback._rec.base
+        assert details(e)["shown_channels"] == ["ch525"]
+        files = sorted(e_folder(e).glob(f"{first}_*.bin"))
+        assert [f.stem.rsplit("_", 1)[1] for f in files] == ["ch525", "ch610"]  # both are saved
+        assert files[0].stat().st_size == files[1].stat().st_size and BinReader(files[1]).frame(0).any()
+        assert shown() == [True, False]
+        w.playback.show_boxes[1].click()
+        assert shown() == [True, True]
+        w.playback.show_boxes[0].click()
+        assert shown() == [False, True] and w.playback.thumb is w.playback.panels[1].thumb
+        w.show_boxes["ch610"].click()
+        record()
+        assert details(e)["shown_channels"] == ["ch525", "ch610"] and shown() == [True, True]
+        # a file from before this entry opens with both
+        path = e_folder(e) / f"{first}_acq.json"
+        meta = json.loads(path.read_text(encoding="utf-8"))
+        del meta["shown_channels"]
+        path.write_text(json.dumps(meta), encoding="utf-8")
+        w.playback.open(str(files[0]))
+        until(lambda: w.playback._rec is not None and w.playback._rec.base == first)
+        assert shown() == [True, True]
+    finally:
+        w.close()
+        app.processEvents()
