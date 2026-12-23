@@ -46,10 +46,12 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Iris does not make steps: it moves the
       piezo steadily through all layers and back within the last 150 lines (`AO_LineFrame.vi`), so its images are tilted in z. pyRIS stands still at each
       layer. To be decided which one is wanted
-- [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
-      (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
-- [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
-      after it was switched off
+- [ ] MCM5000: motors 1, 2, 3 are x, y and z with 25.6 counts per µm (from Iris, entered in `stage.axes`). To be measured: direction and
+      allowed travel (`min`, `max`; without them the stage is not opened). Iris has `stage.z.invert` True. Try the direction of z first,
+      with small steps and nothing under the objective. Iris also knows motor 4 (rotation) and 5 (coarse z): are they on this rig?
+- [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`). Iris uses neither: it moves by counts from
+      where the plate is. When it starts and finds no valid position, it calls the present one 200000 (`/1z200000R`), so the zero is most
+      likely lost when the controller was off. Then `power.zero_deg` would be wrong, and with it the power: pyRIS has to notice this
 - [ ] Power at the sample: measure it on the Laser power page. Without it the program can only show and limit percent, not mW. The limit
       is 75 mW for now (`power.max_power_mw`)
 - [ ] Power meter: a Thorlabs PM100D, most likely with the sensor S121C. Read the name on the sensor: `power_meter.sensor_max_mw` is 500 mW for
