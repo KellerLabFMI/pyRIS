@@ -43,7 +43,9 @@ def main(argv=None) -> int:
     if rig and a.profile and a.rig and known[rig].units:
         p.error(f"{rig} has several setups, each with its own profiles: choose them on their pages.")
 
+    from .gui.theme import set_program_icon
     app = QtWidgets.QApplication(sys.argv[:1])
+    set_program_icon(app)
     apply_style(app)  # the only place where the look is set
     apply_plot_style()
     from .gui.base_window import free_memory_between_events, tell_unexpected_errors

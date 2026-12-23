@@ -347,6 +347,7 @@ Window, top to bottom (guidelines 5.4):
 | Top bar | `StatusDot` and words: Idle (grey), "Live, not saving" (grey), "Recording" (blue) with the file name and "n of N frames saved", "Calibrating, not saving", then "Saved" (green) or "Saved with N frames lost" / "Saved with problems" (red) |
 | Problem strip | every engine message of level ERROR, every problem of a finished recording, every refused command; stays until acknowledged |
 | Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, channel display checkboxes |
+| Program icon | the pyRIS logo, for every window and the taskbar: `theme.set_program_icon`, picture in `gui/logo/pyris.ico` (its small sizes are drawn with fewer, thicker lines). The logo for documents is in `docs/logo/` |
 | Pages | `PageList` (eight pages) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 

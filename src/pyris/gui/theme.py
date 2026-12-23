@@ -6,6 +6,7 @@ There are no colours, fonts or style sheets here: every value comes from labstyl
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -259,6 +260,14 @@ def colormap(name: str) -> pg.ColorMap:
         return pg.colormap.get("CET-L1")
     rgb = PSEUDOCOLORS[name][1] if name in PSEUDOCOLORS else QtGui.QColor(name).getRgb()[:3]
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), rgb])
+
+
+def set_program_icon(app: QtWidgets.QApplication) -> None:
+    """The logo as the icon of every window and in the taskbar. Call it before the first window is shown."""
+    app.setWindowIcon(QtGui.QIcon(str(Path(__file__).parent / "logo" / "pyris.ico")))
+    if sys.platform == "win32":  # without a name of its own the program is shown under the icon of Python in the taskbar
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KellerLabFMI.pyRIS")
 
 
 def _own_pixmap(name: str, role: str) -> QtGui.QPixmap | None:
