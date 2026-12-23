@@ -17,7 +17,7 @@ from pathlib import Path
 
 import yaml
 
-from .config import DEFAULT_CONFIG_PATH, _merge, complete, defaults, load_config, read_rig
+from .config import DEFAULT_CONFIG_PATH, _merge, apply_lab, complete, defaults, load_config, read_rig
 from .savefile import replace, write_text
 
 # what describes the rig, not the user: differences are shown before a profile is opened
@@ -89,7 +89,7 @@ def _write(name: str, data: dict, cfg_path=None) -> Path:
 # ------------------------------------------------------------------ settings <-> profile
 def snapshot(cfg: dict) -> dict:
     """The settings as a profile keeps them, with device settings that wait for a restart. Without what the devices
-    in use bring along: that comes from devices/, and changes with the device."""
+    in use bring along: that comes from devices/, and changes with the device. The same for what pyRIS-config sets."""
     from ..drivers import fixed_settings
     out = {k: copy.deepcopy(v) for k, v in cfg.items() if not k.startswith("_")}
     out.update(copy.deepcopy(cfg.get("_pending") or {}))
@@ -98,6 +98,8 @@ def snapshot(cfg: dict) -> dict:
         for k in path:
             at = at[k]
         at.pop(key, None)
+    for key in cfg.get("_lab", ()):
+        out.pop(key, None)
     out["session_info"] = {**(out.get("session_info") or {}), **NOT_KEPT}
     return out
 
@@ -121,7 +123,7 @@ def load(name: str, cfg_path=None) -> dict:
     cfg["session_info"].update(NOT_KEPT)
     cfg["_path"] = str(path)
     cfg["_profile"] = name
-    return complete(cfg)
+    return complete(apply_lab(cfg, path))
 
 
 def save(name: str, cfg: dict, optics: dict) -> Path:

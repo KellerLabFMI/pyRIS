@@ -1,6 +1,6 @@
 """The lab .wid movie format and its .wii settings file.
 
-Layout, checked against the existing recordings in D:\\RawData\\mirashre (SM_*, MH_*):
+Layout, checked against the existing recordings in the lab's raw data (SM_*, MH_*):
 
   - no file header; the file is a sequence of frame records
   - one record: uint16 line_length, uint16 n_lines, then line_length * n_lines uint16 pixels

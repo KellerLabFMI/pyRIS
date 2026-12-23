@@ -9,7 +9,7 @@ Known:
 
 To do:
 
-- [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers`
+- [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in pyRIS-config
 - [ ] pco.panda: 4.2 (entered), 4.2 bi or 26?
 - [ ] Serial number of each camera into `A/rig.yaml` to `D/rig.yaml`. Without them the program does not start with hardware: nothing else tells the four apart
 - [ ] **NI boards: exact model.** It must play digital lines from a hardware clock (for example USB-6343, USB-6353, USB-6363). USB-6001 to 6009 and USB-6210 to 6218 cannot; the program says so and refuses them. Then the triggers have to be made in another way
@@ -19,6 +19,6 @@ To do:
 - [ ] Disk: 1.3 GB/s is more than one drive of 1 GB/s writes. Use binning, a smaller region, a lower rate, or a folder on another drive for two of the setups
 - [ ] LEDs: which line switches which one (TTL), highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
-- [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS)
+- [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in pyRIS-config
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now

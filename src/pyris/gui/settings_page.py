@@ -386,9 +386,10 @@ class SettingsPage(QtWidgets.QWidget):
             fixed = fixed_settings(self.cfg)
             for f in spec:
                 device = fixed.get(tuple(f.path))
-                f.widget.setEnabled(device is None)
-                f.widget.setToolTip(f"Belongs to the device {device}: change it in its file in devices/"
-                                    if device else f.tip)
+                lab = f.path[0] in self.cfg.get("_lab", ())
+                f.widget.setEnabled(device is None and not lab)
+                f.widget.setToolTip(f"Belongs to the device {device}: change it in its file in devices/" if device else
+                                    "Set for the lab in pyRIS-config: change it there." if lab else f.tip)
                 try:
                     f.load(cfg)
                 except (KeyError, IndexError, TypeError):
@@ -401,6 +402,7 @@ class SettingsPage(QtWidgets.QWidget):
         for key in ("cameras", "leds") if "cameras" in d else ():
             while len(d[key]) < len(self.cfg[key]):
                 d[key].append(copy.deepcopy(self.cfg[key][len(d[key])]))
+        d.update({k: self.cfg[k] for k in self.cfg.get("_lab", ())})
         self.load(complete(d))
         self.msg.setText("Defaults shown. Apply to keep them.")
 

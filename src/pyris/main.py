@@ -1,6 +1,6 @@
 """Start the acquisition program: `uv run python -m pyris.main` (or `uv run pyris`).
 
-The setup is the one that names this computer in its rigs/<setup>/rig.yaml; otherwise the program asks.
+The setup is the one that names this computer in its private settings (pyRIS-config); otherwise the program asks.
 `--rig NAME` chooses a setup, `--simulate` runs it without hardware. `--config path.yaml` uses a settings file outside
 rigs/. `--profile NAME` opens this user profile without
 asking (`--profile ""`: the rig's own settings).
@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import multiprocessing as mp
 import sys
+from pathlib import Path
 
 
 def main(argv=None) -> int:
@@ -28,9 +29,12 @@ def main(argv=None) -> int:
 
     from . import rigs
     from .engine import profiles
-    from .engine.config import load_config
+    from .engine.config import load_config, private_missing
 
-    known = {} if a.config else rigs.rigs()
+    try:
+        known = {} if a.config else rigs.rigs()
+    except ValueError as error:
+        p.error(str(error))
     if a.rig and a.rig not in known:
         p.error(f"There is no setup {a.rig}. There are: {', '.join(known)}." if known else "--rig or --config, not both.")
     offered, rig, simulate = ([], "", a.simulate) if a.config else rigs.preselect(known)
@@ -65,6 +69,8 @@ def main(argv=None) -> int:
         name, path, simulate = dialog.chosen, dialog.cfg_path, dialog.simulate
         if offered:
             rigs.remember(path.parent.name, simulate)
+    if not simulate and private_missing(Path(path)):
+        p.error(private_missing(Path(path)))
     if known and known[path.parent.name].units:
         from .gui.units_window import start
         return start(app, known[path.parent.name], simulate)

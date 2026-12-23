@@ -83,6 +83,8 @@ class ProfileDialog(QtWidgets.QDialog):
             self.sim_box.setChecked(simulate)
             lay.addWidget(theme.form_field("Setup", self.rig_box))
             lay.addWidget(self.sim_box)
+            self.private = theme.Status()  # the private settings of the setup are missing
+            lay.addWidget(self.private)
             self.rig_box.currentIndexChanged.connect(self._rig_chosen)
             self.sim_box.clicked.connect(self._rig_chosen)
         lay.addWidget(QtWidgets.QLabel("Which settings do you want to use?"))
@@ -130,6 +132,9 @@ class ProfileDialog(QtWidgets.QDialog):
                                                      f"rigs/{rig.id}/TODO.md")
         self.simulate = self.sim_box.isChecked()
         self.cfg_path = rig.path
+        self.private.setVisible(bool(rig.missing))
+        if rig.missing:
+            self.private.set("warning" if self.simulate else "error", rig.missing)
         self._fill(profiles.last_used(rig.path))
 
     def _fill(self, select: str):
@@ -161,6 +166,10 @@ class ProfileDialog(QtWidgets.QDialog):
         self.new_btn.setEnabled(rig is None or rig.available)
         if rig is not None and not rig.available:
             self.info.set("warning", rigs_mod.why_not(rig))
+            self.open_btn.setEnabled(False)
+            return
+        if rig is not None and rig.missing and not self.simulate:
+            self.info.clear()
             self.open_btn.setEnabled(False)
             return
         if self._units():

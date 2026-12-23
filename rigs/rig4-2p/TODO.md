@@ -18,7 +18,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
       Also where the opto laser is coupled in
 - [ ] Windows of the PC: Server 2016, build 14393 (read on 2026-12-23). The window of pyRIS (PyQt6 6.12) most likely does not start there: Qt from
       6.8 on needs Windows 10 / Server 2019 (1809) or newer. The card test below works without the window
-- [ ] Windows name of the PC into `rig.computers` (settings file: keller-rig4-2pi)
+- [ ] Windows name of the PC into `rig.computers` in pyRIS-config
 - [ ] Lines and ports in `rig.yaml` are those of the settings file. The devices with these names exist (list of the PC, 2026-12-23): Dev2 is a
       PXIe-6363 (4 analog outputs, 48 digital lines, 5 counters), PMTCrtl a USB-6001, COM3 is named Thorlabs B-Scope, COM4 a CP210x USB bridge. What hangs
       on each line was only seen for ao2 (resonant scanner) and PFI0. NI MAX also has a simulated device, SimDev1: never use it
@@ -85,7 +85,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
       `current_stack_id_file` (json) and stack IDs from the lab's new folder
 
-- [ ] `stack_id_folder`: `StackIDs` on the lab's NAS. It is empty (2026-12-23), the first number is 350000. Enter it when the full setup
+- [ ] `stack_id_folder`: `StackIDs` on the lab's NAS. It is empty (2026-12-23), the first number is 350000. Enter it in pyRIS-config when the full setup
       passed its tests; until then pyRIS uses test numbers
 - [ ] `scanner.resonant_start_ms` (500, a guess): how long the resonant scanner needs to swing fully when it is turned on
 - [ ] `scanner.shutter_open_ms` (20, a guess): how long the blade needs to open and to close

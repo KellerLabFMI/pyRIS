@@ -422,9 +422,11 @@ def files_and_profiles(p: Program) -> None:
 
 
 def small_rig(p: Program) -> None:
+    from dataclasses import replace
+
     from pyris import rigs
     from pyris.gui.profile_dialog import ProfileDialog
-    known = rigs.rigs()
+    known = {n: replace(r, missing="") for n, r in rigs.rigs().items()}  # as on a computer with pyRIS-config
     start = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=True)
     start.list.setCurrentRow(0)
     start.show()

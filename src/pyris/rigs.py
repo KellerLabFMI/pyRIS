@@ -1,6 +1,6 @@
 """The setups of the lab: one folder per setup in rigs/, with rig.yaml (what the setup is made of) and TODO.md.
 
-At the start the program looks which setups name this computer (`computers:` in rig.yaml). If none does, it offers all
+At the start the program looks which setups name this computer (`computers:` in their rig.yaml in pyRIS-config). If none does, it offers all
 of them, with simulated devices. The last choice is kept in rigs/this_computer.yaml, which git ignores, and so are the
 settings, profiles and calibration made on the setup, in its own folder.
 
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from .engine.config import REPO_ROOT
+from .engine.config import REPO_ROOT, _merge, private_file, private_missing, read_yaml
 
 RIG_FOLDER = REPO_ROOT / "rigs"
 
@@ -37,6 +37,7 @@ class Rig:
     engine: str
     computers: tuple
     ready: bool  # False: its wiring is not entered yet, so it only runs with simulated devices
+    missing: str = ""  # its private settings are not on this computer: what to do about it. Then no hardware either
 
     @property
     def units(self) -> dict:
@@ -49,12 +50,13 @@ class Rig:
 
 
 def read(path: Path) -> Rig:
-    data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("rig") or {}
+    data = _merge(read_yaml(path), read_yaml(private_file(path))).get("rig") or {}
     engine = data.get("engine", "widefield")
     if engine not in ENGINES:
         raise ValueError(f"{path}: there is no engine {engine!r}.")
     return Rig(id=path.parent.name, path=path, title=data.get("title", ""), engine=engine,
-               computers=tuple(str(c).lower() for c in data.get("computers") or ()), ready=bool(data.get("ready")))
+               computers=tuple(str(c).lower() for c in data.get("computers") or ()), ready=bool(data.get("ready")),
+               missing=private_missing(path))
 
 
 def rigs(folder: Path | None = None) -> dict:

@@ -15,7 +15,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
       Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
       525/50 and 607/70: are they in this microscope? 607/70 (572 to 642 nm) would let light of a 637 nm laser through.
       Also where the opto laser is coupled in
-- [ ] Windows name of the PC into `rig.computers` (settings file: keller-rig2-2pi)
+- [ ] Windows name of the PC into `rig.computers` in pyRIS-config
 - [ ] Lines and ports in `rig.yaml` are still those of the old settings file
 
 **To find out or measure**
