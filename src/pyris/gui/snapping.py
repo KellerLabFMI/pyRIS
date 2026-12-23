@@ -9,6 +9,8 @@ from __future__ import annotations
 import sys
 
 DISTANCE = 12  # px on a screen of 100 %
+OVERLAP = 2  # px at any scale. Windows draws a see-through line of 1 px around each window: side by side the two would show
+#              what is behind them, like a gap
 
 
 def _nearest(lines, distance):
@@ -18,19 +20,20 @@ def _nearest(lines, distance):
 
 def snap(rect, others, distance, edges=None):
     """rect and others: (left, top, right, bottom). edges: the ones that are dragged, some of "ltrb"; None moves the whole
-    window. Gives the rect with its edges on those of a close window: beside it, or in line with it. Screen edges do not count."""
+    window. Gives the rect beside a close window, without a gap, or in line with it. Screen edges do not count."""
     out = list(rect)
     for lo, hi, names, a, b in ((0, 2, "lr", 1, 3), (1, 3, "tb", 0, 2)):
         near = [o for o in others if out[a] <= o[b] + distance and out[b] >= o[a] - distance]
         if edges is None:
-            shifts = [x for o in near for x in (o[hi] - out[lo], o[lo] - out[hi], o[lo] - out[lo], o[hi] - out[hi])]
+            shifts = [x for o in near for x in (o[hi] - OVERLAP - out[lo], o[lo] + OVERLAP - out[hi],
+                                         o[lo] - out[lo], o[hi] - out[hi])]
             by = _nearest(shifts, distance)
             out[lo] += by
             out[hi] += by
             continue
-        for edge, name in ((lo, names[0]), (hi, names[1])):
+        for edge, name, other, over in ((lo, names[0], hi, -OVERLAP), (hi, names[1], lo, OVERLAP)):
             if name in edges:
-                shifts = [o[k] - out[edge] for o in near for k in (lo, hi)]
+                shifts = [x for o in near for x in (o[edge] - out[edge], o[other] + over - out[edge])]
                 out[edge] += _nearest(shifts, distance)
     return tuple(out)
 
@@ -73,14 +76,14 @@ if sys.platform == "win32":
         def __init__(self, hwnd, others, scale):
             """hwnd(), others(): handles; scale(): of the screen, 1.0 for 100 %."""
             self.hwnd, self.others, self.scale = hwnd, others, scale
-            self._grip = self._border = None
+            self._grip = None  # where the mouse holds the window, on a screen of 100 %
 
         def message(self, address: int) -> bool:
             msg = wintypes.MSG.from_address(address)
             if msg.message == WM_ENTERSIZEMOVE:
                 self._begin()
             elif msg.message in (WM_MOVING, WM_SIZING):
-                if self._border is None:
+                if self._grip is None:
                     self._begin()
                 r = wintypes.RECT.from_address(msg.lParam)
                 self._snap(r, None if msg.message == WM_MOVING else EDGES.get(msg.wParam, ""))
@@ -88,18 +91,18 @@ if sys.platform == "win32":
             return False
 
         def _begin(self):
-            real, seen, at = window_rect(self.hwnd()), seen_rect(self.hwnd()), _cursor()
-            self._border = tuple(s - r for r, s in zip(real, seen))
-            self._grip = at.x - real[0], at.y - real[1]
+            real, at, scale = window_rect(self.hwnd()), _cursor(), self.scale()
+            self._grip = (at.x - real[0]) / scale, (at.y - real[1]) / scale
 
         def _snap(self, r, edges):
-            now = _tuple(r)
+            now, hwnd, scale = _tuple(r), self.hwnd(), self.scale()  # another one once it is on another monitor, as is the border
+            border = tuple(s - w for w, s in zip(window_rect(hwnd), seen_rect(hwnd)))
             if edges is None:  # where the mouse has it: from the last, snapped place a slow drag would never get away
                 at = _cursor()
-                x, y = at.x - self._grip[0], at.y - self._grip[1]
+                x, y = at.x - round(self._grip[0] * scale), at.y - round(self._grip[1] * scale)
                 now = x, y, x + r.right - r.left, y + r.bottom - r.top
-            seen = tuple(a + b for a, b in zip(now, self._border))
-            to = snap(seen, [seen_rect(h) for h in self.others()], round(DISTANCE * self.scale()), edges)
-            r.left, r.top, r.right, r.bottom = (a - b for a, b in zip(to, self._border))
+            seen = tuple(a + b for a, b in zip(now, border))
+            to = snap(seen, [seen_rect(h) for h in self.others()], round(DISTANCE * scale), edges)
+            r.left, r.top, r.right, r.bottom = (a - b for a, b in zip(to, border))
 else:
     SnapDrag = None
