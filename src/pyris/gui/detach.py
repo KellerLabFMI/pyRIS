@@ -1,7 +1,7 @@
 """Parts of the window in windows of their own: an image, a plot or a panel, by a right click on it.
 
 A part is every Panel and every ImagePanel of the pages, what mark() names, and every page as a whole. The widget itself moves, so all that works
-on it goes on working; a note with "Put back" keeps its place. cfg["display"]["windows"] says which parts are out and
+on it goes on working; a note with a button to put it back keeps its place. cfg["display"]["windows"] says which parts are out and
 where; it is kept with the other settings, so every user profile has its own.
 """
 
@@ -121,13 +121,8 @@ class PartWindow(QtWidgets.QWidget):
         self.dot = StatusDot("idle", "")
         self.problem = theme.Status(short=True)
         self.problem.hide()
-        self.full = QtWidgets.QPushButton("Full screen")
-        self.full.setCheckable(True)
-        self.full.setToolTip("Fill the whole screen, or go back to a window (F11; Esc goes back)")
-        self.full.clicked.connect(self.set_full)
-        self.back = QtWidgets.QPushButton("Put back")
-        self.back.setToolTip("Show it in the main window again, as closing this window does")
-        self.back.clicked.connect(self.close)
+        self.full = theme.icon_button("full-screen", "Full screen. F11", lambda: self.set_full(not self.isFullScreen()))
+        self.back = theme.icon_button("put-back", "Put back into the main window. Closing this window does the same", self.close)
         row.addWidget(self.dot)
         row.addWidget(self.problem, 1)
         row.addStretch(0)
@@ -149,7 +144,10 @@ class PartWindow(QtWidgets.QWidget):
     def changeEvent(self, ev):
         super().changeEvent(ev)
         if ev.type() == QtCore.QEvent.Type.WindowStateChange:
-            self.full.setChecked(self.isFullScreen())
+            name, words = ("leave-full-screen", "Leave full screen. F11 or Esc") if self.isFullScreen() else ("full-screen", "Full screen. F11")
+            self.full.setIcon(theme.own_icon(name))
+            self.full.setToolTip(words)
+            self.full.setAccessibleName(words.split(".")[0])
 
     def nativeEvent(self, kind, message):
         if self._drag and self._drag.message(int(message)):
@@ -176,12 +174,15 @@ class _Place(QtWidgets.QFrame):
         lay.setSpacing(SIZE["gap"])
         words = f"{part_name(part)}: in its own window"
         lay.addWidget(theme.label(words, wrap=True) if narrow else theme.ElidedLabel(words), 0 if narrow else 1)
-        show, back = QtWidgets.QPushButton("Show"), QtWidgets.QPushButton("Put back")
+        show = QtWidgets.QPushButton("Show")
+        back = theme.icon_button("put-back", "Put back into the main window", lambda: detacher.put_back(part))
         show.setToolTip("Bring its window to the front")
         show.clicked.connect(lambda: detacher.to_front(part))
-        back.clicked.connect(lambda: detacher.put_back(part))
-        lay.addWidget(show)
-        lay.addWidget(back)
+        if narrow:
+            lay.addLayout(theme.side_by_side((show, 1), (back, 0)))
+        else:
+            lay.addWidget(show)
+            lay.addWidget(back)
         fixed, wide = QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Preferred
         if narrow:  # one of several images side by side: the others get the space
             lay.addStretch(1)

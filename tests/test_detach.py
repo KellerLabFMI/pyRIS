@@ -151,10 +151,10 @@ def test_full_screen_and_back(start):
     win = w.panels[0].window()
     win.full.click()
     w.pump(0.1)
-    assert win.isFullScreen() and win.full.isChecked()
+    assert win.isFullScreen() and win.full.accessibleName() == "Leave full screen"
     win.set_full(False)
     w.pump(0.1)
-    assert not win.isFullScreen() and not win.full.isChecked()
+    assert not win.isFullScreen() and win.full.accessibleName() == "Full screen"
 
 
 def test_right_click_offers_to_detach(start):
