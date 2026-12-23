@@ -1,6 +1,6 @@
 """Start the acquisition program: `uv run python -m pyris.main` (or `uv run pyris`).
 
-The setup is the one that names this computer in its private settings (pyRIS-config); otherwise the program asks.
+The setup is the one that names this computer in the lab's private settings; otherwise the program asks.
 `--rig NAME` chooses a setup, `--simulate` runs it without hardware. `--config path.yaml` uses a settings file outside
 rigs/. `--profile NAME` opens this user profile without
 asking (`--profile ""`: the rig's own settings).

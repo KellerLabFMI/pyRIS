@@ -5,7 +5,7 @@
 rig:
   title: "Widefield, four setups A to D, one camera each"
   engine: widefield
-  computers: []  # Windows name of the setup's PC: in pyRIS-config
+  computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # true once the wiring is entered; until then only simulated devices
 hardware:
   camera: auto

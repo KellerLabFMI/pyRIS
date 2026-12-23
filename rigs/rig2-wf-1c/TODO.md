@@ -9,13 +9,13 @@ Known:
 
 To do:
 
-- [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in pyRIS-config (is it the PC of rig2-2p?)
+- [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings (is it the PC of rig2-2p?)
 - [ ] Camera serial number
 - [ ] File suffix of the 405 nm channel: `ch405` was chosen here, because both channels may have the same emission
 - [ ] Is 405 nm the isosbestic control for GCaMP? Then no other emission filter is needed
 - [ ] LEDs: which line switches which one (TTL), highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
 - [ ] NI board: exact model, name in NI MAX, and the wiring: which line goes to camera, LEDs, shutter and trigger
-- [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in pyRIS-config
+- [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now

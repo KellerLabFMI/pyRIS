@@ -2,7 +2,7 @@
 
 Everything that differs between rigs (line names, COM ports, camera serials, limits)
 lives in rigs/<setup>/rig.yaml; what belongs to a device itself in devices/ (see drivers/). What must not be public
-(network folders, computer names) is in a second rig.yaml, in the private repository pyRIS-config. The defaults below
+(network folders, computer names) is in a second rig.yaml, in the lab's private repository (LAB_REPO). The defaults below
 make the program run fully simulated.
 """
 
@@ -233,10 +233,13 @@ def whole_setup(path: Path) -> Path | None:
     return above if path.name == "rig.yaml" and above.exists() else None
 
 
+LAB_REPO = "lab-config"  # the lab's private repository on GitHub, and the folder of its clone. Also named in README.md
+
+
 def private_file(path: Path) -> Path | None:
-    """The file in pyRIS-config that belongs to this rig file: same place, in the clone beside the pyRIS folder or in
-    the folder that PYRIS_CONFIG names. None for a settings file outside rigs/."""
-    folder = Path(os.environ.get("PYRIS_CONFIG") or REPO_ROOT.parent / "pyRIS-config")
+    """The private file that belongs to this rig file: pyris/rigs/<setup>/rig.yaml in the clone of LAB_REPO, which is
+    beside the pyRIS folder or where LAB_CONFIG says. None for a settings file outside rigs/."""
+    folder = Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
     own = path.resolve()
     return folder / own.relative_to(REPO_ROOT) if own.is_relative_to(REPO_ROOT / "rigs") else None
 
@@ -246,15 +249,15 @@ def private_missing(path: Path) -> str:
     file = private_file(whole_setup(path) or path)
     if file is None or file.is_file():
         return ""
-    return (f"The private settings of this setup are missing: {file}\nClone KellerLabFMI/pyRIS-config beside the pyRIS "
-            "folder, or name its folder in the environment variable PYRIS_CONFIG. Without them no hardware is used.")
+    return (f"The private settings of this setup are missing: {file}\nClone KellerLabFMI/{LAB_REPO} beside the pyRIS "
+            "folder, or name its folder in the environment variable LAB_CONFIG. Without them no hardware is used.")
 
 
-LAB_KEYS = ("stack_id_folder", "current_stack_id_file")  # not the user's choice once pyRIS-config sets them
+LAB_KEYS = ("stack_id_folder", "current_stack_id_file")  # not the user's choice once the private settings have them
 
 
 def apply_lab(cfg: dict, path: Path) -> dict:
-    """What pyRIS-config says about LAB_KEYS wins over saved settings and profiles, which may hold an older value."""
+    """What the private settings say about LAB_KEYS comes before saved settings and profiles, which may hold an older value."""
     files = [read_yaml(private_file(p)) for p in (whole_setup(path), path) if p is not None]
     cfg["_lab"] = [k for k in LAB_KEYS if any(k in f for f in files)]
     rig = read_rig(path)

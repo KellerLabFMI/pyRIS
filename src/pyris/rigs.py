@@ -1,6 +1,6 @@
 """The setups of the lab: one folder per setup in rigs/, with rig.yaml (what the setup is made of) and TODO.md.
 
-At the start the program looks which setups name this computer (`computers:` in their rig.yaml in pyRIS-config). If none does, it offers all
+At the start the program looks which setups name this computer (`computers:` in their rig.yaml in the lab's private settings). If none does, it offers all
 of them, with simulated devices. The last choice is kept in rigs/this_computer.yaml, which git ignores, and so are the
 settings, profiles and calibration made on the setup, in its own folder.
 

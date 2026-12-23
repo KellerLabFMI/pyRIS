@@ -38,11 +38,11 @@ Python packages come from PyPI through uv (no conda). On a pco setup you also ne
 (Basler) ME4 Camera Link runtime, and on every setup the NI-DAQmx driver. A setup with a Photometrics camera needs
 `uv sync --extra photometrics` and the PVCAM runtime.
 
-A rig PC also needs the lab's private settings: clone [pyRIS-config](https://github.com/KellerLabFMI/pyRIS-config) beside the
-pyRIS folder (`C:\Code\pyRIS` and `C:\Code\pyRIS-config`), or name its folder in the environment variable `PYRIS_CONFIG`.
+A rig PC also needs the lab's private settings: clone the private repository [lab-config](https://github.com/KellerLabFMI/lab-config) beside
+the pyRIS folder, or name its folder in the environment variable `LAB_CONFIG`. Its README says how to do that without a login.
 Without it the program says so and only runs with simulated devices. See [Private settings](#private-settings).
 
-On the PC of a setup (its Windows name is under `computers` in the setup's file in pyRIS-config) the program selects this setup and
+On the PC of a setup (its Windows name is under `computers` in the setup's file in the lab's private settings) the program selects this setup and
 its hardware. On any other PC it offers all setups, with simulated devices.
 
 ![Start](docs/screenshots/start.png)
@@ -63,15 +63,15 @@ is always the lower one of device and setup.
 
 ### Private settings
 
-pyRIS holds nothing that could not be public. What belongs to the lab is in the private repository pyRIS-config, which has a
-`rigs/<setup>/rig.yaml` for each setup. It is merged over the file of the same name here and may have any of its settings:
+pyRIS holds nothing that could not be public. What belongs to the lab is in its private repository, which has a
+`pyris/rigs/<setup>/rig.yaml` for each setup. It is merged over the file of the same name here and may have any of its settings:
 
-| Goes into pyRIS-config | Stays here |
+| Goes into the private repository | Stays here |
 |---|---|
 | network folders (`stack_id_folder`, `current_stack_id_file`), Windows names of the PCs (`rig.computers`), save folders | devices, wiring, ports, limits, `ready` |
 
 - `stack_id_folder` and `current_stack_id_file` cannot be changed on the Settings page, and no profile keeps them, once
-  pyRIS-config sets them. So a new address there reaches every user.
+  the private settings have them. So a new address there reaches every user.
 - If the file of a setup is missing, its hardware is not used: the start dialog says what to do. `--simulate` works without it,
   and so does `--config`, which reads only the file it names.
 - Passwords and tokens go into neither repository, but into environment variables of the PC. pyRIS needs none today.
@@ -370,7 +370,7 @@ reads out faster and gives more light. Full frame needs an exposure longer than 
 
 ## Stack IDs
 
-Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in the setup's file in pyRIS-config:
+Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in the setup's file in the lab's private settings:
 
 ```
 <folder>/350/350000.json ... 350999.json

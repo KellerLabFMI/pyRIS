@@ -27,7 +27,7 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 - Hardware is only touched in `src/pyris/drivers/`, one file per kind of device. Settings of a device belong in
   `devices/`, wiring in `rigs/<setup>/rig.yaml`. Never fall back from missing hardware to a simulated device.
 - Nothing private in this repository, its issues or pull requests: network folders, computer and user names go into
-  `rigs/<setup>/rig.yaml` of the private KellerLabFMI/pyRIS-config, passwords and tokens into neither (environment variables
+  `pyris/rigs/<setup>/rig.yaml` of the lab's private repository (`LAB_REPO` in `engine/config.py`), passwords and tokens into neither (environment variables
   of the PC). If the private settings are missing, the program says so and uses no hardware.
 - Do not guess hardware or wiring of a setup: what is not known goes into its `TODO.md`, and `ready` stays false.
 - Every device has a simulated version; keep them in step with the real ones.

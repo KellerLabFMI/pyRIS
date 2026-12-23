@@ -39,8 +39,8 @@ def _windows():
 
 @pytest.fixture(autouse=True)
 def private_settings(tmp_path_factory):
-    """No test reads the lab's own pyRIS-config, which may be beside this folder. Returns the folder used instead."""
-    folder = tmp_path_factory.mktemp("pyRIS-config")
+    """No test reads the lab's own private settings, which may be beside this folder. Gives the folder used instead."""
+    folder = tmp_path_factory.mktemp("lab")
     with pytest.MonkeyPatch.context() as patch:  # not the fixture monkeypatch: it would then be undone after windows_are_freed
-        patch.setenv("PYRIS_CONFIG", str(folder))
+        patch.setenv("LAB_CONFIG", str(folder))
         yield folder

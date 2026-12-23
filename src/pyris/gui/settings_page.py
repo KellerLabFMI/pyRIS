@@ -9,7 +9,7 @@ import copy
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import choices, drivers, fixed_settings
-from ..engine.config import complete, defaults, has_opto, installed_cameras, save_overrides
+from ..engine.config import LAB_REPO, complete, defaults, has_opto, installed_cameras, save_overrides
 from . import theme
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
@@ -389,7 +389,7 @@ class SettingsPage(QtWidgets.QWidget):
                 lab = f.path[0] in self.cfg.get("_lab", ())
                 f.widget.setEnabled(device is None and not lab)
                 f.widget.setToolTip(f"Belongs to the device {device}: change it in its file in devices/" if device else
-                                    "Set for the lab in pyRIS-config: change it there." if lab else f.tip)
+                                    f"Set for the lab in {LAB_REPO}: change it there." if lab else f.tip)
                 try:
                     f.load(cfg)
                 except (KeyError, IndexError, TypeError):

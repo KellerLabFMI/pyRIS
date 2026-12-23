@@ -5,12 +5,12 @@ this list is done.
 
 **To find out**
 
-- [ ] Windows name of the PC: `rig.computers` in the private pyRIS-config
+- [ ] Windows name of the PC: `rig.computers` in the lab's private settings
 - [ ] Which input has which signal. The names are in the order of AuxRec's settings file; the inputs ai0 to ai6 are a guess from
       that order. The physical inputs are in any newer `.ach` file of this setup (`auxrec.channel0.physical_channel`, ...)
 - [ ] Channels 8 to 12 of the settings file (AirPuff, Control LED, Opto ON, LED ON, OPTO PB): are they wired, and to which inputs?
 - [ ] Name of the board (Dev2 in the settings file) and its model. Is `terminal: RSE` right for all inputs?
-- [ ] `current_stack_id_file` in pyRIS-config: the file that the leader writes, in a folder that both computers reach. The same
+- [ ] `current_stack_id_file` in the lab's private settings: the file that the leader writes, in a folder that both computers reach. The same
       path for rig4-2p, which writes it, and for this setup, which reads it
 
 **To check with the real board**

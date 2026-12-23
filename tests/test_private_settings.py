@@ -1,4 +1,4 @@
-"""The private settings of the lab, from a clone of pyRIS-config."""
+"""The private settings of the lab, from a clone of its private repository."""
 
 import subprocess
 import sys
@@ -24,7 +24,7 @@ def app():
 
 
 def write(folder, place, **values):
-    file = folder / "rigs" / place / "rig.yaml"
+    file = folder / "pyris" / "rigs" / place / "rig.yaml"
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(yaml.safe_dump(values), encoding="utf-8")
 
@@ -67,7 +67,7 @@ def test_saved_settings_and_profiles_do_not_hide_the_folder_of_the_lab(private_s
 
 def test_missing_private_settings_are_said_and_stop_the_hardware(app, private_settings):
     known = rigs.rigs()
-    assert all("PYRIS_CONFIG" in r.missing for r in known.values())
+    assert all("LAB_CONFIG" in r.missing for r in known.values())
     d = ProfileDialog(PATH, rigs=known.values(), simulate=False)
     assert not d.open_btn.isEnabled() and str(private_settings) in d.private.text() and not d.private.isHidden()
     assert not d.sim_box.isChecked()  # never changed to simulated devices by itself
@@ -76,7 +76,7 @@ def test_missing_private_settings_are_said_and_stop_the_hardware(app, private_se
     d.deleteLater()
     start = subprocess.run([sys.executable, "-m", "pyris.main", "--rig", RIG, "--profile", ""], capture_output=True, text=True,
                            timeout=60)
-    assert start.returncode == 2 and "pyRIS-config" in start.stderr
+    assert start.returncode == 2 and config.LAB_REPO in start.stderr
 
 
 def test_settings_page_does_not_offer_what_the_lab_sets(app, private_settings):
@@ -90,9 +90,15 @@ def test_settings_page_does_not_offer_what_the_lab_sets(app, private_settings):
     assert widget.isEnabled()
     write(private_settings, RIG, stack_id_folder="//nas/ids")
     widget, page = field()
-    assert not widget.isEnabled() and "pyRIS-config" in widget.toolTip()
+    assert not widget.isEnabled() and config.LAB_REPO in widget.toolTip()
     page.restore_defaults()
     assert widget.text() == "//nas/ids"
+
+
+def test_folder_of_the_private_repository(monkeypatch):
+    monkeypatch.delenv("LAB_CONFIG")
+    assert config.private_file(PATH) == REPO_ROOT.parent / config.LAB_REPO / "pyris" / "rigs" / RIG / "rig.yaml"
+    assert f"github.com/KellerLabFMI/{config.LAB_REPO})" in (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_file_outside_the_setups_needs_no_private_settings(tmp_path):
@@ -102,7 +108,7 @@ def test_file_outside_the_setups_needs_no_private_settings(tmp_path):
 
 def test_damaged_private_file_is_named(private_settings):
     write(private_settings, RIG)
-    file = private_settings / "rigs" / RIG / "rig.yaml"
+    file = private_settings / "pyris" / "rigs" / RIG / "rig.yaml"
     for text in ("a: [", "only words"):
         file.write_text(text, encoding="utf-8")
         with pytest.raises(ValueError, match="rig.yaml cannot be read"):
