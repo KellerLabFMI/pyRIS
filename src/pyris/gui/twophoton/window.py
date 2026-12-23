@@ -18,6 +18,7 @@ from ...engine.config import resolve_path
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import theme
 from ..base_window import BaseWindow
+from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..playback_page import PlaybackPage
 from ..session_page import SessionPage
@@ -25,6 +26,7 @@ from ..settings_page import SettingsPage
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import FindPanel
+from .flicker_panel import FlickerPanel
 from .laser_panel import LaserPanel
 from .optics_page import OpticsPage
 from .opto_page import OptoPage
@@ -91,6 +93,9 @@ class TwoPhotonWindow(BaseWindow):
         self.scan_box = PiezoPanel(engine, self._live_images, self._problem)
         self.scan_box.changed.connect(self._settings_changed)
         self.left.addWidget(self.scan_box)
+        self.flicker = FlickerPanel(engine, self._problem)
+        self.flicker.changed.connect(self._settings_changed)
+        self.left.addWidget(self.flicker)
         self.left.addStretch(1)
         column = QtWidgets.QVBoxLayout()
         column.setSpacing(SIZE["gap"])
@@ -119,7 +124,7 @@ class TwoPhotonWindow(BaseWindow):
             images.addWidget(p, 1)
         self.rois = RoiBar(engine, self.panels, self._flash, self._problem)
         self.rois.reference_switched.connect(self._show_reference)
-        middle.addWidget(self.rois)
+        middle.addWidget(mark(self.rois, "ROIs"))
         self.tour = TourPanel(engine, self._problem)
         self.tour.hide()
         middle.addWidget(self.tour)
@@ -129,12 +134,12 @@ class TwoPhotonWindow(BaseWindow):
         strip = QtWidgets.QHBoxLayout()
         strip.setSpacing(SIZE["gap"])
         self.traces = LiveTraces(engine)
-        strip.addWidget(self.traces, 1)
+        strip.addWidget(mark(self.traces, "Traces"), 1)
         self.thumb = RoiThumbnail(full, words="The imaging region in the full field, the same for all channels")
         self.thumb.SIDE = 160
         self.thumb.set_roi(None, (1, 1))
         self.thumb.set_roi(None, full)
-        strip.addWidget(self._build_region())
+        strip.addWidget(mark(self._build_region(), "Region", stretch=False))
         self.strip = QtWidgets.QWidget()
         strip.setContentsMargins(0, 0, 0, 0)
         self.strip.setLayout(strip)
@@ -185,6 +190,7 @@ class TwoPhotonWindow(BaseWindow):
         self.playback = PlaybackPage(engine)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
+        self.playback.opened.connect(self.detach.restore)
         self.opto = None  # only with an opto laser
         if engine.has_opto:
             self.opto = OptoPage(engine, self._problem)
@@ -211,6 +217,7 @@ class TwoPhotonWindow(BaseWindow):
         self._apply_show()
         self._update_flip()
         self._settings_changed()
+        self.detach.changed.connect(self._apply_show)
         self._start()
 
     def _profile_optics(self):
@@ -397,9 +404,10 @@ class TwoPhotonWindow(BaseWindow):
         over = self.overlay_btn.isChecked() and self.overlay_btn.isEnabled()
         for p in self.panels[1:]:
             p.lay_over(self.panels[0]) if over else p.take_back()
-        self.panels[0].put_image(self.over_box if over else None)  # below it colour and contrast of every channel
-        self.middle.setStretchFactor(self.over_box, int(over))
-        self.middle.setStretchFactor(self.image_box, int(not over))
+        wide = over and not self.detach.is_out(self.panels[0])  # in its own window it has the space there
+        self.panels[0].put_image(self.over_box if wide else None)  # below it colour and contrast of every channel
+        self.middle.setStretchFactor(self.over_box, int(wide))
+        self.middle.setStretchFactor(self.image_box, int(not wide))
         for p, plot in zip(self.panels, self.traces.plots):
             on = self.show_boxes[p.channel].isChecked()
             p.setVisible(on)
@@ -428,8 +436,7 @@ class TwoPhotonWindow(BaseWindow):
                 p.show_frame(p.live[0], p.live[1], 1)
                 p.info.setText("")
 
-    def _page_changed(self, i):
-        self.pages.setCurrentIndex(i)
+    def page_opened(self, i):
         if PAGES[i] == "Devices":
             self.devices.update_status()
             self.devices.update_log()
@@ -441,6 +448,8 @@ class TwoPhotonWindow(BaseWindow):
             self.psf.refresh()
         elif PAGES[i] == "Session":
             self.session.refresh()
+        elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
+            self.playback.look()
 
     # ------------------------------------------------------------------ run
     def frames_saved(self) -> int:
@@ -522,13 +531,13 @@ class TwoPhotonWindow(BaseWindow):
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData())
-            for w in (self.laser, self.scan_box, self.acq, self.stage, self.find, self.locations, self.rois, self.tour):
+            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.stage, self.find, self.locations, self.rois, self.tour):
                 w.update_state()
             if self.opto:
                 self.opto.update_state()
             self.psf.update_state()
             self.sample_power.update_state()
-            if self.pages.currentIndex() == PAGES.index("Optics"):
+            if seen(self.optics):
                 self.optics.update_live(self.engine.light_state())
         touring = bool(self.engine.tour.busy or self.engine.sample_power.busy)
         if self.engine.tour.busy and state == "recording" and before != "recording":
@@ -556,7 +565,7 @@ class TwoPhotonWindow(BaseWindow):
         if state == "idle" and before == "starting":
             self._settings_changed()
         self._update_header(state)
-        on_devices = self.pages.currentIndex() == PAGES.index("Devices")
+        on_devices = seen(self.devices)
         if self._new_log_entries() and on_devices:
             self.devices.update_log()
         if on_devices and now - self._slow_t > 1:

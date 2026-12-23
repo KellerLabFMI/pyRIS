@@ -16,6 +16,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from ..engine import opto as opto_mod
+from .detach import seen
 from .image_panel import TARGET_COLORS, ImagePanel
 from . import theme
 
@@ -200,7 +201,7 @@ class OptoTab(QtWidgets.QWidget):
         while stack and now - stack[0][0] > float(self.window_s.value()):
             stack.popleft()
         self._info = info
-        if self.isVisible() and now - self._last_draw > (0.05 if self.view_mode.currentData() == "live" else 0.25):
+        if seen(self) and now - self._last_draw > (0.05 if self.view_mode.currentData() == "live" else 0.25):
             self._redraw()
 
     def showEvent(self, ev):

@@ -37,7 +37,7 @@ AUXREC: dict = {
         "post_s": 1.0,  # recorded after it has fallen
     },
     "session_info": {},
-    "display": {"page_names": False, "seconds": 10.0},
+    "display": {"page_names": False, "seconds": 10.0, "windows": []},
     "simulation": {"first_s": 3.0, "high_s": 6.0, "period_s": 14.0, "speed": 1.0},
 }
 

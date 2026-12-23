@@ -1,10 +1,15 @@
-# pyRIS
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/pyris-dark-background.svg">
+    <img src="docs/logo/pyris-light-background.svg" alt="pyRIS" width="355">
+  </picture>
+</h1>
 
-Acquisition software for the lab's imaging setups: widefield, fibre photometry and two-photon.
+Acquisition and control software across all lab setups: two-photon, widefield, ePhys, fibre photometry and everything else.
 
 One program for all of them. Every device has its own driver, every setup its own folder, and the program finds by
 itself which setup it is on and which hardware is there. **Working now: the widefield and the two-photon engine.** The fibre
-photometry engine is not written yet. Everything has been tested with simulated devices only, on Windows and Linux; nothing on a
+photometry and ePhys engines are not written yet. Everything has been tested with simulated devices only, on Windows and Linux; nothing on a
 rig so far.
 
 **[Screenshot library](https://claude.ai/artifact/5m3kWZwCQPbDZN8vHnHeM8)**: pictures of every page and feature, for widefield and two-photon.
@@ -93,7 +98,7 @@ What differs from the widefield window:
 
 - **Laser and detectors**: PMT 1 (ch525) and PMT 2 (ch610). The channel in brackets also ends the file names; both names are in
   Settings, *Detectors*, and change after a restart. Wavelength and shutter of the tuneable laser, laser power (half-wave plate on a rotation stage, or
-  a Pockels cell), gain and on/off of each PMT, power of the opto laser. Too much power or gain is refused, not reduced.
+  a Pockels cell), gain and on/off of each PMT (its button is green while it is on), power of the opto laser. Too much power or gain is refused, not reduced.
 - **Flip** (Settings, *Image view*): shows the images of both PMTs mirrored, left to right or top to bottom. **Only the view changes, never
   the saved files.** ROIs, thumbnail, playback, the map of the locations and the arrows of the stage follow the view, and "View flipped"
   stands above each image.
@@ -119,6 +124,9 @@ What differs from the widefield window:
 - **Piezo and lines**: number of piezo layers, amplitude (volts from the first to the last layer) and offset (volts of the first
   layer; with one layer the piezo is off and stands there). Volts outside the limits of the setup are refused. *Line offset* brings the
   two scan directions in line, by hand or with *Measure*, also during live view.
+- **Monitor flicker**: the monitor in front of the animal is dark while pixels are recorded and lit while the scanner turns round, so that its
+  light stays out of the images. *Flicker* runs until you switch it off, also between scans; *Dark* turns the monitor dark. The four times
+  (lit, dark, lit, dark) are set as in Iris, or with *Calculate*. Not together with opto pulses yet. Not yet tried with a monitor.
 - **Proportions**: the scanned field of 750 x 400 pixels is shown as a square, less the lines of the flyback: the image is 3.5 %
   lower than wide. The files keep their pixels.
 - **Overlay** (above the images): both channels on top of each other in one image, each in its own colour and with its own contrast, in live view
@@ -238,6 +246,14 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   The profile button in the top bar updates it, saves the present settings under a new name, or changes to
   another profile (the devices are then opened again). Closing asks when settings were changed. Mouse ID,
   notes and the stimulation plan are never part of a profile. `uv run pyris --profile NAME` skips the question.
+- **Closing**: a checklist shows every step of the shutdown: settings kept, files closed, lights and lasers off, shutters
+  closed, every device released. Green: done and confirmed. Red: failed, with what to check. If all is well it closes by
+  itself after 2 s; if a step failed it stays until you close it.
+- **Windows of their own**: a right click on an image, a plot or a panel offers Detach, and so does one on a page in
+  the list on the left. Any number of them can be out, in any size, maximised or full screen (F11, Esc goes back), on any
+  monitor. The arrow into the frame, or closing the window, returns it to its place. Windows that come close snap to each
+  other or to the main window. The profile keeps which ones are out, where and on which monitor, and opens them there again.
+  If that monitor is missing, they open on one that is there.
 - **Long recordings** are split into files of 5 min (Settings, Storage), each with its own stack ID, without a gap
   between them. If a finished file has an error or more than 1 % lost frames, the recording ends. Finished files can
   be played while the next ones are recorded; playback pauses whenever the recording needs the time.

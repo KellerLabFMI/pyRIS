@@ -24,6 +24,7 @@ import numpy as np
 
 from ... import drivers
 from ..config import resolve_path, save_session
+from ..shutdown import Checklist, NotUsed
 from . import status
 from .device import Outputs
 from .settings import check
@@ -58,6 +59,8 @@ class VRControlEngine:
         self._halt = threading.Event()
         self._thread: threading.Thread | None = None
         self._told = None
+        self._told_error = ""  # why the recorder does not get the settings
+        self._not_zero = ""  # why the outputs may not be at 0 V
         self._end = threading.Event()
         self._teller = threading.Thread(target=self._tell_loop, name="settings for the recorder", daemon=True)
         self._opener = threading.Thread(target=self._open, name="open devices", daemon=True)
@@ -164,20 +167,39 @@ class VRControlEngine:
     def save_settings(self) -> None:
         save_session(self.cfg)
 
-    def shutdown(self) -> None:
+    def shutdown(self, checklist: Checklist | None = None) -> Checklist:
+        """The outputs are at 0 V and the devices closed when this returns. Step by step, see ../shutdown.py."""
+        c = checklist if checklist is not None else Checklist()
+        if not self._end.is_set():
+            c.work(("Outputs", self._end_outputs), ("Settings for the recorder", self._end_teller),
+                   ("Sensor", lambda item: self._end_device("ball")), ("Board", lambda item: self._end_device("outputs")))
+            for item in c.failed:
+                self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
+        return c
+
+    def _end_outputs(self, item) -> str:
         self._opener.join(timeout=20)
-        try:
-            self.stop()
-        except RuntimeError as error:
-            self._msg(error, "ERROR")
+        ran = bool(self.mode)
+        self.stop()
+        if self.outputs is None:
+            raise NotUsed("The board was not connected")
+        if self._not_zero:
+            raise RuntimeError(f"They could not be set to 0 V: {self._not_zero}. Check the virtual reality before the next start.")
+        return "Stopped, at 0 V" if ran else "At 0 V"
+
+    def _end_teller(self, item) -> str:
         self._end.set()
         self._teller.join(timeout=10)
-        for device in (self.outputs, self.ball):
-            if device is not None:
-                try:
-                    device.close()
-                except Exception as error:
-                    self._msg(f"{device.label} could not be closed: {error}", "WARN")
+        if self._teller.is_alive() or self._told_error:
+            raise RuntimeError(f"The recorder was not told that the controller has ended: {self._told_error or 'still busy'}")
+        return "Told that the controller has ended"
+
+    def _end_device(self, name) -> str:
+        device = getattr(self, name)
+        if device is None:
+            raise NotUsed("Was not connected")
+        device.close()
+        return "Closed"
 
     # ------------------------------------------------------------------ the loop
     def _loop(self, halt, playback):
@@ -192,7 +214,9 @@ class VRControlEngine:
         finally:
             try:
                 self.outputs.end()
+                self._not_zero = ""
             except Exception as error:
+                self._not_zero = str(error) or type(error).__name__
                 self._msg(f"The outputs could not be set to 0 V: {error}", "ERROR")
             self.mode, self.number, self.motion = "", 0, (0.0, 0.0)
 
@@ -291,17 +315,17 @@ class VRControlEngine:
     # ------------------------------------------------------------------ settings for the auxiliary recorder
     def _tell_loop(self):
         simulated = any(drivers.is_simulated(self.cfg, kind) for kind in ("ball", "analog_out"))
-        file, failed, last = status.file_for(resolve_path(self.cfg, self.cfg["vr_controller_file"]), simulated), "", 0.0
+        file, last = status.file_for(resolve_path(self.cfg, self.cfg["vr_controller_file"]), simulated), 0.0
         while True:
             ended = self._end.wait(0.1)
             try:
                 lines = status.ach_lines(self.cfg, self.mode or "stopped", self.playback_file)
                 if ended or lines != self._told or time.monotonic() - last > status.FRESH_S / 5:
                     status.write(file, not ended, lines)
-                    self._told, last, failed = lines, time.monotonic(), ""
+                    self._told, last, self._told_error = lines, time.monotonic(), ""
             except Exception as error:
-                if str(error) != failed:
-                    failed = str(error)
+                if str(error) != self._told_error:
+                    self._told_error = str(error)
                     self._msg(f"The auxiliary recorder does not get the settings: {error}", "ERROR")
             if ended:
                 return

@@ -17,6 +17,7 @@ from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, check
 from .. import theme
 from ..base_window import BaseWindow
+from ..detach import seen
 from ..settings_page import RESTART, SettingsPage, _Field as F
 from .channels_page import ChannelsPage
 
@@ -54,7 +55,7 @@ class AuxRecWindow(BaseWindow):
         self._auto = True  # listen as soon as the board is connected
         self._drawn = 0.0
         self._listed = 0
-        page = QtWidgets.QWidget()
+        self.record_page = page = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(SIZE["gap"])
@@ -71,7 +72,7 @@ class AuxRecWindow(BaseWindow):
         set_kind(self.log_view, "log")
         for w in (page, ChannelsPage(engine), self.log_view, SettingsPage(engine, sections=sections(self.cfg), check=check)):
             self.pages.addWidget(w)
-        self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
 
@@ -263,7 +264,7 @@ class AuxRecWindow(BaseWindow):
         k = [c["name"] for c in self.cfg["channels"]].index(name)
         high = v[-1, k] > limit
         self.trigger_state.set("active" if high else "idle", f"{name}: {'high' if high else 'low'}")
-        if self.pages.currentIndex() or not self.isVisible():
+        if not seen(self.record_page):
             return
         for c, (plot, line) in enumerate(self.lines):
             line.setData(t, v[:, c])

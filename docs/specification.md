@@ -333,6 +333,13 @@ items (plots, the light path) read colours and sizes from labstyle's tokens. `gu
 small helpers on top: forms with the label above the field, `Status` (the lab status dot plus words
 that wrap) and `StatusList`. There are no themes.
 
+Two habits of PySide6 (it replaced PyQt6 on 2026-12-23):
+
+- Python must not look for unused objects while Qt makes a graphics item, or the program crashes now and then while ROIs are
+  drawn. `free_memory_between_events()` (gui/base_window.py) turns the automatic search off and does it from a timer.
+- A closed window stays in memory for ever if a signal is connected to a `lambda` or `partial` that uses it. Call `deleteLater()`
+  on every window that is closed while the program goes on; `tests/conftest.py` does it for the tests.
+
 Window, top to bottom (guidelines 5.4):
 
 | Part | Content |
@@ -340,6 +347,7 @@ Window, top to bottom (guidelines 5.4):
 | Top bar | `StatusDot` and words: Idle (grey), "Live, not saving" (grey), "Recording" (blue) with the file name and "n of N frames saved", "Calibrating, not saving", then "Saved" (green) or "Saved with N frames lost" / "Saved with problems" (red) |
 | Problem strip | every engine message of level ERROR, every problem of a finished recording, every refused command; stays until acknowledged |
 | Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, channel display checkboxes |
+| Program icon | the pyRIS logo, for every window and the taskbar: `theme.set_program_icon`, picture in `gui/logo/pyris.ico` (its small sizes are drawn with fewer, thicker lines). The logo for documents is in `docs/logo/` |
 | Pages | `PageList` (eight pages) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 
@@ -351,8 +359,8 @@ in the colour of their wavelength (data, not style).
 
 Nothing slow runs in the GUI thread: Record pressed during Live stops Live and starts from the
 display timer once the engine is idle; snapshots and the laser connection are engine calls
-(`save_snapshot`, `connect_laser`). The only wait is on closing, where the window waits for the
-engine to stop and close its files.
+(`save_snapshot`, `connect_laser`). On closing the engine ends in a thread of its own while the
+shutdown panel shows its checklist (section 8).
 
 Settings of the Acquire page: all in view without scrolling in a window of 1920 x 1010 px (a maximised
 window on a 1080p screen), in every mode and with messages shown (`tests/test_acquire_layout.py`). Short
@@ -389,6 +397,20 @@ after a restart because devices are opened at start.
 - If the program is killed, the camera and board processes notice it, switch the outputs off, close the files and end.
   Windows cuts nothing off by itself: when the PC loses power, the board's power-up state decides, so set all lines
   low in NI MAX.
+- **Shutdown checklist** (Shreyas, 2026-12-23; `engine/shutdown.py`, `gui/shutdown_panel.py`). Closing the main window hides it and shows
+  what is being done, step by step: settings or profile kept, recording stopped and its files closed, lights, shutters and board, opto
+  laser, LED drivers, each camera, playback, compression, no process left behind; two-photon: scan, imaging laser shutter, laser power 0,
+  PMTs, opto laser, files, stage, scanner and digitizer. If nothing failed the panel closes by itself after 2 s. If a step failed it stays,
+  with what to check, until somebody closes it; the program ends with it.
+  - Green means confirmed: a process says that its device closed without an error, a driver raised none. Grey ("Not used") is a device that was
+    never connected; it does not keep the panel open. A device that was lost during the session is red: nobody knows what it does now.
+  - A step that fails does not keep the others from being done. Light goes off first, waiting for files and compression comes later.
+  - A process that does not answer for 10 s is ended, which is red. Files are waited for as long as they are being written.
+  - A recording that is shorter than planned because of the closing is no failure; lost frames and write errors are.
+  - Closing waits for the compression of the last recordings. When only the profile is changed it goes on in the background.
+  - Several setups in one window end at the same time, each with its own list.
+  - The panel says what the devices have reported. It does not measure light: an LED switched to CW by hand is not seen, for example.
+  - Every engine has `shutdown(checklist)`; its steps go through `Checklist.work`.
 - The board process ending, or a camera that gets no frames for 3 s, is reported during the run, not after it.
 - Windows does not go to sleep during a recording.
 
@@ -500,6 +522,32 @@ after a restart because devices are opened at start.
   may be older than a change on the rig.
 - Changing the profile closes the engine and starts it again; not possible during a recording. Delete moves the file
   to `profiles/deleted`. `_acq.json` names the profile.
+
+## Parts in windows of their own
+
+- `gui/detach.py`: a right click on an image, a plot or a panel offers Detach. A part is every `Panel` and `ImagePanel` of the
+  pages, and what `mark()` names (traces, region, ROI bar). `detachable = False` on a class keeps it on its page: so do the
+  light tests on Devices, which go off when the page is left (or when the window of the whole page closes).
+- A whole page: right click in the list of pages. A note takes its number in the page stack; choosing the page in the list
+  brings its window to the front. A part of a page that is outside can still have a window of its own.
+- The widget itself moves into a `PartWindow`, so signals, live images and drawing go on as before; a note with a button to
+  put it back keeps its place in the layout. Closing the window puts it back. A part that is hidden (a channel that is not
+  shown) takes its window along.
+- Every such window says in words what the program is doing and shows the newest unacknowledged problem, because it may
+  cover the main window. It stays above the main window and is minimised with it.
+- A page with a part outside counts as seen (`detach.seen`): what it only does while it is open goes on.
+- `gui/snapping.py`: while a window is dragged or resized its edges snap (12 px at 100 %) to those of the other windows of
+  this program, the main one included, but not to the edges of the screen. It changes the rectangle in Windows' own
+  WM_MOVING and WM_SIZING messages. The invisible border that Windows adds is taken into account.
+  Windows side by side overlap by 2 px, because the line around each is see-through and looked like a gap.
+- `display.windows` lists which parts are out, where (screen coordinates without the frame, for normal, maximised or full
+  screen) and, if there are any, where the main window is. So the profile keeps the whole arrangement; moving a window is a
+  change of the profile that is saved with Update or when closing. With several setups in one window each has its own list,
+  without the main window.
+- The monitor of each window is saved too (maker, model, serial number, and where its corner was). The window opens on that
+  monitor, also when Windows has given it another place. If it is missing, or has no name (remote desktop), its
+  windows stay where they are as long as a monitor is there; otherwise they all move onto the nearest one by the same amount, so
+  that those side by side stay so. The saved place stays until the user moves the window.
 
 ## Long recordings in several files
 
@@ -620,6 +668,27 @@ is a line number of the scanner, counted from the first line of the recording (4
 - Files: `_stim.csv` (each pulse: times from the first line of that file, frame and line from 0, as they are in the `.bin`),
   `_opto.yaml` (the plan), and `opto` in `_acq.json`. A recording of several files has a `_stim.csv` for each.
 - The plan is not kept for the next start, nor in a profile.
+
+**Monitor flicker** (`flicker.py`, `ni_resonant.MonitorOutput`, `gui/twophoton/flicker_panel.py`), the successor of the plugin `MonitorFlickerer` of
+Iris (r289). The light of the monitor in front of the animal reaches the PMTs, so the monitor is dark while pixels are recorded and lit
+while the resonant scanner turns round.
+
+- One period of the resonant scanner has two lines. After its pulse the monitor is lit, dark, lit, dark for the four times in
+  `flicker.timing_us` (whole µs), then lit until the next pulse. Times that do not end 2 µs before it are refused, because the counter would
+  miss the pulse.
+- How it is played: a counter, started anew by every pulse on `flicker.clock_in`, gives one tick per µs; a digital output takes the next
+  sample of the pattern at each tick, from the memory of the board. Before the first start the pulses are counted for 0.2 s and
+  refused when they are not one per period.
+- What is known of Iris: the names of its controls, its help text and its settings files; the block diagram was not read. That high is lit, and
+  the order of the times, follow from these: 0, 9, 18, 23, 20 µs of rig 2 (the first one, a shift, was always 0 and is left out) put
+  both dark times on the pixels that `digitizer.start_delay` gives (12.6 to 27.6 µs, and 41.7 µs later).
+- *Calculate* takes the times from the start delay, with `flicker.margin_us` on both sides, and takes for granted that the pulse of the period
+  comes together with the one of its first line. Used as long as none were entered. New times are kept with the setup (`settings.yaml`).
+- It is off at every start and is switched on by hand. It goes on between the scans, so that the animal sees no change of brightness when one
+  starts; therefore it turns the resonant scanner on. The monitor is lit when the program closes. If it fails during a recording, the
+  recording goes on, with a message.
+- *Dark* keeps the monitor dark all the time. Mode and times are in `at_start.monitor_flicker` of `_acq.json`, later changes in `changes`.
+- Not together with opto pulses: an X series board has one timing engine for digital outputs, and `PulseOutput` uses it.
 
 **A scan head for the opto laser** (`hardware.opto_scan_head`, none now). Without it the laser lights the whole field and an event with
 targets is refused. With it the page has the targets of the widefield setups, on the two-photon image or made from the ROIs, in pixels
@@ -819,6 +888,8 @@ ported.
   auxiliary recorder reads it when a recording starts and when it has ended. The later values have the names of LabVIEW, those that were
   different at the start are in `pyris.at_start.` lines. A file older than 5 s is not used, with a warning in the log. Simulated programs
   use a file of their own.
+- **Closing** works through the checklist (`engine/shutdown.py`): outputs, settings for the recorder, sensor, board. It says so if the outputs
+  could not be set to 0 V.
 - **One board, two programs**: each has its own tasks and closes only those. The device is never reset.
 - **Delay**: one thread reads the sensor and sets the outputs, in the program of the window. Measured on a cloud computer with a simulated
   sensor at 1 kHz: with the window open 99 % of the rounds took less than 5 ms, single ones 12 to 29 ms. If this shows on the setup, the

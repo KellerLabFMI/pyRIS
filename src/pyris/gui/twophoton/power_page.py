@@ -9,6 +9,7 @@ from labstyle import SIZE, icon
 
 from ...engine.twophoton.powerlog import is_today
 from .. import theme
+from ..detach import seen
 from .laser_panel import LaserPanel
 from .psf_page import ago
 
@@ -224,7 +225,7 @@ class PowerPage(QtWidgets.QWidget):
             self.there.setChecked(False)
             self.fill_log(select=m.result["id"])
             self.changed.emit()
-        if not self.isVisible():
+        if not seen(self):
             return
         self.laser.update_state()
         self.laser.setEnabled(not m.busy)

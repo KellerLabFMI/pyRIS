@@ -23,7 +23,7 @@ from .savefile import replace, write_text
 # what describes the rig, not the user: differences are shown before a profile is opened
 DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "laser", "galvo", "shutters",
                "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "detectors", "detector",
-               "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs")
+               "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 _NAME = re.compile(r"^\w[\w .\-]{0,39}$")
 _RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{i}" for d in ("com", "lpt") for i in range(1, 10))}

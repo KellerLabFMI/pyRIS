@@ -17,8 +17,11 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import fixed_settings
 from ..engine import profiles
 from ..engine.config import rig_name
+from ..engine.shutdown import Checklist
+from .detach import Detacher
 from .devices_page import StopDialog
 from .profile_dialog import ProfileDialog, ask_name
+from .shutdown_panel import shut_down
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
 
 from . import theme
@@ -48,6 +51,24 @@ def tell_unexpected_errors() -> None:
     threading.excepthook = lambda a: tell(a.exc_type, a.exc_value, a.exc_traceback)
 
 
+def free_memory_between_events():
+    """Python looks for unused objects in circles at any moment, also while Qt makes a graphics item. With PySide6 the program then
+    crashes now and then: Qt calls back into a deleted ROI from inside the making of the next one. So Python's own search is turned
+    off, and a timer does it between two events. Keep what this returns."""
+    from pyqtgraph.util.garbage_collector import GarbageCollector
+    return GarbageCollector()
+
+
+class _Pages(QtWidgets.QListWidget):
+    """A right click is for the menu (detach.py); it does not open the page."""
+
+    def mousePressEvent(self, ev):
+        if ev.button() == QtCore.Qt.MouseButton.RightButton:
+            ev.accept()
+        else:
+            super().mousePressEvent(ev)
+
+
 class PageList(QtWidgets.QFrame):
     """The list of pages: icons only, or icons with names. The button on top switches between the two."""
 
@@ -57,7 +78,7 @@ class PageList(QtWidgets.QFrame):
         super().__init__()
         set_kind(self, "panel")
         self.pages = pages
-        self.list = QtWidgets.QListWidget()
+        self.list = _Pages()
         set_kind(self.list, "sidelist")
         self.list.setIconSize(QtCore.QSize(20, 20))
         self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -118,11 +139,14 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._disk_t = 0.0
         self._final = None  # (status, words) of the last finished recording, for the top bar
         self._may_close = False  # everything has been asked before closing
+        self._profile_told = "Not changed"
+        self.ending = self.ended = False  # the checklist of shutdown_panel.py is being worked through, is finished
         self._problems_shown = set()
         self._last_problem = ""
         self._n_msgs = 0
         self.next_profile = None  # set when the program is to start again with another profile
         self.cfg.setdefault("display", {})
+        self.detach = Detacher(self)  # parts in windows of their own
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -159,6 +183,19 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._params()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
+        self.detach.place_main()
+        QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
+
+    def _page_changed(self, i):
+        self.pages.setCurrentIndex(i)
+        self.page_opened(i)
+        self.detach.page_chosen(i)
+
+    def page_opened(self, i):
+        """A page came on the screen, here or in its own window: bring it up to date."""
+
+    def contextMenuEvent(self, ev):
+        self.detach.context_menu(self, ev)
 
     def _profile_optics(self):
         """The light path that is saved in a profile, None where a setup has none."""
@@ -307,6 +344,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._problem(error)
 
     def _profile_changed(self) -> bool:
+        self.detach.store()
         # settings that a device brings along (it may have been found after the start) are no change by the user
         fixed = fixed_settings(self.cfg)
         now, kept = profiles.comparable(profiles.snapshot(self.cfg)), copy.deepcopy(self._kept)
@@ -327,6 +365,7 @@ class BaseWindow(QtWidgets.QMainWindow):
     def _store_profile(self, name) -> bool:
         try:
             self._params()
+            self.detach.store()
             profiles.save(name, self.cfg, self._profile_optics())
         except Exception as error:
             self._problem(f"Profile {name} could not be saved: {error}")
@@ -373,7 +412,9 @@ class BaseWindow(QtWidgets.QMainWindow):
         box.setDefaultButton(update)
         box.exec()
         if box.clickedButton() is update:
+            self._profile_told = "Updated"
             return self._store_profile(name)
+        self._profile_told = "Left as it was, as chosen"
         return box.clickedButton() is leave
 
     def may_close(self, recording_asked=False) -> bool:
@@ -386,21 +427,33 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._may_close = not self.cfg.get("_profile") or self._keep_changes()
         return self._may_close
 
-    def closeEvent(self, ev):
-        if not (self._may_close or self.may_close()):
-            ev.ignore()
-            return
+    def begin_end(self) -> Checklist:
+        """First part of closing, in the thread of the window. The rest is done by the engine with the checklist."""
+        self.ending = True
+        self.setEnabled(False)
         self.timer.stop()
-        not_kept = ""
-        if not self.cfg.get("_profile"):
-            try:
-                self._params()
-                self.engine.save_settings()
-            except Exception as error:
-                not_kept = str(error) or type(error).__name__
-        self.engine.shutdown()
-        if not_kept:  # told only now: light off comes first
-            QtWidgets.QMessageBox.warning(self, "Settings", f"The settings could not be kept for the next start: {not_kept}")
+        self.detach.store()
+        self.detach.end()
+        checklist = Checklist(rig_name(self.cfg), restart=self.next_profile is not None)
+        name = self.cfg.get("_profile")
+        checklist.work((f"Profile {name}", lambda item: self._profile_told) if name else ("Settings", self._keep_settings))
+        return checklist
+
+    def _keep_settings(self, item) -> str:
+        try:
+            self._params()
+            self.engine.save_settings()
+        except Exception as error:
+            raise RuntimeError(f"They could not be kept for the next start: {error or type(error).__name__}") from error
+        return "Kept for the next start"
+
+    def closeEvent(self, ev):
+        if not self.ended:
+            if self.ending or not (self._may_close or self.may_close()):
+                ev.ignore()
+                return
+            shut_down([self])
         ev.accept()
-        self.open_windows.discard(self)
-        self.closed.emit()
+        if self in self.open_windows:
+            self.open_windows.discard(self)
+            self.closed.emit()

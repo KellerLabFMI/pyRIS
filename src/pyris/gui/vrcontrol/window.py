@@ -193,6 +193,7 @@ class VRControlWindow(BaseWindow):
         self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.outer.addWidget(self._build_footer())
         self._start()
+        self._tick()  # the buttons are right from the start
 
     # ------------------------------------------------------------------ the panels. Changes count at once
     def _build_feedback(self):

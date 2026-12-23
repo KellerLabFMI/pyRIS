@@ -23,6 +23,7 @@ from . import theme
 from .devices_page import StopDialog
 from .image_panel import ImagePanel
 from .main_window import MainWindow
+from .shutdown_panel import shut_down
 
 
 class _Tile(QtWidgets.QFrame):
@@ -154,7 +155,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.rig, self.simulate = rig, simulate
         self.setWindowTitle(f"pyRIS {rig.id}")
         self.resize(1700, 1000)
-        self._closing = False
+        self._closing = self._closed_all = False
         self.wins: dict[str, MainWindow] = {}
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -298,7 +299,9 @@ class UnitsWindow(QtWidgets.QMainWindow):
         old = self.pages.currentIndex()
         for at, (name, tile) in enumerate(self.tiles.items(), 1):
             panel = tile.main_panel(self.wins[name])
-            if old == 0:
+            if self.wins[name].detach.is_out(panel):  # in its own window it was in use all the time
+                tile.panel.copy_contrast(panel)
+            elif old == 0:
                 panel.copy_contrast(tile.panel)
             elif old == at:
                 tile.panel.copy_contrast(panel)
@@ -517,6 +520,9 @@ class UnitsWindow(QtWidgets.QMainWindow):
             self._show_disk()
 
     def closeEvent(self, ev) -> None:
+        if self._closing or any(w.ending for w in self.wins.values()):  # one is being closed for another profile
+            ev.setAccepted(self._closed_all)
+            return
         recording = [n for n, w in self.wins.items() if w.engine.state == "recording"]
         if recording and QtWidgets.QMessageBox.question(
                 self, "Recording", f"Setup {', '.join(recording)}: recording. Stop and quit?") != \
@@ -532,8 +538,10 @@ class UnitsWindow(QtWidgets.QMainWindow):
             return
         self._closing = True
         self.timer.stop()
+        shut_down(list(self.wins.values()), self)
         for w in self.wins.values():
             w.close()
+        self._closed_all = True
         ev.accept()
 
 

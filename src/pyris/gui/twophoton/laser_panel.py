@@ -53,7 +53,8 @@ class LaserPanel(theme.Panel):
         # ---- PMTs
         self.pmts = []
         for k in range(len(cfg["detectors"])):
-            on = self._toggle(pmt_name(cfg, k), f"Switch {pmt_name(cfg, k)} on or off", lambda x, k=k: self.engine.set_pmt(k, x))
+            on = self._toggle(pmt_name(cfg, k), f"Switch {pmt_name(cfg, k)} on or off", lambda x, k=k: self.engine.set_pmt(k, x),
+                              theme.LitButton())
             gain = SliderWithBox(0, float(cfg["detector"]["max_percent"]), 0, 1.0, "%")
             gain.setToolTip("Gain: control voltage in % of its highest value")
             gain.value_changed.connect(lambda x, k=k: self._try(lambda: self.engine.set_gain(k, x)))
@@ -83,8 +84,9 @@ class LaserPanel(theme.Panel):
         self._hide = QtCore.QTimer(self, singleShot=True)
         self._hide.timeout.connect(self.status.hide)
 
-    def _toggle(self, words, tip, do):
-        b = QtWidgets.QPushButton(words)
+    def _toggle(self, words, tip, do, button=None):
+        b = button or QtWidgets.QPushButton()
+        b.setText(words)
         b.setCheckable(True)
         b.setIcon(theme.own_icon("power"))
         b.setToolTip(tip)
@@ -146,9 +148,11 @@ class LaserPanel(theme.Panel):
         for k, (on, gain) in enumerate(self.pmts):
             for w in (on, gain):
                 w.setEnabled(pmt.connected)
+            is_on = pmt.connected and bool(pmt.state["on"][k])
+            on.set_lit(is_on)
+            on.setChecked(is_on)
+            on.setText(pmt_name(self.engine.cfg, k) + ((" on" if is_on else " off") if pmt.connected else ""))
             if pmt.connected:
-                on.setChecked(bool(pmt.state["on"][k]))
-                on.setText(f"{pmt_name(self.engine.cfg, k)} {'on' if pmt.state['on'][k] else 'off'}")
                 if not in_use(gain):
                     show_value(gain, pmt.state["gain"][k])
         if self.opto is not None:

@@ -83,3 +83,27 @@ def test_channels_are_kept_for_the_next_start(window, tmp_path):
     assert [c["name"] for c in cfg["channels"]] == ["shutter", "Running", "Lick"] and cfg["trigger"]["channel"] == "Lick"
     assert cfg["recorder"] == {"pre_s": 2.5, "post_s": 1.0}
     assert len(w.cfg["channels"]) == 2  # the running program keeps what it opened
+
+
+def test_signals_go_on_in_a_window_of_their_own(window):
+    w = window
+    w.until(lambda: w.engine.state != "idle" and w.lines[0][1].xData is not None)
+    signals = w.graphs
+    while not hasattr(signals, "part_key"):
+        signals = signals.parentWidget()
+
+    def drawn():
+        before = w.lines[0][1].yData
+        w.until(lambda: w.lines[0][1].yData is not before)
+    for part in (w.record_page, signals):
+        w.detach.take_out(part)
+        w.nav.setCurrentRow(1)  # another page is open in the main window
+        assert part.isVisible() and part.window() is not w
+        drawn()
+        w.detach.put_back(part)
+        assert not part.isVisible() and part.window() is w
+    w.detach.take_out(w.record_page)
+    called = []
+    w.detach.to_front = called.append
+    w.nav.setCurrentRow(0)
+    assert called == [w.record_page]

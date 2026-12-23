@@ -402,3 +402,27 @@ def test_every_setting_of_the_settings_page_can_be_applied(window):
         page.nav.setCurrentRow(i)
         page.apply()
         assert page.msg.text() == "Nothing changed.", page.nav.item(i).text()
+
+
+def test_closing_the_window_works_through_the_checklist(window):
+    w, e, pumped = window()
+    w.rec_btn.click()
+    pumped(lambda: e.outputs.volts.get("running"))
+    w._may_close = True
+    w.close()
+    assert w.ended and e.state == "idle" and not any(e.outputs.volts.values()) and not e._teller.is_alive()
+    steps = {i.name: (i.state, i.text) for i in e.shutdown().items}
+    assert not steps  # was done once
+
+
+def test_the_checklist_says_when_the_outputs_are_not_at_0_volts(make):
+    e = make()
+    e.start()
+    until(lambda: e.outputs.volts.get("running"))
+
+    def gone():
+        raise OSError("board is gone")
+    e.outputs.end = gone
+    items = {i.name: i for i in e.shutdown().items}
+    assert items["Outputs"].state == "failed" and "board is gone" in items["Outputs"].text
+    assert [items[n].state for n in ("Settings for the recorder", "Sensor", "Board")] == ["done", "done", "failed"]
