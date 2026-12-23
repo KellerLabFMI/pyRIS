@@ -3,6 +3,7 @@
   drivers/camera/   classes of engine.camera.Camera
   drivers/board/    classes of engine.board.Board
   drivers/laser/    classes of engine.laser.Laser
+  drivers/led/      classes of engine.led.LedSource, only for LEDs that name a `driver` in the rig file
   drivers/scanner/, digitizer/, detector/, imaging_laser/, power/, stage/
                     of the two-photon setups: classes of engine.twophoton.devices
 
@@ -63,7 +64,7 @@ def kinds(cfg: dict) -> tuple:
 @lru_cache
 def drivers(kind: str) -> tuple:
     """Names of the drivers in drivers/<kind>/. Nothing is loaded."""
-    if kind not in KINDS:
+    if kind not in (*KINDS, "led"):
         raise ValueError(f"There is no kind of device called {kind!r}.")
     return tuple(m.name for m in pkgutil.iter_modules([str(Path(__file__).parent / kind)]))
 
@@ -144,6 +145,16 @@ def apply(cfg: dict, device_id: str, index: int = 0) -> None:
             values["max_power_mw"] = min(float(values["max_power_mw"]), float(cfg["laser"]["max_power_mw"]))
         cfg[section].update(values)
     cfg.setdefault("_devices", {})[f"{d.kind} {index}" if d.kind == "camera" else d.kind] = d.id
+
+
+def led_source(cfg: dict, j: int):
+    """The current source of LED j, not yet opened, or None if it is set by hand. Simulated together with the board."""
+    name = cfg["leds"][j].get("driver")
+    if not name:
+        return None
+    if name not in drivers("led"):
+        raise ValueError(f"there is no LED driver called {name!r}")
+    return load("led", SIMULATED if is_simulated(cfg, "board") else name)(cfg["leds"][j])
 
 
 def fixed_settings(cfg: dict) -> dict:

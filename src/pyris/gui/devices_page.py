@@ -310,10 +310,15 @@ class DevicesPage(QtWidgets.QWidget):
             c = self.cards.get(f"led{j}")
             if c is None:
                 continue
+            source = e.led_sources.get(j)
+            if source is not None and not source.connected and e.state != "starting":
+                c.set("error", "Source not set", "Its current source did not answer. See the log.")
+                continue
             st = light["leds"][j] if light else {"status": "off", "blocked": False}
             word = {"off": "Off", "on": "On", "pulsed": "Pulsed"}.get(st["status"], st["status"])
             c.set("idle" if st["status"] == "off" else ("warning" if st["blocked"] else "ok"),
                   word + (" (blocked)" if st["blocked"] and st["status"] != "off" else ""),
+                  f"{source.label}, {source.words()}" if source is not None else
                   "TTL from the board" if e.board_ok else "")
         for name, sh in ((light or {}).get("shutters") or {}).items():
             c = self.cards.get(f"sh:{name}")
