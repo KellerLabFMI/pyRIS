@@ -1,40 +1,57 @@
 # rig4-2p: to do
 
 The two-photon engine and its window work with simulated devices. The drivers for the real ones are written from the
-lab's present program (Iris) and from manuals; **none of them has run on hardware yet**. What the program does not know it
+lab's present program (Iris) and from manuals. **Only the FPGA card and the resonant scanner have run**, in the card test of
+2026-12-23, without light. What the program does not know it
 refuses to guess: the device then stays "not found", with the missing setting in words.
 
 **To confirm**
 
-- [ ] Resonant scanner: 12 kHz (follows from the 60 Hz frame rate that was given). Compare the rate with the real line trigger
-      (`scan.resonance_hz`)
-- [ ] Imaging laser: Mai Tai or InSight. Either is found by itself, only its port is needed (`imaging_laser.com_port`)
+- [x] Resonant scanner: 12 kHz. The card test counted 12018 periods and 24038 lines per second (2026-12-23)
+- [ ] Imaging laser: a Mai Tai eHP DS (lab wiki). It is controlled by a laptop of its own, over remote desktop, so it is most likely on no COM port
+      of this PC. Then pyRIS cannot set it here (`imaging_laser.com_port`); to be decided
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
 - [ ] Opto laser: its answer to `*IDN?` has to contain 637 (`devices/obis-637.yaml`), and its TTL input has to be in use
 - [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
       Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
       525/50 and 607/70: are they in this microscope? 607/70 (572 to 642 nm) would let light of a 637 nm laser through.
       Also where the opto laser is coupled in
+- [ ] Windows of the PC: Server 2016, build 14393 (read on 2026-12-23). The window of pyRIS (PyQt6 6.12) most likely does not start there: Qt from
+      6.8 on needs Windows 10 / Server 2019 (1809) or newer. The card test below works without the window
 - [ ] Windows name of the PC into `rig.computers` (settings file: keller-rig4-2pi)
-- [ ] Lines and ports in `rig.yaml` are still those of the old settings file
+- [ ] Lines and ports in `rig.yaml` are those of the settings file. The devices with these names exist (list of the PC, 2026-12-23): Dev2 is a
+      PXIe-6363 (4 analog outputs, 48 digital lines, 5 counters), PMTCrtl a USB-6001, COM3 is named Thorlabs B-Scope, COM4 a CP210x USB bridge. What hangs
+      on each line was only seen for ao2 (resonant scanner) and PFI0. NI MAX also has a simulated device, SimDev1: never use it
+- [ ] Opto laser and power meter: neither was in the list of devices of this PC. Switched off, not plugged in, or on another computer?
 
 **To find out or measure**
 
-- [ ] FPGA (PXIe-7975R with NI 5772): path of the bitfile, and whether its licence (CC BY-SA 3.0) and authors allow its use here; how two
-      channels share one FIFO word (`digitizer.packing`); the filter coefficients (`cosine`, `sine`). The FPGA code or the
-      person who wrote it can tell
-- [ ] Terminal of the NI board that gets the line pulses (`scanner.line_clock_in`)
-- [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and
-      the lines it needs to fly back (`scan.flyback_lines`)
+- [ ] FPGA (PXIe-7975R with NI 5772): whether the licence of the bitfile (CC BY-SA 3.0) and its authors allow its use here. The bitfile is on the PC in
+      `C:\Code\IrisOLD\FPGA Bitfiles`; the one ending in v0 is the one in use (signature in `devices/`)
+- [ ] FPGA: packing, samples per pixel, start-up delay, filter and `digitizer.data_scaling` (1000) were read from the source of Iris. Compare an
+      image, and its brightness, with one of Iris. In the dark they agree: largest value 63 and 264 in pyRIS, 64 and 271 as
+      the upper ends of Iris' automatic contrast (channel 1, 2; 2026-12-23)
+- [x] First test of the card, without light: `tools/card_test.py`, 2026-12-23. 496 frames in 10 s, 60.12 per second. The dark frame had noise in both
+      channels, in channel 2 about twice that of channel 1
+- [ ] The first frame came 1.79 s after the start of the FPGA card. It is as long in Iris (Georg). Shorten it later: a smaller `digitizer.startup_delay`, or
+      a card that runs on between scans. Do line pulses come before the first frame? If not, the y galvo stands still so long
+- [ ] First image: `tools/image_test.py` on a fluorescent slide, compared with Iris
+- [x] Line pulses (`scanner.line_clock_in`): /Dev2/PFI0 has one per line (24038 per second). PFI1 and PFI2 have one per period (12018 each); Iris
+      connects them inside the board, for the flicker
+- [ ] Lines that the y galvo needs to fly back (`scan.flyback_lines`). Iris goes from -1.75 V up to 1.72 V, and back within the last 4 lines of a frame
+      (`AO_LineFrame.vi`); pyRIS goes from -1.75 to 1.75 V and takes the first 14 lines for the way back
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
       free counters (`scanner.opto_counters`) for light in the turn-round only. The present
       auxiliary program gives its opto signal on Dev2/ao3
-- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Is the amplitude of the present
-      program (8 V) the way from the first to the last layer, as pyRIS takes it? Its code does not say. It has no offset
-- [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
-      (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
-- [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
-      after it was switched off
+- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Iris does not make steps: it moves the
+      piezo steadily through all layers and back within the last 150 lines (`AO_LineFrame.vi`), so its images are tilted in z. pyRIS stands still at each
+      layer. To be decided which one is wanted
+- [ ] MCM5000: motors 1, 2, 3 are x, y and z with 25.6 counts per µm (from Iris, entered in `stage.axes`). To be measured: direction and
+      allowed travel (`min`, `max`; without them the stage is not opened). Iris has `stage.z.invert` True. Try the direction of z first,
+      with small steps and nothing under the objective. Iris also knows motor 4 (rotation) and 5 (coarse z): are they on this rig?
+- [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`). Iris uses neither: it moves by counts from
+      where the plate is. When it starts and finds no valid position, it calls the present one 200000 (`/1z200000R`), so the zero is most
+      likely lost when the controller was off. Then `power.zero_deg` would be wrong, and with it the power: pyRIS has to notice this
 - [ ] Power at the sample: measure it on the Laser power page. Without it the program can only show and limit percent, not mW. The limit
       is 75 mW for now (`power.max_power_mw`)
 - [ ] Power meter: a Thorlabs PM100D, most likely with the sensor S121C. Read the name on the sensor: `power_meter.sensor_max_mw` is 500 mW for
@@ -45,6 +62,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Play of the stage: the last part of a go-to (`stage.backlash_um`, now 10 µm) has to be longer. And does coarse z count
       right after a long way up and down? If not, a kept z is wrong by as much
 - [ ] Power meter on Dev2/ai0 and the dark trigger on Dev2/ai8: are they used?
+- [ ] Piezo amplitude: 11 V in the settings file of 2026-12-23. With its steady movement this is at most 9.97 V, and
+      the layers are 2.75 V apart; in pyRIS that distance is an amplitude of 8.25 V with 4 layers
 
 **To check with the real devices**
 
@@ -66,7 +85,9 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
       `current_stack_id_file` (json) and stack IDs from the lab's new folder
 
-- [ ] `scanner.resonant_start_ms` (500, a guess): how long the resonant scanner needs to swing fully, before the shutter opens
+- [ ] `stack_id_folder`: `StackIDs` on the lab's NAS. It is empty (2026-12-23), the first number is 350000. Enter it when the full setup
+      passed its tests; until then pyRIS uses test numbers
+- [ ] `scanner.resonant_start_ms` (500, a guess): how long the resonant scanner needs to swing fully when it is turned on
 - [ ] `scanner.shutter_open_ms` (20, a guess): how long the blade needs to open and to close
 - [ ] NI board: a digital line set by software (shutter) works while another line of the same port is clocked (opto pulses)
 - [ ] MCM5000: a new target while an axis still moves is accepted

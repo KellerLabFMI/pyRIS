@@ -198,6 +198,9 @@ to arrival order and says so.
   it exists), which the file server does in one step. Listing the highest subfolder only gives the first guess: an outdated
   list costs another try, never a number twice.
 - The folder is never made by the program: a wrong path would start again at the first number.
+- An empty folder starts at 350000 (`stack_id_first`). Georg gave the number, for all pyRIS setups; the LabVIEW setups, which count
+  on their own, were at 290,668 on 2026-12-13. Setups that share the folder must have the same start: a higher one on one
+  setup would move the count of all.
 - `in_time`: a file server that is gone can hold a call for minutes, so the start of a recording gives up after 15 s.
 - Simulated devices never touch the lab's folder or the file for the auxiliary program.
 - Left for later: spare numbers on the computer for when the NAS is down.
@@ -537,11 +540,22 @@ wait for the disk. After Stop, and when the program is closed, all frames that w
 are 72 MB/s. Time per frame on 1 core of a server, of 16.7 ms: conversion of the FPGA data 0.8 ms, writing 0.3 ms, reference sum 0.4 ms.
 Tested in the simulation in real time for 40 s with 40 ROIs, overlay, changing pages with playback, and all cores busy: no frame lost, at
 most 2 waited, and every 7th frame compared bit by bit with what the digitizer had given. A slow disk and Stop with frames waiting:
-`tests/test_twophoton_faults.py`. Not tested: the FPGA card, whose buffer holds `digitizer.buffer_s` (2 s).
+`tests/test_twophoton_faults.py`. Not tested: the FPGA card, whose buffer holds `digitizer.buffer_s` (2 s; rig4: 13.5 s).
+The card writes into that buffer by DMA (`FIFO 5772` of the bitfile, target to host), and a loop does nothing but read it frame by frame and
+pass the frame on, as in the LabVIEW program. While a scan runs nothing slow may be done in that loop: an image test that turned the PMTs on
+between two reads ended with a full buffer (rig4, 2026-12-23). The reason is not proven: the PMTs answered within 10 ms in the next run. The NI board is
+now asked for problems 10 times a second, not for every frame.
 
 **Clock.** The resonant scanner gives the line, the FPGA counts lines and gives one pulse per line, and this clocks the y galvo
 and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both
 setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
+
+**The resonant scanner stays on.** The first scan turns it on; it goes off when the program closes, not between scans. So the animal does not
+hear when a scan starts, and the scanner is warm. A control of its own in the window is still to come.
+
+**Start of a scan.** The first frame comes 1.8 s after the start of the FPGA card (rig4, 2026-12-23), and until then the y galvo most likely gets
+no line pulse. The shutter therefore opens `digitizer.shutter_after_ms` (1500, as in Iris) after that start: the beam must not stand on one line of
+the sample. How to shorten the 1.8 s is open: a smaller `startup_delay`, or a card that runs on between scans.
 
 **Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
 program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
@@ -566,6 +580,16 @@ each frame it moves there from the layer before; these lines are not at one dept
 stop it goes back to the first layer. `piezo.um_per_v` is only for showing µm. That the amplitude of the present program is the
 whole way, too, is an assumption.
 
+**FPGA card.** The values that belong to a bitfile are in `devices/ni5772-*.yaml` with its signature; another bitfile is refused. They
+were read from the source of Iris (r289, June 2020; for rig4 the files of its PC). On the card of rig4, dark frames came at 60.12 per
+second (2026-12-23, 60 expected); no image was taken yet. The numbers of the FIFO are divided by `digitizer.data_scaling` (1000, as in
+Iris) and rounded to 16 bit; larger ones become 32767. In those dark frames most numbers were 2000 to 30000 before the division, so
+without it even noise is cut off. The program counts in cycles of the 200 MHz
+data clock of the 5772, each with 4 values of the 800 MS/s; these cycles are the "samples" of `start_delay`, `samples_per_pixel` and
+the line offset. 4 of them are a pixel, so 750 pixels take 15.0 µs. That fits the start delay of 2512 (12.6 µs): the image is then in
+the middle of the 41.7 µs of a line. Both channels are always sent, one 32 bit number each, in turn. `tests/test_twophoton_fpga.py`
+compares the driver with the real bitfiles if `PYRIS_BITFILES` names their folder (they are not in this repository).
+
 **Line offset.** Samples added to `digitizer.start_delay`. One sample more moves the lines of one direction to the left and those
 of the other to the right, so the two are 2 / `samples_per_pixel` pixels further apart. *Measure* compares every second line
 with the mean of its neighbours (`scan.line_shift`) and refuses if they are not alike. It can change in live view, not during a
@@ -585,8 +609,8 @@ is a line number of the scanner, counted from the first line of the recording (4
   and the recording ends.
 - *Light only while the scanner turns round* (on by default, as in the lab's papers, for example
   [eLife 85111](https://doi.org/10.7554/eLife.85111)): in each line the light is on from the last pixel to the first one of the next line, less
-  `scanner.turn_margin_us` on both sides. At 12 kHz the image takes 30.0 of 41.7 µs, so 9.7 µs or 23 % remain, and the mean power
-  during a pulse is 23 % of the set one. The window is computed from `digitizer.start_delay`, `samples_per_pixel` and
+  `scanner.turn_margin_us` on both sides. At 12 kHz the image takes 15.0 of 41.7 µs, so 24.7 µs or 59 % remain, and the mean power
+  during a pulse is 59 % of the set one. The window is computed from `digitizer.start_delay`, `samples_per_pixel` and
   `sample_rate_mhz`; it has not been measured. Two counters place it, because it lasts beyond the next line pulse.
 - One power per recording, set over USB before the start; more than `laser.max_power_mw` is refused. Emission goes on before the start,
   with the gate low, and off when the run has ended.
@@ -733,7 +757,7 @@ Each measurement is a folder with `psf.json`; the log is read from these files, 
 and stays. `_acq.json` names the newest usable one within 20 nm of the wavelength of the recording, else the newest one, with its age in days.
 
 **Safety.** On stop, error and close: shutter closed first; the beam moves on until the blade is closed (`scanner.shutter_open_ms`), then
-the galvo is parked. A step that fails does not keep the others from being done (`devices.do_all`). On close also: laser shutter closed, power 0, PMTs off
+the y galvo is parked; the resonant scanner goes off only on close. A step that fails does not keep the others from being done (`devices.do_all`). On close also: laser shutter closed, power 0, PMTs off
 with gain 0, opto laser off, stage stopped. PMTs stay off at the start.
 
 What can fail, and what then happens (`tests/test_twophoton_faults.py`):

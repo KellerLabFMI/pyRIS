@@ -2,11 +2,12 @@
 
 Galvo and piezo are played by one analog output task, one sample per line, clocked by the line pulse that the FPGA of the
 digitizer makes (scanner.line_clock_in). The same samples are repeated, so nothing has to be sent while it runs. The
-amplitude of the resonant scanner is a fixed voltage; it is set first, because without resonance there is no line pulse.
+amplitude of the resonant scanner is a fixed voltage; it is set first, because without resonance there is no line pulse. It stays
+on between scans, until the driver is closed: the animal must not hear when a scan starts.
 
 Pulses of the opto laser are played on one digital line (PulseOutput), on the same line pulses.
 
-Not yet run on a rig. CHECK there: that the board keeps the amplitude when the task takes over its output, and that the
+On rig4 only resonance() and pulses_per_second() have run. CHECK there: that the board keeps the amplitude when the task takes over its output, and that the
 first line of a frame in the digitizer is the first sample here.
 """
 
@@ -132,6 +133,7 @@ class NiResonant(Scanner):
         self.piezo_at = None  # V, None: not known
         self.first_layer_v, self.layered = 0.0, False
         self.is_open = True  # the shutter; not known at first
+        self.swinging_v = None  # amplitude of the resonant scanner, None: not known
 
     def _ao(self, name):
         return f"{self.s['device']}/{self.s[name]}"
@@ -146,12 +148,12 @@ class NiResonant(Scanner):
         self.check_identity(product)
         self.label = f"NI {product} ({self.s['device']})"
         self.connected = True
-        do_all(self._opto_dark, self.stop)
+        do_all(self._opto_dark, self.stop, lambda: self.resonance(False))
 
     def close(self):
         try:
             if self.connected:
-                do_all(self.stop, self._opto_dark)
+                do_all(self.stop, self._opto_dark, lambda: self.resonance(False))
         finally:
             self.connected = False
 
@@ -200,8 +202,8 @@ class NiResonant(Scanner):
         if self.s["piezo"]:  # without layers it stands at the offset
             self._put_piezo(float(wave["piezo"][0]) if "piezo" in wave else plan.piezo_v[0])
         amplitude = float(self.s["resonant_amplitude_v"]) / plan.zoom  # CHECK that the field follows the voltage in proportion
-        self._volts(["resonant_amplitude", "galvo_y"], [amplitude, wave["galvo_y"][0]])
-        time.sleep(float(self.s["resonant_start_ms"]) / 1000)  # until it swings fully; the shutter is still closed
+        self._volts(["galvo_y"], [wave["galvo_y"][0]])
+        self._swing(amplitude)
         names = ["galvo_y", "resonant_amplitude"] + (["piezo"] if "piezo" in wave else [])
         n = len(wave["galvo_y"])
         data = np.stack([wave.get(k, np.full(n, amplitude)) for k in names])
@@ -219,6 +221,34 @@ class NiResonant(Scanner):
         if pulses is not None:
             self.output = PulseOutput(self.s, pulses)
             self.output.start()
+
+    def resonance(self, is_on):
+        """Only the resonant scanner. Galvo, piezo and shutter stay as they are."""
+        volts = float(self.s["resonant_amplitude_v"]) if is_on else 0.0
+        if not 0 <= volts <= float(self.s["resonant_limit_v"]):
+            raise RuntimeError("scanner.resonant_amplitude_v is outside 0 to scanner.resonant_limit_v.")
+        self._swing(volts)
+
+    def _swing(self, volts):
+        if volts == self.swinging_v:
+            return
+        self.swinging_v = None
+        self._volts(["resonant_amplitude"], [volts])
+        if volts:
+            time.sleep(float(self.s["resonant_start_ms"]) / 1000)  # until it swings fully; the shutter is still closed
+        self.swinging_v = volts
+
+    def pulses_per_second(self, terminal, seconds=1.0, counter="ctr0"):
+        """Counts the pulses on a terminal of the board: finds the one that gets the line pulses."""
+        import nidaqmx
+        with nidaqmx.Task() as t:
+            c = t.ci_channels.add_ci_count_edges_chan(f"{self.s['device']}/{counter}")
+            c.ci_count_edges_term = f"/{self.s['device']}/{terminal}"
+            t.start()
+            first, begin = t.read(), time.perf_counter()
+            time.sleep(seconds)
+            last, end = t.read(), time.perf_counter()
+        return (last - first) / (end - begin)
 
     def _put_piezo(self, volts):
         if volts != self.piezo_at:
@@ -243,7 +273,7 @@ class NiResonant(Scanner):
         finally:
             # the beam moves until the blade is closed: it never stands still on the sample
             do_all(lambda: self.set_shutter(False), self._end_task,
-                   lambda: self._volts(["galvo_y", "resonant_amplitude"], [float(self.s["galvo_park_v"]), 0.0]), self._piezo_back)
+                   lambda: self._volts(["galvo_y"], [float(self.s["galvo_park_v"])]), self._piezo_back)
 
     def _end_task(self):
         task, self.task = self.task, None

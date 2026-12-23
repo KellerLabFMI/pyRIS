@@ -1,7 +1,7 @@
 """Stack IDs: one small file per number in a folder that all setups share (on the NAS).
 
-  <folder>/1000/1000000.json ... 1000999.json
-  <folder>/1001/1001000.json ...
+  <folder>/350/350000.json ... 350999.json
+  <folder>/351/351000.json ...
 
 Taking a number is creating its file with "create it, but fail if it exists". The file server does this in one step, so
 only one program can get a number, whatever the others do at that moment; there is no lock that could stay behind. The

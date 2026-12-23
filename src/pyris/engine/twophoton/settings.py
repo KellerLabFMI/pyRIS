@@ -9,7 +9,7 @@ TWOPHOTON: dict = {
     "save_folder": "data",
     "stack_id_folder": "",
     "test_stack_id_folder": "data/stackid_test",
-    "stack_id_first": 1000000,
+    "stack_id_first": 350000,
     "current_stack_id_file": "data/current_stackid.json",
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
@@ -50,7 +50,7 @@ TWOPHOTON: dict = {
         "galvo_park_v": 0.0,
         "galvo_limit_v": 5.0,
         "shutter_open_ms": 20,  # waited after opening it, and after closing it before the beam stops moving
-        "resonant_start_ms": 500,  # until the resonant scanner swings fully; the shutter opens after it
+        "resonant_start_ms": 500,  # until the resonant scanner swings fully, when it is turned on; it then stays on until the program closes
         "no_frames_s": 3.0,  # without a frame for so long the scan is ended and the shutter closed
         "opto_line": "",  # digital line to the TTL input of the opto laser; hardware timed, for example port0/line1
         "opto_counters": ["", ""],  # two free counters of the board: they place the light in the turn-round of every line
@@ -67,10 +67,14 @@ TWOPHOTON: dict = {
         "resource": "RIO0",
         "bitfile": "",  # path of the FPGA bitfile on this computer; it is not part of this repository
         "signature": "",
+        # "samples" are counted as the FPGA program does: one per cycle of its 200 MHz clock, in which 4 values of the 800 MS/s arrive
         "start_delay": 2512,  # samples from the line trigger to the first pixel; brings the two directions in line
-        "samples_per_pixel": 32,
-        "sample_rate_mhz": 800.0,
-        "packing": "",  # interleaved | two_int16: how the FPGA puts two channels into its 32 bit FIFO
+        "samples_per_pixel": 4,
+        "sample_rate_mhz": 200.0,
+        "shutter_after_ms": 0,  # from the start of the card to the opening of the shutter: without line pulses the y galvo stands still
+        "startup_delay": None,  # register StartupDelay; None: left as the bitfile has it
+        "data_scaling": None,  # the numbers of the FIFO are divided by this before they become 16 bit pixels
+        "packing": "",  # interleaved | two_int16: how the FPGA puts its two channels into its 32 bit FIFO
         "cosine": [],  # coefficients of the 80 MHz filter
         "sine": [],
         "buffer_s": 2.0,
@@ -80,8 +84,8 @@ TWOPHOTON: dict = {
         {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0},
     ],
     "detector": {
-        "volts_at_100": 0.9,  # Hamamatsu H7422: control voltage 0 to 0.9 V
-        "max_percent": 90.0,
+        "volts_at_100": 1.0,  # as in Iris
+        "max_percent": 90.0,  # Hamamatsu H7422: control voltage 0 to 0.9 V
     },
     "imaging_laser": {
         "name": "Tuneable laser",

@@ -68,7 +68,7 @@ class Scanner(Device):
     problem = ""  # why it cannot go on; the acquisition then ends
 
     def start(self, plan, pulses=None) -> None:
-        """Resonance on, galvo and piezo armed: they move with the first line of the digitizer. pulses (opto.Pulses): of the
+        """Resonance on if it is not yet, galvo and piezo armed: they move with the first line of the digitizer. pulses (opto.Pulses): of the
         opto laser, counted from that line on; dark before, after, and without them."""
         raise NotImplementedError
 
@@ -76,12 +76,16 @@ class Scanner(Device):
         raise NotImplementedError
 
     def stop(self) -> None:
-        """Shutter closed, opto laser dark, galvo parked, resonance off."""
+        """Shutter closed, opto laser dark, galvo parked. The resonance stays on until close(): the animal must not hear when
+        a scan starts, and the scanner needs no time to warm up."""
+        raise NotImplementedError
+
+    def resonance(self, is_on: bool) -> None:
         raise NotImplementedError
 
     def close(self) -> None:
         if self.connected:
-            self.stop()
+            do_all(self.stop, lambda: self.resonance(False))
         super().close()
 
 

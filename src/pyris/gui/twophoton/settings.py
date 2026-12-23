@@ -15,7 +15,7 @@ def sections(cfg: dict) -> list[tuple]:
     for k, d in enumerate(cfg["detectors"]):
         detectors += [F(("detectors", k, "name"), f"Detector {k + 1}: name", tip="Shown with the channel in brackets"),
                       F(("channels", k, "suffix"), f"Detector {k + 1}: channel",
-                        tip="Shown in brackets, and the end of the file names (S1-T1000000_ch525.bin): letters, digits and -. "
+                        tip="Shown in brackets, and the end of the file names (S1-T350000_ch525.bin): letters, digits and -. "
                             "The colour follows the number until you choose one."),
                       F(("detectors", k, "gain_line"), f"{d['name']}: gain output"),
                       F(("detectors", k, "on_line"), f"{d['name']}: on/off line")]

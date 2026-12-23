@@ -77,7 +77,7 @@ def test_piezo_outside_its_limits_is_refused(cfg):
     assert make_plan(cfg).piezo_v == (2.5,)  # one layer: the amplitude does not count
 
 
-@pytest.mark.parametrize("offset", [-40, -7, 0, 12, 60])
+@pytest.mark.parametrize("offset", [-5, -1, 0, 2, 7])
 def test_line_offset_is_measured(cfg, offset):
     from pyris.drivers.digitizer.simulated import SimulatedDigitizer
     cfg["simulation"].update(speed=1000, tissue_at=[0, 0, -150, 0])
@@ -88,7 +88,7 @@ def test_line_offset_is_measured(cfg, offset):
     image = np.mean([d.read(1)[1][0] for _ in range(4)], axis=0)
     shift, sure = line_shift(image[cfg["scan"]["flyback_lines"] + 1:], 1)
     assert sure > 0.25
-    assert abs(offset + shift * cfg["digitizer"]["samples_per_pixel"] / 2) <= 2
+    assert abs(offset + shift * cfg["digitizer"]["samples_per_pixel"] / 2) <= 0.5
 
 
 def test_every_second_line_is_turned():

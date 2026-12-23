@@ -330,13 +330,13 @@ reads out faster and gives more light. Full frame needs an exposure longer than 
 Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in `rig.yaml` (Settings, General):
 
 ```
-<folder>/1000/1000000.json ... 1000999.json
-<folder>/1001/1001000.json ...
+<folder>/350/350000.json ... 350999.json
+<folder>/351/351000.json ...
 ```
 
 - Taking a number is creating its file, which the NAS allows only once per name. So no two setups get the same number, and
   no lock can be left behind. The file says which setup, computer and user took it, and when.
-- The numbers start at 1000000 (`stack_id_first`) in an empty folder. **Never delete these files**, or numbers are given out
+- The numbers start at 350000 (`stack_id_first`, the same for all setups) in an empty folder. **Never delete these files**, or numbers are given out
   again. All setups must use the same folder, not synchronised copies of it.
 - pyRIS does not make the folder itself. If it cannot be reached, or does not answer within 15 s, no recording starts. There
   are no spare numbers on the computer for that case yet.
@@ -348,7 +348,7 @@ Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in `
 setup): the stack IDs of the running recording, one for each of its files so far.
 
 ```
-{"stack_ids": [1000000, 1000001], "recording": "S1-T1000000", "setup": "rig1-wf-2c", "written": "2026-12-22T22:31:04.512+01:00"}
+{"stack_ids": [350000, 350001], "recording": "S1-T350000", "setup": "rig1-wf-2c", "written": "2026-12-22T22:31:04.512+01:00"}
 ```
 
 The first number is there before the recording trigger rises for the first time, each next one before it rises again. So

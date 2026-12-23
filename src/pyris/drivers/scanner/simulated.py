@@ -20,3 +20,6 @@ class SimulatedScanner(Scanner):
 
     def stop(self):
         self._tell(shutter=0)
+
+    def resonance(self, is_on):
+        pass

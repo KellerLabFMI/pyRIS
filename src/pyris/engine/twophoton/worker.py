@@ -278,9 +278,15 @@ class Run:
         self.display.start()
         self.digitizer.pulses = self.job.get("pulses")
         self.scanner.start(self.plan, self.job.get("pulses"))
-        self.scanner.set_shutter(True)
         self.digitizer.set_line_offset(self.job.get("line_offset", 0))
+        wait = float(self.scanner.cfg["digitizer"]["shutter_after_ms"]) / 1000
+        self.waited = bool(wait)
+        if not wait:
+            self.scanner.set_shutter(True)
         self.digitizer.start(self.plan)
+        if wait:  # the card gives no line pulse yet, so the beam would stand on one line of the sample
+            time.sleep(wait)
+            self.scanner.set_shutter(True)
         self._last = time.monotonic()
 
     def arm(self, s: dict) -> None:
@@ -327,6 +333,8 @@ class Run:
         waiting = self.digitizer.waiting()
         if got is not None:
             i, frame = got
+            if self.next == 0 and waiting > 2 and self.waited:  # they came before the shutter opened
+                self.tell("error", f"The first {waiting} frames are dark: the card started sooner than expected (digitizer.shutter_after_ms).")
             for k in range(self.next, i):
                 self._save(k, None)
             self._save(i, frame)
@@ -339,13 +347,13 @@ class Run:
                 self._mean_of(i, frame)
         elif time.monotonic() - self._last > self.no_frames_s:
             raise RuntimeError(f"no image came for {self.no_frames_s:g} s. Check the resonant scanner and its line trigger.")
-        if self.scanner.problem:
-            raise RuntimeError(self.scanner.problem)
         if self.writer is not None and self.writer.error:
             raise RuntimeError(self.writer.error)
         now = time.perf_counter()
         if now - self._t > 0.1:
             self._t = now
+            if self.scanner.problem:  # asks the board, so not for every frame
+                raise RuntimeError(self.scanner.problem)
             self.progress(waiting)
 
     def progress(self, waiting=0):

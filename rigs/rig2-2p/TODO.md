@@ -20,10 +20,13 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 **To find out or measure**
 
-- [ ] FPGA (PXIe-7965R with NI 5772): path of the bitfile, and whether its licence (CC BY-SA 3.0) and authors allow its use here; how two
-      channels share one FIFO word (`digitizer.packing`); the filter coefficients (`cosine`, `sine`). The FPGA code or the
-      person who wrote it can tell
-- [ ] Terminal of the NI board that gets the line pulses (`scanner.line_clock_in`)
+- [ ] FPGA (PXIe-7965R with NI 5772): path of the bitfile, and whether its licence (CC BY-SA 3.0) and authors allow its use here.
+      Is it still the one of Iris r289 (June 2020)? The program compares its signature. If it is a newer one: a new signature, and
+      check packing, samples per pixel, start-up delay and filter in `devices/` against its source
+- [ ] FPGA: packing, samples per pixel, start-up delay and filter were read from the source of Iris (`Drivers/FPGA/5772_DFT_2ch.vi` and
+      `D_FPGA_5772_2ch.vi`), not measured. First test with the laser shutter closed: 750 pixels should take 15 µs of a line
+- [ ] Terminal of the NI board that gets the line pulses (`scanner.line_clock_in`). Iris names /Dev2/PFI1 and
+      /Dev2/PFI2 and connects one to the other; which one clocks the galvo was not settled from its code
 - [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and
       the lines it needs to fly back (`scan.flyback_lines`)
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two

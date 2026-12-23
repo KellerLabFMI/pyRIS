@@ -1,6 +1,6 @@
 # Setup rig4-2p. Two-photon. It runs with simulated devices until TODO.md beside this file is worked through.
 # Every setting with its explanation: src/pyris/engine/twophoton/settings.py; what is not said here has its value there.
-# The lines, ports and start values below are those of the lab's present program (Iris, settings file of November 2019).
+# The lines, ports and start values below are those of the lab's present program (Iris, settings file of its PC, 2026-12-23).
 # CHECK each of them on the setup before `ready` is set to true.
 rig:
   title: Two-photon
@@ -28,7 +28,7 @@ scanner:
   resonant_amplitude: ao2
   piezo: ao3
   shutter_line: port0/line0
-  line_clock_in: ""  # terminal of Dev2 on which the line pulses of the FPGA arrive
+  line_clock_in: /Dev2/PFI0  # daq_ch.line_galvo_clock of the present program
   resonant_amplitude_v: 4.5
 
 piezo:
@@ -36,16 +36,14 @@ piezo:
   retrace_lines: 150
 
 acquisition:
-  piezo_amplitude_v: 8.0  # first to last layer, as in the present program
+  piezo_amplitude_v: 8.0  # first to last layer; the present program is set to 11, see TODO.md
   piezo_offset_v: 0.0
 
 digitizer:
-  resource: RIO0
+  resource: PXI1Slot4  # as in the present program (D_FPGA_5772_2ch.vi for the 7975R). CHECK in NI MAX
   bitfile: ""  # path on this PC
-  start_delay: 2540
-  packing: ""
-  cosine: []
-  sine: []
+  start_delay: 2538
+  buffer_s: 13.5  # memory of the PC that the card fills by DMA, 1.9 GB. Iris asks for 500 million numbers there, 13.9 s
 
 detectors:
   - {name: PMT 1, gain_line: PMTCrtl/ao0, on_line: PMTCrtl/port0/line0, default_percent: 50}
@@ -65,6 +63,10 @@ power_meter:  # Thorlabs PM100D
 
 stage:
   com_port: COM3
+  axes:  # motors and counts per µm as in the lab's LabVIEW program (moveAbsMCM5000.vi). Travel and directions: not measured yet
+    x: {motor: 1, counts: 25.6}
+    y: {motor: 2, counts: 25.6}
+    z_fine: {motor: 3, counts: 25.6}
 
 laser:
   com_port: ""  # empty: found by itself
