@@ -852,6 +852,28 @@ def twophoton_scan_head(shots: Path) -> None:
         p.close()
 
 
+def auxrec(shots: Path) -> None:
+    """rig4-aux: the auxiliary recorder during its third recording."""
+    from pyris.engine.auxrec.engine import AuxRecEngine
+    from pyris.engine.config import load_config
+    from pyris.gui.auxrec.window import AuxRecWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-aux" / "rig.yaml")
+    cfg.update(_simulate=True, save_folder=str(WORK / "aux"), test_stack_id_folder=str(WORK / "aux_ids"))
+    cfg["simulation"].update(first_s=2, high_s=5, period_s=8)
+    w = AuxRecWindow(AuxRecEngine(cfg))
+    w.show()
+    try:
+        until(lambda: len(w.engine.recordings) == 2 and w.engine.state == "recording" and w.engine.saved_s > 3, "the recordings")
+        w.folder_edit.setText("D:/RawData")  # shown only
+        pump(0.3)
+        w.grab().save(str(shots / "auxrec_record.png"))
+    finally:
+        w._may_close = True
+        w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
+        w.close()
+        w.deleteLater()
+
+
 def twophoton(shots: Path) -> None:
     """rig2-2p: recording, z series with both channels in one image, opto stimulation, and a reference found again."""
     from pyris.engine.opto import make_sequence
@@ -948,7 +970,7 @@ def shutter(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", lambda rig: None, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
+WINDOWS = {f.__name__: f for f in (auxrec, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
                                    twophoton_scan_head)}
 PARTS = (*PROGRAMS, *WINDOWS)
 

@@ -1,0 +1,85 @@
+"""The window of the auxiliary recorder, with simulated devices."""
+
+import copy
+import time
+
+import pytest
+
+from pyris.engine.auxrec.engine import AuxRecEngine
+from pyris.engine.auxrec.settings import AUXREC
+
+
+@pytest.fixture
+def window(tmp_path):
+    from PySide6 import QtWidgets
+
+    from pyris.gui.auxrec.window import AuxRecWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    cfg = copy.deepcopy(AUXREC)
+    cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
+               _path=str(tmp_path / "rig.yaml"))
+    cfg["simulation"].update(first_s=1.5, high_s=6.0, period_s=12.0, speed=4.0)
+    w = AuxRecWindow(AuxRecEngine(cfg))
+    w.show()
+
+    def until(done, seconds=15):
+        end = time.monotonic() + seconds
+        while not done():
+            assert time.monotonic() < end, "took too long"
+            app.processEvents()
+            time.sleep(0.003)
+    w.until = until
+    yield w
+    w._may_close = True
+    w.close()
+    w.deleteLater()
+    app.processEvents()
+
+
+def test_it_listens_by_itself_and_says_whether_it_saves(window):
+    w = window
+    w.until(lambda: w.state_shown() == ("idle", "Listening, not saving"))
+    assert not w.listen_btn.isEnabled() and w.stop_btn.isEnabled()
+    w.until(lambda: w.state_shown() == ("active", "Recording") and "S1-T1 " in w.counter.text())
+    before = w.engine.saved_s
+    w.until(lambda: w.engine.saved_s > before)
+    w.until(lambda: w.table.rowCount() == 1)
+    assert w.table.item(0, 1).text() == "S1-T1" and w.table.item(0, 2).text() == "8.0"
+    assert w.problem_text() == ""
+
+
+def test_stop_asks_first_and_a_problem_stays_on_screen(window, monkeypatch):
+    from PySide6 import QtWidgets
+    w = window
+    w.until(lambda: w.engine.state == "recording")
+    answer = ["Go on recording"]
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda box: 0)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton",
+                        lambda box: next(b for b in box.buttons() if b.text() == answer[0]))
+    w._stop()
+    assert w.engine.state == "recording"
+    answer[0] = "End recording"
+    w._stop()
+    w.until(lambda: w.engine.recordings and w.state_shown()[1] == "Not listening")
+    w.until(lambda: "before the signal went low" in w.problem_text())
+
+
+def test_channels_are_kept_for_the_next_start(window, tmp_path):
+    from pyris.engine.config import load_config
+    (tmp_path / "rig.yaml").write_text("rig: {engine: auxrec}\n")
+    w = window
+    page = w.pages.widget(1)
+    page._add()
+    page.apply()
+    assert "no name" in page.msg.text()
+    page.table.item(2, 0).setText("Lick")
+    page.table.item(2, 1).setText("ai5")
+    page.trigger.setCurrentText("Lick")
+    page.apply()
+    assert "Restart" in page.msg.text()
+    w.pre_s.setValue(2.5)
+    w.engine.save_settings()  # as when the window is closed: must not bring the old trigger back
+    cfg = load_config(tmp_path / "rig.yaml")
+    assert [c["name"] for c in cfg["channels"]] == ["shutter", "Running", "Lick"] and cfg["trigger"]["channel"] == "Lick"
+    assert cfg["recorder"] == {"pre_s": 2.5, "post_s": 1.0}
+    assert len(w.cfg["channels"]) == 2  # the running program keeps what it opened
