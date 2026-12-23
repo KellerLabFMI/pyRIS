@@ -18,7 +18,7 @@ import numpy as np
 
 from .register import ANGLES, Comparer, Match, Picture, best_depth, move_for, turned
 from .rois import load_rois
-from .stage import Location
+from .stage import Location, depth
 from .stagejob import Cancelled, StageJob, pixel_um
 
 
@@ -53,6 +53,11 @@ class Anchor:
         x, y = turned(self.angle, None) @ [d.get("x", 0.0), d.get("y", 0.0)]
         d = {**d, **{a: v for a, v in (("x", x), ("y", y)) if a in d}}
         return {a: self.now[a] + v for a, v in d.items() if a in self.now}
+
+
+def deeper(record: dict, by: float) -> dict:
+    """What is recorded at a place (tour.py), with its z series moved by this."""
+    return {**record, **{k: record[k] + by for k in ("start_um", "stop_um") if record.get(k) is not None}}
 
 
 class Finder(StageJob):
@@ -122,7 +127,7 @@ class Finder(StageJob):
             return []
         at = f["stage"]["position"]
         out = [Location(f["path"].name.removesuffix("_rois.json"), at, f["saved"][:16])]
-        out += [Location(d["name"], d["at"], d.get("saved", ""), d.get("mouse", "")) for d in f["stage"].get("locations") or []]
+        out += [Location(d["name"], d["at"], d.get("saved", ""), d.get("mouse", ""), None, d.get("record") or {}) for d in f["stage"].get("locations") or []]
         out += [Location(*x) for x in self._others]
         m = f["stage"].get("px_per_um") or (None if self.px_per_um is None else self.px_per_um.tolist())
         if m is not None and "x" in at and "y" in at:
@@ -132,7 +137,8 @@ class Finder(StageJob):
                 out.append(Location(f"ROI {r.name}", {**at, "x": at["x"] + float(x), "y": at["y"] + float(y)}, f["saved"][:16]))
         if self.anchor is None:
             return out
-        return [Location(p.name, self.anchor.present(p.at), p.saved, p.mouse) for p in out]
+        return [Location(p.name, at, p.saved, p.mouse, None, deeper(p.record, depth(at) - depth(p.at)))
+                for p, at in ((p, self.anchor.present(p.at)) for p in out)]
 
     def to_go(self) -> dict:
         """From the present position to the place that was measured, in µm. It gets smaller while the stage moves there."""

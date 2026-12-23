@@ -102,6 +102,10 @@ What differs from the widefield window:
 - **Acquisition**: time series, z series, or both (whole stacks repeated, or a time series at each depth), with 1 to 4 piezo
   layers. Start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the
   depth. Long recordings continue in a new file after 5 minutes, or the time you enter.
+- **At several locations**: a table under the images with one line for each saved location. Tick those to record at and give each its own
+  recording (time series, z series, repeated stacks, or a time series at each depth) with its duration or z start and stop, laser power and
+  PMT gain; `15 to 25` follows the depth. *Record* sends the stage to one after the other, for as many rounds as you like. Each place gets
+  its own stack ID and files, and its `.ini` and `_acq.json` say which location it is and where it lies.
 - **Piezo and lines**: number of piezo layers, amplitude (volts from the first to the last layer) and offset (volts of the first
   layer; with one layer the piezo is off and stands there). Volts outside the limits of the setup are refused. *Line offset* brings the
   two scan directions in line, by hand or with *Measure*, also during live view.
@@ -126,7 +130,7 @@ What differs from the widefield window:
   *Calibrate* is needed once: it measures how the image moves with the stage.
 - **PSF** (point spread function): with fluorescent beads of a known size, for a later deconvolution. *Show beads* scans a field that is 8 times
   smaller, *Measure PSF* takes a stack in fine z, finds the beads that lie alone and fits their width in x, y and z, with the size
-  of the bead taken out. Each measurement is stored at once with its images, an averaged PSF as TIFF (opens in ImageJ with its size in µm) and all
+  of the bead taken out. Each measurement is stored at once with its images, an averaged PSF as TIFF (opens in ImageJ with its size in µm) and as `.bin`, and all
   settings. The page has a log of all measurements and says when the last one was made; every recording names the PSF that was
   valid for it in its `_acq.json`.
 - **Recording comes first**: live images and traces pause when frames wait to be saved; only the display skips frames. In the
@@ -357,14 +361,15 @@ Two-photon (one pair of `.bin` and `.ini` per channel, the format of the present
 | File | Content |
 |---|---|
 | `_ch525.bin`, `_ch610.bin` | movies, with the lines of the flyback |
-| `_ch525.ini`, `_ch610.ini` | settings, existing keys as before; those of pyRIS start with `pyris.` |
+| `_ch525.ini`, `_ch610.ini` | settings, existing keys as before; those of pyRIS start with `pyris.`: also the stage position, and the location if it was one of several |
 | `_acq.json` | everything: plan, depths, laser power and gain, stage positions, devices, result of the frame checks |
 | `_frames.csv` of each movie | only when frames were lost: which ones. A blank frame is in the place of each, so the times stay right |
 | `_rois.json`, `_ref_ch525.png`, `_ref_ch610.png` | ROIs, saved locations and stage position; the mean image of each channel (and piezo layer) as 16-bit PNG |
 | `_stim.csv`, `_opto.yaml` | only with opto stimulation: every pulse with its time, frame and line; the plan |
 
 A PSF measurement has a folder of its own, `data/psf/<date>_<time>` (Settings, *PSF*): `psf_measured.tif` (average of the beads, still with the
-size of the bead in it), `psf_fitted.tif` (the fitted Gaussian, without it), `stack_<channel>.tif` (the raw images) and `psf.json`. `psf_log.csv` beside
+size of the bead in it), `psf_fitted.tif` (the fitted Gaussian, without it), `stack_<channel>.tif` (the raw images) and `psf.json`.
+The two PSFs are also there as `.bin` with an `.ini`, one frame per depth, for `load_bin`: whole numbers, which divided by `pyris.scale` give the values of the TIFF. `psf_log.csv` beside
 them has one line per measurement.
 
 Compress widefield movies afterwards, or restore a `.wid`:

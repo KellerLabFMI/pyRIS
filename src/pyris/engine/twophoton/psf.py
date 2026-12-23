@@ -8,6 +8,7 @@ Everything is stored at once, in a folder of its own for each measurement (<psf.
   psf.json            all numbers: widths, beads, laser, objective, zoom, depths
   psf_measured.tif    average of the beads: x, y, z; its sum is 1. The size of the beads is still in it
   psf_fitted.tif      the Gaussian that was fitted, without the size of the beads and without noise
+                      both also as .bin with an .ini, one frame for each depth, times pyris.scale
   stack_<channel>.tif the mean images of every depth, to evaluate them in another way
 
 psf_log.csv in <psf.folder> has one line for each measurement. It is written anew from the psf.json files each time.
@@ -29,6 +30,7 @@ from ... import drivers
 from ..config import resolve_path, rig_name
 from ..files import check_disks
 from . import beads
+from .binfile import BinWriter, write_ini
 from .register import Picture
 from .scan import zoomed_plan
 from .settings import pmt_name
@@ -45,6 +47,21 @@ def write_stack(path, stack: np.ndarray, um_zyx) -> None:
     dz, dy, dx = um_zyx
     tifffile.imwrite(path, stack.astype(np.float32), imagej=True, resolution=(1 / dx, 1 / dy),
                      metadata={"axes": "ZYX", "spacing": float(dz), "unit": "um"})
+
+
+def write_bin(path, stack: np.ndarray, um_zyx) -> None:
+    """The same as a .bin with its .ini, as the recordings are: one frame for each depth. A .bin has whole numbers only, so the
+    values are multiplied: divided by pyris.scale they are those of the TIFF again, to 0.002 % of the highest."""
+    scale = 32000 / float(np.abs(stack).max())
+    out = BinWriter(path, stack.shape[1:])
+    try:
+        for a in stack:
+            out.write(np.rint(a * scale).astype(np.int16))
+    finally:
+        out.close()
+    dz, dy, dx = um_zyx
+    write_ini(Path(path).with_suffix(".ini"), {"name": Path(path).stem, "piezo.nbrlayers": 1, "pyris.scale": float(scale), "pyris.depths": len(stack),
+              "pyris.z_step_um": float(dz), "pyris.um_per_px_y": float(dy), "pyris.um_per_px_x": float(dx)})
 
 
 class PsfLog:
@@ -271,6 +288,8 @@ class PsfMeasurement(StageJob):
             for name, a in (("psf_measured", found.psf), ("psf_fitted", found.fitted)):
                 files[name] = f"{name}.tif"
                 write_stack(folder / files[name], a, found.grid_um)
+                files[f"{name}_bin"] = f"{name}.bin"
+                write_bin(folder / files[f"{name}_bin"], a, found.grid_um)
         laser, power, gains = now["imaging_laser"], now["power"], now["detector"].get("gain") or []
         entry = {
             "id": folder.name, "measured": time.strftime("%Y-%m-%d %H:%M:%S"), "rig": rig_name(e.cfg),

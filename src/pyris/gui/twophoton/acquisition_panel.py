@@ -62,6 +62,13 @@ class AcquisitionPanel(theme.Panel):
         self.types["time_z"].setToolTip("Stacks that are repeated, or a time series at every depth")
         v.addLayout(theme.side_by_side(*self.types.values()))
 
+        self.across = QtWidgets.QPushButton("At several locations")
+        self.across.setCheckable(True)
+        self.across.setIcon(theme.own_icon("locations"))
+        self.across.setToolTip("Open a table under the images: at which saved locations to record, and what at each of them. The stage goes to one, "
+                               "records there, and goes on to the next.")
+        v.addWidget(self.across)
+
         # ---- time
         self.duration = _number(0.1, 86400, a["duration_s"], " s")
         self.duration_cell = theme.form_field("Duration", self.duration)
@@ -267,6 +274,12 @@ class AcquisitionPanel(theme.Panel):
 
     # ------------------------------------------------------------------ state
     def show_plan(self, scan, plan):
+        if self.across.isChecked():
+            self.words.setText("For new locations, see the table",
+                               detail="The table below the images says what is recorded. A new location gets the settings from here, and Take "
+                                      "present gives them to the selected ones.")
+            self.status.set_rows([])
+            return
         if scan is None:
             self.words.setText("")
         else:
@@ -281,13 +294,13 @@ class AcquisitionPanel(theme.Panel):
         self.status.set_rows([("error", e) for e in plan.errors] + [("warning", w) for w in plan.warnings])
 
     def update_state(self):
-        free = self.engine.state != "recording"
+        free = self.engine.state != "recording" and not self.engine.tour.busy
         there = self.engine.links["stage"].connected
         for key in PLACES:
             known = self._absolute(key) is not None
             self.set_btns[key].setEnabled(free and there and (key != "middle" or known))
             self.go_btns[key].setEnabled(free and there and known)
-        for w in (*self.types.values(), self.duration, self.max_file, *self.at.values(),
+        for w in (*self.types.values(), self.across, self.duration, self.max_file, *self.at.values(),
                   self.step, self.frames, self.depth_s, self.order, self.repeats, self.interval,
                   self.comp_power, self.comp_gain, self.go_back, self.comp_box):
             w.setEnabled(free)

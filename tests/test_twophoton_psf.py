@@ -10,6 +10,7 @@ import pytest
 import tifffile
 
 from pyris.engine.twophoton import beads
+from pyris.engine.twophoton.binfile import BinReader, read_ini
 from pyris.engine.twophoton.engine import TwoPhotonEngine
 from pyris.engine.twophoton.psf import PsfLog
 from pyris.engine.twophoton.scan import make_plan, waveforms, zoomed_plan
@@ -149,6 +150,11 @@ def test_measurement_log_and_recording(engine, tmp_path):
     folder = tmp_path / "psf" / "simulated" / r["id"]  # apart from measurements with real devices
     d = json.loads((folder / "psf.json").read_text(encoding="utf-8"))
     assert d["objective"] == "16x" and d["note"] == "first" and d["wavelength_nm"] == 930 and len(d["z_um"]) == 17
+    for name in ("psf_measured", "psf_fitted"):  # the .bin holds the same as the TIFF
+        ini, b, want = read_ini(folder / f"{name}.ini"), BinReader(folder / f"{name}.bin"), tifffile.imread(folder / f"{name}.tif")
+        got = np.stack([b.frame(i) for i in range(b.n)]) / float(ini["pyris.scale"])
+        assert got.shape == want.shape and np.abs(got - want).max() < 2e-5 * want.max()
+        assert [float(ini[f"pyris.{k}"]) for k in ("z_step_um", "um_per_px_y", "um_per_px_x")] == pytest.approx(d["psf_grid_um"])
     with tifffile.TiffFile(folder / "psf_measured.tif") as t:
         assert t.asarray().shape == e.psf.images["measured"].shape and t.imagej_metadata["spacing"] == pytest.approx(1, abs=0.05)
         assert t.imagej_metadata["unit"] == "um"

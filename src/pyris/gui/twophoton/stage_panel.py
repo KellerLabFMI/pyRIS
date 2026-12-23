@@ -15,6 +15,7 @@ from labstyle import SIZE, icon
 from ...engine.twophoton.stage import ABOVE, BELOW, StageMap, depth
 from .. import theme
 
+SAVE_TIP = "Save the present location of the stage (all axes), with the present settings for a recording there"
 NAMES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
 
 
@@ -283,6 +284,8 @@ class StagePanel(theme.Panel):
 
 
 class LocationsPanel(theme.Panel):
+    edited = QtCore.pyqtSignal()  # a location of this setup is new, renamed or gone
+
     def __init__(self, engine, problem):
         super().__init__("Saved locations")
         self.engine, self.problem = engine, problem
@@ -317,7 +320,6 @@ class LocationsPanel(theme.Panel):
         v.addWidget(self.table, 1)
         self.save = QtWidgets.QPushButton("Save here")
         self.save.setIcon(theme.own_icon("pin-plus"))
-        self.save.setToolTip("Save the present location of the stage (all axes), with the imaging region")
         self.save.clicked.connect(self._save)
         self.go = QtWidgets.QPushButton("Go to")
         self.go.setIcon(theme.own_icon("go-to"))
@@ -378,12 +380,19 @@ class LocationsPanel(theme.Panel):
         self.fill()
 
     def _save(self):
+        """In the list of a file: its selected place, or all of them, become locations of this setup."""
+        i = self.selected()
         try:
-            self.engine.save_location()
+            if self.own:
+                self.engine.save_location()
+            else:
+                for p in self.map.locations if i is None else [self.map.locations[i]]:
+                    self.engine.keep_location(p)
         except Exception as error:
             return self.problem(str(error))
         self.source.setCurrentIndex(0)
         self.fill(select=len(self.engine.map.locations) - 1)
+        self.edited.emit()
 
     def _renamed(self, item):
         if item.column() == 0:
@@ -392,6 +401,7 @@ class LocationsPanel(theme.Panel):
             except ValueError as error:
                 self.problem(str(error))
             self.fill(select=item.row())
+            self.edited.emit()
 
     def _go(self, _checked=False, only_z=False):
         i = self.selected()
@@ -407,6 +417,7 @@ class LocationsPanel(theme.Panel):
             self.engine.map.remove(i)
             self.table.clearSelection()
             self.fill()
+            self.edited.emit()
 
     def update_state(self):
         e = self.engine
@@ -420,7 +431,10 @@ class LocationsPanel(theme.Panel):
         i = self.selected()
         self.view.show_map(self.map, e.position(), field, i, float(e.cfg["stage"]["plane_um"]))
         ready = e.links["stage"].connected and not e.busy_with
-        self.save.setEnabled(ready)
+        self.save.setText("Save here" if self.own else "Keep" if i is not None else "Keep all")
+        self.save.setToolTip(SAVE_TIP if self.own else "Add the selected place (or all of them) to the locations of this setup, for example to record "
+                             "at them again")
+        self.save.setEnabled(ready and known)
         for b in (self.go, self.go_z):
             b.setEnabled(ready and known and i is not None and e.state != "recording")
-        self.delete.setEnabled(i is not None and self.own)
+        self.delete.setEnabled(i is not None and self.own and not e.tour.busy)

@@ -268,7 +268,7 @@ class OptoPage(OptoTab):
 
     def update_state(self):
         state, link = self.engine.state, self.engine.links["laser"]
-        free = state != "recording"
+        free = state != "recording" and not self.engine.tour.busy
         for w in (self.target_panel, self.et, self.turn, self.live_btn):
             w.setEnabled(free)
         for i in range(self.event_row.count()):

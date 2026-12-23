@@ -23,6 +23,7 @@ class Location:
     saved: str = ""
     mouse: str = ""
     roi: list | None = None  # imaging region
+    record: dict = field(default_factory=dict)  # what is recorded here when several locations are, see tour.py
 
 
 def depth(at: dict) -> float:
@@ -87,7 +88,7 @@ class StageMap:
         self.kept_z = round(float(z), 3)
         self.save()
 
-    def add(self, at: dict, name: str = "", mouse: str = "", roi=None) -> Location:
+    def add(self, at: dict, name: str = "", mouse: str = "", roi=None, record=None) -> Location:
         used = {x.name for x in self.locations}
         name = name.strip()
         if name in used:
@@ -96,7 +97,7 @@ class StageMap:
         while not name or name in used:
             name, n = f"L{n}", n + 1
         out = Location(name, {a: round(float(v), 3) for a, v in at.items()}, time.strftime("%Y-%m-%d %H:%M"), mouse,
-                       list(roi) if roi else None)
+                       list(roi) if roi else None, dict(record or {}))
         self.locations.append(out)
         self.save()
         return out

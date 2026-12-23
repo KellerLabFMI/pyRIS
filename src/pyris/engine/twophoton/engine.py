@@ -41,6 +41,7 @@ from .rois import LiveTraces, moved, save_rois
 from .scan import ScanPlan, line_shift, make_plan, snap_roi, waveforms
 from .settings import pmt_name
 from .stage import StageMap, depth, moves
+from .tour import Tour, present_settings
 from .worker import BinPreview, scan_worker
 
 NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "imaging_laser": "Imaging laser",
@@ -90,6 +91,7 @@ class TwoPhotonEngine:
         self.head = HeadCalibration(self)
         self.finder = Finder(self)
         self.psf = PsfMeasurement(self)
+        self.tour = Tour(self)
         self.traces = LiveTraces()
         self.regions: list[Region] = []  # in pixels of the full field
         self.reference = None  # {"images", "roi"} of loaded ROIs
@@ -290,15 +292,20 @@ class TwoPhotonEngine:
         for job in (self.finder, self.psf):
             if job.busy:
                 raise RuntimeError(f"{job.busy}: wait, or press Stop.")
+        self._not_touring()
+
+    def _not_touring(self):
+        if self.tour.busy and not self.tour.starting:
+            raise RuntimeError(f"{self.tour.busy}: wait, or press Stop.")
 
     @property
     def busy_with(self) -> str:
         """The job that has the stage or the live view for itself, in words."""
-        return self.finder.busy or self.psf.busy or self.head.busy
+        return self.finder.busy or self.psf.busy or self.head.busy or self.tour.busy
 
     def _cancel_jobs(self) -> None:
-        self.finder.cancel()
-        self.psf.cancel()
+        for job in (self.finder, self.psf, self.tour):
+            job.cancel()
 
     def _not_calibrating(self):
         if self.head.busy:
@@ -344,9 +351,15 @@ class TwoPhotonEngine:
     def go_to(self, at: dict, only_z: bool = False) -> None:
         """To a saved place. Its depth is fine + coarse z, and only fine z moves; coarse z stays where the user left it."""
         self._stage_free()
-        stage, now, s = self.links["stage"], self.position(), self.cfg["stage"]
         if only_z:
             at = {a: v for a, v in at.items() if a.startswith("z")}
+        way = self.way_to(at, self.position())
+        self._way = mark = object()
+        threading.Thread(target=self._go_steps, args=(way, mark), name="stage way", daemon=True).start()
+
+    def way_to(self, at: dict, now: dict) -> list[dict]:
+        """The steps of a go-to from `now`. ValueError if it is refused."""
+        stage, s = self.links["stage"], self.cfg["stage"]
         turn = float(at.get("rotation", 0.0)) - now.get("rotation", float(at.get("rotation", 0.0)))
         if abs(turn) > 0.5:  # turning it by itself, close to the animal, is not for a go-to
             raise ValueError(f"That place was saved with the rotation {abs(turn):.1f}° farther to the {'right' if turn > 0 else 'left'}. Go-to "
@@ -366,8 +379,7 @@ class TwoPhotonEngine:
             except ValueError as error:
                 raise ValueError(f"{error} Go-to moves only fine z: change coarse z at the microscope first."
                                  if "z_fine" in step else str(error)) from None
-        self._way = mark = object()
-        threading.Thread(target=self._go_steps, args=(way, mark), name="stage way", daemon=True).start()
+        return way
 
     def _z_now(self) -> float:
         at = self.position()
@@ -453,18 +465,27 @@ class TwoPhotonEngine:
         at = self.position()
         if not at:
             raise RuntimeError("The stage gives no position.")
-        return self.map.add(at, name, self.session.get("mouse_id", ""), self.cfg["acquisition"].get("roi"))
+        return self.map.add(at, name, self.session.get("mouse_id", ""), self.cfg["acquisition"].get("roi"),
+                            {"on": True, **present_settings(self, at)})
+
+    def keep_location(self, place):
+        """A place of the loaded file becomes a saved location of this setup, with what was recorded there if the file says it."""
+        names, name, n = {x.name for x in self.map.locations}, place.name, 2
+        while name in names:
+            name, n = f"{place.name} ({n})", n + 1
+        record = place.record if "kind" in place.record else present_settings(self, place.at)
+        return self.map.add(place.at, name, place.mouse, place.roi, {**record, "on": True})
 
     # ------------------------------------------------------------------ planning, ROIs, display
-    def plan(self) -> tuple[ScanPlan | None, Acquisition]:
-        """What the present settings give; what is wrong with them is in .errors."""
+    def plan(self, settings: dict | None = None) -> tuple[ScanPlan | None, Acquisition]:
+        """What the present settings give, or those of one of several locations (tour.py); what is wrong with them is in .errors."""
         try:
             scan = make_plan(self.cfg)
             waveforms(scan, self.cfg["scanner"], self.cfg["piezo"])
         except ValueError as error:
             return None, Acquisition(self.cfg["acquisition"]["type"], errors=[str(error)])
         nm = max(self._on_the_way(), key=lambda v: mw_at_full(self.cfg["power"], v) or 0)  # the one with the most light
-        plan = plan_acquisition(self.cfg, scan, nm)
+        plan = plan_acquisition(settings or self.cfg, scan, nm)
         if self.has_opto and self.opto_plan.events:
             if plan.uses_z:
                 plan.errors.append("Opto stimulation needs a time series: during a z series the stage moves between the depths. "
@@ -566,6 +587,7 @@ class TwoPhotonEngine:
     def _require_idle(self) -> None:
         if self.state != "idle":
             raise RuntimeError(f"Not possible now ({self.state}).")
+        self._not_touring()
 
     def _begin(self, scan, kind, **job) -> dict:
         self._run += 1
@@ -608,40 +630,53 @@ class TwoPhotonEngine:
                                      "display": self._display(**self._traced(scan))}))
         return job
 
-    def start_recording(self, notes: str = "") -> dict:
+    def check_depths(self, plan: Acquisition, now: dict) -> None:
+        """Can fine z reach all depths of a z series, with coarse z where it is?"""
+        for v in (plan.depths[0], plan.depths[-1]) if plan.uses_z else ():
+            self.links["stage"].driver.check({"z_fine": v - float(now.get("z_coarse", 0.0))})
+
+    @staticmethod
+    def bytes_of(scan: ScanPlan, plan: Acquisition) -> int:
+        return plan.rounds * scan.layers * scan.frame_bytes * scan.channels
+
+    def check_space(self, need: int) -> None:
+        problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need)], float(self.cfg["min_free_disk_gb"]))
+        if problem:
+            raise RuntimeError(problem)
+
+    def start_recording(self, notes: str = "", settings: dict | None = None, place: dict | None = None) -> dict:
+        """settings, place: of one of several locations, see tour.py. The stage is there already."""
         self._require_idle()
         self._not_finding()
         self._not_calibrating()
         if self._way is not None:
             raise RuntimeError("The stage is still on its way: wait, or press Stop stage.")
         self._need("scanner", "digitizer")
-        scan, plan = self.plan()
+        settings = settings or self.cfg
+        scan, plan = self.plan(settings)
         if plan.errors:
             raise ValueError("\n".join(plan.errors))
-        z = self.cfg["zseries"]
+        z = settings["zseries"]
         if plan.uses_z:
             self._need("stage", *(["power"] if z["power_on"] else []), *(["detector"] if z["gain_on"] else []))
             stage = self.links["stage"]
             if "z_fine" not in stage.state["axes"]:
                 raise RuntimeError("The stage has no fine z axis.")
-            coarse = float(self.position().get("z_coarse", 0.0))
-            for v in (plan.depths[0], plan.depths[-1]):
-                stage.driver.check({"z_fine": v - coarse})
-        need = plan.rounds * scan.layers * scan.frame_bytes * scan.channels
-        problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need)], float(self.cfg["min_free_disk_gb"]))
-        if problem:
-            raise RuntimeError(problem)
+            self.check_depths(plan, self.position())
+        self.check_space(self.bytes_of(scan, plan))
         if plan.pulses is not None:
             self._need("laser")
             self.links["laser"].driver.check_power(plan.pulses.power_mw)
-        cfg = copy.deepcopy({k: v for k, v in self.cfg.items() if k != "_pending"})
+        cfg = copy.deepcopy({k: v for k, v in settings.items() if k != "_pending"})
         try:
             if plan.pulses is not None:  # first: no stack ID is used up if the laser does not answer
                 self._arm_opto(plan.pulses)
             names = stackid.in_time(lambda: self._new_files(cfg))
             self._tell_auxiliary(cfg, names["base"], [names["stack"]])
+            if place:
+                place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
             job = self._begin(scan, "record", plan=plan, cfg=cfg, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
-                              opto_plan=copy.deepcopy(self.opto_plan),
+                              opto_plan=copy.deepcopy(self.opto_plan), place=place,
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0, regions=list(self.regions))
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds,
@@ -803,6 +838,12 @@ class TwoPhotonEngine:
                  "first_stack_id": job["parts"][0]["names"]["stack"], "first_frame_in_recording": part["first"],
                  "wavelength_nm": now["imaging_laser"].get("wavelength_nm", 0), "laser_power_percent": now["power"].get("percent", 0),
                  "laser_power_mw": now["power_mw"] if now["power_mw"] is not None else "not measured"}
+        extra.update({f"stage_{a}_{'deg' if a == 'rotation' else 'um'}": round(v, 3) for a, v in now["stage"]["position"].items()})
+        if job["place"]:
+            p = job["place"]
+            extra.update(location=p["name"], location_number=f"{p['number']} of {p['of']}", location_round=f"{p['round']} of {p['of_rounds']}",
+                         location_first_stack_id=p["first_stack_id"], location_x_um=round(p["at"].get("x", 0.0), 3),
+                         location_y_um=round(p["at"].get("y", 0.0), 3), location_z_um=round(depth(p["at"]), 3))
         if job["plan"].uses_z:
             at = 0
             for first in job["plan"].segments:  # the one with which this file begins
@@ -917,6 +958,7 @@ class TwoPhotonEngine:
             "duration_s": round(part["rounds"] / scan.rate_hz, 6), "frames_per_channel": part["rounds"],
             "recording": {"file": part["index"] + 1, "of": len(plan.files), "first_stack_id": job["parts"][0]["names"]["stack"],
                           "first_frame": part["first"], "frames_per_channel": plan.rounds},
+            "location": job["place"],  # one of several, see tour.py
             "acquisition": plan.kind, "scan": {**scan.to_dict(), "line_offset": cfg["acquisition"]["line_offset"]}, "um_per_px": self.finder.um_per_px() or cfg["scan"]["um_per_px"],
             "files": {s: str(p) for s, p in zip(self.channels, names["bin"])},
             "segments": segments, "opto": opto, "zseries": cfg["zseries"] if plan.uses_z else None,
@@ -966,6 +1008,7 @@ class TwoPhotonEngine:
             for text in link.take_errors():
                 self._msg(text, "ERROR")
         self.head.poll()
+        self.tour.poll()
         if self.state == "starting":
             self._check_start()
         elif not self.process.is_alive() and "digitizer" in self.scan_state and "error" not in self.scan_state["digitizer"]:
@@ -1107,7 +1150,7 @@ class TwoPhotonEngine:
 
     def wait_idle(self, timeout_s: float | None = None) -> dict | None:
         end = time.time() + (timeout_s or 1e9)
-        while self.state != "idle":
+        while self.state != "idle" or self.tour.busy:
             self.poll()
             if time.time() > end:
                 raise TimeoutError("Still running.")

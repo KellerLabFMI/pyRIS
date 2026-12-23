@@ -647,6 +647,22 @@ degree is 1.7 µm at 1 mm, and a tilt of the tissue is not corrected: measure ag
 On simulated tissue x and y are right to about 0.2 µm and z to about 0.6 µm (`tests/test_twophoton_*.py`). In a mouse it depends
 on movement, brightness and how much the cells have changed; this has not been tested.
 
+**Several locations** (`tour.py`, `gui/twophoton/tour_panel.py`). Each saved location has a `record` in `stage.yaml`: whether it is ticked, the
+kind of recording, duration or depths, laser power and gains. A new location gets the settings of the Acquire page; if its depth lies outside
+the z range, the range is moved so that this depth is its middle. Imaging region, piezo layers, line offset and the drawn ROIs are the same for all.
+
+1. Before the first move everything is checked for all places: the way there and back, depths, power (also in mW), gains, disk space. One
+   problem refuses the whole series and names the place.
+2. The stage goes there like a go-to: x, y and fine z only, never coarse z or rotation. Meanwhile the scanner stands and the shutter is closed.
+   Power and gains are set on arrival. The recording starts when the devices report them, so that they are in its `.ini`.
+3. Each place is a normal recording with its own stack ID and files (a long one continues in further files, each with an ID of its own).
+   `.ini`: `pyris.location`, `location_number`, `location_round`, `location_first_stack_id` (of the series), `location_x_um`, `location_y_um`,
+   `location_z_um` (fine + coarse, as saved) and, in every recording, the real position `pyris.stage_*`. `_acq.json`: `location`, with all settings.
+4. Stop ends the series, also on the way. It ends by itself with an error if the stage does not arrive or a recording is not complete, because the
+   next one would most likely fail as well. Power and gains go back to what they were.
+
+*Keep* in the list of a loaded file copies its places into the saved locations, with what was recorded there if the file says so.
+
 **Point spread function** (`psf.py`, `beads.py`, `gui/twophoton/psf_page.py`). Measured with fluorescent beads of a known diameter.
 
 1. *Zoom.* A pixel of the full field (0.5 to 0.75 µm) is as large as the PSF is wide. `ScanPlan.zoom` divides the amplitude of the resonant
@@ -662,6 +678,9 @@ on movement, brightness and how much the cells have changed; this has not been t
 5. *Fit.* A 3D Gaussian blurred by a sphere with the diameter of the bead, by least squares to each bead. The width of the Gaussian is the PSF
    without the bead. Reported: the median of the beads and half of the range that holds the middle 68 %.
 6. *Average.* All beads moved to the middle of one grid (cubic interpolation), background taken away, the same weight each, sum 1.
+
+Both PSFs are stored as TIFF (decimal numbers, with the size of a voxel) and as `.bin` with an `.ini` (whole numbers times `pyris.scale`). For a
+deconvolution they have to be brought to the pixels and the z step of the recording, and a time series at one depth has no information on the light from above and below.
 
 The real PSF is not exactly a Gaussian; `psf_measured.tif` shows its shape, `psf_fitted.tif` is free of noise. With beads made by other code the
 fit gives the true widths back to 2 % for beads of 0.1 to 0.5 µm (`tests/test_twophoton_psf.py`), and the whole measurement with simulated devices to 4 %. It

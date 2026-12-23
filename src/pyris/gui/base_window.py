@@ -346,7 +346,8 @@ class BaseWindow(QtWidgets.QMainWindow):
 
     def may_close(self, recording_asked=False) -> bool:
         """Ask what has to be asked before closing. False: stay open."""
-        if self.engine.state == "recording" and not recording_asked:
+        touring = getattr(getattr(self.engine, "tour", None), "busy", "")  # on the way between two recordings
+        if (self.engine.state == "recording" or touring) and not recording_asked:
             if QtWidgets.QMessageBox.question(self, "Recording", "A recording is running. Stop it and quit?") != \
                     QtWidgets.QMessageBox.StandardButton.Yes:
                 return False
