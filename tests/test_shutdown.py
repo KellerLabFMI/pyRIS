@@ -18,6 +18,7 @@ from pyris.engine.shutdown import DONE, FAILED, UNUSED, WAITING, Checklist, NotU
 from pyris.engine.twophoton.engine import TwoPhotonEngine
 from test_rig_options import config
 from test_twophoton_engine import light, make
+from test_units_cameras import four  # noqa: F401
 
 
 def fail(text):
@@ -277,3 +278,15 @@ def test_the_program_ends_after_its_panel(tmp_path):
     assert r.returncode == 0 and "'failed'" not in r.stdout and "('Settings', 'done'" in r.stdout, r.stdout + r.stderr
     assert 1.8 <= float(r.stdout.split("ended after ")[1]) < 4, r.stdout
     assert (tmp_path / "session.yaml").exists()
+
+
+def test_four_setups_end_together_in_one_panel(four):  # noqa: F811
+    from pyris.gui.shutdown_panel import ShutdownPanel
+    w, _ = four
+    w.wins["B"].engine.board_proc.terminate()
+    w.wins["B"].engine.board_proc.join(5)
+    before = set(ShutdownPanel.open_panels)
+    w.close()
+    p, = set(ShutdownPanel.open_panels) - before
+    assert [len(rows.checklist.failed) for rows in p.lists] == [0, 1, 0, 0] and "1 step failed" in p.head.text()
+    assert w.isHidden() and all(ended(x.engine) for x in w.wins.values())

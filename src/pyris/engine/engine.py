@@ -107,6 +107,7 @@ class Engine:
         self.board_proc.start()
 
         self.compressors = []
+        self._compress_queues = []  # kept: a process that is still starting cannot open a queue that has gone with its job
         self._compression_failed: list[str] = []
         self._ending = False
         self._closed: dict[str, str] = {}  # process that has closed its device: what went wrong, or ""
@@ -824,6 +825,7 @@ class Engine:
             p.start()
             q.put(str(job["names"][f"wid{c}"]))
             self.compressors.append(p)
+            self._compress_queues.append(q)
 
     def stop(self) -> None:
         """Stop live view, a recording or a calibration. Files stay valid."""
