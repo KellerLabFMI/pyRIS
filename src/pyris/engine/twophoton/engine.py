@@ -445,17 +445,19 @@ class TwoPhotonEngine:
                 self._way = None
 
     def _move_and_wait(self, target: dict, cancelled) -> bool:
-        """Until the stage says that it is there. Asks the stage; no frame is timed by this."""
+        """Until the stage says that it is there and stands still: within the tolerance it can still be moving. Asks the stage; no
+        frame is timed by this."""
         stage, s = self.links["stage"], self.cfg["stage"]
         near = {a: float(s["tolerance_deg" if a == "rotation" else "tolerance"]) for a in target}
         if cancelled():
             return False
         stage.do(lambda d: d.move_to(target), quiet=True).result(timeout=10)
-        end = time.monotonic() + float(self.cfg["stage"]["timeout_s"])
+        end, last = time.monotonic() + float(self.cfg["stage"]["timeout_s"]), None
         while not cancelled():
             at = stage.do(lambda d: d.position(), quiet=True).result(timeout=10)
-            if all(abs(at[a] - v) <= near[a] for a, v in target.items()):
+            if last is not None and all(abs(at[a] - v) <= near[a] and abs(at[a] - last[a]) <= near[a] / 4 for a, v in target.items()):
                 return True
+            last = at
             if time.monotonic() > end:
                 raise RuntimeError(f"did not reach {', '.join(f'{a} {v:g}' for a, v in target.items())}")
             time.sleep(0.02)

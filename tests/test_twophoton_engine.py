@@ -258,6 +258,7 @@ def test_go_to_uses_fine_z_only(engine):
     until(e, stands_at(e, z_fine=100))
     e.go_to(e.map.locations[0].at)
     until(e, stands_at(e, x=30, z_fine=180))
+    until(e, lambda: e._way is None)  # seen to stand still
     assert e.position()["z_coarse"] == 970
     # the depths of a z series are the same places as well
     e.cfg["acquisition"]["type"] = "z"
@@ -429,7 +430,7 @@ def test_window(tmp_path, rig):
         w.acq.set_btns["stop"].click()
         w.acq.update_state()
         w.acq.go_btns["middle"].click()
-        until(lambda: abs(e.position()["z_fine"] - 170) < 0.01)
+        until(lambda: abs(e.position()["z_fine"] - 170) < 0.01 and e._way is None)
         w.acq.step.setValue(20)
         w.acq.frames.setValue(4)
         assert w._plan.depths == [150, 170, 190] and w._plan.rounds == 12
