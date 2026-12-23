@@ -299,6 +299,35 @@ def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.Q
     return b
 
 
+class LitButton(QtWidgets.QPushButton):
+    """An on/off button that is filled in green while its device is on, and looks like any other button while it is off.
+    set_lit takes what the device says, not what was clicked. The words must say on or off, too: never colour alone."""
+
+    lit = False
+
+    def set_lit(self, on: bool) -> None:
+        if on != self.lit:
+            self.lit = on
+            self.update()
+
+    def paintEvent(self, ev):
+        if not (self.lit and self.isEnabled()):
+            return super().paintEvent(ev)
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        marked = self.hasFocus() or self.underMouse()
+        p.setPen(QtGui.QPen(QtGui.QColor(COLOR["text" if marked else "ok"]), 1))
+        p.setBrush(QtGui.QColor(COLOR["ok"]))
+        p.drawRoundedRect(QtCore.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), SIZE["radius"], SIZE["radius"])
+        # icon and words in the middle, where the normal button has them
+        side, gap, words = self.iconSize().width(), 4, self.fontMetrics().horizontalAdvance(self.text())
+        x = (self.width() - side - gap - words) // 2
+        own_icon("power", "on_accent").paint(p, x, (self.height() - side) // 2, side, side)
+        p.setPen(QtGui.QColor(COLOR["on_accent"]))
+        p.drawText(self.rect().adjusted(x + side + gap, 0, 0, 0),
+                   QtCore.Qt.AlignmentFlag.AlignVCenter | QtCore.Qt.AlignmentFlag.AlignLeft, self.text())
+
+
 def add_trace(plot, pen):
     """A line of many noisy points, with gaps where a value is missing. Drawn piece by piece: Qt needs about ten times as long
     for one long line of this width, and the window would stand still."""
