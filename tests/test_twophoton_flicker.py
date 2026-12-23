@@ -65,11 +65,22 @@ def test_rig_files(rig):
     assert c["flicker"]["line"] not in ("", c["scanner"]["shutter_line"], c["scanner"]["opto_line"])
 
 
+class Stream:
+    """The buffer of a task: full after 5 s of lines."""
+
+    def __init__(self, task):
+        self.task = task
+
+    @property
+    def space_avail(self):
+        return 10 ** 9 if sum(d.shape[-1] for d in self.task.written) < 240000 else 0
+
+
 class Board:
     """nidaqmx that keeps every task, and counts `pulses` per second on any terminal."""
 
     def __init__(self, monkeypatch, pulses=12000.0):
-        self.tasks, self.levels, self.fail, self.now = [], {}, False, 0.0
+        self.tasks, self.levels, self.log, self.fail, self.now = [], {}, [], False, 0.0
         self.pulses = pulses
         board = self
 
@@ -78,14 +89,16 @@ class Board:
                 self.lines, self.asked, self.data, self.running, self.open = [], {}, None, False, True
                 self.count = types.SimpleNamespace()
                 self.do_channels = types.SimpleNamespace(add_do_chan=self.lines.append, all=types.SimpleNamespace())
-                self.ao_channels = types.SimpleNamespace(add_ao_voltage_chan=lambda *a, **k: None)
-                self.co_channels = types.SimpleNamespace(add_co_pulse_chan_freq=lambda name, **k: self.asked.update(counter=name, **k))
+                self.outputs, self.written = [], []
+                self.ao_channels = types.SimpleNamespace(add_ao_voltage_chan=lambda name, **k: self.outputs.append(name))
+                self.co_channels = types.SimpleNamespace(add_co_pulse_chan_freq=lambda name, **k: self.asked.update(counter=name, **k),
+                                                         add_co_pulse_chan_time=lambda name, **k: types.SimpleNamespace())
                 self.ci_channels = types.SimpleNamespace(add_ci_count_edges_chan=lambda name: self.count)
                 self.timing = types.SimpleNamespace(cfg_samp_clk_timing=lambda rate, **k: self.asked.update(rate=rate, **k),
                                                     cfg_implicit_timing=lambda **k: self.asked.update(k))
                 self.start_trigger = types.SimpleNamespace(cfg_dig_edge_start_trig=lambda s: self.asked.update(trigger=s))
                 self.triggers = types.SimpleNamespace(start_trigger=self.start_trigger)
-                self.out_stream = types.SimpleNamespace()
+                self.out_stream = Stream(self)
                 board.tasks.append(self)
 
             def __enter__(self):
@@ -96,8 +109,11 @@ class Board:
 
             def write(self, data, auto_start=False):
                 self.data = data
-                if self.lines and auto_start:
-                    board.levels[self.lines[0]] = data
+                if not auto_start:
+                    self.written.append(np.asarray(data))
+                elif len(self.lines + self.outputs) == 1:
+                    board.levels[(self.lines + self.outputs)[0]] = data
+                    board.log.append(((self.lines + self.outputs)[0], data))
 
             def read(self):
                 return board.pulses * board.now
@@ -112,13 +128,14 @@ class Board:
 
             def close(self):
                 self.open = False
+                board.log.append(("closed", self))
         ni = types.ModuleType("nidaqmx")
         ni.Task = Task
         ni.system = types.ModuleType("nidaqmx.system")
         ni.system.Device = lambda name: types.SimpleNamespace(product_type="PXIe-6341")
         ni.constants = types.ModuleType("nidaqmx.constants")
         ni.constants.AcquisitionType = types.SimpleNamespace(FINITE="finite", CONTINUOUS="continuous")
-        ni.constants.RegenerationMode = types.SimpleNamespace(ALLOW_REGENERATION="again")
+        ni.constants.RegenerationMode = types.SimpleNamespace(ALLOW_REGENERATION="again", DONT_ALLOW_REGENERATION="once")
         for name, m in (("nidaqmx", ni), ("nidaqmx.system", ni.system), ("nidaqmx.constants", ni.constants)):
             monkeypatch.setitem(sys.modules, name, m)
         from pyris.drivers.scanner import ni_resonant
@@ -183,8 +200,60 @@ def test_board_refuses_what_would_not_flicker(cfg, monkeypatch):
     assert np.array_equal(board.tasks[-1].data, flicker.pattern(IRIS))
     s.cfg["scanner"]["opto_line"] = "port0/line1"
     from pyris.engine.twophoton.scan import make_plan
-    with pytest.raises(RuntimeError, match="same timing"):
-        s.start(make_plan(cfg), types.SimpleNamespace(galvo_v=None, turn_us=None))
+    pulses = types.SimpleNamespace(galvo_v=None, turn_us=(28.6, 24.6))
+    with pytest.raises(RuntimeError, match="analog output"):
+        s.start(make_plan(cfg), pulses)
+    s.cfg["scanner"].update(opto_line="ao0", opto_counters=["ctr0", "ctr1"])
+    with pytest.raises(RuntimeError, match="itself uses"):
+        s.start(make_plan(cfg), pulses)
+    s.cfg["scanner"].update(opto_line="ao1", opto_counters=["ctr0", "ctr2"])
+    with pytest.raises(RuntimeError, match="ctr2 is entered for"):
+        s.start(make_plan(cfg), pulses)
+
+
+@pytest.mark.parametrize("turn, layers", [(True, 1), (False, 3)])
+def test_opto_pulses_on_an_analog_output_beside_the_flicker(cfg, monkeypatch, turn, layers):
+    from pyris.drivers.scanner import ni_resonant
+    from pyris.engine.opto import OptoPlan
+    from pyris.engine.twophoton.opto import make_pulses
+    from pyris.engine.twophoton.scan import make_plan, waveforms
+    board = Board(monkeypatch)
+    cfg["scanner"].update(opto_line="ao1", opto_counters=["ctr0", "ctr1"])
+    cfg["acquisition"].update(opto_turn_round=turn, layers=layers)
+    s = scanner(cfg)
+    s.set_flicker("flicker", IRIS)
+    monkeypatch.setattr(ni_resonant.ScanPulseOutput, "AHEAD_S", 0.5)
+    pulses = make_pulses(OptoPlan(events=[StimEvent(0.3, [], pulse_ms=15, freq_hz=20, n_pulses=20, power_mw=20)]), cfg, 24000.0)[0]
+    plan = make_plan(cfg)
+    s.start(plan, pulses)
+    assert len([t for t in board.flickering() if t.lines]) == 1 and s.task is None  # the flicker goes on
+    scan = next(t for t in board.flickering() if len(t.outputs) > 1)
+    assert scan.outputs == [f"Dev2/{k}" for k in ("ao0", "ao2", *(["ao3"] if layers > 1 else []), "ao1")]
+    assert scan.asked["source"] == ("/Dev2/Ctr1InternalOutput" if turn else "/Dev2/PFI0") and scan.asked["sample_mode"] == "continuous"
+    end = time.time() + 5
+    while sum(d.shape[1] for d in scan.written) < 60000 * (1 + turn) and time.time() < end:
+        time.sleep(0.01)
+    out = np.hstack(scan.written)
+    k = out.shape[1] // (1 + turn)
+    wave = waveforms(plan, cfg["scanner"], cfg["piezo"])
+    lines = (np.arange(k) + turn) % len(wave["galvo_y"])  # in the turn-round the galvo already goes to the next line
+    light = 5.0 * pulses.gate(0, k)
+    assert k >= 60000 > pulses.lines and np.allclose(out[0, ::1 + turn], wave["galvo_y"][lines]) and np.allclose(out[1], 4.5)
+    assert np.array_equal(out[-1, ::1 + turn], light) and light.any() and (not turn or not out[-1, 1::2].any())
+    if layers > 1:
+        assert np.allclose(out[2], wave["piezo"][lines])
+    board.log.clear()
+    s.stop()
+    assert board.log.index(("Dev2/port0/line16", False)) < board.log.index(("closed", scan)) < board.log.index(("Dev2/ao1", 0.0))
+    assert len(board.flickering()) == 2
+    s.start(plan, pulses)
+    board.fail = True
+    end = time.time() + 5
+    while not s.problem and time.time() < end:
+        time.sleep(0.01)
+    assert "galvo with them" in s.problem
+    s.close()
+    assert board.levels["Dev2/ao1"] == 0.0 and not board.flickering()
 
 
 @pytest.fixture
@@ -203,8 +272,10 @@ def test_recording_says_how_the_monitor_was(engine, tmp_path):
     kept = yaml.safe_load((tmp_path / "rig2-2p" / "settings.yaml").read_text(encoding="utf-8"))["flicker"]
     assert kept["timing_us"] == [10, 18, 23, 20] and kept["line"] == "port0/line10"
     e.opto_plan.events = [StimEvent(0.1, [], pulse_ms=2, freq_hz=50, n_pulses=2, power_mw=5)]
+    assert e.plan()[1].errors == []  # together, unless the opto laser is on a digital line
+    e.cfg["scanner"]["opto_line"] = "port0/line1"
     assert any("monitor flickers" in x for x in e.plan()[1].errors)
-    e.opto_plan.events = []
+    e.cfg["scanner"]["opto_line"] = "ao1"
     e.start_recording()
     with pytest.raises(RuntimeError, match="during a recording"):
         e.set_flicker_times(IRIS)

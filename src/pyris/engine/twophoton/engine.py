@@ -258,11 +258,16 @@ class TwoPhotonEngine:
         """(pulses, errors, warnings) of a plan with the present settings."""
         if not self.has_opto:
             return None, ["This setup has no opto laser (Settings, General)."], []
-        if self.flicker["mode"] == "flicker":
-            return None, ["not while the monitor flickers: the NI board has only one timing for digital lines. Switch the flicker off."], []
+        if self.flicker["mode"] == "flicker" and self._opto_digital:
+            return None, ["not while the monitor flickers: the NI board has only one timing for digital lines. Put the opto laser on an analog "
+                          "output (Settings, Scanner) or switch the flicker off."], []
         if self.calibration_outdated and any(ev.targets for ev in plan.events):
             return None, ["the settings of the scanner have changed since the scan head was calibrated. Calibrate it again."], []
         return make_pulses(plan, self.cfg, scan.line_rate_hz, duration_s, self.calibration)
+
+    @property
+    def _opto_digital(self) -> bool:
+        return "port" in str(self.cfg["scanner"]["opto_line"]).lower()
 
     def set_flicker(self, mode: str) -> None:
         """Of the monitor: off (lit all the time), flicker or dark. It goes on between the scans."""
@@ -275,8 +280,8 @@ class TwoPhotonEngine:
             wrong = flicker.problem(times, self.cfg)
             if wrong:
                 raise ValueError(wrong)
-            if self.job is not None and self.job.get("pulses") is not None:
-                raise RuntimeError("The monitor cannot flicker while opto pulses are played: the NI board has only one timing for digital lines.")
+            if self.job is not None and self.job.get("pulses") is not None and self._opto_digital:
+                raise RuntimeError("The monitor cannot flicker while opto pulses are played on a digital line: the NI board has only one timing for these.")
         self.flicker = {"mode": mode, "times": times}  # corrected when the board refuses
         self.commands.put(("flicker", (mode, times)))
         self._note({"off": "Monitor lit all the time", "dark": "Monitor dark",

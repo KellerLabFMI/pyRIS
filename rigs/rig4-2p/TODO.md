@@ -40,7 +40,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
       connects them inside the board, for the flicker
 - [ ] Lines that the y galvo needs to fly back (`scan.flyback_lines`). Iris goes from -1.75 V up to 1.72 V, and back within the last 4 lines of a frame
       (`AO_LineFrame.vi`); pyRIS goes from -1.75 to 1.75 V and takes the first 14 lines for the way back
-- [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
+- [ ] Opto pulses: an output of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`). To go together with the monitor
+      flicker it has to be an analog one: ao1 is not used by the scanner; is it free? And two
       free counters (`scanner.opto_counters`) for light in the turn-round only. The present
       auxiliary program gives its opto signal on Dev2/ao3
 - [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Iris does not make steps: it moves the
@@ -97,10 +98,11 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] NI board: a digital line set by software (shutter) works while another line of the same port is clocked (opto pulses)
 - [ ] MCM5000: a new target while an axis still moves is accepted
 
+- [ ] Monitor flicker together with opto pulses on an analog output: with an oscilloscope, both in time, 5 V reach the laser, images as without
+      pulses, and no message that the galvo stopped over a long recording
+
 **Not in the program yet**
 
-- [ ] Monitor flicker together with opto pulses: the NI board has only one timing for digital outputs, so pyRIS refuses it. Iris has a variant
-      for it (`monitor_flickerer_optoctrl.vi`, a second line `monitor.flickerer.DO2`), whose code was not readable
 - [ ] Monitor flicker: the monitor turned dark by an external signal, with a probability and for a set time (`monitor.flickerer.dark.trigger`)
 - [ ] A scan head for the opto laser (none now). The page, the plan, the files and the simulated scanner know it
       (`hardware.opto_scan_head: true`); its driver is not written. The calibration to the two-photon field is, but was only tried in the
