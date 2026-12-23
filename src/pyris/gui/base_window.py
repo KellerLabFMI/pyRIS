@@ -48,6 +48,14 @@ def tell_unexpected_errors() -> None:
     threading.excepthook = lambda a: tell(a.exc_type, a.exc_value, a.exc_traceback)
 
 
+def free_memory_between_events():
+    """Python looks for unused objects in circles at any moment, also while Qt makes a graphics item. With PySide6 the program then
+    crashes now and then: Qt calls back into a deleted ROI from inside the making of the next one. So Python's own search is turned
+    off, and a timer does it between two events. Keep what this returns."""
+    from pyqtgraph.util.garbage_collector import GarbageCollector
+    return GarbageCollector()
+
+
 class PageList(QtWidgets.QFrame):
     """The list of pages: icons only, or icons with names. The button on top switches between the two."""
 
