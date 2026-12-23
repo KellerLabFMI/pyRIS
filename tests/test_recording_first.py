@@ -101,8 +101,9 @@ def test_compression_leaves_the_disk_alone_while_frames_wait(tmp_path):
     jobs.put(None)
     t = threading.Thread(target=compression.online_queue, args=(jobs, "zstd", 1, False, None, Hold))
     t.start()
-    time.sleep(0.6)
-    assert not (tmp_path / "a.h5").exists()
+    while not (tmp_path / "a.h5").exists() and t.is_alive():
+        time.sleep(0.01)
+    assert time.time() >= Hold.value  # not a fixed wait: on a busy computer that can end after the hold
     t.join(20)
     assert compression.verify(tmp_path / "a.wid", tmp_path / "a.h5")
 
