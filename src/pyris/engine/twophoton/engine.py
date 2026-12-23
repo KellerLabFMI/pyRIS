@@ -864,7 +864,8 @@ class TwoPhotonEngine:
         extra = {"stack_id": names["stack"], "acquisition": job["plan"].kind, "frames_planned": part["rounds"],
                  "file_of_recording": f"{part['index'] + 1} of {len(job['plan'].files)}",
                  "first_stack_id": job["parts"][0]["names"]["stack"], "first_frame_in_recording": part["first"],
-                 "wavelength_nm": now["imaging_laser"].get("wavelength_nm", 0), "laser_power_percent": now["power"].get("percent", 0),
+                 "wavelength_nm": now["imaging_laser"].get("wavelength_nm", "not known"),
+                 "laser_power_percent": now["power"].get("percent", "not known"),
                  "laser_power_mw": now["power_mw"] if now["power_mw"] is not None else "not measured",
                  "laser_power_measured": (self.sample_power.log.last(now["imaging_laser"].get("wavelength_nm") or 0) or {}).get("measured", "never")}
         extra.update({f"fpga_{k}": v for k, v in self._fpga(cfg).items()})

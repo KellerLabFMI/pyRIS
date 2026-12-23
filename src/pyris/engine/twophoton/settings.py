@@ -47,6 +47,7 @@ TWOPHOTON: dict = {
         "resonant_amplitude_v": 4.5,
         "resonant_limit_v": 5.0,
         "galvo_v": [-1.75, 1.75],  # at the first and the last line of the full field
+        "galvo_delay_lines": 0,  # by so many lines the y galvo follows its voltage late; the voltage is given that much earlier
         "galvo_park_v": 0.0,
         "galvo_limit_v": 5.0,
         "shutter_open_ms": 20,  # waited after opening it, and after closing it before the beam stops moving

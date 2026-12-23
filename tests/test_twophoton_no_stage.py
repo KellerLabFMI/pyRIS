@@ -61,6 +61,8 @@ def test_no_port_is_opened_from_start_to_close(ports, tmp_path):
         e.start_recording(settings={**e.cfg, "acquisition": {**e.cfg["acquisition"], "duration_s": 0.5}})
         e.wait_idle(30)
         saved = json.loads(next((tmp_path / "data").rglob("*_acq.json")).read_text(encoding="utf-8"))
+        ini = next((tmp_path / "data").rglob("*.ini")).read_text(encoding="utf-8")
+        assert 'laser_power_percent="not known"' in ini and 'wavelength_nm="not known"' in ini
         assert saved["fpga"] == {"bitfile": "simulated", "signature": ""}
         e.cfg["hardware"]["digitizer"] = "ni5772-7975r"
         drivers.apply(e.cfg, "ni5772-7975r")
