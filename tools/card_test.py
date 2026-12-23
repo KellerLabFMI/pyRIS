@@ -24,7 +24,7 @@ from pyris.drivers.scanner.ni_resonant import NiResonant
 from pyris.engine.config import REPO_ROOT, load_config
 from pyris.engine.twophoton.scan import make_plan
 
-TERMINALS = ("PFI1", "PFI2")  # the two that Iris names for the line pulses
+TERMINALS = ("PFI0", "PFI1", "PFI2")  # those that Iris names for the line pulses
 
 
 def frames(card, plan, seconds, say):

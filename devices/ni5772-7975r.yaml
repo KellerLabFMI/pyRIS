@@ -5,8 +5,9 @@ driver: iris_fpga
 automatic: false  # used only where a rig file names it
 settings:
   digitizer:
-    signature: 41C1AAB65C2D85D2F1836454B116DE6F  # of Iris-Rig4_FPGATarget_5772DFT2chnew_1bZOHz2KPv0.lvbitx
-    # From the source of Iris (r289, June 2020), not yet compared with a card. They belong to this bitfile: with another one,
+    signature: B4053CBF3C262378FE342115DDA7761C  # of Iris-Rig4_FPGATarget_5772DFT2chnew_1bZOHz2KPv0.lvbitx on the PC of rig4 (December 2020), which
+    # its present program loads. The public Iris r289 has an older one of the same name (41C1AAB6...), called ...v1 on that PC. Same registers
+    # From the source of Iris (r289, and the files of the PC of rig4 of 2026-12-23), not yet compared with a card. They belong to this bitfile: with another one,
     # check them together with the signature.
     packing: interleaved  # one 32 bit number per channel; the card always sends both channels
     samples_per_pixel: 4  # of the clock of the FPGA program, 4 samples of the 5772 each

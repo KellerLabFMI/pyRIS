@@ -15,29 +15,27 @@ refuses to guess: the device then stays "not found", with the missing setting in
       Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
       525/50 and 607/70: are they in this microscope? 607/70 (572 to 642 nm) would let light of a 637 nm laser through.
       Also where the opto laser is coupled in
-- [ ] Windows of the PC: the lab wiki says Server 2016 (no date). The window of pyRIS (PyQt6 6.12) most likely does not start there: Qt from
+- [ ] Windows of the PC: Server 2016, build 14393 (read on 2026-12-23). The window of pyRIS (PyQt6 6.12) most likely does not start there: Qt from
       6.8 on needs Windows 10 / Server 2019 (1809) or newer. The card test below works without the window
 - [ ] Windows name of the PC into `rig.computers` (settings file: keller-rig4-2pi)
 - [ ] Lines and ports in `rig.yaml` are still those of the old settings file
 
 **To find out or measure**
 
-- [ ] FPGA (PXIe-7975R with NI 5772): path of the bitfile, and whether its licence (CC BY-SA 3.0) and authors allow its use here.
-      Is it still the one of Iris r289 (June 2020)? The program compares its signature. If it is a newer one: a new signature, and
-      check packing, samples per pixel, start-up delay and filter in `devices/` against its source
-- [ ] FPGA: packing, samples per pixel, start-up delay and filter were read from the source of Iris (`LV2018/Drivers/FPGA/5772_DFT_2ch_new.vi` and
-      `D_FPGA_5772_2ch_Rig4.vi`), not measured. First test with the laser shutter closed: 750 pixels should take 15 µs of a line
+- [ ] FPGA (PXIe-7975R with NI 5772): whether the licence of the bitfile (CC BY-SA 3.0) and its authors allow its use here. The bitfile is on the PC in
+      `C:\Code\IrisOLD\FPGA Bitfiles`; the one ending in v0 is the one in use (signature in `devices/`)
+- [ ] FPGA: packing, samples per pixel, start-up delay and filter were read from the source of Iris, not measured
 - [ ] First test of the card, without light: `tools/card_test.py`. It opens the card, takes frames with the resonant scanner on, and counts the
-      pulses on PFI1 and PFI2 (`scanner.line_clock_in`)
-- [ ] Terminal of the NI board that gets the line pulses (`scanner.line_clock_in`). Iris names /Dev2/PFI1 and
-      /Dev2/PFI2 and connects one to the other; which one clocks the galvo was not settled from its code
+      pulses on PFI0, PFI1 and PFI2 (`scanner.line_clock_in`)
+- [ ] Line pulses (`scanner.line_clock_in`): /Dev2/PFI0 in the settings file. Iris also connects /Dev2/PFI2 to /Dev2/PFI1 inside the board, for
+      the flicker. Compare with the pulses that the card test counts
 - [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and
       the lines it needs to fly back (`scan.flyback_lines`)
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
       free counters (`scanner.opto_counters`) for light in the turn-round only. The present
       auxiliary program gives its opto signal on Dev2/ao3
 - [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Is the amplitude of the present
-      program (8 V) the way from the first to the last layer, as pyRIS takes it? Its code does not say. It has no offset
+      program the way from the first to the last layer, as pyRIS takes it? Its code does not say. It has no offset
 - [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
       (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
@@ -52,8 +50,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Play of the stage: the last part of a go-to (`stage.backlash_um`, now 10 µm) has to be longer. And does coarse z count
       right after a long way up and down? If not, a kept z is wrong by as much
 - [ ] Power meter on Dev2/ai0 and the dark trigger on Dev2/ai8: are they used?
-- [ ] FPGA: name of the card in NI MAX (`digitizer.resource`, PXI1Slot4 in Iris), and the start delay: 2540 here (settings file
-      of November 2019), 2259 in the newest one of Iris (`GK_RIG04.ini`)
+- [ ] Piezo amplitude: 11 V in the settings file of 2026-12-23. pyRIS refuses more than `piezo.limit_v` (10 V), so 8 V stays until it is known
+      what these volts mean in Iris
 
 **To check with the real devices**
 
