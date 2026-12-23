@@ -68,6 +68,71 @@ serial numbers of two equal cameras (otherwise nothing tells which one sees whic
 
 Settings, profiles, session and galvo calibration made on a setup are kept in its folder and not in git.
 
+# The two-photon engine
+
+For rig2-2p and rig4-2p: a resonant scanner, two PMTs read by an NI FPGA card, a tuneable laser, an MCM5000 stage, a piezo and a
+637 nm opto laser. 750 x 400 pixels, 2 channels at 60 Hz (that needs the 12 kHz scanner).
+
+`uv run pyris --rig rig2-2p --simulate` shows it with simulated tissue. The window is laid out like the widefield one: same
+images with LUTs and pseudocolours, ROIs, dF/F or mean traces, live view during a recording, playback and session pages.
+What both windows share (top bar, problem strip, profiles, contrast) is described [below](#look).
+
+**Not yet run on a microscope.** The drivers were written from the published version (2020) of the present LabVIEW
+program and tested against stand-ins. Both setups have `ready: false`, so they run simulated until the points in the to-do lists of
+[rig2-2p](rigs/rig2-2p/TODO.md) and [rig4-2p](rigs/rig4-2p/TODO.md) are checked.
+
+![Recording a time series](docs/screenshots/twophoton_acquire.png)
+
+What differs from the widefield window:
+
+- **Laser and detectors**: PMT 1 (ch525) and PMT 2 (ch610). The channel in brackets also ends the file names; both names are in
+  Settings, *Detectors*, and change after a restart. Wavelength and shutter of the tuneable laser, laser power (half-wave plate on a rotation stage, or
+  a Pockels cell), gain and on/off of each PMT, power of the opto laser. Too much power or gain is refused, not reduced.
+- **Optics**: the page of the widefield setups for this kind of microscope: primary dichroic, infrared blocker, splitter and emission
+  filter of each PMT, two-photon spectra, a light path that shows what is lit now, and an assessment of excitation at the present
+  wavelength (or one to plan with), collection, crosstalk, and what of the imaging and the opto laser reaches the PMTs. The filters
+  shown at first are an example and are marked as such.
+- **Opto stimulation**: the table of the widefield setups. Each event has a start time, pulse width, frequency, number of pulses and power;
+  *Generate sequence* takes a list of times or a regular interval. The pulses run on the line clock of the scanner, by default with light
+  only while the scanner turns round, so that the images stay free of it. The 637 nm laser has no scan head and lights the whole field; with
+  one (Settings, General; simulated only so far) the page also has targets, drawn or taken from the ROIs, and sequences of targets.
+  *Calibrate...* bleaches a grid of spots into a fluorescent slide, finds them in the image and fits the scan head to them; *Check aim* marks
+  the centres of the targets and says how far off they are hit. Pulse times, frames and lines are in `_stim.csv`. The image on this page is the max projection of both channels, overlaid in their own
+  pseudocolours.
+- **Acquisition**: time series, z series, or both (whole stacks repeated, or a time series at each depth), with 1 to 4 piezo
+  layers. Start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the
+  depth. Long recordings continue in a new file after 5 minutes, or the time you enter.
+- **Piezo and lines**: number of piezo layers, amplitude (volts from the first to the last layer) and offset (volts of the first
+  layer; with one layer the piezo is off and stands there). Volts outside the limits of the setup are refused. *Line offset* brings the
+  two scan directions in line, by hand or with *Measure*, also during live view.
+- **Proportions**: the scanned field of 750 x 400 pixels is shown as a square, less the lines of the flyback: the image is 3.5 %
+  lower than wide. The files keep their pixels.
+- **Overlay** (above the images): both channels on top of each other in one image, each in its own colour and with its own contrast, in live view
+  and while recording. Again: side by side.
+- **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
+  The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
+  not in the reference images; `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
+- **Stage**: position of every axis; arrows as on a keyboard for x and y with the rotation beside them, and a pair for fine z
+  (at the start 10 µm and 0.2 degrees a step); *Set origin*, *Stop stage*; a relative z that *Zero* sets to 0
+  anywhere without changing the origin; and saved locations on a map. A small arrow beside a location
+  says that it is above or below the present plane. **z is fine + coarse z.** Every *go to* moves x, y and fine z only, never the rotation; coarse z is
+  only shown here and is moved at the microscope. To put the objective back after adding water: *keep this z*, lift with coarse z, lower it roughly,
+  then *go to* the kept z. The distance that fine z may go by itself has a limit (500 µm).
+- **ROIs and reference images** are saved with every recording (`_rois.json` and `_ref_*.png`) and can be loaded again.
+- **Find reference**: after loading, *Measure shift* compares the live image with the reference at depths around the present
+  one and says how far x, y and z are off, how much the tissue is turned, and how similar the images are. *Move there* makes
+  this move and measures again. If no place is clearly the right one it says so. Once the reference is found, all other
+  places of that file (its locations, its ROIs, the other recordings of that mouse and day) can be gone to directly.
+  *Calibrate* is needed once: it measures how the image moves with the stage.
+- **Recording comes first**: live images and traces pause when frames wait to be saved; only the display skips frames. In the
+  simulation 40 s at 60 Hz with all processor cores busy lost no frame.
+- **Safety**: the shutter closes and the scanner parks on stop, on an error, when no image comes for 3 s, and when the program
+  closes or dies.
+
+![Time + z with both channels in one image](docs/screenshots/twophoton_z_series.png)
+![Opto stimulation of the whole field](docs/screenshots/twophoton_opto.png)
+![A reference found again, with the suggested move](docs/screenshots/twophoton_find_reference.png)
+
 # The widefield engine
 
 - one or two cameras (pco.edge 4.2, Camera Link), each with its own excitation LED
@@ -233,70 +298,6 @@ The pco.edge 4.2 is a rolling-shutter camera: its rows start one after the other
 (about 5.4 ms for 1108 rows, 10 ms for the full chip). All rows expose together only for
 exposure − readout, so in minimal-crosstalk mode the LED is lit for that long. A shorter ROI height
 reads out faster and gives more light. Full frame needs an exposure longer than 10 ms in this mode.
-
-# The two-photon engine
-
-For rig2-2p and rig4-2p: a resonant scanner, two PMTs read by an NI FPGA card, a tuneable laser, an MCM5000 stage, a piezo and a
-637 nm opto laser. 750 x 400 pixels, 2 channels at 60 Hz (that needs the 12 kHz scanner).
-
-`uv run pyris --rig rig2-2p --simulate` shows it with simulated tissue. The window is laid out like the widefield one: same
-images with LUTs and pseudocolours, ROIs, dF/F or mean traces, live view during a recording, playback and session pages.
-
-**Not yet run on a microscope.** The drivers were written from the published version (2020) of the present LabVIEW
-program and tested against stand-ins. Both setups have `ready: false`, so they run simulated until the points in the to-do lists of
-[rig2-2p](rigs/rig2-2p/TODO.md) and [rig4-2p](rigs/rig4-2p/TODO.md) are checked.
-
-![Recording a time series](docs/screenshots/twophoton_acquire.png)
-
-What differs from the widefield window:
-
-- **Laser and detectors**: PMT 1 (ch525) and PMT 2 (ch610). The channel in brackets also ends the file names; both names are in
-  Settings, *Detectors*, and change after a restart. Wavelength and shutter of the tuneable laser, laser power (half-wave plate on a rotation stage, or
-  a Pockels cell), gain and on/off of each PMT, power of the opto laser. Too much power or gain is refused, not reduced.
-- **Optics**: the page of the widefield setups for this kind of microscope: primary dichroic, infrared blocker, splitter and emission
-  filter of each PMT, two-photon spectra, a light path that shows what is lit now, and an assessment of excitation at the present
-  wavelength (or one to plan with), collection, crosstalk, and what of the imaging and the opto laser reaches the PMTs. The filters
-  shown at first are an example and are marked as such.
-- **Opto stimulation**: the table of the widefield setups. Each event has a start time, pulse width, frequency, number of pulses and power;
-  *Generate sequence* takes a list of times or a regular interval. The pulses run on the line clock of the scanner, by default with light
-  only while the scanner turns round, so that the images stay free of it. The 637 nm laser has no scan head and lights the whole field; with
-  one (Settings, General; simulated only so far) the page also has targets, drawn or taken from the ROIs, and sequences of targets.
-  *Calibrate...* bleaches a grid of spots into a fluorescent slide, finds them in the image and fits the scan head to them; *Check aim* marks
-  the centres of the targets and says how far off they are hit. Pulse times, frames and lines are in `_stim.csv`. The image on this page is the max projection of both channels, overlaid in their own
-  pseudocolours.
-- **Acquisition**: time series, z series, or both (whole stacks repeated, or a time series at each depth), with 1 to 4 piezo
-  layers. Start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the
-  depth. Long recordings continue in a new file after 5 minutes, or the time you enter.
-- **Piezo and lines**: number of piezo layers, amplitude (volts from the first to the last layer) and offset (volts of the first
-  layer; with one layer the piezo is off and stands there). Volts outside the limits of the setup are refused. *Line offset* brings the
-  two scan directions in line, by hand or with *Measure*, also during live view.
-- **Proportions**: the scanned field of 750 x 400 pixels is shown as a square, less the lines of the flyback: the image is 3.5 %
-  lower than wide. The files keep their pixels.
-- **Overlay** (above the images): both channels on top of each other in one image, each in its own colour and with its own contrast, in live view
-  and while recording. Again: side by side.
-- **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
-  The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
-  not in the reference images; `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
-- **Stage**: position of every axis; arrows as on a keyboard for x and y with the rotation beside them, and a pair for fine z
-  (at the start 10 µm and 0.2 degrees a step); *Set origin*, *Stop stage*; a relative z that *Zero* sets to 0
-  anywhere without changing the origin; and saved locations on a map. A small arrow beside a location
-  says that it is above or below the present plane. **z is fine + coarse z.** Every *go to* moves x, y and fine z only, never the rotation; coarse z is
-  only shown here and is moved at the microscope. To put the objective back after adding water: *keep this z*, lift with coarse z, lower it roughly,
-  then *go to* the kept z. The distance that fine z may go by itself has a limit (500 µm).
-- **ROIs and reference images** are saved with every recording (`_rois.json` and `_ref_*.png`) and can be loaded again.
-- **Find reference**: after loading, *Measure shift* compares the live image with the reference at depths around the present
-  one and says how far x, y and z are off, how much the tissue is turned, and how similar the images are. *Move there* makes
-  this move and measures again. If no place is clearly the right one it says so. Once the reference is found, all other
-  places of that file (its locations, its ROIs, the other recordings of that mouse and day) can be gone to directly.
-  *Calibrate* is needed once: it measures how the image moves with the stage.
-- **Recording comes first**: live images and traces pause when frames wait to be saved; only the display skips frames. In the
-  simulation 40 s at 60 Hz with all processor cores busy lost no frame.
-- **Safety**: the shutter closes and the scanner parks on stop, on an error, when no image comes for 3 s, and when the program
-  closes or dies.
-
-![Time + z with both channels in one image](docs/screenshots/twophoton_z_series.png)
-![Opto stimulation of the whole field](docs/screenshots/twophoton_opto.png)
-![A reference found again, with the suggested move](docs/screenshots/twophoton_find_reference.png)
 
 # Files of all setups
 
