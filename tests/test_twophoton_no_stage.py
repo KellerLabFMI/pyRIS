@@ -33,6 +33,7 @@ def test_no_port_is_opened_from_start_to_close(ports, tmp_path):
     cfg = load_config(FILE)
     assert cfg["hardware"]["stage"] == "mcm5000" and cfg["hardware"]["power"] == "waveplate" and not cfg["hardware"]["opto"]
     cfg["hardware"].update(scanner="simulated", digitizer="simulated", detector="simulated")
+    cfg["digitizer"]["dark_ms"] = 100  # as the card of this setup
     cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0)
     e = TwoPhotonEngine(cfg)
 
@@ -63,6 +64,7 @@ def test_no_port_is_opened_from_start_to_close(ports, tmp_path):
         saved = json.loads(next((tmp_path / "data").rglob("*_acq.json")).read_text(encoding="utf-8"))
         ini = next((tmp_path / "data").rglob("*.ini")).read_text(encoding="utf-8")
         assert 'laser_power_percent="not known"' in ini and 'wavelength_nm="not known"' in ini
+        assert saved["result"]["channels"]["ch525"]["written"] == 30 and not saved["result"]["problems"]
         assert saved["fpga"] == {"bitfile": "simulated", "signature": ""}
         e.cfg["hardware"]["digitizer"] = "ni5772-7975r"
         drivers.apply(e.cfg, "ni5772-7975r")

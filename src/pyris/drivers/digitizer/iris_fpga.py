@@ -74,7 +74,7 @@ class IrisFpga(Digitizer):
         self.session.abort()
         self.fifo = self.session.fifos[self.FIFO]
         # The buffer is made once and kept, as in the present software: it takes long, and after the reset the card already gets ready for
-        # its first frame. The time from the reset to the first frame has to stay the same (shutter_after_ms).
+        # its first frame.
         asked = int(self.per_frame * plan.frame_rate_hz * float(self.d["buffer_s"]))
         if asked != self.asked:
             self.asked = None

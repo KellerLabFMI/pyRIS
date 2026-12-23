@@ -2,6 +2,7 @@
 
 import gc
 import json
+import math
 import multiprocessing as mp
 import queue
 import sys
@@ -22,6 +23,7 @@ from pyris.engine.twophoton.devices import WORLD
 from pyris.engine.twophoton.engine import TwoPhotonEngine
 from pyris.engine.twophoton.link import Link
 from pyris.engine.opto import OptoPlan, StimEvent
+from pyris.engine.twophoton.opto import make_pulses
 from pyris.engine.twophoton.scan import make_plan
 
 
@@ -130,6 +132,40 @@ def test_the_screen_fails_but_not_the_recording(tmp_path):
     until(lambda: "display_failed" in told)
     run.stop()
     assert run.next == 5 and told.count("display_failed") == 1
+
+
+@pytest.mark.parametrize("layers, lost, late", [(1, (), False), (3, (), False), (1, (-1, 0, 1), False), (1, (), True)])
+def test_light_only_once_frames_come(tmp_path, layers, lost, late):
+    """Without line pulses the beam stands on one line. The dark frames do not count, and the opto pulses are moved with them."""
+    cfg, order, told, taken = make(tmp_path), [], [], []
+    cfg["digitizer"]["dark_ms"] = 60
+    cfg["acquisition"].update(layers=layers, roi=[200, 100, 128, 200])
+    cfg["hardware"]["opto"] = True
+    plan = make_plan(cfg)
+    pulses, errors, _ = make_pulses(OptoPlan(events=[StimEvent(targets=[], start_s=0.5, pulse_ms=10, n_pulses=1)]), cfg, plan.line_rate_hz)
+    assert not errors
+    dark = math.ceil(0.06 * plan.rate_hz) * layers
+    assert dark % layers == 0 and dark / plan.frame_rate_hz >= 0.06
+    numbers = iter([None, None, *(i for i in range(dark + 5) if i - dark not in lost)])
+
+    def read(timeout):
+        i = next(numbers)
+        order.append(i)
+        return None if i is None else (i, np.full((2, *plan.shape), i, np.int16))
+    armed = {}
+    scanner = types.SimpleNamespace(cfg=cfg, problem="", start=lambda p, pulses: armed.update(p=pulses), stop=lambda: None,
+                                    set_shutter=lambda on: order.append("light"))
+    digitizer = types.SimpleNamespace(read=read, waiting=lambda: dark if late and len(order) <= 5 else 0,
+                                      set_line_offset=lambda n: None, start=lambda p: order.append("card"), stop=lambda: None)
+    run = worker.Run({"run": 1, "plan": plan, "pulses": pulses}, scanner, digitizer, [], lambda kind, data: told.append(kind))
+    run.display.offer = lambda i, frame, waiting: taken.append((i, int(frame[0, 0, 0])))
+    run.start()
+    assert order[:5] == ["card", None, None, 0, "light"] and not taken
+    while run.next < 5:
+        run.step()
+    run.stop()
+    assert taken == [(i, i + dark) for i in range(5) if i not in lost] and ("error" in told) == late
+    assert (armed["p"].on - pulses.on).tolist() == [dark * plan.roi[3]] and armed["p"].lines == pulses.lines + dark * plan.roi[3]
 
 
 def test_reference_counts_the_lost_frames_of_its_layer(tmp_path):

@@ -46,8 +46,7 @@ class SimulatedDigitizer(Digitizer):
         self.speed = float(self.cfg["simulation"]["speed"])
         self.lost = set(self.cfg["simulation"]["lose_frames"])
         self.last = self.cfg["simulation"]["stops_at_frame"]
-        after = float(self.cfg["digitizer"]["shutter_after_ms"]) / 1000  # as the real card: its first frame comes a little later
-        self.t0 = time.perf_counter() + (after + 0.1 if after else 0)
+        self.t0 = time.perf_counter()
 
     def _due(self):
         return int((time.perf_counter() - self.t0) * self.plan.frame_rate_hz * self.speed)

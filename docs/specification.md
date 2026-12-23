@@ -587,8 +587,9 @@ setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz
 hear when a scan starts, and the scanner is warm. A control of its own in the window is still to come.
 
 **Start of a scan.** The first frame has come 1.94 s after the start of the FPGA card (rig4, 2026-12-23, two bitfiles), and until then the y galvo most likely gets
-no line pulse. The shutter therefore opens `digitizer.shutter_after_ms` (1800; Iris waits 1500) after that start: the beam must not stand on one line of
-the sample. How to shorten the 1.8 s is open: a smaller `startup_delay`, or a card that runs on between scans.
+no line pulse. The beam must not stand on one line of the sample, so the shutter opens when the first frame has come. The
+frames of the first `digitizer.dark_ms` (rig4: 100 ms, in whole rounds of layers) are neither shown nor saved nor counted; the opto pulses are
+moved by as many lines, so that their times count from the first frame of the file. (Iris opens the shutter 1.5 s after the start.) How to shorten the 1.9 s is open: a smaller `startup_delay`, or a card that runs on between scans.
 
 **Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
 program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
