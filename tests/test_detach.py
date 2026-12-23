@@ -208,8 +208,12 @@ def test_profile_keeps_the_windows_and_opens_them_again(start):
     w._store_profile("Bert")  # another user, with nothing taken out
     w.detach.all_back()
     w._store_profile("Bert")
+    w.detach.take_out(w.traces)
+    outside = w.traces.window()
     w._may_close = True
     w.close()
+    w.pump()
+    assert not outside.isVisible()  # it goes with the main window
 
     w = start("Anna")
     w.pump()

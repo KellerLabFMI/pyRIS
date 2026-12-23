@@ -384,15 +384,16 @@ class Detacher(QtCore.QObject):
         T = QtCore.QEvent.Type
         if ev.type() in (T.Show, T.Hide, T.ShowToParent, T.HideToParent) and part in self.out:
             win, place = self.out[part][:2]
-            for w in (win, place):
+            for w in () if win.ending else (win, place):
                 if w.isHidden() != part.isHidden():
                     w.setVisible(not part.isHidden())
         return False
 
     def handles(self, but) -> list[int]:
-        """Of the windows to which the window `but` can snap."""
+        """Of the windows to which the window `but` can snap, also of the other setups in the same main window."""
         main = self.window.window()
-        wins = [w for w in (main, *(v[0] for v in self.out.values())) if w is not but and w.isVisible()]
+        parts = [v[0] for w in self.window.open_windows if w.window() is main for v in w.detach.out.values()]
+        wins = [w for w in (main, *parts) if w is not but and w.isVisible()]
         return [int(w.winId()) for w in wins if not (w.isMinimized() or w.isMaximized() or w.isFullScreen())]
 
     def _show_state(self):
