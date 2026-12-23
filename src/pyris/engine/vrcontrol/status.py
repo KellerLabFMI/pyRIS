@@ -1,6 +1,6 @@
 """The settings of the VR controller for the auxiliary recorder, which puts them into the .ach file of each recording.
 
-Both programs run on the same computer. The controller writes this small file again every few seconds and after every
+Both programs run on the same computer. The controller writes this small file again every second and after every
 change; the recorder reads it. No imports from the rest of the engine.
 """
 
@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import datetime
 import json
+import time
 from pathlib import Path
 
 from ..savefile import write_text
 
-FRESH_S = 15.0  # an older file: the controller has ended without saying so
+FRESH_S = 5.0  # an older file: the controller has ended without saying so
+NAMES = ("VR_controller.", "mfb.")  # so begin the names of its lines; others belong to the recorder
 
 
 def write(file, running: bool, ach: dict) -> None:
@@ -25,19 +27,38 @@ def write(file, running: bool, ach: dict) -> None:
 
 
 def read(file) -> dict:
-    """The lines for the .ach file; empty when the controller is not running. RuntimeError if the file is unreadable."""
-    try:
-        data = json.loads(Path(file).read_text(encoding="utf-8"))
-        age = datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(data["written"])
-        return dict(data["ach"]) if data["running"] and abs(age.total_seconds()) < FRESH_S else {}
-    except FileNotFoundError:
+    """The lines for the .ach file; empty when the controller is not running. RuntimeError with the reason when they should be
+    there and cannot be had."""
+    for last in (False, False, True):  # the file may just be replaced
+        try:
+            data = json.loads(Path(file).read_text(encoding="utf-8"))
+            running, lines = data["running"], dict(data["ach"])
+            age = (datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(data["written"])).total_seconds()
+            break
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            if last:
+                raise RuntimeError(f"they cannot be read: {error}") from None
+            time.sleep(0.05)
+    if not running:
         return {}
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        raise RuntimeError(f"The settings of the VR controller cannot be read: {error}") from None
+    if abs(age) > FRESH_S:
+        raise RuntimeError(f"it has not written them for {age:.0f} s, so it has probably ended without a stop")
+    if wrong := [name for name in lines if not name.startswith(NAMES)]:
+        raise RuntimeError(f"{wrong[0]} is not a name of the VR controller")
+    return lines
+
+
+def file_for(file, simulated: bool) -> Path:
+    """Simulated programs have a file of their own, so that a real recording never gets the settings of a simulation."""
+    file = Path(file)
+    return file.with_name(f"{file.stem}_simulated{file.suffix}") if simulated else file
 
 
 def ach_lines(cfg: dict, mode: str, playback_file: str) -> dict:
-    """The names that VR_controller.vi wrote, as far as pyRIS has the setting, and three new ones that begin with pyris."""
+    """The names that VR_controller.vi wrote, as far as pyRIS has the setting, and two new ones with pyris in
+    their names."""
     p, b, o = cfg["perturbation"], cfg["feedback"], cfg["outputs"]
 
     def number(v):
@@ -68,6 +89,6 @@ def ach_lines(cfg: dict, mode: str, playback_file: str) -> dict:
         vr + "EnableflexibleMMduration": bool(p["random_duration"]),
         vr + "PSrange[s]": number(p["range_s"]),
         vr + "PSdurations[s]": several(p["durations_s"]),
-        "pyris.vr_mode": mode,
-        "pyris.vr_playback_file": Path(playback_file).name if mode in ("armed", "playback") else "",
+        vr + "pyris_mode": mode,
+        vr + "pyris_playback_file": Path(playback_file).name if mode in ("armed", "playback") else "",
     }

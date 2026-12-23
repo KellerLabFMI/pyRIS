@@ -45,7 +45,9 @@ class LvdWriter:
                 self._file.close()
 
 
-def write_ach(path, cfg: dict, rate: float, stack_id: int | None, computer: str, extra: dict) -> None:
+def write_ach(path, cfg: dict, rate: float, stack_id: int | None, computer: str, extra: dict,
+              vr: dict | None = None) -> None:
+    """extra: new lines, their names begin with pyris. vr: lines of the VR controller, with their names."""
     a = cfg["analog_in"]
     lines = ["[main]"]
 
@@ -60,6 +62,8 @@ def write_ach(path, cfg: dict, rate: float, stack_id: int | None, computer: str,
     put("auxrec.scanrate", f"{rate:.10g}")
     put("auxrec.pcname", computer)
     put("auxrec.expid", "" if stack_id is None else stack_id)
+    for name, value in (vr or {}).items():
+        put(name, value)
     for name, value in extra.items():
         put(f"pyris.{name}", value)
     write_text(path, "\r\n".join(lines) + "\r\n", newline="")

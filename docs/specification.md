@@ -797,8 +797,30 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
   listening started, gives no number. Looking ends when the signal falls, as the file may be about the next recording after that.
   A plain number (`ExpID.txt` of the LabVIEW programs) is read as well.
 - **`.lvd`**: big-endian doubles; samples per second, number of channels, start as the number YYYYMMDDhhmmss, input range in V; then the samples in
-  V, channels side by side. **`.ach`**: the `auxrec.` lines as in a file of AuxRec from 2023; its `mfb.` and `VR_controller.` lines are
-  missing, because those settings belong to other programs. `pyris.` lines are new: samples before the trigger, problems.
+  V, channels side by side. **`.ach`**: the `auxrec.` lines as in a file of AuxRec from 2023; its `mfb.` and `VR_controller.` lines
+  come from the VR controller (next section). `pyris.` lines are new: samples before the trigger, problems.
 - **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `rigs/rig4-aux/TODO.md`.
+
+## VR controller (engine/vrcontrol/, gui/vrcontrol/, drivers/ball/, drivers/analog_out/)
+
+Port of VR_controller (LabVIEW, `VR_controller.vi`, ball version, revision 687), 2026-12-23. The version for the running wheel is not
+ported.
+
+- **Signals** (`signals.py`), as in LabVIEW: each report of the sensor has signed counts, forward and rotation. A count above 1.4 times the one
+  before and above 3 counts half. A signal is a position: it moves by counts / 256 x gain and wraps at ±10 V. Outputs: running, visual flow,
+  rotation, and the number of the perturbation in volts. Number 1 holds visual flow and rotation, others only give their voltage.
+- **Perturbations**: the interval is drawn between mean - range and mean + range, from the end of one to the start of the next. If the gate
+  is low when one is due, it is left out. They are timed by the computer, to some milliseconds; what counts is the recorded signal.
+- **Playback**: perturbation, visual flow and running of an `.lvd` file from the sample before its shutter opens, clocked by the board and
+  started by the trigger input. The running of the animal is given out meanwhile. Then feedback again. Stop, an error and closing set 0 V.
+- **Settings in the `.ach` file** (`status.py`): the controller writes `vr_controller_file` every second and after each change, the
+  auxiliary recorder reads it when a recording starts and when it has ended. The later values have the names of LabVIEW, those that were
+  different at the start are in `pyris.at_start.` lines. A file older than 5 s is not used, with a warning in the log. Simulated programs
+  use a file of their own.
+- **One board, two programs**: each has its own tasks and closes only those. The device is never reset.
+- **Delay**: one thread reads the sensor and sets the outputs, in the program of the window. Measured on a cloud computer with a simulated
+  sensor at 1 kHz: with the window open 99 % of the rounds took less than 5 ms, single ones 12 to 29 ms. If this shows on the setup, the
+  loop needs a process of its own.
+- Not run with a real sensor or board: `rigs/rig4-vrcontrol/TODO.md`.

@@ -290,7 +290,8 @@ class VRControlEngine:
 
     # ------------------------------------------------------------------ settings for the auxiliary recorder
     def _tell_loop(self):
-        file, failed, last = resolve_path(self.cfg, self.cfg["vr_controller_file"]), "", 0.0
+        simulated = any(drivers.is_simulated(self.cfg, kind) for kind in ("ball", "analog_out"))
+        file, failed, last = status.file_for(resolve_path(self.cfg, self.cfg["vr_controller_file"]), simulated), "", 0.0
         while True:
             ended = self._end.wait(0.1)
             try:

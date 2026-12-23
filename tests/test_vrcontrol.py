@@ -238,7 +238,7 @@ def test_a_lost_sensor_ends_with_a_message_and_0_volts(make):
 
 
 def test_the_recorder_gets_the_settings(make, tmp_path):
-    e, file = make(), tmp_path / "vr.json"
+    e, file = make(), tmp_path / "vr_simulated.json"
     e.start()
     until(lambda: file.exists() and status.read(file)["VR_controller.Feedback"] == "True")
     lines = status.read(file)  # as in a file of rig 2 from 2023
@@ -247,12 +247,17 @@ def test_the_recorder_gets_the_settings(make, tmp_path):
     until(lambda: status.read(file)["VR_controller.PSon"] == "True")
     data = json.loads(file.read_text())
     file.write_text(json.dumps({**data, "written": "2026-01-01T00:00:00+01:00"}))
-    assert status.read(file) == {}  # the controller has ended without saying so
+    with pytest.raises(RuntimeError, match="ended without a stop"):
+        status.read(file)
     e.shutdown()
     assert status.read(file) == {} and status.read(tmp_path / "none.json") == {}
     file.write_text("{")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="cannot be read"):
         status.read(file)
+    status.write(file, True, {"auxrec.scanrate": 1})
+    with pytest.raises(RuntimeError, match="not a name of the VR controller"):
+        status.read(file)
+    assert status.file_for(file, False) == file  # a real recorder does not see the file of a simulated controller
 
 
 def test_simulated_ball_gives_every_report_once():

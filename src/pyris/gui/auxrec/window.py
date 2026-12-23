@@ -26,9 +26,11 @@ PAGE_ICONS = ("time-series", "plug", "clipboard", "gear")
 
 def sections(cfg: dict) -> list[tuple]:
     return [
-        ("General", ("file_prefix", "current_stack_id_file", "min_free_disk_gb"), RESTART, [
+        ("General", ("file_prefix", "current_stack_id_file", "vr_controller_file", "min_free_disk_gb"), RESTART, [
             F(("current_stack_id_file",), "File with the stack ID, written by the leader",
               tip="The computer that starts the recordings writes it before the shutter signal rises. Usually on the NAS."),
+            F(("vr_controller_file",), "File with the settings of the VR controller",
+              tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Board", ("hardware", "analog_in"), RESTART, [

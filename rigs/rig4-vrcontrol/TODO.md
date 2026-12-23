@@ -18,5 +18,6 @@ is done.
 - [ ] A playback starts with the shutter signal, and the recorded visual flow is that of the file
 - [ ] Running is still given out during a playback (outputs set by software and by the clock on one board)
 - [ ] The signals are 0 V after Stop, after closing the window, and after the sensor is unplugged
-- [ ] The settings are in the `.ach` file
+- [ ] The settings are in the `.ach` file: `vr_controller_file` is the same here and in rig4-aux
+- [ ] Longest delay in the footer stays below a few ms while the window is moved and used
 - [ ] Time from turning the ball to the moving picture, with a photodiode: LabVIEW and pyRIS
