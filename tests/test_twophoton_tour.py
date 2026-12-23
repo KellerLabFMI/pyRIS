@@ -227,7 +227,8 @@ def test_the_table(tmp_path):
         wait(lambda: not w.rec_btn.isEnabled() and w.stop_btn.isEnabled() and not t.isEnabled() and not w.locations.delete.isEnabled())
         wait(lambda: not e.tour.busy)
         wait(lambda: t.item(1, col["State"]).text() == e.tour.saved["L2"][0])
-        assert "2 of 2" in w.tour.words.text() and not told[1:]
+        wait(lambda: "2 of 2" in w.tour.words.text())  # refreshed five times a second
+        assert not told[1:]
         assert [m["location"]["name"] for m in metas(e)] == ["L1", "L2"]
         # the settings of one for all: its z range moves with the depth
         a.at["z_fine"] += 25
