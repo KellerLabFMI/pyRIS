@@ -1,0 +1,77 @@
+"""Thorlabs MCM5000, the motor controller of the Bergamo and B-Scope microscopes.
+
+It takes text commands (Thorlabs' list "BScopeCommands v1.3", as the lab's present program uses them): /<motor>A<counts>R
+goes to a position, /<motor>?8R asks for the encoder (answer /0<counts>R), /<motor>TR stops. 9600 baud.
+
+Motor number, counts per µm (rotation: per degree) and the allowed travel of every axis are in the rig file. An axis
+without them is not used, and without any the driver refuses to open.
+
+Not yet run on a rig. CHECK there with small moves, first of all the direction of z.
+"""
+
+import re
+
+from ...engine.twophoton.devices import Stage, do_all
+
+
+class Mcm5000(Stage):
+    driver, title = "mcm5000", "Thorlabs MCM5000"
+    port = None
+
+    def open(self):
+        import serial
+        self.need(self.d, "stage", "com_port")
+        entered = {a: x for a, x in self.d["axes"].items() if x.get("motor") is not None}
+        for a, x in entered.items():
+            self.need(x, f"stage.axes.{a}", "counts", "min", "max")
+        if not entered:
+            raise RuntimeError("no axis has a motor number in the rig file (stage.axes)")
+        self.axes = tuple(a for a in self.axes if a in entered)
+        self.port = serial.Serial(self.d["com_port"], int(self.d["baud"]), timeout=0.3, write_timeout=1)
+        try:
+            self.position()
+        except RuntimeError:
+            self.port.close()
+            self.port = None
+            raise
+        self.label = f"MCM5000 ({self.d['com_port']})"
+        self.connected = True
+
+    def _ask(self, axis, command):
+        self.port.reset_input_buffer()
+        self.port.write(f"/{self.d['axes'][axis]['motor']}{command}\r".encode("ascii"))
+        return self.port.read_until(b"\r").decode("ascii", errors="replace").strip()
+
+    def _factor(self, axis):
+        x = self.d["axes"][axis]
+        return float(x["counts"]) * (-1 if x.get("invert") else 1)
+
+    def position(self):
+        out = {}
+        for a in self.axes:
+            answer = self._ask(a, "?8R")
+            m = re.fullmatch(r"/0(-?\d+)R", answer)
+            if m is None:
+                raise RuntimeError(f"the stage answered {answer!r} to the position of {a}")
+            out[a] = int(m.group(1)) / self._factor(a)
+        return out
+
+    def _move(self, target):
+        for a in target:
+            if a not in self.axes:
+                raise RuntimeError(f"the axis {a} is not entered in the rig file")
+        for a, v in target.items():
+            answer = self._ask(a, f"A{round(v * self._factor(a))}R")
+            if "ok" not in answer:
+                raise RuntimeError(f"the stage answered {answer!r} to a move of {a}")
+
+    def stop(self):
+        do_all(*(lambda a=a: self._ask(a, "TR") for a in self.axes))
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            if self.port is not None:
+                self.port.close()
+                self.port = None

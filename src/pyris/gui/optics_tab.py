@@ -22,6 +22,13 @@ NONE = "(none)"
 
 
 class OpticsTab(QtWidgets.QWidget):
+    """The widefield page. twophoton/optics_page.py replaces what differs there: light path, curves and assessment."""
+
+    LIGHTPATH, EXPLORER = LightPathView, SpectrumExplorer
+    LEFT = 460  # narrowest width of the settings
+    PLOT_NM = (380, 720)  # shown by the channels plot
+    LIVE_TIP = "On: show what is lit and acquiring right now. Off: show what the planned channels would use."
+
     def __init__(self, engine, parent=None):
         super().__init__(parent)
         self.engine = engine
@@ -35,7 +42,7 @@ class OpticsTab(QtWidgets.QWidget):
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setMaximumWidth(600)
-        scroll.setMinimumWidth(460)
+        scroll.setMinimumWidth(self.LEFT)
         holder = QtWidgets.QWidget()
         scroll.setWidget(holder)
         left = QtWidgets.QVBoxLayout(holder)
@@ -55,6 +62,7 @@ class OpticsTab(QtWidgets.QWidget):
             b.clicked.connect(fn)
             row.addWidget(b)
         f.addRow("Set-up", row)
+        self._add_laser_rows(f)
         self.laser_nm = QtWidgets.QDoubleSpinBox()
         self.laser_nm.setRange(0, 1100)
         self.laser_nm.setDecimals(0)
@@ -110,7 +118,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.plot = pg.PlotWidget()
         self.plot.setLabel("bottom", "wavelength (nm)")
         self.plot.setLabel("left", "relative")
-        self.plot.setXRange(380, 720)
+        self.plot.setXRange(*self.PLOT_NM)
         self.plot.setYRange(0, 1.05)
         self.plot.setMouseEnabled(y=False)
         self.legend = ToggleLegend(self.plot)
@@ -128,8 +136,7 @@ class OpticsTab(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         self.live_box = QtWidgets.QCheckBox("Live state")
         self.live_box.setChecked(True)
-        self.live_box.setToolTip("On: show what is lit and acquiring right now. Off: show what the planned "
-                                 "channels would use.")
+        self.live_box.setToolTip(self.LIVE_TIP)
         self.live_box.toggled.connect(lambda _on: self._apply_live(force=True))
         row.addWidget(self.live_box)
         self.live_label = theme.Status()
@@ -141,7 +148,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.reset_layout.setToolTip("Put every element of this microscope's diagram back where it started")
         self.reset_layout.clicked.connect(self._reset_layout)
         row.addWidget(self.reset_layout)
-        self.lightpath = LightPathView()
+        self.lightpath = self.LIGHTPATH()
         self.lightpath.element_clicked.connect(self._element_clicked)
         self.lightpath.layout_moved.connect(self._layout_moved)
         lpl.addWidget(self.lightpath, 1)
@@ -150,7 +157,7 @@ class OpticsTab(QtWidgets.QWidget):
         self._live_key = None
         self._shutter_buttons = {}
         self._build_shutter_buttons()
-        self.explorer = SpectrumExplorer()
+        self.explorer = self.EXPLORER()
         self.explorer.fpbase_wanted.connect(self._find_on_fpbase)
         self._fpbase = None  # the search window, once it was opened
         self.view_stack.addWidget(self.explorer)
@@ -169,6 +176,24 @@ class OpticsTab(QtWidgets.QWidget):
         lay.addWidget(right, 1)
 
         self._fill_scopes()
+
+    # ------------------------------------------------------------------ what a page of another engine replaces
+    def _add_laser_rows(self, form):
+        """More rows of the microscope panel."""
+
+    def _shutters(self) -> dict:
+        return self.engine.shutters()
+
+    def _evaluate(self) -> dict:
+        simultaneous = self.cfg["acquisition"].get("mode") == "simultaneous"
+        return om.evaluate(self.cfg, self.optics, self.channels(), simultaneous=simultaneous)
+
+    def _channel_words(self, ch) -> str:
+        return f"{ch['suffix']} (camera {ch['camera']}, {self.cfg['leds'][ch['led']]['name']})"
+
+    def _heading(self, row) -> str:
+        where = f"camera {row['camera']}, {row['led_name']}"
+        return f"<b>{row['suffix']}</b> " + theme.secondary(where)
 
     # ------------------------------------------------------------------ data helpers
     @property
@@ -314,8 +339,9 @@ class OpticsTab(QtWidgets.QWidget):
         for k, v in list(s.get("led_filters", {}).items()):
             if v == old:
                 s["led_filters"][k] = new
-        if s.get("main_dichroic") == old:
-            s["main_dichroic"] = new
+        for key in ("main_dichroic", "blocker"):
+            if s.get(key) == old:
+                s[key] = new
         for cp in s.get("camera_paths", {}).values():
             for key in ("splitter", "emission"):
                 if cp.get(key) == old:
@@ -446,7 +472,7 @@ class OpticsTab(QtWidgets.QWidget):
             b.setCurrentText(chosen.get(ch["suffix"]) or NONE)
             b.currentTextChanged.connect(self._sample_edited)
             self.dye_boxes[ch["suffix"]] = b
-            self.sample_form.addRow(f"{ch['suffix']} (camera {ch['camera']}, {self.cfg['leds'][ch['led']]['name']})", b)
+            self.sample_form.addRow(self._channel_words(ch), b)
         self.opsin_box = QtWidgets.QComboBox()
         self.opsin_box.addItems([NONE] + ops)
         self.opsin_box.setCurrentText(sample.get("opsin") or NONE)
@@ -529,7 +555,7 @@ class OpticsTab(QtWidgets.QWidget):
         for b in self._shutter_buttons.values():
             b.deleteLater()
         self._shutter_buttons = {}
-        for name, sh in self.engine.shutters().items():
+        for name, sh in self._shutters().items():
             if sh["mode"] != "manual":
                 continue
             b = QtWidgets.QPushButton(name)
@@ -616,15 +642,36 @@ class OpticsTab(QtWidgets.QWidget):
         self.view_bar.setCurrentIndex(index)
 
     def refresh(self):
-        t = theme.current()
         try:
-            simultaneous = self.cfg["acquisition"].get("mode") == "simultaneous"
-            res = om.evaluate(self.cfg, self.optics, self.channels(), simultaneous=simultaneous)
+            res = self._evaluate()
         except Exception as error:
             self.report.set_error(f"Cannot assess this set-up: {error}")
             return
         self.plot.clear()
         self.legend.clear()
+        self._draw_curves(res)
+
+        sample = self.optics.get("sample", {})
+        try:
+            self.lightpath.show_setup(self.cfg, self.scope, sample, self.channels(), res["dyes"],
+                                      self._live_state if self.live_box.isChecked() else None)
+        except Exception as error:  # a drawing problem must not hide the assessment
+            self.lightpath.scene().clear()
+            self.lightpath.scene().addSimpleText(f"Cannot draw the light path: {error}")
+        self.explorer.set_context(self.cfg, self.optics, self.scope, res["dyes"], self.channels())
+        if not self._explorer_seeded:
+            self.explorer.select_defaults(self.channels(), sample)
+            self._explorer_seeded = True
+
+        rows = list(res.get("first", []))
+        for row in res["channels"]:
+            rows.append(("", self._heading(row) + (f" · {row['dye']}" if row.get("dye") else "")))
+            rows += [(kind, text) for kind, text in row["items"]]
+        rows += [(kind, text) for kind, text in res["notes"]]
+        self.report.set_rows(rows)
+
+    def _draw_curves(self, res):
+        """The channels plot."""
         wl = om.WL
         paths = res["paths"]
         for k, ch in enumerate(self.channels()):
@@ -646,6 +693,10 @@ class OpticsTab(QtWidgets.QWidget):
                                name=f"{dye.name} excitation")
                 if dye.em is not None:
                     self.plot.plot(wl, dye.em, pen=pg.mkPen(color, width=2.5), name=f"{dye.name} emission")
+        self._draw_opto(res)
+
+    def _draw_opto(self, res):
+        t, wl = theme.current(), om.WL
         op = res["opsin"]
         if op is not None:
             self.plot.plot(wl, op.ex, pen=pg.mkPen(t.text, width=2, style=QtCore.Qt.PenStyle.DotLine),
@@ -655,25 +706,3 @@ class OpticsTab(QtWidgets.QWidget):
             self.plot.addItem(line)
             self.legend.addItem(pg.PlotDataItem(pen=pg.mkPen(t.accent, width=2)), f"laser {res['laser_nm']:.0f} nm",
                                 also=[line])
-
-        sample = self.optics.get("sample", {})
-        try:
-            self.lightpath.show_setup(self.cfg, self.scope, sample, self.channels(), res["dyes"],
-                                      self._live_state if self.live_box.isChecked() else None)
-        except Exception as error:  # a drawing problem must not hide the assessment
-            self.lightpath.scene().clear()
-            self.lightpath.scene().addSimpleText(f"Cannot draw the light path: {error}")
-        self.explorer.set_context(self.cfg, self.optics, self.scope, res["dyes"], self.channels())
-        if not self._explorer_seeded:
-            self.explorer.select_defaults(self.channels(), sample)
-            self._explorer_seeded = True
-
-        rows = []
-        for row in res["channels"]:
-            where = f"camera {row['camera']}, {row['led_name']}"
-            rows.append(("", f"<b>{row['suffix']}</b> " + theme.secondary(where)
-                         + (f" · {row['dye']}" if row.get("dye") else "")))
-            rows += [(kind, text) for kind, text in row["items"]]
-        rows += [(kind, text) for kind, text in res["notes"]]
-        self.report.set_rows(rows)
-

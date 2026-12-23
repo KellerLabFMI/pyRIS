@@ -23,7 +23,7 @@ RIG_FOLDER = REPO_ROOT / "rigs"
 # engine: what a setup needs to acquire, as (engine class, window class); None: not written yet
 ENGINES = {
     "widefield": ("pyris.engine.engine:Engine", "pyris.gui.main_window:MainWindow"),
-    "twophoton": None,
+    "twophoton": ("pyris.engine.twophoton.engine:TwoPhotonEngine", "pyris.gui.twophoton.window:TwoPhotonWindow"),
     "fiber": None,
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "fiber": "fibre photometry"}

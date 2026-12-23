@@ -1,0 +1,177 @@
+"""Simulated digitizer: cells in a piece of tissue that is seen through the simulated stage, laser and detectors."""
+
+import time
+
+import numpy as np
+
+from ...engine.twophoton.devices import WORLD, Digitizer
+from ...engine.twophoton.head import simulated_head
+
+PER_UM3 = 1 / 45_000  # cells in the tissue
+BOX = 1200.0  # the tissue repeats itself after this many µm
+UM_PER_V = 10.0  # of the simulated piezo, if the rig file does not say it
+MARK_UM, MARK_PER_MJ = 8.0, 0.25  # width of a bleached spot, and how much 1 mJ bleaches
+LIGHT_LENGTH = 130.0  # µm in which the light is reduced to 1/e
+
+
+class SimulatedDigitizer(Digitizer):
+    driver, title, simulated = "simulated", "Simulated digitizer", True
+
+    def open(self):
+        self._sim_open("digitizer")
+        self.label = "simulated tissue"
+        rng = np.random.default_rng(7)
+        n = int(BOX * BOX * 700 * PER_UM3)
+        self.cells = np.column_stack([rng.uniform(0, BOX, n), rng.uniform(0, BOX, n), rng.uniform(0, 700, n)])
+        self.size = rng.uniform(5, 8, n)
+        self.bright = rng.gamma(4, 0.25, n)
+        self.red = rng.random(n) < 0.35
+        self.phase, self.rate = rng.uniform(0, 100, n), rng.uniform(0.04, 0.2, n)
+        self.noise = [rng.standard_normal((600, 1000)).astype(np.float32) for _ in range(6)]
+        self.opsin = rng.random(n) < 0.4  # these answer to the opto laser
+        self._seen = {}
+
+    def start(self, plan):
+        self.plan, self.n = plan, 0
+        self._seen, self._driven = {}, np.zeros(len(self.cells))
+        self.slide = np.ones(plan.shape, np.float32)  # what the opto laser has not bleached of it
+        self.speed = float(self.cfg["simulation"]["speed"])
+        self.lost = set(self.cfg["simulation"]["lose_frames"])
+        self.last = self.cfg["simulation"]["stops_at_frame"]
+        self.t0 = time.perf_counter()
+
+    def _due(self):
+        return int((time.perf_counter() - self.t0) * self.plan.frame_rate_hz * self.speed)
+
+    def waiting(self):
+        return 0 if self.speed > 1 else max(0, self._due() - self.n - 1)
+
+    def read(self, timeout_s):
+        if self.last is not None and self.n >= self.last:
+            time.sleep(timeout_s)
+            return None
+        if self.speed <= 1 and self.waiting() > float(self.cfg["digitizer"]["buffer_s"]) * self.plan.frame_rate_hz:  # as the real card
+            raise RuntimeError("this computer was too slow: the buffer of the FPGA card is full")
+        wait = (self.n + 1) / (self.plan.frame_rate_hz * self.speed) + self.t0 - time.perf_counter()
+        if wait > 0:
+            time.sleep(min(wait, timeout_s))
+            if wait > timeout_s:
+                return None
+        while self.n in self.lost:
+            self.n += 1
+        i, self.n = self.n, self.n + 1
+        return i, self._frame(i)
+
+    def _look(self, w, layer):
+        """Background and the cells in view, for the place where the stage is. Kept until it moves."""
+        tx, ty, tz, turn = self.cfg["simulation"]["tissue_at"]
+        depth = w["z_fine"] + w["z_coarse"] + self.plan.piezo_v[layer] * (self.cfg["piezo"]["um_per_v"] or UM_PER_V) - tz
+        key = (round(w["x"], 1), round(w["y"], 1), round(depth, 1), round(w["rotation"], 1))
+        if self._seen.get(layer, (None,))[0] == key:
+            return self._seen[layer][1:]
+        (x0, y0, wide, high), um = self.plan.roi, self.cfg["scan"]["um_per_px"]
+        a = np.deg2rad(turn)  # of the tissue around its middle
+        mid = np.array([w["x"] - tx, w["y"] - ty]) @ np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]) + BOX / 2
+        d = (self.cells[:, :2] - mid + BOX / 2) % BOX - BOX / 2
+        a = np.deg2rad(w["rotation"] - turn)
+        d = d @ np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+        dz = self.cells[:, 2] - depth
+        fx, fy = self.plan.full
+        px, py = d[:, 0] / um[0] + fx / 2 - x0, d[:, 1] / um[1] + fy / 2 - y0
+        near = np.flatnonzero((np.abs(dz) < 2.2 * self.size) & (px > -20) & (px < wide + 20) & (py > -20) & (py < high + 20))
+        cells = []
+        for c in near:
+            rx, ry = self.size[c] / um[0], self.size[c] / um[1]
+            xa, xb = int(max(0, px[c] - 2 * rx)), int(min(wide, px[c] + 2 * rx + 1))
+            ya, yb = int(max(0, py[c] - 2 * ry)), int(min(high, py[c] + 2 * ry + 1))
+            if xb <= xa or yb <= ya:
+                continue
+            r2 = ((np.arange(xa, xb) - px[c]) / rx) ** 2 + (((np.arange(ya, yb) - py[c]) / ry) ** 2)[:, None]
+            cells.append((c, (slice(ya, yb), slice(xa, xb)),
+                          (self.bright[c] * np.exp(-r2 ** 2 - (dz[c] / self.size[c]) ** 2)).astype(np.float32)))
+        yy = np.linspace(0, 1, high)[:, None]
+        base = np.full((high, wide), 0.10 if 0 < depth < 700 else 0.01, np.float32) * (1 + 0.15 * np.sin(5 * yy)).astype(np.float32)
+        self._seen[layer] = (key, base, cells, depth)
+        return base, cells, depth
+
+    def _frame(self, i):
+        w = dict(zip(WORLD, self.world)) if self.world is not None else {
+            **dict.fromkeys(WORLD, 0.0), "power": 30, "gain0": 50, "gain1": 50, "on0": 1, "on1": 1, "shutter": 1, "beam": 1, "nm": 930}
+        plan = self.plan
+        base, cells, depth = self._look(w, i % plan.layers)
+        t = i / plan.frame_rate_hz
+        light = 0.0
+        if w["shutter"] and w["beam"]:
+            light = (w["power"] / 15) ** 2 * np.exp(-2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
+        lit = None
+        if self.pulses is not None and self.pulses.marks:  # a slide is under the objective, not the tissue
+            base, cells, light = 0.5 * self._bleached(i), [], light * np.exp(2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
+        if self.pulses is not None:  # cells with an opsin answer; what reaches the PMTs directly is small in the turn-round
+            lit = self.pulses.gate(i * plan.roi[3], (i + 1) * plan.roi[3])
+            self._driven *= np.exp(-1 / plan.frame_rate_hz / 0.5)
+            for n, where in self._hit(i, cells):
+                self._driven[n] += 8 * lit.mean() / plan.frame_rate_hz * min(1.0, self.pulses.mean_mw / 2) * self.opsin[n]
+        out = np.empty((plan.channels, *plan.shape), np.int16)
+        for c in range(plan.channels):
+            pmt = min(c, 1)
+            gain = np.exp((w[f"gain{pmt}"] - 50) / 12) if w[f"on{pmt}"] else 0.0
+            tuned = np.exp(-((w["nm"] - (930, 1040)[pmt]) / 70) ** 2)
+            f = base * (0.8 if pmt else 1.0)
+            for n, where, shape in cells:
+                if pmt == 0:
+                    s = (t * self.rate[n] + self.phase[n]) % 1.0
+                    f[where] += shape * np.float32(0.45 + 1.6 * np.exp(-s * 9) * (s > 0.02) + self._driven[n])
+                elif self.red[n]:
+                    f[where] += 1.3 * shape
+            f *= np.float32(900 * light * gain * tuned)
+            if lit is not None and lit.any():
+                f[lit] += np.float32(gain * self.pulses.power_mw * ((4, 60)[pmt] if self.pulses.turn_us is None else (0.001, 0.01)[pmt]))
+            if self.line_offset != self.cfg["simulation"]["line_offset"]:
+                f = self._out_of_line(f)
+            f[:plan.flyback_lines] = f[:plan.flyback_lines][::-1] * 0.6
+            h, v = plan.shape
+            k = (7 * i + 3 * c) % 97
+            noise = self.noise[(i + 3 * c) % 6][k:k + h, 2 * k:2 * k + v]
+            if noise.shape != (h, v):
+                noise = np.resize(self.noise[(i + c) % 6], (h, v))
+            f += noise * np.sqrt(f * np.float32(18 * max(gain, 0.05)) + 25)
+            np.clip(f, -32768, 32767, out=f)
+            out[c] = f
+        return out
+
+    def _hit(self, i, cells):
+        """The cells that the opto laser reaches in this frame: all, or with a scan head those at its spots."""
+        p, h = self.pulses, self.plan.roi[3]
+        if not p.spots:
+            return [(n, where) for n, where, _ in cells]
+        now = np.flatnonzero((p.off > i * h) & (p.on < (i + 1) * h))
+        if not len(now):
+            return []
+        at = simulated_head(self.cfg, [p.spots[k][3:5] for k in now]).tolist()
+        x0, y0 = self.plan.roi[:2]
+        return [(n, (ys, xs)) for n, (ys, xs), _ in cells
+                if any(xs.start <= x - x0 < xs.stop and ys.start <= y - y0 < ys.stop for x, y in at)]
+
+    def _bleached(self, i):
+        p, h = self.pulses, self.plan.roi[3]
+        for k in np.flatnonzero((p.off > i * h) & (p.on < (i + 1) * h)):
+            x, y = simulated_head(self.cfg, p.spots[k][3:5])[0]
+            um, (y_, x_) = self.cfg["scan"]["um_per_px"], np.ogrid[:h, :self.plan.roi[2]]
+            r2 = (((x_ + self.plan.roi[0] - x) * um[0]) ** 2 + ((y_ + self.plan.roi[1] - y) * um[1]) ** 2) / MARK_UM ** 2
+            lines = min(int(p.off[k]), (i + 1) * h) - max(int(p.on[k]), i * h)
+            self.slide *= np.exp(-MARK_PER_MJ * p.mean_mw * lines / p.line_rate_hz * np.exp(-r2 / 2)).astype(np.float32)
+        return self.slide
+
+    def _out_of_line(self, f):
+        """The first pixel comes too early or too late: to one side in one direction, to the other side in the other."""
+        by = (self.line_offset - self.cfg["simulation"]["line_offset"]) / float(self.cfg["digitizer"]["samples_per_pixel"])
+        w, out = f.shape[1], np.empty_like(f)
+        for first, d in ((0, by), (1, -by)):
+            x = np.clip(np.arange(w) + d, 0, w - 1)
+            i = np.minimum(x.astype(int), w - 2)
+            t = (x - i).astype(np.float32)
+            out[first::2] = f[first::2, i] * (1 - t) + f[first::2, i + 1] * t
+        return out
+
+    def stop(self):
+        pass

@@ -1,0 +1,8 @@
+name: Thorlabs MCM5000
+kind: stage
+driver: mcm5000
+automatic: false
+settings:
+  stage:
+    name: MCM5000
+    baud: 9600

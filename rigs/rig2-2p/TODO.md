@@ -1,24 +1,70 @@
 # rig2-2p: to do
 
-Needs the two-photon engine, which is not written yet. The program lists this setup but cannot start it.
+The two-photon engine and its window work with simulated devices. The drivers for the real ones are written from the
+lab's present program (Iris) and from manuals; **none of them has run on hardware yet**. What the program does not know it
+refuses to guess: the device then stays "not found", with the missing setting in words.
 
-**Hardware**
+**To confirm**
 
-- [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` (is it the PC of rig2-wf-1c?)
-- [ ] Scanner: resonant or galvo-galvo, frame rate, how it is driven, line and frame trigger signals
-- [ ] Digitizer or board: model, channels, sample rate, driver for Python
-- [ ] Detectors: PMTs, gain control, shutter or gating
-- [ ] Laser: model, wavelength control, power control (Pockels cell, AOM), shutter
-- [ ] Focus: piezo or voice coil, number of layers, travel, flyback
-- [ ] Stage and auxiliary signals
+- [ ] Resonant scanner: 12 kHz (follows from the 60 Hz frame rate that was given). Compare the rate with the real line trigger
+      (`scan.resonance_hz`)
+- [ ] Imaging laser: Mai Tai or InSight. Either is found by itself, only its port is needed (`imaging_laser.com_port`)
+- [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
+- [ ] Opto laser: its answer to `*IDN?` has to contain 637 (`devices/obis-637.yaml`), and its TTL input has to be in use
+- [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
+      Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
+      525/50 and 607/70: are they in this microscope? 607/70 (572 to 642 nm) would let light of a 637 nm laser through.
+      Also where the opto laser is coupled in
+- [ ] Windows name of the PC into `rig.computers` (settings file: keller-rig2-2pi)
+- [ ] Lines and ports in `rig.yaml` are still those of the old settings file
 
-**Decide first**
+**To find out or measure**
 
-- [ ] Which program runs it now, and in which file format does it save? The new files have to stay readable by the lab's pipeline
-- [ ] Is pyRIS to replace that program, or only to start and record along with it?
+- [ ] FPGA (PXIe-7965R with NI 5772): path of the bitfile, and whether its licence (CC BY-SA 3.0) and authors allow its use here; how two
+      channels share one FIFO word (`digitizer.packing`); the filter coefficients (`cosine`, `sine`). The FPGA code or the
+      person who wrote it can tell
+- [ ] Terminal of the NI board that gets the line pulses (`scanner.line_clock_in`)
+- [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and
+      the lines it needs to fly back (`scan.flyback_lines`)
+- [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
+      free counters (`scanner.opto_counters`) for light in the turn-round only. Present flicker unit: Dev2,
+      counter 2, lines 10 to 12; the present auxiliary program gives its opto signal on Dev2/ao0
+- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Is the amplitude of the present
+      program (9 V) the way from the first to the last layer, as pyRIS takes it? Its code does not say. It has no offset
+- [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
+      (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
+- [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
+      after it was switched off
+- [ ] Power at the sample at 100 % for a few wavelengths (`power.mw_at_full`). Without it the program can only show and limit
+      percent, not mW
+- [ ] Size of a pixel and direction of the stage axes: press *Calibrate* on the Acquire page (load any ROIs with a reference
+      image first), it measures both. Compare the pixel size it writes into the log with a grid
+- [ ] Play of the stage: the last part of a go-to (`stage.backlash_um`, now 10 µm) has to be longer. And does coarse z count
+      right after a long way up and down? If not, a kept z is wrong by as much
 
-**Software**
+**To check with the real devices**
 
-- [ ] Specification of the two-photon engine (`docs/`)
-- [ ] New kinds of devices in `src/pyris/drivers/`: digitizer, scanner, focus, power; each with a simulated version
-- [ ] Engine and window, entered under `twophoton` in `src/pyris/rigs.py`
+- [ ] Images: both scan directions in line (*Line offset* on the Acquire page, then into
+      `digitizer.start_delay`), also when the offset is changed in live view, first line at the start of the frame, no lost frames
+      over a long recording
+- [ ] Shutter closes with Stop, at the end, and when the program is closed; PMTs off and power at 0 after closing
+- [ ] Opto pulses with an oscilloscope and a power meter: first pulse at the right line, light only in the turn-round (from
+      `digitizer.start_delay` and `scanner.turn_margin_us`), dark after Stop, after an error and when the program is closed; the
+      mean power that the page shows
+- [ ] *Find reference* in real tissue: move the stage by a known way and compare. It was only tested on simulated tissue
+- [ ] `load_bin` and `readini` read a new recording
+- [ ] Auxiliary program: it reads the stack ID from `ExpIDlocal\ExpID.txt` now; pyRIS writes
+      `current_stack_id_file` (json) and stack IDs from the lab's new folder
+
+- [ ] `scanner.resonant_start_ms` (500, a guess): how long the resonant scanner needs to swing fully, before the shutter opens
+- [ ] `scanner.shutter_open_ms` (20, a guess): how long the blade needs to open and to close
+- [ ] NI board: a digital line set by software (shutter) works while another line of the same port is clocked (opto pulses)
+- [ ] MCM5000: a new target while an axis still moves is accepted
+
+**Not in the program yet**
+
+- [ ] A scan head for the opto laser (none now). The page, the plan, the files and the simulated scanner know it
+      (`hardware.opto_scan_head: true`); its driver is not written. The calibration to the two-photon field is, but was only tried in the
+      simulation: with the real one, find power and time per spot on a fluorescent slide, then *Check aim* at three depths.
+      Specification, Two-photon engine, *A scan head for the opto laser*
+- [ ] Imaging regions that are not in the middle of a line (x): the FPGA driver refuses them until the scan direction is checked

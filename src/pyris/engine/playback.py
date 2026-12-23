@@ -56,7 +56,8 @@ def find_recordings(folders, limit: int = 100) -> list[dict]:
     """Recordings in one or several folders, newest first; also those made by the older LabVIEW
     program (only .wid and .wii files). Channels in different folders are put together: by the file
     list in _acq.json (also when the folder settings have changed since), otherwise by name.
-    Each: base, folder, modified (s), channels {suffix: movie path}, meta (path of _acq.json or None)."""
+    Each: base, folder, modified (s), channels {suffix: movie path}, meta (path of _acq.json or None).
+    Two-photon recordings (.bin) are listed in the same way."""
     if isinstance(folders, (str, Path)):
         folders = [folders]
     found: dict[str, dict] = {}
@@ -67,7 +68,7 @@ def find_recordings(folders, limit: int = 100) -> list[dict]:
             continue
         for e in entries:
             stem, ext = os.path.splitext(e.name)
-            if ext not in (".wid", ".h5") and not e.name.endswith("_acq.json"):
+            if ext not in (".wid", ".h5", ".bin") and not e.name.endswith("_acq.json"):
                 continue
             base, suffix = _split_name(stem)
             r = found.setdefault(base, {"base": base, "folder": str(folder), "modified": 0.0, "channels": {},
@@ -76,7 +77,7 @@ def find_recordings(folders, limit: int = 100) -> list[dict]:
             if ext == ".json":
                 if r["meta"] is None:
                     r["meta"], r["folder"] = str(folder / e.name), str(folder)
-            elif suffix not in r["channels"] or (ext == ".wid" and Path(r["channels"][suffix]).parent == folder):
+            elif suffix not in r["channels"] or (ext != ".h5" and Path(r["channels"][suffix]).parent == folder):
                 r["channels"][suffix] = str(folder / e.name)  # the .h5 copy only when the raw file is gone
     out = []
     for r in sorted(found.values(), key=lambda r: r["modified"], reverse=True):
@@ -99,6 +100,13 @@ def find_recordings(folders, limit: int = 100) -> list[dict]:
 
 class Movie:
     """One channel of a recording (.wid, or the lossless .h5 copy), read-only."""
+
+    stamp, dtype = STAMP_PIXELS, np.uint16
+    aspect = 1.0  # width / height of a pixel on the screen
+
+    def full_field(self) -> list[int] | None:
+        """Two-photon: width and height of the whole field."""
+        return None
 
     def __init__(self, path):
         self.path = Path(path)
@@ -180,13 +188,90 @@ class Movie:
                 yield np.frombuffer(buf, dtype="<u2").reshape(y1 - y0, w)
 
 
+class BinMovie(Movie):
+    """One channel of a two-photon recording (.bin), one piezo layer of it."""
+
+    stamp, dtype = 0, np.int16
+
+    def __init__(self, path, layer: int = 0):
+        from .twophoton.binfile import BinReader, read_ini
+        self.path = Path(path)
+        self.suffix = _split_name(self.path.stem)[1] or self.path.stem
+        self.problems = []
+        ini = self.path.with_suffix(".ini")
+        self.info = read_ini(ini) if ini.exists() else {}
+        try:
+            self.layers = max(1, int(float(self.info.get("piezo.nbrlayers", 1))))
+        except ValueError:
+            self.layers = 1
+        self.layer = min(int(layer), self.layers - 1)
+        self._bin = BinReader(self.path, self.layers, self.layer)
+        self.skip = (self._region("flyback_lines") or [0])[0]  # first lines, not part of the image. Older files do not say it
+        self.height, self.width = self._bin.shape
+        if not 0 <= self.skip < self.height:
+            self.skip = 0
+        self.height -= self.skip
+        self.n = self._bin.n
+        if self._bin.left_over:
+            self.problems.append(f"{self.path.name} ends inside a frame ({self._bin.left_over} extra bytes)")
+        if self.n < 1:
+            raise ValueError(f"{self.path.name} has no frames.")
+        try:
+            self.fps = float(self.info.get("pyris.framerate_per_layer_hz", 0)) or None
+        except ValueError:
+            self.fps = None
+        if self.fps is None:
+            self.problems.append(f"{self.path.name}: no frame rate in the .ini file")
+        self.blank = self._blank_frames()
+
+    def _blank_frames(self) -> np.ndarray:
+        blank = np.zeros(self._bin.total, dtype=bool)
+        p = self.path.with_name(self.path.stem + "_frames.csv")
+        if p.exists():
+            with open(p, encoding="utf-8", newline="") as f:
+                for i, row in enumerate(csv.DictReader(f)):
+                    if i < len(blank) and row.get("status") == "blank":
+                        blank[i] = True
+        return blank[self.layer::self.layers][:self.n]
+
+    def _region(self, *names) -> list[int] | None:
+        try:
+            return [int(float(self.info[f"pyris.{k}"])) for k in names]
+        except (KeyError, ValueError):
+            return None
+
+    def sensor_region(self) -> list[int] | None:
+        r = self._region("roi_x0", "roi_y0", "roi_width", "roi_height")
+        return r and [r[0], r[1] + self.skip, r[2], r[3] - self.skip]
+
+    def full_field(self) -> list[int] | None:
+        return self._region("full_width", "full_height")
+
+    @property
+    def aspect(self) -> float:
+        """As ScanPlan.aspect: the scanned field, with the flyback, is a square. A file that does not say its field counts as the
+        whole of it."""
+        w, h = self.full_field() or (self.width, self.height + self.skip)
+        return h / w
+
+    def frame(self, i: int) -> np.ndarray:
+        return self._bin.frame(i)[self.skip:]
+
+    def rows(self, indices, y0: int, y1: int):
+        yield from self._bin.rows(indices, y0 + self.skip, y1 + self.skip)
+
+
 class Recording:
     """All channels of one recording with what is known about it."""
 
     def __init__(self, entry: dict):
         self.base = entry["base"]
         self.folder = Path(entry["folder"])
-        self.movies = [Movie(p) for p in entry["channels"].values()]
+        self.layer = int(entry.get("layer", 0))
+        self.movies = [BinMovie(p, self.layer) if str(p).endswith(".bin") else Movie(p)
+                       for p in entry["channels"].values()]
+        self.layers = max((getattr(m, "layers", 1) for m in self.movies), default=1)
+        self.entry = entry
         if not self.movies:
             raise ValueError(f"{self.base} has no movie files.")
         self.problems = [p for m in self.movies for p in m.problems]
@@ -221,7 +306,7 @@ class Recording:
                 if path not in map(Path, r["channels"].values()):  # another recording with this name
                     r = next(x for x in find_recordings(path.parent, limit=10 ** 9) if x["base"] == base)
                 return cls(r)
-        raise ValueError(f"{path} is not a .wid or .h5 recording.")
+        raise ValueError(f"{path} is not a .wid, .h5 or .bin recording.")
 
 
 # ------------------------------------------------------------------ regions
@@ -235,14 +320,17 @@ class Region:
     width: float = 0.0
     height: float = 0.0
     corners: tuple = ()  # polygon: (x, y) of each corner; x, y, width and height are its bounding box
+    layer: int = 0  # piezo layer it was drawn on (two-photon)
+    aspect: float = 1.0  # circle: half its height / radius in pixels. It is round where a pixel is shown this much wider than high
 
     @classmethod
-    def polygon(cls, name: str, corners) -> "Region":
+    def polygon(cls, name: str, corners, layer: int = 0) -> "Region":
         c = tuple((float(x), float(y)) for x, y in corners)
         if len(c) < 3:
             raise ValueError("a polygon needs at least 3 corners")
         (x0, y0), (x1, y1) = np.min(c, axis=0).tolist(), np.max(c, axis=0).tolist()
-        return cls(name, "polygon", (x0 + x1) / 2, (y0 + y1) / 2, width=x1 - x0, height=y1 - y0, corners=c)
+        return cls(name, "polygon", (x0 + x1) / 2, (y0 + y1) / 2, width=x1 - x0, height=y1 - y0, corners=c,
+                   layer=layer)
 
     def points(self):
         return []
@@ -250,12 +338,14 @@ class Region:
     @property
     def key(self) -> tuple:
         return (self.shape, round(self.x, 2), round(self.y, 2), round(self.radius, 2), round(self.width, 2),
-                round(self.height, 2), tuple((round(x, 2), round(y, 2)) for x, y in self.corners))
+                round(self.height, 2), tuple((round(x, 2), round(y, 2)) for x, y in self.corners),
+                round(self.aspect, 4))
 
-    def mask(self, height: int, width: int) -> tuple[int, int, np.ndarray]:
-        """(first line, last line + 1, mask of those lines): pixels whose centre is inside."""
+    def mask(self, height: int, width: int, stamp: int = STAMP_PIXELS) -> tuple[int, int, np.ndarray]:
+        """(first line, last line + 1, mask of those lines): pixels whose centre is inside. stamp: pixels of the time
+        stamp at the start of the first line, which are left out."""
         hx = self.radius if self.shape == "circle" else self.width / 2
-        hy = self.radius if self.shape == "circle" else self.height / 2
+        hy = self.radius * self.aspect if self.shape == "circle" else self.height / 2
         y0, y1 = max(0, int(np.floor(self.y - hy))), min(height, int(np.ceil(self.y + hy)))
         if y1 <= y0:
             return 0, 0, np.zeros((0, width), dtype=bool)
@@ -267,7 +357,7 @@ class Region:
         yy = np.arange(y0, y1)[:, None] + 0.5 - self.y
         xx = np.arange(width)[None, :] + 0.5 - self.x
         if self.shape == "circle":
-            m = yy ** 2 + xx ** 2 <= self.radius ** 2
+            m = (yy / self.aspect) ** 2 + xx ** 2 <= self.radius ** 2
         else:
             m = (np.abs(yy) <= hy) & (np.abs(xx) <= hx)
         if y0 == 0:
@@ -294,13 +384,13 @@ def divide_by_median(values: np.ndarray) -> np.ndarray:
     return values / median if median > 0 else np.full(len(values), np.nan)
 
 
-def dff_image(frame: np.ndarray, median: np.ndarray) -> np.ndarray:
+def dff_image(frame: np.ndarray, median: np.ndarray, stamp: int = STAMP_PIXELS) -> np.ndarray:
     """Each pixel divided by its own median over the recording, baseline 1, as divide_by_median() does for traces.
     The time stamp and pixels without a positive median are shown as baseline."""
     ok = median > 0
     out = np.ones(frame.shape, dtype=np.float32)
     np.divide(frame, median, out=out, where=ok, dtype=np.float32, casting="unsafe")
-    out[0, :STAMP_PIXELS] = 1.0
+    out[0, :stamp] = 1.0
     return out
 
 
@@ -497,7 +587,7 @@ class Player:
                 frames = {k: m.frame(want) for k, m in enumerate(rec.movies) if want < m.n}
                 n_read = sum(f.nbytes for f in frames.values())
                 if len(medians) == len(rec.movies):  # all channels change together
-                    frames = {k: dff_image(f, medians[k]) for k, f in frames.items()}
+                    frames = {k: dff_image(f, medians[k], rec.movies[k].stamp) for k, f in frames.items()}
             except Exception as error:
                 self._error(f"Cannot read frame {want} of {rec.base}: {error}")
                 continue
@@ -537,12 +627,12 @@ class Player:
         use = use[np.unique(np.linspace(0, len(use) - 1, min(len(use), MEDIAN_FRAMES)).round().astype(int))]
         # a strip of lines from all frames at a time, so that little memory is needed; the compressed copy can
         # only be read in whole frames
-        lines = movie.height if movie.path.suffix != ".wid" else \
+        lines = movie.height if movie.path.suffix == ".h5" else \
             int(np.clip(64e6 // (2 * movie.width * len(use)), 1, movie.height))
         out = np.empty((movie.height, movie.width), dtype=np.float32)
         for y0 in range(0, movie.height, lines):
             y1 = min(movie.height, y0 + lines)
-            stack = np.empty((len(use), y1 - y0, movie.width), dtype=np.uint16)
+            stack = np.empty((len(use), y1 - y0, movie.width), dtype=movie.dtype)
             for j, part in enumerate(movie.rows(use, y0, y1)):
                 if self._closing or self.busy() or gen != self._generation or not self._dff:
                     return None
@@ -600,7 +690,7 @@ class Player:
     def _compute(self, movie: Movie, frames: np.ndarray, waiting: list) -> None:
         jobs = []
         for key, region, t in waiting:
-            y0, y1, mask = region.mask(movie.height, movie.width)
+            y0, y1, mask = region.mask(movie.height, movie.width, movie.stamp)
             t.n_pixels = int(mask.sum())
             if t.n_pixels == 0:
                 t.error = f"{region.name} is outside the image of {movie.suffix}"
@@ -624,7 +714,7 @@ class Player:
             for i, lines in zip(block, movie.rows(block, top, bottom)):
                 if self.gentle():
                     # the compressed copy is read in whole frames
-                    self._pace(lines.nbytes if movie.path.suffix == ".wid" else 2 * movie.width * movie.height)
+                    self._pace(lines.nbytes if movie.path.suffix != ".h5" else 2 * movie.width * movie.height)
                     if self.busy():
                         return
                 for _, t, y0, y1, x0, x1, inside in jobs:

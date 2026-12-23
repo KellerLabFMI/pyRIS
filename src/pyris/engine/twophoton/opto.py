@@ -1,0 +1,180 @@
+"""Pulses of the opto laser during a time series.
+
+The plan is the one of the widefield setups (engine/opto.py): events with a start time, pulse width, frequency, number of
+pulses, and repeats. Two kinds of setup:
+
+  no scan head     (now) the laser lights the whole field. Events have no targets; one that has is refused.
+  with scan head   (hardware.opto_scan_head) events have targets in pixels of the full two-photon field, and a galvo
+                   calibration says which volts reach them. The expansion is the one of the widefield setups.
+
+Times are counted in lines of the scanner from the first line of the recording, so every pulse is at a known line of a known
+frame. The scanner driver plays them on the line clock; nothing is timed by the computer.
+
+Light only in the turn-round: in every line of a pulse the laser is on only between the last pixel and the first pixel of the next
+line, where no image is recorded. The PMTs then see almost nothing of it, and a pulse has only that share of the power.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from ..calibration import GalvoCalibration
+from ..opto import OptoPlan, expand
+
+MIN_TURN_US = 1.0  # less light per line than this is no stimulation
+
+
+@dataclass(frozen=True)
+class Pulses:
+    """What the scanner plays. A pulse is on from line on[k] to before line off[k]."""
+    on: np.ndarray
+    off: np.ndarray
+    event: np.ndarray  # number in names
+    repeat: np.ndarray
+    pulse: np.ndarray
+    names: tuple
+    line_rate_hz: float
+    power_mw: float
+    turn_us: tuple | None = None  # (start after the line pulse, length): light only there. None: during the whole pulse
+    # only with a scan head: for each pulse (several points in one pulse: for each of them) the target, x, y in pixels, volts
+    spots: tuple = ()
+    galvo_t: np.ndarray | None = None  # line from which the head is at galvo_v
+    galvo_v: np.ndarray | None = None
+    marks: bool = False  # bleached into a slide to calibrate the scan head (head.py)
+
+    @property
+    def lines(self) -> int:
+        """After these the laser stays dark."""
+        return int(self.off[-1])
+
+    @property
+    def share(self) -> float:
+        """Of a pulse in which there is light."""
+        return 1.0 if self.turn_us is None else self.turn_us[1] * 1e-6 * self.line_rate_hz
+
+    @property
+    def mean_mw(self) -> float:
+        """During a pulse."""
+        return self.power_mw * self.share
+
+    def gate(self, first: int, end: int) -> np.ndarray:
+        """For each of these lines: does it belong to a pulse?"""
+        lines = np.arange(first, end)
+        k = np.searchsorted(self.on, lines, side="right") - 1
+        return (k >= 0) & (lines < self.off[np.maximum(k, 0)])
+
+
+def turn_round(cfg: dict, line_rate_hz: float) -> tuple[float, float]:
+    """(start, length) in µs after the pulse of a line, in which nothing is recorded: from the last pixel of the line to the
+    first one of the next, less a margin on both sides. It follows from the timing of the digitizer."""
+    d = cfg["digitizer"]
+    line, per_us, margin = 1e6 / line_rate_hz, float(d["sample_rate_mhz"]), float(cfg["scanner"]["turn_margin_us"])
+    first = (float(d["start_delay"]) + float(cfg["acquisition"]["line_offset"])) / per_us
+    image = int(cfg["scan"]["pixels"]) * int(d["samples_per_pixel"]) / per_us
+    length = line - image - 2 * margin
+    if length < MIN_TURN_US:
+        raise ValueError(f"The image takes {image:.1f} of the {line:.1f} µs of a line: no time is left for light in the turn-round.")
+    return (first + image + margin) % line, length
+
+
+def make_pulses(plan: OptoPlan, cfg: dict, line_rate_hz: float, duration_s: float | None = None,
+                calibration: GalvoCalibration | None = None) -> tuple[Pulses | None, list, list]:
+    """(pulses, errors, warnings). With an error nothing may be played."""
+    head = bool(cfg["hardware"].get("opto_scan_head"))
+    errors, warnings, turn = _wrong(plan, cfg, line_rate_hz, head), [], None
+    if cfg["acquisition"]["opto_turn_round"]:
+        try:
+            turn = turn_round(cfg, line_rate_hz)
+        except ValueError as error:
+            errors.append(str(error))
+    elif plan.events:
+        warnings.append("The opto laser is also on while lines are recorded: expect bright stripes in the images during the pulses.")
+    if head and calibration is None and plan.events:
+        errors.append("the scan head is not calibrated to the two-photon field yet.")
+    if errors or not plan.events:
+        return None, errors, warnings
+    if head:
+        table, errors = expand(plan, calibration, line_rate_hz, cfg["galvo"], cfg["laser"], duration_s)
+        if errors:
+            return None, errors, warnings
+        names = tuple(dict.fromkeys(row[2] for row in table.log))
+        on, off, event, repeat, pulse = (np.array(c) for c in zip(*((r[0], r[1], names.index(r[2]), r[3], r[4]) for r in table.log)))
+        return Pulses(on, off, event, repeat, pulse, names, line_rate_hz, float(table.powers_used[0]), turn,
+                      tuple(r[5:10] for r in table.log), table.galvo_t, table.galvo_v), [], warnings
+
+    spans, parts, names = [], [], []
+    for k, ev in enumerate(plan.sorted_events()):
+        names.append(_name(ev, k))
+        length, n = max(1, round(ev.pulse_ms / 1000 * line_rate_hz)), np.arange(ev.n_pulses)
+        for r in range(ev.repeats):
+            on = np.rint((ev.start_s + r * ev.repeat_interval_s + n / ev.freq_hz) * line_rate_hz).astype(np.int64)
+            parts.append((on, on + length, np.full(len(n), k), np.full(len(n), r), n))
+            spans.append((int(on[0]), int(on[-1]) + length, names[-1]))
+    spans.sort()
+    for a, b in zip(spans, spans[1:]):
+        if b[0] <= a[1]:
+            errors.append(f"{a[2]} and {b[2]} overlap in time.")
+    late = max(spans, key=lambda s: s[1])
+    if duration_s is not None and late[1] > round(duration_s * line_rate_hz):
+        errors.append(f"{late[2]} ends at {late[1] / line_rate_hz:.2f} s, after the recording ({duration_s:g} s).")
+    if errors:
+        return None, list(dict.fromkeys(errors)), warnings
+    columns = [np.concatenate(c) for c in zip(*sorted(parts, key=lambda p: p[0][0]))]
+    return Pulses(*columns, tuple(names), line_rate_hz, float(plan.events[0].power_mw), turn), [], warnings
+
+
+def _name(ev, k: int) -> str:
+    return ev.label or f"event {k + 1}"
+
+
+def _wrong(plan: OptoPlan, cfg: dict, line_rate_hz: float, head: bool) -> list[str]:
+    """What is wrong with the events themselves."""
+    out = []
+    limit, line_ms = float(cfg["laser"]["max_power_mw"]), 1000 / line_rate_hz
+    shortest = max(line_ms, float(cfg["laser"].get("min_pulse_us", 0)) / 1000)
+    for k, ev in enumerate(plan.sorted_events()):
+        name = _name(ev, k)
+        if not all(math.isfinite(v) for v in (ev.start_s, ev.pulse_ms, ev.freq_hz, ev.power_mw, ev.repeat_interval_s, ev.dwell_us)):
+            out.append(f"{name}: something in it is not a number.")
+        elif ev.targets and not head:
+            out.append(f"{name}: it has targets, but this setup has no scan head for the opto laser. The whole field is lit.")
+        elif not 0 <= ev.power_mw <= limit:
+            out.append(f"{name}: {ev.power_mw:g} mW is outside 0 to {limit:g} mW.")
+        elif ev.freq_hz <= 0 or ev.n_pulses < 1 or ev.repeats < 1:
+            out.append(f"{name}: frequency, number of pulses and repeats have to be larger than 0.")
+        elif ev.start_s < 0:
+            out.append(f"{name}: it starts before the recording.")
+        elif ev.pulse_ms < shortest:
+            out.append(f"{name}: a pulse has to be at least {shortest:.3f} ms, one line of the scanner.")
+        elif ev.n_pulses > 1 and ev.pulse_ms >= 1000 / ev.freq_hz:
+            out.append(f"{name}: pulses of {ev.pulse_ms:g} ms do not fit {ev.freq_hz:g} Hz ({1000 / ev.freq_hz:g} ms from one to the next).")
+        elif ev.repeats > 1 and ev.repeat_interval_s <= ev.train_s():
+            out.append(f"{name}: it is repeated every {ev.repeat_interval_s:g} s, but takes {ev.train_s():g} s.")
+    powers = sorted({float(ev.power_mw) for ev in plan.events})
+    if len(powers) > 1:
+        out.append(f"use one power for all events: it is set over USB before the recording ({', '.join(f'{p:g}' for p in powers)} mW).")
+    return out
+
+
+def write_stim(path, pulses: Pulses, lines_per_frame: int, first_frame: int, frames: int) -> int:
+    """Every pulse that began in one file of the recording. Times count from the first line of that file; frames from 0, as they
+    are in the .bin file (piezo layers in turn); lines from 0, with those of the flyback. Returns how many."""
+    first = first_frame * lines_per_frame
+    own = np.flatnonzero((pulses.on >= first) & (pulses.on < first + frames * lines_per_frame))
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write("on_s,off_s,on_frame,on_line,off_frame,off_line,event,repeat,pulse,power_mw,mean_power_mw"
+                + (",target,x_px,y_px,galvo_x_v,galvo_y_v" if pulses.spots else "") + "\n")
+        for k in own:
+            a, b = int(pulses.on[k]) - first, int(pulses.off[k]) - first
+            name = pulses.names[pulses.event[k]].replace('"', "'")
+            f.write(f"{a / pulses.line_rate_hz:.6f},{b / pulses.line_rate_hz:.6f},{a // lines_per_frame},{a % lines_per_frame},"
+                    f"{b // lines_per_frame},{b % lines_per_frame},\"{name}\",{pulses.repeat[k] + 1},{pulses.pulse[k] + 1},"
+                    f"{pulses.power_mw:g},{pulses.mean_mw:.4g}")
+            if pulses.spots:
+                target, x, y, vx, vy = pulses.spots[k]
+                f.write(f",{target},{x:.2f},{y:.2f},{vx:.5f},{vy:.5f}")
+            f.write("\n")
+    return len(own)

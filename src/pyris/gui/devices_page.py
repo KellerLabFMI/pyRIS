@@ -7,7 +7,7 @@ from PyQt6 import QtCore, QtWidgets
 
 from labstyle import StatusDot, icon, set_kind
 
-from ..drivers import KINDS, is_simulated
+from ..drivers import is_simulated, kinds
 from ..engine.board import SINE_MAX_HZ
 from . import theme
 
@@ -195,7 +195,7 @@ class DevicesPage(QtWidgets.QWidget):
         p.setFixedWidth(440)
         v = theme.body_layout(p)
         v.setSpacing(8)
-        sim = [k for k in KINDS if is_simulated(self.cfg, k) and (k != "laser" or engine.has_opto)]
+        sim = [k for k in kinds(self.cfg) if is_simulated(self.cfg, k) and (k != "laser" or engine.has_opto)]
         b = self.cfg["board"]
         self.cards = {}
 

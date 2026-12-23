@@ -1,0 +1,123 @@
+"""NI 5772 digitizer on a PXIe FPGA card (PXIe-7965R, PXIe-7975R) with the FPGA program of the lab's present software.
+
+The FPGA program (bitfile) turns the 800 MS/s signal into pixels: it waits for the line trigger of the scanner, sums
+samples_per_pixel samples through its 80 MHz filter for each pixel, and puts the lines of both directions into a FIFO. It
+also makes the line pulse that clocks the galvo.
+
+The bitfile is not part of this repository (its licence has to be cleared); digitizer.bitfile is its path on the PC.
+What the bitfile does not say about itself has to be entered: how two channels share the 32 bit FIFO (digitizer.packing)
+and the coefficients of the filter. Without them the driver refuses to open.
+
+Written from the names of its registers, not yet run on a card. CHECK every line there.
+"""
+
+import ctypes
+from pathlib import Path
+
+import numpy as np
+
+from ...engine.twophoton.devices import Digitizer, turn_lines
+
+
+class IrisFpga(Digitizer):
+    driver, title = "iris_fpga", "NI 5772 with the FPGA program of the lab"
+    FIFO = "FIFO 5772"
+
+    def __init__(self, cfg, world=None):
+        super().__init__(cfg, world)
+        self.d = cfg["digitizer"]
+        self.session = None
+        self.running = False
+
+    def open(self):
+        self.need(self.d, "digitizer", "resource", "bitfile", "signature", "packing", "cosine", "sine")
+        if self.d["packing"] not in ("interleaved", "two_int16"):
+            raise RuntimeError("digitizer.packing has to be interleaved or two_int16.")
+        if not Path(self.d["bitfile"]).exists():
+            raise RuntimeError(f"There is no bitfile {self.d['bitfile']}.")
+        try:
+            import nifpga
+        except ImportError:
+            raise RuntimeError("the package nifpga is missing: uv sync --extra twophoton") from None
+        bitfile = nifpga.Bitfile(self.d["bitfile"])
+        if bitfile.signature != self.d["signature"]:  # another program would understand the registers differently
+            raise RuntimeError(f"the bitfile has the signature {bitfile.signature}, not {self.d['signature']}.")
+        self.session = nifpga.Session(bitfile, self.d["resource"], no_run=True, reset_if_last_session_on_exit=True)
+        self.label = f"NI 5772 ({self.d['resource']})"
+        self.connected = True
+
+    def _write(self, name, value):
+        self.session.registers[name].write(value)
+
+    def start(self, plan):
+        x0, _, width, height = plan.roi
+        per_pixel = int(self.d["samples_per_pixel"])
+        self.plan, self.n = plan, 0
+        self.per_frame = height * width * (1 if self.d["packing"] == "two_int16" else plan.channels)
+        self.left = 0
+        self.session.abort()
+        self.session.reset()  # sets all registers to their defaults, so it comes before they are written
+        self._write("samps-per-pix", per_pixel)
+        self._write("samps-per-line", width * per_pixel)
+        # the region is cut out by waiting longer; on the way back its other edge comes first. CHECK the direction
+        if x0 + x0 + width != plan.full[0]:
+            raise RuntimeError("Until it is checked on the rig, the region has to be in the middle of the lines (x).")
+        self.running = True
+        self.set_line_offset(self.line_offset)
+        self._write("cos coeff", list(self.d["cosine"]))
+        self._write("sine coeff", list(self.d["sine"]))
+        self.fifo = self.session.fifos[self.FIFO]
+        self.fifo.stop()
+        self.room = self.fifo.configure(int(self.per_frame * plan.frame_rate_hz * float(self.d["buffer_s"])))
+        self.fifo.start()
+        # one buffer for all frames. fifo.read() of nifpga makes a list of Python numbers: 0.6 million per frame are too slow
+        self.memory = (self.fifo._ctype_type * self.per_frame)()
+        self.numbers = np.frombuffer(self.memory, dtype=np.dtype(self.fifo._ctype_type))
+        if self.numbers.itemsize != 4:
+            raise RuntimeError(f"the FIFO has {8 * self.numbers.itemsize} bit numbers, not 32 bit.")
+        self.session.run()
+
+    def set_line_offset(self, samples):
+        """The register is read at every line trigger. CHECK that it may be written during a scan."""
+        wait = int(self.d["start_delay"]) + int(samples)
+        if wait < 0:
+            raise ValueError(f"The line offset has to be at least {-int(self.d['start_delay'])} samples.")
+        super().set_line_offset(samples)
+        if self.running:
+            self._write("samples to wait after trigger", wait + self.plan.roi[0] * int(self.d["samples_per_pixel"]))
+
+    def read(self, timeout_s):
+        import nifpga
+        try:
+            left = ctypes.c_size_t()
+            self.fifo._read_func(self.fifo._session, self.fifo._number, self.memory, self.per_frame, int(timeout_s * 1000), left)
+        except nifpga.FifoTimeoutError:
+            return None
+        self.left = int(left.value)
+        if self.left + self.per_frame >= self.room:  # what did not fit is gone, and all later pixels would be at wrong places
+            raise RuntimeError("this computer was too slow: the buffer of the FPGA card is full")
+        data = self.numbers.view(np.int32)
+        (h, w), c = self.plan.shape, self.plan.channels
+        if self.d["packing"] == "two_int16":
+            lines = data.astype("<i4").view("<i2").reshape(h, w, 2).transpose(2, 0, 1)[:c]
+        else:
+            lines = np.clip(data, -32768, 32767).astype(np.int16).reshape(h, w, c).transpose(2, 0, 1)
+        i, self.n = self.n, self.n + 1
+        return i, turn_lines(lines, i * h)
+
+    def waiting(self):
+        return self.left // max(1, self.per_frame)
+
+    def stop(self):
+        self.running = False
+        if self.session is not None and hasattr(self, "fifo"):
+            self.session.abort()
+            self.fifo.stop()
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            if self.session is not None:
+                self.session.close()
+                self.session = None

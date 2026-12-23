@@ -1,7 +1,67 @@
-# Setup rig2-2p. Not defined yet: work through TODO.md beside this file.
-# rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
+# Setup rig2-2p. Two-photon. It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/twophoton/settings.py; what is not said here has its value there.
+# The lines, ports and start values below are those of the lab's present program (Iris, settings file of May 2020).
+# CHECK each of them on the setup before `ready` is set to true.
 rig:
   title: Two-photon
   engine: twophoton
-  computers: []  # Windows name of the setup's PC
-  ready: false  # true once the wiring is entered; until then only simulated devices
+  computers: []  # Windows name of the setup's PC. In the settings file: keller-rig2-2pi
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:  # names of files in devices/, or auto, simulated
+  scanner: ni_resonant
+  digitizer: ni5772-7965r
+  detector: pmt-h7422
+  imaging_laser: auto  # Mai Tai or InSight, whichever answers
+  power: waveplate  # or pockels-cell
+  stage: mcm5000
+  laser: obis-637
+  opto: true
+
+scan:
+  resonance_hz: 12000  # 60 Hz for 750 x 400 pixels, 15 Hz for each of 4 piezo layers. An 8 kHz scanner: 8000, nothing else
+
+scanner:
+  device: Dev2
+  galvo_y: ao0
+  resonant_amplitude: ao2
+  piezo: ao3
+  shutter_line: port0/line16
+  line_clock_in: ""  # terminal of Dev2 on which the line pulses of the FPGA arrive
+  resonant_amplitude_v: 4.5
+
+piezo:
+  um_per_v: null  # only to show the distance of the layers in µm
+  retrace_lines: 150
+
+acquisition:
+  piezo_amplitude_v: 9.0  # first to last layer, as in the present program
+  piezo_offset_v: 0.0
+
+digitizer:
+  resource: RIO0
+  bitfile: ""  # path on this PC
+  start_delay: 2512
+  packing: ""
+  cosine: []
+  sine: []
+
+detectors:
+  - {name: PMT 1, gain_line: Dev3/ao0, on_line: Dev3/port0/line0, default_percent: 50}
+  - {name: PMT 2, gain_line: Dev3/ao1, on_line: Dev3/port0/line1, default_percent: 50}
+
+imaging_laser:
+  com_port: ""
+
+power:
+  com_port: COM3
+  zero_deg: null
+  counts_per_deg: null
+  max_power_mw: 50.0  # at the sample; holds once mw_at_full is measured
+  mw_at_full: {}  # for example {930: 120, 1040: 90}
+
+stage:
+  com_port: COM9
+
+laser:
+  com_port: ""  # empty: found by itself

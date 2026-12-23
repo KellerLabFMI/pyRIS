@@ -1,0 +1,8 @@
+# FPGA card PXIe-7965R with an NI 5772, as rig2 has it. The bitfile is on the setup's PC (digitizer.bitfile in rig.yaml).
+name: NI 5772 on PXIe-7965R
+kind: digitizer
+driver: iris_fpga
+automatic: false  # used only where a rig file names it
+settings:
+  digitizer:
+    signature: 1E64EC0F0A1B9E60265F82335494406D  # of Iris-5772_FPGATarget_5772DFT2ch2_fRZBfUpYoQ0.lvbitx

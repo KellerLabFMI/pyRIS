@@ -1,0 +1,291 @@
+"""Opto stimulation of a two-photon setup: the page of the widefield setups (opto_tab.py) with the two-photon image.
+
+Without a scan head the opto laser lights the whole field: the table has only times and pulses. With one
+(hardware.opto_scan_head) there are targets as well, drawn on the image or taken from the ROIs, and sequences of them."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pyqtgraph as pg
+from PyQt6 import QtCore, QtWidgets
+
+from ...engine.opto import OptoPlan, OptoTarget
+from ...engine.twophoton.settings import pmt_name
+from .. import theme
+from ..image_panel import ImagePanel
+from ..opto_tab import OptoTab
+
+
+def targets_from(regions, aspect: float, taken=()) -> list[OptoTarget]:
+    """One target per ROI, with its name and place. A polygon becomes the circle of the same area."""
+    out, taken = [], set(taken)
+    for r in regions:
+        name, n = r.name, 2
+        while name in taken:
+            name, n = f"{r.name} ({n})", n + 1
+        taken.add(name)
+        t = OptoTarget(name, "circle", r.x, r.y, fill="spiral", spacing_px=6.0, aspect=aspect)
+        if r.shape == "rect":
+            t.shape, t.width, t.height, t.fill = "rect", r.width, r.height, "grid"
+        elif r.shape == "polygon":
+            c = list(r.corners)
+            cross = [(x0 * y1 - x1 * y0, x0 + x1, y0 + y1) for (x0, y0), (x1, y1) in zip(c, c[1:] + c[:1])]
+            area = sum(a for a, _, _ in cross) / 2
+            if area:
+                t.x, t.y = (sum(q[0] * q[i] for q in cross) / (6 * area) for i in (1, 2))
+            t.radius = (abs(area) / aspect / 3.14159) ** 0.5
+        else:
+            t.radius, t.aspect = r.radius, r.aspect
+        out.append(t)
+    return out
+
+
+class CalibrationDialog(QtWidgets.QDialog):
+    """What the calibration of the scan head does, and its settings."""
+
+    def __init__(self, cfg, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Calibrate the scan head")
+        g, self.cfg = cfg["galvo"], cfg
+        form = QtWidgets.QFormLayout(self)
+        form.addRow(theme.label(
+            "Put a slide with a thin, even fluorescent layer that the opto laser can bleach under the objective, and focus on it in live "
+            "view. The opto laser then bleaches a grid of spots, one after the other. Each is found in the image, and the volts "
+            "of the scan head are fitted to these places. At the end five more spots show how exactly it hits.\n\n"
+            "Not on tissue. Repeat it after a change of the objective, the scan settings or the wavelength.", wrap=True))
+
+        def spin(value, low, high, decimals, unit, tip):
+            s = QtWidgets.QDoubleSpinBox()
+            s.setRange(low, high)
+            s.setDecimals(decimals)
+            s.setValue(float(value))
+            s.setSuffix(unit)
+            s.setToolTip(tip)
+            return s
+        self.fields = {
+            "grid": spin(g["grid"], 3, 9, 0, "", "Along each axis"),
+            "half_range_v": spin(g["half_range_v"], 0.01, float(g["limit_v"]), 2, " V", "From the centre to the outer spots. Spots that "
+                                 "are outside the image or cut by its edge are left out."),
+            "mark_power_mw": spin(g["mark_power_mw"], 0.1, float(cfg["laser"]["max_power_mw"]), 1, " mW", "Of the opto laser"),
+            "mark_ms": spin(g["mark_ms"], 1, 10000, 0, " ms", "Light for each spot"),
+            "mark_average": spin(g["mark_average"], 2, 500, 0, " frames", "Averaged for the image after each spot")}
+        for key, words in (("grid", "Spots per axis"), ("half_range_v", "Range ±"), ("mark_power_mw", "Power"), ("mark_ms", "Light per spot"),
+                           ("mark_average", "Images")):
+            form.addRow(words, self.fields[key])
+        box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        self.go = box.addButton("Calibrate", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        box.accepted.connect(self.accept)
+        box.rejected.connect(self.reject)
+        form.addRow(box)
+
+    def accept(self):
+        for key, w in self.fields.items():
+            self.cfg["galvo"][key] = int(w.value()) if w.decimals() == 0 and key != "mark_ms" else w.value()
+        super().accept()
+
+
+class OptoPage(OptoTab):
+    IMAGE = "Two-photon image"
+    settings_changed = QtCore.pyqtSignal()  # the plan of the recording has to be looked at again
+
+    def __init__(self, engine, problem):
+        self.problem = problem
+        self._placing = None
+        super().__init__(engine, targets=engine.has_scan_head)
+        self.channel = QtWidgets.QComboBox()
+        self.channel.addItem("Both channels", None)
+        for k in range(len(engine.channels)):
+            self.channel.addItem(pmt_name(engine.cfg, k), k)
+        self.channel.setToolTip("Both channels on top of each other, each in its own colour, or one of them")
+        self.channel.currentIndexChanged.connect(self._other_channel)
+        self.image_bar.insertWidget(1, self.channel)
+        self.live_btn.setToolTip("Start or stop Live view (the same as Live on the Acquire page). Nothing is saved.")
+
+        # ---- targets: what needs the galvos right now is not possible while the scanner is parked
+        for b in (self.aim_btn, self.test_btn):
+            b.hide()
+        self.from_rois = QtWidgets.QPushButton("From ROIs")
+        self.from_rois.setToolTip("Make a target of every ROI on the Acquire page")
+        self.from_rois.clicked.connect(self._from_rois)
+        self.target_row.insertWidget(3, self.from_rois)
+        self.calib_btn = QtWidgets.QPushButton("Calibrate…")
+        self.calib_btn.setToolTip("Find out which volts of the scan head hit which place of the image, with a fluorescent slide")
+        self.calib_btn.clicked.connect(self._calibrate)
+        self.check_btn = QtWidgets.QPushButton("Check aim")
+        self.check_btn.setToolTip("Bleach a spot at the centre of every target (without targets: at five places) and measure how far off it is. "
+                                  "Only on the slide, not on tissue.")
+        self.check_btn.clicked.connect(self._check_aim)
+        self.head_state = theme.Status(short=True)
+        self.target_body.insertLayout(0, theme.side_by_side((self.head_state, 1), (self.calib_btn, 0), (self.check_btn, 0)))
+        self.hits = pg.ScatterPlotItem(size=14, symbol="x", pen=pg.mkPen(theme.current().text, width=2), brush=None)
+        self.image.vb.addItem(self.hits)
+        self.place_requested.connect(self._place)
+        self.image.clicked.connect(self._clicked)
+
+        # ---- light
+        cfg = engine.cfg
+        nm = float(cfg["laser"].get("wavelength_nm") or 0)
+        self.try_btn = QtWidgets.QPushButton("Test event")
+        self.try_btn.setToolTip("Live view with the selected event (the first one if none is selected), 1 s after the start. "
+                                "Nothing is saved. Switches the opto laser on.")
+        self.try_btn.clicked.connect(self._test)
+        self.event_row.addWidget(self.try_btn)
+        self.laser = theme.Status(short=True)
+        self.turn = QtWidgets.QCheckBox("Light only while the scanner turns round")
+        self.turn.setChecked(bool(cfg["acquisition"]["opto_turn_round"]))
+        self.turn.setToolTip("In every line the opto laser is on only between the last pixel and the first pixel of the next line, where "
+                             "nothing is recorded. The images stay free of its light, and the mean power during a pulse is lower.")
+        self.turn.toggled.connect(self._turn)
+        self.event_body.insertLayout(1, theme.side_by_side((self.turn, 0), (self.laser, 1)))
+        self.laser_name = f"{cfg['laser']['name']}" + (f", {nm:g} nm" if nm else "")
+        self.plot.setLabel("bottom", "time from the first frame (s)")
+        self.changed.connect(self._changed)
+        self._changed()
+
+    def _make_images(self):
+        """One image view; below it colour and contrast of each channel."""
+        e, out = self.engine, []
+        for k, suffix in enumerate(e.channels):
+            p = ImagePanel(pmt_name(e.cfg, k), (e.sensor.width, e.sensor.height), corner_thumbnail=not out, kind="int16")
+            p.set_channel(suffix, theme.channel_color(e.cfg, suffix))
+            if out:
+                p.lay_over(out[0])
+            out.append(p)
+        return out
+
+    # ------------------------------------------------------------ plan
+    def _expand(self, duration_s):
+        scan, plan = self.engine.plan()
+        self.plot.setXRange(0, max(1.0, plan.seconds))
+        if scan is None or not self.plan.events or plan.uses_z:
+            return [], 1.0, plan.errors, ""
+        pulses, errors, warnings = self.engine.opto_pulses(scan, self.plan, plan.seconds)
+        if pulses is None:
+            return [], 1.0, errors, ""
+        power = f"{pulses.power_mw:g} mW" + (f" in the turn-round, {pulses.mean_mw:.3g} mW mean during a pulse"
+                                             if pulses.turn_us is not None else "")
+        words = (f"{len(pulses.on)} {'points' if pulses.spots else 'pulses'}, {power}, last pulse ends at "
+                 f"{pulses.lines / pulses.line_rate_hz:.2f} s (recording {plan.seconds:.1f} s at {scan.frame_rate_hz:.1f} Hz)")
+        names = [s[0] for s in pulses.spots] or [""] * len(pulses.on)
+        return list(zip(pulses.on.tolist(), pulses.off.tolist(), names)), pulses.line_rate_hz, [], words + "".join(
+            f". {w.rstrip('.')}" for w in warnings)
+
+    def _changed(self):
+        self.image.set_targets(self.plan.targets if self.with_targets else [], self.selected_target(), editable=self.with_targets,
+                               on_moved=self.target_moved)
+        self.check()
+        self.settings_changed.emit()
+
+    def _turn(self, on):
+        self.engine.cfg["acquisition"]["opto_turn_round"] = on
+        self._changed()
+
+    def show_scan(self, scan):
+        """The region and proportions of the Acquire page."""
+        x, y, w, h = scan.shown
+        skip = scan.flyback_lines
+        self.aspect = scan.aspect  # as of the ROIs: height / width in pixels of something round
+        self.image.set_aspect(scan.aspect)
+        self.image.set_field((0, skip, scan.full[0], scan.full[1] - skip))
+        self.image.set_region(scan.shown)
+
+    # ------------------------------------------------------------ image and targets
+    def _other_channel(self):
+        only = self.channel.currentData()
+        for k, p in enumerate(self.images):
+            p.img.setVisible(only in (None, k))
+
+    def _place(self, shape):
+        self._placing = shape
+        self.hint.setText(f"Click on the image to place the {shape}.")
+
+    def _clicked(self, x, y):
+        if self._placing and self.with_targets:
+            shape, self._placing = self._placing, None
+            self.add_target(shape, x, y)
+            self.hint.setText("Drag targets to move them; select a row to highlight it.")
+
+    def _from_rois(self):
+        if not self.engine.regions:
+            self.problem("There are no ROIs. Draw them on the Acquire page first.")
+            return
+        self.plan.targets += targets_from(self.engine.regions, self.aspect, [t.name for t in self.plan.targets])
+        self.refresh()
+
+    # ------------------------------------------------------------ calibration of the scan head
+    def _calibrate(self):
+        if CalibrationDialog(self.engine.cfg, self).exec():
+            self._aim_job(self.engine.head.calibrate)
+
+    def _check_aim(self):
+        self._aim_job(self.engine.head.check, [(t.x, t.y) for t in self.plan.targets])
+
+    def _aim_job(self, do, *args):
+        self.hits.clear()
+        try:
+            do(*args)
+        except Exception as error:
+            self.problem(str(error))
+
+    def _show_head(self):
+        """The state of the calibration, and where the spots of the last check were."""
+        e, h = self.engine, self.engine.head
+        r, cal = h.result, e.calibration
+        if h.busy:
+            shown = ("active", h.busy)
+        elif h.error:
+            shown = ("warning" if h.error == "Stopped." else "error", h.error)
+        elif cal is None:
+            shown = ("warning", "Scan head not calibrated: it cannot aim yet")
+        elif e.calibration_outdated:
+            shown = ("warning", "The scan settings have changed: calibrate again")
+        elif r is not None and r["what"] == "checked":
+            shown = ("ok", f"{r['mean_um']:.1f} µm off on average, {r['max_um']:.1f} µm at most ({r['marks']} of {r['of']} spots seen)")
+        else:
+            shown = ("ok", f"Calibrated {cal.time[:16].replace('T', ' ')} with {len(cal.points)} spots")
+        places = r["places"] if r else []
+        state = (*shown, id(r))
+        if state != getattr(self, "_head_shown", None):
+            self._head_shown = state
+            self.head_state.set(*shown)
+            self.hits.setData([p[1][0] for p in places], [p[1][1] for p in places])
+            if not h.busy:
+                self.check()  # targets can be played once it is calibrated
+                self.settings_changed.emit()
+
+    # ------------------------------------------------------------ run
+    def _test(self):
+        rows = sorted({i.row() for i in self.et.selectedIndexes()})
+        if not self.plan.events:
+            self.problem("Add an event first.")
+            return
+        event = replace(self.plan.events[rows[0] if rows else 0], start_s=1.0, repeats=1)
+        try:
+            self.engine.start_live(OptoPlan("test", self.plan.targets, [event]))
+        except Exception as error:
+            self.problem(str(error))
+
+    def update_state(self):
+        state, link = self.engine.state, self.engine.links["laser"]
+        free = state != "recording"
+        for w in (self.target_panel, self.et, self.turn, self.live_btn):
+            w.setEnabled(free)
+        for i in range(self.event_row.count()):
+            self.event_row.itemAt(i).widget().setEnabled(free)
+        self.try_btn.setEnabled(state == "idle" and link.connected)
+        self.set_running(state == "live")
+        if self.with_targets:
+            self._show_head()
+            for w in (self.calib_btn, self.check_btn):
+                w.setEnabled(state == "idle" and link.connected and not self.engine.head.busy)
+            self.check_btn.setEnabled(self.check_btn.isEnabled() and self.engine.calibration is not None)
+        if not link.connected:
+            shown = ("error" if link.answered else "idle", "Opto laser: " + ("not connected" if link.answered else "connecting"))
+        elif link.state.get("emission"):
+            shown = ("active", f"{self.laser_name}: on, {float(link.state.get('power_mw') or 0):g} mW, light with the pulses only")
+        else:
+            shown = ("idle", f"{self.laser_name}: off")
+        if shown != getattr(self, "_shown", None):
+            self._shown = shown
+            self.laser.set(*shown)

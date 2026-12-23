@@ -1,5 +1,6 @@
 """Spectra from FPbase (without the network) and the legend whose names can be clicked."""
 
+import json
 import os
 import time
 
@@ -34,7 +35,8 @@ def site(monkeypatch):
         if "spectra" in query:
             return {"spectra": LIST}
         data = [[nm, float(np.exp(-0.5 * ((nm - 497) / 12) ** 2))] for nm in range(400, 600)]
-        return {k: {"data": data} for k in ("ex", "em") if f"{k}: spectrum" in query}
+        two = [[nm, 40 * float(np.exp(-0.5 * ((nm - 940) / 40) ** 2))] for nm in range(800, 1100)]  # in GM
+        return {k: {"data": two if k == "ex2p" else data} for k in ("ex", "em", "ex2p") if f"{k}: spectrum" in query}
     monkeypatch.setattr(fpbase, "_ask", ask)
     return asked
 
@@ -50,7 +52,12 @@ def test_fpbase_list_search_and_download(site, tmp_path, monkeypatch):
     assert fpbase.search(entries, "") == []
     d = om.dye_from_csv(fpbase.download(hit, tmp_path), hit.label)
     assert abs(d.ex_peak - 497) <= 1 and d.em is not None and d.ex.max() == 1
-    assert om.dye_from_csv(fpbase.download(entries[0], tmp_path), "x").em is None
+    assert d.ex2p.max() == 1 and abs(d.ex2p_peak - 940) <= 1
+    chrimson = om.dye_from_csv(fpbase.download(entries[0], tmp_path), "x")
+    assert chrimson.em is None and chrimson.ex2p is None
+    rows = json.loads(file.read_text())  # a list kept by an earlier version, which did not ask for two-photon spectra
+    file.write_text(json.dumps([{k: v for k, v in r.items() if k != "ex2p"} for r in rows]))
+    assert fpbase.index(file)[0] == entries and fpbase.index(file)[0] == entries
 
     def down(*_a, **_k):
         raise ConnectionError("FPbase cannot be reached: no network")

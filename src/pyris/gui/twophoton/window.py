@@ -1,0 +1,559 @@
+"""The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
+
+Acquire: laser, detectors, acquisition, region and recording on the left; images, ROIs and traces in the middle; stage and
+saved locations on the right. Then Playback, Opto stimulation, Optics, Session, Devices and Settings.
+"""
+
+from __future__ import annotations
+
+import shutil
+import time
+
+import numpy as np
+from PyQt6 import QtCore, QtWidgets
+
+from labstyle import SIZE, icon
+
+from ...engine.config import resolve_path
+from ...engine.twophoton.settings import check_channels, pmt_name
+from .. import theme
+from ..base_window import BaseWindow
+from ..image_panel import ImagePanel, RoiThumbnail
+from ..playback_page import PlaybackPage
+from ..session_page import SessionPage
+from ..settings_page import SettingsPage
+from .acquisition_panel import AcquisitionPanel
+from .devices_page import DevicesPage
+from .find_panel import FindPanel
+from .laser_panel import LaserPanel
+from .optics_page import OpticsPage
+from .opto_page import OptoPage
+from .piezo_panel import PiezoPanel
+from .roi_bar import LiveTraces, RoiBar
+from .settings import sections
+from .stage_panel import LocationsPanel, StagePanel
+
+PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Session", "Devices", "Settings")
+PAGE_ICONS = ("camera", "play", "lightning", "prism", "clipboard", "plug", "gear")
+
+
+class ScanPanel(ImagePanel):
+    """One channel. live: (frame, region) that came last; the reference image can be shown in its place."""
+
+    live = None
+
+    def show_live(self, frame, roi, info, shown=True):
+        self.live = (frame, roi)
+        if shown:
+            self.show_frame(frame, roi, 1, info)
+
+
+class TwoPhotonWindow(BaseWindow):
+    PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    LIVE_TIP = "Live view: the scanner runs and the shutter opens; nothing is saved"
+
+    def __init__(self, engine):
+        super().__init__(engine)
+        self._record_pending = False  # Record was pressed during Live: start once Live has stopped
+        self._live_pending = False  # Live starts again with the new region
+        self._scan = self._plan = None
+        self._rec_t0 = None
+        self._rec_base = "Recording"
+        self._files_done = 0
+        self._last_lost = None
+        self._slow_t = self._trace_t = 0.0
+
+        page = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SIZE["gap"])
+        self.pages.addWidget(page)
+
+        # ---- left: settings
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFixedWidth(440)
+        self.left_scroll = scroll
+        left = QtWidgets.QWidget()
+        scroll.setWidget(left)
+        self.left = QtWidgets.QVBoxLayout(left)
+        self.left.setContentsMargins(0, 0, 4, 0)
+        self.left.setSpacing(SIZE["gap"])
+        self.laser = LaserPanel(engine)
+        self.left.addWidget(self.laser)
+        self.acq = AcquisitionPanel(engine, self._problem)
+        self.acq.changed.connect(self._settings_changed)
+        self.left.addWidget(self.acq)
+        self.scan_box = PiezoPanel(engine, self._live_images, self._problem)
+        self.scan_box.changed.connect(self._settings_changed)
+        self.left.addWidget(self.scan_box)
+        self.left.addStretch(1)
+        column = QtWidgets.QVBoxLayout()
+        column.setSpacing(SIZE["gap"])
+        column.addWidget(scroll, 1)
+        row.addLayout(column)
+        self.left = column  # below what may scroll: where it is saved to stays in view
+        self._build_recording()
+
+        # ---- middle: images, ROIs, traces
+        middle = QtWidgets.QVBoxLayout()
+        middle.setSpacing(SIZE["gap"])
+        row.addLayout(middle, 1)
+        full = (engine.sensor.width, engine.sensor.height)
+        self.panels = []
+        self.over_box = QtWidgets.QVBoxLayout()  # the image of all channels on top of each other, see _apply_show
+        middle.addLayout(self.over_box)
+        images = QtWidgets.QHBoxLayout()  # side by side as in Playback: images as high as wide are largest so
+        images.setSpacing(SIZE["gap"])
+        middle.addLayout(images, 1)
+        self.middle, self.image_box = middle, images
+        for k, suffix in enumerate(engine.channels):
+            p = ScanPanel(pmt_name(self.cfg, k), full, kind="int16")
+            p.set_channel(suffix, theme.channel_color(self.cfg, suffix))
+            p.color_chosen.connect(self._color_chosen)
+            self.panels.append(p)
+            images.addWidget(p, 1)
+        self.rois = RoiBar(engine, self.panels, self._flash, self._problem)
+        self.rois.reference_switched.connect(self._show_reference)
+        middle.addWidget(self.rois)
+        strip = QtWidgets.QHBoxLayout()
+        strip.setSpacing(SIZE["gap"])
+        self.traces = LiveTraces(engine)
+        strip.addWidget(self.traces, 1)
+        self.thumb = RoiThumbnail(full, words="The imaging region in the full field, the same for all channels")
+        self.thumb.SIDE = 160
+        self.thumb.set_roi(None, (1, 1))
+        self.thumb.set_roi(None, full)
+        strip.addWidget(self._build_region())
+        middle.addLayout(strip)
+
+        # ---- right: stage
+        right = QtWidgets.QWidget()
+        right_scroll = QtWidgets.QScrollArea()
+        right_scroll.setWidgetResizable(True)
+        right_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        right_scroll.setFixedWidth(368)
+        right_scroll.setWidget(right)
+        rl = QtWidgets.QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 4, 0)
+        rl.setSpacing(SIZE["gap"])
+        self.stage = StagePanel(engine, self._problem)
+        self.locations = LocationsPanel(engine, self._problem)
+        self.find = FindPanel(engine, self.panels, self._problem)
+        self.rois.loaded.connect(self.locations.file_loaded)
+        self.find.found.connect(self.locations.file_loaded)
+        self.stage.origin_changed.connect(self.locations.fill)
+        self.stage.origin_changed.connect(self.acq.show_places)
+        rl.addWidget(self.stage)
+        rl.addWidget(self.find)
+        rl.addWidget(self.locations, 1)
+        row.addWidget(right_scroll)
+
+        self.show_boxes = {}
+        for k, p in enumerate(self.panels):
+            cb = self.show_boxes[p.channel] = QtWidgets.QCheckBox(pmt_name(self.cfg, k))
+            cb.setChecked(True)
+            cb.setToolTip("Show this channel (display only, the recording keeps every channel)")
+            cb.toggled.connect(self._apply_show)
+            self.show_row.addWidget(cb)
+        self.overlay_btn = QtWidgets.QPushButton("Overlay")
+        self.overlay_btn.setCheckable(True)
+        self.overlay_btn.setIcon(theme.own_icon("overlay"))
+        self.overlay_btn.setChecked(bool(self.cfg["display"]["overlay"]))
+        self.overlay_btn.setToolTip("Show the channels on top of each other in one image, each in its own colour and with its own "
+                                    "contrast. Off: side by side. Display only, also during a recording.")
+        self.overlay_btn.toggled.connect(self._apply_show)
+        self.overlay_btn.setVisible(len(self.panels) > 1)
+        self.show_row.addWidget(self.overlay_btn)
+
+        # ---- the other pages
+        self.playback = PlaybackPage(engine)
+        self.playback.problem.connect(self._problem)
+        self.playback.color_chosen.connect(self._color_chosen)
+        self.opto = None  # only with an opto laser
+        if engine.has_opto:
+            self.opto = OptoPage(engine, self._problem)
+            for p in self.opto.images:
+                p.color_chosen.connect(self._color_chosen)
+            self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
+            self.opto.settings_changed.connect(self._settings_changed)
+        else:
+            self.nav.item(PAGES.index("Opto stimulation")).setHidden(True)
+        self.optics = OpticsPage(engine)
+        self.session = SessionPage(engine)
+        self.devices = DevicesPage(engine)
+        self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
+                                     sections=sections(self.cfg), check=check_channels)
+        for w in (self.playback, self.opto or QtWidgets.QWidget(), self.optics, self.session, self.devices, self.settings):
+            self.pages.addWidget(w)
+        self.nav.currentRowChanged.connect(self._page_changed)
+        self.outer.addWidget(self._build_footer())
+        self._apply_show()
+        self._settings_changed()
+        self._start()
+
+    def _profile_optics(self):
+        return self.optics.optics
+
+    # ------------------------------------------------------------------ left column
+    def _build_region(self):
+        """The region in the full field, and the buttons that change it."""
+        box = QtWidgets.QWidget()
+        box.setFixedWidth(self.thumb.width() + 2)
+        lay = QtWidgets.QVBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.roi_label = theme.ElidedLabel(kind="numbers")
+        self.draw_btn = QtWidgets.QPushButton("Region")
+        self.draw_btn.setCheckable(True)
+        self.draw_btn.setToolTip("Draw the imaging region: drag the box on the first image, then press the button again to use it. Fewer lines are "
+                                 "faster; a narrower region only makes smaller files.")
+        self.draw_btn.toggled.connect(self._toggle_draw)
+        self.full_btn = QtWidgets.QPushButton("Full")
+        self.full_btn.setToolTip("Image the full field")
+        self.full_btn.clicked.connect(self._full_field)
+        lay.addWidget(self.roi_label)
+        lay.addWidget(self.thumb)
+        lay.addLayout(theme.side_by_side((self.draw_btn, 1), (self.full_btn, 1)))
+        lay.addStretch(1)
+        return box
+
+    def _build_recording(self):
+        v = self._group("Recording").body
+        self.folder = theme.PathEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
+        self.folder.editingFinished.connect(self._folder_changed)
+        browse = QtWidgets.QPushButton()
+        browse.setIcon(icon("folder-open"))
+        browse.setToolTip("Choose the folder")
+        browse.setAccessibleName("Browse")
+        browse.clicked.connect(self._browse)
+        v.addWidget(theme.label("Save folder"))
+        v.addLayout(theme.side_by_side((self.folder, 1), (browse, 0)))
+        self.folder_free = theme.Status(short=True)
+        v.addWidget(self.folder_free)
+        self.notes = QtWidgets.QLineEdit()
+        self.notes.setPlaceholderText("saved with it")
+        self.live_rec = QtWidgets.QCheckBox("Live view")
+        self.live_rec.setChecked(bool(self.cfg["display"]["live_during_recording"]))
+        self.live_rec.setToolTip("Update the images while recording. They are copies for the display; the files are the same "
+                                 "either way, and the images wait while the recording is behind. Can be changed during a "
+                                 "recording.")
+        self.live_rec.toggled.connect(self.engine.set_live_during_recording)
+        v.addLayout(theme.side_by_side((theme.form_field("Note", self.notes), 1), (self.live_rec, 0)))
+        self.size_label = theme.ElidedLabel()
+        v.addWidget(self.size_label)
+        if self.engine.test_numbers:
+            note = theme.Status(short=True)
+            note.set("warning", "Test stack IDs" + ("" if self.engine.simulated else
+                                                    ": the lab's folder is not entered in Settings, General"))
+            v.addWidget(note)
+
+    # ------------------------------------------------------------------ settings
+    def _live_images(self):
+        """Without the lines of the flyback."""
+        return [p.live[0] for p in self.panels if p.live is not None and not p.isHidden()]
+
+    def _params(self):
+        self.scan_box.store()
+        self.acq.store()
+        self.cfg["save_folder"] = self.folder.text()
+
+    def _settings_changed(self):
+        """Anything on the Acquire page: what it gives, and what is wrong with it."""
+        self._scan, self._plan = scan, plan = self.engine.plan()
+        self.acq.show_plan(scan, plan)
+        self.scan_box.show_plan(scan)
+        if scan is not None:
+            x, y, w, h = scan.shown
+            skip = scan.flyback_lines
+            self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}. The .bin files have {skip} lines "
+                                   "more at the top of every frame, in which the galvo flies back.")
+            self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else ""))
+            for p in self.panels:
+                p.set_aspect(scan.aspect)
+                p.set_field((0, skip, scan.full[0], scan.full[1] - skip))
+                p.set_region(scan.shown)
+            self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
+            self.rois.set_layers(scan.layers)
+            if self.opto:
+                self.opto.show_scan(scan)
+            size = plan.rounds * scan.layers * scan.frame_bytes * scan.channels
+            rate = scan.frame_rate_hz * scan.frame_bytes * scan.channels
+            self._load = (size, rate)
+            self.size_label.setText(f"{size / 1e9:.2f} GB, {rate / 1e6:.0f} MB/s" if plan.rounds else "")
+            running = (self.engine.job or {}).get("scan")
+            if self.engine.state == "live" and running is not None and running != scan and not self.draw_btn.isChecked() \
+                    and not self.engine.head.busy:
+                self._live_pending = True  # the running one has the old region
+                self.engine.stop()
+        self._disk_t = 0.0
+
+    def _toggle_draw(self, on):
+        p = next((x for x in self.panels if not x.isHidden()), self.panels[0]) if on else self._roi_panel
+        if on:
+            self._roi_panel = p
+            self.rois.draw(None)
+            p.start_roi_drawing(self._scan.shown if self._scan and self.cfg["acquisition"]["roi"] else None)
+            self.draw_btn.setText("Use it")
+            return
+        drawn = p.drawn_roi()
+        p.stop_roi_drawing()
+        self.draw_btn.setText("Region")
+        if drawn:
+            self.cfg["acquisition"]["roi"] = self.engine.roi_from_drawing(*drawn)
+        self._settings_changed()
+
+    def _full_field(self):
+        if self.draw_btn.isChecked():
+            self._roi_panel.stop_roi_drawing()  # nothing of it is used
+            self.draw_btn.setChecked(False)
+        self.cfg["acquisition"]["roi"] = None
+        self._settings_changed()
+
+    def _browse(self):
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", self.folder.text())
+        if d:
+            self.folder.setText(d)
+            self._folder_changed()
+
+    def _folder_changed(self):
+        self.cfg["save_folder"] = self.folder.text()
+        self._disk_t = 0.0
+
+    def _display_settings_changed(self):
+        self._update_colors()
+        self.live_rec.setChecked(bool(self.cfg["display"]["live_during_recording"]))
+
+    def _storage_settings_changed(self):
+        self.acq.max_file.setValue(float(self.cfg["storage"]["max_file_min"]))
+        self._settings_changed()
+
+    # ------------------------------------------------------------------ display
+    def _apply_show(self, *_):
+        """Which channels are shown, and whether in one image. One alone is never laid over anything."""
+        self.cfg["display"]["overlay"] = self.overlay_btn.isChecked()
+        self.overlay_btn.setEnabled(all(b.isChecked() for b in self.show_boxes.values()))
+        over = self.overlay_btn.isChecked() and self.overlay_btn.isEnabled()
+        for p in self.panels[1:]:
+            p.lay_over(self.panels[0]) if over else p.take_back()
+        self.panels[0].put_image(self.over_box if over else None)  # below it colour and contrast of every channel
+        self.middle.setStretchFactor(self.over_box, int(over))
+        self.middle.setStretchFactor(self.image_box, int(not over))
+        for p, plot in zip(self.panels, self.traces.plots):
+            on = self.show_boxes[p.channel].isChecked()
+            p.setVisible(on)
+            plot.setVisible(on)
+        self.thumb.feed_from(next((p for p in self.panels if not p.isHidden()), self.panels[0]), self.panels)
+
+    def _update_colors(self):
+        for p in self.panels + (self.opto.images if self.opto else []):
+            p.set_color(theme.channel_color(self.cfg, p.channel))
+        self.playback.update_colors()
+
+    def _color_chosen(self, suffix, color):
+        """One colour per channel, the same on every page; kept for the next start."""
+        self.cfg["display"].setdefault("channel_colors", {})[suffix] = color
+        self._update_colors()
+
+    def _show_reference(self, on):
+        ref = self.engine.reference
+        for p in self.panels:
+            stack = (ref or {}).get("images", {}).get(p.channel) if on else None
+            if stack:
+                image = np.clip(stack[min(self.engine.layer, len(stack) - 1)], 0, 32767).astype(np.int16)
+                p.show_frame(image, ref["roi"], 1)
+                p.info.setText(f"reference of {ref['name']}")
+            elif p.live is not None:
+                p.show_frame(p.live[0], p.live[1], 1)
+                p.info.setText("")
+
+    def _page_changed(self, i):
+        self.pages.setCurrentIndex(i)
+        if PAGES[i] == "Devices":
+            self.devices.update_status()
+            self.devices.update_log()
+        elif PAGES[i] == "Opto stimulation" and self.opto:
+            self.opto.check()  # the length of the recording may have changed
+        elif PAGES[i] == "Session":
+            self.session.refresh()
+
+    # ------------------------------------------------------------------ run
+    def frames_saved(self) -> int:
+        layers = self._scan.layers if self._scan else 1
+        return int(self.engine.progress.get("saved", 0)) // layers
+
+    def _live(self):
+        self.counter.clear()
+        self._final = None
+        try:
+            self._params()
+            self.engine.start_live()
+            self.rois.ref_btn.setChecked(False)
+        except Exception as error:
+            self._error(error)
+
+    def _record(self, _checked=False):
+        try:
+            self._params()
+            if self.engine.state == "live":
+                self.engine.stop()  # nothing waits in the GUI thread: _tick starts the recording once Live has stopped
+                self._record_pending = True
+                return
+            if not self.engine.session.get("mouse_id"):
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No session",
+                                            "No session is saved, so this recording will have no animal ID. Record anyway?",
+                                            parent=self)
+                go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+                box.addButton("Open Session", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+                box.exec()
+                if box.clickedButton() is not go:
+                    self.nav.setCurrentRow(PAGES.index("Session"))
+                    return
+            info = self.engine.start_recording(self.notes.text())
+            self._final = None
+            self._files_done = 0
+            self._rec_base, self._rec_frames, self._rec_files = info["base"], info["frames"], info["files"]
+            self.progress.setMaximum(info["frames"])
+            self.progress.setValue(0)
+            self._rec_t0 = time.time()
+        except Exception as error:
+            if self.engine.state == "idle":
+                self.session.add_failed(str(error))
+            self._error(error)
+
+    def _snapshot(self):
+        """Images on screen as 16-bit PNG, one per visible channel; display only, the recording is not touched."""
+        frames = {p.channel: p.live[0] for p in self.panels if p.live is not None and not p.isHidden()}
+        if not frames:
+            self._flash("No image yet: start Live or a recording.")
+            return
+        try:
+            self._flash(f"Snapshot saved: {', '.join(self.engine.save_snapshot(frames, self.folder.text()))}")
+        except Exception as error:
+            self._error(error)
+
+    # ------------------------------------------------------------------ timer
+    def _tick(self):
+        before = self.engine.state
+        self.engine.poll()
+        state, now = self.engine.state, time.time()
+        running = (self.engine.job or {}).get("scan")
+        for i, p in enumerate(self.panels):
+            got = self.engine.latest_frame(i)
+            if got is not None and running is not None and got[0].shape == running.shape:
+                p.show_live(got[0][running.flyback_lines:], running.shown, got[1], shown=not self.rois.ref_btn.isChecked())
+                if self.opto:
+                    self.opto.add_frame(*p.live, 1, got[1], True, k=i)
+        if now - self._trace_t > 0.2:
+            self._trace_t = now
+            self.traces.draw(self.rois.kind.currentData())
+            for w in (self.laser, self.scan_box, self.acq, self.stage, self.find, self.locations, self.rois):
+                w.update_state()
+            if self.opto:
+                self.opto.update_state()
+            if self.pages.currentIndex() == PAGES.index("Optics"):
+                self.optics.update_live(self.engine.light_state())
+        possible = state == "idle" and self._scan is not None
+        self.live_btn.setEnabled(possible)
+        self.rec_btn.setEnabled(state in ("idle", "live") and bool(self._plan and not self._plan.errors) and not self.engine.finder.busy
+                                and not self.engine.head.busy)
+        self.stop_btn.setEnabled(state in ("live", "recording"))
+        for w in (self.draw_btn, self.full_btn, self.folder):
+            w.setEnabled(state != "recording")
+        if state == "idle" and before in ("idle", "live"):
+            if self._record_pending:
+                self._record_pending = self._live_pending = False
+                self._record()
+            elif self._live_pending:
+                self._live_pending = False
+                self._live()
+        if state == "recording":
+            self._show_recording()
+        elif before == "recording" and state == "idle":
+            self._recording_ended()
+        elif before == "live" and state == "idle":
+            self._final = None
+        if state == "idle" and before == "starting":
+            self._settings_changed()
+        self._update_header(state)
+        on_devices = self.pages.currentIndex() == PAGES.index("Devices")
+        if self._new_log_entries() and on_devices:
+            self.devices.update_log()
+        if on_devices and now - self._slow_t > 1:
+            self._slow_t = now
+            self.devices.update_status()
+
+    def _show_recording(self):
+        n, saved = self._rec_frames, self.frames_saved()
+        self.progress.setValue(saved)
+        self.f_frames.setText(f"{saved:,} / {n:,}")
+        self.f_queue.setText(f"{self.engine.progress.get('queue', 0)} frames")
+        self.f_dropped.setText(f"{self.engine.progress.get('lost', 0):,} frames")
+        job = self.engine.job
+        part = f" (file {sum(bool(p['started']) for p in job['parts'])} of {self._rec_files})" if self._rec_files > 1 else ""
+        plan = job["plan"]
+        s = plan.segments[min(job["segments_done"], len(plan.segments) - 1)]
+        depth = f"   depth {s.depth + 1} of {len(plan.depths)}" if plan.uses_z else ""
+        if plan.segments[-1].stack:
+            depth += f", stack {s.stack + 1} of {plan.segments[-1].stack + 1}"
+        self.counter.setText(f"{self._rec_base}{part}{depth}   {saved:,} of {n:,} frames saved")
+        done = sum(bool(p["saved"]) for p in job["parts"])
+        if done != self._files_done:
+            self._files_done = done
+            self.session.refresh()
+
+    def _recording_ended(self):
+        r = self.engine.last_result or {}
+        files, problems, lost = r.get("files") or [self._rec_base], r.get("problems") or [], int(r.get("lost", 0))
+        self._rec_base = files[0] + (f" to {files[-1]}" if len(files) > 1 else "")
+        frames, planned = int(r.get("frames", 0)), int(r.get("frames_planned", 0))
+        self.progress.setValue(min(frames, self.progress.maximum()))
+        self.f_frames.setText(f"{frames:,} / {planned:,}")
+        self.f_queue.setText("0 frames")
+        self.f_dropped.setText(f"{lost:,} frames")
+        self.counter.setText(f"{self._rec_base}   {frames:,} of {planned:,} frames saved")
+        self.session.refresh()
+        self._rec_t0 = None
+        for p in problems:
+            self._problem(p)
+        self._final = ("error", f"Saved with {lost} frames lost") if lost else ("error", "Saved with problems") if problems \
+            else ("ok", "Saved")
+        if self.cfg["display"].get("playback_after_recording"):
+            self.nav.setCurrentRow(PAGES.index("Playback"))
+
+    def _update_header(self, state):
+        kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"), "starting": ("idle", "Starting"),
+                 "idle": self._final or ("idle", "Idle")}
+        if state == "recording" and self.engine.job["plan"].uses_z and not self.engine.progress.get("saving"):
+            kinds["recording"] = ("active", "Recording, moving to the next depth")
+        self._show_state(*kinds[state])
+        self._show_clock(time.time() - self._rec_t0 if self._rec_t0 and state == "recording" else 0)
+        now = time.time()
+        if now - self._disk_t > 2:
+            self._disk_t = now
+            self._show_free()
+            self._show_profile()
+
+    def _show_free(self):
+        folder = resolve_path(self.cfg, self.folder.text() or ".")
+        while not folder.exists() and folder != folder.parent:
+            folder = folder.parent  # is made when the recording starts
+        size, rate = getattr(self, "_load", (0, 0))
+        try:
+            free = shutil.disk_usage(folder).free
+        except OSError:
+            self.f_disk.setText("–")
+            self.folder_free.set("error", f"{folder} cannot be reached.")
+            return
+        self.f_disk.setText(f"{free / 1e9:,.0f} GB")
+        reserve = float(self.cfg["min_free_disk_gb"]) * 1e9
+        text = f"{free / 1e9:,.0f} GB free"
+        if self.engine.state != "recording" and free - size < reserve:
+            self.folder_free.set("error", f"{text}. Not enough for this recording: {size / 1e9:,.1f} GB plus "
+                                          f"{reserve / 1e9:.0f} GB reserve.")
+        else:
+            if rate:
+                left = max(0.0, free - reserve) / rate
+                text += f", lasts {left / 3600:,.1f} h" if left >= 5400 else f", lasts {left / 60:.1f} min"
+            self.folder_free.set("ok", text)

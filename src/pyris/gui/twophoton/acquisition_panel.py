@@ -1,0 +1,295 @@
+"""What is recorded: a time series, a z series, or both. The positions of a z series are fine + coarse z, shown from the
+origin of the stage; each of start, middle and stop can be set to where the stage is now, and gone to."""
+
+from __future__ import annotations
+
+from PyQt6 import QtCore, QtWidgets
+
+from labstyle import SIZE
+
+from ...engine.twophoton.settings import pmt_name
+from ...engine.twophoton.stage import depth
+from .. import theme
+
+TYPES = {"time": ("Time series", "time-series"), "z": ("Z series", "z-series"), "time_z": ("Time + z", "time-z-series")}
+PLACES = {"start": ("Start", "z-start"), "middle": ("Middle", "z-middle"), "stop": ("Stop", "z-stop")}
+
+
+def _number(lo, hi, value, suffix="", decimals=1, tip=""):
+    w = QtWidgets.QDoubleSpinBox() if decimals else QtWidgets.QSpinBox()
+    w.setRange(lo, hi)
+    if decimals:
+        w.setDecimals(decimals)
+    w.setSuffix(suffix)
+    w.setValue(value)
+    w.setKeyboardTracking(False)
+    w.setToolTip(tip)
+    w.setFixedHeight(SIZE["control_height"])
+    w.setMinimumWidth(60)
+    return w
+
+
+class _Icon(QtWidgets.QLabel):
+    def __init__(self, name, words):
+        super().__init__()
+        self.setPixmap(theme.own_icon(name, "text_secondary").pixmap(18, 18))
+        self.setToolTip(words)
+
+
+class AcquisitionPanel(theme.Panel):
+    changed = QtCore.pyqtSignal()  # a setting was changed: cfg is up to date
+
+    def __init__(self, engine, problem):
+        super().__init__("Acquisition")
+        self.engine, self.problem = engine, problem
+        cfg = engine.cfg
+        a, z = cfg["acquisition"], cfg["zseries"]
+        v = self.body
+        v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
+
+        # ---- what
+        self.types = {}
+        group = QtWidgets.QButtonGroup(self)
+        for key, (words, name) in TYPES.items():
+            b = self.types[key] = QtWidgets.QRadioButton(words)
+            b.setIconSize(QtCore.QSize(20, 20))
+            b.setIcon(theme.own_icon(name))
+            b.setChecked(a["type"] == key)
+            group.addButton(b)
+            b.clicked.connect(self._changed)
+        self.types["time"].setToolTip("Frames at one depth for a given time")
+        self.types["z"].setToolTip("One stack: some frames at every depth from start to stop")
+        self.types["time_z"].setToolTip("Stacks that are repeated, or a time series at every depth")
+        v.addLayout(theme.side_by_side(*self.types.values()))
+
+        # ---- time
+        self.duration = _number(0.1, 86400, a["duration_s"], " s")
+        self.duration_cell = theme.form_field("Duration", self.duration)
+        self.max_file = _number(0.1, 1440, cfg["storage"]["max_file_min"], " min",
+                                tip="Longer recordings go on without a gap in a new file with its own stack ID. Stacks are "
+                                    "never divided unless one is longer than this.")
+        v.addLayout(theme.side_by_side(self.duration_cell, theme.form_field("Longest file", self.max_file)))
+
+        # ---- z
+        self.z_box = QtWidgets.QWidget()
+        zl = QtWidgets.QVBoxLayout(self.z_box)
+        zl.setContentsMargins(0, 0, 0, 0)
+        zl.setSpacing(SIZE["gap"])
+        v.addWidget(self.z_box)
+        grid = QtWidgets.QGridLayout()
+        grid.setHorizontalSpacing(SIZE["gap"])
+        grid.setVerticalSpacing(4)
+        grid.setColumnStretch(2, 1)
+        self.at, self.set_btns, self.go_btns = {}, {}, {}
+        for r, (key, (words, name)) in enumerate(PLACES.items()):
+            grid.addWidget(_Icon(name, words), r, 0)
+            grid.addWidget(theme.label(words), r, 1)
+            box = self.at[key] = _number(-100000, 100000, 0, " µm", tip="z (fine + coarse), from the origin of the stage")
+            box.setSpecialValueText("not set")
+            grid.addWidget(box, r, 2)
+            self.set_btns[key] = theme.icon_button("set-here", {
+                "start": "Set start to the present position", "stop": "Set stop to the present position",
+                "middle": "Move the whole range so that its middle is the present position"}[key],
+                lambda k=key: self._set_here(k))
+            self.go_btns[key] = theme.icon_button("go-to", f"Go to {key}", lambda k=key: self._go(k))
+            grid.addWidget(self.set_btns[key], r, 3)
+            grid.addWidget(self.go_btns[key], r, 4)
+            if key == "middle":
+                box.setReadOnly(True)
+                box.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)
+            else:
+                box.editingFinished.connect(lambda k=key: self._typed(k))
+        zl.addLayout(grid)
+        self.step = _number(0.1, 1000, z["step_um"], " µm")
+        self.frames = _number(1, 100000, int(z["frames"]), decimals=0, tip="Frames that are saved at every depth")
+        self.frames_cell = theme.form_field("Frames per depth", self.frames)
+        self.depth_s = _number(0.1, 86400, z["depth_duration_s"], " s")
+        self.depth_s_cell = theme.form_field("Time per depth", self.depth_s)
+        self.go_back = QtWidgets.QCheckBox("Return")
+        self.go_back.setToolTip("Go back to the present position after the last depth")
+        self.go_back.setChecked(bool(z["go_back"]))
+        zl.addLayout(theme.side_by_side((theme.form_field("Step", self.step), 2), (self.frames_cell, 2), (self.depth_s_cell, 2),
+                                        (self.go_back, 1)))
+
+        # ---- both
+        self.order = theme.ShortCombo()
+        self.order.addItem("Repeat the stack", "stacks")
+        self.order.addItem("Time series at each depth", "depths")
+        self.order.setCurrentIndex(max(0, self.order.findData(z["order"])))
+        self.repeats = _number(1, 100000, int(z["repeats"]), decimals=0)
+        self.interval = _number(0, 86400, z["interval_s"], " s", tip="From the start of one stack to the start of the next. "
+                                                                     "0: without a pause")
+        self.repeats_cell = theme.form_field("Stacks", self.repeats)
+        self.interval_cell = theme.form_field("One every", self.interval)
+        self.both_box = QtWidgets.QWidget()
+        lay = theme.side_by_side((theme.form_field("Order", self.order), 3), (self.repeats_cell, 2), (self.interval_cell, 2))
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.both_box.setLayout(lay)
+        zl.addWidget(self.both_box)
+
+        # ---- compensation
+        self.comp_power = QtWidgets.QCheckBox("Laser power follows depth")
+        self.comp_power.setToolTip("From the value at start to the one at stop, exponentially with depth, because light is "
+                                   "lost exponentially in tissue")
+        self.comp_power.setChecked(bool(z["power_on"]))
+        self.comp_gain = QtWidgets.QCheckBox("PMT gain follows depth")
+        self.comp_gain.setToolTip("From the values at start to those at stop, in a straight line")
+        self.comp_gain.setChecked(bool(z["gain_on"]))
+        row = theme.side_by_side((self.comp_power, 0), (self.comp_gain, 0))
+        row.addStretch(1)
+        zl.addLayout(row)
+        self.comp_box = QtWidgets.QWidget()
+        g = QtWidgets.QGridLayout(self.comp_box)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setHorizontalSpacing(SIZE["gap"])
+        g.setVerticalSpacing(4)
+        for c, words in enumerate(("Laser", *(pmt_name(cfg, k) for k in range(len(cfg["detectors"]))))):
+            g.addWidget(theme.label(words), 0, c + 1)
+        self.comp = {}
+        for r, end in enumerate(("start", "stop")):
+            g.addWidget(theme.label(f"At {end}"), r + 1, 0)
+            power = _number(0, float(cfg["power"]["max_percent"]), z["power_percent"][r], " %")
+            gains = [_number(0, float(cfg["detector"]["max_percent"]), z["gain_percent"][r][k], " %")
+                     for k in range(len(cfg["detectors"]))]
+            for c, w in enumerate((power, *gains)):
+                g.addWidget(w, r + 1, c + 1)
+                g.setColumnStretch(c + 1, 1)
+                w.editingFinished.connect(self._changed)
+            g.addWidget(theme.icon_button("set-here", f"Use the present power and gain at {end}",
+                                          lambda e=end: self._present(e)), r + 1, 2 + len(gains))
+            self.comp[end] = (power, gains)
+        zl.addWidget(self.comp_box)
+
+        self.words = theme.ElidedLabel()
+        v.addWidget(self.words)
+        self.status = theme.StatusList(short=True)
+        v.addWidget(self.status)
+        for w in (self.duration, self.max_file, self.step, self.frames, self.depth_s,
+                  self.repeats, self.interval):
+            w.editingFinished.connect(self._changed)
+            w.valueChanged.connect(self._changed)
+        self.order.currentIndexChanged.connect(self._changed)
+        for w in (self.go_back, self.comp_power, self.comp_gain):
+            w.toggled.connect(self._changed)
+        self.show_places()
+        self._show_rows()
+
+    # ------------------------------------------------------------------ values
+    @property
+    def type(self) -> str:
+        return next(k for k, b in self.types.items() if b.isChecked())
+
+    def store(self) -> None:
+        """The fields into cfg."""
+        a, z = self.engine.cfg["acquisition"], self.engine.cfg["zseries"]
+        a.update(type=self.type, duration_s=self.duration.value())
+        self.engine.cfg["storage"]["max_file_min"] = self.max_file.value()
+        z.update(step_um=self.step.value(), frames=self.frames.value(), depth_duration_s=self.depth_s.value(),
+                 go_back=self.go_back.isChecked(), order=self.order.currentData(), repeats=self.repeats.value(),
+                 interval_s=self.interval.value(), power_on=self.comp_power.isChecked(), gain_on=self.comp_gain.isChecked(),
+                 power_percent=[self.comp[e][0].value() for e in ("start", "stop")],
+                 gain_percent=[[w.value() for w in self.comp[e][1]] for e in ("start", "stop")])
+
+    def _changed(self, *_):
+        self._show_rows()
+        self.store()
+        self.changed.emit()
+
+    def _show_rows(self):
+        kind, by_depth = self.type, self.order.currentData() == "depths"
+        self.z_box.setVisible(kind != "time")
+        self.duration_cell.setVisible(kind == "time")
+        self.both_box.setVisible(kind == "time_z")
+        series = kind == "time_z" and by_depth
+        self.repeats_cell.setVisible(not series)
+        self.interval_cell.setVisible(not series)
+        self.frames_cell.setVisible(not series)
+        self.depth_s_cell.setVisible(series)
+        power, gain = self.comp_power.isChecked(), self.comp_gain.isChecked()
+        self.comp_box.setVisible(power or gain)
+        for p, gains in self.comp.values():
+            p.setEnabled(power)
+            for w in gains:
+                w.setEnabled(gain)
+
+    # ------------------------------------------------------------------ start, middle, stop
+    def _origin(self) -> float:
+        return depth(self.engine.map.origin)
+
+    def _absolute(self, key) -> float | None:
+        z = self.engine.cfg["zseries"]
+        a, b = z["start_um"], z["stop_um"]
+        if key == "middle":
+            return None if a is None or b is None else (a + b) / 2
+        return a if key == "start" else b
+
+    def show_places(self):
+        """Also after a new origin."""
+        for key, box in self.at.items():
+            v = self._absolute(key)
+            box.blockSignals(True)
+            box.setValue(box.minimum() if v is None else v - self._origin())  # the minimum is shown as "not set"
+            box.blockSignals(False)
+
+    def _typed(self, key):
+        v = self.at[key].value()
+        self.engine.cfg["zseries"][f"{key}_um"] = None if v == self.at[key].minimum() else v + self._origin()
+        self.show_places()
+        self.changed.emit()
+
+    def _set_here(self, key):
+        z, at = self.engine.cfg["zseries"], self.engine.position()
+        now = depth(at)  # fine + coarse
+        if "z_fine" not in at:
+            return self.problem("The stage gives no position.")
+        if key == "middle":
+            by = now - self._absolute("middle")
+            z["start_um"] += by
+            z["stop_um"] += by
+        else:
+            z[f"{key}_um"] = now
+        self.show_places()
+        self.changed.emit()
+
+    def _go(self, key):
+        try:
+            self.engine.go_to_z(self._absolute(key))
+        except Exception as error:
+            self.problem(str(error))
+
+    def _present(self, end):
+        links = self.engine.links
+        power, gains = self.comp[end]
+        power.setValue(links["power"].state.get("percent", power.value()))
+        for w, g in zip(gains, links["detector"].state.get("gain", [])):
+            w.setValue(g)
+        self._changed()
+
+    # ------------------------------------------------------------------ state
+    def show_plan(self, scan, plan):
+        if scan is None:
+            self.words.setText("")
+        else:
+            text = f"{plan.rounds:,} frames"
+            if plan.uses_z and plan.depths:
+                text = f"{len(plan.depths)} depths, {text}"
+            minutes = plan.seconds / 60
+            text += f", {'about ' if plan.uses_z else ''}" + (f"{plan.seconds:.1f} s" if minutes < 2 else f"{minutes:.1f} min")
+            text += f", {len(plan.files)} files" if len(plan.files) > 1 else ""
+            per = " per channel and layer" if scan.layers > 1 else " per channel"
+            self.words.setText(text, detail=text + ". Frames are counted" + per + ".")
+        self.status.set_rows([("error", e) for e in plan.errors] + [("warning", w) for w in plan.warnings])
+
+    def update_state(self):
+        free = self.engine.state != "recording"
+        there = self.engine.links["stage"].connected
+        for key in PLACES:
+            known = self._absolute(key) is not None
+            self.set_btns[key].setEnabled(free and there and (key != "middle" or known))
+            self.go_btns[key].setEnabled(free and there and known)
+        for w in (*self.types.values(), self.duration, self.max_file, *self.at.values(),
+                  self.step, self.frames, self.depth_s, self.order, self.repeats, self.interval,
+                  self.comp_power, self.comp_gain, self.go_back, self.comp_box):
+            w.setEnabled(free)
+        if free:
+            self._show_rows()

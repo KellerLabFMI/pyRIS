@@ -1,0 +1,133 @@
+"""One thread for each slow device (serial ports). Commands return at once; what the device says is in `state`."""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections import OrderedDict
+from concurrent.futures import Future
+
+
+class Link:
+    """connect() gives an open driver. read(driver) gives its state as a dict, asked for every period_s.
+
+    do(f, key): f(driver) in the thread, in order. A command that is still waiting is replaced by a newer one with the same
+    key, so that dragging a slider does not fill the queue. The Future has the result; errors nobody waits for are kept for
+    take_errors().
+
+    A device that gives no answer for LOST_S is let go: it counts as not connected, and reopen() tries again."""
+
+    LOST_S = 2.0
+
+    def __init__(self, name: str, connect, read, period_s: float = 0.1):
+        self.name, self._connect, self._read, self.period = name, connect, read, period_s
+        self.driver, self.state, self.error, self.label = None, {}, "", ""
+        self.answered = False  # opened, or failed to
+        self._todo: OrderedDict = OrderedDict()
+        self._count = 0
+        self._errors: list[str] = []
+        self._wake = threading.Condition()
+        self._closing = False
+        self._reopen = True
+        self._thread = threading.Thread(target=self._loop, name=name, daemon=True)
+        self._thread.start()
+
+    @property
+    def connected(self) -> bool:
+        return self.driver is not None
+
+    def do(self, f, key=None, quiet: bool = False) -> Future:
+        """quiet: the caller looks at the Future itself."""
+        done = Future()
+        with self._wake:
+            if key is None:
+                self._count += 1
+                key = self._count
+            old = self._todo.pop(key, None)
+            if old is not None:
+                old[1].cancel()
+            self._todo[key] = (f, done, quiet)
+            self._wake.notify()
+        return done
+
+    def reopen(self) -> None:
+        with self._wake:
+            if self.driver is None:
+                self._reopen, self.answered = True, False
+                self._wake.notify()
+
+    def take_errors(self) -> list[str]:
+        with self._wake:
+            out, self._errors = self._errors, []
+        return out
+
+    def _fail(self, text):
+        with self._wake:
+            if text not in self._errors:
+                self._errors.append(text)
+
+    def _open(self):
+        self._reopen = False
+        try:
+            driver = self._connect()
+            self.state = self._read(driver)
+            self.driver, self.error, self.label = driver, "", driver.label
+        except Exception as error:
+            self.error = str(error) or type(error).__name__
+        self.answered = True
+
+    def _loop(self):
+        next_read, failed, since = 0.0, 0, 0.0
+        while True:
+            with self._wake:
+                if not self._todo and not self._closing and not self._reopen:
+                    self._wake.wait(max(0.001, next_read - time.monotonic()) if self.driver else 0.5)
+                item = self._todo.popitem(last=False)[1] if self._todo else None
+                if item is None and self._closing:
+                    break
+            if self._reopen:
+                self._open()
+            if item is not None:
+                f, done, quiet = item
+                if not done.set_running_or_notify_cancel():
+                    continue
+                try:
+                    if self.driver is None:
+                        raise RuntimeError(f"{self.name} is not connected{': ' + self.error if self.error else ''}.")
+                    done.set_result(f(self.driver))
+                except Exception as error:
+                    done.set_exception(error)
+                    if not quiet:
+                        self._fail(f"{self.name}: {error}")
+                next_read = 0.0  # show the effect at once
+            if self.driver is not None and time.monotonic() >= next_read:
+                next_read = time.monotonic() + self.period
+                try:
+                    self.state = self._read(self.driver)
+                    failed = 0
+                except Exception as error:
+                    failed += 1
+                    since = time.monotonic() if failed == 1 else since
+                    if failed >= 3 and time.monotonic() - since >= self.LOST_S:  # one garbled answer is no news
+                        self._fail(f"{self.name} does not answer any more: {error}. Check it, then connect it again on the "
+                                   "Devices page.")
+                        self._let_go(str(error))
+                        failed = 0
+        self._let_go()
+
+    def _let_go(self, why: str = "") -> None:
+        driver, self.driver = self.driver, None
+        if driver is None:
+            return
+        self.state, self.error, self.label = {}, why, ""
+        try:
+            driver.close()
+        except Exception as error:
+            if not why:  # else it is known
+                self._fail(f"{self.name}: {error}")
+
+    def close(self) -> None:
+        with self._wake:
+            self._closing = True
+            self._wake.notify()
+        self._thread.join(timeout=10)

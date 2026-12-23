@@ -261,18 +261,49 @@ def colormap(name: str) -> pg.ColorMap:
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), rgb])
 
 
+def _own_pixmap(name: str, role: str) -> QtGui.QPixmap | None:
+    own = Path(__file__).parent / "icons" / f"{name}.svg"
+    if not own.exists():
+        return None
+    pix = QtGui.QPixmap()
+    pix.loadFromData(own.read_text(encoding="utf-8").replace("currentColor", COLOR[role]).encode(), "SVG")
+    return pix
+
+
+def own_icon(name: str, role: str = "text") -> QtGui.QIcon:
+    """An icon for a button from gui/icons; grey while the button is disabled, accent colour while it is on."""
+    out = QtGui.QIcon(_own_pixmap(name, role))
+    out.addPixmap(_own_pixmap(name, "text_disabled"), QtGui.QIcon.Mode.Disabled)
+    out.addPixmap(_own_pixmap(name, "accent"), QtGui.QIcon.Mode.Normal, QtGui.QIcon.State.On)
+    return out
+
+
+def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.QPushButton:
+    """A square button with only an icon: what it does is its tooltip and its accessible name."""
+    b = QtWidgets.QPushButton()
+    b.setIcon(own_icon(name) if own else icon(name))
+    b.setIconSize(QtCore.QSize(18, 18))
+    b.setToolTip(words)
+    b.setAccessibleName(words.split(".")[0])
+    b.setFixedWidth(40)
+    b.clicked.connect(lambda _checked=False: clicked())
+    return b
+
+
+def add_trace(plot, pen):
+    """A line of many noisy points, with gaps where a value is missing. Drawn piece by piece: Qt needs about ten times as long
+    for one long line of this width, and the window would stand still."""
+    line = plot.plot(pen=pen, connect="finite")
+    line.curve.setSegmentedLineMode("on")
+    return line
+
+
 def page_icon(name: str) -> QtGui.QIcon:
     """An icon of the page list: from labstyle, or one of gui/icons that labstyle does not have (drawn for
     this program in the same line style). Secondary colour, normal text colour while its page is open."""
-    own = Path(__file__).parent / "icons" / f"{name}.svg"
     out = QtGui.QIcon()
     for mode, role in ((QtGui.QIcon.Mode.Normal, "text_secondary"), (QtGui.QIcon.Mode.Selected, "text")):
-        if own.exists():
-            pix = QtGui.QPixmap()
-            pix.loadFromData(own.read_text(encoding="utf-8").replace("currentColor", COLOR[role]).encode(), "SVG")
-        else:
-            pix = icon(name, role).pixmap(256, 256)
-        out.addPixmap(pix, mode)
+        out.addPixmap(_own_pixmap(name, role) or icon(name, role).pixmap(256, 256), mode)
     return out
 
 

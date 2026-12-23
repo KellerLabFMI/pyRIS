@@ -9,7 +9,7 @@ import copy
 from PyQt6 import QtCore, QtWidgets
 
 from ..drivers import choices, drivers, fixed_settings
-from ..engine.config import DEFAULTS, complete, has_opto, installed_cameras, save_overrides
+from ..engine.config import complete, defaults, has_opto, installed_cameras, save_overrides
 from . import theme
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
@@ -51,6 +51,9 @@ class _Field:
             w.setRange(int(lo if lo is not None else 0), int(hi if hi is not None else 2_000_000_000))
             if suffix:
                 w.setSuffix(suffix)
+        elif kind == "number":  # may be empty: not known
+            w = QtWidgets.QLineEdit()
+            w.setPlaceholderText("not known")
         elif kind == "float":
             w = QtWidgets.QDoubleSpinBox()
             w.setRange(float(lo if lo is not None else 0), float(hi if hi is not None else 1e9))
@@ -88,6 +91,11 @@ class _Field:
             return w.currentData()
         if self.kind in ("int", "float"):
             return w.value()
+        if self.kind == "number":
+            try:
+                return float(w.text()) if w.text().strip() else None
+            except ValueError:
+                raise ValueError(f"{self.label}: {w.text()} is not a number") from None
         if self.kind == "list":
             return [x.strip() for x in w.text().split(",") if x.strip()]
         if self.kind == "pair":
@@ -221,8 +229,10 @@ def _sections(cfg):
 
 
 class SettingsPage(QtWidgets.QWidget):
-    def __init__(self, engine, on_display=None, on_storage=None, parent=None):
+    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None, check=None):
+        """check(cfg): raises ValueError with the reason when the settings cannot be used."""
         super().__init__(parent)
+        self.check = check
         self.engine = engine
         self.cfg = engine.cfg
         self.on_display = on_display
@@ -258,7 +268,7 @@ class SettingsPage(QtWidgets.QWidget):
         col.addStretch(1)
         lay.addLayout(col, 1)
 
-        self.sections = _sections(self.cfg)
+        self.sections = sections or _sections(self.cfg)
         self.fields = {}
         for name, _keys, _note, spec in self.sections:
             self.nav.addItem(name)
@@ -386,9 +396,9 @@ class SettingsPage(QtWidgets.QWidget):
         self.msg.clear()
 
     def restore_defaults(self):
-        d = copy.deepcopy(DEFAULTS)
+        d = copy.deepcopy(defaults(self.cfg["rig"].get("engine", "widefield")))
         # keep the rig's lists the same length (cameras, LEDs) so the form stays valid
-        for key in ("cameras", "leds"):
+        for key in ("cameras", "leds") if "cameras" in d else ():
             while len(d[key]) < len(self.cfg[key]):
                 d[key].append(copy.deepcopy(self.cfg[key][len(d[key])]))
         self.load(complete(d))
@@ -404,13 +414,15 @@ class SettingsPage(QtWidgets.QWidget):
             else:
                 for f in spec:
                     _set(new, f.path, f.value())
+            if self.check is not None:
+                self.check(new)
         except Exception as error:
             self.msg.set("error", str(error))
             return
-        if not installed_cameras(new):
+        if "cameras" in new and not installed_cameras(new):
             self.msg.set("error", "At least one camera has to be on this rig.")
             return
-        if name == "Laser" and float(new["laser"]["max_power_mw"]) < float(self.engine.laser.status()["power_mw"]):
+        if name == "Laser" and hasattr(self.engine, "laser") and float(new["laser"]["max_power_mw"]) < float(self.engine.laser.status()["power_mw"]):
             self.msg.set("error", "The laser is set above this maximum now; lower its power first.")
             return
         changed = {k: new[k] for k in keys if new.get(k) != old.get(k)}

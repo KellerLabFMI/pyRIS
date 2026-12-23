@@ -1,0 +1,426 @@
+"""Position of the stage, moving it by hand, its origin, and the saved locations with a map.
+
+Shown positions count from the origin. z is depth: larger is deeper.
+"""
+
+from __future__ import annotations
+
+import math
+
+import pyqtgraph as pg
+from PyQt6 import QtCore, QtGui, QtWidgets
+
+from labstyle import SIZE, icon
+
+from ...engine.twophoton.stage import ABOVE, BELOW, StageMap, depth
+from .. import theme
+
+NAMES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
+
+
+def number(v: float | None, axis: str = "x") -> str:
+    return "–" if v is None else f"{v:,.1f}°" if axis == "rotation" else f"{v:,.1f} µm"
+
+
+class StageMapView(QtWidgets.QWidget):
+    """The saved locations around the field of view, seen from above: x to the right, y down as in the images. A small arrow
+    beside a location says that it is above or below the plane that is in focus now."""
+
+    chosen = QtCore.pyqtSignal(int)
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumHeight(150)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
+        self.map, self.now, self.field, self.selected, self.plane = StageMap(), {}, (100.0, 100.0), None, 5.0
+        self._places = []
+        self.setMouseTracking(True)
+
+    def show_map(self, stage_map, now, field_um, selected, plane_um):
+        key = (repr(stage_map.to_dict()), tuple(round(v, 1) for v in now.values()), field_um, selected, plane_um)
+        if key != getattr(self, "_key", None):
+            self._key = key
+            self.map, self.now, self.field, self.selected, self.plane = stage_map, dict(now), field_um, selected, plane_um
+            self.update()
+
+    def _view(self):
+        """µm per screen pixel and the centre, so that everything is in view."""
+        x, y = self.now.get("x", 0.0), self.now.get("y", 0.0)
+        w, h = self.field
+        xs = [x - w / 2, x + w / 2, *(s.at.get("x", 0.0) for s in self.map.locations)]
+        ys = [y - h / 2, y + h / 2, *(s.at.get("y", 0.0) for s in self.map.locations)]
+        room_x, room_y = max(1, self.width() - 90), max(1, self.height() - 50)
+        k = max((max(xs) - min(xs)) / room_x, (max(ys) - min(ys)) / room_y, 1.6 * w / room_x)
+        return k, (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+
+    def paintEvent(self, _ev):
+        t = theme.current()
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), pg.mkColor(t.window))
+        p.setPen(pg.mkPen(t.border, width=1))
+        p.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        self._places = []
+        if not self.now:
+            p.setPen(pg.mkPen(t.text2))
+            p.drawText(self.rect(), QtCore.Qt.AlignmentFlag.AlignCenter, "The stage gives no position")
+            return
+        k, cx, cy = self._view()
+
+        def at(x, y):
+            return QtCore.QPointF(self.width() / 2 + (x - cx) / k, self.height() / 2 + (y - cy) / k)
+        o = at(self.map.origin.get("x", 0.0), self.map.origin.get("y", 0.0))  # origin: a thin cross
+        p.setPen(pg.mkPen(t.idle, width=1, style=QtCore.Qt.PenStyle.DashLine))
+        p.drawLine(QtCore.QPointF(o.x(), 0), QtCore.QPointF(o.x(), self.height()))
+        p.drawLine(QtCore.QPointF(0, o.y()), QtCore.QPointF(self.width(), o.y()))
+        here = at(self.now.get("x", 0.0), self.now.get("y", 0.0))
+        p.save()  # the field of view
+        p.translate(here)
+        p.rotate(self.now.get("rotation", 0.0))
+        w, h = self.field[0] / k, self.field[1] / k
+        p.setPen(pg.mkPen(t.accent, width=2))
+        p.drawRect(QtCore.QRectF(-w / 2, -h / 2, w, h))
+        p.restore()
+        names = []  # (point, names) of places that are drawn at the same point
+        for s in self.map.locations:
+            c = at(s.at.get("x", 0.0), s.at.get("y", 0.0))
+            same = next((n for n in names if math.hypot(n[0].x() - c.x(), n[0].y() - c.y()) < 9), None)
+            same[1].append(s.name) if same else names.append((c, [s.name]))
+        words, order = [], list(enumerate(self.map.locations))
+        if self.selected is not None and self.selected < len(order):
+            order.insert(0, order.pop(self.selected))  # its name comes first
+        self._places = [None] * len(order)
+        for i, s in order:
+            c = at(s.at.get("x", 0.0), s.at.get("y", 0.0))
+            self._places[i] = c
+            where = StageMap.direction(s, self.now, self.plane)
+            on = i == self.selected
+            p.setPen(pg.mkPen(t.accent if on else t.text, width=2))
+            p.setBrush(pg.mkBrush(t.accent if on else t.text) if where == 0 else pg.mkBrush(None))
+            p.drawEllipse(c, 4.5, 4.5)
+            x = c.x() + 9
+            if where:  # the arrow
+                tip, foot = (c.y() - 5, c.y() + 5) if where == ABOVE else (c.y() + 5, c.y() - 5)
+                back = 4 if where == ABOVE else -4
+                p.setPen(pg.mkPen(t.accent if on else t.text, width=1.5))
+                p.drawLine(QtCore.QPointF(x + 3, foot), QtCore.QPointF(x + 3, tip))
+                p.drawLine(QtCore.QPointF(x, tip + back), QtCore.QPointF(x + 3, tip))
+                p.drawLine(QtCore.QPointF(x + 6, tip + back), QtCore.QPointF(x + 3, tip))
+                x += 11
+            group = next(n for _, n in names if s.name in n)
+            if on or (group[0] == s.name and self._name(self.selected) not in group):
+                text = s.name + (f" +{len(group) - 1}" if len(group) > 1 else "")
+                p.setPen(pg.mkPen(t.accent if on else t.text2))
+                m = p.fontMetrics()
+                if x + m.horizontalAdvance(text) > self.width() - 4:
+                    x = c.x() - 9 - m.horizontalAdvance(text)
+                room = QtCore.QRectF(x, c.y() - m.height() / 2, m.horizontalAdvance(text), m.height())
+                if not any(room.intersects(w) for w in words):  # else the name is in the list and in the tooltip
+                    words.append(room)
+                    p.drawText(QtCore.QPointF(x, c.y() + m.ascent() / 2 - 1), text)
+        bar = next(b for e in range(7) for b in (10 ** e, 2 * 10 ** e, 5 * 10 ** e) if b / k > 36)
+        y = self.height() - 10
+        p.setPen(pg.mkPen(t.text2, width=2))
+        p.drawLine(QtCore.QPointF(10, y), QtCore.QPointF(10 + bar / k, y))
+        p.drawText(QtCore.QPointF(10, y - 6), f"{bar:,} µm")
+
+    def _name(self, i) -> str | None:
+        return self.map.locations[i].name if i is not None and i < len(self.map.locations) else None
+
+    def _near(self, pos):
+        d = [(math.hypot(c.x() - pos.x(), c.y() - pos.y()), i) for i, c in enumerate(self._places)]
+        return min(d)[1] if d and min(d)[0] < 14 else None
+
+    def mousePressEvent(self, ev):
+        i = self._near(ev.position())
+        if i is not None:
+            self.chosen.emit(i)
+
+    def mouseMoveEvent(self, ev):
+        i = self._near(ev.position())
+        if i is None:
+            self.setToolTip("")
+            return
+        s = self.map.locations[i]
+        d = depth(s.at) - depth(self.now)
+        side = StageMap.direction(s, self.now, self.plane)
+        words = {ABOVE: f"{-d:,.1f} µm above the present plane", BELOW: f"{d:,.1f} µm below the present plane"}
+        self.setToolTip(f"{s.name}: {words.get(side, 'in the present plane')}. Saved {s.saved}" + (
+            f", mouse {s.mouse}" if s.mouse else ""))
+
+
+class StagePanel(theme.Panel):
+    """problem(text) is called with what the stage refuses."""
+
+    origin_changed = QtCore.pyqtSignal()
+
+    def __init__(self, engine, problem):
+        super().__init__("Stage")
+        self.engine, self.problem = engine, problem
+        v = self.body
+        v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
+        self.axes = [a for a in NAMES if a in engine.cfg["stage"]["axes"]]
+        self.values, self.buttons = {}, []
+        at_z = any(a.startswith("z") for a in self.axes)
+        rows = [[a for a in ("x", "y", "z_fine") if a in self.axes],
+                [*(a for a in ("z_coarse",) if a in self.axes), *(["z"] if at_z else []), *(a for a in ("rotation",) if a in self.axes)]]
+        grid = QtWidgets.QGridLayout()
+        grid.setHorizontalSpacing(SIZE["gap"])
+        grid.setVerticalSpacing(SIZE["gap"])
+        for r, row in enumerate(rows):
+            for c, a in enumerate(row):
+                value = self.values[a] = theme.label("–", "numbers")
+                grid.addWidget(theme.form_field({**NAMES, "z": "z (fine + coarse)"}[a], value), r, c)
+                grid.setColumnStretch(c, 1)
+        v.addLayout(grid)
+        if at_z:
+            self.relative = theme.label("–", "numbers")
+            self.relative.setToolTip("Fine + coarse z from where it was last set to 0")
+            self.zero = QtWidgets.QPushButton("Zero")
+            self.zero.setToolTip("Count the relative z from the present position. The stage does not move; the origin, saved locations "
+                                 "and the kept z stay as they are.")
+            self.zero.clicked.connect(lambda: self._try(engine.zero_z))
+            v.addLayout(theme.side_by_side((theme.form_field("Relative z", self.relative), 2), (self.zero, 1)))
+            self.values["z"].setToolTip("Fine and coarse z together. Saved locations and the depths of a z series are counted "
+                                        "in this z.")
+            self.keep = theme.icon_button("set-here", "Keep this z, to come back to it exactly: for example before the objective "
+                                          "is lifted for water", lambda: self._try(engine.keep_z))
+            self.back = theme.icon_button("go-to", "Go to the kept z, with fine z alone", lambda: self._try(engine.go_to_z))
+        self.depth = theme.ElidedLabel()
+        v.addLayout(theme.side_by_side((self.depth, 1), *(((self.keep, 0), (self.back, 0)) if at_z else ())))
+
+        # arrows as on a keyboard, with the turns at the sides of "up"; then a pair for fine z. None for coarse z: it is only shown
+        keys = QtWidgets.QGridLayout()
+        keys.setHorizontalSpacing(4)
+        keys.setVerticalSpacing(4)
+        for name, axis, words, sign, r, c in (
+                ("rotate-left", "rotation", "to the left", -1, 1, 0), ("arrow-up", "y", "up", -1, 1, 1),
+                ("rotate-right", "rotation", "to the right", 1, 1, 2), ("arrow-left", "x", "left", -1, 2, 0),
+                ("arrow-down", "y", "down", 1, 2, 1), ("arrow-right", "x", "right", 1, 2, 2),
+                ("arrow-up", "z_fine", "up, away from the tissue", -1, 1, 4), ("arrow-down", "z_fine", "down, deeper", 1, 2, 4)):
+            if axis not in self.axes:
+                continue
+            b = theme.icon_button(name, f"{NAMES[axis]} {words}. One step", lambda a=axis, s=sign: self._step(a, s))
+            b.setAutoRepeat(True)
+            b.setAutoRepeatDelay(500)
+            b.setAutoRepeatInterval(200)
+            keys.addWidget(b, r, c, QtCore.Qt.AlignmentFlag.AlignHCenter)
+            self.buttons.append(b)
+        for words, c, span in (("x, y, rotation", 0, 3), ("Fine z", 4, 1)):
+            keys.addWidget(theme.label(words), 0, c, 1, span, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        keys.setColumnMinimumWidth(3, 2 * SIZE["padding"])
+        keys.setColumnStretch(5, 1)
+        v.addLayout(keys)
+        self.step = QtWidgets.QComboBox()
+        for s in engine.cfg["stage"]["steps_um"]:
+            self.step.addItem(f"{s:g} µm", float(s))
+        self.step.setCurrentIndex(max(0, self.step.findData(float(engine.cfg["stage"]["step_um"]))))
+        self.step.setAccessibleName("Step")
+        self.turn = QtWidgets.QDoubleSpinBox()
+        self.turn.setRange(0.1, 45)
+        self.turn.setDecimals(1)
+        self.turn.setSingleStep(0.1)
+        self.turn.setValue(float(engine.cfg["stage"]["turn_deg"]))
+        self.turn.setSuffix(" °")
+        self.turn.setAccessibleName("Turn by")
+        self.origin = QtWidgets.QPushButton("Set origin")
+        self.origin.setIcon(theme.own_icon("origin"))
+        self.origin.setToolTip("Count from here: all axes show 0 at the present location. The stage does not move, and saved "
+                               "locations stay where they are.")
+        self.origin.clicked.connect(self._set_origin)
+        self.stop = QtWidgets.QPushButton("Stop stage")
+        self.stop.setIcon(icon("stop"))
+        self.stop.setToolTip("Stop every axis of the stage now")
+        self.stop.clicked.connect(lambda: self._try(engine.stop_stage))
+        v.addLayout(theme.side_by_side(theme.form_field("Step", self.step), theme.form_field("Turn by", self.turn)))
+        v.addLayout(theme.side_by_side(self.origin, self.stop))
+
+    def _try(self, do):
+        try:
+            return do()
+        except Exception as error:
+            self.problem(str(error))
+
+    def _step(self, axis, sign):
+        by = self.turn.value() if axis == "rotation" else self.step.currentData()
+        self._try(lambda: self.engine.step_stage(axis, sign * by))
+
+    def _set_origin(self):
+        self._try(self.engine.set_origin)
+        self.origin_changed.emit()
+
+    def update_state(self):
+        link = self.engine.links["stage"]
+        shown = self.engine.shown_position()
+        if shown and "z" in self.values:
+            shown["z"] = depth(shown)
+        for a, w in self.values.items():
+            text = number(shown.get(a), a)
+            if w.text() != text:
+                w.setText(text)
+        if "z" in self.values:
+            text = number(self.engine.relative_z)
+            if self.relative.text() != text:
+                self.relative.setText(text)
+            self.zero.setEnabled(link.connected)
+        if shown:
+            kept = self.engine.map.kept_z
+            if kept is None:
+                self.depth.setText("No z kept")
+            else:
+                by = kept - depth(self.engine.position())
+                there = f"{number(kept - depth(self.engine.map.origin))}"
+                self.depth.setText(f"Kept z {there}, " + ("here" if abs(by) < 0.1 else f"{abs(by):,.1f} µm {'deeper' if by > 0 else 'higher'}"))
+        else:
+            self.depth.setText("Not connected" if link.answered else "Connecting", detail=link.error)
+        free = link.connected and self.engine.state != "recording" and not self.engine.finder.busy and not self.engine.head.busy
+        for b in (*self.buttons, self.origin):
+            b.setEnabled(free)
+        if "z" in self.values:
+            self.keep.setEnabled(free)
+            self.back.setEnabled(free and self.engine.map.kept_z is not None)
+        self.stop.setEnabled(link.connected)
+
+
+class LocationsPanel(theme.Panel):
+    def __init__(self, engine, problem):
+        super().__init__("Saved locations")
+        self.engine, self.problem = engine, problem
+        v = self.body
+        v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
+        self.source = QtWidgets.QComboBox()
+        self.source.addItem("Of this setup", "own")
+        self.source.addItem("Of the loaded file", "file")
+        self.source.setToolTip("The locations saved here, or everything that was saved with the loaded ROIs: its reference, "
+                               "its locations and ROIs, and the other recordings of the same mouse and day")
+        self.source.currentIndexChanged.connect(lambda: self.fill())
+        self.source.setVisible(False)
+        v.addWidget(self.source)
+        self.hint = theme.Status(short=True)
+        self.hint.setVisible(False)
+        v.addWidget(self.hint)
+        self.view = StageMapView()
+        self.view.chosen.connect(lambda i: self.table.selectRow(i))
+        v.addWidget(self.view, 2)
+        self.table = QtWidgets.QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Name", "x", "y", "Depth"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setShowGrid(False)
+        self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.DoubleClicked)
+        self.table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
+        self.table.setToolTip("Double click a name to change it")
+        self.table.setMinimumHeight(110)
+        self.table.itemChanged.connect(self._renamed)
+        self.table.itemSelectionChanged.connect(self.update_state)
+        v.addWidget(self.table, 1)
+        self.save = QtWidgets.QPushButton("Save here")
+        self.save.setIcon(theme.own_icon("pin-plus"))
+        self.save.setToolTip("Save the present location of the stage (all axes), with the imaging region")
+        self.save.clicked.connect(self._save)
+        self.go = QtWidgets.QPushButton("Go to")
+        self.go.setIcon(theme.own_icon("go-to"))
+        self.go.setToolTip("Move the stage to the selected location. Its z is reached with fine z alone; coarse z "
+                           "and the rotation never move by themselves. Upward moves come first and downward moves last.")
+        self.go.clicked.connect(self._go)
+        self.go_z = QtWidgets.QPushButton("Only z")
+        self.go_z.setToolTip("Go to the z of the selected location (fine + coarse), with fine z alone. x, y and rotation stay.")
+        self.go_z.clicked.connect(lambda: self._go(only_z=True))
+        self.delete = QtWidgets.QPushButton()
+        self.delete.setIcon(icon("trash"))
+        self.delete.setFixedWidth(40)
+        self.delete.setToolTip("Delete the selected location from the list")
+        self.delete.setAccessibleName("Delete location")
+        self.delete.clicked.connect(self._delete)
+        v.addLayout(theme.side_by_side((self.save, 1), (self.go, 1), (self.go_z, 1), (self.delete, 0)))
+        self.fill()
+
+    def selected(self):
+        rows = self.table.selectionModel().selectedRows()
+        return rows[0].row() if rows else None
+
+    def fill(self, select=None):
+        self.map = self._map()
+        m, own = self.map, self.own
+        self.table.blockSignals(True)
+        if select is None:
+            self.table.clearSelection()
+        self.table.setRowCount(len(m.locations))
+        for i, s in enumerate(m.locations):
+            at = m.relative(s.at)
+            for c, text in enumerate((s.name, f"{at.get('x', 0):,.0f}", f"{at.get('y', 0):,.0f}", f"{depth(at):,.0f}")):
+                item = QtWidgets.QTableWidgetItem(text)
+                if c or not own:
+                    item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
+                if c:
+                    item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+                self.table.setItem(i, c, item)
+        self.table.blockSignals(False)
+        if select is not None:
+            self.table.selectRow(select)
+        self.update_state()
+
+    @property
+    def own(self) -> bool:
+        return self.source.currentData() == "own"
+
+    def _map(self) -> StageMap:
+        """What the list and the map show."""
+        e = self.engine
+        return e.map if self.own else StageMap(None, e.map.origin, e.finder.places())
+
+    def file_loaded(self):
+        """Another file, or its reference was found."""
+        there = bool(self.engine.finder.places())
+        self.source.setVisible(there)
+        self.source.setCurrentIndex(1 if there else 0)
+        self.fill()
+
+    def _save(self):
+        try:
+            self.engine.save_location()
+        except Exception as error:
+            return self.problem(str(error))
+        self.source.setCurrentIndex(0)
+        self.fill(select=len(self.engine.map.locations) - 1)
+
+    def _renamed(self, item):
+        if item.column() == 0:
+            try:
+                self.engine.map.rename(item.row(), item.text())
+            except ValueError as error:
+                self.problem(str(error))
+            self.fill(select=item.row())
+
+    def _go(self, _checked=False, only_z=False):
+        i = self.selected()
+        if i is not None:
+            try:
+                self.engine.go_to(self.map.locations[i].at, only_z)
+            except Exception as error:
+                self.problem(str(error))
+
+    def _delete(self):
+        i = self.selected()
+        if i is not None and self.own:
+            self.engine.map.remove(i)
+            self.table.clearSelection()
+            self.fill()
+
+    def update_state(self):
+        e = self.engine
+        scan = e.cfg["scan"]
+        um = e.finder.um_per_px() or scan["um_per_px"]
+        field = (round(scan["pixels"] * um[0]), round(scan["lines"] * um[1]))
+        known = self.own or e.finder.anchor is not None
+        self.hint.setVisible(not known)
+        if not known:
+            self.hint.set("warning", "As saved. First find the reference")
+        i = self.selected()
+        self.view.show_map(self.map, e.position(), field, i, float(e.cfg["stage"]["plane_um"]))
+        ready = e.links["stage"].connected and not e.finder.busy and not e.head.busy
+        self.save.setEnabled(ready)
+        for b in (self.go, self.go_z):
+            b.setEnabled(ready and known and i is not None and e.state != "recording")
+        self.delete.setEnabled(i is not None and self.own)

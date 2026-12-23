@@ -1,0 +1,6 @@
+# Laser power with a half-wave plate that an AllMotion stage turns in front of a polariser.
+name: Half-wave plate on a rotation stage
+kind: power
+driver: rotation_stage
+automatic: false
+settings: {}

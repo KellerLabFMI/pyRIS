@@ -18,11 +18,12 @@ from pathlib import Path
 
 import yaml
 
-from .config import DEFAULT_CONFIG_PATH, DEFAULTS, _merge, complete, load_config, read_rig
+from .config import DEFAULT_CONFIG_PATH, _merge, complete, defaults, load_config, read_rig
 
 # what describes the rig, not the user: differences are shown before a profile is opened
 DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "laser", "galvo", "shutters",
-               "calibration")
+               "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "detectors", "detector",
+               "imaging_laser", "power", "stage")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 _NAME = re.compile(r"^\w[\w .\-]{0,39}$")
 _RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{i}" for d in ("com", "lpt") for i in range(1, 10))}
@@ -69,8 +70,9 @@ def read(name: str, cfg_path=None) -> dict:
         raise ValueError(f"{p.name} cannot be read: {error}") from None
     if not isinstance(data, dict) or not isinstance(data.get("config"), dict):
         raise ValueError(f"{p.name} is not a profile.")
-    cfg = _merge(DEFAULTS, data["config"])
-    for key, default in DEFAULTS.items():  # a hand edit gone wrong must not stop the program half way
+    known = defaults((data["config"].get("rig") or {}).get("engine", "widefield"))
+    cfg = _merge(known, data["config"])
+    for key, default in known.items():  # a hand edit gone wrong must not stop the program half way
         if isinstance(default, (dict, list)) and not isinstance(cfg.get(key), type(default)):
             raise ValueError(f"{p.name}: '{key}' has the wrong form.")
     return data

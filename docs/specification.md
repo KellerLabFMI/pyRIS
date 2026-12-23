@@ -515,3 +515,158 @@ after a restart because devices are opened at start.
   difference collects in memory, and between 90 and 135 s the write queue (4 GB per camera) was full. Use a drive
   per camera, an ROI or binning for longer recordings at that rate. 330 s in minimal crosstalk (2 x 25 Hz full frame,
   0.42 GB/s, file change at 300 s, playback open): at most 1 frame waiting, none lost.
+
+## Two-photon engine (engine/twophoton/, gui/twophoton/)
+
+**Processes.** The scanner and the digitizer are in a process of their own (`worker.py`): digitizer, queue, writer thread, file.
+The display gets copies. Slow devices (PMTs, imaging laser, laser power, stage, opto laser) have a thread each (`link.py`).
+
+**The recording comes first.** The loop of that process only reads a frame, puts it into the queue of the writer and hands a reference to the
+display thread; it waits for neither. When more than 6 frames wait to be read or written, live images and traces pause for 5 s and go on
+at half the rate (`Display.offer`), and playback waits. Python's search for unused memory is off while a recording runs. Up to 4 GB may
+wait for the disk. After Stop, and when the program is closed, all frames that wait are written first. 750 x 400 pixels, 2 channels at 60 Hz
+are 72 MB/s. Time per frame on 1 core of a server, of 16.7 ms: conversion of the FPGA data 0.8 ms, writing 0.3 ms, reference sum 0.4 ms.
+Tested in the simulation in real time for 40 s with 40 ROIs, overlay, changing pages with playback, and all cores busy: no frame lost, at
+most 2 waited, and every 7th frame compared bit by bit with what the digitizer had given. A slow disk and Stop with frames waiting:
+`tests/test_twophoton_faults.py`. Not tested: the FPGA card, whose buffer holds `digitizer.buffer_s` (2 s).
+
+**Clock.** The resonant scanner gives the line, the FPGA counts lines and gives one pulse per line, and this clocks the y galvo
+and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both
+setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
+
+**Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
+program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
+`pyris.flyback_lines` are shown whole.
+
+**Proportions of the image.** The scanned field (750 x 400 pixels) is taken as a square. The lines of the flyback are not shown, so the
+full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 lines. This holds in live view, playback, thumbnails and
+the overlay of the reference; a smaller region keeps the same proportions (`ScanPlan.aspect`, `ImagePanel.set_aspect`). It is
+only how it looks: files, snapshots and ROI coordinates stay in pixels. A circle is drawn round on the screen, so in pixels it is
+wider than high (`Region.aspect`).
+
+**Piezo.** Layer k of n stands at offset + amplitude x k / (n - 1) volts, 1 to 4 layers. In the first `piezo.retrace_lines` lines of
+each frame it moves there from the layer before; these lines are not at one depth. With one layer it is off and stands at the offset. After a
+stop it goes back to the first layer. `piezo.um_per_v` is only for showing µm. That the amplitude of the present program is the
+whole way, too, is an assumption.
+
+**Line offset.** Samples added to `digitizer.start_delay`. One sample more moves the lines of one direction to the left and those
+of the other to the right, so the two are 2 / `samples_per_pixel` pixels further apart. *Measure* compares every second line
+with the mean of its neighbours (`scan.line_shift`) and refuses if they are not alike. It can change in live view, not during a
+recording. The `.ini` has the sum in `CRS.startdelay` and the offset in `pyris.line_offset`.
+
+**What is recorded** (`acquisition.py`). A list of segments, each a number of rounds at one depth (a round: one frame of each piezo
+layer). A thread moves the stage and sets power and gain; then the acquisition process saves the wanted number of frames,
+counted by frame number, after `zseries.settle_frames` frames. Nothing is timed by a sleep. Compensation: power exponential
+between start and stop, gain linear. Power and gain that would leave their limits are refused before the start.
+
+**Opto stimulation** (`opto.py`, `gui/twophoton/opto_page.py`). The table and the plan files are those of the widefield setups (6): start
+time, pulse width, frequency, number of pulses, power, repeats. Time series only; during a z series the stage moves. Every time
+is a line number of the scanner, counted from the first line of the recording (42 µs at 12 kHz).
+
+- The gate is one digital line of the scanner's board, clocked by the same line pulses as the galvo (`ni_resonant.PulseOutput`).
+  A long recording does not fit into the buffer of the board; a thread fills it 8 s ahead. If it fails, the line goes low
+  and the recording ends.
+- *Light only while the scanner turns round* (on by default, as in the lab's papers, for example
+  [eLife 85111](https://doi.org/10.7554/eLife.85111)): in each line the light is on from the last pixel to the first one of the next line, less
+  `scanner.turn_margin_us` on both sides. At 12 kHz the image takes 30.0 of 41.7 µs, so 9.7 µs or 23 % remain, and the mean power
+  during a pulse is 23 % of the set one. The window is computed from `digitizer.start_delay`, `samples_per_pixel` and
+  `sample_rate_mhz`; it has not been measured. Two counters place it, because it lasts beyond the next line pulse.
+- One power per recording, set over USB before the start; more than `laser.max_power_mw` is refused. Emission goes on before the start,
+  with the gate low, and off when the run has ended.
+- The image is the max projection of the last 3 s (or the mean, or the live frame) of both channels on top of each other: their
+  pseudocolours add up, and each has its own contrast (`ImagePanel.lay_over`). One channel alone can be chosen.
+- *Test event* plays one event 1 s after the start of a live view. Nothing is saved.
+- Files: `_stim.csv` (each pulse: times from the first line of that file, frame and line from 0, as they are in the `.bin`),
+  `_opto.yaml` (the plan), and `opto` in `_acq.json`. A recording of several files has a `_stim.csv` for each.
+- The plan is not kept for the next start, nor in a profile.
+
+**A scan head for the opto laser** (`hardware.opto_scan_head`, none now). Without it the laser lights the whole field and an event with
+targets is refused. With it the page has the targets of the widefield setups, on the two-photon image or made from the ROIs, in pixels
+of the full field, and sequences of them. Expansion and checks are `engine/opto.expand`, with lines as ticks. This works in the
+simulation. For a real one its driver is missing, because it depends on the hardware: two analog outputs that follow `Pulses.galvo_t`,
+`galvo_v` on the line clock. `ni_resonant` refuses it until then.
+
+Its calibration (`head.py`, *Calibrate...* on the page) gives volts for pixels of the full two-photon field. The method of 7 does not work
+here: a PMT has no image of where the opto beam is, it sees its light at every pixel. So the opto laser writes marks:
+
+1. A thin fluorescent slide is in focus. In one live run the opto laser bleaches `galvo.grid` x `galvo.grid` spots, one after the other
+   (`mark_ms`, `mark_power_mw`), and before and after each the mean of `mark_average` frames is taken. All of it is on the line clock.
+2. The spot is the centroid of what became darker between the two means. Spots that the edge of the image cuts, or that are lost in the
+   noise, are left out. At least 6 are needed.
+3. Volts are fitted to places (`engine/calibration.py`). The error is that of each spot when the others predict it. More than
+   `tolerance_um`: refused, the earlier calibration stays.
+4. Five more spots at other places are aimed at with the new calibration. How far off they are is what the page shows.
+
+*Check aim* bleaches a spot at the centre of every target (without targets at five places) and shows how far each is off, as crosses on the
+image. The file `galvo.calibration_file` lies beside the rig file (`..._simulated` for the simulation) and says which scan settings it was
+made with; after a change of these, targets are refused until the next calibration. In the simulation the spots are 0.1 µm off with 5 x 5
+spots and 30 frames. On a microscope it has not been tried. It holds for one depth, one wavelength and one objective. For a two-photon
+laser on a scan head the same spots work; beams of different wavelengths need not have the same focus in z, which this does not measure.
+
+**Optics** (`optics.py`, `gui/twophoton/optics_page.py`, `lightpath.py`). Spectra, filters, FPbase and `optics.yaml` are those of 6b.
+The light path is its own: the laser passes the primary dichroic, which reflects the emission (`main_use: transmit` for the other way
+round); then the infrared blocker, the splitter and one emission filter per PMT (`camera_paths`, numbered like the PMTs). Excitation is
+read from the two-photon spectrum at the wavelength of the laser, or at `imaging_nm` to plan with; this never sets the laser. Crosstalk
+assumes equal brightness and expression. Built in are only two-photon peaks that were found published (EGFP, tdTomato, mCherry:
+[Drobizhev 2011](https://doi.org/10.1038/nmeth.1596); YFP: [Ricard 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC6119111); red calcium
+indicators, about 1040 nm: [Dana 2016](https://elifesciences.org/articles/12727); GCaMP6: the 940 nm it is imaged at) with a rough width;
+others say that there is no spectrum until one comes from FPbase or a CSV with a column `2p`. More than OD 8 is not promised for filters
+in a row. The filters of the example set-up are not those of the microscopes.
+
+**Names of the PMTs.** `detectors[k].name` and in brackets `channels[k].suffix`, which ends the file names: letters, digits and `-`, and
+every PMT its own (`settings.check_channels`), or two files would have the same name.
+
+**Files** (`binfile.py`). `.bin`: two int16 (lines, pixels), then the frames as int16, little endian, line by line; one file per
+channel, piezo layers in turn. `.ini`: the keys of the present program, plus `pyris.*`. A lost frame is written as a blank one
+and listed in `_frames.csv`. `_acq.json` has all settings, which frames were recorded at which depth, and every change of power
+or gain. `_rois.json` has the ROIs in pixels of the full field, the position of the stage and its saved locations; `_ref_*.png` are
+the mean of the file (z series: of its middle depth), 16 bit, negative values 0.
+
+**z.** A depth is fine + coarse z, for saved locations, the depths of a z series, and the kept z. Only fine z is moved by a go-to
+(`engine.go_to`, `stage.moves`); the rotation moves only with its own arrows, and coarse z only at the microscope:
+the window shows it but has no button for it. A place that was saved with another rotation (by more
+than 0.5 degrees) is refused. A way goes up first, then sideways, then down, and
+always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um`: refused.
+
+**Finding a reference again** (`register.py`, `finder.py`).
+
+1. *Calibrate*: the stage moves by -30, 0 and +30 µm in x, then in y. The shifts of the image give the 2 x 2 matrix from µm of the
+   stage to pixels. It is refused if the two halves differ by more than 6 %. It is kept in `stage.yaml` with the rotation of the
+   stage at which it was measured, and holds only there.
+2. Depth: mean images every 3 µm over the chosen range, then every 1 µm around the best one. The similarity is the normalised
+   cross-correlation of what overlaps, over all shifts and angles from -10 to 10 degrees, after taking away the slow
+   background. A parabola through the best five depths gives z.
+3. Shift and angle at that depth: least squares at full size, for fractions of a pixel. The even and the odd frames are measured
+   apart as well; half their difference is shown as the error (tooltip). This is the effect of noise only.
+4. The result counts only if it is at least 1.4 times as good as any other place. Otherwise nothing is suggested. If the best depth
+   is the first or the last one, the panel says that the reference is probably farther.
+5. After the move x and y are measured once more.
+
+The other places of the file are turned by the angle around the reference and shifted with it. An angle that is wrong by 0.1
+degree is 1.7 µm at 1 mm, and a tilt of the tissue is not corrected: measure again at the new place with its own reference.
+On simulated tissue x and y are right to about 0.2 µm and z to about 0.6 µm (`tests/test_twophoton_*.py`). In a mouse it depends
+on movement, brightness and how much the cells have changed; this has not been tested.
+
+**Safety.** On stop, error and close: shutter closed first; the beam moves on until the blade is closed (`scanner.shutter_open_ms`), then
+the galvo is parked. A step that fails does not keep the others from being done (`devices.do_all`). On close also: laser shutter closed, power 0, PMTs off
+with gain 0, opto laser off, stage stopped. PMTs stay off at the start.
+
+What can fail, and what then happens (`tests/test_twophoton_faults.py`):
+
+| Fault | What happens |
+|---|---|
+| No image for `scanner.no_frames_s` (3 s), for example because the resonance or its trigger stopped | the scan ends, shutter closed, files valid |
+| The galvo task or the pulses of the opto laser stop on the board | the same |
+| The buffer of the FPGA card is full | the same: later pixels would be at wrong places |
+| Lost frames | written as blank ones, and left out of the reference image of their layer |
+| The acquisition process dies | laser shutter closed, scanner parked by the program; `_acq.json` is written from what is in the files |
+| The program dies | the acquisition process sees it within 1 s, closes the shutter and ends. PMTs, power and laser stay as they were |
+| The live images fail | the recording goes on without them |
+| A device does not answer for 2 s | it counts as not connected; *Connect all* on the Devices page opens it again |
+| The opto laser does not answer at the start | no recording, no stack ID is used up |
+| The disk hangs at the end of the program | light, power and PMTs are switched off first; after 30 s without a sign the process is ended |
+
+The highest power in mW holds for the present wavelength, for the one the laser is tuning to, and for the measured ones between them. A
+recording does not start while a go-to is still under way, and a z series is over only when the stage is back.
+
+**To check on the rig**: `rigs/rig2-2p/TODO.md`, `rigs/rig4-2p/TODO.md`.

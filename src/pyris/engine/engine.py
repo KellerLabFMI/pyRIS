@@ -42,7 +42,7 @@ class Engine:
         self.cfg = cfg
         self.ctx = mp.get_context("spawn")
         self.status_q = self.ctx.Queue()
-        for kind in drivers.KINDS:  # settings of the devices that the rig names; found ones follow when they open
+        for kind in drivers.kinds(cfg):  # settings of the devices that the rig names; found ones follow when they open
             for i in range(len(cfg["cameras"]) if kind == "camera" else 1):
                 drivers.apply(cfg, drivers.expected(cfg, kind), i)
         self.sensor = SensorModel.from_config(cfg)
@@ -1002,7 +1002,7 @@ class Engine:
         started = job["t_start"] + start / rate
         meta = {
             "rig": rig_name(cfg), "devices": dict(cfg.get("_devices") or {}),
-            "simulated": [k for k in drivers.KINDS if drivers.is_simulated(cfg, k) and (k != "laser" or self.has_opto)],
+            "simulated": [k for k in drivers.kinds(cfg) if drivers.is_simulated(cfg, k) and (k != "laser" or self.has_opto)],
             "stack_id": part["stack"], "base": names["base"], "notes": job["notes"],
             "session": dict(job.get("session", self.session)), "profile": cfg.get("_profile", ""),
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),

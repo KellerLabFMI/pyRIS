@@ -1,0 +1,215 @@
+"""Defaults of a two-photon setup. A rig file with `engine: twophoton` is merged over these.
+
+None and empty texts stand for what is not known: a driver refuses to start without them, it never guesses.
+"""
+
+import re
+
+TWOPHOTON: dict = {
+    "save_folder": "data",
+    "stack_id_folder": "",
+    "test_stack_id_folder": "data/stackid_test",
+    "stack_id_first": 1000000,
+    "current_stack_id_file": "data/current_stackid.json",
+    "file_prefix": "S1-T",
+    "min_free_disk_gb": 20,
+    "rig": {},
+    "hardware": {
+        "scanner": "simulated",
+        "digitizer": "simulated",
+        "detector": "simulated",
+        "imaging_laser": "simulated",
+        "power": "simulated",
+        "stage": "simulated",
+        "laser": "simulated",  # the optogenetic laser
+        "opto": True,
+        "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
+    },
+    "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name
+    "scan": {
+        "resonance_hz": 12000,  # 12000 or 8000: lines are recorded in both directions, so twice as many per second
+        "pixels": 750,  # of the full field
+        "lines": 400,  # of the full field, with the flyback of the y galvo
+        "flyback_lines": 14,  # first lines of every frame, in which the y galvo returns
+        "min_lines": 64,  # smallest imaging region
+        "min_pixels": 64,
+        "roi_step": 2,
+        "um_per_px": [0.5, 0.75],  # x, y; for distances on the map of the stage only
+    },
+    "scanner": {  # NI board of the scanner
+        "device": "Dev2",
+        "galvo_y": "ao0",
+        "resonant_amplitude": "ao2",
+        "piezo": "ao3",
+        "shutter_line": "",
+        "line_clock_in": "",  # terminal on which the FPGA gives one pulse per line; clocks galvo and piezo
+        "resonant_amplitude_v": 4.5,
+        "resonant_limit_v": 5.0,
+        "galvo_v": [-1.75, 1.75],  # at the first and the last line of the full field
+        "galvo_park_v": 0.0,
+        "galvo_limit_v": 5.0,
+        "shutter_open_ms": 20,  # waited after opening it, and after closing it before the beam stops moving
+        "resonant_start_ms": 500,  # until the resonant scanner swings fully; the shutter opens after it
+        "no_frames_s": 3.0,  # without a frame for so long the scan is ended and the shutter closed
+        "opto_line": "",  # digital line to the TTL input of the opto laser; hardware timed, for example port0/line1
+        "opto_counters": ["", ""],  # two free counters of the board: they place the light in the turn-round of every line
+        "turn_margin_us": 1.0,  # dark between the last pixel and the light, and between the light and the next pixel
+    },
+    "piezo": {
+        "max_layers": 4,
+        "um_per_v": None,  # only to show the distance of the layers in µm
+        "limit_v": [0.0, 10.0],  # refused outside
+        "retrace_lines": 150,  # it reaches the next layer within this many lines
+        "settle_ms": 50,  # before the scan starts, after the piezo was somewhere else
+    },
+    "digitizer": {
+        "resource": "RIO0",
+        "bitfile": "",  # path of the FPGA bitfile on this computer; it is not part of this repository
+        "signature": "",
+        "start_delay": 2512,  # samples from the line trigger to the first pixel; brings the two directions in line
+        "samples_per_pixel": 32,
+        "sample_rate_mhz": 800.0,
+        "packing": "",  # interleaved | two_int16: how the FPGA puts two channels into its 32 bit FIFO
+        "cosine": [],  # coefficients of the 80 MHz filter
+        "sine": [],
+        "buffer_s": 2.0,
+    },
+    "detectors": [  # one per channel
+        {"name": "PMT 1", "gain_line": "", "on_line": "", "default_percent": 50.0},
+        {"name": "PMT 2", "gain_line": "", "on_line": "", "default_percent": 50.0},
+    ],
+    "detector": {
+        "volts_at_100": 0.9,  # Hamamatsu H7422: control voltage 0 to 0.9 V
+        "max_percent": 90.0,
+    },
+    "imaging_laser": {
+        "name": "Tuneable laser",
+        "com_port": "",
+        "baud": 9600,
+        "min_nm": 690,
+        "max_nm": 1040,
+    },
+    "power": {
+        "name": "Laser power",
+        "com_port": "",
+        "max_percent": 100.0,  # of the light that the modulator lets through at most; refused above
+        "max_power_mw": 50.0,  # at the sample; refused above, once mw_at_full is entered
+        "mw_at_full": {},  # {wavelength in nm: mW at the sample at 100 %}, measured. Empty: power in % only
+        "zero_deg": None,  # rotation stage: angle of the half-wave plate with the least light
+        "counts_per_deg": None,
+        "motor": 1,
+        "analog_line": "",  # Pockels cell: control voltage
+        "zero_v": None,
+        "full_v": None,
+        "limit_v": [0.0, 2.0],
+        "tolerance_percent": 0.5,
+    },
+    "stage": {
+        "name": "Stage",
+        "com_port": "",
+        "baud": 9600,
+        # counts_per_um (rotation: per degree), and the travel that is allowed. z is depth: larger is deeper.
+        "axes": {a: {"motor": None, "counts": None, "invert": False, "min": None, "max": None}
+                 for a in ("x", "y", "z_fine", "z_coarse", "rotation")},
+        "tolerance": 1.0,  # µm: a go-to has arrived
+        "tolerance_deg": 0.1,
+        "plane_um": 5.0,  # on the map, a location within this distance is in the present plane
+        "timeout_s": 30.0,
+        "backlash_um": 10.0,  # play: every go-to ends with a move of this length from above (searching: also in x and y)
+        "max_goto_um": 500.0,  # a go-to moves only fine z; a depth farther away is refused: bring coarse z nearer first
+        "calibration_um": 30.0,  # moved in x and y to measure how the image moves with the stage
+        "steps_um": [1, 5, 10, 50, 100, 500],
+        "step_um": 10,  # chosen at the start: of the arrows for x, y and z
+        "turn_deg": 0.2,  # of the arrows for the rotation
+    },
+    "laser": {
+        "name": "OBIS",
+        "com_port": "",
+        "max_power_mw": 50.0,
+        "min_pulse_us": 20,
+        "wavelength_nm": 0,
+    },
+    "galvo": {  # scan head of the opto laser, only with hardware.opto_scan_head
+        "limit_v": 10.0,
+        "park_v": [8.0, 8.0],  # outside the field of view
+        "settle_us": 300,  # dark while it moves
+        "calibration_file": "opto_calibration.yaml",  # beside the rig file: volts <-> pixels of the full two-photon field
+        # calibration (head.py): a grid of spots that the opto laser bleaches into a slide
+        "center_v": [0.0, 0.0],
+        "half_range_v": 1.8,  # from the centre to the outer spots
+        "grid": 5,  # spots along each axis
+        "mark_ms": 500.0,  # light for each spot
+        "mark_power_mw": 20.0,
+        "mark_average": 30,  # frames of the images between the spots
+        "tolerance_um": 10.0,  # a calibration whose spots fit worse is refused
+    },
+    "acquisition": {
+        "type": "time",  # time | z | time_z
+        "duration_s": 300.0,
+        "roi": None,  # [x0, y0, width, height] in pixels of the full field
+        "layers": 1,  # planes that the piezo visits in turn, frame by frame
+        "piezo_amplitude_v": 4.0,  # from the first to the last layer
+        "piezo_offset_v": 0.0,  # first layer; without layers the piezo stands there
+        "line_offset": 0,  # samples added to digitizer.start_delay: brings the two scan directions in line
+        "average": 4,  # frames averaged for the display
+        "opto_turn_round": True,  # light of the opto laser only while the scanner turns round, where nothing is recorded
+    },
+    "zseries": {
+        "start_um": None,  # fine + coarse z, as the stage counts them; only fine z moves
+        "stop_um": None,
+        "step_um": 5.0,
+        "frames": 20,  # per depth
+        "settle_frames": 3,  # after each move
+        "order": "stacks",  # time_z: stacks (whole stacks, repeated) | depths (a time series at each depth)
+        "repeats": 5,
+        "interval_s": 60.0,  # from the start of one stack to the start of the next; 0: at once
+        "depth_duration_s": 60.0,
+        "go_back": True,
+        "power_on": False,  # compensation with depth
+        "power_percent": [10.0, 30.0],  # at start, at stop; exponential in between
+        "gain_on": False,
+        "gain_percent": [[50.0, 50.0], [60.0, 60.0]],  # at start and at stop, one per detector; linear in between
+    },
+    "storage": {
+        "max_file_min": 5.0,
+        "disk_mb_per_s": 1000,
+        "max_lost_percent": 1.0,
+    },
+    "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
+                     "state": "awake", "notes": ""},
+    "display": {
+        "channel_colors": {"ch525": "green", "ch610": "red"},
+        "live_during_recording": True,
+        "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour
+        "playback_after_recording": False,
+        "page_names": False,
+        "live_rate_hz": 10,
+        "trace": "dff",  # dff | mean
+    },
+    "simulation": {
+        "lose_frames": [],  # frame numbers that the simulated digitizer does not deliver (tests)
+        "stops_at_frame": None,  # from this frame on the simulated digitizer gives nothing any more (tests)
+        "not_connected": [],  # kinds of devices that cannot be opened (tests)
+        "stage_um_per_s": 1500.0,
+        "line_offset": 0,  # the offset at which the simulated lines are in line (tests)
+        "tissue_at": [0.0, 0.0, 0.0, 0.0],  # x, y, z, turn: the mouse is mounted differently (tests, trying it out)
+        "scan_head": [4.0, 1.06, 14.0, -9.0],  # how the simulated scan head is mounted: turned, scaled, shifted in x and y (pixels)
+        "speed": 1.0,  # faster than real time (tests)
+    },
+}
+KINDS = ("scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "laser")
+
+
+def pmt_name(cfg: dict, k: int) -> str:
+    """PMT 1 (ch525): the detector and, in brackets, the channel that its files are named after."""
+    return f"{cfg['detectors'][k]['name']} ({cfg['channels'][k]['suffix']})"
+
+
+def check_channels(cfg: dict) -> None:
+    """The channel names end the file names: two alike would write into the same file."""
+    names = [str(c["suffix"]) for c in cfg["channels"]]
+    for name in names:
+        if not re.fullmatch(r"[A-Za-z0-9-]+", name):
+            raise ValueError(f"Channel name {name!r}: it ends the file names, so only letters, digits and - are possible.")
+    if len({n.lower() for n in names}) < len(names):
+        raise ValueError(f"Every PMT needs a channel name of its own, not {' and '.join(names)}.")

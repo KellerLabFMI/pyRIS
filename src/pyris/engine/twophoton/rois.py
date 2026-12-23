@@ -1,0 +1,129 @@
+"""ROIs with a reference image, saved beside the data and loaded again; and their live traces.
+
+<recording>_rois.json and one picture per channel and piezo layer, <recording>_ref_ch525.png (16 bit, the mean of the file;
+negative values are 0). ROIs are in pixels of the full field, so they fit whatever region is imaged later.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections import deque
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+
+from ..files import write_png16
+from ..playback import Region, divide_by_median
+
+WINDOW_S = 60.0
+
+
+def moved(region: Region, dx: float, dy: float) -> Region:
+    """The same ROI counted from another corner: full field to frame, or back."""
+    return replace(region, x=region.x + dx, y=region.y + dy, corners=tuple((x + dx, y + dy) for x, y in region.corners))
+
+
+def save_rois(path, regions, roi, full, images: dict | None = None, stage: dict | None = None, note: str = "") -> list[Path]:
+    """images: {"ch525": [layer, line, pixel]} of the region `roi`. Nothing is written over."""
+    path = Path(path)
+    base = path.name.removesuffix(".json").removesuffix("_rois")
+    refs, out = {}, []
+    for suffix, stack in (images or {}).items():
+        refs[suffix] = []
+        for k, image in enumerate(stack):
+            p = path.with_name(f"{base}_ref_{suffix}" + (f"_layer{k + 1}" if len(stack) > 1 else "") + ".png")
+            if p.exists():
+                raise FileExistsError(f"{p.name} already exists.")
+            write_png16(p, np.clip(image, 0, None).astype(np.uint16))
+            refs[suffix].append(p.name)
+            out.append(p)
+    data = {"saved": time.strftime("%Y-%m-%d %H:%M:%S"), "coordinates": "pixels of the full field", "note": note,
+            "full_field": list(full), "imaged_region": list(roi), "stage": stage or {}, "reference": refs,
+            "rois": [{"name": r.name, "shape": r.shape, "layer": r.layer + 1, "x": r.x, "y": r.y, "radius": r.radius,
+                      "aspect": r.aspect,
+                      "width": r.width, "height": r.height, "corners": [list(c) for c in r.corners]} for r in regions]}
+    with open(path, "x", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    return [path, *out]
+
+
+def load_rois(path, images: bool = True) -> dict:
+    """{"regions", "roi", "full", "saved", "stage", "images": {suffix: [layer][line, pixel]}}. ValueError if it is no ROI file."""
+    path = Path(path)
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        regions = [Region(r["name"], r["shape"], float(r["x"]), float(r["y"]), float(r["radius"]), float(r["width"]),
+                          float(r["height"]), tuple((float(x), float(y)) for x, y in r["corners"]), int(r["layer"]) - 1,
+                          float(r.get("aspect", 1.0)))
+                   for r in d["rois"]]
+        roi, full = tuple(d["imaged_region"]), tuple(d["full_field"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ValueError(f"{path.name} is not a file with ROIs: {error}") from None
+    found = {}
+    for suffix, names in ((d.get("reference") or {}) if images else {}).items():
+        try:
+            found[suffix] = [read_png16(path.with_name(n)) for n in names]
+        except (OSError, ValueError):
+            pass  # the ROIs can be used without it
+    return {"regions": regions, "roi": roi, "full": full, "saved": str(d.get("saved", "")), "stage": d.get("stage") or {},
+            "images": found}
+
+
+def read_png16(path) -> np.ndarray:
+    """A picture that write_png16 made."""
+    import struct
+    import zlib
+    data = Path(path).read_bytes()
+    w, h, bits, colour = struct.unpack(">IIBB", data[16:26])
+    if data[:4] != b"\x89PNG" or (bits, colour) != (16, 0):
+        raise ValueError(f"{Path(path).name} is not a 16 bit grey picture")
+    at, body = 8, b""
+    while at < len(data):
+        n, kind = struct.unpack(">I4s", data[at:at + 8])
+        body += data[at + 8:at + 8 + n] if kind == b"IDAT" else b""
+        at += n + 12
+    rows = np.frombuffer(zlib.decompress(body), np.uint8).reshape(h, 1 + 2 * w)
+    if rows[:, 0].any():
+        raise ValueError(f"{Path(path).name} was changed by another program")
+    return rows[:, 1:].copy().view(">u2").astype(np.uint16)
+
+
+class LiveTraces:
+    """The last minute of every ROI, from every frame: the acquisition process computes the means."""
+
+    def __init__(self):
+        self.key, self.regions = 0, []
+        self.t, self.v = deque(), deque()
+
+    def set_regions(self, regions) -> int:
+        self.regions = list(regions)
+        self.key += 1
+        self.clear()
+        return self.key
+
+    def clear(self) -> None:
+        self.t.clear()
+        self.v.clear()
+
+    def add(self, key: int, rows) -> None:
+        if key != self.key:
+            return  # of the ROIs before the last change
+        for t, v in rows:
+            if self.t and t < self.t[-1]:
+                self.clear()
+            self.t.append(t)
+            self.v.append(v)
+        while self.t and self.t[-1] - self.t[0] > WINDOW_S:
+            self.t.popleft()
+            self.v.popleft()
+
+    def get(self, kind: str = "mean") -> tuple[np.ndarray, np.ndarray]:
+        """(seconds, [channel, ROI, time]). dff: divided by the median of the minute that is shown, baseline 1."""
+        if not self.t:
+            return np.zeros(0), np.zeros((0, 0, 0))
+        v = np.asarray(self.v, float).transpose(1, 2, 0)
+        if kind == "dff":
+            v = np.stack([np.stack([divide_by_median(x) for x in c]) if len(c) else c for c in v])
+        return np.asarray(self.t), v

@@ -1,0 +1,318 @@
+"""Where is the field of view of a reference image? Shift and turn between a saved image and the present one.
+
+  1. `coarse`: normalised cross-correlation of the overlapping parts, over all shifts and some angles, in small images.
+  2. `refine`: least squares at full size, for fractions of a pixel and of a degree.
+  3. `best_depth`: the depth at which the present images are most similar to the reference.
+
+Everything is in pixels of the full field, so the two images may be different imaging regions. `px_per_um` (2 x 2) says how
+the image moves with the stage: shift of the image in pixels = px_per_um @ move of the stage in µm. It is measured
+(engine.calibrate_stage), so neither the size of a pixel nor the direction of an axis is assumed.
+"""
+
+from __future__ import annotations
+
+import multiprocessing as mp
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+from functools import cached_property
+
+import numpy as np
+
+MIN_OVERLAP = 0.2  # of the smaller image
+APART_PX = 24  # another peak farther than this is another place
+CLEAR_LEAD = 1.4
+ANGLES = tuple(range(-10, 11, 2))
+
+
+@dataclass(frozen=True)
+class Picture:
+    """images [channel, line, pixel] whose first pixel is at (x0, y0) of the full field."""
+    images: np.ndarray
+    x0: float
+    y0: float
+
+    @classmethod
+    def of(cls, images, roi, skip_lines: int = 0) -> "Picture":
+        """Without the first lines, in which the galvo flies back."""
+        return cls(np.asarray(images, float)[:, skip_lines:], float(roi[0]), float(roi[1] + skip_lines))
+
+    @cached_property
+    def prepared(self) -> np.ndarray:
+        return prepare(self.images)
+
+    @cached_property
+    def weight(self) -> np.ndarray:
+        """Of each channel; together 1. Zeros: nothing but noise."""
+        w = structure(self.images)
+        w = np.where(w > 0.1 * w.max(), w, 0.0) if w.max() > 0.03 else np.zeros(len(w))
+        return w / max(w.sum(), 1e-9)
+
+
+@dataclass
+class Match:
+    """reference(p) looks like present(A (p - centre) + centre + shift), A: turned by `angle`."""
+    shift: np.ndarray  # px
+    angle: float  # degrees, in the plane of the stage
+    score: float  # correlation of the overlapping parts, 1: the same
+    overlap: float  # part of the smaller image
+    lead: float  # how much better than any other place, 1: another one is as good
+    settled: bool = True  # the refinement came to an end
+
+    def shift_at(self, p, ref: Picture, px_per_um=None) -> np.ndarray:
+        """The shift at another point of the full field than the middle of the reference: not the same if it is turned."""
+        c = _centre(ref)
+        return turned(self.angle, px_per_um) @ (np.asarray(p, float) - c) + c + self.shift - p
+
+    @property
+    def clear(self) -> bool:
+        """One place that is better than all others."""
+        return self.settled and self.score >= 0.15 and self.lead >= CLEAR_LEAD and self.overlap >= MIN_OVERLAP
+
+
+# ---------------------------------------------------------------------- images
+def _blur(a: np.ndarray, sigma: float) -> np.ndarray:
+    """Gaussian along the last two axes; the edge counts only what is inside."""
+    out = a
+    for axis in (-1, -2):
+        n = out.shape[axis]
+        size = _fast(n + int(6 * sigma) + 1)
+        f = np.exp(-2 * (np.pi * sigma * np.fft.rfftfreq(size)) ** 2)
+        shape = [1] * out.ndim
+        shape[axis] = len(f)
+        take = [slice(None)] * out.ndim
+        take[axis] = slice(n)
+
+        def pass_(x):
+            return np.fft.irfft(np.fft.rfft(x, size, axis=axis) * f.reshape(shape), size, axis=axis)[tuple(take)]
+        one = np.ones([n if k == axis % out.ndim else 1 for k in range(out.ndim)])
+        out = pass_(out) / pass_(one)
+    return out
+
+
+def _fast(n: int) -> int:
+    """The next size that is a product of 2, 3 and 5."""
+    while True:
+        m = n
+        for p in (2, 3, 5):
+            while m % p == 0:
+                m //= p
+        if m == 1:
+            return n
+        n += 1
+
+
+def prepare(images: np.ndarray, size: int = 1) -> np.ndarray:
+    """Cells without the slow background, and single bright ones not much stronger than the rest."""
+    x = (_blur(images, 1.0) if size == 1 else images) - _blur(images, 16.0 / size)
+    power = _blur(x ** 2, 24.0 / size)
+    return x / np.sqrt(power + power.mean(axis=(-1, -2), keepdims=True) + 1e-12)
+
+
+def structure(images: np.ndarray) -> np.ndarray:
+    """0 to 1 for each channel: how much of the image is more than noise from pixel to pixel."""
+    x = images - _blur(images, 16.0)
+    x = x - x.mean(axis=(-1, -2), keepdims=True)
+    v = (x ** 2).mean(axis=(-1, -2)) + 1e-12
+    return np.clip((x[..., :-2] * x[..., 2:]).mean(axis=(-1, -2)) / v, 0, 1)
+
+
+def _binned(p: Picture, n: int) -> Picture:
+    c, h, w = p.images.shape
+    a = p.images[:, :h // n * n, :w // n * n].reshape(c, h // n, n, w // n, n)
+    return Picture(a.mean(axis=(2, 4)), p.x0, p.y0)
+
+
+def _sample(images: np.ndarray, x: np.ndarray, y: np.ndarray):
+    """Values between the pixels (linear), and where these are inside."""
+    h, w = images.shape[-2:]
+    inside = (x >= 0) & (y >= 0) & (x <= w - 1) & (y <= h - 1)
+    x, y = np.clip(x, 0, w - 1), np.clip(y, 0, h - 1)
+    i, j = np.minimum(y.astype(int), h - 2), np.minimum(x.astype(int), w - 2)
+    fy, fx = y - i, x - j
+    return ((images[..., i, j] * (1 - fx) + images[..., i, j + 1] * fx) * (1 - fy)
+            + (images[..., i + 1, j] * (1 - fx) + images[..., i + 1, j + 1] * fx) * fy), inside
+
+
+def turned(angle: float, px_per_um: np.ndarray | None) -> np.ndarray:
+    """A turn in the plane of the stage, as it changes places in the image (pixels need not be square)."""
+    a = np.deg2rad(angle)
+    r = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+    return r if px_per_um is None else px_per_um @ r @ np.linalg.inv(px_per_um)
+
+
+# ---------------------------------------------------------------------- shift
+def _correlation(f1, m1, f2, m2):
+    """Normalised correlation for every shift u: first(p) with second(p + u), of what overlaps (Padfield 2012).
+    f [channel, line, pixel], m [line, pixel]. Returns scores [channel, ...] and the number of overlapping pixels."""
+    size = tuple(_fast(a + b - 1) for a, b in zip(f1.shape[-2:], f2.shape[-2:]))
+    def ft(a): return np.fft.rfft2(a, size)
+    def back(a): return np.fft.irfft2(a, size)
+    f1, f2 = f1 * m1, f2 * m2
+    a, a2, ma = ft(f1), ft(f1 ** 2), ft(m1)
+    b, b2, mb = ft(f2), ft(f2 ** 2), ft(m2)
+    n = np.maximum(back(ma.conj() * mb), 0)
+    safe = np.maximum(n, 1)
+    s1, s2 = back(a.conj() * mb), back(ma.conj() * b)
+    top = back(a.conj() * b) - s1 * s2 / safe
+    v1, v2 = back(a2.conj() * mb) - s1 ** 2 / safe, back(ma.conj() * b2) - s2 ** 2 / safe
+    floor = 1e-6 * safe
+    return top / np.sqrt(np.maximum(v1, floor) * np.maximum(v2, floor)), n
+
+
+def _centre(ref: Picture) -> np.ndarray:
+    h, w = ref.images.shape[-2:]
+    return np.array([ref.x0 + (w - 1) / 2, ref.y0 + (h - 1) / 2])
+
+
+def coarse(ref: Picture, now: Picture, px_per_um=None, angles=(0.0,), size: int = 4) -> Match:
+    """The best shift to a few pixels, in images `size` times smaller, for the best of the angles."""
+    weight = ref.weight
+    a, b = _binned(ref, size), _binned(now, size)
+    fa, fb = prepare(a.images, size).astype(np.float32), prepare(b.images, size).astype(np.float32)
+    c, mid = _centre(ref), (size - 1) / 2  # of a small pixel
+    ma = np.ones(fa.shape[-2:], np.float32)
+    h, w = fb.shape[-2:]
+    smaller = min(ma.size, h * w)
+    corner = np.array([b.x0 - a.x0, b.y0 - a.y0])
+    px, py = np.meshgrid(b.x0 + mid + size * np.arange(w), b.y0 + mid + size * np.arange(h))
+    best, maps = None, []
+    for angle in angles:
+        turn = turned(angle, px_per_um)
+        if angle:  # the present image, turned back
+            q = np.tensordot(turn, np.stack([px - c[0], py - c[1]]), 1)
+            g, inside = _sample(fb, (q[0] + c[0] - b.x0 - mid) / size, (q[1] + c[1] - b.y0 - mid) / size)
+            g, mb = g.astype(np.float32), inside.astype(np.float32)
+        else:
+            g, mb = fb, np.ones((h, w), np.float32)
+        scores, n = _correlation(fa, ma, g, mb)
+        share = np.minimum(n / smaller, 1)
+        sure = np.tensordot(weight, scores, 1) * np.sqrt(share)  # a small overlap reaches a high score by chance
+        sure[share < MIN_OVERLAP] = 0
+        k = np.unravel_index(int(np.argmax(sure)), sure.shape)
+        # shifts run from -(size of the first - 1) to size of the second - 1, the negative ones at the end
+        u = np.array([k[1] - (sure.shape[1] if k[1] >= w else 0), k[0] - (sure.shape[0] if k[0] >= h else 0)])
+        maps.append((turn, sure))
+        if best is None or sure[k] > best[0]:
+            best = (float(sure[k]), turn @ (size * u + corner), float(angle), float(share[k]))
+    sure, t, angle, overlap = best
+    second, r = 0.0, int(np.ceil(APART_PX / size))
+    for turn, m in maps:  # without the same place, which other angles see as well
+        u = np.round((np.linalg.solve(turn, t) - corner) / size).astype(int)
+        around = np.arange(-r, r + 1)
+        m[np.ix_((u[1] + around) % m.shape[0], (u[0] + around) % m.shape[1])] = 0
+        second = max(second, float(m.max()))
+    return Match(t, angle, sure / np.sqrt(overlap), overlap, sure / max(second, 1e-6))
+
+
+def similarity(ref: Picture, now: Picture, at: Match, px_per_um=None) -> float:
+    """Correlation at a known shift and angle."""
+    fa, fb = ref.prepared, now.prepared
+    c, (h, w) = _centre(ref), fa.shape[-2:]
+    px, py = np.meshgrid(ref.x0 + np.arange(w) - c[0], ref.y0 + np.arange(h) - c[1])
+    q = np.tensordot(turned(at.angle, px_per_um), np.stack([px, py]), 1)
+    g, inside = _sample(fb, q[0] + c[0] + at.shift[0] - now.x0, q[1] + c[1] + at.shift[1] - now.y0)
+    if inside.sum() < 500:
+        return 0.0
+    return float(sum(k * np.corrcoef(f[inside], x[inside])[0, 1] for k, f, x in zip(ref.weight, fa, g) if k))
+
+
+def refine(ref: Picture, now: Picture, start: Match, px_per_um=None, turn: bool = True) -> Match:
+    """Fractions of a pixel: the shift (and angle) with the smallest squared difference of the two prepared images."""
+    use = np.flatnonzero(ref.weight)
+    if not len(use):
+        return Match(start.shift, start.angle, 0.0, start.overlap, start.lead, False)
+    weight, fa, fb = ref.weight[use], ref.prepared[use], now.prepared[use]
+    gy, gx = np.gradient(fb, axis=(-2, -1))
+    layers = np.stack([fb, gx, gy])
+    c, (h, w) = _centre(ref), fa.shape[-2:]
+    px, py = np.meshgrid(ref.x0 + np.arange(w) - c[0], ref.y0 + np.arange(h) - c[1])
+    p = np.stack([px, py])
+    t, angle, step = np.array(start.shift, float), float(start.angle), 1.0
+    score, share = start.score, start.overlap
+    for _ in range(25):
+        q = np.tensordot(turned(angle, px_per_um), p, 1)
+        (g, dx, dy), inside = _sample(layers, q[0] + c[0] + t[0] - now.x0, q[1] + c[1] + t[1] - now.y0)
+        share = inside.sum() / min(inside.size, fb[0].size)
+        if inside.sum() < 500:
+            return Match(t, angle, 0.0, float(share), start.lead, False)
+        dq = np.tensordot(turned(angle + 90, px_per_um), p, 1) * np.pi / 180  # by a degree
+        rows, right, score = np.zeros((3, 3)), np.zeros(3), 0.0
+        for k in range(len(use)):
+            f, m, ex, ey = fa[k][inside], g[k][inside], dx[k][inside], dy[k][inside]
+            f, m0 = (f - f.mean()) / f.std(), m.mean()
+            s = m.std()
+            j = np.stack([ex, ey, ex * dq[0][inside] + ey * dq[1][inside]]) / s
+            j -= j.mean(axis=1, keepdims=True)
+            m = (m - m0) / s
+            score += weight[k] * float((f * m).mean())
+            r = float((f * m).mean())
+            rows += weight[k] * r * r * (j @ j.T)  # f = r m + noise: noise does not pull the result
+            right += weight[k] * r * (j @ (f - r * m))
+        d = np.linalg.solve(rows, right) if turn else np.append(np.linalg.solve(rows[:2, :2], right[:2]), 0.0)
+        size = np.hypot(*d[:2])
+        if size > 3:
+            d *= 3 / size
+        t, angle = t + d[:2], angle + d[2]
+        step = float(np.hypot(*d[:2]) + abs(d[2]) * np.deg2rad(1) * w / 2)
+        if step < 0.002:
+            break
+    if np.hypot(*(t - start.shift)) > APART_PX or not np.isfinite(t).all():
+        return Match(np.array(start.shift), start.angle, start.score, start.overlap, start.lead, False)
+    return Match(t, float(angle), float(score), float(share), start.lead, step < 0.05)
+
+
+def find(ref: Picture, now: Picture, px_per_um=None, turn: bool = True) -> Match:
+    m = coarse(ref, now, px_per_um, ANGLES if turn else (0.0,))
+    return refine(ref, now, m, px_per_um, turn)
+
+
+class Comparer:
+    """Compares pictures with one reference in processes of their own, so that the window stays quick meanwhile.
+    Each method gives a Future."""
+
+    def __init__(self, ref: Picture, px_per_um=None, workers: int = 2):
+        _ = ref.prepared, ref.weight  # computed once, and sent with it
+        self.pool = ProcessPoolExecutor(workers, mp.get_context("spawn"), _keep, (ref, px_per_um))
+
+    def coarse(self, now, angles): return self.pool.submit(_compare, coarse, now, (), (angles,))
+    def find(self, now): return self.pool.submit(_compare, find, now, (), ())
+    def refine(self, now, start): return self.pool.submit(_compare, refine, now, (start,), ())
+    def similarity(self, now, at): return self.pool.submit(_compare, similarity, now, (at,), ())
+
+    def close(self) -> None:
+        self.pool.shutdown(wait=False, cancel_futures=True)
+
+
+_reference: list = []  # in the processes of a Comparer
+
+
+def _keep(ref, px_per_um) -> None:
+    _reference[:] = [ref, px_per_um]
+
+
+def _compare(f, now, before, after):
+    ref, px_per_um = _reference
+    return f(ref, now, *before, px_per_um, *after)
+
+
+def move_for(shift, px_per_um) -> np.ndarray:
+    """The move of the stage (x, y in µm) that takes a shift of the image away."""
+    return -np.linalg.solve(np.asarray(px_per_um, float), np.asarray(shift, float))
+
+
+# ---------------------------------------------------------------------- depth
+def best_depth(z, scores) -> tuple[float, bool]:
+    """Depth of the highest score between the measured ones, and whether it is inside of them. A parabola through the scores
+    around the highest one."""
+    z, s = np.asarray(z, float), np.asarray(scores, float)
+    order = np.argsort(z)
+    z, s = z[order], s[order]
+    k = int(np.argmax(s))
+    if len(z) < 3 or k in (0, len(z) - 1):
+        return float(z[k]), False
+    half = min(2, k, len(z) - 1 - k)  # as many on both sides; few, because the curve is not the same on both sides
+    part = slice(k - half, k + half + 1)
+    a, b, _ = np.polyfit(z[part] - z[k], s[part], 2)
+    if a >= 0:
+        return float(z[k]), True
+    return float(z[k] + np.clip(-b / (2 * a), z[k - 1] - z[k], z[k + 1] - z[k])), True

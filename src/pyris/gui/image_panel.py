@@ -24,6 +24,8 @@ class _DrawBox(pg.ViewBox):
     drawn = QtCore.pyqtSignal(str, float, float, float, float)  # shape, start x, y, end x, y
     polygon_drawn = QtCore.pyqtSignal(object)  # [(x, y), ...]
 
+    aspect = 1.0  # width / height of an image pixel on the screen
+
     def __init__(self):
         super().__init__()
         self.shape_to_draw = None
@@ -86,8 +88,9 @@ class _DrawBox(pg.ViewBox):
             self.drawn.emit(self.shape_to_draw, a.x(), a.y(), b.x(), b.y())
             return
         if self.shape_to_draw == "circle":
-            r = QtCore.QLineF(a, b).length()
-            self._outline = QtWidgets.QGraphicsEllipseItem(a.x() - r, a.y() - r, 2 * r, 2 * r)
+            k = self.aspect
+            r = float(np.hypot(b.x() - a.x(), (b.y() - a.y()) / k))
+            self._outline = QtWidgets.QGraphicsEllipseItem(a.x() - r, a.y() - r * k, 2 * r, 2 * r * k)
         else:
             self._outline = QtWidgets.QGraphicsRectItem(QtCore.QRectF(a, b).normalized())
         self._outline.setPen(pg.mkPen(theme.current().accent, width=2))
@@ -99,6 +102,13 @@ def part_of(roi, sensor):
     return None if roi is None or tuple(roi) == (0, 0, *sensor) else tuple(roi)
 
 
+class _RoundRoi(pg.EllipseROI):
+    """A circle also where pixels are not shown as squares: its handle keeps the proportions."""
+
+    def _addHandles(self):
+        self.addScaleHandle([0.5 * 2 ** -0.5 + 0.5] * 2, [0.5, 0.5], lockAspect=True)
+
+
 class RoiThumbnail(QtWidgets.QWidget):
     """Small map of the whole sensor with the recorded region on it, always in grey: the region is the same
     for every channel. One for all images of a page (feed_from), or in the corner of a single image.
@@ -108,10 +118,10 @@ class RoiThumbnail(QtWidgets.QWidget):
 
     SIDE = 130
 
-    def __init__(self, sensor=(1, 1), parent=None):
+    def __init__(self, sensor=(1, 1), parent=None, words="The recorded region on the whole sensor, the same for all channels"):
         super().__init__(parent)
-        self.setToolTip("The recorded region on the whole sensor, the same for all channels")
-        self.sensor, self.roi = (1, 1), None
+        self.setToolTip(words)
+        self.sensor, self.roi, self.aspect = (1, 1), None, 1.0
         self._inset = self._full = None  # QImage, 8 bit grey
         self._t = 0.0
         self.set_roi(None, sensor)
@@ -129,14 +139,15 @@ class RoiThumbnail(QtWidgets.QWidget):
         self._inset = self._full = None
         self.update()
 
-    def set_roi(self, roi, sensor):
-        """roi: [x0, y0, width, height] on the sensor, None for the whole sensor."""
+    def set_roi(self, roi, sensor, aspect: float = 1.0):
+        """roi: [x0, y0, width, height] on the sensor, None for the whole sensor. aspect: as of the images."""
         roi, sensor = part_of(roi, sensor), tuple(sensor)
-        if (roi, sensor) == (self.roi, self.sensor) and self.width() == self.minimumWidth() > 1:
+        if (roi, sensor, aspect) == (self.roi, self.sensor, self.aspect) and self.width() == self.minimumWidth() > 1:
             return
-        self.sensor, self.roi, self._inset, self._t = sensor, roi, None, 0.0
-        k = self.SIDE / max(sensor)
-        self.setFixedSize(max(1, round(sensor[0] * k)), max(1, round(sensor[1] * k)))
+        self.sensor, self.roi, self.aspect, self._inset, self._t = sensor, roi, aspect, None, 0.0
+        w, h = sensor[0], sensor[1] / aspect
+        k = self.SIDE / max(w, h)
+        self.setFixedSize(max(1, round(w * k)), max(1, round(h * k)))
         self.update()
 
     def due(self) -> bool:
@@ -341,7 +352,7 @@ class ImagePanel(QtWidgets.QWidget):
     color_chosen = QtCore.pyqtSignal(str, str)
 
     def __init__(self, title: str, sensor_size=(2048, 2048), parent=None, corner_thumbnail=False,
-                 vertical_lut=False):
+                 vertical_lut=False, kind="counts"):
         super().__init__(parent)
         self.sensor_size = sensor_size
         lay = QtWidgets.QVBoxLayout(self)
@@ -377,6 +388,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb.invertY(True)
         self.img = pg.ImageItem()
         self.vb.addItem(self.img)
+        self._shown_in = self.vb  # another panel's after lay_over
         # contrast: a low strip under the image, so that the image keeps the whole width, or a column beside it
         self.vertical_lut = vertical_lut
         self.hist = _LutItem(image=self.img, orientation="vertical" if vertical_lut else "horizontal",
@@ -419,8 +431,10 @@ class ImagePanel(QtWidgets.QWidget):
         self.curve.finished.connect(self.draw_thumb)
         top_count = float(MAX_COUNTS)
         self._scales = {"counts": _Scale((0.0, top_count), (0.0, top_count), 1.0),
+                        "int16": _Scale((0.0, 32767.0), (-4000.0, 32767.0), 1.0),  # two-photon: can be below 0
                         "dff": _Scale((0.9, 1.1), (0.0, 3.0), 0.001)}
-        self.kind = "counts"
+        self._scales["int16"].auto = True  # signals are a small part of the range
+        self.kind = kind
         self._use_scale()
         self._frame, self._rect, self._step = None, None, 1  # newest frame in full, its place on the sensor
         self._levels = (0.0, float(MAX_COUNTS))
@@ -429,6 +443,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.hist.region.sigRegionChanged.connect(self._region_changed)
         self.hist.region.sigRegionChangeFinished.connect(self._region_finished)
         self.full_range()
+        self.auto.setChecked(self._scale.auto)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(theme.SIZE["gap"])
         row.addWidget(self.glw if vertical_lut else self.hist_view, 1)
@@ -440,6 +455,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.sensor_rect.setPen(pg.mkPen(theme.current().idle, width=1, style=QtCore.Qt.PenStyle.DotLine))
         self.vb.addItem(self.sensor_rect)
         self.region = None  # recorded region in sensor pixels, None = the whole sensor
+        self.field = None  # set_field
         self.corner = self.thumb = None  # thumb: gets the frames of this panel
         if corner_thumbnail:
             self.corner = self.thumb = RoiThumbnail(sensor_size, self.glw)
@@ -464,13 +480,31 @@ class ImagePanel(QtWidgets.QWidget):
         self.sensor_rect.setRect(0, 0, width, height)
         self._fit()
 
+    @property
+    def aspect(self) -> float:
+        return self.vb.aspect
+
+    def set_aspect(self, aspect: float):
+        """Width / height of an image pixel on the screen. Only how it looks: all places stay in image pixels."""
+        if aspect != self.vb.aspect:
+            self.vb.aspect = aspect
+            self.vb.setAspectLocked(True, aspect)
+            self._fit()
+
+    def set_field(self, field):
+        """(x0, y0, width, height): all that can be seen, if that is less than the sensor_size."""
+        self.field = tuple(field)
+        self.sensor_rect.setRect(*self.field)
+
     def set_region(self, roi):
         """Fill the view with the recorded region [x0, y0, width, height] (None: the whole sensor)."""
         region = part_of(roi, self.sensor_size)
         if region != self.region:
             self.region = region
             if self.corner is not None:
-                self.corner.set_roi(region, self.sensor_size)
+                fx, fy, fw, fh = self.field or (0, 0, *self.sensor_size)
+                x, y, w, h = region or (fx, fy, fw, fh)
+                self.corner.set_roi((x - fx, y - fy, w, h), (fw, fh), self.aspect)
                 self._place_corner()
             self._fit()
 
@@ -478,7 +512,7 @@ class ImagePanel(QtWidgets.QWidget):
         """The recorded region fills the view; the whole sensor while a new region is being drawn."""
         whole = self.region is None or self.draw_roi is not None
         self._show_corner()
-        self.vb.setRange(QtCore.QRectF(*((0, 0, *self.sensor_size) if whole else self.region)), padding=0.02)
+        self.vb.setRange(QtCore.QRectF(*((self.field or (0, 0, *self.sensor_size)) if whole else self.region)), padding=0.02)
 
     def _show_corner(self, scene_pos=None):
         """Not while something is drawn, nor under the mouse: it would cover the image there."""
@@ -501,6 +535,43 @@ class ImagePanel(QtWidgets.QWidget):
     def stop_drawing(self):
         self.vb.set_shape(None)
         self._show_corner()
+
+    def lay_over(self, other: ImagePanel):
+        """Show this image on top of the other panel's: their colours add up. Here only colour and contrast stay."""
+        if self._shown_in is other.vb:
+            return
+        self.vb.removeItem(self.img)
+        self.glw.hide()
+        self._shown_in = other.vb
+        other.vb.addItem(self.img)
+        other.img.setZValue(-2)  # both under what is drawn on the image
+        self.img.setZValue(-1)
+        self.img.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_Plus)
+        other.vb.sigRangeChanged.connect(self._view_changed)
+        other.vb.sigResized.connect(self._view_changed)
+        self._view_changed()
+
+    def take_back(self):
+        """Show the image in its own place again."""
+        there = self._shown_in
+        if there is self.vb:
+            return
+        there.sigRangeChanged.disconnect(self._view_changed)
+        there.sigResized.disconnect(self._view_changed)
+        there.removeItem(self.img)
+        self.img.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_SourceOver)
+        self.vb.addItem(self.img)
+        self._shown_in = self.vb
+        self.glw.show()
+        self._view_changed()
+
+    def put_image(self, layout=None):
+        """Move the image into another layout, for example to use the width of several panels; None: back into the panel. Title,
+        colour and contrast stay in the panel."""
+        if layout is None:
+            self.layout().insertWidget(1, self.glw, 1)
+        else:
+            layout.addWidget(self.glw, 1)
 
     def set_channel(self, suffix: str, color: str):
         self.channel = suffix
@@ -544,6 +615,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.hist.vb.setLimits(**{low: lo - 0.03 * (hi - lo), high: hi + 0.03 * (hi - lo)})
         a, b = s.full
         words = f"{a:g} to {b:g} dF/F (baseline 1)" if self.kind == "dff" else \
+            "0 to 32,767, the largest value of the digitizer" if self.kind == "int16" else \
             f"0 to {MAX_COUNTS:,} counts, the largest value the camera can report"
         self.full_btn.setText(f"{a:g} to {b:g}" if self.kind == "dff" else "Full range")
         self.full_btn.setToolTip(f"Show {words}")
@@ -622,7 +694,7 @@ class ImagePanel(QtWidgets.QWidget):
             self.draw_thumb()
 
     def show_frame(self, frame: np.ndarray, roi, binning: int, info: dict | None = None):
-        kind = "dff" if frame.dtype.kind == "f" else "counts"
+        kind = {"f": "dff", "i": "int16"}.get(frame.dtype.kind, "counts")
         if kind != self.kind:
             self._set_kind(kind)
         if self.auto.isChecked():
@@ -636,7 +708,8 @@ class ImagePanel(QtWidgets.QWidget):
         if info is not None:
             sat = info.get("saturated", 0)
             txt = f"frame {info.get('frame', 0)}"
-            self.info.setToolTip(f"Camera image counter {info.get('counter', 0)}")
+            if self.kind == "counts":
+                self.info.setToolTip(f"Camera image counter {info.get('counter', 0)}")
             if sat:
                 txt += f"  {sat} saturated px"
             self.info.setText(txt)
@@ -644,14 +717,14 @@ class ImagePanel(QtWidgets.QWidget):
     def draw_thumb(self):
         if self._frame is None or self.thumb is None:
             return
-        whole = self._rect == QtCore.QRectF(0, 0, *self.sensor_size)
+        whole = self._rect == QtCore.QRectF(*(self.field or (0, 0, *self.sensor_size)))
         if whole or self.thumb.roi is not None:
             self.thumb.set_image(self._frame, self._levels, full=whole and self.thumb.roi is None,
                                  gamma=self.curve.gamma)
 
     def _screen_step(self) -> int:
         """Image pixels for one screen pixel: more would be coloured in only to be thrown away."""
-        px = self.vb.viewPixelSize()[0] * self._frame.shape[1] / max(self._rect.width(), 1e-9)
+        px = min(self._shown_in.viewPixelSize()) * self._frame.shape[1] / max(self._rect.width(), 1e-9)
         return max(1, min(int(px / self.devicePixelRatioF()), 16))
 
     def _draw(self):
@@ -716,8 +789,10 @@ class ImagePanel(QtWidgets.QWidget):
             pen = pg.mkPen(color, width=width)
             if t.shape == "circle":
                 r = max(t.radius, 1)
-                item = pg.CircleROI([t.x - r, t.y - r], [2 * r, 2 * r], pen=pen, movable=editable,
-                                    resizable=editable, removable=False)
+                k = getattr(t, "aspect", 1.0)
+                make = pg.CircleROI if k == 1 else _RoundRoi
+                item = make([t.x - r, t.y - r * k], [2 * r, 2 * r * k], pen=pen, movable=editable, resizable=editable,
+                            removable=False)
             elif t.shape == "rect":
                 item = pg.RectROI([t.x - t.width / 2, t.y - t.height / 2], [t.width, t.height], pen=pen,
                                   movable=editable, resizable=editable)
@@ -737,7 +812,7 @@ class ImagePanel(QtWidgets.QWidget):
             self.vb.addItem(item)
             self.overlays.append(item)
             label = pg.TextItem(t.name, color=color, anchor=(0, 1))
-            label.setPos(t.x + max(t.radius, t.width / 2, 8), t.y - max(t.radius, t.height / 2, 8))
+            label.setPos(t.x + max(t.radius, t.width / 2, 8), t.y - max(t.radius * getattr(t, "aspect", 1.0), t.height / 2, 8))
             self.vb.addItem(label)
             self.overlays.append(label)
             pts = t.points()

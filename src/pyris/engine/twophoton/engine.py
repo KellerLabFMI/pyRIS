@@ -1,0 +1,1136 @@
+"""The two-photon engine: the one object that the GUI (or a script) talks to. No Qt in here.
+
+The scanner and the digitizer are in a process of their own, which also writes the files (worker.py). The slow devices
+have a thread each (link.py): PMTs, imaging laser, laser power, stage, opto laser. A z series is led by one more thread:
+it moves the stage, sets power and gain, and then tells the process how many frames to save; which frames these are is
+decided there, by their numbers.
+
+Script use:
+    eng = TwoPhotonEngine(load_config("rigs/rig2-2p/rig.yaml")); eng.wait_ready()
+    eng.start_recording(); eng.wait_idle(); eng.shutdown()
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import multiprocessing as mp
+import os
+import queue
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+from .. import stackid
+from ... import drivers
+from ..config import has_opto, resolve_path, rig_name, save_session
+from ..calibration import GalvoCalibration
+from ..files import check_disks, recording_folders, write_png16
+from ..opto import OptoPlan
+from ..playback import Player, Region
+from .acquisition import Acquisition, plan_acquisition
+from .binfile import ini_values
+from .devices import AXES, WORLD, check_power, mw_at_full
+from .finder import Finder
+from .link import Link
+from .head import HeadCalibration, geometry
+from .opto import Pulses, make_pulses, write_stim
+from .rois import LiveTraces, moved, save_rois
+from .scan import ScanPlan, line_shift, make_plan, snap_roi, waveforms
+from .settings import pmt_name
+from .stage import StageMap, depth, moves
+from .worker import BinPreview, scan_worker
+
+NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "imaging_laser": "Imaging laser",
+         "power": "Laser power", "stage": "Stage", "laser": "Opto laser"}
+
+
+class TwoPhotonEngine:
+    SILENT_S = 30  # at the end of the program: the acquisition process gives no sign of life
+    READING_MAX_WAITING = 10  # frames waiting: playback pauses
+
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.state = "starting"  # starting | idle | live | recording
+        self.log: list[tuple] = []
+        self.session: dict = {}
+        self.recordings: list[dict] = []
+        self.job: dict | None = None
+        self.last_result: dict | None = None
+        self.progress: dict = {}
+        self.channels = [c["suffix"] for c in cfg["channels"]]
+        self.scan_state: dict[str, dict] = {}  # scanner, digitizer: {"label"} or {"error"}
+        self.layer = 0  # on screen
+        self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
+        self.has_opto = has_opto(cfg)
+        self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "laser" or self.has_opto)
+        for kind in self.kinds:
+            drivers.apply(cfg, drivers.expected(cfg, kind))
+        folder = Path(cfg["_path"]).parent if cfg.get("_path") else None
+        self.map = StageMap()
+        self._no_map = ""
+        if folder is not None:
+            name = "stage_simulated.yaml" if drivers.is_simulated(cfg, "stage") else "stage.yaml"
+            try:
+                self.map = StageMap.load(folder / name)
+            except Exception as error:  # a damaged file must not be written over
+                self._msg(f"The saved stage locations cannot be read, new ones will not be kept: {error}", "ERROR")
+        self.has_scan_head = self.has_opto and bool(cfg["hardware"]["opto_scan_head"])
+        self.calibration = None  # of the scan head
+        self._calibration_file = None
+        if self.has_scan_head and folder is not None:
+            name = Path(cfg["galvo"]["calibration_file"])
+            self._calibration_file = folder / (f"{name.stem}_simulated{name.suffix}" if drivers.is_simulated(cfg, "scanner") else name)
+            try:
+                self.calibration = GalvoCalibration.load(self._calibration_file)
+            except Exception as error:
+                self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
+        self.head = HeadCalibration(self)
+        self.finder = Finder(self)
+        self.traces = LiveTraces()
+        self.regions: list[Region] = []  # in pixels of the full field
+        self.reference = None  # {"images", "roi"} of loaded ROIs
+        self._run = 0
+        self._way = None  # of a go-to that is still going on
+        self._closing = threading.Event()
+        self._parking = None  # the thread that parks the scanner when the acquisition process has died
+        self._nm = None  # the wavelength that the laser is tuned to, until it is there
+        self._heard = time.monotonic()  # the last message of the acquisition process
+        self._reading_from = 0.0
+        self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
+                             folders=lambda: recording_folders(self.cfg))
+
+        ctx = mp.get_context("spawn")
+        max_px = int(cfg["scan"]["pixels"]) * int(cfg["scan"]["lines"])
+        self.previews = [BinPreview(None, max_px, create=True) for _ in self.channels]
+        self._seq = [-1] * len(self.previews)
+        self.world = ctx.Array("d", len(WORLD), lock=False)
+        self.commands, self.status_q, self._steps = ctx.Queue(), ctx.Queue(), ctx.Queue()
+        self.process = ctx.Process(target=scan_worker, name="pyris-scan", daemon=True,
+                                   args=(cfg, self.commands, self.status_q, self._steps, [p.name for p in self.previews],
+                                         max_px, self.world))
+        self.process.start()
+        self.nm_range = (float(cfg["imaging_laser"]["min_nm"]), float(cfg["imaging_laser"]["max_nm"]))
+        self.links = {k: self._link(k) for k in self.kinds if k not in ("scanner", "digitizer")}
+
+    # ------------------------------------------------------------------ devices
+    def _link(self, kind: str) -> Link:
+        def connect():
+            links = {} if kind == "laser" else {"world": self.world}
+            dev, _, found = drivers.connect(self.cfg, kind, **links)
+            drivers.apply(self.cfg, found)
+            if kind == "imaging_laser":  # the range that the laser itself gave
+                self.nm_range = (float(dev.d["min_nm"]), float(dev.d["max_nm"]))
+            return dev
+        read = (lambda d: {**d.position(), "axes": d.axes}) if kind == "stage" else (lambda d: d.status())
+        return Link(NAMES[kind], connect, read, {"stage": 0.1, "power": 0.1}.get(kind, 0.5))
+
+    def _msg(self, text: str, level: str = "INFO") -> None:
+        self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
+
+    def device_state(self, kind: str) -> dict:
+        """{"connected", "label", "error"} for the Devices page; connected None: not known yet."""
+        if kind in self.links:
+            link = self.links[kind]
+            return {"connected": link.connected if link.answered else None, "label": link.label, "error": link.error}
+        s = self.scan_state.get(kind)
+        return {"connected": None if s is None else "error" not in s, "label": (s or {}).get("label", ""),
+                "error": (s or {}).get("error", "")}
+
+    def connect_devices(self) -> None:
+        """Try again to open what is not connected."""
+        self._require_idle()
+        for link in self.links.values():
+            link.reopen()
+        if any("error" in self.scan_state.get(k, {}) for k in ("scanner", "digitizer")):
+            if not self.process.is_alive():
+                raise RuntimeError("The acquisition process has ended: restart the program.")
+            self.scan_state = {k: v for k, v in self.scan_state.items() if "error" not in v}
+            self.commands.put(("open",))
+        self._told = {k for k in self.kinds if self.device_state(k)["connected"]}  # these stay as they are
+        self.state = "starting"
+
+    def _need(self, *kinds) -> None:
+        for k in kinds:
+            s = self.device_state(k)
+            if not s["connected"]:
+                raise RuntimeError(f"{NAMES[k]}: not connected{': ' + s['error'] if s['error'] else ''}. "
+                                   "Check it on the Devices page.")
+
+    @property
+    def sensor(self):
+        """The full field, as the pages that all engines share ask for it."""
+        return SimpleNamespace(width=int(self.cfg["scan"]["pixels"]), height=int(self.cfg["scan"]["lines"]))
+
+    @property
+    def simulated(self) -> bool:
+        return any(drivers.is_simulated(self.cfg, k) for k in ("scanner", "digitizer"))
+
+    @property
+    def test_numbers(self) -> bool:
+        return self.simulated or not self.cfg["stack_id_folder"]
+
+    # ---- laser and detectors
+    @property
+    def wavelength_nm(self) -> float:
+        return float(self.links["imaging_laser"].state.get("wavelength_nm") or 0)
+
+    def set_wavelength(self, nm: float) -> None:
+        self._not_recording("The wavelength")
+        lo, hi = self.nm_range
+        if not lo <= nm <= hi:
+            raise ValueError(f"{nm:g} nm is outside {lo:g} to {hi:g} nm.")
+        self._check_light(float(self.links["power"].state.get("percent", 0.0)), nm)  # the same % can be more light there
+        self._nm = float(nm)
+        self.links["imaging_laser"].do(lambda d: d.set_wavelength(nm), "nm")
+        self._note(f"Wavelength {nm:g} nm")
+
+    def _on_the_way(self, wanted: float | None = None) -> list[float]:
+        """The wavelengths that the light can have now: while the laser tunes, all up to the one it goes to."""
+        now = self.wavelength_nm
+        if wanted is None:
+            if self._nm is not None and abs(now - self._nm) < 1.5:
+                self._nm = None
+            wanted = now if self._nm is None else self._nm
+        lo, hi = sorted((now, wanted))
+        return [now, wanted, *(v for v in map(float, self.cfg["power"].get("mw_at_full") or {}) if lo < v < hi)]
+
+    def _check_light(self, percent: float, wanted: float | None = None) -> None:
+        for nm in self._on_the_way(wanted):
+            check_power(self.cfg["power"], percent, nm)
+
+    def set_laser_shutter(self, is_open: bool) -> None:
+        """The laser's own shutter. The one of the microscope follows the scan."""
+        self.links["imaging_laser"].do(lambda d: d.set_shutter(is_open), "shutter")
+        self._note(f"Laser shutter {'opened' if is_open else 'closed'}")
+
+    def power_mw(self, percent: float) -> float | None:
+        """mW at the sample, None where it was not measured."""
+        full = mw_at_full(self.cfg["power"], self.wavelength_nm)
+        return None if full is None else full * percent / 100
+
+    def set_power(self, percent: float) -> None:
+        if not 0 <= percent <= float(self.cfg["power"]["max_percent"]):
+            raise ValueError(f"Laser power {percent:g} % is outside 0 to {float(self.cfg['power']['max_percent']):g} %.")
+        self._not_compensated("power_on", "The laser power")
+        self._check_light(percent)
+        self.links["power"].do(lambda d: d.set_percent(percent), "power")
+        self._note(f"Laser power {percent:g} %", key="power")
+
+    def set_gain(self, k: int, percent: float) -> None:
+        self._not_compensated("gain_on", "The PMT gain")
+        self.links["detector"].do(lambda d: d.set_gain(k, percent), f"gain{k}")
+        self._note(f"{pmt_name(self.cfg, k)} gain {percent:g} %", key=f"gain{k}")
+
+    def set_pmt(self, k: int, on: bool) -> None:
+        self.links["detector"].do(lambda d: d.set_on(k, on), f"on{k}")
+        self._note(f"{pmt_name(self.cfg, k)} {'on' if on else 'off'}")
+
+    def set_opto(self, on: bool, power_mw: float | None = None) -> None:
+        def do(d):
+            if power_mw is not None:
+                d.set_power(power_mw)
+            d.set_emission(on)
+        self.links["laser"].do(do, "opto")
+        self._note(f"Opto laser {'on' if on else 'off'}" + (f", {power_mw:g} mW" if on and power_mw is not None else ""), key="opto")
+
+    def opto_pulses(self, scan: ScanPlan, plan: OptoPlan, duration_s: float | None = None) -> tuple[Pulses | None, list, list]:
+        """(pulses, errors, warnings) of a plan with the present settings."""
+        if not self.has_opto:
+            return None, ["This setup has no opto laser (Settings, General)."], []
+        if self.calibration_outdated and any(ev.targets for ev in plan.events):
+            return None, ["the settings of the scanner have changed since the scan head was calibrated. Calibrate it again."], []
+        return make_pulses(plan, self.cfg, scan.line_rate_hz, duration_s, self.calibration)
+
+    @property
+    def calibration_outdated(self) -> bool:
+        return self.calibration is not None and self.calibration.made_with != geometry(self.cfg)
+
+    def set_calibration(self, calibration: GalvoCalibration) -> None:
+        """Of the scan head. The one before stays beside it, with .old at the end."""
+        self.calibration, file = calibration, self._calibration_file
+        if file is None:
+            return
+        new = file.with_suffix(".tmp")
+        calibration.save(new)
+        if file.exists():
+            os.replace(file, file.with_name(file.name + ".old"))
+        os.replace(new, file)
+
+    def _arm_opto(self, pulses: Pulses) -> None:
+        """Power and emission before the start. Its TTL line stays low until the first pulse, so there is no light yet."""
+        def do(d):
+            d.set_power(pulses.power_mw)
+            d.set_emission(True)
+        try:
+            self.links["laser"].do(do, quiet=True).result(timeout=5)
+        except Exception as error:
+            self.make_safe()
+            raise RuntimeError(f"Opto laser: {str(error) or 'no answer'}") from None
+
+    def light_state(self) -> dict:
+        """What is lit and what detects right now, for the light path on the Optics page."""
+        laser, power, pmt, opto = (self.links[k].state if k in self.links and self.links[k].connected else {}
+                                   for k in ("imaging_laser", "power", "detector", "laser"))
+        percent = float(power.get("percent", 0.0))
+        return {"state": self.state, "scanning": self.state in ("live", "recording"),
+                "nm": float(laser.get("wavelength_nm") or 0), "laser_shutter": bool(laser.get("shutter")),
+                "percent": round(percent, 1), "mw": self.power_mw(percent) if laser else None,
+                "pmts": [bool(on) for on in pmt.get("on", [])] or [False] * len(self.channels),
+                "opto": bool(opto.get("emission")), "opto_mw": float(opto.get("power_mw") or 0)}
+
+    def _not_recording(self, what):
+        if self.state == "recording":
+            raise RuntimeError(f"{what} cannot be changed during a recording.")
+
+    def _not_finding(self):
+        if self.finder.busy:
+            raise RuntimeError(f"{self.finder.busy}: wait, or press Stop.")
+
+    def _not_calibrating(self):
+        if self.head.busy:
+            raise RuntimeError(f"{self.head.busy}: wait, or press Stop.")
+
+    def _not_compensated(self, key, what):
+        if self.state == "recording" and self.job["plan"].uses_z and self.job["cfg"]["zseries"][key]:
+            raise RuntimeError(f"{what} is set by the depth compensation during this recording.")
+
+    def _note(self, text, key=None) -> None:
+        """What was changed during a recording is saved with it."""
+        if self.state == "recording" and self.job:
+            changes = self.job["changes"]
+            frame = int(self.progress.get("saved", 0))
+            if key and changes and changes[-1].get("key") == key and time.time() - changes[-1]["time"] < 1:
+                changes.pop()  # one move of a slider is one change
+            changes.append({"key": key, "time": time.time(), "frame": frame, "text": text})
+
+    # ---- stage
+    def position(self) -> dict:
+        """As the controller counts it: axis -> µm."""
+        return {a: v for a, v in self.links["stage"].state.items() if a in AXES}
+
+    def shown_position(self) -> dict:
+        return self.map.relative(self.position())
+
+    def go(self, target: dict) -> None:
+        """One axis or several at once, absolute as the controller counts. For steps by hand; go_to is for places."""
+        self._stage_free()
+        stage = self.links["stage"]
+        target = {a: float(v) for a, v in target.items() if a in stage.state["axes"]}
+        stage.driver.check(target)
+        self._way = None
+        stage.do(lambda d: d.move_to(target))
+
+    def _stage_free(self) -> None:
+        self._not_recording("The stage position")
+        self._not_finding()
+        self._not_calibrating()
+        if not self.links["stage"].connected:
+            raise RuntimeError(f"Stage: not connected. {self.links['stage'].error}")
+
+    def go_to(self, at: dict, only_z: bool = False) -> None:
+        """To a saved place. Its depth is fine + coarse z, and only fine z moves; coarse z stays where the user left it."""
+        self._stage_free()
+        stage, now, s = self.links["stage"], self.position(), self.cfg["stage"]
+        if only_z:
+            at = {a: v for a, v in at.items() if a.startswith("z")}
+        turn = float(at.get("rotation", 0.0)) - now.get("rotation", float(at.get("rotation", 0.0)))
+        if abs(turn) > 0.5:  # turning it by itself, close to the animal, is not for a go-to
+            raise ValueError(f"That place was saved with the rotation {abs(turn):.1f}° farther to the {'right' if turn > 0 else 'left'}. Go-to "
+                             "does not turn anything: turn it by hand first, with room around the objective.")
+        if "z_fine" in now and any(a.startswith("z") for a in at):
+            by = depth(at) - depth(now)
+            if abs(by) > float(s["max_goto_um"]):
+                raise ValueError(f"That z is {abs(by):,.0f} µm {'deeper' if by > 0 else 'higher'}. Go-to moves only fine z, at most "
+                                 f"{float(s['max_goto_um']):g} µm: first bring coarse z nearer at the microscope.")
+        play, low = float(s["backlash_um"]), s["axes"].get("z_fine", {}).get("min")
+        way = moves(now, at, play)
+        if low is not None and way and "z_fine" in way[-1]:  # as much play as there is room for
+            way = moves(now, at, max(0.0, min(play, way[-1]["z_fine"] - float(low))))
+        for step in way:
+            try:
+                stage.driver.check(step)
+            except ValueError as error:
+                raise ValueError(f"{error} Go-to moves only fine z: change coarse z at the microscope first."
+                                 if "z_fine" in step else str(error)) from None
+        self._way = mark = object()
+        threading.Thread(target=self._go_steps, args=(way, mark), name="stage way", daemon=True).start()
+
+    def _z_now(self) -> float:
+        at = self.position()
+        if not any(a.startswith("z") for a in at):
+            raise RuntimeError("The stage gives no z position.")
+        return depth(at)
+
+    def zero_z(self) -> None:
+        """The relative z counts from here. Nothing moves, and neither the origin nor saved places change."""
+        self.map.set_zero_z(self._z_now())
+
+    @property
+    def relative_z(self) -> float | None:
+        """Fine + coarse z from where it was last set to 0. None: it never was, or the stage gives no z."""
+        at = self.position()
+        if self.map.zero_z is None or not any(a.startswith("z") for a in at):
+            return None
+        return depth(at) - self.map.zero_z
+
+    def keep_z(self) -> None:
+        """Remember this z (fine + coarse), for example before the objective is lifted."""
+        at = self.position()
+        self.map.keep_z(self._z_now())
+        self._msg(f"z kept: {depth(self.map.relative(at)):.1f} µm (fine + coarse)")
+
+    def go_to_z(self, z: float | None = None) -> None:
+        """To a depth (fine + coarse), or to the one that was kept."""
+        z = self.map.kept_z if z is None else z
+        if z is None:
+            raise RuntimeError("No z was kept.")
+        self.go_to({"z_fine": float(z)})
+
+    def _go_steps(self, steps, way) -> None:
+        try:
+            for step in steps:
+                self._move_and_wait(step, lambda: self._way is not way)
+        except Exception as error:
+            self._msg(f"Stage: {str(error) or 'no answer'}", "ERROR")
+        finally:
+            if self._way is way:
+                self._way = None
+
+    def _move_and_wait(self, target: dict, cancelled) -> bool:
+        """Until the stage says that it is there. Asks the stage; no frame is timed by this."""
+        stage, s = self.links["stage"], self.cfg["stage"]
+        near = {a: float(s["tolerance_deg" if a == "rotation" else "tolerance"]) for a in target}
+        if cancelled():
+            return False
+        stage.do(lambda d: d.move_to(target), quiet=True).result(timeout=10)
+        end = time.monotonic() + float(self.cfg["stage"]["timeout_s"])
+        while not cancelled():
+            at = stage.do(lambda d: d.position(), quiet=True).result(timeout=10)
+            if all(abs(at[a] - v) <= near[a] for a, v in target.items()):
+                return True
+            if time.monotonic() > end:
+                raise RuntimeError(f"did not reach {', '.join(f'{a} {v:g}' for a, v in target.items())}")
+            time.sleep(0.02)
+        return False
+
+    def step_stage(self, axis: str, by: float) -> None:
+        """Relative to where the axis is on its way to, so that several clicks add up."""
+        now = self.position()
+        if axis not in now:
+            raise RuntimeError(f"The stage has no axis {axis}.")
+        last = getattr(self, "_target", None)
+        start = last[1] if last and last[0] == axis and time.monotonic() - last[2] < 1.0 else now[axis]
+        self.go({axis: start + by})
+        self._target = (axis, start + by, time.monotonic())
+
+    def stop_stage(self) -> None:
+        self.finder.cancel()
+        self._way = self._target = None
+        self.links["stage"].do(lambda d: d.stop())
+
+    def set_origin(self) -> None:
+        at = self.position()
+        if not at:
+            raise RuntimeError("The stage gives no position.")
+        self.map.set_origin(at)
+        self._msg("Origin of the stage set at the current location")
+
+    def save_location(self, name: str = ""):
+        at = self.position()
+        if not at:
+            raise RuntimeError("The stage gives no position.")
+        return self.map.add(at, name, self.session.get("mouse_id", ""), self.cfg["acquisition"].get("roi"))
+
+    # ------------------------------------------------------------------ planning, ROIs, display
+    def plan(self) -> tuple[ScanPlan | None, Acquisition]:
+        """What the present settings give; what is wrong with them is in .errors."""
+        try:
+            scan = make_plan(self.cfg)
+            waveforms(scan, self.cfg["scanner"], self.cfg["piezo"])
+        except ValueError as error:
+            return None, Acquisition(self.cfg["acquisition"]["type"], errors=[str(error)])
+        nm = max(self._on_the_way(), key=lambda v: mw_at_full(self.cfg["power"], v) or 0)  # the one with the most light
+        plan = plan_acquisition(self.cfg, scan, nm)
+        if self.has_opto and self.opto_plan.events:
+            if plan.uses_z:
+                plan.errors.append("Opto stimulation needs a time series: during a z series the stage moves between the depths. "
+                                   "Delete the events or choose Time series.")
+            else:
+                plan.pulses, errors, warnings = self.opto_pulses(scan, self.opto_plan, plan.seconds)
+                plan.errors += [f"Opto stimulation, {e}" for e in errors]
+                plan.warnings += warnings
+        return scan, plan
+
+    def set_line_offset(self, samples: int) -> None:
+        """Samples added to the start delay, so that the lines of both directions fit. At once in live view."""
+        self._not_recording("The line offset")
+        if int(self.cfg["digitizer"]["start_delay"]) + int(samples) < 0:
+            raise ValueError("The line offset would start the lines before their trigger.")
+        self.cfg["acquisition"]["line_offset"] = int(samples)
+        if self.state == "live":
+            self.commands.put(("line_offset", int(samples)))
+
+    def line_offset_from(self, images) -> int:
+        """The offset at which the two directions would fit in these images: of the running live view, without the flyback."""
+        first = int(self.cfg["scan"]["flyback_lines"])
+        shift, sure = max((line_shift(a, first) for a in images), key=lambda x: x[1], default=(0.0, 0.0))
+        if sure < 0.25:
+            raise RuntimeError("The images show too little to measure the line offset. Go to bright cells or average more frames.")
+        # one sample more moves the lines of one direction to the left and those of the other to the right
+        return int(self.cfg["acquisition"]["line_offset"]) + round(shift * float(self.cfg["digitizer"]["samples_per_pixel"]) / 2)
+
+    def roi_from_drawing(self, *roi) -> list[int]:
+        """The imaging region that shows what was drawn: the lines of the flyback come on top."""
+        x, y, w, h = roi
+        top = max(0, y - int(self.cfg["scan"]["flyback_lines"]))
+        return list(snap_roi((x, top, w, y + h - top), self.cfg["scan"]))
+
+    def _display(self, **extra) -> dict:
+        d = self.cfg["display"]
+        out = {"on": self.state != "recording" or bool(d["live_during_recording"]),
+               "hz": float(d["live_rate_hz"]) if self.state == "recording" else 20.0,
+               "average": int(self.cfg["acquisition"]["average"]), "layer": self.layer, **extra}
+        return out
+
+    def update_display(self) -> None:
+        """After a change of the averaging, the layer on screen, or the live view during recording."""
+        if self.job:
+            more = {} if self.regions else {"regions": self._in_frame(self.job["scan"]), "key": self.traces.key}
+            self.commands.put(("display", self._display(**more)))
+
+    def set_live_during_recording(self, on: bool) -> None:
+        self.cfg["display"]["live_during_recording"] = bool(on)
+        self.update_display()
+
+    def set_regions(self, regions) -> None:
+        """ROIs in pixels of the full field. Their live traces start again."""
+        self.regions = list(regions)
+        key = self.traces.set_regions(self.regions)
+        if self.job:
+            self.commands.put(("display", self._display(regions=self._in_frame(self.job["scan"]), key=key)))
+
+    def _in_frame(self, scan) -> list:
+        _, _, w, h = scan.roi
+        return [moved(r, -scan.roi[0], -scan.roi[1]) for r in self.regions] or \
+            [Region("Whole image", "rect", w / 2, h / 2, width=w, height=h, layer=self.layer)]
+
+    def latest_frame(self, i: int):
+        got = self.previews[i].get(self._seq[i])
+        if got is None:
+            return None
+        self._seq[i] = got[0]
+        return got[1], got[2]
+
+    def save_rois(self, path, images: dict | None = None) -> list:
+        """The ROIs with the images on screen as reference."""
+        scan, _ = self.plan()
+        roi, full = (scan.shown, scan.full) if scan else ((0, 0, 0, 0), (0, 0))
+        return save_rois(path, self.regions, roi, full, images, self._stage_info())
+
+    def _stage_info(self) -> dict:
+        m = self.finder.px_per_um
+        return {"position": self.position(), "origin": dict(self.map.origin), "mouse": self.session.get("mouse_id", ""),
+                "px_per_um": None if m is None else m.tolist(), "locations": self.map.to_dict()["locations"]}
+
+    def save_snapshot(self, frames: dict, folder) -> list[str]:
+        """The images on screen as 16 bit PNG (negative values are 0) in folder/snapshots."""
+        import numpy as np
+        folder = resolve_path(self.cfg, folder) / "snapshots"
+        folder.mkdir(parents=True, exist_ok=True)
+        saved = []
+        for name, frame in frames.items():
+            saved.append(f"{time.strftime('%Y%m%d_%H%M%S')}_{name}.png")
+            write_png16(folder / saved[-1], np.clip(frame, 0, None).astype(np.uint16))
+        self._msg(f"Snapshot: {', '.join(saved)} in {folder}")
+        return saved
+
+    # ------------------------------------------------------------------ run
+    def _require_idle(self) -> None:
+        if self.state != "idle":
+            raise RuntimeError(f"Not possible now ({self.state}).")
+
+    def _begin(self, scan, kind, **job) -> dict:
+        self._run += 1
+        self.job = {"kind": kind, "run": self._run, "scan": scan, "stop": threading.Event(), "errors": [], **job}
+        self.progress = {}
+        self.layer = min(self.layer, scan.layers - 1)
+        self.traces.clear()
+        return self.job
+
+    def start_live(self, test: OptoPlan | None = None) -> ScanPlan:
+        """test: pulses of the opto laser to try out, timed from the first image. Nothing is saved."""
+        self._require_idle()
+        self._not_calibrating()
+        self._need("scanner", "digitizer")
+        scan, plan = self.plan()
+        if scan is None:
+            raise ValueError("\n".join(plan.errors))
+        pulses = None
+        if test is not None:
+            self._need("laser")
+            pulses, errors, _ = self.opto_pulses(scan, test)
+            if errors:
+                raise ValueError("\n".join(errors))
+        self._start_live(scan, pulses)
+        return scan
+
+    def _start_live(self, scan, pulses=None, means=()) -> dict:
+        """means: [first, end) of frames whose mean images come through _steps."""
+        job = self._begin(scan, "live", pulses=pulses)
+        if pulses is not None:
+            try:
+                self._arm_opto(pulses)
+            except Exception:
+                self.job = None
+                raise
+        self.state = "live"
+        self.commands.put(("start", {"run": job["run"], "plan": scan, "pulses": pulses, "means": list(means),
+                                     "line_offset": self.cfg["acquisition"]["line_offset"],
+                                     "display": self._display(regions=self._in_frame(scan), key=self.traces.key)}))
+        return job
+
+    def start_recording(self, notes: str = "") -> dict:
+        self._require_idle()
+        self._not_finding()
+        self._not_calibrating()
+        if self._way is not None:
+            raise RuntimeError("The stage is still on its way: wait, or press Stop stage.")
+        self._need("scanner", "digitizer")
+        scan, plan = self.plan()
+        if plan.errors:
+            raise ValueError("\n".join(plan.errors))
+        z = self.cfg["zseries"]
+        if plan.uses_z:
+            self._need("stage", *(["power"] if z["power_on"] else []), *(["detector"] if z["gain_on"] else []))
+            stage = self.links["stage"]
+            if "z_fine" not in stage.state["axes"]:
+                raise RuntimeError("The stage has no fine z axis.")
+            coarse = float(self.position().get("z_coarse", 0.0))
+            for v in (plan.depths[0], plan.depths[-1]):
+                stage.driver.check({"z_fine": v - coarse})
+        need = plan.rounds * scan.layers * scan.frame_bytes * scan.channels
+        problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need)], float(self.cfg["min_free_disk_gb"]))
+        if problem:
+            raise RuntimeError(problem)
+        if plan.pulses is not None:
+            self._need("laser")
+            self.links["laser"].driver.check_power(plan.pulses.power_mw)
+        cfg = copy.deepcopy({k: v for k, v in self.cfg.items() if k != "_pending"})
+        try:
+            if plan.pulses is not None:  # first: no stack ID is used up if the laser does not answer
+                self._arm_opto(plan.pulses)
+            names = stackid.in_time(lambda: self._new_files(cfg))
+            self._tell_auxiliary(cfg, names["base"], [names["stack"]])
+            job = self._begin(scan, "record", plan=plan, cfg=cfg, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
+                              opto_plan=copy.deepcopy(self.opto_plan),
+                              session=dict(self.session), at_start=self._settings_now(), segments_done=0, regions=list(self.regions))
+            part = self._add_part(job, names)
+            start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds,
+                     "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
+                     "display": {**self._display(regions=self._in_frame(scan), key=self.traces.key),
+                                 "on": bool(self.cfg["display"]["live_during_recording"]), "hz": float(self.cfg["display"]["live_rate_hz"])}}
+        except Exception:
+            self.job = None
+            if plan.pulses is not None:
+                self.make_safe()
+            raise
+        self.state = "recording"
+        self._reading_from = time.time() + 5
+        if not plan.uses_z:
+            start["segment"] = {"number": 0, "rounds": plan.segments[0].rounds, "skip": 0, "not_before": 0}
+        self.commands.put(("start", start))
+        if len(plan.files) > 1:
+            self._reserve_next(job)
+        if plan.uses_z:
+            while True:  # of an earlier recording
+                try:
+                    self._steps.get_nowait()
+                except queue.Empty:
+                    break
+            job["leader"] = threading.Thread(target=self._lead, args=(job,), name="z series", daemon=True)
+            job["leader"].start()
+        self._msg(f"Recording {names['base']}: {plan.rounds} frames per channel"
+                  + (f" and layer, {scan.layers} layers" if scan.layers > 1 else "")
+                  + (f", {len(plan.depths)} depths" if plan.uses_z else "")
+                  + (f", in {len(plan.files)} files" if len(plan.files) > 1 else ""))
+        return {"base": names["base"], "frames": plan.rounds, "files": len(plan.files), "seconds": plan.seconds}
+
+    def _lead(self, job) -> None:
+        """Moves the stage, sets power and gain, then has the frames of this depth saved."""
+        plan, z, stop = job["plan"], job["cfg"]["zseries"], job["stop"]
+        home, before, complete = job["at_start"]["stage"]["position"], job["at_start"], False
+        coarse = float(home.get("z_coarse", 0.0))  # stays; the depths are fine + coarse
+        low = job["cfg"]["stage"]["axes"].get("z_fine", {}).get("min")
+
+        def from_above(z, cancelled):
+            """With the play of the axis taken up, as in the steps downwards."""
+            above = z - float(job["cfg"]["stage"]["backlash_um"])
+            return (self._move_and_wait({"z_fine": above if low is None else min(z, max(above, float(low)))}, cancelled)
+                    and self._move_and_wait({"z_fine": z}, cancelled))
+        deeper = plan.depths[-1] >= plan.depths[0]
+        try:
+            for k, s in enumerate(plan.segments):
+                if s.power is not None and s.power < self.links["power"].state.get("percent", 0):
+                    self._set_power(s.power, stop)  # less light before the stage goes up
+                first = deeper and (k == 0 or s.z_um < plan.segments[k - 1].z_um)  # of a stack that goes down
+                if not (from_above if first else lambda z, c: self._move_and_wait({"z_fine": z}, c))(s.z_um - coarse, stop.is_set):
+                    return
+                if s.power is not None:
+                    self._set_power(s.power, stop)
+                if s.gains is not None:
+                    for d, g in enumerate(s.gains):
+                        self.links["detector"].do(lambda x, d=d, g=g: x.set_gain(d, g), quiet=True).result(timeout=10)
+                self.commands.put(("segment", {"number": k, "rounds": s.rounds, "skip": max(1, int(z["settle_frames"])),
+                                               "not_before": s.start_round}))
+                while True:
+                    if stop.is_set():
+                        return
+                    try:
+                        _, kind, done = self._steps.get(timeout=0.1)
+                    except queue.Empty:
+                        continue
+                    if kind == "segment_done" and done["number"] == k:
+                        break
+                job["segments_done"] = k + 1
+            complete = True
+        except Exception as error:
+            if not stop.is_set():
+                why = str(error) or "a device did not answer"
+                self._msg(f"The z series was stopped: {why}", "ERROR")
+                job["errors"].append(f"the z series was stopped: {why}")
+                self.commands.put(("stop",))
+        finally:
+            # as it was before; after Stop or an error the stage stands still. Each step also if another one failed
+            def back_home():
+                if not complete:
+                    self.links["stage"].do(lambda x: x.stop())
+                elif z["go_back"] and "z_fine" in home:
+                    from_above(home["z_fine"], lambda: bool(job.get("stopped")))
+            for wanted, step in ((True, back_home),
+                                 (z["power_on"] and "percent" in before["power"], lambda: self._set_power(before["power"]["percent"], self._closing)),
+                                 (z["gain_on"], lambda: [self.links["detector"].do(lambda x, d=d, g=g: x.set_gain(d, g))
+                                                         for d, g in enumerate(before["detector"].get("gain", []))])):
+                if wanted and not self._closing.is_set():
+                    try:
+                        step()
+                    except Exception as error:
+                        self._msg(f"After the z series: {str(error) or 'a device did not answer'}", "ERROR")
+
+    def _set_power(self, percent, stop) -> None:
+        power = self.links["power"]
+        power.do(lambda d: d.set_percent(percent), quiet=True).result(timeout=10)
+        end = time.monotonic() + 20
+        while not stop.is_set() and not power.do(lambda d: d.arrived(), quiet=True).result(timeout=10):
+            if time.monotonic() > end:
+                raise RuntimeError(f"the laser power did not reach {percent:g} %")
+            time.sleep(0.02)
+
+    def stop(self) -> None:
+        """End live view or recording: shutter closed, galvo parked; files stay valid."""
+        self.finder.cancel()
+        if self.job is not None:
+            self.job["stop"].set()
+            self.job["stopped"] = True
+            self.commands.put(("stop",))
+
+    def make_safe(self) -> None:
+        """After Stop there is no light and nothing moves; the opto laser is switched off as well."""
+        if "laser" in self.links and self.links["laser"].connected:
+            self.links["laser"].do(lambda d: d.set_emission(False), "opto")
+
+    # ------------------------------------------------------------------ files
+    def _new_files(self, cfg) -> dict:
+        """The next stack ID and its file names. One whose files exist is passed over: nothing is written over."""
+        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
+        while True:
+            if self.test_numbers:
+                folder = resolve_path(cfg, cfg["test_stack_id_folder"])
+                folder.mkdir(parents=True, exist_ok=True)
+                stack = stackid.take(folder, 1, info)
+            else:
+                stack = stackid.take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info)
+            folder, base = resolve_path(cfg, cfg["save_folder"]), f"{cfg['file_prefix']}{stack}"
+            if not any(folder.glob(f"{base}_*")):
+                folder.mkdir(parents=True, exist_ok=True)
+                return {"stack": stack, "base": base, "folder": folder, "json": folder / f"{base}_acq.json",
+                        "bin": [folder / f"{base}_{s}.bin" for s in self.channels],
+                        "ini": [folder / f"{base}_{s}.ini" for s in self.channels], "rois": folder / f"{base}_rois.json",
+                        "stim": folder / f"{base}_stim.csv", "opto": folder / f"{base}_opto.yaml",
+                        "calibration": folder / f"{base}_galvo_calibration.yaml"}
+            self._msg(f"{base} already exists: this stack ID is not used again.", "WARN")
+
+    def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
+        file = resolve_path(cfg, cfg["current_stack_id_file"])
+        if self.simulated:
+            file = resolve_path(cfg, cfg["save_folder"]) / "current_stackid_test.json"
+        try:
+            stackid.write_current(file, recording, rig_name(cfg), stack_ids)
+        except OSError as error:
+            self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
+
+    def _add_part(self, job, names) -> dict:
+        i, files = len(job["parts"]), job["plan"].files
+        part = {"index": i, "names": names, "first": sum(files[:i]), "rounds": files[i], "started": 0.0, "saved": False,
+                "result": None}
+        job["parts"].append(part)
+        return part
+
+    def _part_spec(self, job, part) -> dict:
+        cfg, scan, names = job["cfg"], job["scan"], part["names"]
+        now = job["at_start"]
+        started = job["started"] + part["first"] / scan.rate_hz
+        extra = {"stack_id": names["stack"], "acquisition": job["plan"].kind, "frames_planned": part["rounds"],
+                 "file_of_recording": f"{part['index'] + 1} of {len(job['plan'].files)}",
+                 "first_stack_id": job["parts"][0]["names"]["stack"], "first_frame_in_recording": part["first"],
+                 "wavelength_nm": now["imaging_laser"].get("wavelength_nm", 0), "laser_power_percent": now["power"].get("percent", 0),
+                 "laser_power_mw": now["power_mw"] if now["power_mw"] is not None else "not measured"}
+        if job["plan"].uses_z:
+            at = 0
+            for first in job["plan"].segments:  # the one with which this file begins
+                at += first.rounds
+                if at > part["first"]:
+                    break
+            if first.power is not None:
+                extra.update(laser_power_percent=round(first.power, 3), laser_power_mw="see the _acq.json file")
+            now = {**now, "detector": {"gain": first.gains or now["detector"].get("gain")}}
+            extra.update(z_start_um=job["plan"].depths[0], z_stop_um=job["plan"].depths[-1], z_depths=len(job["plan"].depths))
+        ini = []
+        for k, (path, suffix) in enumerate(zip(names["ini"], self.channels)):
+            gains = now["detector"].get("gain") or []
+            values = ini_values(cfg, scan, suffix, started, {**extra, "pmt_gain_percent": gains[k] if k < len(gains) else 0})
+            if job["plan"].uses_z:
+                values["FPGA.framesperzstep"] = job["plan"].segments[0].rounds
+            ini.append({"path": str(path), "values": values, "time_now": job["plan"].uses_z})
+        a, b, _ = self._reference_of(job["plan"], part)
+        return {"index": part["index"], "frames": part["rounds"] * scan.layers, "mean_of": (a * scan.layers, b * scan.layers), "bin": [str(p) for p in names["bin"]],
+                "ini": ini}
+
+    @staticmethod
+    def _reference_of(plan, part) -> tuple:
+        """Which rounds of a file are averaged for its reference image, and their depth: all of a time series, the middle depth
+        of a z series."""
+        if not plan.uses_z:
+            return 0, part["rounds"], None
+        middle, at, found = plan.depths[len(plan.depths) // 2], 0, []
+        for s in plan.segments:
+            a, b = max(at, part["first"]), min(at + s.rounds, part["first"] + part["rounds"])
+            at += s.rounds
+            if a < b:
+                found.append((abs(s.z_um - middle), a - part["first"], b - part["first"], s.z_um))
+        return min(found)[1:]
+
+    def _reserve_next(self, job) -> None:
+        """The stack ID of the next file, early and in a thread: the file server may be slow."""
+        def get():
+            for attempt in range(20):
+                try:
+                    names = self._new_files(job["cfg"])
+                    break
+                except Exception as error:
+                    if attempt == 0:
+                        self._msg(f"No stack ID for the next file yet: {error}", "WARN")
+                    if job["stop"].wait(2):
+                        return
+            else:
+                return  # the writer says that it has no file
+            part = self._add_part(job, names)
+            self._tell_auxiliary(job["cfg"], job["parts"][0]["names"]["base"], [p["names"]["stack"] for p in job["parts"]])
+            self.commands.put(("part", self._part_spec(job, part)))
+        threading.Thread(target=get, name="next stack ID", daemon=True).start()
+
+    def _settings_now(self) -> dict:
+        out = {k: dict(link.state) for k, link in self.links.items() if link.connected}
+        for k in ("imaging_laser", "power", "detector"):
+            out.setdefault(k, {})
+        out["power_mw"] = self.power_mw(float(out["power"].get("percent", 0)))
+        out["stage"] = self._stage_info()
+        return out
+
+    def _save_part(self, job, part, ended: bool) -> None:
+        cfg, scan, plan, names, r = job["cfg"], job["scan"], job["plan"], part["names"], part["result"]
+        written = r["written"] // scan.layers
+        problems = []
+        if written < part["rounds"]:
+            problems.append(f"{written} of {part['rounds']} frames saved" + (" (stopped)" if job.get("stopped") else ""))
+        if r["lost"]:
+            problems.append(f"{r['lost']} frames lost; blank ones are in their place (marked in the frames csv)")
+        if r["error"]:
+            problems.append(f"write error: {r['error']}")
+        problems += job["errors"] if ended else []
+        images = None if r["mean"] is None else {s: r["mean"][:, k, scan.flyback_lines:] for k, s in enumerate(self.channels)}
+        try:
+            stage, z = job["at_start"]["stage"], self._reference_of(plan, part)[2]
+            if z is not None:
+                stage = {**stage, "position": {**stage["position"], "z_fine": z - float(stage["position"].get("z_coarse", 0.0))}}
+            save_rois(names["rois"], job["regions"], scan.shown, scan.full, images, stage,
+                      "The reference images are the mean of " + ("this file." if z is None else f"the frames at z {z:g} µm (fine + coarse)."))
+        except OSError as error:
+            problems.append(f"ROIs and reference images: {error}")
+        segments, at = [], 0  # which frames of this file were recorded where
+        for s in plan.segments:
+            a, b = max(at, part["first"]), min(at + s.rounds, part["first"] + part["rounds"])
+            at += s.rounds
+            if a < b and a - part["first"] < written:
+                segments.append({"first_frame": a - part["first"], "frames": min(b - part["first"], written) - (a - part["first"]),
+                                 "z_um": s.z_um, "depth": s.depth + 1, "stack": s.stack + 1, "power_percent": s.power,
+                                 "gain_percent": s.gains})
+        opto = None
+        if job["pulses"] is not None:
+            p, high = job["pulses"], scan.roi[3]
+            opto = {"events": len(job["opto_plan"].events), "pulses": len(p.on), "pulses_in_this_file": None,
+                    "laser": cfg["laser"]["name"], "wavelength_nm": cfg["laser"]["wavelength_nm"], "power_mw": p.power_mw,
+                    "only_in_turn_round": p.turn_us is not None, "turn_round_us": p.turn_us, "mean_power_in_pulse_mw": p.mean_mw,
+                    "lines_per_s": p.line_rate_hz,
+                    "scan_head": self.has_scan_head, "calibration": self.calibration.summary() if self.calibration else None}
+            try:
+                opto["pulses_in_this_file"] = write_stim(names["stim"], p, high, part["first"] * scan.layers, r["written"])
+                job["opto_plan"].save(names["opto"])
+                if self.calibration:
+                    self.calibration.save(names["calibration"])
+            except OSError as error:
+                problems.append(f"times of the opto pulses: {error}")
+        meta = {
+            "rig": rig_name(cfg), "engine": "twophoton", "devices": dict(cfg.get("_devices") or {}),
+            "simulated": [k for k in self.kinds if drivers.is_simulated(cfg, k)],
+            "stack_id": names["stack"], "base": names["base"], "notes": job["notes"], "session": job["session"],
+            "profile": cfg.get("_profile", ""),
+            "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(part["started"] or job["started"])),
+            "duration_s": round(part["rounds"] / scan.rate_hz, 6), "frames_per_channel": part["rounds"],
+            "recording": {"file": part["index"] + 1, "of": len(plan.files), "first_stack_id": job["parts"][0]["names"]["stack"],
+                          "first_frame": part["first"], "frames_per_channel": plan.rounds},
+            "acquisition": plan.kind, "scan": {**scan.to_dict(), "line_offset": cfg["acquisition"]["line_offset"]}, "um_per_px": self.finder.um_per_px() or cfg["scan"]["um_per_px"],
+            "files": {s: str(p) for s, p in zip(self.channels, names["bin"])},
+            "segments": segments, "opto": opto, "zseries": cfg["zseries"] if plan.uses_z else None,
+            "at_start": job["at_start"], "changes": [{k: v for k, v in c.items() if k != "key"} for c in job["changes"]],
+            "stage_locations": self.map.to_dict()["locations"],
+            "result": {"channels": {s: {"written": written, "lost": r["lost"]} for s in self.channels}, "problems": problems},
+        }
+        with open(names["json"], "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2, default=str)
+        self._msg(f"Saved {names['base']}" + (": " + "; ".join(problems) if problems else ": all frames saved"),
+                  "WARN" if problems else "INFO")
+        self.recordings.append({
+            "base": names["base"], "folder": str(names["folder"]), "started": meta["started"],
+            "duration_s": meta["duration_s"], "channels": list(self.channels), "frames": written,
+            "frames_planned": part["rounds"], "mouse": job["session"].get("mouse_id", ""),
+            "status": "Incomplete" if problems else "Done", "problems": problems})
+        part["saved"], part["problems"] = time.time(), problems
+
+    def finished_files(self) -> list[dict]:
+        """Finished files of the running recording, newest first."""
+        if self.job is None or self.job["kind"] != "record":
+            return []
+        return [{"base": p["names"]["base"], "folder": str(p["names"]["folder"]), "modified": p["saved"],
+                 "meta": str(p["names"]["json"]), "channels": {s: str(b) for s, b in zip(self.channels, p["names"]["bin"])}}
+                for p in reversed(self.job["parts"]) if p["saved"]]
+
+    def _playback_waits(self) -> bool:
+        if self.state != "recording":
+            return False
+        return time.time() < self._reading_from or not any(p["saved"] for p in (self.job or {}).get("parts", []))
+
+    # ------------------------------------------------------------------ messages
+    def poll(self) -> None:
+        """To be called regularly (the GUI does it 30 times a second)."""
+        while True:
+            try:
+                _, kind, data = self.status_q.get_nowait()
+            except queue.Empty:
+                break
+            self._handle(kind, data)
+        if self.job is not None and "ended" in self.job:
+            leader = self.job.get("leader")
+            if leader is None or not leader.is_alive():  # it puts stage, power and gain back first
+                self._run_done(self.job["ended"])
+        for link in self.links.values():
+            for text in link.take_errors():
+                self._msg(text, "ERROR")
+        self.head.poll()
+        if self.state == "starting":
+            self._check_start()
+        elif not self.process.is_alive() and "digitizer" in self.scan_state and "error" not in self.scan_state["digitizer"]:
+            for k in ("scanner", "digitizer"):
+                self.scan_state[k] = {"error": "the acquisition process has ended"}
+            self._msg("The acquisition process ended unexpectedly. Check that the shutter is closed, then restart the "
+                      "program.", "ERROR")
+            self.links["imaging_laser"].do(lambda d: d.set_shutter(False), "shutter")
+            self.make_safe()
+            self._parking = threading.Thread(target=self._park_scanner, name="park scanner", daemon=True)
+            self._parking.start()
+            if self.job is not None and "ended" not in self.job:
+                self.job["errors"].append("the acquisition process ended")
+                self.job["stop"].set()
+                self.job["ended"] = {"run": self.job["run"], "lost": 0, "saved": self._from_disk(self.job), "error": "the acquisition process ended"}
+
+    def _from_disk(self, job) -> int:
+        """After the acquisition process has ended: what is in the files that it was writing, so that they are described. Returns
+        the frames per channel of all files."""
+        saved = 0
+        for part in job.get("parts", []):
+            if part["result"] is None and all(p.exists() for p in part["names"]["bin"]):
+                frames = min((p.stat().st_size - 4) // job["scan"].frame_bytes for p in part["names"]["bin"])
+                part["result"] = {"index": part["index"], "written": max(0, frames), "lost": 0, "mean": None, "error": ""}
+            saved += part["result"]["written"] if part["result"] else 0
+        return saved
+
+    def _park_scanner(self) -> None:
+        """Instead of the process that ended: opening and closing the scanner closes its shutter and parks the galvo."""
+        try:
+            drivers.connect(self.cfg, "scanner", world=self.world)[0].close()
+            self._msg("Shutter closed and galvo parked")
+        except Exception as error:
+            self._msg(f"The shutter could not be closed: {error}", "ERROR")
+
+    def _check_start(self) -> None:
+        if not self.process.is_alive():
+            for k in ("scanner", "digitizer"):
+                self.scan_state.setdefault(k, {"error": "the acquisition process did not start"})
+        told = self.__dict__.setdefault("_told", set())
+        for k in self.kinds:
+            s = self.device_state(k)
+            if s["connected"] is not None and k not in told:
+                told.add(k)
+                self._msg(f"{NAMES[k]}: {s['label']}" if s["connected"] else f"{NAMES[k]} not connected: {s['error']}",
+                          "INFO" if s["connected"] else "ERROR")
+                if k == "detector" and s["connected"]:
+                    for i, d in enumerate(self.cfg["detectors"]):  # the gain is ready, the PMT stays off
+                        self.set_gain(i, float(d["default_percent"]))
+        if len(told) == len(self.kinds):
+            self.state = "idle"
+
+    def _handle(self, kind, data) -> None:
+        job = self.job
+        self._heard = time.monotonic()
+        if kind == "opened":
+            self.scan_state[data["kind"]] = {"label": data["label"]}
+            drivers.apply(self.cfg, data["device"])
+        elif kind == "ready":
+            for k, error in data.items():
+                self.scan_state[k] = {"error": error}
+        elif kind == "progress":
+            self.progress = data
+            if data["queue"] > self.READING_MAX_WAITING:
+                self._reading_from = time.time() + 10
+        elif kind == "traces":
+            self.traces.add(data["key"], data["rows"])
+        elif kind == "error":
+            self._msg(data, "ERROR")
+            if job is not None:
+                job["errors"].append(data)
+                job["stop"].set()
+                self.make_safe()
+        elif kind == "display_failed":
+            self._msg(f"The live images and traces stopped, the scan goes on: {data}", "ERROR")
+        elif kind == "part_started" and job is not None:
+            part = job["parts"][data["index"]]
+            part["started"] = time.time()
+            if part["index"]:
+                self._msg(f"Recording goes on in {part['names']['base']} (file {part['index'] + 1} of {len(job['plan'].files)})")
+                if len(job["parts"]) < len(job["plan"].files):
+                    self._reserve_next(job)
+        elif kind == "part_done" and job is not None:
+            part = job["parts"][data["index"]]
+            part["result"] = data
+            last = data["index"] == len(job["plan"].files) - 1
+            if last or data["written"] < part["rounds"] * job["scan"].layers:
+                return  # saved when the run has ended, with what went wrong
+            try:
+                self._save_part(job, part, ended=False)
+            except Exception as error:
+                self._end_after(job, part, f"its details could not be saved: {error}")
+                return
+            lost, limit = 100 * data["lost"] / max(1, data["written"]), float(job["cfg"]["storage"]["max_lost_percent"])
+            if lost > limit:
+                self._end_after(job, part, f"{data['lost']} frames were lost ({lost:.2g} %, limit {limit:g} %)")
+        elif kind == "run_done" and job is not None and data["run"] == job["run"]:
+            job["ended"] = data
+            if job["kind"] != "record" or data["error"] or data["saved"] < job["plan"].rounds * job["scan"].layers:
+                job["stop"].set()  # else the thread of a z series still has to take note of its last depth
+
+    def _end_after(self, job, part, why) -> None:
+        text = f"Recording stopped after {part['names']['base']}: {why}"
+        job["errors"].append(text)
+        self._msg(text, "ERROR")
+        self.stop()
+
+    def _run_done(self, data) -> None:
+        job = self.job
+        job["stop"].set()
+        if job.get("pulses") is not None:
+            self.make_safe()
+        self.job, self.state = None, "idle"
+        if job["kind"] != "record":
+            return
+        for part in job["parts"]:
+            if part["result"] is not None and not part["saved"]:
+                try:
+                    self._save_part(job, part, ended=True)
+                except Exception as error:
+                    self._msg(f"The details of {part['names']['base']} could not be saved: {error}", "ERROR")
+                    job["errors"].append(str(error))
+        saved = [p for p in job["parts"] if p["saved"]]
+        problems = [f"{p['names']['base']}: {x}" for p in saved for x in p["problems"]]
+        if not saved:
+            problems.append("nothing was saved")
+        self.last_result = {"files": [p["names"]["base"] for p in saved], "problems": problems, "lost": data["lost"],
+                            "frames": data["saved"] // job["scan"].layers, "frames_planned": job["plan"].rounds,
+                            "stopped": bool(job.get("stopped"))}
+
+    # ------------------------------------------------------------------ waiting (scripts), end
+    def wait_ready(self, timeout_s: float = 60) -> None:
+        end = time.time() + timeout_s
+        while self.state == "starting":
+            self.poll()
+            if time.time() > end:
+                raise TimeoutError("The devices did not answer.")
+            time.sleep(0.02)
+
+    def wait_idle(self, timeout_s: float | None = None) -> dict | None:
+        end = time.time() + (timeout_s or 1e9)
+        while self.state != "idle":
+            self.poll()
+            if time.time() > end:
+                raise TimeoutError("Still running.")
+            time.sleep(0.02)
+        return self.last_result
+
+    def save_settings(self) -> None:
+        save_session(self.cfg)
+
+    def shutdown(self) -> None:
+        """Everything off: shutters closed, PMTs off, laser power 0, galvo parked, stage standing."""
+        try:
+            self.player.shutdown()
+            self.finder.cancel()
+            self._closing.set()
+            self._way = None
+            if self.job is not None:
+                leader = self.job.get("leader")
+                self.stop()
+                if leader is not None:
+                    leader.join(timeout=10)
+            for kind in ("imaging_laser", "power", "detector", "laser"):  # dark first, the files may take longer
+                if kind in self.links:
+                    self.links[kind].close()
+            self._heard = time.monotonic()
+            while self.job is not None:  # the files are finished, however long the disk takes, as long as it goes on
+                self.poll()
+                if time.monotonic() - self._heard > self.SILENT_S:
+                    self._msg("The acquisition process does not answer: it is ended. The last file may be incomplete.", "ERROR")
+                    self.process.terminate()
+                    self.process.join(timeout=5)
+                    self._heard = time.monotonic()
+                time.sleep(0.02)
+            self.commands.put(("quit",))
+            self.links["stage"].close()
+            self.process.join(timeout=10)
+            if self.process.is_alive():
+                self.process.terminate()
+                self._park_scanner()
+            elif self._parking is not None:
+                self._parking.join(timeout=10)
+        finally:
+            for p in self.previews:
+                p.close(unlink=True)
