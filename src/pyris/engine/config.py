@@ -168,6 +168,7 @@ DEFAULTS: dict = {
         "live_during_recording": True,  # update the images while recording (display copies only)
         "playback_after_recording": False,  # show the new recording on the Playback page when it has ended
         "page_names": False,  # page list on the left: names next to the icons, or icons only
+        "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "live_rate_hz": 10,  # at most, per channel while recording; lowered when the recording is behind
     },
     "simulation": {
@@ -206,6 +207,9 @@ def defaults(engine: str) -> dict:
     if engine == "twophoton":
         from .twophoton.settings import TWOPHOTON
         return TWOPHOTON
+    if engine == "auxrec":
+        from .auxrec.settings import AUXREC
+        return AUXREC
     return DEFAULTS
 
 
@@ -271,7 +275,7 @@ def load_config(path: str | Path | None = None) -> dict:
     return complete(cfg)
 
 
-SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf")
+SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder")
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:

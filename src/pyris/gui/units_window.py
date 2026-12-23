@@ -298,7 +298,9 @@ class UnitsWindow(QtWidgets.QMainWindow):
         old = self.pages.currentIndex()
         for at, (name, tile) in enumerate(self.tiles.items(), 1):
             panel = tile.main_panel(self.wins[name])
-            if old == 0:
+            if self.wins[name].detach.is_out(panel):  # in its own window it was in use all the time
+                tile.panel.copy_contrast(panel)
+            elif old == 0:
                 panel.copy_contrast(tile.panel)
             elif old == at:
                 tile.panel.copy_contrast(panel)

@@ -22,6 +22,7 @@ from ..engine.config import resolve_path
 from ..engine.files import drive_use, recording_folders
 from ..engine.timing import MODES, Roi, diagram, full_roi
 from .base_window import BaseWindow
+from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
@@ -148,13 +149,14 @@ class MainWindow(BaseWindow):
         rl.addWidget(cams, 1)
         strip = QtWidgets.QHBoxLayout()
         strip.setSpacing(8)
-        strip.addWidget(self._build_traces(), 1)
+        strip.addWidget(mark(self._build_traces(), "Traces"), 1)
         self.thumb = RoiThumbnail(sensor)  # the recording region is the same for all channels: shown once
-        strip.addWidget(self.thumb)
+        strip.addWidget(mark(self.thumb, "Region on the sensor", stretch=False))
         rl.addLayout(strip)
         self.playback = PlaybackPage(engine)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
+        self.playback.opened.connect(self.detach.restore)
         self.pages.addWidget(self.playback)
         self.opto = self.calib = None  # only on setups with laser and galvos
         if engine.has_opto:
@@ -172,7 +174,9 @@ class MainWindow(BaseWindow):
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed,
                                      on_storage=self._storage_settings_changed)
         self.pages.addWidget(self.settings)
+        self._devices_out = False
         self.nav.currentRowChanged.connect(self._page_changed)
+        self.detach.changed.connect(self._parts_changed)
         self.outer.addWidget(self._build_footer())
 
         self._update_colors()
@@ -229,14 +233,25 @@ class MainWindow(BaseWindow):
         self._update_timing()  # number of files
 
     def _page_changed(self, i):
-        if self.pages.currentIndex() == PAGES.index("Devices") and PAGES[i] != "Devices":
+        at = PAGES.index("Devices")
+        if self.pages.currentIndex() == at and i != at and not self._devices_out:
             self.devices.tests.all_off()  # nothing stays lit behind the user's back
-        self.pages.setCurrentIndex(i)
+        super()._page_changed(i)
+
+    def _parts_changed(self):
+        """The same when the Devices page goes back from its own window while another page is open."""
+        was, self._devices_out = self._devices_out, self.detach.is_out(self.devices)
+        if was and not self._devices_out and self.pages.currentWidget() is not self.devices:
+            self.devices.tests.all_off()
+
+    def page_opened(self, i):
         if PAGES[i] == "Devices":
             self.devices.update_status()
             self.devices.update_log()
         elif PAGES[i] == "Session":
             self.session.refresh()
+        elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
+            self.playback.look()
 
     def _update_colors(self):
         for p in self.panels + ([self.opto.image] if self.opto else []):
@@ -988,9 +1003,9 @@ class MainWindow(BaseWindow):
             self.counter.clear()
             self.recording = ""
         self._update_header(state)
-        if self._new_log_entries() and self.pages.currentIndex() == PAGES.index("Devices"):
+        if self._new_log_entries() and seen(self.devices):
             self.devices.update_log()
-        if self.pages.currentIndex() == PAGES.index("Devices"):
+        if seen(self.devices):
             self.devices.tests.update_state()
             if now - self._dev_t > 1.0:
                 self._dev_t = now

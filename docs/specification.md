@@ -333,6 +333,13 @@ items (plots, the light path) read colours and sizes from labstyle's tokens. `gu
 small helpers on top: forms with the label above the field, `Status` (the lab status dot plus words
 that wrap) and `StatusList`. There are no themes.
 
+Two habits of PySide6 (it replaced PyQt6 on 2026-12-23):
+
+- Python must not look for unused objects while Qt makes a graphics item, or the program crashes now and then while ROIs are
+  drawn. `free_memory_between_events()` (gui/base_window.py) turns the automatic search off and does it from a timer.
+- A closed window stays in memory for ever if a signal is connected to a `lambda` or `partial` that uses it. Call `deleteLater()`
+  on every window that is closed while the program goes on; `tests/conftest.py` does it for the tests.
+
 Window, top to bottom (guidelines 5.4):
 
 | Part | Content |
@@ -500,6 +507,32 @@ after a restart because devices are opened at start.
   may be older than a change on the rig.
 - Changing the profile closes the engine and starts it again; not possible during a recording. Delete moves the file
   to `profiles/deleted`. `_acq.json` names the profile.
+
+## Parts in windows of their own
+
+- `gui/detach.py`: a right click on an image, a plot or a panel offers Detach. A part is every `Panel` and `ImagePanel` of the
+  pages, and what `mark()` names (traces, region, ROI bar). `detachable = False` on a class keeps it on its page: so do the
+  light tests on Devices, which go off when the page is left (or when the window of the whole page closes).
+- A whole page: right click in the list of pages. A note takes its number in the page stack; choosing the page in the list
+  brings its window to the front. A part of a page that is outside can still have a window of its own.
+- The widget itself moves into a `PartWindow`, so signals, live images and drawing go on as before; a note with a button to
+  put it back keeps its place in the layout. Closing the window puts it back. A part that is hidden (a channel that is not
+  shown) takes its window along.
+- Every such window says in words what the program is doing and shows the newest unacknowledged problem, because it may
+  cover the main window. It stays above the main window and is minimised with it.
+- A page with a part outside counts as seen (`detach.seen`): what it only does while it is open goes on.
+- `gui/snapping.py`: while a window is dragged or resized its edges snap (12 px at 100 %) to those of the other windows of
+  this program, the main one included, but not to the edges of the screen. It changes the rectangle in Windows' own
+  WM_MOVING and WM_SIZING messages. The invisible border that Windows adds is taken into account.
+  Windows side by side overlap by 2 px, because the line around each is see-through and looked like a gap.
+- `display.windows` lists which parts are out, where (screen coordinates without the frame, for normal, maximised or full
+  screen) and, if there are any, where the main window is. So the profile keeps the whole arrangement; moving a window is a
+  change of the profile that is saved with Update or when closing. With several setups in one window each has its own list,
+  without the main window.
+- The monitor of each window is saved too (maker, model, serial number, and where its corner was). The window opens on that
+  monitor, also when Windows has given it another place. If it is missing, or has no name (remote desktop), its
+  windows stay where they are as long as a monitor is there; otherwise they all move onto the nearest one by the same amount, so
+  that those side by side stay so. The saved place stays until the user moves the window.
 
 ## Long recordings in several files
 
@@ -779,3 +812,26 @@ The highest power in mW holds for the present wavelength, for the one the laser 
 recording does not start while a go-to is still under way, and a z series is over only when the stage is back.
 
 **To check on the rig**: `rigs/rig2-2p/TODO.md`, `rigs/rig4-2p/TODO.md`.
+
+## Auxiliary recorder (engine/auxrec/, gui/auxrec/, drivers/analog_in/)
+
+Port of AuxRec (LabVIEW, `recorder2.vi`, revision 687). Georg's constraints, 2026-12-23: a running buffer so that 1 s before the shutter
+signal is recorded; 1 s after it, both adjustable; no knowledge of what gives the signal; follower mode, with the stack ID from a file of the
+leader; files as before (`.lvd`). Song detection, playback, error handling and automatic restart of AuxRec are left out on purpose.
+
+- **Way of the data**: the board samples on its own clock into the memory of its driver (`buffer_s`, 60 s) → reader thread → queue (30 s) →
+  writer thread, which cuts and writes → finisher thread, which closes, names and describes the file. Unread samples are never overwritten: the
+  driver reports an error, listening ends, and what was read before is saved. The display has its own copy.
+- **Cutting** (`splitter.py`) counts samples only, no clock of the computer. First sample: `rise - pre`, last one: `fall + post - 1`. If the signal
+  rises again within `post`, both recordings get all their samples and overlap.
+- **Names** (`follower.py`): written as `aux_<date>_<time>.lvd` and renamed at the end; never over an existing file. The n-th rise of a
+  recording gets its n-th number. A rise less than 1 s after the last fall belongs to the same recording (widefield makes a gap of 10 ms). The
+  leader's file still names the last recording if the leader could not write it, so a recording that was seen before, also when
+  listening started, gives no number. Looking ends when the signal falls, as the file may be about the next recording after that.
+  A plain number (`ExpID.txt` of the LabVIEW programs) is read as well.
+- **`.lvd`**: big-endian doubles; samples per second, number of channels, start as the number YYYYMMDDhhmmss, input range in V; then the samples in
+  V, channels side by side. **`.ach`**: the `auxrec.` lines as in a file of AuxRec from 2023; its `mfb.` and `VR_controller.` lines are
+  missing, because those settings belong to other programs. `pyris.` lines are new: samples before the trigger, problems.
+- **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files
+  keeps the shutter open, so it has one auxiliary file, under the number of its first file.
+- Not run on a real board: `rigs/rig4-aux/TODO.md`.
