@@ -24,9 +24,11 @@ RIG_FOLDER = REPO_ROOT / "rigs"
 ENGINES = {
     "widefield": ("pyris.engine.engine:Engine", "pyris.gui.main_window:MainWindow"),
     "twophoton": ("pyris.engine.twophoton.engine:TwoPhotonEngine", "pyris.gui.twophoton.window:TwoPhotonWindow"),
+    "auxrec": ("pyris.engine.auxrec.engine:AuxRecEngine", "pyris.gui.auxrec.window:AuxRecWindow"),
     "fiber": None,
 }
-ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "fiber": "fibre photometry"}
+ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
+                "fiber": "fibre photometry"}
 
 
 @dataclass(frozen=True)

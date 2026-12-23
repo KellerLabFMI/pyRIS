@@ -89,3 +89,22 @@ def write_current(file, recording: str, setup: str, stack_ids: list[int]) -> Non
     write_text(file, json.dumps({"stack_ids": stack_ids, "recording": recording, "setup": setup,
                                  "written": datetime.datetime.now().astimezone().isoformat(timespec="milliseconds")},
                                 indent=1), safe=False)
+
+
+def read_current(file) -> dict | None:
+    """What write_current wrote, for a follower: {"stack_ids", "recording", ...}. None: the leader has not written it yet.
+    A file with only a number in it, as the LabVIEW programs write it, is understood too."""
+    file = Path(file)
+    try:
+        text = file.read_text(encoding="utf-8-sig").strip()
+    except FileNotFoundError:
+        if not file.parent.is_dir():
+            raise RuntimeError(f"The folder {file.parent} cannot be reached") from None
+        return None
+    if text.isdecimal():
+        return {"stack_ids": [int(text)], "recording": text}
+    try:
+        data = json.loads(text)
+        return {**data, "stack_ids": [int(n) for n in data["stack_ids"]], "recording": str(data["recording"])}
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError(f"{file.name} cannot be understood") from None

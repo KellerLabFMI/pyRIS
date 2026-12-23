@@ -21,6 +21,7 @@ from ..engine.twophoton.rois import load_rois, moved, save_rois
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
+from .detach import mark, seen
 from .image_panel import ImagePanel, RoiThumbnail, view_flip
 from .regions import SHAPES, dragged, next_name, reshaped, shape_buttons
 
@@ -32,6 +33,7 @@ KEEP_PERCENT = (100, 50, 25, 10, 5, 2, 1)  # of the frames; 1 % is the default
 class PlaybackPage(QtWidgets.QWidget):
     problem = QtCore.Signal(str)
     color_chosen = QtCore.Signal(str, str)  # channel, colour
+    opened = QtCore.Signal()  # a recording is shown; there may be new images and plots
 
     def __init__(self, engine, parent=None):
         super().__init__(parent)
@@ -238,14 +240,24 @@ class PlaybackPage(QtWidgets.QWidget):
     def showEvent(self, ev):
         super().showEvent(ev)
         self.timer.start(33)
+        self.look()
+
+    def look(self):
+        """The page was chosen: the list as it is now, and a new recording."""
         self.refresh()
         if self.engine.state not in ("recording", "calibrating"):
             self._open_newest()
 
     def hideEvent(self, ev):
         super().hideEvent(ev)
-        self._pause()
-        self.timer.stop()
+        if not seen(self):  # it goes on while a part of it is in its own window
+            self._pause()
+            self.timer.stop()
+
+    def seen_outside(self):
+        """A part went into its own window while another page is open."""
+        self.timer.start(33)
+        self.refresh()
 
     @staticmethod
     def _entry_key(e):
@@ -358,6 +370,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 panel.set_flip(*view_flip(self.engine.cfg))
                 for kind, words in zip(KINDS, ("mean", "ΔF/F")):
                     self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
+                    self.plots[k, kind].part_name = f"{m.suffix} {words}"
                     self.plots[k, kind].showAxis("bottom", k == n - 1)
         self._show_plots()
         place = rec.movies[0].sensor_region()
@@ -393,6 +406,7 @@ class PlaybackPage(QtWidgets.QWidget):
         else:
             self.status.set("ok", text)
         self._regions_changed()
+        self.opened.emit()
 
     def _show_plots(self):
         n = len(self._rec.movies) if self._rec else 0
@@ -416,7 +430,7 @@ class PlaybackPage(QtWidgets.QWidget):
         plot.scene().sigMouseClicked.connect(lambda ev, p=plot: self._plot_clicked(ev, p))
         if self.plots:
             plot.setXLink(self.plots[0, KINDS[0]])
-        self.plots[k, kind] = plot
+        self.plots[k, kind] = mark(plot, "Traces")
         self.cursors.append(cursor)
         self.plots_box.addWidget(plot, k, KINDS.index(kind))
         self.plots_box.setRowStretch(k, 1)
@@ -700,6 +714,9 @@ class PlaybackPage(QtWidgets.QWidget):
             w.setEnabled(not busy and self.engine.state != "recording")
 
     def _tick(self):
+        if not seen(self):  # its last part went back while another page is open
+            self._pause()
+            return self.timer.stop()
         for text in self.player.take_errors():
             self.problem.emit(text)
             if self._rec is None and not self.player.opening:

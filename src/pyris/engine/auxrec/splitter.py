@@ -1,0 +1,77 @@
+"""Cuts recordings out of the endless stream of samples: which samples belong to which recording is decided here only.
+
+A recording begins `pre` samples before the trigger channel goes high and ends `post` samples after it has gone low.
+Every rise is a recording of its own. If the signal rises again within the `post` samples, both get all their samples: the
+last ones of one recording are then also the first ones of the next.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+
+@dataclass(eq=False)
+class Part:
+    rise: int  # sample number since the start of listening
+    first: int  # first sample that belongs to it
+    follows: bool  # the signal was low only for a moment: next file of the same recording of the leader
+    whole: bool  # False: the signal was high already when listening started
+    fall: int | None = None
+    end: int | None = None  # first sample that does not belong to it any more
+    next: int = field(default=0)  # next sample to give out
+
+
+class Splitter:
+    def __init__(self, trigger: int, threshold: float, pre: int, post: int, gap: int):
+        """All times in samples. gap: a rise so soon after the last fall `follows`."""
+        self.trigger, self.threshold = trigger, threshold
+        self.pre, self.post = pre, post  # may be changed at any time
+        self.gap = gap
+        self.pos = 0
+        self._fall = None
+        self.open: list[Part] = []
+        self._high = None
+        self._last: np.ndarray | None = None
+
+    def feed(self, block: np.ndarray) -> list[tuple]:
+        """("start", part), ("fall", part), ("data", part, samples) and ("end", part), in the order in which to do them."""
+        out = []
+        level = block[:, self.trigger] > self.threshold
+        if not len(level):
+            return out
+        have = block if self._last is None else np.concatenate([self._last, block])
+        first = self.pos + len(block) - len(have)  # sample number of have[0]
+        if self._high is None:
+            self._high = bool(level[0])
+            if self._high:
+                self._start(out, 0, first, whole=False)
+        before = np.concatenate([[self._high], level[:-1]])
+        for i in np.flatnonzero(level != before):
+            at = self.pos + int(i)
+            if level[i]:
+                self._start(out, at, first)
+            else:
+                part = next(p for p in reversed(self.open) if p.fall is None)
+                part.fall, part.end = at, at + self.post
+                self._fall = at
+                out.append(("fall", part))
+        self._high = bool(level[-1])
+        self.pos += len(block)
+        for part in list(self.open):
+            end = self.pos if part.end is None else min(part.end, self.pos)
+            if end > part.next:
+                out.append(("data", part, have[part.next - first:end - first]))
+                part.next = end
+            if part.end is not None and self.pos >= part.end:
+                self.open.remove(part)
+                out.append(("end", part))
+        self._last = have[max(0, len(have) - self.pre):].copy()
+        return out
+
+    def _start(self, out, at, first, whole=True):
+        begin = max(first, at - self.pre)
+        part = Part(rise=at, first=begin, next=begin, follows=self._fall is not None and at - self._fall <= self.gap, whole=whole)
+        self.open.append(part)
+        out.append(("start", part))

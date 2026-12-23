@@ -1,0 +1,69 @@
+"""The files of a recording, as the LabVIEW program AuxRec writes them. calliopy reads them (load_lvd, parse_ach).
+
+.lvd  big-endian doubles. Four of them come first: samples per second, number of channels, start as the number
+      YYYYMMDDhhmmss, input range in volts. Then the samples in volts, all channels of one sample next to each other.
+.ach  text, `name = "value"` under [main], lines end in CR LF. The names were compared with a file of rig 2 from 2023.
+      The settings of the VR controller, which AuxRec also puts there, are missing: pyRIS does not know them.
+      Lines that begin with pyris. are new.
+"""
+
+from __future__ import annotations
+
+import datetime
+import os
+from pathlib import Path
+
+import numpy as np
+
+from ..savefile import write_text
+
+BIG = np.dtype(">f8")
+
+
+class LvdWriter:
+    def __init__(self, path, rate: float, channels: int, started: datetime.datetime, range_v: float):
+        self.path, self.channels, self.samples = Path(path), channels, 0
+        self._file = open(self.path, "xb")  # never over an older file
+        self._put(np.array([rate, channels, float(started.strftime("%Y%m%d%H%M%S")), range_v]))
+
+    def _put(self, values) -> None:
+        self._file.write(np.ascontiguousarray(values, dtype=BIG).tobytes())
+        self._file.flush()  # to Windows: safe if this program ends unexpectedly
+
+    def write(self, block: np.ndarray) -> None:
+        if block.ndim != 2 or block.shape[1] != self.channels:
+            raise ValueError(f"{block.shape} are not samples of {self.channels} channels")
+        self._put(block)
+        self.samples += len(block)
+
+    def close(self) -> None:
+        if not self._file.closed:
+            try:
+                self._file.flush()
+                os.fsync(self._file.fileno())
+            finally:
+                self._file.close()
+
+
+def write_ach(path, cfg: dict, rate: float, stack_id: int | None, computer: str, extra: dict) -> None:
+    a = cfg["analog_in"]
+    lines = ["[main]"]
+
+    def put(name, value):
+        lines.append(f'{name} = "{_plain(value)}"')
+    for n, c in enumerate(cfg["channels"]):
+        put(f"auxrec.channel{n}", c["name"])
+        for key in ("values", "key", "description"):
+            put(f"auxrec.channel{n}.{key}", c.get(key) or "")
+        put(f"auxrec.channel{n}.physical_channel", f"{a['device']}/{c['input']}")
+    put("auxrec.dynamicRange", f"{float(a['range_v']):g}")
+    put("auxrec.scanrate", f"{rate:.10g}")
+    put("auxrec.pcname", computer)
+    put("auxrec.expid", "" if stack_id is None else stack_id)
+    for name, value in extra.items():
+        put(f"pyris.{name}", value)
+    write_text(path, "\r\n".join(lines) + "\r\n", newline="")
+
+
+def _plain(value) -> str:
+    return " ".join(str(value).replace('"', "'").split())

@@ -20,6 +20,7 @@ rig so far.
 | rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](rigs/rig2-2p/TODO.md) |
 | rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](rigs/rig4-2p/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](rigs/rig8-wf-2c/TODO.md) |
+| rig4-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs to be checked | [list](rigs/rig4-aux/TODO.md) |
 | rig8-fiber | fibre photometry | not written yet | cannot start | [list](rigs/rig8-fiber/TODO.md) |
 
 ## Start
@@ -173,6 +174,24 @@ What differs from the widefield window:
 ![Opto stimulation of the whole field](docs/screenshots/twophoton_opto.png)
 ![A reference found again, with the suggested move](docs/screenshots/twophoton_find_reference.png)
 
+# The auxiliary recorder
+
+For the signals that belong to a recording but are not images: running, visual flow, perturbations and so on. It takes the place of
+the LabVIEW program AuxRec, and runs beside whatever starts the recordings (the leader: two-photon or widefield imaging, an EEG
+or ephys recorder), on the same computer or on another one. Not yet run on a real board.
+
+    uv run pyris --rig rig4-aux --simulate
+
+![Auxiliary recorder](docs/screenshots/auxrec_record.png)
+
+- It listens to all channels all the time. When the shutter signal rises it records, from 1 s before that moment until 1 s after the
+  signal has fallen. Both times are set in the window. The channels are on the Channels page.
+- Files: `S1-T<stack ID>.lvd` and `.ach`, as AuxRec wrote them.
+- The stack ID is the one of the leader, read from its file (`current_stack_id_file`, see [Stack IDs](#stack-ids)). If there is no
+  new number, the recording is kept as `aux_<date>_<time>`, with a message that stays until it is acknowledged.
+- Each rise of the signal is one recording, so each file of a long widefield recording gets its own auxiliary file. The seconds
+  before and after overlap; nothing is missing between them.
+
 # The widefield engine
 
 - one or two cameras (pco.edge 4.2, pco.panda or Photometrics Prime 95B): one channel per camera, or two channels on one camera
@@ -223,6 +242,11 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   The profile button in the top bar updates it, saves the present settings under a new name, or changes to
   another profile (the devices are then opened again). Closing asks when settings were changed. Mouse ID,
   notes and the stimulation plan are never part of a profile. `uv run pyris --profile NAME` skips the question.
+- **Windows of their own**: a right click on an image, a plot or a panel offers Detach, and so does one on a page in
+  the list on the left. Any number of them can be out, in any size, maximised or full screen (F11, Esc goes back), on any
+  monitor. The arrow into the frame, or closing the window, returns it to its place. Windows that come close snap to each
+  other or to the main window. The profile keeps which ones are out, where and on which monitor, and opens them there again.
+  If that monitor is missing, they open on one that is there.
 - **Long recordings** are split into files of 5 min (Settings, Storage), each with its own stack ID, without a gap
   between them. If a finished file has an error or more than 1 % lost frames, the recording ends. Finished files can
   be played while the next ones are recorded; playback pauses whenever the recording needs the time.
