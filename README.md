@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Acquisition software for the lab's imaging setups: widefield, fibre photometry and two-photon.
+Python data acquisition interface across all setups of the lab: widefield, two-photon, fibre photometry and auxiliary signals.
 
 One program for all of them. Every device has its own driver, every setup its own folder, and the program finds by
 itself which setup it is on and which hardware is there. **Working now: the widefield and the two-photon engine.** The fibre
