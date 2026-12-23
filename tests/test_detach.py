@@ -92,6 +92,7 @@ def start(tmp_path):
         if w in w.open_windows:
             w._may_close = True
             w.close()
+        w.deleteLater()  # PySide6 keeps a window that was only closed, and each one more makes the next slower to open
     _pump(app, 0.05)
 
 

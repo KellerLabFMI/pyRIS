@@ -517,7 +517,7 @@ after a restart because devices are opened at start.
 - A page with a part outside counts as seen (`detach.seen`): what it only does while it is open goes on.
 - `gui/snapping.py`: while a window is dragged or resized its edges snap (12 px at 100 %) to those of the other windows of
   this program, the main one included, but not to the
-  edges of the screen (Shreyas). It changes the rectangle in Windows' own
+  edges of the screen. It changes the rectangle in Windows' own
   WM_MOVING and WM_SIZING messages. The invisible border that Windows adds is taken into account.
 - `display.windows` lists which parts are out, where (screen coordinates without the frame, for normal, maximised or full
   screen) and, if there are any, where the main window is. So the profile keeps the whole arrangement; moving a window is a
