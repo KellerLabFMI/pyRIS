@@ -317,6 +317,7 @@ def test_profile_keeps_the_windows_and_opens_them_again(start):
     assert w._profile_changed()
     assert w._store_profile("Anna") and not w._profile_changed()
     places = [p.window().geometry() for p in w.panels]
+    main = w.geometry()  # read back: from one screen to another of a different scale Qt can be a few px off
     assert places[0] == QRect(100, 120, 500, 400)
     assert all("monitor" in x for x in w.cfg["display"]["windows"])
     w._store_profile("Bert")  # another user, with nothing taken out
@@ -332,7 +333,7 @@ def test_profile_keeps_the_windows_and_opens_them_again(start):
     w = start("Anna")
     w.pump()
     assert [p.window().geometry() for p in w.panels] == places and len(w.detach.out) == 3
-    assert w.geometry() == QRect(40, 60, 1400, 900)
+    assert w.geometry() == main
     assert not w._profile_changed()  # opening it is no change
     w.panels[0].window().move(300, 300)
     w.pump()
