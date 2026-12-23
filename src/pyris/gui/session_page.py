@@ -189,11 +189,11 @@ class SessionPage(QtWidgets.QWidget):
             self.experimenter.addItem(info["experimenter"])
         stored["experimenters"] = names
         self.engine.session = dict(info)
+        self._dirty()
         try:
             self.engine.save_settings()
-        except Exception:
-            pass
-        self._dirty()
+        except Exception as error:
+            self.current.set("warning", f"Used for the recordings from now on, but not kept for the next start: {error}")
 
     # ------------------------------------------------------------------ table
     def add_failed(self, error: str):

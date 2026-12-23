@@ -4,7 +4,10 @@ Acquisition software for the lab's imaging setups: widefield, fibre photometry a
 
 One program for all of them. Every device has its own driver, every setup its own folder, and the program finds by
 itself which setup it is on and which hardware is there. **Working now: the widefield and the two-photon engine.** The fibre
-photometry engine is not written yet. Everything has been tested with simulated devices only, nothing on a rig so far.
+photometry engine is not written yet. Everything has been tested with simulated devices only, on Windows and Linux; nothing on a
+rig so far.
+
+**[Screenshot library](https://claude.ai/artifact/5m3kWZwCQPbDZN8vHnHeM8)**: pictures of every page and feature, for widefield and two-photon.
 
 ## Setups
 
@@ -66,7 +69,8 @@ serial numbers of two equal cameras (otherwise nothing tells which one sees whic
 - **New setup**: a folder in `rigs/` with `rig.yaml` and `TODO.md`. With `ready: false` it only runs simulated, so outputs
   whose wiring nobody has entered are never switched.
 
-Settings, profiles, session and galvo calibration made on a setup are kept in its folder and not in git.
+Settings, profiles, session and galvo calibration made on a setup are kept in its folder and not in git. The filters entered on the
+Optics page are in `optics.yaml` of the setup. This file is made at the first change and can be committed.
 
 # The two-photon engine
 
@@ -74,7 +78,7 @@ For rig2-2p and rig4-2p: a resonant scanner, two PMTs read by an NI FPGA card, a
 637 nm opto laser. 750 x 400 pixels, 2 channels at 60 Hz (that needs the 12 kHz scanner).
 
 `uv run pyris --rig rig2-2p --simulate` shows it with simulated tissue. The window is laid out like the widefield one: same
-images with LUTs and pseudocolours, ROIs, dF/F or mean traces, live view during a recording, playback and session pages.
+images with LUTs and pseudocolours, ROIs, ΔF/F or mean traces, live view during a recording, playback and session pages.
 What both windows share (top bar, problem strip, profiles, contrast) is described [below](#look).
 
 **Not yet run on a microscope.** The drivers were written from the published version (2020) of the present LabVIEW
@@ -88,6 +92,9 @@ What differs from the widefield window:
 - **Laser and detectors**: PMT 1 (ch525) and PMT 2 (ch610). The channel in brackets also ends the file names; both names are in
   Settings, *Detectors*, and change after a restart. Wavelength and shutter of the tuneable laser, laser power (half-wave plate on a rotation stage, or
   a Pockels cell), gain and on/off of each PMT, power of the opto laser. Too much power or gain is refused, not reduced.
+- **Flip** (Settings, *Image view*): shows the images of both PMTs mirrored, left to right or top to bottom. **Only the view changes, never
+  the saved files.** ROIs, thumbnail, playback, the map of the locations and the arrows of the stage follow the view, and "View flipped"
+  stands above each image.
 - **Optics**: the page of the widefield setups for this kind of microscope: primary dichroic, infrared blocker, splitter and emission
   filter of each PMT, two-photon spectra, a light path that shows what is lit now, and an assessment of excitation at the present
   wavelength (or one to plan with), collection, crosstalk, and what of the imaging and the opto laser reaches the PMTs. The filters
@@ -102,6 +109,11 @@ What differs from the widefield window:
 - **Acquisition**: time series, z series, or both (whole stacks repeated, or a time series at each depth), with 1 to 4 piezo
   layers. Start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the
   depth. Long recordings continue in a new file after 5 minutes, or the time you enter.
+- **At several locations**: a table under the images with one line for each saved location. Tick those to record at and give each its own
+  recording (time series, z series, repeated stacks, or a time series at each depth) with its duration or z start and stop, laser power and
+  PMT gain; `15 to 25` follows the depth. z start and z stop are buttons: *Go to* the location, move to the depth, press the button. If the stage
+  is not at that location, the program says so and asks first. *Record* sends the stage to one after the other, for as many rounds as you like. Each place gets
+  its own stack ID and files, and its `.ini` and `_acq.json` say which location it is and where it lies.
 - **Piezo and lines**: number of piezo layers, amplitude (volts from the first to the last layer) and offset (volts of the first
   layer; with one layer the piezo is off and stands there). Volts outside the limits of the setup are refused. *Line offset* brings the
   two scan directions in line, by hand or with *Measure*, also during live view.
@@ -124,6 +136,15 @@ What differs from the widefield window:
   this move and measures again. If no place is clearly the right one it says so. Once the reference is found, all other
   places of that file (its locations, its ROIs, the other recordings of that mouse and day) can be gone to directly.
   *Calibrate* is needed once: it measures how the image moves with the stage.
+- **Laser power at the sample**: put a power meter under the objective and press *Measure* on the Laser power page, usually once on a day of
+  recordings. The power goes up in steps of 5 % (the first step can be 20 % at most, to protect the sensor). A Thorlabs meter (the lab has a PM100D) is read directly, otherwise you type each reading. The log has every
+  measurement with date, time, wavelength and meter. From then on the program shows mW, saves them with every recording and refuses more than the limit
+  for animals (`power.max_power_mw`, now 75 mW). The Acquire page says when the power was not measured today.
+- **PSF** (point spread function): with fluorescent beads of a known size, for a later deconvolution. *Show beads* scans a field that is 8 times
+  smaller, *Measure PSF* takes a stack in fine z, finds the beads that lie alone and fits their width in x, y and z, with the size
+  of the bead taken out. Each measurement is stored at once with its images, an averaged PSF as TIFF (opens in ImageJ with its size in µm) and as `.bin`, and all
+  settings. The page has a log of all measurements and says when the last one was made; every recording names the PSF that was
+  valid for it in its `_acq.json`.
 - **Recording comes first**: live images and traces pause when frames wait to be saved; only the display skips frames. In the
   simulation 40 s at 60 Hz with all processor cores busy lost no frame.
 - **Safety**: the shutter closes and the scanner parks on stop, on an error, when no image comes for 3 s, and when the program
@@ -135,7 +156,7 @@ What differs from the widefield window:
 
 # The widefield engine
 
-- one or two cameras (pco.edge 4.2, Camera Link), each with its own excitation LED
+- one or two cameras (pco.edge 4.2, pco.panda or Photometrics Prime 95B): one channel per camera, or two channels on one camera
 - TTL-controlled LEDs (up to 1 kHz)
 - optional opto laser (Coherent OBIS, or any laser with a TTL input) aimed by a Thorlabs galvo scan head
 - one NI board as the master clock for every camera trigger, LED, laser pulse and galvo sample
@@ -149,8 +170,9 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
 - **Top bar**: what the program is doing, in words: "Idle", "Live, not saving", "Recording" with the
   file name and a counter of saved frames that goes up, then "Saved" or "Saved with N frames lost".
 - **Problem strip**: every error and every data problem (lost frames, a refused start, a device
-  error) appears here in red and stays until you press Acknowledge. Red is used for nothing else.
-- **Main buttons**: Record (the only highlighted button), Live, Stop, Snapshot.
+  error, settings that could not be saved) appears here in red and stays until you press Acknowledge. Red is used for
+  nothing else.
+- **Main buttons**: Record (the only highlighted button; also during Live, which it ends first), Live, Stop, Snapshot.
 - **Pages**, chosen with the icons on the left (rest the mouse on one for its name; the button above them
   or Ctrl+B shows the names): Acquire, Playback, Opto stimulation, Calibration, Optics, Session, Devices,
   Settings.
@@ -191,9 +213,9 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   (530 MB/s) and both alternating modes are well below the limit. Settings, Storage, "Speed of one drive".
 - **Contrast**: drag the two edges on the histogram for black and white, and the handle on the curve between them for the
   gamma (up brightens dark parts, double click for a straight curve). Display only.
-- **dF/F images**: Playback, Images, "dF/F" shows every pixel divided by its median over the recording (baseline 1).
+- **ΔF/F images**: Playback, Images, "ΔF/F" shows every pixel divided by its median over the recording (baseline 1).
 - Settings, Display: show playback when a recording has ended (off by default).
-- Stop during a recording asks "Stop recording?" first (Keep recording, or Stop).
+- Stop during a recording asks "Stop recording?" first (Keep recording, or Stop recording).
 
 There is one look, the lab style (dark grey, sky-blue accent, Source Sans 3 and JetBrains Mono, which
 come with `labstyle/`). To change it, change it in the lab-standards repo and copy the folder again;
@@ -201,13 +223,15 @@ never edit `labstyle/` here. Images are shown in the colour of their channel (ch
 
 ![Acquire while recording](docs/screenshots/acquire_rec.png)
 ![Playback with regions and traces](docs/screenshots/playback.png)
-![Playback as dF/F images](docs/screenshots/playback_dff.png)
+![Playback as ΔF/F images](docs/screenshots/playback_dff.png)
 ![A problem stays until acknowledged](docs/screenshots/problem.png)
 ![Session](docs/screenshots/session.png)
 ![Devices](docs/screenshots/devices.png)
 ![Settings](docs/screenshots/settings_1_cameras.png)
 
 `uv run python tools/screenshots.py` makes these and pictures of all other pages, with simulated devices (all in `data/screenshots`).
+With a folder behind it, the pictures go only there; `--parts` takes some of them. The [screenshot library](https://claude.ai/artifact/5m3kWZwCQPbDZN8vHnHeM8)
+shows them all.
 
 ### Several setups in one window
 
@@ -241,7 +265,7 @@ Each setup has its own board, so they start within about a second of each other 
 | Feature | Where |
 |---|---|
 | Exposure, frame rate, binning 1x1 / 2x2 / 4x4 | left panel, "Imaging timing" |
-| Enforce exposure or frame rate; the other one is set to its computed maximum | "Enforce" |
+| Enforce exposure or frame rate; the other one is set to its computed maximum | "Exposure" or "Frame rate" in "Imaging timing" |
 | Simultaneous, minimal-crosstalk and sequential modes, with a to-scale timing diagram | "Mode" |
 | Recording ROI drawn on the live image, snapped to what the camera accepts | "Recording region" |
 | Live view with the real timing (board-triggered, LEDs alternating) | Live |
@@ -250,18 +274,18 @@ Each setup has its own board, so they start within about a second of each other 
 | Recording to the lab `.wid` / `.wii` format, no frame drops, checked by the camera frame counter | Record |
 | Online compression in the background (never slows acquisition), or afterwards | "Recording" |
 | Opto targets (point, circle, rectangle) drawn on the camera image on the Opto page: live frame, or a max / mean projection of the last seconds (Hold keeps it while placing) | "Opto stimulation" page |
-| Stimulation sequence planned before the start: times, targets, pulses, power, repeats; sequence generator (sequential or random blocks) | "Opto stimulation" tab |
+| Stimulation sequence planned before the start: times, targets, pulses, power, repeats; sequence generator (sequential or random blocks) | "Opto stimulation" page |
 | Digital output high while a recording acquires, low once it is complete (or stopped) | `board.acquisition_active_line` |
 | Recording trigger for an auxiliary program: high during a recording, with a 10 ms drop before each new file | `board.recording_trigger_line` (port0/line6) |
 | Every output switched by hand to test wiring and light sources | Devices page, "Test outputs" |
 | Galvo calibration with a fluorescent slide: galvo volts ↔ camera pixels, plus camera-to-camera registration | "Calibration" page |
-| Click on the image to aim the galvos; test pulse on a target | both tabs |
-| Channels: separate cameras (one channel each), a single channel, or one camera with LEDs multiplexed frame by frame (one .wid per channel, with a warning about the shared emission filter) | "Channels" in "Imaging timing" |
-| Optics: filters and dichroics of each microscope (bands, edges, blocking, or measured CSV), light paths per LED and camera, fluorophore / opsin spectra (built-in approximations, measured ones from FPbase, or an imported CSV) and an assessment of excitation, collection, crosstalk, excitation and laser bleed-through, and opsin activation | "Optics" tab, `optics.yaml` of the setup |
-| Light-path diagram of the microscope, drawn upright, with draggable elements saved per microscope (beams in the colour they carry, transmission curve on each element) and a spectrum explorer to overlay any dye, LED, filter, camera path or the laser, linear or log; "Find on FPbase…" searches the proteins and dyes of [fpbase.org](https://www.fpbase.org) and adds their measured spectra, which are kept in `config/spectra` for use without internet; a click on a name in a legend hides or shows its curve | "Optics" tab, "Light path" and "Spectrum explorer" |
+| Click on the image to aim the galvos; test pulse on a target | both pages |
+| Channels: separate cameras (one channel each), a single channel, or one camera with LEDs multiplexed frame by frame (one .wid per channel, with a warning about the shared emission filter) | left panel, "Channels" |
+| Optics: filters and dichroics of each microscope (bands, edges, blocking, or measured CSV), light paths per LED and camera, fluorophore / opsin spectra (built-in approximations, measured ones from FPbase, or an imported CSV) and an assessment of excitation, collection, crosstalk, excitation and laser bleed-through, and opsin activation | "Optics" page, `optics.yaml` of the setup |
+| Light-path diagram of the microscope, drawn upright, with draggable elements saved per microscope (beams in the colour they carry, transmission curve on each element) and a spectrum explorer to overlay any dye, LED, filter, camera path or the laser, linear or log; "Find on FPbase…" searches the proteins and dyes of [fpbase.org](https://www.fpbase.org) and adds their measured spectra, which are kept in `config/spectra` for use without internet; a click on a name in a legend hides or shows its curve | "Optics" page, "Light path" and "Spectrum explorer" |
 | The light path follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters open or closed (optional automatic or manual shutters on board lines), cameras live or recording | "Light path", `shutters:` in `rig.yaml` |
 | Lab GUI style (`labstyle/`), state in words in the top bar, problem strip | whole window |
-| Pseudocolour for each channel (default ch525 green, ch610 red), the same in live, recording, playback and opto; the recording ROI fills the view, with one grey full-frame thumbnail for all channels at the bottom right | colour button above each image |
+| Pseudocolour for each channel (default ch525 green, ch610 red), the same in live, recording, playback and opto; the recording ROI fills the view, with one grey full-frame thumbnail for all channels at the bottom right | colour button beside the histogram |
 | Session details saved with every recording; today's recordings | Session page |
 | Every frame matched to the trigger that started it, from the cameras' exposure outputs counted by the board: an ignored trigger or a lost frame gets a marked blank frame, so frames keep their time and multiplexed channels never swap | `board.camera_exposure_in` |
 | Device status and the log | Devices page |
@@ -352,11 +376,19 @@ Two-photon (one pair of `.bin` and `.ini` per channel, the format of the present
 | File | Content |
 |---|---|
 | `_ch525.bin`, `_ch610.bin` | movies, with the lines of the flyback |
-| `_ch525.ini`, `_ch610.ini` | settings, existing keys as before; those of pyRIS start with `pyris.` |
+| `_ch525.ini`, `_ch610.ini` | settings, existing keys as before; those of pyRIS start with `pyris.`: also the stage position, the location if it was one of several, and whether the view was flipped (the pixels in the file never are) |
 | `_acq.json` | everything: plan, depths, laser power and gain, stage positions, devices, result of the frame checks |
 | `_frames.csv` of each movie | only when frames were lost: which ones. A blank frame is in the place of each, so the times stay right |
 | `_rois.json`, `_ref_ch525.png`, `_ref_ch610.png` | ROIs, saved locations and stage position; the mean image of each channel (and piezo layer) as 16-bit PNG |
 | `_stim.csv`, `_opto.yaml` | only with opto stimulation: every pulse with its time, frame and line; the plan |
+
+A PSF measurement has a folder of its own, `data/psf/<date>_<time>` (Settings, *PSF*): `psf_measured.tif` (average of the beads, still with the
+size of the bead in it), `psf_fitted.tif` (the fitted Gaussian, without it), `stack_<channel>.tif` (the raw images) and `psf.json`.
+The two PSFs are also there as `.bin` with an `.ini`, one frame per depth, for `load_bin`: whole numbers, which divided by `pyris.scale` give the values of the TIFF. `psf_log.csv` beside
+them has one line per measurement.
+
+Measured laser powers are in `data/laser_power` (Settings, *Power meter*): one `.json` per measurement, and `laser_power_log.csv` with a line for every
+reading: date and time, wavelength, percent, mW.
 
 Compress widefield movies afterwards, or restore a `.wid`:
 

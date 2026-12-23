@@ -29,6 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .savefile import replace
 from .widfile import HEADER, WidReader, WidWriter, read_wii
 
 
@@ -117,7 +118,7 @@ def compress_wid(wid_path, out_path=None, codec: str = "zstd", level: int = 3, f
             if progress:
                 progress(done)
         ds.attrs["n_frames"] = done
-    os.replace(tmp, out_path)
+    replace(tmp, out_path)
     return out_path
 
 

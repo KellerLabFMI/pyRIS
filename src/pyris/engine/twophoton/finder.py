@@ -11,22 +11,15 @@ the last part of every move here comes from the same side.
 
 from __future__ import annotations
 
-import itertools
-import queue
-import threading
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
-from .register import ANGLES, Comparer, Match, Picture, best_depth, find, move_for, turned
+from .register import ANGLES, Comparer, Match, Picture, best_depth, move_for, turned
 from .rois import load_rois
-from .stage import Location
-
-
-class Cancelled(Exception):
-    pass
+from .stage import Location, depth
+from .stagejob import Cancelled, StageJob, pixel_um
 
 
 @dataclass
@@ -62,18 +55,20 @@ class Anchor:
         return {a: self.now[a] + v for a, v in d.items() if a in self.now}
 
 
-class Finder:
+def deeper(record: dict, by: float) -> dict:
+    """What is recorded at a place (tour.py), with its z series moved by this."""
+    return {**record, **{k: record[k] + by for k in ("start_um", "stop_um") if record.get(k) is not None}}
+
+
+class Finder(StageJob):
+    TITLE = "Finding the reference"
+
     def __init__(self, engine):
-        self.e = engine
-        self.busy = ""  # what it is doing, in words
+        super().__init__(engine)
         self.result: Suggestion | None = None
-        self.error = ""
         self.anchor: Anchor | None = None
         self.file: dict | None = None  # of the reference: load_rois, with "path"
-        self._ids = itertools.count(1)
         self._others: list = []
-        self._thread = None
-        self._cancel = threading.Event()
 
     # ------------------------------------------------------------------ reference
     def set_file(self, path, found: dict) -> None:
@@ -98,9 +93,6 @@ class Finder:
         layer = min(self.e.layer, len(stacks[0]) - 1)
         return Picture.of([s[layer] for s in stacks], f["roi"])
 
-    def _skip(self) -> int:
-        return int(self.e.cfg["scan"]["flyback_lines"])
-
     @property
     def px_per_um(self):
         """How the image moves with the stage; None: to be measured first."""
@@ -111,7 +103,7 @@ class Finder:
 
     def um_per_px(self) -> list | None:
         m = self.px_per_um
-        return None if m is None else [round(float(v), 4) for v in np.linalg.norm(np.linalg.inv(m), axis=0)]
+        return None if m is None else pixel_um(m)
 
     # ------------------------------------------------------------------ places of the file
     def _other_files(self) -> list:
@@ -135,7 +127,7 @@ class Finder:
             return []
         at = f["stage"]["position"]
         out = [Location(f["path"].name.removesuffix("_rois.json"), at, f["saved"][:16])]
-        out += [Location(d["name"], d["at"], d.get("saved", ""), d.get("mouse", "")) for d in f["stage"].get("locations") or []]
+        out += [Location(d["name"], d["at"], d.get("saved", ""), d.get("mouse", ""), None, d.get("record") or {}) for d in f["stage"].get("locations") or []]
         out += [Location(*x) for x in self._others]
         m = f["stage"].get("px_per_um") or (None if self.px_per_um is None else self.px_per_um.tolist())
         if m is not None and "x" in at and "y" in at:
@@ -145,7 +137,8 @@ class Finder:
                 out.append(Location(f"ROI {r.name}", {**at, "x": at["x"] + float(x), "y": at["y"] + float(y)}, f["saved"][:16]))
         if self.anchor is None:
             return out
-        return [Location(p.name, self.anchor.present(p.at), p.saved, p.mouse) for p in out]
+        return [Location(p.name, at, p.saved, p.mouse, None, deeper(p.record, depth(at) - depth(p.at)))
+                for p, at in ((p, self.anchor.present(p.at)) for p in out)]
 
     def to_go(self) -> dict:
         """From the present position to the place that was measured, in µm. It gets smaller while the stage moves there."""
@@ -162,102 +155,16 @@ class Finder:
             self.anchor = Anchor(dict(saved), dict(now), float(angle), self._key(self.file))
 
     # ------------------------------------------------------------------ jobs
-    def cancel(self) -> None:
-        self._cancel.set()
-
-    def join(self, timeout=None) -> None:
-        if self._thread is not None:
-            self._thread.join(timeout)
-
     def _begin(self, words, do, *args) -> None:
-        if self.busy:
-            raise RuntimeError(f"{self.busy}: wait, or press Stop.")
+        self._possible()
         e = self.e
-        if e.state == "recording":
-            raise RuntimeError("Not possible during a recording.")
-        e._not_calibrating()
-        e._need("scanner", "digitizer", "stage")
         if not {"x", "y"} <= set(e.position()):
             raise RuntimeError("The stage has no x and y axis.")
         if e.state == "idle":
             e.start_live()
-        elif e.state != "live":
-            raise RuntimeError(f"Not possible now ({e.state}).")
-        e._way = None
-        self.busy, self.error = words, ""
-        self._cancel = threading.Event()
-        self._job = e.job
-        self._thread = threading.Thread(target=self._run, args=(do, *args), name="finder", daemon=True)
-        self._thread.start()
-
-    def _run(self, do, *args) -> None:
-        try:
-            do(*args)
-        except Cancelled:
-            self.error = "Stopped."
-            self.e.links["stage"].do(lambda d: d.stop())
-        except Exception as error:
-            self.error = str(error) or type(error).__name__
-            self.e._msg(f"Finding the reference: {self.error}", "ERROR")
-        finally:
-            self.busy = ""
-
-    def _cancelled(self) -> bool:
-        return self._cancel.is_set() or self._job["stop"].is_set()
-
-    def _grab(self, frames: int) -> list[Picture]:
-        """Two pictures from frames taken from now on: the even and the odd ones."""
-        e, scan, number = self.e, self._job["scan"], next(self._ids)
-        e.commands.put(("grab", {"number": number, "frames": frames, "layer": e.layer,
-                                 "skip": max(1, int(e.cfg["zseries"]["settle_frames"]))}))
-        end = time.monotonic() + 20 + 3 * frames / scan.rate_hz
-        while time.monotonic() < end:
-            if self._cancelled():
-                raise Cancelled
-            try:
-                _, kind, data = e._steps.get(timeout=0.1)
-            except queue.Empty:
-                continue
-            if kind == "grabbed" and data["number"] == number:
-                return [Picture.of(x, scan.roi, self._skip()) for x in data["halves"]]
-        raise RuntimeError("no images came")
-
-    @staticmethod
-    def _both(halves) -> Picture:
-        a, b = halves
-        return Picture((a.images + b.images) / 2, a.x0, a.y0)
-
-    def _to(self, target: dict, from_side: bool = True) -> dict:
-        """There, the last part always towards larger numbers (for z: from above). Returns where the stage says it is."""
-        e = self.e
-        target = {a: float(v) for a, v in target.items()}
-        play = float(e.cfg["stage"]["backlash_um"])
-        e.links["stage"].driver.check(target)
-        if from_side and play:
-            before = {}
-            for a, v in target.items():
-                low = e.cfg["stage"]["axes"][a].get("min")
-                before[a] = v - play if low is None else max(float(low), v - play)
-            if "z_fine" in before:  # up first
-                self._wait({"z_fine": before.pop("z_fine")})
-            if before:
-                self._wait(before)
-        sideways = {a: v for a, v in target.items() if not a.startswith("z")}
-        for step in (sideways, {a: v for a, v in target.items() if a not in sideways}):
-            if step:
-                self._wait(step)
-        last = None  # until it stands still
-        for _ in range(100):
-            at = e.links["stage"].do(lambda d: d.position(), quiet=True).result(timeout=10)
-            if last is not None and all(abs(at[a] - last[a]) < 0.05 for a in target):
-                break
-            last = at
-            time.sleep(0.02)
-        return at
-
-    def _wait(self, step) -> None:
-        if not self.e._move_and_wait(step, self._cancelled):
-            raise Cancelled
+        elif e.job["scan"].zoom != 1:
+            raise RuntimeError("Live view shows the small field for beads (PSF page). Stop it first.")
+        self._start(words, do, *args)
 
     # ------------------------------------------------------------------ how the image moves with the stage
     def calibrate(self) -> None:
@@ -265,45 +172,11 @@ class Finder:
 
     def _calibrate(self) -> None:
         e = self.e
-        by, home = float(e.cfg["stage"]["calibration_um"]), e.position()
-        frames = max(20, int(self._job["scan"].rate_hz / 2))
-        columns = []
-        try:
-            for a in ("x", "y"):
-                at, pictures = [], []
-                for d in (-by, 0.0, by):
-                    p = self._to({a: home[a] + d}, from_side=not pictures)
-                    at.append(p[a])
-                    pictures.append(self._both(self._grab(frames)))
-                shifts = [np.zeros(2)]
-                for p in (pictures[0], pictures[2]):
-                    m = find(pictures[1], p, turn=False)
-                    if not m.clear:
-                        raise RuntimeError("the images show too little to measure how they move. Go to a place with bright cells, "
-                                           "or average more light.")
-                    shifts.append(m.shift)
-                low, high = shifts[1] / (at[0] - at[1]), shifts[2] / (at[2] - at[1])
-                if np.hypot(*(high - low)) > 0.06 * np.hypot(*(high + low)) / 2:
-                    raise RuntimeError(f"the image does not move evenly with {a}: {np.hypot(*low):.3f} and "
-                                       f"{np.hypot(*high):.3f} pixels per µm. Check the stage, then try again.")
-                columns.append((shifts[2] - shifts[1]) / (at[2] - at[0]))
-                self._to({a: home[a]})
-        except BaseException:
-            if not self._cancelled():
-                self._go_home(home, ("x", "y"))
-            raise
-        m = np.column_stack(columns)
-        if abs(np.linalg.det(m)) < 0.2 * np.prod(np.linalg.norm(m, axis=0)):
-            raise RuntimeError("x and y move the image in the same direction. Check the axes of the stage.")
-        e.map.set_calibration(m, home.get("rotation", 0.0))
+        by, turn = float(e.cfg["stage"]["calibration_um"]), e.position().get("rotation", 0.0)
+        m = self._px_per_um((by, by), max(20, int(self._job["scan"].rate_hz / 2)))
+        e.map.set_calibration(m, turn)
         size = self.um_per_px()
         e._msg(f"The image moves with the stage as measured: a pixel is {size[0]:.3f} x {size[1]:.3f} µm")
-
-    def _go_home(self, home, axes) -> None:
-        try:
-            self.e.links["stage"].do(lambda d: d.move_to({a: home[a] for a in axes if a in home}))
-        except Exception:
-            pass  # the first error is the one that is told
 
     # ------------------------------------------------------------------ where is the reference?
     def measure(self, range_um: float) -> None:

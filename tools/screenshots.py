@@ -1,13 +1,15 @@
 """Take the pictures of the program again, as it is now.
 
-    uv run python tools/screenshots.py [output folder]
+    uv run python tools/screenshots.py [output folder] [--parts name,name]
 
 Run it after every visible change of the GUI. It uses the real window with simulated devices, in the
 folder data/_screenshots (removed at the end): no device, no setting of this PC and no recording is touched.
 All pictures go to data/screenshots, which is not in git; those that the README shows also to docs/screenshots.
-Takes about 5 minutes.
+Takes about 8 minutes; --parts makes only some of the pictures (see PARTS), in a folder of its own, so that two runs can
+go side by side. QT_SCALE_FACTOR=2 gives pictures with twice as many pixels.
 """
 
+import argparse
 import os
 import re
 import shutil
@@ -255,7 +257,7 @@ def playback(p: Program) -> None:
     page._go(130)
     page.region_table.selectRow(1)
     p.shot("playback")
-    page.show_images.setCurrentIndex(page.show_images.findText("dF/F"))
+    page.show_images.setCurrentIndex(page.show_images.findText("ΔF/F"))
     until(lambda: page.panels[0].kind == "dff" and page.player.median_progress() is None, "the median image")
     p.shot("playback_dff")
     page.show_images.setCurrentIndex(0)
@@ -558,7 +560,7 @@ def four_setups(shots: Path) -> None:
 class TwoPhoton:
     """One start of a two-photon setup with simulated tissue. The mouse may lie a little differently at the next start."""
 
-    def __init__(self, shots: Path, tissue=(0, 0, 0, 0)):
+    def __init__(self, shots: Path, tissue=(0, 0, 0, 0), change=lambda rig: None):
         from pyris.engine.config import load_config
         from pyris.engine.twophoton.engine import TwoPhotonEngine
         from pyris.gui.twophoton.window import TwoPhotonWindow
@@ -569,6 +571,9 @@ class TwoPhoton:
         rig.update(save_folder=f"{folder}/data", test_stack_id_folder=f"{folder}/ids", min_free_disk_gb=1,
                    current_stack_id_file=f"{folder}/current.json", optics_file=f"{folder}/optics.yaml")
         rig.setdefault("simulation", {})["tissue_at"] = list(tissue)
+        rig.setdefault("psf", {})["folder"] = f"{folder}/psf"
+        rig.setdefault("power_meter", {})["folder"] = f"{folder}/power"
+        change(rig)
         (work / "rig.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
         cfg = load_config(work / "rig.yaml")
         cfg["_simulate"] = True
@@ -627,9 +632,9 @@ class TwoPhoton:
         self.w.nav.setCurrentRow(PAGES.index(name))
         pump(0.6)
 
-    def shot(self, name: str) -> None:
+    def shot(self, name: str, widget=None) -> None:
         pump(0.4)
-        if not self.w.grab().save(str(self.shots / f"{name}.png")):
+        if not (widget or self.w).grab().save(str(self.shots / f"{name}.png")):
             raise OSError(f"{name}.png was not written")
         print("  ", name, flush=True)
 
@@ -637,6 +642,214 @@ class TwoPhoton:
         self.engine.cfg.pop("_profile", None)
         self.w.close()
         pump(0.5)
+
+
+def twophoton_images(shots: Path) -> None:
+    """Live view in all its forms, piezo layers, and the pages that need no recording."""
+    p = TwoPhoton(shots)
+    try:
+        w, e = p.w, p.engine
+        p.go(z_fine=150.0)
+        p.shot("twophoton_idle")
+        p.live(2)
+        p.regions_on_cells(4)
+        pump(4)
+        p.shot("twophoton_live")
+        w.overlay_btn.click()
+        pump(2)
+        p.shot("twophoton_live_overlay")
+        w.overlay_btn.click()
+        w.show_boxes["ch610"].click()
+        pump(1)
+        p.shot("twophoton_live_one_channel")
+        w.show_boxes["ch610"].click()
+        p.shot("twophoton_stage_panel", w.stage)
+        e.cfg["display"]["flip_x"] = True  # as with Apply in the settings, but kept nowhere
+        w._update_flip()
+        pump(1)
+        p.shot("twophoton_live_flipped")
+        e.cfg["display"]["flip_x"] = False
+        w._update_flip()
+        w.page_list.button.click()
+        pump(0.6)
+        p.shot("twophoton_page_list_names", w.page_list)
+        w.page_list.button.click()
+        pump(0.6)
+        w._stop()
+        p.idle()
+        w.scan_box.layers.setValue(4)
+        w.scan_box.amplitude.setValue(1.5)
+        pump(0.5)
+        p.live(4)
+        w.rois.layer.setCurrentIndex(2)
+        pump(3)
+        p.shot("twophoton_layers")
+        w._stop()
+        p.idle()
+        w.scan_box.layers.setValue(1)
+        p.page("Optics")
+        for i, name in enumerate(("twophoton_optics", None, "twophoton_spectrum_explorer")):
+            if name:
+                w.optics.show_view(i)
+                p.shot(name)
+        p.page("Session")
+        p.shot("twophoton_session")
+        p.page("Devices")
+        pump(1)
+        p.shot("twophoton_devices")
+        p.page("Settings")
+        nav = w.settings.nav
+        for i in range(nav.count()):
+            nav.setCurrentRow(i)
+            p.shot(f"twophoton_settings_{i}_" + nav.item(i).text().lower().replace(",", "").replace(" ", "_"))
+        if e.log and any(level == "ERROR" for _t, level, _x in e.log):
+            raise RuntimeError(e.log)
+    finally:
+        p.close()
+
+
+def twophoton_locations(shots: Path) -> None:
+    """A series of recordings at saved locations, each with its own settings."""
+    p = TwoPhoton(shots)
+    try:
+        w, e = p.w, p.engine
+        for x, y, z in ((60, -40, 150), (-50, 45, 185), (0, 0, 150)):
+            p.go(x=float(x), y=float(y), z_fine=float(z))
+            w.locations._save()
+        w.acq.across.click()
+        pump(0.3)
+        t = w.tour.table
+        for i in range(3):
+            t.item(i, 3).setText("4")
+        t.item(0, 10).setText("12")
+        t.selectRow(1)
+        t.cellWidget(1, 2).setCurrentIndex(1)
+        w.tour._kind(1)
+        real = QtWidgets.QMessageBox.exec
+
+        def look(box):  # the stage is at another place than the one whose z start is set
+            box.show()
+            p.shot("twophoton_other_roi", box)
+            box.hide()
+            return 0
+        QtWidgets.QMessageBox.exec = look
+        w.tour._end_here(1, "start_um")
+        QtWidgets.QMessageBox.exec = real
+        e.map.locations[1].record.update(start_um=170.0, stop_um=200.0)
+        w.tour._kept(1)
+        for column, text in ((6, "10"), (7, "30"), (10, "15 to 22"), (11, "50 to 55")):
+            t.item(1, column).setText(text)
+        p.shot("twophoton_locations")
+        w._record()
+        until(lambda: e.tour.number == 1 and e.state == "recording", "the second location")
+        pump(1.5)
+        p.shot("twophoton_locations_recording")
+        until(lambda: not e.tour.busy, "the end of the series")
+        if e.tour.error:
+            raise RuntimeError(e.tour.error)
+        pump(1.2)
+        p.shot("twophoton_locations_done")
+    finally:
+        p.close()
+
+
+def twophoton_power(shots: Path) -> None:
+    """The laser power at the sample: typed readings, then a (simulated) meter."""
+    p = TwoPhoton(shots, change=lambda rig: rig["power_meter"].update(settle_s=0.15, readings=3))
+    try:
+        w, e = p.w, p.engine
+        m, page = e.sample_power, w.sample_power
+        p.page("Laser power")
+        page.there.setChecked(True)
+        pump(0.5)
+        page.go.click()
+        for k in range(6):
+            until(lambda: m.waits_for == 5 * k, "the next step")
+            pump(0.25)
+            page.reading.setValue(9 * k + 0.3)
+            if k < 5:
+                page._enter()
+        p.shot("twophoton_power_typing")
+        w._stop()
+        until(lambda: not m.busy and e.state == "idle" and page.meter_btn.isEnabled(), "the end")
+        page.meter_btn.click()
+        until(lambda: m.connected, "the meter")
+        page.there.setChecked(True)
+        page.note.setText("16x, before M-0412")
+        pump(0.5)
+        page.go.click()
+        until(lambda: m.busy, "the start")
+        until(lambda: not m.busy, "the measurement", 90)
+        if m.error:
+            raise RuntimeError(m.error)
+        pump(1)
+        p.shot("twophoton_power")
+        page.meter_btn.click()
+    finally:
+        p.close()
+
+
+def twophoton_psf(shots: Path) -> None:
+    p = TwoPhoton(shots)
+    try:
+        w, e = p.w, p.engine
+        page = w.psf
+        p.page("PSF")
+        page.bead.setValue(0.2)
+        page.bead_name.setText("Test beads")
+        page.objective.setText("16x 0.8 W")
+        page.step.setValue(1.0)
+        page.average.setValue(10)
+        page.live.click()
+        pump(2.5)
+        p.shot("twophoton_psf_beads")
+        page.measure.click()
+        until(lambda: e.psf.busy or e.psf.error, "the start")
+        until(lambda: not e.psf.busy, "the point spread function", 120)
+        if e.psf.error:
+            raise RuntimeError(e.psf.error)
+        pump(1.5)
+        p.shot("twophoton_psf")
+    finally:
+        p.close()
+
+
+def twophoton_scan_head(shots: Path) -> None:
+    """If the opto laser gets a scan head: its calibration, targets on cells, and a sequence of them."""
+    from pyris.engine.opto import make_sequence
+    from pyris.gui.twophoton.opto_page import CalibrationDialog
+
+    def change(rig):
+        rig["hardware"]["opto_scan_head"] = True
+        rig.setdefault("galvo", {}).update(mark_average=12, mark_ms=300.0)
+    p = TwoPhoton(shots, change=change)
+    try:
+        w, e = p.w, p.engine
+        p.go(z_fine=150.0)
+        p.live(2)
+        p.regions_on_cells(4)
+        w._stop()
+        p.idle()
+        p.page("Opto stimulation")
+        o = w.opto
+        d = CalibrationDialog(e.cfg, w)
+        d.show()
+        p.shot("twophoton_scan_head_calibration", d)
+        d.close()
+        o._aim_job(e.head.calibrate)
+        pump(1)
+        until(lambda: not e.head.busy and not e.head._then_check and e.state == "idle", "the calibration", 90)
+        o.from_rois.click()
+        e.opto_plan.events = make_sequence([t.name for t in e.opto_plan.targets], 5.0, 5.0, repeats=2, order="random", seed=1, pulse_ms=50,
+                                           freq_hz=5, n_pulses=5, power_mw=10)
+        o.refresh()
+        o.check()
+        o.check_btn.click()
+        pump(1)
+        until(lambda: not e.head.busy and e.state == "idle", "the check of the aim")
+        p.shot("twophoton_scan_head")
+    finally:
+        p.close()
 
 
 def twophoton(shots: Path) -> None:
@@ -675,10 +888,18 @@ def twophoton(shots: Path) -> None:
         w.acq.interval.setValue(0)
         w.acq.repeats.setValue(2)
         w.overlay_btn.click()
+        p.shot("twophoton_z_series_settings")
         p.record(3)
         p.shot("twophoton_z_series")
         p.idle()
         w.overlay_btn.click()
+        first = w.playback._rec.base
+        p.page("Playback")
+        until(lambda: w.playback._rec is not None and w.playback._rec.base != first, "the z series", 20)
+        w.playback._go(60)
+        pump(3)
+        p.shot("twophoton_playback_z_series")
+        p.page("Acquire")
 
         w.acq.types["time"].click()
         w.acq.duration.setValue(60)
@@ -724,10 +945,28 @@ def shutter(rig: dict) -> None:
     rig["shutters"] = [{"name": "LED shutter", "line": "port0/line7", "mode": "auto", "covers": ["led:0", "led:1"]}]
 
 
+PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
+            "opto": ("rig1-wf-optostim", lambda rig: None, (opto_pages,)),
+            "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
+WINDOWS = {f.__name__: f for f in (four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
+                                   twophoton_scan_head)}
+PARTS = (*PROGRAMS, *WINDOWS)
+
+
 def main() -> None:
+    global WORK
     from labstyle import apply_plot_style, apply_style
+    a = argparse.ArgumentParser(description=__doc__)
+    a.add_argument("folder", nargs="?")
+    a.add_argument("--parts", default="", help=", ".join(PARTS))
+    a = a.parse_args()
+    parts = a.parts.split(",") if a.parts else PARTS
+    if set(parts) - set(PARTS):
+        raise SystemExit(f"There are these parts: {', '.join(PARTS)}")
+    if a.parts:
+        WORK = WORK.with_name(f"_screenshots_{parts[0]}")
     docs = ROOT / "docs" / "screenshots"
-    out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "data" / "screenshots"
+    out = Path(a.folder).resolve() if a.folder else ROOT / "data" / "screenshots"
     app = QtWidgets.QApplication([])
     apply_style(app)
     apply_plot_style()
@@ -735,27 +974,26 @@ def main() -> None:
     try:
         shots = WORK / "shots"
         shots.mkdir(parents=True)
-        for name, change, parts in (("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
-                                    ("rig1-wf-optostim", lambda rig: None, (opto_pages,)),
-                                    ("rig2-wf-1c", lambda rig: None, (small_rig,))):
+        for name, change, steps in (PROGRAMS[k] for k in parts if k in PROGRAMS):
             p = Program(WORK / name, shots, change)
             try:
-                for part in parts:
+                for part in steps:
                     print(part.__name__, flush=True)
                     part(p)
             finally:
                 p.close()
-        print("four_setups", flush=True)
-        four_setups(shots)
-        print("twophoton", flush=True)
-        twophoton(shots)
+        for name in parts:
+            if name in WINDOWS:
+                print(name, flush=True)
+                WINDOWS[name](shots)
+                shutil.rmtree(WORK / "rig2-2p", ignore_errors=True)  # each starts without the files of the one before
         # only now, when every picture was made
         out.mkdir(parents=True, exist_ok=True)
         new = {f.name for f in shots.glob("*.png")}
         for f in shots.glob("*.png"):
             shutil.copy(f, out / f.name)
         shown = set(re.findall(r"docs/screenshots/(\w+\.png)", (ROOT / "README.md").read_text(encoding="utf-8")))
-        for name in shown if len(sys.argv) == 1 else ():
+        for name in shown if not (a.folder or a.parts) else ():
             shutil.copy(shots / name, docs / name)
         print(len(new), "pictures in", out)
     finally:

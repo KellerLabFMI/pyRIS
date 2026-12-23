@@ -1,0 +1,6 @@
+# Meter for the laser power at the sample. It is only connected on the Laser power page.
+name: Thorlabs power meter
+kind: power_meter
+driver: thorlabs
+automatic: true
+settings: {}

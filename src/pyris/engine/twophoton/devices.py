@@ -280,21 +280,62 @@ class Stage(Device):
             super().close()
 
 
-def mw_at_full(power: dict, nm: float) -> float | None:
-    """Measured power at the sample at 100 %, for this wavelength; between two measured ones a straight line. None
-    outside what was measured."""
-    table = sorted((float(k), float(v)) for k, v in (power.get("mw_at_full") or {}).items())
-    if not table or not table[0][0] <= nm <= table[-1][0]:
+class PowerMeter(Device):
+    """Reads the laser power at the sample. Only connected while it is needed (powerlog.py)."""
+
+    max_mw = None  # highest reading of the sensor, if it is known
+
+    def __init__(self, cfg, world=None):
+        super().__init__(cfg, world)
+        self.d = cfg["power_meter"]
+
+    def set_wavelength(self, nm: float) -> None:
+        """The sensor is not equally sensitive at all wavelengths."""
+        raise NotImplementedError
+
+    def read_mw(self) -> float:
+        raise NotImplementedError
+
+    def status(self) -> dict:
+        return {"mw": self.read_mw(), "max_mw": self.max_mw}
+
+
+NEAR_NM = 5.0  # a measurement counts for wavelengths this close to it
+
+
+def measured_nm(power: dict, curves: dict | None = None) -> list[float]:
+    """Wavelengths at which the power at the sample is known."""
+    return sorted({*map(float, power.get("mw_at_full") or {}), *map(float, curves or {})})
+
+
+def _mw(power: dict, curves: dict | None, nm: float, percent: float) -> float:
+    """At one of those wavelengths. A measured curve [[percent, mW], ...] goes before mw_at_full, which is a straight line."""
+    points = {float(k): v for k, v in (curves or {}).items()}.get(nm)
+    if not points:
+        return {float(k): float(v) for k, v in power["mw_at_full"].items()}[nm] * percent / 100
+    x, y = zip(*sorted(points))
+    if x[0] > 0:
+        x, y = (0.0, *x), (0.0, *y)
+    return float(np.interp(percent, x, y)) if percent <= x[-1] else y[-1] * percent / x[-1]
+
+
+def mw_at(power: dict, percent: float, nm: float, curves: dict | None = None) -> float | None:
+    """Power at the sample in mW; between two measured wavelengths a straight line. None outside what was measured."""
+    known = measured_nm(power, curves)
+    if not known:
         return None
-    return float(np.interp(nm, *zip(*table)))
+    if not known[0] <= nm <= known[-1]:
+        near = min(known, key=lambda v: abs(v - nm))
+        return _mw(power, curves, near, percent) if abs(near - nm) <= NEAR_NM else None
+    return float(np.interp(nm, known, [_mw(power, curves, v, percent) for v in known]))
 
 
-def check_power(power: dict, percent: float, nm: float) -> None:
-    """The limit in mW at the sample, where it is known what 100 % is. At a wavelength that was not measured (or is not
+def check_power(power: dict, percent: float, nm: float, curves: dict | None = None) -> None:
+    """The limit in mW at the sample, where the power was measured. At a wavelength that was not measured (or is not
     known, because the laser does not answer) the highest measured value counts."""
-    full = mw_at_full(power, nm)
-    if full is None and power.get("mw_at_full"):
-        full = max(float(v) for v in power["mw_at_full"].values())
-    if full is not None and percent / 100 * full > float(power["max_power_mw"]) + 1e-9:
-        raise ValueError(f"Laser power {percent:g} % is {percent / 100 * full:.1f} mW at {nm:g} nm, more than the "
+    mw = mw_at(power, percent, nm, curves)
+    if mw is None:
+        mw = max((_mw(power, curves, v, percent) for v in measured_nm(power, curves)), default=0.0)
+    if mw > float(power["max_power_mw"]) + 1e-9:
+        raise ValueError(f"Laser power {percent:g} % is {mw:.1f} mW at {nm:g} nm, more than the "
                          f"allowed {float(power['max_power_mw']):g} mW (power.max_power_mw).")

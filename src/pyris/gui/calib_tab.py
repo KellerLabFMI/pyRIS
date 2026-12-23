@@ -103,10 +103,10 @@ class CalibTab(QtWidgets.QWidget):
 
     def _run(self):
         try:
+            self.engine.cfg["calibration"]["model"] = self.model.currentText()
             info = self.engine.run_calibration(camera=self.camera.currentData(), center_v=[self.cx.value(), self.cy.value()],
                                                half_range_v=self.half.value(), n=self.n.value(),
                                                exposure_ms=self.exp.value(), power_mw=self.power.value())
-            self.engine.cfg["calibration"]["model"] = self.model.currentText()
             self.status.setText(f"Calibrating: {info['points']} points, about {info['seconds']:.1f} s…")
         except Exception as error:
             self.status.set("error", str(error))

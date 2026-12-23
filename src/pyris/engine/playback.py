@@ -7,7 +7,7 @@ slow runs in the GUI thread:
           over the recording, then all the others; all regions are read in one pass.
           With step > 1 only every step-th frame is read (kept as recorded, not averaged)
   median  with show_dff(True): the median image of every channel, once per recording, from MEDIAN_FRAMES
-          frames spread over it; the frames are then given as dF/F (float32): divided by it, baseline 1
+          frames spread over it; the frames are then given as ΔF/F (float32): divided by it, baseline 1
 All stop while busy() is True. During a recording the engine lets them read only its finished files and
 only while cameras and disk keep up; gentle() is then True and reading is held to GENTLE_BYTES_S.
 
@@ -70,10 +70,14 @@ def find_recordings(folders, limit: int = 100) -> list[dict]:
             stem, ext = os.path.splitext(e.name)
             if ext not in (".wid", ".h5", ".bin") and not e.name.endswith("_acq.json"):
                 continue
+            try:
+                modified = e.stat().st_mtime
+            except OSError:  # deleted since: the raw file of one that was compressed
+                continue
             base, suffix = _split_name(stem)
             r = found.setdefault(base, {"base": base, "folder": str(folder), "modified": 0.0, "channels": {},
                                         "meta": None})
-            r["modified"] = max(r["modified"], e.stat().st_mtime)
+            r["modified"] = max(r["modified"], modified)
             if ext == ".json":
                 if r["meta"] is None:
                     r["meta"], r["folder"] = str(folder / e.name), str(folder)
@@ -352,7 +356,7 @@ class Region:
         if self.shape == "polygon":
             m = self._inside(y0, y1, width)
             if y0 == 0:
-                m[0, :STAMP_PIXELS] = False
+                m[0, :stamp] = False
             return y0, y1, m
         yy = np.arange(y0, y1)[:, None] + 0.5 - self.y
         xx = np.arange(width)[None, :] + 0.5 - self.x
@@ -361,7 +365,7 @@ class Region:
         else:
             m = (np.abs(yy) <= hy) & (np.abs(xx) <= hx)
         if y0 == 0:
-            m[0, :STAMP_PIXELS] = False
+            m[0, :stamp] = False
         return y0, y1, m
 
     def _inside(self, y0: int, y1: int, width: int) -> np.ndarray:
@@ -377,8 +381,8 @@ class Region:
 
 
 def divide_by_median(values: np.ndarray) -> np.ndarray:
-    """dF/F as in the lab's metafiles (act): the trace divided by its own median, so baseline is 1.
-    NaN (blank frames) are ignored; without a positive median there is no dF/F (all NaN)."""
+    """ΔF/F as in the lab's metafiles (act): the trace divided by its own median, so baseline is 1.
+    NaN (blank frames) are ignored; without a positive median there is no ΔF/F (all NaN)."""
     ok = np.isfinite(values)
     median = float(np.median(values[ok])) if ok.any() else 0.0
     return values / median if median > 0 else np.full(len(values), np.nan)
@@ -469,7 +473,7 @@ class Player:
             self._last_index = 0
 
     def show_dff(self, on: bool) -> None:
-        """Give the frames as dF/F. Until the median image is ready they still come as counts."""
+        """Give the frames as ΔF/F. Until the median image is ready they still come as counts."""
         self._dff = bool(on)
         self._wake_median.set()
         self._again()
@@ -498,7 +502,7 @@ class Player:
         self._wake_frame.set()
 
     def take_frames(self):
-        """(index, {channel number: frame}) once per loaded frame, else None. uint16: counts, float32: dF/F."""
+        """(index, {channel number: frame}) once per loaded frame, else None. uint16: counts, float32: ΔF/F."""
         with self._lock:
             got, self._shown = self._shown, None
         return None if got is None else (got.index, got.frames)
@@ -610,7 +614,7 @@ class Player:
             try:
                 image = self._median_image(rec.movies[k], gen, k / len(rec.movies), 1 / len(rec.movies))
             except Exception as error:
-                self._error(f"dF/F images of {rec.movies[k].suffix}: {error}")
+                self._error(f"ΔF/F images of {rec.movies[k].suffix}: {error}")
                 self._dff = False  # said once; the images stay in counts
                 continue
             if image is None:

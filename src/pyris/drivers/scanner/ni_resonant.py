@@ -199,7 +199,7 @@ class NiResonant(Scanner):
             self.need(self.s, "scanner", "piezo")
         if self.s["piezo"]:  # without layers it stands at the offset
             self._put_piezo(float(wave["piezo"][0]) if "piezo" in wave else plan.piezo_v[0])
-        amplitude = float(self.s["resonant_amplitude_v"])
+        amplitude = float(self.s["resonant_amplitude_v"]) / plan.zoom  # CHECK that the field follows the voltage in proportion
         self._volts(["resonant_amplitude", "galvo_y"], [amplitude, wave["galvo_y"][0]])
         time.sleep(float(self.s["resonant_start_ms"]) / 1000)  # until it swings fully; the shutter is still closed
         names = ["galvo_y", "resonant_amplitude"] + (["piezo"] if "piezo" in wave else [])

@@ -20,8 +20,9 @@ import json
 import os
 import socket
 import threading
-import time
 from pathlib import Path
+
+from .savefile import write_text
 
 PER_FOLDER = 1000
 ANSWER_S = 15  # a file server that is gone can otherwise hold a program for minutes
@@ -85,15 +86,6 @@ def write_current(file, recording: str, setup: str, stack_ids: list[int]) -> Non
     so the n-th rise belongs to the n-th number. The file is always complete: it is replaced as a whole."""
     file = Path(file)
     file.parent.mkdir(parents=True, exist_ok=True)
-    new = file.with_name(file.name + ".new")
-    new.write_text(json.dumps({"stack_ids": stack_ids, "recording": recording, "setup": setup,
-                               "written": datetime.datetime.now().astimezone().isoformat(timespec="milliseconds")},
-                              indent=1), encoding="utf-8")
-    for last in (False,) * 24 + (True,):
-        try:
-            os.replace(new, file)
-            return
-        except PermissionError:  # it is being read at this moment
-            if last:
-                raise
-            time.sleep(0.02)
+    write_text(file, json.dumps({"stack_ids": stack_ids, "recording": recording, "setup": setup,
+                                 "written": datetime.datetime.now().astimezone().isoformat(timespec="milliseconds")},
+                                indent=1), safe=False)

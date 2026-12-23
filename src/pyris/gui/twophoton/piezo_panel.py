@@ -95,7 +95,7 @@ class PiezoPanel(theme.Panel):
 
     def update_state(self):
         e = self.engine
-        free = e.state != "recording" and not e.finder.busy
+        free = e.state != "recording" and not e.busy_with
         for w in (self.layers, self.offset, self.line):
             w.setEnabled(free)
         self.amplitude.setEnabled(free and self.layers.value() > 1)

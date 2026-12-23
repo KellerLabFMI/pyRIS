@@ -35,8 +35,11 @@ refuses to guess: the device then stays "not found", with the missing setting in
       (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
       after it was switched off
-- [ ] Power at the sample at 100 % for a few wavelengths (`power.mw_at_full`). Without it the program can only show and limit
-      percent, not mW
+- [ ] Power at the sample: measure it on the Laser power page. Without it the program can only show and limit percent, not mW. The limit
+      is 75 mW for now (`power.max_power_mw`)
+- [ ] Power meter: a Thorlabs PM100D, most likely with the sensor S121C. Read the name on the sensor: `power_meter.sensor_max_mw` is 500 mW for
+      the S121C, an S120C takes only 50 mW. Is it found (Thorlabs Optical Power Monitor installed, meter in the
+      driver mode TLPM), and is the reading the one on its display?
 - [ ] Size of a pixel and direction of the stage axes: press *Calibrate* on the Acquire page (load any ROIs with a reference
       image first), it measures both. Compare the pixel size it writes into the log with a grid
 - [ ] Play of the stage: the last part of a go-to (`stage.backlash_um`, now 10 µm) has to be longer. And does coarse z count
@@ -53,6 +56,12 @@ refuses to guess: the device then stays "not found", with the missing setting in
       `digitizer.start_delay` and `scanner.turn_margin_us`), dark after Stop, after an error and when the program is closed; the
       mean power that the page shows
 - [ ] *Find reference* in real tissue: move the stage by a known way and compare. It was only tested on simulated tissue
+- [ ] Zoom for the PSF: does the field get smaller in proportion to `scanner.resonant_amplitude_v` (8 x zoom is 0.56 V)? Compare the measured size of
+      a pixel on the PSF page with that of the full field divided by the zoom, at zoom 4 and 8
+- [ ] The two scan directions in line at that zoom: the phase of a resonant scanner can change with its amplitude (*Line offset*)
+- [ ] Does the FPGA program make pixels of equal width along a line, or of equal time? With equal time they are narrower near the ends
+- [ ] Fine z in steps of 0.5 µm: does it make even steps, and how much does its reading vary at rest?
+- [ ] From which signal on is the digitizer cut off (the PSF page leaves out beads above 70 % of the 16 bit range)?
 - [ ] `load_bin` and `readini` read a new recording
 - [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
       `current_stack_id_file` (json) and stack IDs from the lab's new folder

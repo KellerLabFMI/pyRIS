@@ -10,6 +10,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from labstyle import SIZE
 
 from .. import theme
+from ..image_panel import view_flip
 
 AXES = (("x", "x"), ("y", "y"), ("z_fine", "Fine z"))
 
@@ -24,6 +25,7 @@ class Overlay(QtWidgets.QWidget):
         self.setFixedHeight(self.HEIGHT)
         self.setToolTip("Reference in magenta, present image in green. Where they agree it is white.")
         self.image, self.high = None, 1.0  # height / width
+        self.flip = (False, False)
 
     @staticmethod
     def _part(image, roi, full) -> np.ndarray:
@@ -50,7 +52,7 @@ class Overlay(QtWidgets.QWidget):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
         wide = min(self.width(), int(self.height() / self.high))
-        p.drawImage(QtCore.QRect((self.width() - wide) // 2, 0, wide, round(wide * self.high)), self.image)
+        p.drawImage(QtCore.QRect((self.width() - wide) // 2, 0, wide, round(wide * self.high)), self.image.mirrored(*self.flip))
 
 
 class FindPanel(theme.Panel):
@@ -171,5 +173,6 @@ class FindPanel(theme.Panel):
             if p is not None:
                 stack = ref["images"][p.channel]
                 live, roi = p.live or (None, None)
+                self.overlay.flip = view_flip(e.cfg)
                 self.overlay.show_pair(stack[min(e.layer, len(stack) - 1)], ref["roi"], live, roi, (e.sensor.width, e.sensor.height),
                                        int(e.cfg["scan"]["flyback_lines"]))

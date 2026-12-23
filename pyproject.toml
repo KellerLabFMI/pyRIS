@@ -14,6 +14,7 @@ dependencies = [
     "nidaqmx",
     "h5py",
     "hdf5plugin",
+    "tifffile>=2026.12.12",
 ]
 
 [project.optional-dependencies]

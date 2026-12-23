@@ -6,12 +6,13 @@ deeper. The depth of a location is z_fine + z_coarse, whichever of the two moved
 
 from __future__ import annotations
 
-import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import yaml
+
+from ..savefile import write_text
 
 ABOVE, IN_PLANE, BELOW = -1, 0, 1
 
@@ -23,6 +24,7 @@ class Location:
     saved: str = ""
     mouse: str = ""
     roi: list | None = None  # imaging region
+    record: dict = field(default_factory=dict)  # what is recorded here when several locations are, see tour.py
 
 
 def depth(at: dict) -> float:
@@ -55,9 +57,7 @@ class StageMap:
     def save(self) -> None:
         if self.path is None:
             return
-        new = self.path.with_suffix(".tmp")
-        new.write_text(yaml.safe_dump(self.to_dict(), sort_keys=False, allow_unicode=True), encoding="utf-8")
-        os.replace(new, self.path)
+        write_text(self.path, yaml.safe_dump(self.to_dict(), sort_keys=False, allow_unicode=True))
 
     def to_dict(self) -> dict:
         return {"origin": dict(self.origin), "locations": [asdict(x) for x in self.locations],
@@ -87,7 +87,7 @@ class StageMap:
         self.kept_z = round(float(z), 3)
         self.save()
 
-    def add(self, at: dict, name: str = "", mouse: str = "", roi=None) -> Location:
+    def add(self, at: dict, name: str = "", mouse: str = "", roi=None, record=None) -> Location:
         used = {x.name for x in self.locations}
         name = name.strip()
         if name in used:
@@ -96,7 +96,7 @@ class StageMap:
         while not name or name in used:
             name, n = f"L{n}", n + 1
         out = Location(name, {a: round(float(v), 3) for a, v in at.items()}, time.strftime("%Y-%m-%d %H:%M"), mouse,
-                       list(roi) if roi else None)
+                       list(roi) if roi else None, dict(record or {}))
         self.locations.append(out)
         self.save()
         return out

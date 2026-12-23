@@ -46,6 +46,7 @@ import numpy as np
 import yaml
 
 from .config import has_opto
+from .savefile import write_text
 
 WL = np.arange(300.0, 1301.0, 1.0)
 
@@ -377,11 +378,10 @@ def save_optics(cfg: dict, optics: dict) -> None:
         return
     p = optics_path(cfg)
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "w", encoding="utf-8") as f:
-        f.write("# Microscopes, filters and dichroics for the Optics tab (edited there; hand edits are fine too).\n"
-                "# Bands in nm. type: bandpass | multiband | longpass | shortpass | dichroic (transmits above\n"
-                "# 'edge', reflects below) | measured. od = blocking outside the bands.\n")
-        yaml.safe_dump(optics, f, sort_keys=False, allow_unicode=True)
+    write_text(p, "# Microscopes, filters and dichroics for the Optics tab (edited there; hand edits are fine too).\n"
+               "# Bands in nm. type: bandpass | multiband | longpass | shortpass | dichroic (transmits above\n"
+               "# 'edge', reflects below) | measured. od = blocking outside the bands.\n"
+               + yaml.safe_dump(optics, sort_keys=False, allow_unicode=True))
 
 
 def microscope(optics: dict, name: str | None = None) -> dict:

@@ -11,7 +11,6 @@ are not changed: Apply in Settings, Save session and changes of the optics go to
 from __future__ import annotations
 
 import copy
-import os
 import re
 import time
 from pathlib import Path
@@ -19,6 +18,7 @@ from pathlib import Path
 import yaml
 
 from .config import DEFAULT_CONFIG_PATH, _merge, complete, defaults, load_config, read_rig
+from .savefile import replace, write_text
 
 # what describes the rig, not the user: differences are shown before a profile is opened
 DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "laser", "galvo", "shutters",
@@ -79,18 +79,11 @@ def read(name: str, cfg_path=None) -> dict:
 
 
 def _write(name: str, data: dict, cfg_path=None) -> Path:
-    """Written beside the old file first, so that a crash never leaves half a profile."""
     p = _file(name, cfg_path)
     p.parent.mkdir(parents=True, exist_ok=True)
     data = {"name": name, "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "config": data["config"],
             "optics": data.get("optics")}
-    tmp = p.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, p)
-    return p
+    return write_text(p, yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
 
 
 # ------------------------------------------------------------------ settings <-> profile
@@ -156,7 +149,7 @@ def delete(name: str, cfg_path=None) -> Path:
     bin_ = p.parent / "deleted"
     bin_.mkdir(exist_ok=True)
     to = bin_ / f"{name} {time.strftime('%Y-%m-%d %H%M%S')}.yaml"
-    os.replace(p, to)
+    replace(p, to)
     return to
 
 

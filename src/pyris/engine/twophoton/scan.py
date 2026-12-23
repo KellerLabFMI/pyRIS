@@ -7,11 +7,13 @@ faster, a narrower one only makes smaller files.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
 from .settings import check_channels
+
+MAX_ZOOM = 20.0
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,7 @@ class ScanPlan:
     piezo_v: tuple = (0.0,)  # of each layer
     layer_um: float = 0.0  # distance of the layers, 0: not known
     channels: int = 2
+    zoom: float = 1.0  # the same pixels and lines on a field that is smaller by this factor, around the same middle
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -68,10 +71,18 @@ def snap_roi(roi, scan: dict) -> tuple[int, int, int, int]:
     w_full, h_full, step = int(scan["pixels"]), int(scan["lines"]), int(scan["roi_step"])
     out = []
     for lo, size, full, least in ((roi[0], roi[2], w_full, scan["min_pixels"]), (roi[1], roi[3], h_full, scan["min_lines"])):
-        size = min(full, max(int(least), int(np.ceil(size / step - 1e-9)) * step))
-        lo = int(np.clip(int(np.floor(lo / step + 1e-9)) * step, 0, full - size))
+        start = int(np.floor(lo / step + 1e-9)) * step
+        size = min(full, max(int(least), int(np.ceil((lo + size) / step - 1e-9)) * step - start))  # to the end of what was drawn
+        lo = int(np.clip(start, 0, full - size))
         out.append((lo, size))
     return out[0][0], out[1][0], out[0][1], out[1][1]
+
+
+def zoomed_plan(cfg: dict, zoom: float) -> ScanPlan:
+    """The full field with one layer, zoomed: for beads (psf.py)."""
+    if not 1 < zoom <= MAX_ZOOM:
+        raise ValueError(f"A zoom of {zoom:g} is not possible: more than 1, up to {MAX_ZOOM:g}.")
+    return replace(make_plan({**cfg, "acquisition": {**cfg["acquisition"], "roi": None, "layers": 1}}), zoom=float(zoom))
 
 
 def make_plan(cfg: dict) -> ScanPlan:
@@ -116,7 +127,7 @@ def waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
     y = y0 + np.arange(h, dtype=float)
     n = plan.flyback_lines
     y[:n] = y[-1] + (y[n] - y[-1]) * _ease(n)
-    galvo = first + (last - first) * y / (plan.full[1] - 1)
+    galvo = (first + last) / 2 + (last - first) * (y / (plan.full[1] - 1) - 0.5) / plan.zoom
     if np.abs(galvo).max() > float(scanner["galvo_limit_v"]):
         raise ValueError("The y galvo would leave its limit (scanner.galvo_limit_v).")
     out = {"galvo_y": np.tile(galvo, plan.layers)}

@@ -1,7 +1,7 @@
 """The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
 
 Acquire: laser, detectors, acquisition, region and recording on the left; images, ROIs and traces in the middle; stage and
-saved locations on the right. Then Playback, Opto stimulation, Optics, Session, Devices and Settings.
+saved locations on the right. Then Playback, Opto stimulation, Optics, PSF, Session, Devices and Settings.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from ...engine.config import resolve_path
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import theme
 from ..base_window import BaseWindow
-from ..image_panel import ImagePanel, RoiThumbnail
+from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..playback_page import PlaybackPage
 from ..session_page import SessionPage
 from ..settings_page import SettingsPage
@@ -29,12 +29,15 @@ from .laser_panel import LaserPanel
 from .optics_page import OpticsPage
 from .opto_page import OptoPage
 from .piezo_panel import PiezoPanel
+from .power_page import PowerPage
+from .psf_page import PsfPage
 from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
 from .stage_panel import LocationsPanel, StagePanel
+from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Session", "Devices", "Settings")
-PAGE_ICONS = ("camera", "play", "lightning", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Laser power", "PSF", "Session", "Devices", "Settings")
+PAGE_ICONS = ("camera", "play", "lightning", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -117,6 +120,12 @@ class TwoPhotonWindow(BaseWindow):
         self.rois = RoiBar(engine, self.panels, self._flash, self._problem)
         self.rois.reference_switched.connect(self._show_reference)
         middle.addWidget(self.rois)
+        self.tour = TourPanel(engine, self._problem)
+        self.tour.hide()
+        middle.addWidget(self.tour)
+        self.acq.across.toggled.connect(self._across)
+        self.tour.changed.connect(self._show_size)
+        self.tour.traces.toggled.connect(lambda _: self._across(self.acq.across.isChecked()))
         strip = QtWidgets.QHBoxLayout()
         strip.setSpacing(SIZE["gap"])
         self.traces = LiveTraces(engine)
@@ -126,7 +135,10 @@ class TwoPhotonWindow(BaseWindow):
         self.thumb.set_roi(None, (1, 1))
         self.thumb.set_roi(None, full)
         strip.addWidget(self._build_region())
-        middle.addLayout(strip)
+        self.strip = QtWidgets.QWidget()
+        strip.setContentsMargins(0, 0, 0, 0)
+        self.strip.setLayout(strip)
+        middle.addWidget(self.strip)
 
         # ---- right: stage
         right = QtWidgets.QWidget()
@@ -145,6 +157,8 @@ class TwoPhotonWindow(BaseWindow):
         self.find.found.connect(self.locations.file_loaded)
         self.stage.origin_changed.connect(self.locations.fill)
         self.stage.origin_changed.connect(self.acq.show_places)
+        self.locations.edited.connect(self._locations_edited)
+        self.stage.origin_changed.connect(self._locations_edited)
         rl.addWidget(self.stage)
         rl.addWidget(self.find)
         rl.addWidget(self.locations, 1)
@@ -181,15 +195,21 @@ class TwoPhotonWindow(BaseWindow):
         else:
             self.nav.item(PAGES.index("Opto stimulation")).setHidden(True)
         self.optics = OpticsPage(engine)
+        self.sample_power = PowerPage(engine, self._problem)
+        self.sample_power.changed.connect(self._settings_changed)
+        self.psf = PsfPage(engine, self._problem)
+        self.psf.image.color_chosen.connect(self._color_chosen)
+        self.psf.stage.origin_changed.connect(self.stage.origin_changed)
         self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=sections(self.cfg), check=check_channels)
-        for w in (self.playback, self.opto or QtWidgets.QWidget(), self.optics, self.session, self.devices, self.settings):
+        for w in (self.playback, self.opto or QtWidgets.QWidget(), self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._apply_show()
+        self._update_flip()
         self._settings_changed()
         self._start()
 
@@ -243,11 +263,16 @@ class TwoPhotonWindow(BaseWindow):
         v.addLayout(theme.side_by_side((theme.form_field("Note", self.notes), 1), (self.live_rec, 0)))
         self.size_label = theme.ElidedLabel()
         v.addWidget(self.size_label)
+        self.power_note = theme.Status(short=True)
+        self.power_note.hide()
+        notes = QtWidgets.QHBoxLayout()  # what is not as it should be for a real recording
+        notes.addWidget(self.power_note, 3)
         if self.engine.test_numbers:
             note = theme.Status(short=True)
             note.set("warning", "Test stack IDs" + ("" if self.engine.simulated else
                                                     ": the lab's folder is not entered in Settings, General"))
-            v.addWidget(note)
+            notes.addWidget(note, 2)
+        v.addLayout(notes)
 
     # ------------------------------------------------------------------ settings
     def _live_images(self):
@@ -276,18 +301,44 @@ class TwoPhotonWindow(BaseWindow):
                 p.set_region(scan.shown)
             self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
             self.rois.set_layers(scan.layers)
+            self.psf.show_scan(scan)
             if self.opto:
                 self.opto.show_scan(scan)
             size = plan.rounds * scan.layers * scan.frame_bytes * scan.channels
             rate = scan.frame_rate_hz * scan.frame_bytes * scan.channels
             self._load = (size, rate)
-            self.size_label.setText(f"{size / 1e9:.2f} GB, {rate / 1e6:.0f} MB/s" if plan.rounds else "")
+            self._show_size()
             running = (self.engine.job or {}).get("scan")
-            if self.engine.state == "live" and running is not None and running != scan and not self.draw_btn.isChecked() \
+            if self.engine.state == "live" and running is not None and running != scan and running.zoom == 1 and not self.draw_btn.isChecked() \
                     and not self.engine.head.busy:
                 self._live_pending = True  # the running one has the old region
                 self.engine.stop()
+            if self.acq.across.isChecked():
+                self.tour.check()  # another region or number of layers
         self._disk_t = 0.0
+
+    # ---- several locations
+    def _across(self, on):
+        """The table takes the place of the traces, or shares it: the images stay large."""
+        traces = self.tour.traces.isChecked()
+        self.tour.setVisible(on)
+        self.tour.show_table(not traces)
+        self.strip.setVisible(not on or traces)
+        if on and not self.engine.tour.busy:
+            self.tour.fill()
+        self._settings_changed()
+
+    def _locations_edited(self):
+        if self.acq.across.isChecked():
+            self.tour.fill()
+
+    def _show_size(self):
+        size, rate = getattr(self, "_load", (0, 0))
+        if self.acq.across.isChecked():
+            size = self.tour.bytes
+        self.size_label.setText(f"{size / 1e9:.2f} GB, {rate / 1e6:.0f} MB/s" if size else "")
+        n = len(self.tour.chosen()) if self.acq.across.isChecked() else 0
+        self.rec_btn.setText(f"Record {n} location{'s' if n > 1 else ''}" if n else "Record")
 
     def _toggle_draw(self, on):
         p = next((x for x in self.panels if not x.isHidden()), self.panels[0]) if on else self._roi_panel
@@ -323,7 +374,16 @@ class TwoPhotonWindow(BaseWindow):
 
     def _display_settings_changed(self):
         self._update_colors()
+        self._update_flip()
         self.live_rec.setChecked(bool(self.cfg["display"]["live_during_recording"]))
+
+    def _update_flip(self):
+        """All images of the PMTs mirrored alike, or none; no file changes."""
+        flip = view_flip(self.cfg)
+        for p in (*self.panels, *self.playback.panels, self.psf.image, *(self.opto.images if self.opto else ())):
+            p.set_flip(*flip)
+        for thumb in (self.thumb, self.playback.thumb):
+            thumb.set_flip(*flip)
 
     def _storage_settings_changed(self):
         self.acq.max_file.setValue(float(self.cfg["storage"]["max_file_min"]))
@@ -347,7 +407,7 @@ class TwoPhotonWindow(BaseWindow):
         self.thumb.feed_from(next((p for p in self.panels if not p.isHidden()), self.panels[0]), self.panels)
 
     def _update_colors(self):
-        for p in self.panels + (self.opto.images if self.opto else []):
+        for p in self.panels + (self.opto.images if self.opto else []) + [self.psf.image]:
             p.set_color(theme.channel_color(self.cfg, p.channel))
         self.playback.update_colors()
 
@@ -375,6 +435,10 @@ class TwoPhotonWindow(BaseWindow):
             self.devices.update_log()
         elif PAGES[i] == "Opto stimulation" and self.opto:
             self.opto.check()  # the length of the recording may have changed
+        elif PAGES[i] == "Laser power":
+            self.sample_power.refresh()
+        elif PAGES[i] == "PSF":
+            self.psf.refresh()
         elif PAGES[i] == "Session":
             self.session.refresh()
 
@@ -410,26 +474,33 @@ class TwoPhotonWindow(BaseWindow):
                 if box.clickedButton() is not go:
                     self.nav.setCurrentRow(PAGES.index("Session"))
                     return
-            info = self.engine.start_recording(self.notes.text())
-            self._final = None
-            self._files_done = 0
-            self._rec_base, self._rec_frames, self._rec_files = info["base"], info["frames"], info["files"]
-            self.progress.setMaximum(info["frames"])
-            self.progress.setValue(0)
-            self._rec_t0 = time.time()
+            if self.acq.across.isChecked():
+                self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.notes.text())  # _tick sees each recording begin
+                self._final = None
+            else:
+                self._recording_started(self.engine.start_recording(self.notes.text()))
         except Exception as error:
             if self.engine.state == "idle":
                 self.session.add_failed(str(error))
             self._error(error)
 
+    def _recording_started(self, info):
+        self._final = None
+        self._files_done = 0
+        self._rec_base, self._rec_frames, self._rec_files = info["base"], info["frames"], info["files"]
+        self.progress.setMaximum(info["frames"])
+        self.progress.setValue(0)
+        self._rec_t0 = time.time()
+
     def _snapshot(self):
-        """Images on screen as 16-bit PNG, one per visible channel; display only, the recording is not touched."""
+        """Images on screen as 16-bit PNG, one per visible channel, as scanned: without a flip of the view. The recording is not touched."""
         frames = {p.channel: p.live[0] for p in self.panels if p.live is not None and not p.isHidden()}
         if not frames:
             self._flash("No image yet: start Live or a recording.")
             return
         try:
-            self._flash(f"Snapshot saved: {', '.join(self.engine.save_snapshot(frames, self.folder.text()))}")
+            names = ", ".join(self.engine.save_snapshot(frames, self.folder.text()))
+            self._flash(f"Snapshot saved{' as scanned, not flipped' if any(view_flip(self.cfg)) else ''}: {names}")
         except Exception as error:
             self._error(error)
 
@@ -441,26 +512,34 @@ class TwoPhotonWindow(BaseWindow):
         running = (self.engine.job or {}).get("scan")
         for i, p in enumerate(self.panels):
             got = self.engine.latest_frame(i)
-            if got is not None and running is not None and got[0].shape == running.shape:
+            if got is None or running is None or got[0].shape != running.shape:
+                continue
+            self.psf.add_frame(got[0][running.flyback_lines:], running.shown, got[1], i)
+            if running.zoom == 1:  # the small field for beads is only for the PSF page
                 p.show_live(got[0][running.flyback_lines:], running.shown, got[1], shown=not self.rois.ref_btn.isChecked())
                 if self.opto:
                     self.opto.add_frame(*p.live, 1, got[1], True, k=i)
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData())
-            for w in (self.laser, self.scan_box, self.acq, self.stage, self.find, self.locations, self.rois):
+            for w in (self.laser, self.scan_box, self.acq, self.stage, self.find, self.locations, self.rois, self.tour):
                 w.update_state()
             if self.opto:
                 self.opto.update_state()
+            self.psf.update_state()
+            self.sample_power.update_state()
             if self.pages.currentIndex() == PAGES.index("Optics"):
                 self.optics.update_live(self.engine.light_state())
-        possible = state == "idle" and self._scan is not None
+        touring = bool(self.engine.tour.busy or self.engine.sample_power.busy)
+        if self.engine.tour.busy and state == "recording" and before != "recording":
+            self._recording_started(self.engine.tour.info)
+        possible = state == "idle" and self._scan is not None and not touring
         self.live_btn.setEnabled(possible)
-        self.rec_btn.setEnabled(state in ("idle", "live") and bool(self._plan and not self._plan.errors) and not self.engine.finder.busy
-                                and not self.engine.head.busy)
-        self.stop_btn.setEnabled(state in ("live", "recording"))
+        self.rec_btn.setEnabled(state in ("idle", "live") and not self.engine.busy_with and
+                                (self.tour.ready if self.acq.across.isChecked() else bool(self._plan and not self._plan.errors)))
+        self.stop_btn.setEnabled(state in ("live", "recording") or touring)
         for w in (self.draw_btn, self.full_btn, self.folder):
-            w.setEnabled(state != "recording")
+            w.setEnabled(state != "recording" and not touring)
         if state == "idle" and before in ("idle", "live"):
             if self._record_pending:
                 self._record_pending = self._live_pending = False
@@ -519,14 +598,21 @@ class TwoPhotonWindow(BaseWindow):
             self._problem(p)
         self._final = ("error", f"Saved with {lost} frames lost") if lost else ("error", "Saved with problems") if problems \
             else ("ok", "Saved")
-        if self.cfg["display"].get("playback_after_recording"):
+        if self.cfg["display"].get("playback_after_recording") and not self.engine.tour.busy:
             self.nav.setCurrentRow(PAGES.index("Playback"))
 
     def _update_header(self, state):
         kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"), "starting": ("idle", "Starting"),
                  "idle": self._final or ("idle", "Idle")}
+        if self.engine.tour.busy:
+            kinds["idle"] = ("active", self.engine.tour.busy)
+            kinds["recording"] = ("active", self.engine.tour.busy)
+        if self.engine.psf.busy:
+            kinds["live"] = ("active", "Measuring the PSF")
+        if self.engine.sample_power.busy:
+            kinds["live"] = kinds["idle"] = ("active", "Measuring the laser power")
         if state == "recording" and self.engine.job["plan"].uses_z and not self.engine.progress.get("saving"):
-            kinds["recording"] = ("active", "Recording, moving to the next depth")
+            kinds["recording"] = ("active", f"{kinds['recording'][1]}, moving to the next depth")
         self._show_state(*kinds[state])
         self._show_clock(time.time() - self._rec_t0 if self._rec_t0 and state == "recording" else 0)
         now = time.time()
@@ -534,12 +620,19 @@ class TwoPhotonWindow(BaseWindow):
             self._disk_t = now
             self._show_free()
             self._show_profile()
+            missing = self.engine.sample_power.missing_today()
+            self.power_note.setVisible(bool(missing))
+            if missing:
+                self.power_note.set("warning", "Laser power not measured today")
+                self.power_note.setToolTip(f"Last measured: {missing}. Do it on the Laser power page, usually once on a day of recordings.")
 
     def _show_free(self):
         folder = resolve_path(self.cfg, self.folder.text() or ".")
         while not folder.exists() and folder != folder.parent:
             folder = folder.parent  # is made when the recording starts
         size, rate = getattr(self, "_load", (0, 0))
+        if self.acq.across.isChecked():
+            size = self.tour.bytes
         try:
             free = shutil.disk_usage(folder).free
         except OSError:

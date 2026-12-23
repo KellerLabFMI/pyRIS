@@ -478,6 +478,21 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         send("live_done", result)
 
 
+def _empty(queues):
+    """The simulated camera can be behind with the triggers. A process ends only when all that it put into a queue has
+    gone through, so what nobody reads any more is taken out here."""
+    for q in queues or ():
+        if q is None:
+            continue
+        end = time.perf_counter() + 1.0
+        try:
+            while time.perf_counter() < end:
+                q.get(timeout=0.05)
+        except queue.Empty:
+            pass
+        q.cancel_join_thread()
+
+
 def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_queues=None):
     from ..drivers import connect
 
@@ -561,6 +576,7 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
             board.close()
     except Exception as error:
         send("error", f"closing the board: {error}")
+    _empty(trigger_queues)
     if _program_gone():
         status_q.cancel_join_thread()
     else:

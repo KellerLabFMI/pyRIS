@@ -27,7 +27,7 @@ from . import opto as opto_mod, stackid
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
-from .config import has_opto, installed_cameras, resolve_path, rig_name, save_session
+from .config import check_save_folder, has_opto, installed_cameras, resolve_path, rig_name, save_session
 from .files import camera_folder, check_disks, recording_folders, recording_names
 from .laser import MissingLaser, NoLaser
 from .playback import Player
@@ -518,6 +518,7 @@ class Engine:
         cams = list(by_cam)
         roi = (params.roi or full_roi(self.sensor))
         frame_bytes = (roi.width // params.binning) * (roi.height // params.binning) * 2 + 4
+        check_save_folder(self.cfg)
         needs = [(resolve_path(self.cfg, self.cfg["save_folder"]), 0)]
         needs += [(camera_folder(self.cfg, e["camera"]), frame_bytes * n_cycles) for e in chans]
         needs += self.other_needs()

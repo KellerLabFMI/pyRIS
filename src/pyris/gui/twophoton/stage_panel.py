@@ -14,7 +14,9 @@ from labstyle import SIZE, icon
 
 from ...engine.twophoton.stage import ABOVE, BELOW, StageMap, depth
 from .. import theme
+from ..image_panel import view_flip
 
+SAVE_TIP = "Save the present location of the stage (all axes), with the present settings for a recording there"
 NAMES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
 
 
@@ -23,7 +25,8 @@ def number(v: float | None, axis: str = "x") -> str:
 
 
 class StageMapView(QtWidgets.QWidget):
-    """The saved locations around the field of view, seen from above: x to the right, y down as in the images. A small arrow
+    """The saved locations around the field of view, seen from above: x to the right, y down as in the images, and flipped
+    like these (Settings, Image view). A small arrow
     beside a location says that it is above or below the plane that is in focus now."""
 
     chosen = QtCore.pyqtSignal(int)
@@ -33,13 +36,14 @@ class StageMapView(QtWidgets.QWidget):
         self.setMinimumHeight(150)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
         self.map, self.now, self.field, self.selected, self.plane = StageMap(), {}, (100.0, 100.0), None, 5.0
+        self.flip = (False, False)
         self._places = []
         self.setMouseTracking(True)
 
-    def show_map(self, stage_map, now, field_um, selected, plane_um):
-        key = (repr(stage_map.to_dict()), tuple(round(v, 1) for v in now.values()), field_um, selected, plane_um)
+    def show_map(self, stage_map, now, field_um, selected, plane_um, flip=(False, False)):
+        key = (repr(stage_map.to_dict()), tuple(round(v, 1) for v in now.values()), field_um, selected, plane_um, flip)
         if key != getattr(self, "_key", None):
-            self._key = key
+            self._key, self.flip = key, flip
             self.map, self.now, self.field, self.selected, self.plane = stage_map, dict(now), field_um, selected, plane_um
             self.update()
 
@@ -66,9 +70,10 @@ class StageMapView(QtWidgets.QWidget):
             p.drawText(self.rect(), QtCore.Qt.AlignmentFlag.AlignCenter, "The stage gives no position")
             return
         k, cx, cy = self._view()
+        sx, sy = (-1 if on else 1 for on in self.flip)
 
         def at(x, y):
-            return QtCore.QPointF(self.width() / 2 + (x - cx) / k, self.height() / 2 + (y - cy) / k)
+            return QtCore.QPointF(self.width() / 2 + sx * (x - cx) / k, self.height() / 2 + sy * (y - cy) / k)
         o = at(self.map.origin.get("x", 0.0), self.map.origin.get("y", 0.0))  # origin: a thin cross
         p.setPen(pg.mkPen(t.idle, width=1, style=QtCore.Qt.PenStyle.DashLine))
         p.drawLine(QtCore.QPointF(o.x(), 0), QtCore.QPointF(o.x(), self.height()))
@@ -76,7 +81,7 @@ class StageMapView(QtWidgets.QWidget):
         here = at(self.now.get("x", 0.0), self.now.get("y", 0.0))
         p.save()  # the field of view
         p.translate(here)
-        p.rotate(self.now.get("rotation", 0.0))
+        p.rotate(sx * sy * self.now.get("rotation", 0.0))
         w, h = self.field[0] / k, self.field[1] / k
         p.setPen(pg.mkPen(t.accent, width=2))
         p.drawRect(QtCore.QRectF(-w / 2, -h / 2, w, h))
@@ -243,6 +248,9 @@ class StagePanel(theme.Panel):
 
     def _step(self, axis, sign):
         by = self.turn.value() if axis == "rotation" else self.step.currentData()
+        x, y = view_flip(self.engine.cfg)  # the arrows point as in the images, also in a flipped view
+        if {"x": x, "y": y, "rotation": x != y}.get(axis):
+            sign = -sign
         self._try(lambda: self.engine.step_stage(axis, sign * by))
 
     def _set_origin(self):
@@ -273,7 +281,7 @@ class StagePanel(theme.Panel):
                 self.depth.setText(f"Kept z {there}, " + ("here" if abs(by) < 0.1 else f"{abs(by):,.1f} µm {'deeper' if by > 0 else 'higher'}"))
         else:
             self.depth.setText("Not connected" if link.answered else "Connecting", detail=link.error)
-        free = link.connected and self.engine.state != "recording" and not self.engine.finder.busy and not self.engine.head.busy
+        free = link.connected and self.engine.state != "recording" and not self.engine.busy_with
         for b in (*self.buttons, self.origin):
             b.setEnabled(free)
         if "z" in self.values:
@@ -283,6 +291,8 @@ class StagePanel(theme.Panel):
 
 
 class LocationsPanel(theme.Panel):
+    edited = QtCore.pyqtSignal()  # a location of this setup is new, renamed or gone
+
     def __init__(self, engine, problem):
         super().__init__("Saved locations")
         self.engine, self.problem = engine, problem
@@ -317,7 +327,6 @@ class LocationsPanel(theme.Panel):
         v.addWidget(self.table, 1)
         self.save = QtWidgets.QPushButton("Save here")
         self.save.setIcon(theme.own_icon("pin-plus"))
-        self.save.setToolTip("Save the present location of the stage (all axes), with the imaging region")
         self.save.clicked.connect(self._save)
         self.go = QtWidgets.QPushButton("Go to")
         self.go.setIcon(theme.own_icon("go-to"))
@@ -378,20 +387,28 @@ class LocationsPanel(theme.Panel):
         self.fill()
 
     def _save(self):
+        """In the list of a file: its selected place, or all of them, become locations of this setup."""
+        i = self.selected()
         try:
-            self.engine.save_location()
+            if self.own:
+                self.engine.save_location()
+            else:
+                for p in self.map.locations if i is None else [self.map.locations[i]]:
+                    self.engine.keep_location(p)
         except Exception as error:
             return self.problem(str(error))
         self.source.setCurrentIndex(0)
         self.fill(select=len(self.engine.map.locations) - 1)
+        self.edited.emit()
 
     def _renamed(self, item):
         if item.column() == 0:
             try:
                 self.engine.map.rename(item.row(), item.text())
-            except ValueError as error:
+            except (ValueError, OSError) as error:
                 self.problem(str(error))
             self.fill(select=item.row())
+            self.edited.emit()
 
     def _go(self, _checked=False, only_z=False):
         i = self.selected()
@@ -404,9 +421,13 @@ class LocationsPanel(theme.Panel):
     def _delete(self):
         i = self.selected()
         if i is not None and self.own:
-            self.engine.map.remove(i)
+            try:
+                self.engine.map.remove(i)
+            except OSError as error:
+                self.problem(f"The list of locations could not be saved: {error}")
             self.table.clearSelection()
             self.fill()
+            self.edited.emit()
 
     def update_state(self):
         e = self.engine
@@ -418,9 +439,12 @@ class LocationsPanel(theme.Panel):
         if not known:
             self.hint.set("warning", "As saved. First find the reference")
         i = self.selected()
-        self.view.show_map(self.map, e.position(), field, i, float(e.cfg["stage"]["plane_um"]))
-        ready = e.links["stage"].connected and not e.finder.busy and not e.head.busy
-        self.save.setEnabled(ready)
+        self.view.show_map(self.map, e.position(), field, i, float(e.cfg["stage"]["plane_um"]), view_flip(e.cfg))
+        ready = e.links["stage"].connected and not e.busy_with
+        self.save.setText("Save here" if self.own else "Keep" if i is not None else "Keep all")
+        self.save.setToolTip(SAVE_TIP if self.own else "Add the selected place (or all of them) to the locations of this setup, for example to record "
+                             "at them again")
+        self.save.setEnabled(ready and known)
         for b in (self.go, self.go_z):
             b.setEnabled(ready and known and i is not None and e.state != "recording")
-        self.delete.setEnabled(i is not None and self.own)
+        self.delete.setEnabled(i is not None and self.own and not e.tour.busy)

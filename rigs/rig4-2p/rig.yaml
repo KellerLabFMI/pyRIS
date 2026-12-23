@@ -15,6 +15,7 @@ hardware:  # names of files in devices/, or auto, simulated
   imaging_laser: auto  # Mai Tai or InSight, whichever answers
   power: waveplate  # or pockels-cell
   stage: mcm5000
+  power_meter: thorlabs-power-meter  # connected only on the Laser power page
   laser: obis-637
   opto: true
 
@@ -57,8 +58,10 @@ power:
   com_port: COM4
   zero_deg: null
   counts_per_deg: null
-  max_power_mw: 50.0  # at the sample; holds once mw_at_full is measured
-  mw_at_full: {}  # for example {930: 120, 1040: 90}
+  max_power_mw: 75.0  # at the sample; holds once the power was measured on the Laser power page
+
+power_meter:  # Thorlabs PM100D
+  sensor_max_mw: 500.0  # S121C (500 nW to 500 mW, at most 20 W/cm2). Another sensor: change it on the Laser power page
 
 stage:
   com_port: COM3

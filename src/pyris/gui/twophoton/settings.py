@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ...drivers import choices, kinds
 from ...engine.twophoton.engine import NAMES
+from ..image_panel import FLIP_NOTE
 from ..settings_page import LIVE, RESTART, _Field as F
 
 AXES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
@@ -77,6 +78,9 @@ def sections(cfg: dict) -> list[tuple]:
               [("", "not known"), ("interleaved", "one after the other"), ("two_int16", "two 16 bit halves")]),
             F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]),
         ("Detectors", ("detectors", "detector", "channels"), RESTART, detectors),
+        ("Image view", ("display",), f"{FLIP_NOTE} {LIVE}", [
+            F(("display", "flip_x"), "Flip the PMT images left to right (view only, not the saved files)", "bool"),
+            F(("display", "flip_y"), "Flip the PMT images top to bottom (view only, not the saved files)", "bool")]),
         ("Imaging laser", ("imaging_laser", "power"), RESTART, [
             F(("imaging_laser", "name"), "Name"), F(("imaging_laser", "com_port"), "Serial port"),
             F(("imaging_laser", "baud"), "Baud rate", "int"),
@@ -97,6 +101,15 @@ def sections(cfg: dict) -> list[tuple]:
             F(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW")]),
         ("Z series", ("zseries",), LIVE, [
             F(("zseries", "settle_frames"), "Frames left out after each move", "int", lo=1, hi=1000)]),
+        ("Power meter", ("power_meter",), LIVE, [
+            F(("power_meter", "folder"), "Folder of the measured laser powers and their log"),
+            F(("power_meter", "library"), "TLPM library of Thorlabs"),
+            F(("power_meter", "serial"), "Serial number of the meter", tip="Only needed if several are connected"),
+            F(("power_meter", "readings"), "Readings averaged at each step", "int", lo=1, hi=1000)]),
+        ("PSF", ("psf",), LIVE, [
+            F(("psf", "folder"), "Folder of the measurements and their log"),
+            F(("psf", "middle"), "Measure beads only in this middle part of the lines", "float", lo=0.1, hi=1, decimals=2,
+              tip="A resonant scanner is slower near the ends of the lines, so the pixels are narrower there")]),
         ("Storage", ("storage",), LIVE, [
             F(("storage", "max_file_min"), "Longest file (longer recordings continue in a new file and stack ID)", "float",
               lo=0.1, hi=1440, decimals=1, suffix=" min"),

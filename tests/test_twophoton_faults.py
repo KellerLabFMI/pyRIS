@@ -279,6 +279,33 @@ def test_z_series_comes_from_above_and_ends_where_it_began(start):
     assert e.position()["z_fine"] == pytest.approx(150, abs=0.01)  # idle only when it stands there
 
 
+def test_a_stage_that_is_near_but_still_moves_has_not_arrived(start, monkeypatch):
+    """It counted as there from 1 µm away, so a z series could end or begin a depth while the stage was moving."""
+    e = start()
+    seen = iter([{"z_fine": z} for z in (140.0, 149.3, 149.8, 150.0, 150.0, 150.0)])
+    asked = []
+    link = e.links["stage"]
+
+    class Answer:
+        def __init__(self, value):
+            self.value = value
+
+        def result(self, timeout=None):
+            return self.value
+
+    class Slow:
+        def move_to(self, target):
+            pass
+
+        def position(self):
+            asked.append(next(seen))
+            return asked[-1]
+    monkeypatch.setattr(link, "do", lambda f, quiet=False: Answer(f(Slow())))
+    assert e._move_and_wait({"z_fine": 150.0}, lambda: False)
+    monkeypatch.undo()
+    assert [a["z_fine"] for a in asked] == [140.0, 149.3, 149.8, 150.0]
+
+
 def test_nothing_turns_by_itself_and_no_recording_on_the_way(start):
     e = start(stage_um_per_s=100.0)
     e.go({"rotation": 3.0})

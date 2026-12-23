@@ -81,10 +81,10 @@ class RoiBar(QtWidgets.QWidget):
         lay.addWidget(self.average)
         lay.addWidget(theme.label("Traces"))
         self.kind = QtWidgets.QComboBox()
-        self.kind.addItem("dF/F", "dff")
+        self.kind.addItem("ΔF/F", "dff")
         self.kind.addItem("Mean", "mean")
         self.kind.setCurrentIndex(max(0, self.kind.findData(engine.cfg["display"]["trace"])))
-        self.kind.setToolTip("dF/F: the mean of the ROI divided by its median over the time shown (baseline is 1)")
+        self.kind.setToolTip("ΔF/F: the mean of the ROI divided by its median over the time shown (baseline is 1)")
         self.kind.currentIndexChanged.connect(lambda: engine.cfg["display"].update(trace=self.kind.currentData()))
         lay.addWidget(self.kind)
         self.stage_at = None
@@ -227,7 +227,7 @@ class RoiBar(QtWidgets.QWidget):
     def update_state(self):
         ref = self.engine.reference
         self.ref_btn.setEnabled(bool(ref and ref["images"]))
-        self.there.setEnabled(bool(self.stage_at) and self.engine.links["stage"].connected and self.engine.state != "recording" and not self.engine.finder.busy)
+        self.there.setEnabled(bool(self.stage_at) and self.engine.links["stage"].connected and self.engine.state != "recording" and not self.engine.busy_with)
 
 
 class TracePlot(pg.PlotWidget):
@@ -291,7 +291,7 @@ class LiveTraces(QtWidgets.QWidget):
             return
         self._drawn, self._next = state, now + 8 * sum(p.took for p in self.plots)
         t, v = traces.get(kind)
-        words = "dF/F" if kind == "dff" else "mean"
+        words = "ΔF/F" if kind == "dff" else "mean"
         for c, (plot, curves) in enumerate(zip(self.plots, self.curves)):
             plot.setLabel("left", f"{self.engine.channels[c]} {words}")
             lines = v[c] if len(t) else np.zeros((0, 0))

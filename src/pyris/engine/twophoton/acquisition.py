@@ -109,7 +109,7 @@ def plan_acquisition(cfg: dict, scan: ScanPlan, wavelength_nm: float = 0.0) -> A
                 if p > float(cfg["power"]["max_percent"]):
                     raise ValueError(f"The laser compensation needs {p:.0f} %, more than the allowed "
                                      f"{float(cfg['power']['max_percent']):g} %.")
-                check_power(cfg["power"], p, wavelength_nm)
+                check_power(cfg["power"], p, wavelength_nm, cfg.get("_power_curves"))
         top = float(cfg["detector"]["max_percent"])
         if any(g is not None and not 0 <= min(g) <= max(g) <= top for g in gains):
             raise ValueError(f"The gain compensation leaves 0 to {top:g} %.")

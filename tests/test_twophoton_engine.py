@@ -27,6 +27,7 @@ def make(tmp_path, rig="rig2-2p", **simulation):
     cfg = load_config(folder / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"),
                min_free_disk_gb=0)
+    cfg["power_meter"].update(folder=str(tmp_path / "power"), sensor_max_mw=500, settle_s=0.05, readings=2)
     cfg["simulation"].update(simulation)
     cfg["acquisition"].update(roi=[200, 100, 128, 80], duration_s=0.5)
     cfg["scan"]["resonance_hz"] = 8000  # 200 Hz with 80 lines
@@ -205,8 +206,8 @@ def test_missing_devices_say_so_and_limits_hold(tmp_path):
         with pytest.raises(RuntimeError, match="Stage: not connected"):
             e.start_recording()
         e.cfg["power"]["mw_at_full"] = {930: 200}
-        with pytest.raises(ValueError, match="50 mW"):
-            e.set_power(30)
+        with pytest.raises(ValueError, match="75 mW"):
+            e.set_power(40)
         with pytest.raises(ValueError):
             e.set_power(101)
     finally:
@@ -257,6 +258,7 @@ def test_go_to_uses_fine_z_only(engine):
     until(e, stands_at(e, z_fine=100))
     e.go_to(e.map.locations[0].at)
     until(e, stands_at(e, x=30, z_fine=180))
+    until(e, lambda: e._way is None)  # seen to stand still
     assert e.position()["z_coarse"] == 970
     # the depths of a z series are the same places as well
     e.cfg["acquisition"]["type"] = "z"
@@ -428,7 +430,7 @@ def test_window(tmp_path, rig):
         w.acq.set_btns["stop"].click()
         w.acq.update_state()
         w.acq.go_btns["middle"].click()
-        until(lambda: abs(e.position()["z_fine"] - 170) < 0.01)
+        until(lambda: abs(e.position()["z_fine"] - 170) < 0.01 and e._way is None)
         w.acq.step.setValue(20)
         w.acq.frames.setValue(4)
         assert w._plan.depths == [150, 170, 190] and w._plan.rounds == 12

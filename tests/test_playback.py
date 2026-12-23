@@ -285,7 +285,7 @@ def test_dff_images_are_the_frames_divided_by_the_median_image(tmp_path, player,
     _wait(lambda: player.recording)
     player.request(7)
     _wait(lambda: (got := player.take_frames()) and got[0] == 7 and got[1][0].dtype == np.uint16)
-    player.show_dff(True)  # the frame on screen comes again, as dF/F, once both medians are there
+    player.show_dff(True)  # the frame on screen comes again, as ΔF/F, once both medians are there
     seen = []
     _wait(lambda: seen.append(player.take_frames()) or (seen[-1] and seen[-1][1][0].dtype == np.float32))
     index, frames = seen[-1]

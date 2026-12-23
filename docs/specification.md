@@ -264,7 +264,7 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)
 
-Microscope set-ups live in `optics.yaml` in the folder of the setup: components (band-pass, multi-band, long-pass,
+Microscope set-ups live in `optics.yaml` in the folder of the setup, which is made at the first change: components (band-pass, multi-band, long-pass,
 short-pass, dichroic with an edge, or measured transmission from a CSV), the excitation filter
 for each LED, the main dichroic, and for each camera an optional splitter dichroic (transmit or
 reflect) and an emission filter. LED spectra are Gaussians from `leds[].center_nm` / `fwhm_nm`.
@@ -336,7 +336,7 @@ Window, top to bottom (guidelines 5.4):
 |---|---|
 | Top bar | `StatusDot` and words: Idle (grey), "Live, not saving" (grey), "Recording" (blue) with the file name and "n of N frames saved", "Calibrating, not saving", then "Saved" (green) or "Saved with N frames lost" / "Saved with problems" (red) |
 | Problem strip | every engine message of level ERROR, every problem of a finished recording, every refused command; stays until acknowledged |
-| Main buttons | Record (the window's only primary button), Live, Stop, Snapshot, channel display checkboxes |
+| Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, channel display checkboxes |
 | Pages | `PageList` (eight pages) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 
@@ -441,10 +441,10 @@ after a restart because devices are opened at start.
   stacked to its right in a column of the same height. In the overview of several units it is a vertical column to the
   right of the image (`ImagePanel(vertical_lut=True)`), so that the low tiles keep their height for the image.
   "Auto contrast" or dragging the histogram handles narrows both; "Full range" goes back.
-- Playback opens with the dF/F traces; "Traces" also offers the mean, or both.
-- dF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
+- Playback opens with the ΔF/F traces; "Traces" also offers the mean, or both.
+- ΔF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.
-- Playback, Images "dF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
+- Playback, Images "ΔF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
   median image comes from 101 frames spread evenly over the recording (blank ones left out), whatever the downsampling;
   the traces use all shown frames, so the two baselines can differ slightly. It is computed once per recording in its
   own thread, in strips of lines (11 s for two channels of 20,000 frames, 1200 x 1107), and waits during a recording like
@@ -472,6 +472,15 @@ after a restart because devices are opened at start.
   follows the even-odd rule.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
+
+## Files that are written anew, and unexpected errors
+
+- Settings, profiles, optics, calibrations, the map of the stage, the logs of power and PSF and the file for auxiliary programs go through
+  `engine/savefile.py`: written beside the old file, which is then replaced as a whole. Windows refuses that while another program has the old one
+  open, so it is tried for half a second; after that the old file is still complete and the window says that it could not be saved.
+- An error that no code expected goes to the log and the problem strip of every open window (`tell_unexpected_errors` in
+  `gui/base_window.py`), because a program that is not started from a console shows it nowhere else. The program goes on.
+- An empty save folder is refused at Record: it would be the folder of the program.
 
 ## User profiles
 
@@ -543,6 +552,14 @@ full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 li
 the overlay of the reference; a smaller region keeps the same proportions (`ScanPlan.aspect`, `ImagePanel.set_aspect`). It is
 only how it looks: files, snapshots and ROI coordinates stay in pixels. A circle is drawn round on the screen, so in pixels it is
 wider than high (`Region.aspect`).
+
+**Flip of the view.** `display.flip_x` and `flip_y` (Settings, Image view) mirror how the images of all PMTs are shown, for a microscope whose
+image comes out mirrored. Both PMTs flip together, as they come from the same scan. It is done in the view alone (`ImagePanel.set_flip` turns the
+axes of the view round), so ROIs, imaging region, opto targets and clicks keep their pixels of the scan, and a go-to or the laser goes to the same
+place as before. Thumbnail, the picture of *Find reference* and playback are flipped with it, and so are the map of the saved locations and the
+arrows for x, y and rotation: "right" is to the right on the screen. The curves and sections of the PSF page keep the axes of the scan.
+Nothing that is saved is flipped: `.bin`, ROI and reference files, snapshots. The words "View flipped" stand above each image, and the
+`.ini` notes it (`pyris.view_only_flip_x`, `pyris.view_only_flip_y`).
 
 **Piezo.** Layer k of n stands at offset + amplitude x k / (n - 1) volts, 1 to 4 layers. In the first `piezo.retrace_lines` lines of
 each frame it moves there from the layer before; these lines are not at one depth. With one layer it is off and stands at the offset. After a
@@ -646,6 +663,74 @@ The other places of the file are turned by the angle around the reference and sh
 degree is 1.7 µm at 1 mm, and a tilt of the tissue is not corrected: measure again at the new place with its own reference.
 On simulated tissue x and y are right to about 0.2 µm and z to about 0.6 µm (`tests/test_twophoton_*.py`). In a mouse it depends
 on movement, brightness and how much the cells have changed; this has not been tested.
+
+**Several locations** (`tour.py`, `gui/twophoton/tour_panel.py`). Each saved location has a `record` in `stage.yaml`: whether it is ticked, the
+kind of recording, duration or depths, laser power and gains. A new location gets the settings of the Acquire page; if its depth lies outside
+the z range, the range is moved so that this depth is its middle. Imaging region, piezo layers, line offset and the drawn ROIs are the same for all.
+
+z start and z stop of a place are taken from the present depth with a button, not typed. If the stage is more than 5 µm away from the place in x and y, or
+turned by more than 0.5 degrees, a warning says that this may be a different ROI, names the one it is at, and offers to set it anyway or to go there.
+
+1. Before the first move everything is checked for all places: the way there and back, depths, power (also in mW), gains, disk space. One
+   problem refuses the whole series and names the place.
+2. The stage goes there like a go-to: x, y and fine z only, never coarse z or rotation. Meanwhile the scanner stands and the shutter is closed.
+   Power and gains are set on arrival. The recording starts when the devices report them, so that they are in its `.ini`.
+3. Each place is a normal recording with its own stack ID and files (a long one continues in further files, each with an ID of its own).
+   `.ini`: `pyris.location`, `location_number`, `location_round`, `location_first_stack_id` (of the series), `location_x_um`, `location_y_um`,
+   `location_z_um` (fine + coarse, as saved) and, in every recording, the real position `pyris.stage_*`. `_acq.json`: `location`, with all settings.
+4. Stop ends the series, also on the way. It ends by itself with an error if the stage does not arrive or a recording is not complete, because the
+   next one would most likely fail as well. Power and gains go back to what they were, and only then the next recording can begin.
+5. The wavelength cannot be changed during the series, power and gain not on the way.
+
+*Keep* in the list of a loaded file copies its places into the saved locations, with what was recorded there if the file says so.
+
+**Laser power at the sample** (`powerlog.py`, `gui/twophoton/power_page.py`, `drivers/power_meter/`). Measured about once on a day of recordings.
+
+1. The user puts the sensor under the objective and confirms it for each measurement. `power_meter.sensor_max_mw` has to be entered (500 mW on both rigs, for
+   the S121C). If the connected sensor reports a lower range, that one counts. The S121C also takes at most 20 W/cm², so it stays out of focus,
+   with the light spread over 2 mm or more. The limit
+   for animals (`power.max_power_mw`) does not hold meanwhile: the measurement usually goes to 100 %.
+2. Power 0, PMTs off. With a meter: its wavelength is set, and the light of the room is read with the shutter closed and later subtracted.
+3. The scan starts as in live view, so the reading is the mean power of a scanned beam. At each step (0 to 100 % in steps of 5 %): set, wait
+   (`settle_s`), mean of `readings`; without a meter the program waits for the typed value. *Back* repeats the step before.
+4. Before each step the reading is predicted from the last two (after one step in proportion to it, before that from the last measurement). The
+   measurement ends before a step above what the sensor takes. While nothing is known at this wavelength the first step above 0 can be 20 % at most.
+5. Power 0, shutter closed, then the PMTs on again and the power back, if the limit allows it. The same after Stop and after an error; then nothing is stored.
+
+The newest usable measurement of a wavelength counts within 5 nm, whatever its age; between two measured wavelengths a straight line, outside none.
+Between two steps a straight line, above the last one the same share. `mw_at` and `check_power` (`devices.py`) use it for the display, the files and the limit. Readings more than 3 %
+of the highest off a straight line give a warning: the percentages are those of the light, so the angle or voltage with the least light has changed. A
+measurement without light on the sensor is kept, but not used. `.ini`: `pyris.laser_power_mw`, `pyris.laser_power_measured`; `_acq.json`: `laser_power_measured`, with all steps.
+
+The Thorlabs driver uses their library TLPM (from Optical Power Monitor) and has not been tried with a meter. The meter is only connected while the
+page uses it, since one program at a time can have it. In the simulation 180 mW and the light of the room are recovered within 2 %.
+
+**Point spread function** (`psf.py`, `beads.py`, `gui/twophoton/psf_page.py`). Measured with fluorescent beads of a known diameter.
+
+1. *Zoom.* A pixel of the full field (0.5 to 0.75 µm) is as large as the PSF is wide. `ScanPlan.zoom` divides the amplitude of the resonant
+   scanner and the way of the y galvo around its middle; pixels, lines and times stay. Only this page uses it, recordings are never zoomed.
+   ROIs, regions and *Find reference* do not work in this small field, and it ends when the page is left.
+2. *Size of a pixel.* The stage moves by 8 % of the field to both sides in x and y, as in *Calibrate*, and the shift of the middle part of the
+   images gives µm per pixel at this zoom. Without this step it is the size in the full field divided by the zoom, and the log says so.
+3. *Stack.* Mean images (`psf.average` frames) at every depth, from above, with fine z only. The depth of each image is the one that the stage reports
+   when it has come to rest. If the steps come out uneven, the measurement ends with an error. The stage returns.
+4. *Beads.* Local maxima that stand out from the noise. Left out, with the reason in the log: at the edge, outside the middle part of the
+   lines (`psf.middle`: a resonant scanner is slower near the ends, so pixels are narrower there), another bead within 4 µm, brighter than 70 % of
+   the range, not inside the depth range, a fit that explains less than 80 % of the spot, and a width more than 20 % off the median (two beads that touch).
+5. *Fit.* A 3D Gaussian blurred by a sphere with the diameter of the bead, by least squares to each bead. The width of the Gaussian is the PSF
+   without the bead. Reported: the median of the beads and half of the range that holds the middle 68 %.
+6. *Average.* All beads moved to the middle of one grid (cubic interpolation), background taken away, the same weight each, sum 1.
+
+Both PSFs are stored as TIFF (decimal numbers, with the size of a voxel) and as `.bin` with an `.ini` (whole numbers times `pyris.scale`). For a
+deconvolution they have to be brought to the pixels and the z step of the recording, and a time series at one depth has no information on the light from above and below.
+
+The real PSF is not exactly a Gaussian; `psf_measured.tif` shows its shape, `psf_fitted.tif` is free of noise. With beads made by other code the
+fit gives the true widths back to 2 % for beads of 0.1 to 0.5 µm (`tests/test_twophoton_psf.py`), and the whole measurement with simulated devices to 4 %. It
+was not tried on a microscope. A recording of the full field has pixels too large to win anything in x and y by a deconvolution; it is useful for z series.
+The PSF gets wider with depth in tissue, which beads on a slide do not show.
+
+Each measurement is a folder with `psf.json`; the log is read from these files, `psf_log.csv` is only written. One that went wrong is marked *Do not use*
+and stays. `_acq.json` names the newest usable one within 20 nm of the wavelength of the recording, else the newest one, with its age in days.
 
 **Safety.** On stop, error and close: shutter closed first; the beam moves on until the blade is closed (`scanner.shutter_open_ms`), then
 the galvo is parked. A step that fails does not keep the others from being done (`devices.do_all`). On close also: laser shutter closed, power 0, PMTs off
