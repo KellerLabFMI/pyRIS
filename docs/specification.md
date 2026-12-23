@@ -198,6 +198,9 @@ to arrival order and says so.
   it exists), which the file server does in one step. Listing the highest subfolder only gives the first guess: an outdated
   list costs another try, never a number twice.
 - The folder is never made by the program: a wrong path would start again at the first number.
+- An empty folder starts at 350000 (`stack_id_first`). The number was given by Georg for rig 4; the LabVIEW setups, which count
+  on their own, were at 290,668 on 2026-12-13. Setups that share the folder must have the same start: a higher one on one
+  setup would move the count of all.
 - `in_time`: a file server that is gone can hold a call for minutes, so the start of a recording gives up after 15 s.
 - Simulated devices never touch the lab's folder or the file for the auxiliary program.
 - Left for later: spare numbers on the computer for when the NAS is down.

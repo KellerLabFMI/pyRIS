@@ -9,7 +9,7 @@ TWOPHOTON: dict = {
     "save_folder": "data",
     "stack_id_folder": "",
     "test_stack_id_folder": "data/stackid_test",
-    "stack_id_first": 1000000,
+    "stack_id_first": 350000,
     "current_stack_id_file": "data/current_stackid.json",
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,

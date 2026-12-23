@@ -108,10 +108,10 @@ def test_a_recording_in_production_and_a_simulated_one(tmp_path, monkeypatch):
             e.start_recording(duration_s=0.5)
         assert e.state == "idle" and list((tmp_path / "test" / "0").iterdir()) == [tmp_path / "test" / "0" / "1.json"]
         (tmp_path / "nas").mkdir()
-        assert record(2.5) == 1000000  # three files
+        assert record(2.5) == 350000  # three files
         now = json.loads((tmp_path / "now.json").read_text(encoding="utf-8"))
-        assert now["stack_ids"] == [1000000, 1000001, 1000002] and now["recording"] == "S1-T1000000"
-        assert len(list((tmp_path / "data").glob("S1-T1000002_*.wid"))) == 2
-        assert record(0.5) == 1000003
+        assert now["stack_ids"] == [350000, 350001, 350002] and now["recording"] == "S1-T350000"
+        assert len(list((tmp_path / "data").glob("S1-T350002_*.wid"))) == 2
+        assert record(0.5) == 350003
     finally:
         e.shutdown()
