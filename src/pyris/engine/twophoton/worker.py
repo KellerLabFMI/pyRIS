@@ -183,6 +183,8 @@ class Run:
         self.writer = Writer(self.plan, tell) if self.total else None
         self.segment, self.next, self.lost, self.saved, self.ended = None, 0, 0, 0, False
         self._t = 0.0
+        self.windows = list(job.get("means") or [])  # [first, end) of frames whose mean images are wanted (head.py)
+        self._mean = [0, None, 0]  # which window, sum, frames
         self.grab = None  # {"number", "layer", "from", "left", "halves"}
         first = job.get("segment")
         if first:  # from the very first frame
@@ -218,6 +220,19 @@ class Run:
             self.grab = None
             self.tell("grabbed", {"number": g["number"], "halves": (g["sums"] / (g["n"] / 2)).astype(np.float32)})
 
+    def _mean_of(self, i, frame) -> None:
+        k, total, n = self._mean
+        first, end = self.windows[0]
+        if i >= first and i < end:
+            total = frame.astype(np.int64) if total is None else total + frame
+            n += 1
+        if i >= end - 1:
+            self.windows.pop(0)
+            if total is not None:
+                self.tell("mean", {"run": self.job["run"], "number": k, "image": (total / n).astype(np.float32)})
+            k, total, n = k + 1, None, 0
+        self._mean = [k, total, n]
+
     def step(self) -> None:
         got = self.digitizer.read(0.2)
         waiting = self.digitizer.waiting()
@@ -231,6 +246,8 @@ class Run:
             self.display.frame(i, frame, behind)
             if self.grab is not None:
                 self._take(i, frame)
+            if self.windows:
+                self._mean_of(i, frame)
             self.behind = behind
         if self.scanner.problem:
             raise RuntimeError(self.scanner.problem)
@@ -281,7 +298,7 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
     _high_priority()
 
     def tell(kind, data=None):
-        (steps if kind in ("segment_done", "grabbed") else status).put(("scan", kind, data))
+        (steps if kind in ("segment_done", "grabbed", "mean") else status).put(("scan", kind, data))
     previews = [BinPreview(n, max_px, create=False) for n in preview_names]
     device: dict = {}
     run = starting = None

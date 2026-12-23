@@ -218,7 +218,8 @@ New are:
   *Generate sequence* takes a list of times or a regular interval. The pulses run on the line clock of the scanner, by default with light
   only while the scanner turns round, so that the images stay free of it. The 637 nm laser has no scan head and lights the whole field; with
   one (Settings, General; simulated only so far) the page also has targets, drawn or taken from the ROIs, and sequences of targets.
-  Pulse times, frames and lines are in `_stim.csv`. The image on this page is the max projection of both channels, overlaid in their own
+  *Calibrate...* bleaches a grid of spots into a fluorescent slide, finds them in the image and fits the scan head to them; *Check aim* marks
+  the centres of the targets and says how far off they are hit. Pulse times, frames and lines are in `_stim.csv`. The image on this page is the max projection of both channels, overlaid in their own
   pseudocolours.
 - **Acquisition**: time series, z series, or both (whole stacks repeated, or a time series at each depth), with 1 to 4 piezo
   layers. Start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the
@@ -226,11 +227,15 @@ New are:
 - **Piezo and lines**: number of piezo layers, amplitude (volts from the first to the last layer) and offset (volts of the first
   layer; with one layer the piezo is off and stands there). Volts outside the limits of the setup are refused. *Line offset* brings the
   two scan directions in line, by hand or with *Measure*, also during live view.
-- **Square images**: the full field is shown as a square; the files keep their 750 x 400 pixels.
+- **Proportions**: the scanned field of 750 x 400 pixels is shown as a square, less the lines of the flyback: the image is 3.5 %
+  lower than wide. The files keep their pixels.
+- **Overlay** (above the images): both channels on top of each other in one image, each in its own colour and with its own contrast, in live view
+  and while recording. Again: side by side.
 - **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
   The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
   not in the reference images; `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
-- **Stage**: position and steps of every axis, *Set origin*, and saved locations on a map. A small arrow beside a location
+- **Stage**: position of every axis; arrows as on a keyboard for x and y with the rotation beside them, and a pair each for fine and coarse z
+  (at the start 10 µm and 0.2 degrees a step); *Set origin*, *Stop stage*, and saved locations on a map. A small arrow beside a location
   says that it is above or below the present plane. **z is fine + coarse z.** Every *go to* moves fine z only; coarse z is
   moved by hand only. To put the objective back after adding water: *keep this z*, lift with coarse z, lower it roughly,
   then *go to* the kept z. The distance that fine z may go by itself has a limit (500 µm).

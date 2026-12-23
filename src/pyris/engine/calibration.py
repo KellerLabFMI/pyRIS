@@ -113,6 +113,7 @@ class GalvoCalibration:
     points: list = field(default_factory=list)  # [vx, vy, sx, sy, snr]
     cam_b_to_a: dict | None = None  # sensor px of camera 1 -> sensor px of camera 0
     note: str = ""
+    made_with: dict = field(default_factory=dict)  # two-photon: settings of the scan that it holds for
 
     def pixel_to_volts(self, sx, sy) -> tuple[float, float]:
         v = apply_map(self.px_to_volts, [[sx, sy]])[0]
@@ -131,13 +132,14 @@ class GalvoCalibration:
     def to_dict(self) -> dict:
         return {"time": self.time, "camera": self.camera, "note": self.note,
                 "volts_to_px": self.volts_to_px, "px_to_volts": self.px_to_volts,
-                "cam_b_to_a": self.cam_b_to_a, "points": self.points}
+                "cam_b_to_a": self.cam_b_to_a, "points": self.points,
+                **({"made_with": self.made_with} if self.made_with else {})}
 
     @classmethod
     def from_dict(cls, d: dict) -> "GalvoCalibration":
         return cls(volts_to_px=d["volts_to_px"], px_to_volts=d["px_to_volts"], camera=int(d.get("camera", 0)),
                    time=d.get("time", ""), points=d.get("points", []), cam_b_to_a=d.get("cam_b_to_a"),
-                   note=d.get("note", ""))
+                   note=d.get("note", ""), made_with=d.get("made_with") or {})
 
     def save(self, path) -> None:
         path = Path(path)

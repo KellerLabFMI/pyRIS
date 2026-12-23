@@ -380,6 +380,23 @@ def test_window(tmp_path, rig):
         until(lambda: e.links["power"].state.get("percent") == 12 and e.links["detector"].state["on"] == [True, False])
         w.live_btn.click()
         until(lambda: all(p.live is not None for p in w.panels))
+        # both channels in one image, and back
+        w.overlay_btn.click()
+        assert e.cfg["display"]["overlay"] and not w.panels[1].glw.isVisible()
+        w.show_boxes["ch610"].click()
+        assert not w.overlay_btn.isEnabled() and w.panels[1]._shown_in is w.panels[1].vb
+        w.show_boxes["ch610"].click()
+        w.overlay_btn.click()
+        assert w.panels[1].glw.isVisible() and not e.cfg["display"]["overlay"]
+        # every arrow of the stage moves its axis by one step
+        start = e.position()
+        assert len(w.stage.buttons) == 10
+        for b, (axis, by) in zip(w.stage.buttons, (("rotation", -0.2), ("y", -10), ("rotation", 0.2), ("x", -10), ("y", 10), ("x", 10),
+                                                   ("z_fine", -10), ("z_fine", 10), ("z_coarse", -10), ("z_coarse", 10))):
+            at = e.position()
+            b.click()
+            until(lambda: all(abs(e.position()[a] - v - (by if a == axis else 0)) < 0.01 for a, v in at.items()))
+        assert all(abs(e.position()[a] - v) < 0.02 for a, v in start.items())
         w.rois._drawn("rect", 210, 110, 230, 130)
         assert [r.name for r in e.regions] == ["R1"]
         until(lambda: len(e.traces.t) > 20)

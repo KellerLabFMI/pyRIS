@@ -58,6 +58,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
 **Not in the program yet**
 
 - [ ] A scan head for the opto laser (none now). The page, the plan, the files and the simulated scanner know it
-      (`hardware.opto_scan_head: true`); its driver and the calibration to the two-photon field are not written. How: specification,
-      Two-photon engine, *A scan head for the opto laser*
+      (`hardware.opto_scan_head: true`); its driver is not written. The calibration to the two-photon field is, but was only tried in the
+      simulation: with the real one, find power and time per spot on a fluorescent slide, then *Check aim* at three depths.
+      Specification, Two-photon engine, *A scan head for the opto laser*
 - [ ] Imaging regions that are not in the middle of a line (x): the FPGA driver refuses them until the scan direction is checked

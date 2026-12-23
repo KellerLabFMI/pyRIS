@@ -5,10 +5,12 @@ import time
 import numpy as np
 
 from ...engine.twophoton.devices import WORLD, Digitizer
+from ...engine.twophoton.head import simulated_head
 
 PER_UM3 = 1 / 45_000  # cells in the tissue
 BOX = 1200.0  # the tissue repeats itself after this many µm
 UM_PER_V = 10.0  # of the simulated piezo, if the rig file does not say it
+MARK_UM, MARK_PER_MJ = 8.0, 0.25  # width of a bleached spot, and how much 1 mJ bleaches
 LIGHT_LENGTH = 130.0  # µm in which the light is reduced to 1/e
 
 
@@ -32,6 +34,7 @@ class SimulatedDigitizer(Digitizer):
     def start(self, plan):
         self.plan, self.n = plan, 0
         self._seen, self._driven = {}, np.zeros(len(self.cells))
+        self.slide = np.ones(plan.shape, np.float32)  # what the opto laser has not bleached of it
         self.speed = float(self.cfg["simulation"]["speed"])
         self.lost = set(self.cfg["simulation"]["lose_frames"])
         self.t0 = time.perf_counter()
@@ -95,6 +98,8 @@ class SimulatedDigitizer(Digitizer):
         if w["shutter"] and w["beam"]:
             light = (w["power"] / 15) ** 2 * np.exp(-2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
         lit = None
+        if self.pulses is not None and self.pulses.marks:  # a slide is under the objective, not the tissue
+            base, cells, light = 0.5 * self._bleached(i), [], light * np.exp(2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
         if self.pulses is not None:  # cells with an opsin answer; what reaches the PMTs directly is small in the turn-round
             lit = self.pulses.gate(i * plan.roi[3], (i + 1) * plan.roi[3])
             self._driven *= np.exp(-1 / plan.frame_rate_hz / 0.5)
@@ -134,10 +139,22 @@ class SimulatedDigitizer(Digitizer):
         if not p.spots:
             return [(n, where) for n, where, _ in cells]
         now = np.flatnonzero((p.off > i * h) & (p.on < (i + 1) * h))
-        at = {p.spots[k][1:3] for k in now}
+        if not len(now):
+            return []
+        at = simulated_head(self.cfg, [p.spots[k][3:5] for k in now]).tolist()
         x0, y0 = self.plan.roi[:2]
         return [(n, (ys, xs)) for n, (ys, xs), _ in cells
                 if any(xs.start <= x - x0 < xs.stop and ys.start <= y - y0 < ys.stop for x, y in at)]
+
+    def _bleached(self, i):
+        p, h = self.pulses, self.plan.roi[3]
+        for k in np.flatnonzero((p.off > i * h) & (p.on < (i + 1) * h)):
+            x, y = simulated_head(self.cfg, p.spots[k][3:5])[0]
+            um, (y_, x_) = self.cfg["scan"]["um_per_px"], np.ogrid[:h, :self.plan.roi[2]]
+            r2 = (((x_ + self.plan.roi[0] - x) * um[0]) ** 2 + ((y_ + self.plan.roi[1] - y) * um[1]) ** 2) / MARK_UM ** 2
+            lines = min(int(p.off[k]), (i + 1) * h) - max(int(p.on[k]), i * h)
+            self.slide *= np.exp(-MARK_PER_MJ * p.mean_mw * lines / p.line_rate_hz * np.exp(-r2 / 2)).astype(np.float32)
+        return self.slide
 
     def _out_of_line(self, f):
         """The first pixel comes too early or too late: to one side in one direction, to the other side in the other."""

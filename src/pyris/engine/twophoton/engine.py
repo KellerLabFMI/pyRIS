@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import json
 import multiprocessing as mp
+import os
 import queue
 import threading
 import time
@@ -33,7 +34,8 @@ from .binfile import ini_values
 from .devices import AXES, WORLD, check_power, mw_at_full
 from .finder import Finder
 from .link import Link
-from .opto import Pulses, make_pulses, nominal_calibration, write_stim
+from .head import HeadCalibration, geometry
+from .opto import Pulses, make_pulses, write_stim
 from .rois import LiveTraces, moved, save_rois
 from .scan import ScanPlan, line_shift, make_plan, snap_roi, waveforms
 from .settings import pmt_name
@@ -75,14 +77,15 @@ class TwoPhotonEngine:
                 self._msg(f"The saved stage locations cannot be read, new ones will not be kept: {error}", "ERROR")
         self.has_scan_head = self.has_opto and bool(cfg["hardware"]["opto_scan_head"])
         self.calibration = None  # of the scan head
-        if self.has_scan_head:
-            if drivers.is_simulated(cfg, "scanner"):
-                self.calibration = nominal_calibration(cfg)
-            elif folder is not None:
-                try:
-                    self.calibration = GalvoCalibration.load(folder / cfg["galvo"]["calibration_file"])
-                except Exception as error:
-                    self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
+        self._calibration_file = None
+        if self.has_scan_head and folder is not None:
+            name = Path(cfg["galvo"]["calibration_file"])
+            self._calibration_file = folder / (f"{name.stem}_simulated{name.suffix}" if drivers.is_simulated(cfg, "scanner") else name)
+            try:
+                self.calibration = GalvoCalibration.load(self._calibration_file)
+            except Exception as error:
+                self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
+        self.head = HeadCalibration(self)
         self.finder = Finder(self)
         self.traces = LiveTraces()
         self.regions: list[Region] = []  # in pixels of the full field
@@ -215,7 +218,24 @@ class TwoPhotonEngine:
         """(pulses, errors, warnings) of a plan with the present settings."""
         if not self.has_opto:
             return None, ["This setup has no opto laser (Settings, General)."], []
+        if self.calibration_outdated and any(ev.targets for ev in plan.events):
+            return None, ["the settings of the scanner have changed since the scan head was calibrated. Calibrate it again."], []
         return make_pulses(plan, self.cfg, scan.line_rate_hz, duration_s, self.calibration)
+
+    @property
+    def calibration_outdated(self) -> bool:
+        return self.calibration is not None and self.calibration.made_with != geometry(self.cfg)
+
+    def set_calibration(self, calibration: GalvoCalibration) -> None:
+        """Of the scan head. The one before stays beside it, with .old at the end."""
+        self.calibration, file = calibration, self._calibration_file
+        if file is None:
+            return
+        new = file.with_suffix(".tmp")
+        calibration.save(new)
+        if file.exists():
+            os.replace(file, file.with_name(file.name + ".old"))
+        os.replace(new, file)
 
     def _arm_opto(self, pulses: Pulses) -> None:
         """Power and emission before the start. Its TTL line stays low until the first pulse, so there is no light yet."""
@@ -327,14 +347,15 @@ class TwoPhotonEngine:
 
     def _move_and_wait(self, target: dict, cancelled) -> bool:
         """Until the stage says that it is there. Asks the stage; no frame is timed by this."""
-        stage, tolerance = self.links["stage"], float(self.cfg["stage"]["tolerance"])
+        stage, s = self.links["stage"], self.cfg["stage"]
+        near = {a: float(s["tolerance_deg" if a == "rotation" else "tolerance"]) for a in target}
         if cancelled():
             return False
         stage.do(lambda d: d.move_to(target), quiet=True).result(timeout=10)
         end = time.monotonic() + float(self.cfg["stage"]["timeout_s"])
         while not cancelled():
             at = stage.do(lambda d: d.position(), quiet=True).result(timeout=10)
-            if all(abs(at[a] - v) <= tolerance for a, v in target.items()):
+            if all(abs(at[a] - v) <= near[a] for a, v in target.items()):
                 return True
             if time.monotonic() > end:
                 raise RuntimeError(f"did not reach {', '.join(f'{a} {v:g}' for a, v in target.items())}")
@@ -497,12 +518,19 @@ class TwoPhotonEngine:
             pulses, errors, _ = self.opto_pulses(scan, test)
             if errors:
                 raise ValueError("\n".join(errors))
+        self._start_live(scan, pulses)
+        return scan
+
+    def _start_live(self, scan, pulses=None, means=()) -> dict:
+        """means: [first, end) of frames whose mean images come through _steps."""
+        if pulses is not None:
             self._arm_opto(pulses)
         job = self._begin(scan, "live", pulses=pulses)
         self.state = "live"
-        self.commands.put(("start", {"run": job["run"], "plan": scan, "pulses": pulses, "line_offset": self.cfg["acquisition"]["line_offset"], "display": self._display(
-            regions=self._in_frame(scan), key=self.traces.key)}))
-        return scan
+        self.commands.put(("start", {"run": job["run"], "plan": scan, "pulses": pulses, "means": list(means),
+                                     "line_offset": self.cfg["acquisition"]["line_offset"],
+                                     "display": self._display(regions=self._in_frame(scan), key=self.traces.key)}))
+        return job
 
     def start_recording(self, notes: str = "") -> dict:
         self._require_idle()
@@ -834,6 +862,7 @@ class TwoPhotonEngine:
         for link in self.links.values():
             for text in link.take_errors():
                 self._msg(text, "ERROR")
+        self.head.poll()
         if self.state == "starting":
             self._check_start()
         elif not self.process.is_alive() and "digitizer" in self.scan_state and "error" not in self.scan_state["digitizer"]:

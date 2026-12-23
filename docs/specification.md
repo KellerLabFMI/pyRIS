@@ -529,8 +529,9 @@ setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz
 program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
 `pyris.flyback_lines` are shown whole.
 
-**Square images.** The full field without the flyback (750 x 386 pixels) is shown as a square, in live view, playback, thumbnails
-and the overlay of the reference; a smaller region keeps the same proportions (`ScanPlan.aspect`, `ImagePanel.set_aspect`). It is
+**Proportions of the image.** The scanned field (750 x 400 pixels) is taken as a square. The lines of the flyback are not shown, so the
+full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 lines. This holds in live view, playback, thumbnails and
+the overlay of the reference; a smaller region keeps the same proportions (`ScanPlan.aspect`, `ImagePanel.set_aspect`). It is
 only how it looks: files, snapshots and ROI coordinates stay in pixels. A circle is drawn round on the screen, so in pixels it is
 wider than high (`Region.aspect`).
 
@@ -573,14 +574,25 @@ is a line number of the scanner, counted from the first line of the recording (4
 **A scan head for the opto laser** (`hardware.opto_scan_head`, none now). Without it the laser lights the whole field and an event with
 targets is refused. With it the page has the targets of the widefield setups, on the two-photon image or made from the ROIs, in pixels
 of the full field, and sequences of them. Expansion and checks are `engine/opto.expand`, with lines as ticks. This works in the
-simulation. For a real one two things are missing, because they depend on the hardware:
+simulation. For a real one its driver is missing, because it depends on the hardware: two analog outputs that follow `Pulses.galvo_t`,
+`galvo_v` on the line clock. `ni_resonant` refuses it until then.
 
-- its driver: two analog outputs that follow `Pulses.galvo_t`, `galvo_v` on the line clock. `ni_resonant` refuses it until then.
-- its calibration, volts to pixels of the full two-photon field, in `galvo.calibration_file` (the format of 7). The method of 7 does not
-  work here: a PMT has no image of where the opto beam is, it sees its light at every pixel. For the 637 nm laser: image a thin
-  fluorescent slide, bleach one spot per grid point, and find it in the difference of the images before and after. For a two-photon laser on
-  a scan head: scan a field of beads with that head, too, read by the same PMTs, and fit the two images to each other. Both have to be
-  repeated after a change of the wavelength or of the zoom, and checked in depth.
+Its calibration (`head.py`, *Calibrate...* on the page) gives volts for pixels of the full two-photon field. The method of 7 does not work
+here: a PMT has no image of where the opto beam is, it sees its light at every pixel. So the opto laser writes marks:
+
+1. A thin fluorescent slide is in focus. In one live run the opto laser bleaches `galvo.grid` x `galvo.grid` spots, one after the other
+   (`mark_ms`, `mark_power_mw`), and before and after each the mean of `mark_average` frames is taken. All of it is on the line clock.
+2. The spot is the centroid of what became darker between the two means. Spots that the edge of the image cuts, or that are lost in the
+   noise, are left out. At least 6 are needed.
+3. Volts are fitted to places (`engine/calibration.py`). The error is that of each spot when the others predict it. More than
+   `tolerance_um`: refused, the earlier calibration stays.
+4. Five more spots at other places are aimed at with the new calibration. How far off they are is what the page shows.
+
+*Check aim* bleaches a spot at the centre of every target (without targets at five places) and shows how far each is off, as crosses on the
+image. The file `galvo.calibration_file` lies beside the rig file (`..._simulated` for the simulation) and says which scan settings it was
+made with; after a change of these, targets are refused until the next calibration. In the simulation the spots are 0.1 µm off with 5 x 5
+spots and 30 frames. On a microscope it has not been tried. It holds for one depth, one wavelength and one objective. For a two-photon
+laser on a scan head the same spots work; beams of different wavelengths need not have the same focus in z, which this does not measure.
 
 **Optics** (`optics.py`, `gui/twophoton/optics_page.py`, `lightpath.py`). Spectra, filters, FPbase and `optics.yaml` are those of 6b.
 The light path is its own: the laser passes the primary dichroic, which reflects the emission (`main_use: transmit` for the other way

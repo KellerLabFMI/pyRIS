@@ -15,7 +15,7 @@ AXES = (("x", "x"), ("y", "y"), ("z_fine", "Fine z"))
 
 
 class Overlay(QtWidgets.QWidget):
-    """The full field as a square: reference in magenta, present image in green, white where they agree."""
+    """The full field: reference in magenta, present image in green, white where they agree."""
 
     HEIGHT = 156
 
@@ -23,7 +23,7 @@ class Overlay(QtWidgets.QWidget):
         super().__init__()
         self.setFixedHeight(self.HEIGHT)
         self.setToolTip("Reference in magenta, present image in green. Where they agree it is white.")
-        self.image = None
+        self.image, self.high = None, 1.0  # height / width
 
     @staticmethod
     def _part(image, roi, full) -> np.ndarray:
@@ -41,6 +41,7 @@ class Overlay(QtWidgets.QWidget):
         g = self._part(live, live_roi, full) if live is not None else np.zeros_like(r)
         a = np.ascontiguousarray(np.dstack([r, g, r])[first_line // 2:])
         self.image = QtGui.QImage(a.data, a.shape[1], a.shape[0], 3 * a.shape[1], QtGui.QImage.Format.Format_RGB888).copy()
+        self.high = 1 - first_line / full[1]  # the field with the flyback is a square
         self.update()
 
     def paintEvent(self, _ev):
@@ -48,8 +49,8 @@ class Overlay(QtWidgets.QWidget):
             return
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
-        side = min(self.width(), self.height())
-        p.drawImage(QtCore.QRect((self.width() - side) // 2, 0, side, side), self.image)
+        wide = min(self.width(), int(self.height() / self.high))
+        p.drawImage(QtCore.QRect((self.width() - wide) // 2, 0, wide, round(wide * self.high)), self.image)
 
 
 class FindPanel(theme.Panel):

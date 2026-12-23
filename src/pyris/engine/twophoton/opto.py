@@ -16,11 +16,12 @@ line, where no image is recorded. The PMTs then see almost nothing of it, and a 
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
 
-from ..calibration import GalvoCalibration, fit_map
+from ..calibration import GalvoCalibration
 from ..opto import OptoPlan, expand
 
 MIN_TURN_US = 1.0  # less light per line than this is no stimulation
@@ -42,6 +43,7 @@ class Pulses:
     spots: tuple = ()
     galvo_t: np.ndarray | None = None  # line from which the head is at galvo_v
     galvo_v: np.ndarray | None = None
+    marks: bool = False  # bleached into a slide to calibrate the scan head (head.py)
 
     @property
     def lines(self) -> int:
@@ -76,14 +78,6 @@ def turn_round(cfg: dict, line_rate_hz: float) -> tuple[float, float]:
     if length < MIN_TURN_US:
         raise ValueError(f"The image takes {image:.1f} of the {line:.1f} µs of a line: no time is left for light in the turn-round.")
     return (first + image + margin) % line, length
-
-
-def nominal_calibration(cfg: dict, volts: float = 2.0) -> GalvoCalibration:
-    """For the simulated scan head: the edges of the full field are at +-volts."""
-    w, h = (float(cfg["scan"][k]) for k in ("pixels", "lines"))
-    px = np.array([(x, y) for y in (0, h / 2, h) for x in (0, w / 2, w)])
-    v = (px / (w / 2, h / 2) - 1) * volts
-    return GalvoCalibration(fit_map(v, px, "affine"), fit_map(px, v, "affine"), time="simulated", note="simulated scan head")
 
 
 def make_pulses(plan: OptoPlan, cfg: dict, line_rate_hz: float, duration_s: float | None = None,
@@ -143,7 +137,9 @@ def _wrong(plan: OptoPlan, cfg: dict, line_rate_hz: float, head: bool) -> list[s
     shortest = max(line_ms, float(cfg["laser"].get("min_pulse_us", 0)) / 1000)
     for k, ev in enumerate(plan.sorted_events()):
         name = _name(ev, k)
-        if ev.targets and not head:
+        if not all(math.isfinite(v) for v in (ev.start_s, ev.pulse_ms, ev.freq_hz, ev.power_mw, ev.repeat_interval_s, ev.dwell_us)):
+            out.append(f"{name}: something in it is not a number.")
+        elif ev.targets and not head:
             out.append(f"{name}: it has targets, but this setup has no scan head for the opto laser. The whole field is lit.")
         elif not 0 <= ev.power_mw <= limit:
             out.append(f"{name}: {ev.power_mw:g} mW is outside 0 to {limit:g} mW.")

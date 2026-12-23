@@ -37,8 +37,9 @@ class ScanPlan:
 
     @property
     def aspect(self) -> float:
-        """Width / height of a pixel on the screen: the full field, without the flyback, is shown as a square."""
-        return (self.full[1] - self.flyback_lines) / self.full[0]
+        """Width / height of a pixel on the screen. The scanned field, with the lines of the flyback, is a square; without them
+        the image is lower than wide by their share."""
+        return self.full[1] / self.full[0]
 
     @property
     def frame_rate_hz(self) -> float:

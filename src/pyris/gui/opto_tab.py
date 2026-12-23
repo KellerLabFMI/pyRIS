@@ -99,7 +99,7 @@ class OptoTab(QtWidgets.QWidget):
 
         # --- targets
         tg = theme.Panel("Targets (click on the image to place; drag to move)")
-        tl = theme.body_layout(tg)
+        tl = self.target_body = theme.body_layout(tg)
         self.target_panel = tg
         row = self.target_row = QtWidgets.QHBoxLayout()
         for shape, text in (("point", "Add point"), ("circle", "Add circle"), ("rect", "Add rectangle")):

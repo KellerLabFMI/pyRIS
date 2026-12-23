@@ -102,9 +102,12 @@ class TwoPhotonWindow(BaseWindow):
         row.addLayout(middle, 1)
         full = (engine.sensor.width, engine.sensor.height)
         self.panels = []
-        images = QtWidgets.QHBoxLayout()  # side by side as in Playback: square images are largest so
+        self.over_box = QtWidgets.QVBoxLayout()  # the image of all channels on top of each other, see _apply_show
+        middle.addLayout(self.over_box)
+        images = QtWidgets.QHBoxLayout()  # side by side as in Playback: images as high as wide are largest so
         images.setSpacing(SIZE["gap"])
         middle.addLayout(images, 1)
+        self.middle, self.image_box = middle, images
         for k, suffix in enumerate(engine.channels):
             p = ScanPanel(pmt_name(self.cfg, k), full, kind="int16")
             p.set_channel(suffix, theme.channel_color(self.cfg, suffix))
@@ -154,6 +157,15 @@ class TwoPhotonWindow(BaseWindow):
             cb.setToolTip("Show this channel (display only, the recording keeps every channel)")
             cb.toggled.connect(self._apply_show)
             self.show_row.addWidget(cb)
+        self.overlay_btn = QtWidgets.QPushButton("Overlay")
+        self.overlay_btn.setCheckable(True)
+        self.overlay_btn.setIcon(theme.own_icon("overlay"))
+        self.overlay_btn.setChecked(bool(self.cfg["display"]["overlay"]))
+        self.overlay_btn.setToolTip("Show the channels on top of each other in one image, each in its own colour and with its own "
+                                    "contrast. Off: side by side. Display only, also during a recording.")
+        self.overlay_btn.toggled.connect(self._apply_show)
+        self.overlay_btn.setVisible(len(self.panels) > 1)
+        self.show_row.addWidget(self.overlay_btn)
 
         # ---- the other pages
         self.playback = PlaybackPage(engine)
@@ -271,7 +283,8 @@ class TwoPhotonWindow(BaseWindow):
             self._load = (size, rate)
             self.size_label.setText(f"{size / 1e9:.2f} GB, {rate / 1e6:.0f} MB/s" if plan.rounds else "")
             running = (self.engine.job or {}).get("scan")
-            if self.engine.state == "live" and running is not None and running != scan and not self.draw_btn.isChecked():
+            if self.engine.state == "live" and running is not None and running != scan and not self.draw_btn.isChecked() \
+                    and not self.engine.head.busy:
                 self._live_pending = True  # the running one has the old region
                 self.engine.stop()
         self._disk_t = 0.0
@@ -318,6 +331,15 @@ class TwoPhotonWindow(BaseWindow):
 
     # ------------------------------------------------------------------ display
     def _apply_show(self, *_):
+        """Which channels are shown, and whether in one image. One alone is never laid over anything."""
+        self.cfg["display"]["overlay"] = self.overlay_btn.isChecked()
+        self.overlay_btn.setEnabled(all(b.isChecked() for b in self.show_boxes.values()))
+        over = self.overlay_btn.isChecked() and self.overlay_btn.isEnabled()
+        for p in self.panels[1:]:
+            p.lay_over(self.panels[0]) if over else p.take_back()
+        self.panels[0].put_image(self.over_box if over else None)  # below it colour and contrast of every channel
+        self.middle.setStretchFactor(self.over_box, int(over))
+        self.middle.setStretchFactor(self.image_box, int(not over))
         for p, plot in zip(self.panels, self.traces.plots):
             on = self.show_boxes[p.channel].isChecked()
             p.setVisible(on)

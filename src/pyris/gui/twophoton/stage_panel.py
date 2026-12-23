@@ -160,54 +160,63 @@ class StagePanel(theme.Panel):
         v = self.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.axes = [a for a in NAMES if a in engine.cfg["stage"]["axes"]]
+        self.values, self.buttons = {}, []
+        at_z = any(a.startswith("z") for a in self.axes)
+        rows = [[a for a in ("x", "y", "z_fine") if a in self.axes],
+                [*(a for a in ("z_coarse",) if a in self.axes), *(["z"] if at_z else []), *(a for a in ("rotation",) if a in self.axes)]]
         grid = QtWidgets.QGridLayout()
         grid.setHorizontalSpacing(SIZE["gap"])
-        grid.setVerticalSpacing(2)
-        grid.setColumnStretch(1, 1)
-        self.values, self.buttons = {}, []
-        arrows = {"x": ("arrow-left", "arrow-right", "left", "right"), "y": ("arrow-up", "arrow-down", "up", "down"),
-                  "z_fine": ("arrow-up", "arrow-down", "up, away from the tissue", "down, deeper"),
-                  "z_coarse": ("arrow-up", "arrow-down", "up, away from the tissue", "down, deeper"),
-                  "rotation": ("rotate-left", "rotate-right", "to the left", "to the right")}
-        at_z = min((i for i, a in enumerate(self.axes) if a.startswith("z")), default=None)
-        if at_z is not None:  # fine and coarse together, above the two
-            self.values["z"] = theme.label("–", "numbers")
-            self.values["z"].setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+        grid.setVerticalSpacing(SIZE["gap"])
+        for r, row in enumerate(rows):
+            for c, a in enumerate(row):
+                value = self.values[a] = theme.label("–", "numbers")
+                grid.addWidget(theme.form_field({**NAMES, "z": "z (fine + coarse)"}[a], value), r, c)
+                grid.setColumnStretch(c, 1)
+        v.addLayout(grid)
+        if at_z:
             self.values["z"].setToolTip("Fine and coarse z together. Saved locations and the depths of a z series are counted "
                                         "in this z.")
             self.keep = theme.icon_button("set-here", "Keep this z, to come back to it exactly: for example before the objective "
                                           "is lifted for water", lambda: self._try(engine.keep_z))
-            self.back = theme.icon_button("go-to", "", lambda: self._try(engine.go_to_z))
-            grid.addWidget(theme.label("z (fine + coarse)"), at_z, 0)
-            for c, w in enumerate((self.values["z"], self.keep, self.back)):
-                grid.addWidget(w, at_z, c + 1)
-        for r, a in enumerate(self.axes):
-            r += at_z is not None and r >= at_z
-            less, more, words_less, words_more = arrows[a]
-            value = self.values[a] = theme.label("–", "numbers")
-            value.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
-            grid.addWidget(theme.label(NAMES[a]), r, 0)
-            grid.addWidget(value, r, 1)
-            for c, name, words, sign in ((2, less, words_less, -1), (3, more, words_more, 1)):
-                b = theme.icon_button(name, f"{NAMES[a]} {words}. One step", lambda a=a, s=sign: self._step(a, s))
-                b.setAutoRepeat(True)
-                b.setAutoRepeatDelay(500)
-                b.setAutoRepeatInterval(200)
-                grid.addWidget(b, r, c)
-                self.buttons.append(b)
-        v.addLayout(grid)
+            self.back = theme.icon_button("go-to", "Go to the kept z, with fine z alone", lambda: self._try(engine.go_to_z))
         self.depth = theme.ElidedLabel()
-        v.addWidget(self.depth)
+        v.addLayout(theme.side_by_side((self.depth, 1), *(((self.keep, 0), (self.back, 0)) if at_z else ())))
+
+        # arrows as on a keyboard, with the turns at the sides of "up"; then one pair for each z
+        keys = QtWidgets.QGridLayout()
+        keys.setHorizontalSpacing(4)
+        keys.setVerticalSpacing(4)
+        for name, axis, words, sign, r, c in (
+                ("rotate-left", "rotation", "to the left", -1, 1, 0), ("arrow-up", "y", "up", -1, 1, 1),
+                ("rotate-right", "rotation", "to the right", 1, 1, 2), ("arrow-left", "x", "left", -1, 2, 0),
+                ("arrow-down", "y", "down", 1, 2, 1), ("arrow-right", "x", "right", 1, 2, 2),
+                ("arrow-up", "z_fine", "up, away from the tissue", -1, 1, 4), ("arrow-down", "z_fine", "down, deeper", 1, 2, 4),
+                ("arrow-up", "z_coarse", "up, away from the tissue", -1, 1, 6), ("arrow-down", "z_coarse", "down, deeper", 1, 2, 6)):
+            if axis not in self.axes:
+                continue
+            b = theme.icon_button(name, f"{NAMES[axis]} {words}. One step", lambda a=axis, s=sign: self._step(a, s))
+            b.setAutoRepeat(True)
+            b.setAutoRepeatDelay(500)
+            b.setAutoRepeatInterval(200)
+            keys.addWidget(b, r, c, QtCore.Qt.AlignmentFlag.AlignHCenter)
+            self.buttons.append(b)
+        for words, c, span in (("x, y, rotation", 0, 3), ("Fine z", 4, 1), ("Coarse z", 6, 1)):
+            keys.addWidget(theme.label(words), 0, c, 1, span, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        for c in (3, 5):
+            keys.setColumnStretch(c, 1)
+        v.addLayout(keys)
         self.step = QtWidgets.QComboBox()
         for s in engine.cfg["stage"]["steps_um"]:
             self.step.addItem(f"{s:g} µm", float(s))
-        self.step.setCurrentIndex(min(2, self.step.count() - 1))
+        self.step.setCurrentIndex(max(0, self.step.findData(float(engine.cfg["stage"]["step_um"]))))
         self.step.setAccessibleName("Step")
         self.turn = QtWidgets.QDoubleSpinBox()
         self.turn.setRange(0.1, 45)
         self.turn.setDecimals(1)
-        self.turn.setValue(1)
+        self.turn.setSingleStep(0.1)
+        self.turn.setValue(float(engine.cfg["stage"]["turn_deg"]))
         self.turn.setSuffix(" °")
+        self.turn.setAccessibleName("Turn by")
         self.origin = QtWidgets.QPushButton("Set origin")
         self.origin.setIcon(theme.own_icon("origin"))
         self.origin.setToolTip("Count from here: all axes show 0 at the present location. The stage does not move, and saved "

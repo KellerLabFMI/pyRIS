@@ -219,7 +219,7 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
         if not pts_px:
             continue
         volts = calibration.pixels_to_volts([p for _, p in pts_px])
-        if np.any(np.abs(volts) > limit):
+        if not np.all(np.abs(volts) <= limit):  # nor what is not a number
             errors.append(f"{tag}: a target point needs more than ±{limit} V on the galvos (outside the scan field).")
             continue
         if ev.power_mw > max_mw or ev.power_mw < 0:

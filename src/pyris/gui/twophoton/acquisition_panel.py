@@ -1,5 +1,5 @@
-"""What is recorded: a time series, a z series, or both. The positions of a z series are those of the fine z axis, shown from
-the origin of the stage; each of start, middle and stop can be set to where the stage is now, and gone to."""
+"""What is recorded: a time series, a z series, or both. The positions of a z series are fine + coarse z, shown from the
+origin of the stage; each of start, middle and stop can be set to where the stage is now, and gone to."""
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ class AcquisitionPanel(theme.Panel):
         for r, (key, (words, name)) in enumerate(PLACES.items()):
             grid.addWidget(_Icon(name, words), r, 0)
             grid.addWidget(theme.label(words), r, 1)
-            box = self.at[key] = _number(-100000, 100000, 0, " µm", tip="Fine z, from the origin of the stage")
+            box = self.at[key] = _number(-100000, 100000, 0, " µm", tip="z (fine + coarse), from the origin of the stage")
             box.setSpecialValueText("not set")
             grid.addWidget(box, r, 2)
             self.set_btns[key] = theme.icon_button("set-here", {

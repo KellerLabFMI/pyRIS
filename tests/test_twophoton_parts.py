@@ -364,11 +364,11 @@ def test_other_places_follow_the_reference(cfg):
     assert np.allclose([got[k] for k in ("x", "y", "z_fine", "z_coarse")], [7, 97, 32, 5])
 
 
-# ---------------------------------------------------------------------- square images
+# ---------------------------------------------------------------------- proportions of the images
 def test_circle_is_round_on_the_screen(cfg, tmp_path):
     from pyris.gui.regions import dragged, reshaped
     k = make_plan(cfg).aspect
-    assert k == 386 / 750  # the field without the flyback is a square
+    assert k == 400 / 750  # the field with the flyback is a square, so the image of 386 lines is 3.5 % lower than wide
     r = dragged("R1", "circle", 300, 200, 300, 200 + 40 * k, aspect=k)  # downwards by as much as 40 pixels sideways
     assert r.radius == pytest.approx(40)
     y0, y1, mask = r.mask(400, 750, 0)

@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 rigs/this_computer.yaml
 rigs/*/galvo_calibration.yaml
+rigs/*/opto_calibration*
 rigs/*/session.yaml
 rigs/*/settings.yaml
 rigs/*/profiles/

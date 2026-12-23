@@ -121,7 +121,7 @@ class RoiThumbnail(QtWidgets.QWidget):
     def __init__(self, sensor=(1, 1), parent=None, words="The recorded region on the whole sensor, the same for all channels"):
         super().__init__(parent)
         self.setToolTip(words)
-        self.sensor, self.roi = (1, 1), None
+        self.sensor, self.roi, self.aspect = (1, 1), None, 1.0
         self._inset = self._full = None  # QImage, 8 bit grey
         self._t = 0.0
         self.set_roi(None, sensor)
@@ -142,9 +142,9 @@ class RoiThumbnail(QtWidgets.QWidget):
     def set_roi(self, roi, sensor, aspect: float = 1.0):
         """roi: [x0, y0, width, height] on the sensor, None for the whole sensor. aspect: as of the images."""
         roi, sensor = part_of(roi, sensor), tuple(sensor)
-        if (roi, sensor) == (self.roi, self.sensor) and self.width() == self.minimumWidth() > 1:
+        if (roi, sensor, aspect) == (self.roi, self.sensor, self.aspect) and self.width() == self.minimumWidth() > 1:
             return
-        self.sensor, self.roi, self._inset, self._t = sensor, roi, None, 0.0
+        self.sensor, self.roi, self.aspect, self._inset, self._t = sensor, roi, aspect, None, 0.0
         w, h = sensor[0], sensor[1] / aspect
         k = self.SIDE / max(w, h)
         self.setFixedSize(max(1, round(w * k)), max(1, round(h * k)))
@@ -538,6 +538,8 @@ class ImagePanel(QtWidgets.QWidget):
 
     def lay_over(self, other: ImagePanel):
         """Show this image on top of the other panel's: their colours add up. Here only colour and contrast stay."""
+        if self._shown_in is other.vb:
+            return
         self.vb.removeItem(self.img)
         self.glw.hide()
         self._shown_in = other.vb
@@ -547,6 +549,29 @@ class ImagePanel(QtWidgets.QWidget):
         self.img.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_Plus)
         other.vb.sigRangeChanged.connect(self._view_changed)
         other.vb.sigResized.connect(self._view_changed)
+        self._view_changed()
+
+    def take_back(self):
+        """Show the image in its own place again."""
+        there = self._shown_in
+        if there is self.vb:
+            return
+        there.sigRangeChanged.disconnect(self._view_changed)
+        there.sigResized.disconnect(self._view_changed)
+        there.removeItem(self.img)
+        self.img.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_SourceOver)
+        self.vb.addItem(self.img)
+        self._shown_in = self.vb
+        self.glw.show()
+        self._view_changed()
+
+    def put_image(self, layout=None):
+        """Move the image into another layout, for example to use the width of several panels; None: back into the panel. Title,
+        colour and contrast stay in the panel."""
+        if layout is None:
+            self.layout().insertWidget(1, self.glw, 1)
+        else:
+            layout.addWidget(self.glw, 1)
 
     def set_channel(self, suffix: str, color: str):
         self.channel = suffix

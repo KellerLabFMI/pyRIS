@@ -19,7 +19,9 @@ from pyris.engine.opto import OptoPlan, OptoTarget, StimEvent, make_sequence  # 
 from pyris.engine.playback import Region  # noqa: E402
 from pyris.engine.twophoton.binfile import BinReader  # noqa: E402
 from pyris.engine.twophoton.engine import TwoPhotonEngine  # noqa: E402
-from pyris.engine.twophoton.opto import make_pulses, nominal_calibration, turn_round, write_stim  # noqa: E402
+from pyris.engine.calibration import GalvoCalibration  # noqa: E402
+from pyris.engine.twophoton.head import nominal_calibration, simulated_head  # noqa: E402
+from pyris.engine.twophoton.opto import make_pulses, turn_round, write_stim  # noqa: E402
 from pyris.engine.twophoton.settings import TWOPHOTON  # noqa: E402
 
 RATE = 24000.0
@@ -288,6 +290,57 @@ def test_pulses_only_in_a_time_series_and_test_event(engine):
     assert not e.links["laser"].state["emission"] and not list(e_folder(e).glob("*_stim.csv"))
 
 
+def test_scan_head_is_calibrated_with_marks_and_then_hits(tmp_path):
+    cfg = make(tmp_path)
+    cfg["hardware"]["opto_scan_head"] = True
+    cfg["scan"].update(resonance_hz=12000)
+    cfg["galvo"].update(mark_average=8, mark_ms=200.0, grid=4)
+    e = TwoPhotonEngine(cfg)
+
+    def run(start, *args):
+        start(*args)
+        end = time.time() + 60
+        while (e.head.busy or e.head._then_check or e.state != "idle") and time.time() < end:
+            e.poll()
+            time.sleep(0.005)
+        return e.head.result
+    try:
+        e.wait_ready()
+        aimed = OptoPlan(targets=[OptoTarget("A", "point", 300, 200)], events=[event(1, ["A"])])
+        assert "not calibrated" in e.opto_pulses(e.plan()[0], aimed)[1][0]
+        with pytest.raises(RuntimeError, match="not calibrated"):
+            e.head.check()
+        assert run(e.head.calibrate) is None and "were seen" in e.head.error and e.calibration is None  # no light, no image
+        light(e)
+        time.sleep(0.5)
+        r = run(e.head.calibrate)
+        assert not e.head.error and r["what"] == "checked" and r["marks"] == 5  # the check follows by itself
+        assert r["max_um"] < 1.5
+        assert not (e_folder(e)).exists() or not list(e_folder(e).glob("*.bin"))
+        # without the calibration the head points elsewhere, with it at the ROI
+        wanted = np.array([[200.0, 120.0], [520.0, 300.0]])
+        off = np.hypot(*((simulated_head(cfg, nominal_calibration(cfg).pixels_to_volts(wanted)) - wanted) * (0.5, 0.75)).T)
+        assert off.min() > 5
+        r = run(e.head.check, wanted)
+        assert np.allclose([p for p, _ in r["places"]], wanted) and r["max_um"] < 1.5
+        volts = e.opto_pulses(e.plan()[0], aimed)[0].spots[0][3:5]
+        assert np.allclose(simulated_head(cfg, volts)[0], (300, 200), atol=2)
+        # kept for the next start, but not for another scan
+        file = tmp_path / "rig2-2p" / "opto_calibration_simulated.yaml"
+        assert GalvoCalibration.load(file).pixel_to_volts(300, 200) == pytest.approx(volts, abs=1e-3)
+        cfg["scanner"]["resonant_amplitude_v"] = 3.0
+        assert "Calibrate it again" in e.opto_pulses(e.plan()[0], aimed)[1][0]
+        cfg["galvo"]["half_range_v"] = 11
+        with pytest.raises(ValueError, match="galvo.limit_v"):
+            e.head.calibrate()
+        cfg["galvo"]["half_range_v"] = 1.8
+        e.head.calibrate()
+        e.head.cancel()
+        assert run(lambda: None) is None and e.head.error == "Stopped." and e.calibration is not None
+    finally:
+        e.shutdown()
+
+
 @pytest.mark.parametrize("head", [False, True])
 def test_the_page(tmp_path, head):
     from PyQt6 import QtWidgets
@@ -301,6 +354,7 @@ def test_the_page(tmp_path, head):
     cfg = make(tmp_path)
     cfg["hardware"]["opto_scan_head"] = head
     e = TwoPhotonEngine(cfg)
+    e.calibration = nominal_calibration(cfg) if head else None
     w = TwoPhotonWindow(e)
 
     def until(done, seconds=15):

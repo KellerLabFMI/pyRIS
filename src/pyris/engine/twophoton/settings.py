@@ -109,13 +109,16 @@ TWOPHOTON: dict = {
         # counts_per_um (rotation: per degree), and the travel that is allowed. z is depth: larger is deeper.
         "axes": {a: {"motor": None, "counts": None, "invert": False, "min": None, "max": None}
                  for a in ("x", "y", "z_fine", "z_coarse", "rotation")},
-        "tolerance": 1.0,
+        "tolerance": 1.0,  # µm: a go-to has arrived
+        "tolerance_deg": 0.1,
         "plane_um": 5.0,  # on the map, a location within this distance is in the present plane
         "timeout_s": 30.0,
         "backlash_um": 10.0,  # play: every go-to ends with a move of this length from above (searching: also in x and y)
         "max_goto_um": 500.0,  # a go-to moves only fine z; a depth farther away is refused: bring coarse z nearer first
         "calibration_um": 30.0,  # moved in x and y to measure how the image moves with the stage
         "steps_um": [1, 5, 10, 50, 100, 500],
+        "step_um": 10,  # chosen at the start: of the arrows for x, y and z
+        "turn_deg": 0.2,  # of the arrows for the rotation
     },
     "laser": {
         "name": "OBIS",
@@ -129,6 +132,14 @@ TWOPHOTON: dict = {
         "park_v": [8.0, 8.0],  # outside the field of view
         "settle_us": 300,  # dark while it moves
         "calibration_file": "opto_calibration.yaml",  # beside the rig file: volts <-> pixels of the full two-photon field
+        # calibration (head.py): a grid of spots that the opto laser bleaches into a slide
+        "center_v": [0.0, 0.0],
+        "half_range_v": 1.8,  # from the centre to the outer spots
+        "grid": 5,  # spots along each axis
+        "mark_ms": 500.0,  # light for each spot
+        "mark_power_mw": 20.0,
+        "mark_average": 30,  # frames of the images between the spots
+        "tolerance_um": 10.0,  # a calibration whose spots fit worse is refused
     },
     "acquisition": {
         "type": "time",  # time | z | time_z
@@ -167,6 +178,7 @@ TWOPHOTON: dict = {
     "display": {
         "channel_colors": {"ch525": "green", "ch610": "red"},
         "live_during_recording": True,
+        "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour
         "playback_after_recording": False,
         "page_names": False,
         "live_rate_hz": 10,
@@ -178,6 +190,7 @@ TWOPHOTON: dict = {
         "stage_um_per_s": 1500.0,
         "line_offset": 0,  # the offset at which the simulated lines are in line (tests)
         "tissue_at": [0.0, 0.0, 0.0, 0.0],  # x, y, z, turn: the mouse is mounted differently (tests, trying it out)
+        "scan_head": [4.0, 1.06, 14.0, -9.0],  # how the simulated scan head is mounted: turned, scaled, shifted in x and y (pixels)
         "speed": 1.0,  # faster than real time (tests)
     },
 }

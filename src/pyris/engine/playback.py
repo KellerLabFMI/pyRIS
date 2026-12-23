@@ -249,9 +249,10 @@ class BinMovie(Movie):
 
     @property
     def aspect(self) -> float:
-        """The full field is shown as a square; a file that does not say its field counts as the whole of it."""
+        """As ScanPlan.aspect: the scanned field, with the flyback, is a square. A file that does not say its field counts as the
+        whole of it."""
         w, h = self.full_field() or (self.width, self.height + self.skip)
-        return (h - self.skip) / w
+        return h / w
 
     def frame(self, i: int) -> np.ndarray:
         return self._bin.frame(i)[self.skip:]

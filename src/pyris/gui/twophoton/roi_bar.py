@@ -249,7 +249,7 @@ class LiveTraces(QtWidgets.QWidget):
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()
-            lay.addWidget(p)
+            lay.addWidget(p, 1)
             self.plots.append(p)
             self.curves.append([])
         self._drawn = None
