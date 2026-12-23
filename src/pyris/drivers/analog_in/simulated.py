@@ -22,7 +22,7 @@ class SimulatedAnalogIn(AnalogIn):
         super().__init__(cfg)
         self.told = None
         names = [c["name"] for c in cfg["channels"]]
-        self._trigger = names.index(cfg["recorder"]["trigger"])
+        self._trigger = names.index(cfg["trigger"]["channel"])
 
     def open(self) -> str:
         return self.label

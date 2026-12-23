@@ -779,3 +779,26 @@ The highest power in mW holds for the present wavelength, for the one the laser 
 recording does not start while a go-to is still under way, and a z series is over only when the stage is back.
 
 **To check on the rig**: `rigs/rig2-2p/TODO.md`, `rigs/rig4-2p/TODO.md`.
+
+## Auxiliary recorder (engine/auxrec/, gui/auxrec/, drivers/analog_in/)
+
+Port of AuxRec (LabVIEW, `recorder2.vi`, revision 687). Georg's constraints, 2026-12-23: a running buffer so that 1 s before the shutter
+signal is recorded; 1 s after it, both adjustable; no knowledge of what gives the signal; follower mode, with the stack ID from a file of the
+leader; files as before (`.lvd`). Song detection, playback, error handling and automatic restart of AuxRec are left out on purpose.
+
+- **Way of the data**: the board samples on its own clock into the memory of its driver (`buffer_s`, 60 s) → reader thread → queue (30 s) →
+  writer thread, which cuts and writes → finisher thread, which closes, names and describes the file. Unread samples are never overwritten: the
+  driver reports an error, listening ends, and what was read before is saved. The display has its own copy.
+- **Cutting** (`splitter.py`) counts samples only, no clock of the computer. First sample: `rise - pre`, last one: `fall + post - 1`. If the signal
+  rises again within `post`, both recordings get all their samples and overlap.
+- **Names** (`follower.py`): written as `aux_<date>_<time>.lvd` and renamed at the end; never over an existing file. The n-th rise of a
+  recording gets its n-th number. A rise less than 1 s after the last fall belongs to the same recording (widefield makes a gap of 10 ms). The
+  leader's file still names the last recording if the leader could not write it, so a recording that was seen before, also when
+  listening started, gives no number. Looking ends when the signal falls, as the file may be about the next recording after that.
+  A plain number (`ExpID.txt` of the LabVIEW programs) is read as well.
+- **`.lvd`**: big-endian doubles; samples per second, number of channels, start as the number YYYYMMDDhhmmss, input range in V; then the samples in
+  V, channels side by side. **`.ach`**: the `auxrec.` lines as in a file of AuxRec from 2023; its `mfb.` and `VR_controller.` lines are
+  missing, because those settings belong to other programs. `pyris.` lines are new: samples before the trigger, problems.
+- **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files
+  keeps the shutter open, so it has one auxiliary file, under the number of its first file.
+- Not run on a real board: `rigs/rig4-aux/TODO.md`.

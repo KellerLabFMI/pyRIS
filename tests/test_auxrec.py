@@ -332,13 +332,13 @@ def test_real_leader_file(tmp_path, run):
 
 
 def test_settings_that_cannot_work_are_refused():
-    for change, words in ((lambda c: c["recorder"].update(trigger="none"), "not one of the channels"),
+    for change, words in ((lambda c: c["trigger"].update(channel="none"), "not one of the channels"),
                           (lambda c: c["recorder"].update(pre_s=-1), "before the signal"),
                           (lambda c: c["channels"].append(dict(c["channels"][0])), "same name"),
                           (lambda c: c["channels"][1].update(input="AI0"), "same input"),
                           (lambda c: c["channels"][1].update(description='a "b"'), "quotation"),
                           (lambda c: c.update(channels=[]), "no channel"),
-                          (lambda c: c["recorder"].update(threshold_v=11), "threshold")):
+                          (lambda c: c["trigger"].update(threshold_v=11), "threshold")):
         cfg = copy.deepcopy(AUXREC)
         check(cfg)
         change(cfg)
