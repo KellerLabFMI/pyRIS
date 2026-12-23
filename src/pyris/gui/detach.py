@@ -70,8 +70,11 @@ def on_screen(g: QtCore.QRect, screens: list) -> QtCore.QRect:
         part = s.intersected(top)
         if part.width() >= min(100, g.width()) and part.height() >= 20:
             return g
-    if not screens:
-        return g
+    return fit(g, screens) if screens else g
+
+
+def fit(g: QtCore.QRect, screens: list) -> QtCore.QRect:
+    """Wholly onto the nearest screen, smaller if it must be."""
     c = g.center()
     s = min(screens, key=lambda r: (r.center().x() - c.x()) ** 2 + (r.center().y() - c.y()) ** 2)
     size = g.size().boundedTo(QtCore.QSize(s.width(), s.height() - 40))
@@ -80,36 +83,48 @@ def on_screen(g: QtCore.QRect, screens: list) -> QtCore.QRect:
     return QtCore.QRect(QtCore.QPoint(x, y), size)
 
 
-def new_place(place: dict, monitors: list, by=QtCore.QPoint(0, 0)) -> QtCore.QRect:
-    """Where a saved window goes now. monitors: (name, whole area, area without the task bar) of those that are there.
-    On its own monitor it keeps its place, wherever that monitor is now. Without it, or without its name, the window
-    moves like the main window (by), so that they stay together, and at least onto the nearest monitor."""
-    g = QtCore.QRect(*(int(place[k]) for k in ("x", "y", "width", "height")))
-    old = place.get("monitor") or {}
-    moves = [area.topLeft() - QtCore.QPoint(old["x"], old["y"]) for name, area, _ in monitors if name and name == old.get("name")]
-    g.translate(min(moves, key=lambda p: p.manhattanLength(), default=by))  # of several with the same name the closest
-    return on_screen(g, [free for *_, free in monitors])
+def new_places(places: list, monitors: list) -> list:
+    """Where saved windows go now. monitors: (name, whole area, area without the task bar) of those that are there.
+    On its own monitor a window keeps its place, wherever that monitor is now. The windows of a monitor that is missing, or that
+    has no name, stay where they are if a monitor is there; otherwise all of them move onto the nearest one together."""
+    free, out, others = [free for *_, free in monitors], [], {}
+    for i, place in enumerate(places):
+        g = QtCore.QRect(*(place[k] for k in ("x", "y", "width", "height")))
+        old = place.get("monitor") or {"name": "", "x": 0, "y": 0}
+        corner = QtCore.QPoint(old["x"], old["y"])
+        moves = [area.topLeft() - corner for name, area, _ in monitors if name and name == old["name"]]
+        if moves:
+            g.translate(min(moves, key=lambda p: p.manhattanLength()))  # of several with the same name the closest
+        else:
+            others.setdefault(tuple(old.values()), []).append(i)
+        out.append(g)
+    for group in others.values():
+        if free and any(on_screen(out[i], free) != out[i] for i in group):
+            whole = QtCore.QRect(out[group[0]])
+            for i in group:
+                whole = whole.united(out[i])
+            by = fit(whole, free).topLeft() - whole.topLeft()
+            for i in group:
+                out[i].translate(by)
+    return [on_screen(g, free) for g in out]
 
 
-def put_window(w, place: dict, by=QtCore.QPoint(0, 0)) -> QtCore.QRect:
-    """Before it is shown. Returns where it was put."""
-    g = new_place(place, [(monitor_name(s), s.geometry(), s.availableGeometry()) for s in QtGui.QGuiApplication.screens()], by)
+def put_window(w, g: QtCore.QRect, shown: str) -> None:
+    """Before it is shown."""
     w.setGeometry(g)
-    state = {"full screen": Qt.WindowState.WindowFullScreen, "maximised": Qt.WindowState.WindowMaximized}.get(place.get("shown"))
+    state = {"full screen": Qt.WindowState.WindowFullScreen, "maximised": Qt.WindowState.WindowMaximized}.get(shown)
     if state is not None:
         w.setWindowState(state)
-    return g
 
 
 class _Kept:
     """The saved place of a window counts until the user moves it, also where another screen gave it another place."""
 
-    def __init__(self, window, saved=None, by=QtCore.QPoint(0, 0)):
-        self.window, self.saved = window, None
-        self.moved_by = QtCore.QPoint(0, 0)  # from the saved place
+    def __init__(self, window, saved=None, at=None):
+        """at: where the saved one goes now."""
+        self.window, self.saved, self.at = window, None, at
         if saved:
-            self.at = put_window(window, saved, by)
-            self.moved_by = self.at.topLeft() - QtCore.QPoint(saved["x"], saved["y"])
+            put_window(window, at, saved["shown"])
             self.saved = {k: v for k, v in saved.items() if k != "part"}
 
     def place(self) -> dict:
@@ -226,6 +241,7 @@ class Detacher(QtCore.QObject):
         self.out = {}  # part: (its window, its place, its size limits, _Kept)
         self.keys = {}  # key in the settings: part
         self._main = None  # _Kept of the main window
+        self._at = {}  # part: where its saved window goes now
         self._waiting = []  # saved ones that are not there (yet)
         self._ready = False
         self.page_parts = []  # the pages themselves, in the order of PAGES
@@ -357,9 +373,9 @@ class Detacher(QtCore.QObject):
             size = old.expandedTo(part.minimumSizeHint()) + QtCore.QSize(extra + 4, extra + 4 + win.bar.sizeHint().height())
             g = QtCore.QRect(corner + QtCore.QPoint(30, 30), size.expandedTo(QtCore.QSize(420, 160)))
             win.setGeometry(on_screen(g, [s.availableGeometry() for s in QtGui.QGuiApplication.screens()]))
-        else:
+        elif saved["shown"] != "maximised":  # with this Windows would show it in its normal size
             win.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.out[part][3] = _Kept(win, saved, self._main.moved_by if self._main else QtCore.QPoint(0, 0))
+        self.out[part][3] = _Kept(win, saved, self._at[saved["part"]] if saved else None)
         part.setVisible(not hidden)
         self._show_state()
         win.setVisible(not hidden)
@@ -500,15 +516,22 @@ class Detacher(QtCore.QObject):
 
     def place_main(self):
         """Before the main window is shown."""
+        self._plan()
         for x in self._saved():
             if x["part"] == "main":
-                self._main = _Kept(self.window, x)
+                self._main = _Kept(self.window, x, self._at["main"])
+
+    def _plan(self):
+        saved = self._saved()
+        there = [(monitor_name(s), s.geometry(), s.availableGeometry()) for s in QtGui.QGuiApplication.screens()]
+        self._at = dict(zip((x["part"] for x in saved), new_places(saved, there)))
 
     def restore(self):
         """Once the main window is on the screen, and again when a page has new parts."""
         self.find()
         if not self._ready:
             self._ready = True
+            self._plan()
             self._waiting = [x for x in self._saved() if x["part"] != "main"]
         waiting, self._waiting = self._waiting, []
         for x in waiting:

@@ -40,26 +40,34 @@ def test_a_window_of_a_missing_monitor_comes_to_one_that_is_there():
     assert screen.contains(on_screen(QRect(-3000, -900, 2500, 1400), [screen]))
 
 
-def test_a_window_opens_on_its_own_monitor_or_beside_the_main_window():
-    from PySide6.QtCore import QPoint, QRect
+def test_windows_open_on_their_own_monitor_or_together_on_another():
+    from PySide6.QtCore import QRect
 
-    from pyris.gui.detach import new_place
+    from pyris.gui.detach import new_places
 
     def there(name, x, y, w=1920, h=1080):
         return name, QRect(x, y, w, h), QRect(x, y, w, h - 40)
-    place = {"x": 2020, "y": 100, "width": 800, "height": 600, "monitor": {"name": "Dell B", "x": 1920, "y": 0}}
-    a, by = there("Dell A", 0, 0), QPoint(-50, 30)
-    assert new_place(place, [a, there("Dell B", 1920, 0)], by) == QRect(2020, 100, 800, 600)
-    assert new_place(place, [a, there("Dell B", -1920, 0)], by) == QRect(-1820, 100, 800, 600)  # now on the left
-    twins = [there("Dell B", 0, 0), there("Dell B", 1920, 0)]
-    assert new_place(place, twins, by) == QRect(2020, 100, 800, 600)
-    assert a[2].contains(new_place(place, [a], by))  # its monitor is missing
-    # the main window has moved from the missing monitor: what stood beside it still does
-    assert new_place(place, [a], QPoint(-1920, 0)) == QRect(100, 100, 800, 600)
-    place["monitor"]["name"] = ""  # remote desktop: the place on all monitors together counts
-    assert new_place(place, [there("", 0, 0), there("", 1920, 0)]) == QRect(2020, 100, 800, 600)
-    del place["monitor"]  # as saved by an earlier version
-    assert new_place(place, [a, there("Dell C", 1920, 0)]) == QRect(2020, 100, 800, 600)
+
+    def saved(name, *place):
+        return dict(zip(("x", "y", "width", "height"), place)) | {"monitor": {"name": name, "x": 1920, "y": 0}}
+    a, b = there("Dell A", 0, 0), there("Dell B", 1920, 0)
+    main = {"x": 100, "y": 100, "width": 900, "height": 700, "monitor": {"name": "Dell A", "x": 0, "y": 0}}
+    pair = [saved("Dell B", 2020, 100, 800, 600), saved("Dell B", 2818, 100, 800, 600)]
+    as_saved = [QRect(100, 100, 900, 700), QRect(2020, 100, 800, 600), QRect(2818, 100, 800, 600)]
+    assert new_places([main, *pair], [a, b]) == as_saved
+    left = new_places([main, *pair], [a, there("Dell B", -1920, 0)])  # it is on the other side now
+    assert left == [as_saved[0], QRect(-1820, 100, 800, 600), QRect(-1022, 100, 800, 600)]
+    assert new_places(pair, [there("Dell B", 0, 0), b]) == as_saved[1:]  # two of the same kind
+    # it is missing: its windows stay side by side, and the main window stays where it is
+    assert new_places([main, *pair], [a]) == [as_saved[0], QRect(322, 100, 800, 600), QRect(1120, 100, 800, 600)]
+    # remote desktop gives no names: the place counts
+    pair = [saved("", 2020, 100, 800, 600), saved("", 2818, 100, 800, 600)]
+    assert new_places(pair, [there("", 0, 0), there("", 1920, 0)]) == as_saved[1:]
+    assert new_places(pair, [there("", 0, 0)]) == [QRect(322, 100, 800, 600), QRect(1120, 100, 800, 600)]
+    for x in pair:
+        del x["monitor"]
+    assert new_places(pair, [a, b]) == as_saved[1:]
+    assert new_places(pair, []) == as_saved[1:]
 
 
 # ------------------------------------------------------------------ the windows
