@@ -29,7 +29,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] FPGA (PXIe-7975R with NI 5772): whether the licence of the bitfile (CC BY-SA 3.0) and its authors allow its use here. The bitfile is on the PC in
       `C:\Code\IrisOLD\FPGA Bitfiles`; the one ending in v0 is the one in use (signature in `devices/`)
 - [ ] FPGA: packing, samples per pixel, start-up delay, filter and `digitizer.data_scaling` (1000) were read from the source of Iris. Compare an
-      image, and its brightness, with one of Iris
+      image, and its brightness, with one of Iris. Its dark image of the same day has 64 and 271 as the upper ends of the automatic contrast (channel 1, 2)
 - [x] First test of the card, without light: `tools/card_test.py`, 2026-12-23. 496 frames in 10 s, 60.12 per second. The dark frame had noise in both
       channels, in channel 2 about twice that of channel 1
 - [ ] In that test the frames began about 1.7 s after the start (496 frames are 8.25 s). Why, and is it the same in Iris?

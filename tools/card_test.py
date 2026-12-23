@@ -30,7 +30,8 @@ TERMINALS = ("PFI0", "PFI1", "PFI2")  # those that Iris names for the line pulse
 def frames(card, plan, seconds, say):
     """Takes frames for so long and says how many came, how fast, and what is in them."""
     times, last = [], None
-    end = time.perf_counter() + seconds
+    start = time.perf_counter()
+    end = start + seconds
     while time.perf_counter() < end:
         got = card.read(1.0)
         if got is None:
@@ -42,7 +43,7 @@ def frames(card, plan, seconds, say):
         return None
     rate, expected = (len(times) - 1) / (times[-1] - times[0]), plan.frame_rate_hz
     good = abs(rate / expected - 1) < 0.02
-    say(f"{'OK' if good else 'PROBLEM'}: {len(times)} frames, {rate:.2f} per second, {expected:g} expected.")
+    say(f"{'OK' if good else 'PROBLEM'}: {len(times)} frames, {rate:.2f} per second, {expected:g} expected. The first came after {times[0] - start:.2f} s.")
     for k, image in enumerate(last):
         say(f"Channel {k + 1}, last frame: mean {image.mean():.1f}, standard deviation {image.std():.1f}, "
             f"smallest {image.min()}, largest {image.max()}.")
