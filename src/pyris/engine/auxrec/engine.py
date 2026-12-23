@@ -265,9 +265,9 @@ class AuxRecEngine:
 
     # ------------------------------------------------------------------ writing
     def _write_loop(self, blocks, rate):
-        r = self.cfg["recorder"]
+        r, trigger = self.cfg["recorder"], self.cfg["trigger"]
         names = [c["name"] for c in self.cfg["channels"]]
-        cut = Splitter(names.index(r["trigger"]), float(r["threshold_v"]), 0, 0, round(FOLLOWS_S * rate))
+        cut = Splitter(names.index(trigger["channel"]), float(trigger["threshold_v"]), 0, 0, round(FOLLOWS_S * rate))
         try:
             while not isinstance(block := blocks.get(), str):
                 cut.pre, cut.post = (round(float(r[k]) * rate) for k in ("pre_s", "post_s"))
@@ -384,11 +384,11 @@ class AuxRecEngine:
                     f.base = name
                 except OSError as error:
                     f.problems.append(f"could not be renamed to {name}: {error}")
-        r = self.cfg["recorder"]
+        trigger = self.cfg["trigger"]
         if f.writer is not None:
             try:
                 write_ach(folder / f"{f.base}.ach", self.cfg, f.rate, number, socket.gethostname().lower(), {
-                    "trigger_channel": r["trigger"], "trigger_threshold": r["threshold_v"],
+                    "trigger_channel": trigger["channel"], "trigger_threshold": trigger["threshold_v"],
                     "samples": samples, "samples_before_trigger": f.part.rise - f.part.first,
                     "samples_trigger_high": "" if f.part.fall is None else f.part.fall - f.part.rise,
                     "started": f.started.isoformat(timespec="milliseconds"), "recorded_as": temporary,

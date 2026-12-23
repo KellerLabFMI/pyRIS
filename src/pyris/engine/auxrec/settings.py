@@ -27,9 +27,11 @@ AUXREC: dict = {
         {"name": "Running", "input": "ai1", "values": "[-10:0.1:10]", "key": "analog",
          "description": "Running speed encoded as a virtual position - diff to get speed"},
     ],
-    "recorder": {
-        "trigger": "shutter",  # name of the channel that starts and ends a recording
+    "trigger": {
+        "channel": "shutter",  # its signal starts and ends a recording
         "threshold_v": 2.0,  # above: high
+    },
+    "recorder": {
         "pre_s": 1.0,  # recorded before the signal rises
         "post_s": 1.0,  # recorded after it has fallen
     },
@@ -43,7 +45,7 @@ LONGEST_S = 60.0  # before and after the signal
 
 def check(cfg: dict) -> None:
     """ValueError with the reason when these settings cannot be used."""
-    channels, r, a = cfg["channels"], cfg["recorder"], cfg["analog_in"]
+    channels, trigger, r, a = cfg["channels"], cfg["trigger"], cfg["recorder"], cfg["analog_in"]
     if not channels:
         raise ValueError("There is no channel.")
     for what in ("name", "input"):
@@ -58,12 +60,12 @@ def check(cfg: dict) -> None:
     for c in channels:
         if any(ch in str(v) for v in c.values() for ch in '"\r\n'):
             raise ValueError(f"Channel {c['name']}: quotation marks and line breaks cannot be written to the .ach file.")
-    if r["trigger"] not in [c["name"] for c in channels]:
-        raise ValueError(f"The trigger channel {r['trigger']} is not one of the channels.")
+    if trigger["channel"] not in [c["name"] for c in channels]:
+        raise ValueError(f"The trigger channel {trigger['channel']} is not one of the channels.")
     for key, words in (("pre_s", "before"), ("post_s", "after")):
         if not 0 <= float(r[key]) <= LONGEST_S:
             raise ValueError(f"The time {words} the signal has to be between 0 and {LONGEST_S:g} s.")
-    if not abs(float(r["threshold_v"])) < float(a["range_v"]):
+    if not abs(float(trigger["threshold_v"])) < float(a["range_v"]):
         raise ValueError("The threshold is outside the input range.")
     if float(a["sample_rate_hz"]) <= 0:
         raise ValueError("The sampling rate has to be above 0.")

@@ -6,13 +6,13 @@
 rig:
   title: Auxiliary recorder of rig 4
   engine: auxrec
-  computers: []  # Windows name of the PC. In the settings file: keller-rig4-aux
+  computers: []  # Windows name of the PC: in the private pyRIS-config
   ready: false  # true once everything is checked; until then only simulated devices
 
 hardware:
   analog_in: ni
 
-# current_stack_id_file: not here, it is a path in the lab's network. Enter it on the Settings page.
+# current_stack_id_file: a path in the lab's network, so it is in the private pyRIS-config, not here.
 
 analog_in:
   device: Dev2
@@ -20,9 +20,11 @@ analog_in:
   range_v: 10
   terminal: RSE
 
-recorder:
-  trigger: shutter
+trigger:
+  channel: shutter
   threshold_v: 2.0  # preset of AuxRec
+
+recorder:
   pre_s: 1.0
   post_s: 1.0
 
