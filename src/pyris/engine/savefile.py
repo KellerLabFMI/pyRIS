@@ -23,11 +23,12 @@ def replace(new, file) -> None:
             time.sleep(0.02)
 
 
-def write_text(file, text: str, safe: bool = True) -> Path:
-    """safe: it is on the disk before the old one goes, also if the power fails at that moment; that can take a while."""
+def write_text(file, text: str, safe: bool = True, newline: str | None = None) -> Path:
+    """safe: it is on the disk before the old one goes, also if the power fails at that moment; that can take a while.
+    newline: as in open()."""
     file = Path(file)
     new = file.with_name(file.name + ".tmp")
-    with open(new, "w", encoding="utf-8") as f:
+    with open(new, "w", encoding="utf-8", newline=newline) as f:
         f.write(text)
         if safe:
             f.flush()

@@ -1,0 +1,298 @@
+"""The window of the auxiliary recorder: the signals of all channels, and whether they are being saved.
+
+It listens as soon as the board is there. A recording starts and ends with the shutter signal, never with a button.
+"""
+
+from __future__ import annotations
+
+import shutil
+import time
+
+import pyqtgraph as pg
+from PySide6 import QtCore, QtWidgets
+
+from labstyle import SIZE, icon, plot_pen, set_kind
+
+from ...drivers import choices
+from ...engine.auxrec.settings import LONGEST_S, check
+from .. import theme
+from ..base_window import BaseWindow
+from ..settings_page import RESTART, SettingsPage, _Field as F
+from .channels_page import ChannelsPage
+
+PAGES = ("Record", "Channels", "Log", "Settings")
+PAGE_ICONS = ("time-series", "plug", "clipboard", "gear")
+
+
+def sections(cfg: dict) -> list[tuple]:
+    return [
+        ("General", ("file_prefix", "current_stack_id_file", "min_free_disk_gb"), RESTART, [
+            F(("current_stack_id_file",), "File with the stack ID, written by the leader",
+              tip="The computer that starts the recordings writes it before the shutter signal rises. Usually on the NAS."),
+            F(("file_prefix",), "File name prefix"),
+            F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
+        ("Board", ("hardware", "analog_in"), RESTART, [
+            F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),
+            F(("analog_in", "device"), "Name in NI MAX"),
+            F(("analog_in", "sample_rate_hz"), "Sampling rate per channel", "float", lo=1, hi=1e6, suffix=" Hz"),
+            F(("analog_in", "range_v"), "Input range (plus and minus)", "float", lo=0.1, hi=10, suffix=" V"),
+            F(("analog_in", "terminal"), "Wiring of the inputs", "choice",
+              [("RSE", "Against ground (RSE)"), ("NRSE", "Against AI SENSE (NRSE)"), ("DIFF", "Differential"),
+               ("DEFAULT", "Default of the board")]),
+            F(("analog_in", "buffer_s"), "Memory of the driver", "float", lo=1, hi=600, decimals=0, suffix=" s")])]
+
+
+class AuxRecWindow(BaseWindow):
+    PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    DRAWN_S = 0.1
+
+    def __init__(self, engine):
+        super().__init__(engine)
+        self.resize(1400, 900)
+        self._auto = True  # listen as soon as the board is connected
+        self._drawn = 0.0
+        self._listed = 0
+        page = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SIZE["gap"])
+        side = QtWidgets.QWidget()
+        side.setFixedWidth(440)
+        self.left = QtWidgets.QVBoxLayout(side)
+        self.left.setContentsMargins(0, 0, 0, 0)
+        self.left.setSpacing(SIZE["gap"])
+        self._build_recording()
+        self._build_list()
+        row.addWidget(side)
+        row.addWidget(self._build_signals(), 1)
+        self.log_view = QtWidgets.QPlainTextEdit(readOnly=True)
+        set_kind(self.log_view, "log")
+        for w in (page, ChannelsPage(engine), self.log_view, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+            self.pages.addWidget(w)
+        self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.outer.addWidget(self._build_footer())
+        self._start()
+
+    # ------------------------------------------------------------------ parts of the window
+    def _build_toolbar(self):
+        w = QtWidgets.QWidget()
+        lay = QtWidgets.QHBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        self.listen_btn = QtWidgets.QPushButton("Listen")
+        set_kind(self.listen_btn, "primary")
+        self.listen_btn.setIcon(icon("play", "on_accent"))
+        self.listen_btn.setToolTip("Watch the shutter signal and record whenever it is high")
+        self.listen_btn.clicked.connect(self._listen)
+        self.stop_btn = QtWidgets.QPushButton("Stop listening")
+        self.stop_btn.setIcon(icon("stop"))
+        self.stop_btn.clicked.connect(self._stop)
+        lay.addWidget(self.listen_btn)
+        lay.addWidget(self.stop_btn)
+        self.state_label = theme.label("")
+        lay.addWidget(self.state_label, 1)
+        return w
+
+    def _build_recording(self):
+        g = self._group("Recording")
+        r = self.cfg["recorder"]
+        self.trigger_state = theme.Status("idle", "")
+        self.leader_state = theme.Status("idle", "")
+        g.body.addWidget(self.trigger_state)
+        g.body.addWidget(self.leader_state)
+        cells = []
+        for key, words in (("pre_s", "Before the signal"), ("post_s", "After the signal")):
+            box = QtWidgets.QDoubleSpinBox()
+            box.setRange(0, LONGEST_S)
+            box.setSingleStep(0.5)
+            box.setSuffix(" s")
+            box.setValue(float(r[key]))
+            box.valueChanged.connect(lambda v, key=key: r.update({key: v}))
+            setattr(self, key, box)
+            cells.append(theme.form_field(words, box))
+        g.body.addLayout(theme.side_by_side(*cells))
+        self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
+        self.folder_edit.editingFinished.connect(self._folder_changed)
+        self.browse = QtWidgets.QPushButton("Choose")
+        self.browse.setIcon(icon("folder-open"))
+        self.browse.clicked.connect(self._choose_folder)
+        line = QtWidgets.QHBoxLayout()
+        line.setSpacing(SIZE["gap"])
+        line.addWidget(self.folder_edit, 1)
+        line.addWidget(self.browse)
+        g.body.addWidget(theme.form_field("Save folder", line))
+
+    def _build_list(self):
+        g = theme.Panel("Recordings since the start")
+        self.table = QtWidgets.QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Time", "File", "Length (s)", "Status"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        for c, width in ((0, 72), (2, 78), (3, 82)):
+            self.table.setColumnWidth(c, width)
+        g.body.addWidget(self.table)
+        self.left.addWidget(g, 1)
+
+    def _build_signals(self):
+        g = theme.Panel("Signals")
+        top = QtWidgets.QHBoxLayout()
+        top.addWidget(theme.label("Volts, newest at the right"))
+        top.addStretch(1)
+        top.addWidget(theme.label("Show the last"))
+        self.seconds = QtWidgets.QDoubleSpinBox()
+        self.seconds.setRange(1, 60)
+        self.seconds.setDecimals(0)
+        self.seconds.setSuffix(" s")
+        self.seconds.setValue(float(self.cfg["display"]["seconds"]))
+        self.seconds.valueChanged.connect(lambda v: self.cfg["display"].update(seconds=v))
+        top.addWidget(self.seconds)
+        g.body.addLayout(top)
+        self.graphs = pg.GraphicsLayoutWidget()
+        self.lines = []
+        for k, c in enumerate(self.cfg["channels"]):
+            p = self.graphs.addPlot(row=2 * k + 1, col=0)
+            self.graphs.addLabel(c["name"], row=2 * k, col=0, justify="left")
+            p.setMouseEnabled(x=False, y=False)
+            p.setMenuEnabled(False)
+            p.hideButtons()
+            p.getAxis("left").setWidth(48)
+            p.getAxis("left").setStyle(maxTickLevel=0)
+            if k < len(self.cfg["channels"]) - 1:
+                p.hideAxis("bottom")
+            else:
+                p.setLabel("bottom", "Time (s)")
+            line = p.plot(pen=plot_pen(k), skipFiniteCheck=True)
+            line.setDownsampling(auto=True, method="peak")
+            self.lines.append((p, line))
+        g.body.addWidget(self.graphs, 1)
+        return g
+
+    def _build_footer(self):
+        f = QtWidgets.QFrame()
+        set_kind(f, "bar")
+        lay = QtWidgets.QHBoxLayout(f)
+        lay.setSpacing(2 * SIZE["gap"])
+        self.f_board, self.f_rate, self.f_disk = (theme.label("–", "numbers") for _ in range(3))
+        for words, value in (("Board", self.f_board), ("Rate per channel", self.f_rate), ("Disk free", self.f_disk)):
+            lay.addWidget(theme.label(words))
+            lay.addWidget(value)
+        lay.addStretch(1)
+        return f
+
+    # ------------------------------------------------------------------ what the user does
+    def _params(self):
+        """Every input writes its setting at once."""
+
+    def _folder_changed(self):
+        self.cfg["save_folder"] = self.folder_edit.text().strip()
+        self._disk_t = 0.0
+
+    def _choose_folder(self):
+        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", str(self.engine.folder()))
+        if path:
+            self.folder_edit.setText(path)
+            self._folder_changed()
+
+    def _listen(self):
+        if self.engine.device is None:
+            self._auto = True
+            self.engine.connect()
+            return
+        try:
+            self.engine.listen()
+        except Exception as error:
+            self._problem(error)
+
+    def _stop(self):
+        self._auto = False
+        if self.engine.state == "recording":
+            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Stop listening",
+                                        "A recording is running. End it now?", parent=self)
+            box.setInformativeText("What was recorded so far is kept. The rest of this recording will be missing.")
+            end = box.addButton("End recording", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
+            set_kind(end, "danger")
+            go_on = box.addButton("Go on recording", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(go_on)
+            box.setEscapeButton(go_on)
+            box.exec()
+            if box.clickedButton() is not end:
+                return
+        self.engine.stop()
+
+    # ------------------------------------------------------------------ display
+    def _tick(self):
+        e, now = self.engine, time.monotonic()
+        state = e.state
+        if self._auto and not e.starting:
+            self._auto = False
+            if e.device is not None:
+                self._listen()
+        busy = state in ("live", "recording")
+        self.listen_btn.setEnabled(state == "idle")
+        self.listen_btn.setText("Listen" if e.device is not None or e.starting else "Connect")
+        self.stop_btn.setEnabled(busy)
+        for w in (self.folder_edit, self.browse):
+            w.setEnabled(state != "recording")
+        if self._new_log_entries():
+            self.log_view.setPlainText("\n".join(f"{t}  {text}" for t, _, text in e.log))
+            self.log_view.verticalScrollBar().setValue(self.log_view.verticalScrollBar().maximum())
+        self._show_list()
+        words = {"starting": ("idle", "Connecting"), "live": ("idle", "Listening, not saving"),
+                 "recording": ("active", "Recording")}
+        self._show_state(*words.get(state, ("error", "Board not connected") if e.device is None else ("idle", "Not listening")))
+        last = e.recordings[-1] if e.recordings else None
+        self.counter.setText(f"{e.current_name()}   {e.saved_s:.1f} s saved" if state == "recording" else
+                             f"Last: {last['base']}, {last['seconds']:.1f} s" if last else "")
+        self._show_clock(e.saved_s if state == "recording" else 0)
+        if now - self._drawn > self.DRAWN_S:
+            self._drawn = now
+            self._draw(busy)
+        if now - self._disk_t > 2:
+            self._disk_t = now
+            self._show_slow()
+
+    def _draw(self, busy):
+        name, limit = self.cfg["trigger"]["channel"], float(self.cfg["trigger"]["threshold_v"])
+        t, v = self.engine.latest(self.seconds.value()) if busy else ((), ())
+        if not len(t):
+            self.trigger_state.set("idle", f"{name}: not watched")
+            return
+        k = [c["name"] for c in self.cfg["channels"]].index(name)
+        high = v[-1, k] > limit
+        self.trigger_state.set("active" if high else "idle", f"{name}: {'high' if high else 'low'}")
+        if self.pages.currentIndex() or not self.isVisible():
+            return
+        for c, (plot, line) in enumerate(self.lines):
+            line.setData(t, v[:, c])
+            low, top = float(v[:, c].min()), float(v[:, c].max())
+            room = max(0.05 * (top - low), 0.05)  # noise of a signal that stands still is not blown up
+            plot.setXRange(-self.seconds.value(), 0, padding=0)
+            plot.setYRange(low - room, top + room, padding=0)
+
+    def _show_list(self):
+        for r in self.engine.recordings[self._listed:]:
+            self._listed += 1
+            self.table.insertRow(0)
+            status = theme.StatusDot(*(("error", "Problem") if r["problems"] else ("ok", "Saved")))
+            for c, text in enumerate((r["started"], r["base"], f"{r['seconds']:.1f}")):
+                item = QtWidgets.QTableWidgetItem(text)
+                item.setToolTip("\n".join([text, *r["problems"]]))
+                if c == 2:
+                    item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+                self.table.setItem(0, c, item)
+            self.table.setCellWidget(0, 3, status)
+
+    def _show_slow(self):
+        e = self.engine
+        self.leader_state.set(*e.leader_state())
+        self.f_board.setText(e.label or "–")
+        self.f_rate.setText(f"{e.rate:,.0f} Hz")
+        folder = e.folder()
+        while not folder.exists() and folder != folder.parent:
+            folder = folder.parent
+        try:
+            self.f_disk.setText(f"{shutil.disk_usage(folder).free / 1e9:,.0f} GB")
+        except OSError:
+            self.f_disk.setText("–")
+        self._show_profile()

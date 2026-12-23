@@ -6,6 +6,7 @@
   drivers/led/      classes of engine.led.LedSource, only for LEDs that name a `driver` in the rig file
   drivers/scanner/, digitizer/, detector/, imaging_laser/, power/, stage/, power_meter/
                     of the two-photon setups: classes of engine.twophoton.devices
+  drivers/analog_in/  of the auxiliary recorder: classes of engine.auxrec.device.AnalogIn
 
 A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed.
 Only the files of the drivers that a setup needs are loaded, and each loads its maker's package when it opens a device.
@@ -38,7 +39,8 @@ import yaml
 from ..engine.config import REPO_ROOT
 
 WIDEFIELD = ("camera", "board", "laser")
-KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter")
+KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
+         "analog_in")
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"
