@@ -1,0 +1,308 @@
+"""Parts of the window in windows of their own: out and back, kept in the profile, snapping."""
+
+import os
+import sys
+import time
+
+import pytest
+
+from pyris.gui.snapping import snap
+
+
+# ------------------------------------------------------------------ geometry
+def test_a_moved_window_snaps_beside_and_in_line_with_a_close_one():
+    other, area = (100, 100, 500, 400), (0, 0, 1920, 1040)
+    assert snap((508, 107, 908, 507), [other], area, 12) == (500, 100, 900, 500)  # to its right, tops in line
+    assert snap((95, 409, 495, 700), [other], area, 12) == (100, 400, 500, 691)  # below
+    assert snap((520, 130, 920, 530), [other], area, 12) == (520, 130, 920, 530)  # too far away
+    assert snap((508, 700, 908, 900), [other], area, 12) == (508, 700, 908, 900)  # beside its edge, but far below it
+    assert snap((8, 300, 408, 1035), [], area, 12) == (0, 305, 400, 1040)  # the screen
+
+
+def test_only_the_dragged_edges_of_a_resized_window_snap():
+    other = (500, 100, 900, 400)
+    assert snap((90, 95, 492, 392), [other], None, 12, "r") == (90, 95, 500, 392)
+    assert snap((90, 95, 492, 392), [other], None, 12, "rb") == (90, 95, 500, 400)
+    assert snap((90, 95, 492, 392), [other], None, 12, "") == (90, 95, 492, 392)
+
+
+def test_a_window_of_a_missing_monitor_comes_to_one_that_is_there():
+    from PySide6.QtCore import QRect
+
+    from pyris.gui.detach import on_screen
+    screen = QRect(0, 0, 1920, 1040)
+    assert on_screen(QRect(200, 200, 800, 600), [screen]) == QRect(200, 200, 800, 600)
+    assert on_screen(QRect(1700, 200, 800, 600), [screen]) == QRect(1700, 200, 800, 600)  # partly out, as it was put
+    moved = on_screen(QRect(2500, 100, 800, 600), [screen])
+    assert screen.contains(moved) and moved.size() == QRect(0, 0, 800, 600).size()
+    assert screen.contains(on_screen(QRect(-3000, -900, 2500, 1400), [screen]))
+
+
+# ------------------------------------------------------------------ the windows
+def _app():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtWidgets
+
+    from labstyle import apply_plot_style, apply_style
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    apply_plot_style()
+    return app
+
+
+def _pump(app, seconds=0.2):
+    end = time.time() + seconds
+    while time.time() < end:
+        app.processEvents()
+        app.sendPostedEvents(None, 52)  # DeferredDelete: there is no event loop here
+        time.sleep(0.003)
+
+
+@pytest.fixture
+def start(tmp_path):
+    """start(profile) opens the window of the setup, like main.py."""
+    app, opened = _app(), []
+
+    def go(profile="", two_photon=False):
+        from pyris.engine import profiles
+        from pyris.engine.config import load_config
+        path = tmp_path / "none.yaml"
+        if two_photon and not path.exists():
+            path.write_text("rig: {engine: twophoton}\n", encoding="utf-8")
+        cfg = profiles.load(profile, path) if profile else load_config(str(path))
+        cfg.update(save_folder=str(tmp_path / "rec"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
+                   _path=str(path), _simulate=True, optics_file=str(tmp_path / "optics.yaml"))
+        if two_photon:
+            from pyris.engine.twophoton.engine import TwoPhotonEngine as Engine
+            from pyris.gui.twophoton.window import TwoPhotonWindow as Window
+        else:
+            from pyris.engine.engine import Engine
+            from pyris.gui.main_window import MainWindow as Window
+            cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
+        w = Window(Engine(cfg))
+        if not cfg["display"]["windows"]:
+            w.resize(1700, 1000)
+        w.show()
+        w.pump = lambda s=0.2: _pump(app, s)
+        w.pump()
+        opened.append(w)
+        return w
+    yield go
+    for w in opened:
+        if w in w.open_windows:
+            w._may_close = True
+            w.close()
+    _pump(app, 0.05)
+
+
+def _slot(w, part):
+    """The layout that holds a part, and its number there."""
+    from pyris.gui.detach import Detacher
+    lay = Detacher._row_of(part.parentWidget().layout(), part)
+    return lay, lay.indexOf(part)
+
+
+def test_every_part_goes_out_and_comes_back_to_its_place(start):
+    w = start()
+    w.detach.find()
+    parts = [p for p in w.detach.keys.values() if p.isVisibleTo(p.part_page)]
+    assert len(parts) > 12 and w.devices.tests not in parts
+    for part in parts:
+        before, limits = _slot(w, part), (part.minimumSize(), part.maximumSize())
+        w.detach.take_out(part)
+        assert w.detach.is_out(part), part.part_key
+        win = part.window()
+        assert win is not w and win.isVisible() and part.isVisible() and win.windowTitle()
+        win.close()  # like Put back
+        assert not w.detach.out and part.window() is w
+        assert _slot(w, part) == before and (part.minimumSize(), part.maximumSize()) == limits, part.part_key
+
+
+def test_detached_image_is_live_on_every_page_and_says_what_the_program_does(start):
+    w = start()
+    a, b = w.panels
+    w.detach.take_out(a)
+    w.detach.take_out(b)
+    w.nav.setCurrentRow(5)
+    w._live()
+    until = time.time() + 20
+    while a._frame is None or b._frame is None:
+        assert time.time() < until
+        w.pump(0.05)
+    w.pump(0.4)
+    assert a.isVisible() and a.window().dot._label.text() == "Live, not saving"
+    first = a._frame
+    w.pump(0.6)
+    assert a._frame is not first
+    w._problem("Something is wrong")
+    w.pump(0.4)
+    assert a.window().problem.text() == "Something is wrong" and a.window().problem.isVisible()
+    win = a.window()
+    w.show_boxes[0].setChecked(False)  # a channel that is not shown takes its window along
+    assert not win.isVisible() and b.window().isVisible()
+    w.show_boxes[0].setChecked(True)
+    assert win.isVisible()
+    w.engine.stop()
+
+
+def test_full_screen_and_back(start):
+    w = start()
+    w.detach.take_out(w.panels[0])
+    win = w.panels[0].window()
+    win.full.click()
+    w.pump(0.1)
+    assert win.isFullScreen() and win.full.isChecked()
+    win.set_full(False)
+    w.pump(0.1)
+    assert not win.isFullScreen() and not win.full.isChecked()
+
+
+def test_right_click_offers_to_detach(start):
+    from PySide6 import QtCore, QtGui, QtTest, QtWidgets
+    w = start()
+    app = QtWidgets.QApplication.instance()
+
+    def words():
+        w.pump(0.4)  # pyqtgraph waits for a double click
+        menu = app.activePopupWidget()
+        assert menu is not None
+        texts = [a.text() for a in menu.actions()]
+        menu.close()
+        w.pump(0.05)
+        return texts
+    group = w.mode.parentWidget()
+    while not hasattr(group, "part_key"):
+        group = group.parentWidget()
+    at = QtCore.QPoint(5, group.height() - 3)
+    app.sendEvent(group, QtGui.QContextMenuEvent(QtGui.QContextMenuEvent.Reason.Mouse, at, group.mapToGlobal(at)))
+    assert words() == ["Detach Imaging timing"]
+    right = QtCore.Qt.MouseButton.RightButton
+    QtTest.QTest.mouseClick(w.traces.viewport(), right, pos=QtCore.QPoint(300, 60))
+    assert words() == ["Detach Traces"]
+    p = w.panels[0]
+    QtTest.QTest.mouseClick(p.glw.viewport(), right, pos=QtCore.QPoint(200, 200))
+    texts = words()
+    assert texts[0].startswith("Detach ch525") and "View All" in texts
+    w.detach.switch(p)
+    QtTest.QTest.mouseClick(p.glw.viewport(), right, pos=QtCore.QPoint(200, 200))
+    assert words()[0].startswith("Put ch525")
+
+
+def test_profile_keeps_the_windows_and_opens_them_again(start):
+    from PySide6.QtCore import QRect
+    w = start()
+    assert w._store_profile("Anna")
+    w.setGeometry(40, 60, 1400, 900)
+    group = w.mode.parentWidget()
+    while not hasattr(group, "part_key"):
+        group = group.parentWidget()
+    for part in (w.panels[0], w.panels[1], group):
+        w.detach.take_out(part)
+    w.panels[0].window().setGeometry(100, 120, 500, 400)
+    w.panels[1].window().setGeometry(600, 120, 450, 400)
+    w.pump()
+    assert w._profile_changed()
+    assert w._store_profile("Anna") and not w._profile_changed()
+    places = [p.window().geometry() for p in w.panels]
+    assert places[0] == QRect(100, 120, 500, 400)
+    w._store_profile("Bert")  # another user, with nothing taken out
+    w.detach.all_back()
+    w._store_profile("Bert")
+    w._may_close = True
+    w.close()
+
+    w = start("Anna")
+    w.pump()
+    assert [p.window().geometry() for p in w.panels] == places and len(w.detach.out) == 3
+    assert w.geometry() == QRect(40, 60, 1400, 900)
+    assert not w._profile_changed()  # opening it is no change
+    w.panels[0].window().move(300, 300)
+    w.pump()
+    assert w._profile_changed()
+    w._may_close = True
+    w.close()
+    w = start("Bert")
+    assert not w.detach.out and not w._profile_changed()
+
+
+def test_old_profile_and_spoiled_places(start):
+    w = start()
+    w.cfg["display"]["windows"] = [{"part": "Acquire, Image 1", "x": "left"}, 7, {"part": "No such part", "x": 1, "y": 1, "width": 9, "height": 9}]
+    w.detach._ready = False
+    w.detach.restore()
+    assert not w.detach.out
+    w.detach.store()
+    assert [x["part"] for x in w.cfg["display"]["windows"]] == ["main", "No such part"]  # kept: its page may not be there yet
+
+
+def test_playback_goes_on_in_its_own_window(start):
+    w = start()
+    w.duration.setValue(0.5)
+    w._record(asked=True)
+    until = time.time() + 40
+    while not (w.engine.last_result and w.engine.state == "idle"):
+        assert time.time() < until
+        w.pump(0.05)
+    w.nav.setCurrentRow(1)
+    while not w.playback.panels or w.playback.panels[0]._frame is None:
+        assert time.time() < until
+        w.pump(0.05)
+    image = w.playback.panels[0]
+    w.detach.take_out(image)
+    w.nav.setCurrentRow(0)
+    assert w.playback.timer.isActive() and image.isVisible()
+    w.detach.put_back(image)
+    w.pump()
+    assert not w.playback.timer.isActive()
+
+
+def test_two_photon_overlay_goes_with_the_detached_image(start):
+    w = start(two_photon=True)
+    a, b = w.panels[:2]
+    w.overlay_btn.setChecked(True)
+    assert a.glw.window() is w and w.over_box.indexOf(a.glw) >= 0
+    w.detach.take_out(a)
+    assert a.glw.window() is a.window() is not w and b.img in a.vb.addedItems
+    w.detach.put_back(a)
+    assert w.over_box.indexOf(a.glw) >= 0
+    w.overlay_btn.setChecked(False)
+    assert a.glw.parentWidget() is a
+    w.detach.find()
+    for part in [p for p in w.detach.keys.values() if p.isVisibleTo(p.part_page)]:
+        w.detach.take_out(part)
+        assert w.detach.is_out(part), part.part_key
+        w.detach.put_back(part)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native messages of Windows")
+def test_native_drag_snaps(start):
+    from PySide6 import QtGui
+    if QtGui.QGuiApplication.platformName() != "windows":
+        pytest.skip("needs QT_QPA_PLATFORM=windows")
+    import ctypes
+    from ctypes import wintypes
+
+    from pyris.gui import snapping as s
+    w = start()
+    w.setGeometry(50, 700, 700, 300)
+    for p in w.panels:
+        w.detach.take_out(p)
+    a, b = (p.window() for p in w.panels)
+    a.setGeometry(100, 100, 450, 420)
+    b.setGeometry(700, 160, 450, 420)
+    w.pump(0.5)
+    ha, hb = int(a.winId()), int(b.winId())
+    send = ctypes.WinDLL("user32").SendMessageW
+    send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    set_cursor = ctypes.WinDLL("user32").SetCursorPos
+    left = s.window_rect(hb)
+    grip = 60, 10
+    set_cursor(left[0] + grip[0], left[1] + grip[1])
+    send(hb, s.WM_ENTERSIZEMOVE, 0, 0)
+    border = [y - x for x, y in zip(s.window_rect(hb), s.seen_rect(hb))]
+    want = s.seen_rect(ha)
+    x, y = want[2] - border[0] + 7, want[1] - border[1] - 6  # 7 px beside it, 6 px higher
+    set_cursor(x + grip[0], y + grip[1])
+    r = wintypes.RECT(x, y, x + left[2] - left[0], y + left[3] - left[1])
+    assert send(hb, s.WM_MOVING, 9, ctypes.addressof(r)) == 1
+    assert (r.left + border[0], r.top + border[1]) == (want[2], want[1])

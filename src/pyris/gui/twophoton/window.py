@@ -18,6 +18,7 @@ from ...engine.config import resolve_path
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import theme
 from ..base_window import BaseWindow
+from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..playback_page import PlaybackPage
 from ..session_page import SessionPage
@@ -119,7 +120,7 @@ class TwoPhotonWindow(BaseWindow):
             images.addWidget(p, 1)
         self.rois = RoiBar(engine, self.panels, self._flash, self._problem)
         self.rois.reference_switched.connect(self._show_reference)
-        middle.addWidget(self.rois)
+        middle.addWidget(mark(self.rois, "ROIs"))
         self.tour = TourPanel(engine, self._problem)
         self.tour.hide()
         middle.addWidget(self.tour)
@@ -129,12 +130,12 @@ class TwoPhotonWindow(BaseWindow):
         strip = QtWidgets.QHBoxLayout()
         strip.setSpacing(SIZE["gap"])
         self.traces = LiveTraces(engine)
-        strip.addWidget(self.traces, 1)
+        strip.addWidget(mark(self.traces, "Traces"), 1)
         self.thumb = RoiThumbnail(full, words="The imaging region in the full field, the same for all channels")
         self.thumb.SIDE = 160
         self.thumb.set_roi(None, (1, 1))
         self.thumb.set_roi(None, full)
-        strip.addWidget(self._build_region())
+        strip.addWidget(mark(self._build_region(), "Region", stretch=False))
         self.strip = QtWidgets.QWidget()
         strip.setContentsMargins(0, 0, 0, 0)
         self.strip.setLayout(strip)
@@ -185,6 +186,7 @@ class TwoPhotonWindow(BaseWindow):
         self.playback = PlaybackPage(engine)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
+        self.playback.opened.connect(self.detach.restore)
         self.opto = None  # only with an opto laser
         if engine.has_opto:
             self.opto = OptoPage(engine, self._problem)
@@ -211,6 +213,7 @@ class TwoPhotonWindow(BaseWindow):
         self._apply_show()
         self._update_flip()
         self._settings_changed()
+        self.detach.changed.connect(self._apply_show)
         self._start()
 
     def _profile_optics(self):
@@ -397,9 +400,10 @@ class TwoPhotonWindow(BaseWindow):
         over = self.overlay_btn.isChecked() and self.overlay_btn.isEnabled()
         for p in self.panels[1:]:
             p.lay_over(self.panels[0]) if over else p.take_back()
-        self.panels[0].put_image(self.over_box if over else None)  # below it colour and contrast of every channel
-        self.middle.setStretchFactor(self.over_box, int(over))
-        self.middle.setStretchFactor(self.image_box, int(not over))
+        wide = over and not self.detach.is_out(self.panels[0])  # in its own window it has the space there
+        self.panels[0].put_image(self.over_box if wide else None)  # below it colour and contrast of every channel
+        self.middle.setStretchFactor(self.over_box, int(wide))
+        self.middle.setStretchFactor(self.image_box, int(not wide))
         for p, plot in zip(self.panels, self.traces.plots):
             on = self.show_boxes[p.channel].isChecked()
             p.setVisible(on)
@@ -556,7 +560,7 @@ class TwoPhotonWindow(BaseWindow):
         if state == "idle" and before == "starting":
             self._settings_changed()
         self._update_header(state)
-        on_devices = self.pages.currentIndex() == PAGES.index("Devices")
+        on_devices = seen(self.devices)
         if self._new_log_entries() and on_devices:
             self.devices.update_log()
         if on_devices and now - self._slow_t > 1:

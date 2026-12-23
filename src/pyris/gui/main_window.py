@@ -22,6 +22,7 @@ from ..engine.config import resolve_path
 from ..engine.files import drive_use, recording_folders
 from ..engine.timing import MODES, Roi, diagram, full_roi
 from .base_window import BaseWindow
+from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
@@ -148,13 +149,14 @@ class MainWindow(BaseWindow):
         rl.addWidget(cams, 1)
         strip = QtWidgets.QHBoxLayout()
         strip.setSpacing(8)
-        strip.addWidget(self._build_traces(), 1)
+        strip.addWidget(mark(self._build_traces(), "Traces"), 1)
         self.thumb = RoiThumbnail(sensor)  # the recording region is the same for all channels: shown once
-        strip.addWidget(self.thumb)
+        strip.addWidget(mark(self.thumb, "Region on the sensor", stretch=False))
         rl.addLayout(strip)
         self.playback = PlaybackPage(engine)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
+        self.playback.opened.connect(self.detach.restore)
         self.pages.addWidget(self.playback)
         self.opto = self.calib = None  # only on setups with laser and galvos
         if engine.has_opto:
@@ -988,9 +990,9 @@ class MainWindow(BaseWindow):
             self.counter.clear()
             self.recording = ""
         self._update_header(state)
-        if self._new_log_entries() and self.pages.currentIndex() == PAGES.index("Devices"):
+        if self._new_log_entries() and seen(self.devices):
             self.devices.update_log()
-        if self.pages.currentIndex() == PAGES.index("Devices"):
+        if seen(self.devices):
             self.devices.tests.update_state()
             if now - self._dev_t > 1.0:
                 self._dev_t = now

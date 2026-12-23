@@ -17,6 +17,7 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import fixed_settings
 from ..engine import profiles
 from ..engine.config import rig_name
+from .detach import Detacher
 from .devices_page import StopDialog
 from .profile_dialog import ProfileDialog, ask_name
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
@@ -123,6 +124,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._n_msgs = 0
         self.next_profile = None  # set when the program is to start again with another profile
         self.cfg.setdefault("display", {})
+        self.detach = Detacher(self)  # parts in windows of their own
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -159,6 +161,11 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._params()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
+        self.detach.place_main()
+        QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
+
+    def contextMenuEvent(self, ev):
+        self.detach.context_menu(self, ev)
 
     def _profile_optics(self):
         """The light path that is saved in a profile, None where a setup has none."""
@@ -307,6 +314,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._problem(error)
 
     def _profile_changed(self) -> bool:
+        self.detach.store()
         # settings that a device brings along (it may have been found after the start) are no change by the user
         fixed = fixed_settings(self.cfg)
         now, kept = profiles.comparable(profiles.snapshot(self.cfg)), copy.deepcopy(self._kept)
@@ -327,6 +335,7 @@ class BaseWindow(QtWidgets.QMainWindow):
     def _store_profile(self, name) -> bool:
         try:
             self._params()
+            self.detach.store()
             profiles.save(name, self.cfg, self._profile_optics())
         except Exception as error:
             self._problem(f"Profile {name} could not be saved: {error}")
@@ -391,6 +400,8 @@ class BaseWindow(QtWidgets.QMainWindow):
             ev.ignore()
             return
         self.timer.stop()
+        self.detach.store()
+        self.detach.end()
         not_kept = ""
         if not self.cfg.get("_profile"):
             try:

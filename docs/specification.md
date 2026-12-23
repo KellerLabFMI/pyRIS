@@ -501,6 +501,26 @@ after a restart because devices are opened at start.
 - Changing the profile closes the engine and starts it again; not possible during a recording. Delete moves the file
   to `profiles/deleted`. `_acq.json` names the profile.
 
+## Parts in windows of their own
+
+- `gui/detach.py`: a right click on an image, a plot or a panel offers Detach. A part is every `Panel` and `ImagePanel` of the
+  pages, and what `mark()` names (traces, region, ROI bar). `detachable = False` on a class keeps it on its page: so do the
+  light tests on Devices, which go off when the page is left.
+- The widget itself moves into a `PartWindow`, so signals, live images and drawing go on as before; a note with Put back
+  keeps its place in the layout. Closing the window puts it back. A part that is hidden (a channel that is not shown) takes
+  its window along.
+- Every such window says in words what the program is doing and shows the newest unacknowledged problem, because it may
+  cover the main window. It stays above the main window and is minimised with it.
+- A page with a part outside counts as seen (`detach.seen`): what it only does while it is open goes on.
+- `gui/snapping.py`: while a window is dragged or resized its edges snap (12 px at 100 %) to those of the other windows of
+  this setup, the main one included, and to the screen without its task bar. It changes the rectangle in Windows' own
+  WM_MOVING and WM_SIZING messages. The invisible border that Windows adds is taken into account.
+- `display.windows` lists which parts are out, where (screen coordinates without the frame, for normal, maximised or full
+  screen) and, if there are any, where the main window is. So the profile keeps the whole arrangement; moving a window is a
+  change of the profile that is saved with Update or when closing. With several setups in one window each has its own list,
+  without the main window. If the monitor is missing, the window opens on the nearest one, and the saved place stays
+  until the user moves it.
+
 ## Long recordings in several files
 
 - `storage.max_file_min` (5 min): a longer recording continues in a new file with the next stack ID. The board plays one waveform and the cameras run once for the whole recording; only the writer

@@ -204,6 +204,10 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   The profile button in the top bar updates it, saves the present settings under a new name, or changes to
   another profile (the devices are then opened again). Closing asks when settings were changed. Mouse ID,
   notes and the stimulation plan are never part of a profile. `uv run pyris --profile NAME` skips the question.
+- **Windows of their own**: a right click on an image, a plot or a panel offers Detach. Any number of them can be out, in any
+  size, maximised or full screen (F11, Esc goes back), on any monitor. Put back, or closing the window, returns it to its
+  place. Windows snap to each other, to the main window and to the screen edges when they come close. The profile keeps
+  which ones are out and where, and opens them there again.
 - **Long recordings** are split into files of 5 min (Settings, Storage), each with its own stack ID, without a gap
   between them. If a finished file has an error or more than 1 % lost frames, the recording ends. Finished files can
   be played while the next ones are recorded; playback pauses whenever the recording needs the time.
