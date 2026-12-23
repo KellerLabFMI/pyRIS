@@ -508,6 +508,32 @@ after a restart because devices are opened at start.
 - Changing the profile closes the engine and starts it again; not possible during a recording. Delete moves the file
   to `profiles/deleted`. `_acq.json` names the profile.
 
+## Parts in windows of their own
+
+- `gui/detach.py`: a right click on an image, a plot or a panel offers Detach. A part is every `Panel` and `ImagePanel` of the
+  pages, and what `mark()` names (traces, region, ROI bar). `detachable = False` on a class keeps it on its page: so do the
+  light tests on Devices, which go off when the page is left (or when the window of the whole page closes).
+- A whole page: right click in the list of pages. A note takes its number in the page stack; choosing the page in the list
+  brings its window to the front. A part of a page that is outside can still have a window of its own.
+- The widget itself moves into a `PartWindow`, so signals, live images and drawing go on as before; a note with a button to
+  put it back keeps its place in the layout. Closing the window puts it back. A part that is hidden (a channel that is not
+  shown) takes its window along.
+- Every such window says in words what the program is doing and shows the newest unacknowledged problem, because it may
+  cover the main window. It stays above the main window and is minimised with it.
+- A page with a part outside counts as seen (`detach.seen`): what it only does while it is open goes on.
+- `gui/snapping.py`: while a window is dragged or resized its edges snap (12 px at 100 %) to those of the other windows of
+  this program, the main one included, but not to the edges of the screen. It changes the rectangle in Windows' own
+  WM_MOVING and WM_SIZING messages. The invisible border that Windows adds is taken into account.
+  Windows side by side overlap by 2 px, because the line around each is see-through and looked like a gap.
+- `display.windows` lists which parts are out, where (screen coordinates without the frame, for normal, maximised or full
+  screen) and, if there are any, where the main window is. So the profile keeps the whole arrangement; moving a window is a
+  change of the profile that is saved with Update or when closing. With several setups in one window each has its own list,
+  without the main window.
+- The monitor of each window is saved too (maker, model, serial number, and where its corner was). The window opens on that
+  monitor, also when Windows has given it another place. If it is missing, or has no name (remote desktop), its
+  windows stay where they are as long as a monitor is there; otherwise they all move onto the nearest one by the same amount, so
+  that those side by side stay so. The saved place stays until the user moves the window.
+
 ## Long recordings in several files
 
 - `storage.max_file_min` (5 min): a longer recording continues in a new file with the next stack ID. The board plays one waveform and the cameras run once for the whole recording; only the writer
