@@ -302,3 +302,98 @@ def test_visa_mouse_reads_the_bytes_of_each_report(monkeypatch):
     assert ball.read(0.01) == [(5, -5), (-56, 3)] and ball.read(0.01) == []
     ball.close()
     assert sensor.closed
+
+# ------------------------------------------------------------------ window
+@pytest.fixture
+def window(make, tmp_path):
+    from PySide6 import QtWidgets
+
+    from labstyle import apply_style
+    from pyris.gui.vrcontrol.window import VRControlWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    made = []
+
+    def show(**changes):
+        e = make(**changes)
+        e.cfg["_path"] = str(tmp_path / "rig.yaml")
+        w = VRControlWindow(e)
+        w.show()
+        made.append(w)
+
+        def pumped(condition):
+            def look():
+                app.processEvents()
+                return condition()
+            until(look)
+        pumped(lambda: w.rec_btn.isEnabled())
+        return w, e, pumped
+    yield show
+    for w in made:
+        w._may_close = True
+        w.close()
+
+
+def test_window_says_what_runs_and_that_nothing_is_saved(window, tmp_path):
+    w, e, pumped = window(simulation={"trigger_after_s": 0.3})
+    assert w.state_shown() == ("idle", "Idle, outputs at 0 V") and not w.stop_btn.isEnabled()
+    w.rec_btn.click()
+    pumped(lambda: w.state_shown() == ("active", "Feedback, not saving"))
+    assert not w.rec_btn.isEnabled() and w.stop_btn.isEnabled()
+    path, _ = recording(tmp_path, rate=4000.0)
+    w.file.setText(str(path))
+    w.live_btn.click()
+    pumped(lambda: "waits for the trigger" in w.state_shown()[1])
+    pumped(lambda: w.state_shown()[1] == "Feedback, not saving")
+    w.stop_btn.click()
+    pumped(lambda: w.state_shown()[0] == "idle")
+    assert not any(e.outputs.volts.values()) and not w.problem_text()
+
+
+def test_stop_while_a_recording_is_read_means_that_it_is_not_played(window, tmp_path):
+    w, e, pumped = window()
+    path, _ = recording(tmp_path, rate=4000.0)
+    w.file.setText(str(path))
+    read, go = e.load_playback, []
+
+    def slow():
+        until(lambda: go)
+        return read()
+    e.load_playback = slow
+    w.live_btn.click()
+    loaded = w._loaded
+    pumped(lambda: w.stop_btn.isEnabled())
+    w.stop_btn.click()
+    go.append(1)
+    pumped(lambda: loaded)
+    w._tick()
+    assert e.state == "idle"
+
+
+def test_window_shows_why_a_playback_is_not_possible(window):
+    w, e, pumped = window()
+    w.live_btn.click()
+    pumped(lambda: "Choose the recording" in w.problem_text())
+    assert e.state == "idle"
+
+
+def test_panels_never_store_unusable_settings(window):
+    w, e, _ = window()
+    p = e.cfg["perturbation"]
+    w.interval.setValue(4)
+    assert (p["mean_interval_s"], p["range_s"]) == (4, 4)
+    for text, stored in (("1, 3", [1, 3]), ("1, 30", [1, 3]), ("x", [1, 3]), ("", [1, 3]), ("2", [2])):
+        w.numbers.setText(text)
+        w.numbers.textEdited.emit(text)
+        assert p["numbers"] == stored
+    check(e.cfg)
+    assert w.gated.isEnabled() is False  # no gate line
+
+
+def test_every_setting_of_the_settings_page_can_be_applied(window):
+    w, e, _ = window()
+    page = w.settings
+    for i in range(page.nav.count()):
+        page.nav.setCurrentRow(i)
+        page.apply()
+        assert page.msg.text() == "Nothing changed.", page.nav.item(i).text()

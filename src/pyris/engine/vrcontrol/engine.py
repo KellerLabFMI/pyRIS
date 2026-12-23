@@ -115,6 +115,10 @@ class VRControlEngine:
 
     def start_playback(self, file=None) -> None:
         """Get a recording ready; it is played when the trigger comes. Ends a running feedback."""
+        self.play(self.load_playback(file))
+
+    def load_playback(self, file=None) -> tuple:
+        """What play() needs. Reading takes a while from a slow drive; a running feedback goes on meanwhile."""
         self._ready()
         p = self.cfg["playback"]
         file = str(file or p["file"]).strip()
@@ -126,7 +130,11 @@ class VRControlEngine:
         c = p["channels"]
         data = read_playback(path, {k: c[k] for k in ("shutter", *Outputs.PLAYED)})
         p["file"] = file
-        self._run((data, str(path)))
+        return data, str(path)
+
+    def play(self, loaded: tuple) -> None:
+        self._ready()
+        self._run(loaded)
 
     def _ready(self):
         if self.starting:
