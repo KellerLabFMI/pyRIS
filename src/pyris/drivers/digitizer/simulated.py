@@ -26,11 +26,12 @@ class SimulatedDigitizer(Digitizer):
         self.red = rng.random(n) < 0.35
         self.phase, self.rate = rng.uniform(0, 100, n), rng.uniform(0.04, 0.2, n)
         self.noise = [rng.standard_normal((600, 1000)).astype(np.float32) for _ in range(6)]
+        self.opsin = rng.random(n) < 0.4  # these answer to the opto laser
         self._seen = {}
 
     def start(self, plan):
         self.plan, self.n = plan, 0
-        self._seen = {}
+        self._seen, self._driven = {}, np.zeros(len(self.cells))
         self.speed = float(self.cfg["simulation"]["speed"])
         self.lost = set(self.cfg["simulation"]["lose_frames"])
         self.t0 = time.perf_counter()
@@ -93,6 +94,12 @@ class SimulatedDigitizer(Digitizer):
         light = 0.0
         if w["shutter"] and w["beam"]:
             light = (w["power"] / 15) ** 2 * np.exp(-2 * max(0.0, depth) / LIGHT_LENGTH / 1.6)
+        lit = None
+        if self.pulses is not None:  # cells with an opsin answer; what reaches the PMTs directly is small in the turn-round
+            lit = self.pulses.gate(i * plan.roi[3], (i + 1) * plan.roi[3])
+            self._driven *= np.exp(-1 / plan.frame_rate_hz / 0.5)
+            for n, where in self._hit(i, cells):
+                self._driven[n] += 8 * lit.mean() / plan.frame_rate_hz * min(1.0, self.pulses.mean_mw / 2) * self.opsin[n]
         out = np.empty((plan.channels, *plan.shape), np.int16)
         for c in range(plan.channels):
             pmt = min(c, 1)
@@ -102,10 +109,12 @@ class SimulatedDigitizer(Digitizer):
             for n, where, shape in cells:
                 if pmt == 0:
                     s = (t * self.rate[n] + self.phase[n]) % 1.0
-                    f[where] += shape * (0.45 + 1.6 * np.exp(-s * 9) * (s > 0.02))
+                    f[where] += shape * np.float32(0.45 + 1.6 * np.exp(-s * 9) * (s > 0.02) + self._driven[n])
                 elif self.red[n]:
                     f[where] += 1.3 * shape
             f *= np.float32(900 * light * gain * tuned)
+            if lit is not None and lit.any():
+                f[lit] += np.float32(gain * self.pulses.power_mw * ((4, 60)[pmt] if self.pulses.turn_us is None else (0.001, 0.01)[pmt]))
             if self.line_offset != self.cfg["simulation"]["line_offset"]:
                 f = self._out_of_line(f)
             f[:plan.flyback_lines] = f[:plan.flyback_lines][::-1] * 0.6
@@ -118,6 +127,17 @@ class SimulatedDigitizer(Digitizer):
             np.clip(f, -32768, 32767, out=f)
             out[c] = f
         return out
+
+    def _hit(self, i, cells):
+        """The cells that the opto laser reaches in this frame: all, or with a scan head those at its spots."""
+        p, h = self.pulses, self.plan.roi[3]
+        if not p.spots:
+            return [(n, where) for n, where, _ in cells]
+        now = np.flatnonzero((p.off > i * h) & (p.on < (i + 1) * h))
+        at = {p.spots[k][1:3] for k in now}
+        x0, y0 = self.plan.roi[:2]
+        return [(n, (ys, xs)) for n, (ys, xs), _ in cells
+                if any(xs.start <= x - x0 < xs.stop and ys.start <= y - y0 < ys.stop for x, y in at)]
 
     def _out_of_line(self, f):
         """The first pixel comes too early or too late: to one side in one direction, to the other side in the other."""

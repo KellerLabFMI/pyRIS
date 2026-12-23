@@ -393,7 +393,7 @@ def test_pmt_names_and_channels_that_cannot_be_used(cfg):
 def test_light_path_of_a_two_photon_setup(cfg):
     from pyris.engine import optics as om
     from pyris.engine.twophoton import optics as tp
-    cfg["laser"]["wavelength_nm"] = 673
+    cfg["laser"]["wavelength_nm"] = 637
     optics = tp.example(cfg)
     scope = optics["microscopes"][0]
     paths = tp.light_paths(cfg, scope)
@@ -409,7 +409,7 @@ def test_light_path_of_a_two_photon_setup(cfg):
     assert g1 > 0.9 > 0.2 > r1 and r2 > 0.9 > 0.2 > g2 and x1 > 10 * x2
     res = tp.evaluate(cfg, optics, 930)
     assert any("are an example" in text for _, text in res["first"])
-    assert res["laser_nm"] == 673 and res["channels"][0]["opto_leak_od"] > 6
+    assert res["laser_nm"] == 637 and res["channels"][0]["opto_leak_od"] > 6
     scope["blocker"] = ""  # without it the filters alone keep the lasers out
     assert tp.at(tp.light_paths(cfg, scope).detection[0], 930) > 1e5 * tp.at(paths.detection[0], 930)
     scope["main_use"] = "transmit"  # wrong way round: no light at the sample, none at the PMTs

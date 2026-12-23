@@ -4,10 +4,13 @@ Galvo and piezo are played by one analog output task, one sample per line, clock
 digitizer makes (scanner.line_clock_in). The same samples are repeated, so nothing has to be sent while it runs. The
 amplitude of the resonant scanner is a fixed voltage; it is set first, because without resonance there is no line pulse.
 
+Pulses of the opto laser are played on one digital line (PulseOutput), on the same line pulses.
+
 Not yet run on a rig. CHECK there: that the board keeps the amplitude when the task takes over its output, and that the
 first line of a frame in the digitizer is the first sample here.
 """
 
+import threading
 import time
 
 import numpy as np
@@ -16,13 +19,116 @@ from ...engine.twophoton.devices import Scanner
 from ...engine.twophoton.scan import waveforms
 
 
+class PulseOutput:
+    """The TTL input of the opto laser, on a hardware timed digital line of the scanner's board.
+
+    Whole pulses: one sample per line, clocked by the line pulse. Light only in the turn-round: two samples per line, on and
+    off. Their clock comes from two counters. The first one gives a tick when the turn-round begins, counted from the line pulse;
+    the second one gives a tick at once and one more when the light has to go off. It takes two, because the turn-round
+    lasts beyond the next line pulse, and a counter that is still busy would miss it.
+
+    The samples of a long recording do not fit into the buffer of the board. A thread fills it some seconds ahead; it has no part in
+    the timing. If it cannot keep up, the board reports it, the line goes low and the recording ends.
+
+    CHECK on the rig with an oscilloscope: light in the turn-round only, dark after Stop, first pulse at the right line; and
+    that the shutter, a line of the same port that is not timed, can be switched meanwhile."""
+
+    AHEAD_S, CHUNK_S = 8.0, 1.0
+    TICK_S = 200e-9
+
+    def __init__(self, s, pulses):
+        self.dev, self.line, self.pulses = s["device"], f"{s['device']}/{s['opto_line']}", pulses
+        self.clock, self.counters = str(s["line_clock_in"]), [str(c) for c in s["opto_counters"]]
+        self.tasks, self.problem, self.sent = [], "", 0
+        self.per_line = 1 if pulses.turn_us is None else 2
+        self.total = pulses.lines + 1  # the last one is dark
+        self._end = threading.Event()
+        self._thread = None
+
+    def samples(self, first, end):
+        gate = self.pulses.gate(first, end)
+        return gate if self.per_line == 1 else np.column_stack([gate, np.zeros_like(gate)]).ravel()
+
+    def start(self):
+        """Armed: the first sample goes out with the first line."""
+        import nidaqmx
+        from nidaqmx.constants import AcquisitionType, RegenerationMode
+        rate, source = self.pulses.line_rate_hz, self.clock
+        if self.per_line == 2:
+            begin, length = (v * 1e-6 for v in self.pulses.turn_us)
+            self._ticks(self.counters[0], begin, 2 * self.TICK_S, 1, self.clock)
+            self._ticks(self.counters[1], self.TICK_S, length, 2, self._output(self.counters[0]))
+            rate, source = max(2 * rate, 1 / length), self._output(self.counters[1])
+        chunk = int(self.CHUNK_S * self.pulses.line_rate_hz)
+        t = nidaqmx.Task()
+        self.tasks.insert(0, t)  # closed first
+        t.do_channels.add_do_chan(self.line)
+        t.timing.cfg_samp_clk_timing(rate * 1.05, source=source, sample_mode=AcquisitionType.FINITE,
+                                     samps_per_chan=self.total * self.per_line)
+        room = min(self.total, int(self.AHEAD_S * self.pulses.line_rate_hz))
+        t.out_stream.output_buf_size = room * self.per_line
+        t.out_stream.regen_mode = RegenerationMode.DONT_ALLOW_REGENERATION
+        self.sent = room
+        t.write(self.samples(0, room), auto_start=False)
+        t.start()
+        self._thread = threading.Thread(target=self._feed, args=(t, chunk), name="opto pulses", daemon=True)
+        self._thread.start()
+
+    def _output(self, counter):
+        return f"/{self.dev}/{counter.capitalize()}InternalOutput"
+
+    def _ticks(self, counter, delay, period, n, trigger):
+        """n ticks after every trigger, the first one after the delay."""
+        import nidaqmx
+        from nidaqmx.constants import AcquisitionType
+        t = nidaqmx.Task()
+        self.tasks.append(t)
+        c = t.co_channels.add_co_pulse_chan_time(f"{self.dev}/{counter}", initial_delay=delay, low_time=period - self.TICK_S,
+                                                 high_time=self.TICK_S)
+        c.co_enable_initial_delay_on_retrigger = True
+        t.timing.cfg_implicit_timing(sample_mode=AcquisitionType.FINITE, samps_per_chan=n)
+        t.triggers.start_trigger.cfg_dig_edge_start_trig(trigger)
+        t.triggers.start_trigger.retriggerable = True
+        t.start()
+
+    def _feed(self, task, chunk):
+        try:
+            while self.sent < self.total and not self._end.wait(0.1):
+                task.is_task_done()  # raises what went wrong on the board
+                while self.sent < self.total and task.out_stream.space_avail >= chunk * self.per_line:
+                    end = min(self.total, self.sent + chunk)
+                    task.write(self.samples(self.sent, end), auto_start=False)
+                    self.sent = end
+        except Exception as error:
+            if not self._end.is_set():
+                self.problem = f"The pulses of the opto laser stopped: {error}"
+                self.dark()
+
+    def dark(self):
+        import nidaqmx
+        while self.tasks:
+            try:
+                self.tasks.pop(0).close()
+            except Exception:  # a task that failed; the line is set below in any case
+                pass
+        with nidaqmx.Task() as t:
+            t.do_channels.add_do_chan(self.line)
+            t.write(False, auto_start=True)
+
+    def stop(self):
+        self._end.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2)
+        self.dark()
+
+
 class NiResonant(Scanner):
     driver, title = "ni_resonant", "Resonant scanner on an NI board"
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
         self.s = cfg["scanner"]
-        self.task = None
+        self.task = self.output = None
         self.piezo_at = None  # V, None: not known
         self.first_layer_v, self.layered = 0.0, False
 
@@ -40,6 +146,18 @@ class NiResonant(Scanner):
         self.label = f"NI {product} ({self.s['device']})"
         self.connected = True
         self.stop()
+        if self.s["opto_line"]:
+            self._opto_dark()
+
+    def _opto_dark(self):
+        import nidaqmx
+        with nidaqmx.Task() as t:
+            t.do_channels.add_do_chan(f"{self.s['device']}/{self.s['opto_line']}")
+            t.write(False, auto_start=True)
+
+    @property
+    def problem(self):
+        return self.output.problem if self.output is not None else ""
 
     def _volts(self, names, values):
         import nidaqmx
@@ -50,9 +168,15 @@ class NiResonant(Scanner):
                 t.ao_channels.add_ao_voltage_chan(self._ao(n), min_val=-limit, max_val=limit)
             t.write([float(v) for v in values], auto_start=True)
 
-    def start(self, plan):
+    def start(self, plan, pulses=None):
         import nidaqmx
         from nidaqmx.constants import AcquisitionType, RegenerationMode
+        if pulses is not None:
+            self.need(self.s, "scanner", "opto_line")
+            if pulses.galvo_v is not None:
+                raise RuntimeError("the scan head of the opto laser has no driver yet (hardware.opto_scan_head)")
+            if pulses.turn_us is not None and not all(self.s["opto_counters"]):
+                raise RuntimeError("not entered in the rig file: scanner.opto_counters")
         wave = waveforms(plan, self.s, self.cfg["piezo"])
         if "piezo" in wave or plan.piezo_v[0]:
             self.need(self.s, "scanner", "piezo")
@@ -74,6 +198,9 @@ class NiResonant(Scanner):
         t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
         t.write(data, auto_start=False)
         t.start()  # moves with the first line pulse
+        if pulses is not None:
+            self.output = PulseOutput(self.s, pulses)
+            self.output.start()
 
     def _put_piezo(self, volts):
         if volts != self.piezo_at:
@@ -91,7 +218,15 @@ class NiResonant(Scanner):
 
     def stop(self):
         try:
-            self.set_shutter(False)  # the light first
+            if self.output is not None:  # the light first
+                output, self.output = self.output, None
+                output.stop()
+        finally:
+            self._park()
+
+    def _park(self):
+        try:
+            self.set_shutter(False)
         finally:
             if self.task is not None:
                 self.task.close()

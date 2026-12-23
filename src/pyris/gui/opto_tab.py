@@ -24,23 +24,29 @@ E_COLS = ["start_s", "targets", "pulse_ms", "freq_hz", "n_pulses", "power_mw", "
 
 
 class OptoTab(QtWidgets.QWidget):
+    aspect = 1.0  # height / width in pixels of something round
+
     changed = QtCore.pyqtSignal()  # targets changed (redraw overlays)
     place_requested = QtCore.pyqtSignal(str)  # shape to place with the next click on camera 1
 
     live_requested = QtCore.pyqtSignal(bool)  # True: start Live view, False: stop it
+    IMAGE = "Camera image"
 
-    def __init__(self, engine, parent=None):
+    def __init__(self, engine, parent=None, targets: bool = True):
+        """targets False: a laser without a scan head lights the whole field, so events have only times and pulses."""
         super().__init__(parent)
         self.engine = engine
+        self.with_targets = targets
         self._busy = False
         outer = QtWidgets.QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(8)
 
         # --- image to place targets on
-        ip = theme.Panel("Camera image")
+        ip = theme.Panel(self.IMAGE)
         il = theme.body_layout(ip)
         bar = QtWidgets.QHBoxLayout()
+        self.image_bar = bar
         self.live_btn = QtWidgets.QPushButton("Live")
         self.live_btn.setCheckable(True)
         self.live_btn.setToolTip("Start or stop Live view (the same as Live on the Acquire page)")
@@ -69,18 +75,17 @@ class OptoTab(QtWidgets.QWidget):
         self.stack_label.setProperty("kind", "secondary")
         bar.addWidget(self.stack_label)
         il.addLayout(bar)
-        sensor = (engine.sensor.width, engine.sensor.height)
-        first = engine.installed[0]
-        self.image = ImagePanel(f"{engine.cfg['cameras'][first]['suffix']} · camera {first}", sensor,
-                                corner_thumbnail=True)
-        il.addWidget(self.image, 1)
+        self.images = self._make_images()  # one for each channel that is shown; the targets are on the first one
+        self.image = self.images[0]
+        for k, w in enumerate(self.images):
+            il.addWidget(w, 1 if k == 0 else 0)
         self.hint = QtWidgets.QLabel("Start Live, then add a target and click on the image. Drag targets to "
-                                     "move them.")
+                                     "move them." if targets else "No scan head: the opto laser lights the whole field.")
         self.hint.setProperty("kind", "secondary")
         self.hint.setWordWrap(True)
         il.addWidget(self.hint)
         outer.addWidget(ip, 3)
-        self._stack = deque()  # (time, frame) of recent preview frames
+        self._stacks = [deque() for _ in self.images]  # (time, frame) of recent preview frames
         self._roi = None
         self._last_draw = 0.0
         self.view_mode.currentIndexChanged.connect(self._redraw)
@@ -95,7 +100,8 @@ class OptoTab(QtWidgets.QWidget):
         # --- targets
         tg = theme.Panel("Targets (click on the image to place; drag to move)")
         tl = theme.body_layout(tg)
-        row = QtWidgets.QHBoxLayout()
+        self.target_panel = tg
+        row = self.target_row = QtWidgets.QHBoxLayout()
         for shape, text in (("point", "Add point"), ("circle", "Add circle"), ("rect", "Add rectangle")):
             b = QtWidgets.QPushButton(text)
             b.clicked.connect(lambda _, s=shape: self.place_requested.emit(s))
@@ -118,11 +124,12 @@ class OptoTab(QtWidgets.QWidget):
         self.tt.itemSelectionChanged.connect(self.changed.emit)
         tl.addWidget(self.tt)
         lay.addWidget(tg, 2)
+        tg.setVisible(targets)
 
         # --- events
         eg = theme.Panel("Stimulation sequence (times from the first frame)")
-        el = theme.body_layout(eg)
-        row = QtWidgets.QHBoxLayout()
+        el = self.event_body = theme.body_layout(eg)
+        row = self.event_row = QtWidgets.QHBoxLayout()
         add = QtWidgets.QPushButton("Add event")
         add.clicked.connect(self._add_event)
         dele = QtWidgets.QPushButton("Delete events")
@@ -141,31 +148,56 @@ class OptoTab(QtWidgets.QWidget):
         self.et = QtWidgets.QTableWidget(0, len(E_COLS))
         self.et.setHorizontalHeaderLabels(E_COLS)
         self.et.itemChanged.connect(self._events_edited)
+        for table in (self.tt, self.et):  # every heading can be read in full
+            table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
+        for k in () if targets else ("targets", "dwell_us"):
+            self.et.setColumnHidden(E_COLS.index(k), True)
         el.addWidget(self.et)
         self.result = theme.Status()
         el.addWidget(self.result)
         self.plot = pg.PlotWidget()
         self.plot.setLabel("bottom", "time from first frame (s)")
-        self.plot.setLabel("left", "target")
+        self.plot.setLabel("left", "target" if targets else "whole field")
         self.plot.setMaximumHeight(170)
         el.addWidget(self.plot)
         lay.addWidget(eg, 3)
         self.refresh()
 
+    # ------------------------------------------------------------ what depends on the engine
+    def _make_images(self) -> list[ImagePanel]:
+        e = self.engine
+        first = e.installed[0]
+        return [ImagePanel(f"{e.cfg['cameras'][first]['suffix']} · camera {first}", (e.sensor.width, e.sensor.height),
+                           corner_thumbnail=True)]
+
+    def _expand(self, duration_s):
+        """(laser segments [(on, off, target)], ticks per second, errors, words about the plan)"""
+        sched = self.engine.plan()
+        if duration_s is None:
+            duration_s = float(self.engine.cfg["acquisition"]["duration_s"])
+        table, errors = self.engine.expand_opto(sched, duration_s)
+        rate = sched.sample_rate_hz
+        words = (f"{len(table.log)} laser segments, power {table.powers_used} mW, last pulse at "
+                 f"{(table.laser_off.max() / rate if len(table.laser_off) else 0):.2f} s "
+                 f"(recording {duration_s:.1f} s at {sched.fps:.2f} Hz)")
+        return [(row[0], row[1], row[5]) for row in table.log], rate, errors, words
+
     # ------------------------------------------------------------ image
-    def add_frame(self, frame, roi, binning, info, running: bool):
-        """A preview frame of the targeting camera (called by the window's display timer)."""
+    def add_frame(self, frame, roi, binning, info, running: bool, k: int = 0):
+        """A preview frame for the k-th image (called by the window's display timer)."""
         if self.freeze.isChecked():
             return
         now = time.perf_counter()
         key = (tuple(roi), binning, frame.shape)
         if key != self._roi:  # region or binning changed: a projection over both would be wrong
-            self._stack.clear()
+            for stack in self._stacks:
+                stack.clear()
             self._roi = key
             self.image.set_region(roi)
-        self._stack.append((now, frame))
-        while self._stack and now - self._stack[0][0] > float(self.window_s.value()):
-            self._stack.popleft()
+        stack = self._stacks[k]
+        stack.append((now, frame))
+        while stack and now - stack[0][0] > float(self.window_s.value()):
+            stack.popleft()
         self._info = info
         if self.isVisible() and now - self._last_draw > (0.05 if self.view_mode.currentData() == "live" else 0.25):
             self._redraw()
@@ -175,28 +207,34 @@ class OptoTab(QtWidgets.QWidget):
         self._redraw()
 
     def _redraw(self):
-        if not self._stack or self._roi is None:
+        if self._roi is None:
             return
         self._last_draw = time.perf_counter()
+        for image, stack in zip(self.images, self._stacks):
+            if stack:
+                self._project(image, stack)
+
+    def _project(self, image, stack):
         mode = self.view_mode.currentData()
-        frames = [f for _, f in self._stack]
+        frames = [f for _, f in stack]
         if mode == "live" or len(frames) == 1:
             img = frames[-1]
         elif mode == "max":
             img = np.maximum.reduce(frames)
         else:
-            img = np.mean(np.stack(frames), axis=0).astype(np.float32)
+            img = np.rint(np.mean(np.stack(frames), axis=0)).astype(frames[-1].dtype)  # float would count as dF/F
         roi, binning, _ = self._roi
-        self.image.show_frame(img, list(roi), binning, getattr(self, "_info", None))
+        image.show_frame(img, list(roi), binning, getattr(self, "_info", None))
         n = len(frames)
         self.stack_label.setText("live frame" if mode == "live" else
-                                 f"{mode} of {n} frames, {self._stack[-1][0] - self._stack[0][0]:.1f} s")
+                                 f"{mode} of {n} frames, {stack[-1][0] - stack[0][0]:.1f} s")
 
     def clear_stack(self):
-        if self._stack:
-            last = self._stack[-1]
-            self._stack.clear()
-            self._stack.append(last)
+        for stack in self._stacks:
+            if stack:
+                last = stack[-1]
+                stack.clear()
+                stack.append(last)
         self._redraw()
 
     def set_running(self, running: bool):
@@ -240,11 +278,11 @@ class OptoTab(QtWidgets.QWidget):
         names = {t.name for t in self.plan.targets}
         while f"T{n}" in names:
             n += 1
-        t = opto_mod.OptoTarget(f"T{n}", shape, x, y)
+        t = opto_mod.OptoTarget(f"T{n}", shape, x, y, aspect=self.aspect)
         if shape == "circle":
             t.radius, t.fill = 60.0, "spiral"
         elif shape == "rect":
-            t.width, t.height, t.fill = 120.0, 120.0, "grid"
+            t.width, t.height, t.fill = 120.0, 120.0 * self.aspect, "grid"
         self.plan.targets.append(t)
         self.refresh()
         self.tt.selectRow(len(self.plan.targets) - 1)
@@ -254,7 +292,7 @@ class OptoTab(QtWidgets.QWidget):
         t.x, t.y = float(x), float(y)
         if size is not None:
             if t.shape == "circle":
-                t.radius = float(min(size) / 2)
+                t.radius = float(min(size[0], size[1] / t.aspect) / 2)
             else:
                 t.width, t.height = float(size[0]), float(size[1])
         self.refresh()
@@ -297,7 +335,7 @@ class OptoTab(QtWidgets.QWidget):
 
     def _add_event(self):
         last = max([e.end_s() for e in self.plan.events], default=0.0)
-        names = [self.plan.targets[self.selected_target()].name] if self.selected_target() is not None else \
+        names = [] if not self.with_targets else [self.plan.targets[self.selected_target()].name] if self.selected_target() is not None else \
             [t.name for t in self.plan.targets[:1]]
         self.plan.events.append(opto_mod.StimEvent(start_s=round(last + 2.0, 3), targets=names))
         self.refresh()
@@ -329,12 +367,12 @@ class OptoTab(QtWidgets.QWidget):
         self.refresh()
 
     def _generate(self):
-        dlg = SequenceDialog([t.name for t in self.plan.targets], self)
+        dlg = SequenceDialog([t.name for t in self.plan.targets] if self.with_targets else None, self)
         if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             return
         v = dlg.values()
         evs = opto_mod.make_sequence(v.pop("targets"), v.pop("start_s"), v.pop("interval_s"), v.pop("repeats"),
-                                     v.pop("order"), v.pop("seed"), **v)
+                                     v.pop("order"), v.pop("seed"), v.pop("times"), **v)
         if dlg.replace.isChecked():
             self.plan.events = evs
         else:
@@ -346,8 +384,16 @@ class OptoTab(QtWidgets.QWidget):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load opto plan", "", "YAML (*.yaml *.yml)")
         if path:
             p = opto_mod.OptoPlan.load(path)
+            aimed = not self.with_targets and any(e.targets for e in p.events)
+            if not self.with_targets:
+                p.targets = []
+                for e in p.events:
+                    e.targets = []
             self.plan.name, self.plan.targets, self.plan.events = p.name, p.targets, p.events
             self.refresh()
+            if aimed:
+                self.result.set("warning", "The targets of this plan are left out: without a scan head every event lights the whole "
+                                "field.")
 
     def _save(self):
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save opto plan", f"{self.plan.name}.yaml",
@@ -380,15 +426,13 @@ class OptoTab(QtWidgets.QWidget):
             self.result.set("error", str(error))
 
     def check(self, duration_s=None):
-        sched = self.engine.plan()
-        if duration_s is None:
-            duration_s = float(self.engine.cfg["acquisition"]["duration_s"])
-        table, errors = self.engine.expand_opto(sched, duration_s)
+        rows, rate, errors, words = self._expand(duration_s)
         self.plot.clear()
-        names = [t.name for t in self.plan.targets]
-        rate = sched.sample_rate_hz
+        names = [t.name for t in self.plan.targets] if self.with_targets else [""]
+        self.plot.getAxis("left").setTicks([[(k + 0.4, n) for k, n in enumerate(names)]])
+        self.plot.setYRange(0, max(1, len(names)))
         for k, name in enumerate(names):
-            segs = [(row[0], row[1]) for row in table.log if row[5] == name]
+            segs = [(a, b) for a, b, target in rows if target == name]
             if not segs:
                 continue
             xs, ys = [], []
@@ -399,11 +443,7 @@ class OptoTab(QtWidgets.QWidget):
         if errors:
             self.result.set("error", "<br>".join(errors))
         elif self.plan.events:
-            self.result.set(
-                "ok", f"OK: {len(self.plan.events)} events, {len(table.log)} laser segments, "
-                f"power {table.powers_used} mW, last pulse at "
-                f"{(table.laser_off.max() / rate if len(table.laser_off) else 0):.2f} s "
-                f"(recording {duration_s:.1f} s at {sched.fps:.2f} Hz).")
+            self.result.set("ok", f"OK: {len(self.plan.events)} events, {words}.")
         else:
             self.result.setText("No stimulation planned.")
         return errors
@@ -413,16 +453,17 @@ class SequenceDialog(QtWidgets.QDialog):
     def __init__(self, names, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Generate a stimulation sequence")
-        form = QtWidgets.QFormLayout(self)
+        form = self.form = QtWidgets.QFormLayout(self)
         self.targets = QtWidgets.QListWidget()
         self.targets.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.MultiSelection)
-        for n in names:
+        for n in names or []:
             self.targets.addItem(n)
             self.targets.item(self.targets.count() - 1).setSelected(True)
-        form.addRow("Targets (one event each)", self.targets)
         self.order = QtWidgets.QComboBox()
         self.order.addItems(["sequential", "random"])
-        form.addRow("Order in each block", self.order)
+        if names is not None:
+            form.addRow("Targets (one event each)", self.targets)
+            form.addRow("Order in each block", self.order)
 
         def spin(v, lo, hi, dec=3, step=1.0):
             s = QtWidgets.QDoubleSpinBox()
@@ -445,8 +486,15 @@ class SequenceDialog(QtWidgets.QDialog):
         self.npulses.setRange(1, 100000)
         self.npulses.setValue(20)
         self.power = spin(5.0, 0, 1000)
-        for label, w in (("First event at (s)", self.start), ("Interval between events (s)", self.interval),
-                         ("Blocks (each target once per block)", self.repeats), ("Random seed", self.seed),
+        self.at = QtWidgets.QLineEdit()
+        self.at.setPlaceholderText("for example 5, 12.5, 40")
+        self.at.setToolTip("Start of every event, in seconds from the first frame. Empty: at a regular interval, as below."
+                           + (" The targets take turns." if names else ""))
+        self.at.textChanged.connect(self._times_changed)
+        for label, w in (("Events at these times (s)", self.at), ("or first event at (s)", self.start),
+                         ("Interval between events (s)", self.interval),
+                         ("Blocks (each target once per block)" if names is not None else "Number of events", self.repeats),
+                         *([("Random seed", self.seed)] if names is not None else []),
                          ("Pulse width (ms)", self.pulse), ("Pulse frequency (Hz)", self.freq),
                          ("Pulses per event", self.npulses), ("Power (mW)", self.power)):
             form.addRow(label, w)
@@ -457,10 +505,27 @@ class SequenceDialog(QtWidgets.QDialog):
                                         | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
+        self.ok = bb.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
         form.addRow(bb)
+
+    def times(self) -> list[float] | None:
+        """None: something in the list is not a time."""
+        try:
+            out = sorted(float(t) for t in self.at.text().replace(";", " ").replace(",", " ").split())
+        except ValueError:
+            return None
+        return out if all(0 <= t < 1e6 for t in out) else None
+
+    def _times_changed(self):
+        t = self.times()
+        theme.set_error(self.at, t is None)
+        self.ok.setEnabled(t is not None)
+        for w in (self.start, self.interval, self.repeats):
+            w.setEnabled(t == [])
 
     def values(self) -> dict:
         return {"targets": [i.text() for i in self.targets.selectedItems()], "start_s": self.start.value(),
                 "interval_s": self.interval.value(), "repeats": self.repeats.value(),
-                "order": self.order.currentText(), "seed": self.seed.value(), "pulse_ms": self.pulse.value(),
+                "order": self.order.currentText(), "seed": self.seed.value(), "times": self.times(),
+                "pulse_ms": self.pulse.value(),
                 "freq_hz": self.freq.value(), "n_pulses": self.npulses.value(), "power_mw": self.power.value()}

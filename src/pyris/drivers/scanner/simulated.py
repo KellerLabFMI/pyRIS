@@ -12,7 +12,7 @@ class SimulatedScanner(Scanner):
         self.label = "simulated resonant scanner"
         self._tell(shutter=0)
 
-    def start(self, plan):
+    def start(self, plan, pulses=None):
         waveforms(plan, self.cfg["scanner"], self.cfg["piezo"])
 
     def set_shutter(self, is_open):

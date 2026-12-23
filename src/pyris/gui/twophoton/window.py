@@ -1,7 +1,7 @@
 """The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
 
 Acquire: laser, detectors, acquisition, region and recording on the left; images, ROIs and traces in the middle; stage and
-saved locations on the right. Then Playback, Optics, Session, Devices and Settings.
+saved locations on the right. Then Playback, Opto stimulation, Optics, Session, Devices and Settings.
 """
 
 from __future__ import annotations
@@ -27,13 +27,14 @@ from .devices_page import DevicesPage
 from .find_panel import FindPanel
 from .laser_panel import LaserPanel
 from .optics_page import OpticsPage
+from .opto_page import OptoPage
 from .piezo_panel import PiezoPanel
 from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
 from .stage_panel import LocationsPanel, StagePanel
 
-PAGES = ("Acquire", "Playback", "Optics", "Session", "Devices", "Settings")
-PAGE_ICONS = ("camera", "play", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Session", "Devices", "Settings")
+PAGE_ICONS = ("camera", "play", "lightning", "prism", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -158,12 +159,21 @@ class TwoPhotonWindow(BaseWindow):
         self.playback = PlaybackPage(engine)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
+        self.opto = None  # only with an opto laser
+        if engine.has_opto:
+            self.opto = OptoPage(engine, self._problem)
+            for p in self.opto.images:
+                p.color_chosen.connect(self._color_chosen)
+            self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
+            self.opto.settings_changed.connect(self._settings_changed)
+        else:
+            self.nav.item(PAGES.index("Opto stimulation")).setHidden(True)
         self.optics = OpticsPage(engine)
         self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=sections(self.cfg), check=check_channels)
-        for w in (self.playback, self.optics, self.session, self.devices, self.settings):
+        for w in (self.playback, self.opto or QtWidgets.QWidget(), self.optics, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -254,6 +264,8 @@ class TwoPhotonWindow(BaseWindow):
                 p.set_region(scan.shown)
             self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
             self.rois.set_layers(scan.layers)
+            if self.opto:
+                self.opto.show_scan(scan)
             size = plan.rounds * scan.layers * scan.frame_bytes * scan.channels
             rate = scan.frame_rate_hz * scan.frame_bytes * scan.channels
             self._load = (size, rate)
@@ -313,7 +325,7 @@ class TwoPhotonWindow(BaseWindow):
         self.thumb.feed_from(next((p for p in self.panels if not p.isHidden()), self.panels[0]), self.panels)
 
     def _update_colors(self):
-        for p in self.panels:
+        for p in self.panels + (self.opto.images if self.opto else []):
             p.set_color(theme.channel_color(self.cfg, p.channel))
         self.playback.update_colors()
 
@@ -339,6 +351,8 @@ class TwoPhotonWindow(BaseWindow):
         if PAGES[i] == "Devices":
             self.devices.update_status()
             self.devices.update_log()
+        elif PAGES[i] == "Opto stimulation" and self.opto:
+            self.opto.check()  # the length of the recording may have changed
         elif PAGES[i] == "Session":
             self.session.refresh()
 
@@ -407,11 +421,15 @@ class TwoPhotonWindow(BaseWindow):
             got = self.engine.latest_frame(i)
             if got is not None and running is not None and got[0].shape == running.shape:
                 p.show_live(got[0][running.flyback_lines:], running.shown, got[1], shown=not self.rois.ref_btn.isChecked())
+                if self.opto:
+                    self.opto.add_frame(*p.live, 1, got[1], True, k=i)
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData())
             for w in (self.laser, self.scan_box, self.acq, self.stage, self.find, self.locations, self.rois):
                 w.update_state()
+            if self.opto:
+                self.opto.update_state()
             if self.pages.currentIndex() == PAGES.index("Optics"):
                 self.optics.update_live(self.engine.light_state())
         possible = state == "idle" and self._scan is not None

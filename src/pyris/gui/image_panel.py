@@ -388,6 +388,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb.invertY(True)
         self.img = pg.ImageItem()
         self.vb.addItem(self.img)
+        self._shown_in = self.vb  # another panel's after lay_over
         # contrast: a low strip under the image, so that the image keeps the whole width, or a column beside it
         self.vertical_lut = vertical_lut
         self.hist = _LutItem(image=self.img, orientation="vertical" if vertical_lut else "horizontal",
@@ -501,7 +502,9 @@ class ImagePanel(QtWidgets.QWidget):
         if region != self.region:
             self.region = region
             if self.corner is not None:
-                self.corner.set_roi(region, self.sensor_size)
+                fx, fy, fw, fh = self.field or (0, 0, *self.sensor_size)
+                x, y, w, h = region or (fx, fy, fw, fh)
+                self.corner.set_roi((x - fx, y - fy, w, h), (fw, fh), self.aspect)
                 self._place_corner()
             self._fit()
 
@@ -532,6 +535,18 @@ class ImagePanel(QtWidgets.QWidget):
     def stop_drawing(self):
         self.vb.set_shape(None)
         self._show_corner()
+
+    def lay_over(self, other: ImagePanel):
+        """Show this image on top of the other panel's: their colours add up. Here only colour and contrast stay."""
+        self.vb.removeItem(self.img)
+        self.glw.hide()
+        self._shown_in = other.vb
+        other.vb.addItem(self.img)
+        other.img.setZValue(-2)  # both under what is drawn on the image
+        self.img.setZValue(-1)
+        self.img.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_Plus)
+        other.vb.sigRangeChanged.connect(self._view_changed)
+        other.vb.sigResized.connect(self._view_changed)
 
     def set_channel(self, suffix: str, color: str):
         self.channel = suffix
@@ -684,7 +699,7 @@ class ImagePanel(QtWidgets.QWidget):
 
     def _screen_step(self) -> int:
         """Image pixels for one screen pixel: more would be coloured in only to be thrown away."""
-        px = min(self.vb.viewPixelSize()) * self._frame.shape[1] / max(self._rect.width(), 1e-9)
+        px = min(self._shown_in.viewPixelSize()) * self._frame.shape[1] / max(self._rect.width(), 1e-9)
         return max(1, min(int(px / self.devicePixelRatioF()), 16))
 
     def _draw(self):
@@ -772,7 +787,7 @@ class ImagePanel(QtWidgets.QWidget):
             self.vb.addItem(item)
             self.overlays.append(item)
             label = pg.TextItem(t.name, color=color, anchor=(0, 1))
-            label.setPos(t.x + max(t.radius, t.width / 2, 8), t.y - max(t.radius, t.height / 2, 8))
+            label.setPos(t.x + max(t.radius, t.width / 2, 8), t.y - max(t.radius * getattr(t, "aspect", 1.0), t.height / 2, 8))
             self.vb.addItem(label)
             self.overlays.append(label)
             pts = t.points()

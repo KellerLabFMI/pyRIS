@@ -15,7 +15,7 @@ hardware:  # names of files in devices/, or auto, simulated
   imaging_laser: auto  # Mai Tai or InSight, whichever answers
   power: waveplate  # or pockels-cell
   stage: mcm5000
-  laser: obis-673
+  laser: obis-637
   opto: true
 
 scan:

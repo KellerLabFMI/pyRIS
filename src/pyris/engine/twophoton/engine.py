@@ -24,13 +24,16 @@ from types import SimpleNamespace
 from .. import stackid
 from ... import drivers
 from ..config import has_opto, resolve_path, rig_name, save_session
+from ..calibration import GalvoCalibration
 from ..files import check_disks, recording_folders, write_png16
+from ..opto import OptoPlan
 from ..playback import Player, Region
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values
 from .devices import AXES, WORLD, check_power, mw_at_full
 from .finder import Finder
 from .link import Link
+from .opto import Pulses, make_pulses, nominal_calibration, write_stim
 from .rois import LiveTraces, moved, save_rois
 from .scan import ScanPlan, line_shift, make_plan, snap_roi, waveforms
 from .settings import pmt_name
@@ -56,6 +59,7 @@ class TwoPhotonEngine:
         self.channels = [c["suffix"] for c in cfg["channels"]]
         self.scan_state: dict[str, dict] = {}  # scanner, digitizer: {"label"} or {"error"}
         self.layer = 0  # on screen
+        self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
         self.has_opto = has_opto(cfg)
         self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "laser" or self.has_opto)
         for kind in self.kinds:
@@ -69,6 +73,16 @@ class TwoPhotonEngine:
                 self.map = StageMap.load(folder / name)
             except Exception as error:  # a damaged file must not be written over
                 self._msg(f"The saved stage locations cannot be read, new ones will not be kept: {error}", "ERROR")
+        self.has_scan_head = self.has_opto and bool(cfg["hardware"]["opto_scan_head"])
+        self.calibration = None  # of the scan head
+        if self.has_scan_head:
+            if drivers.is_simulated(cfg, "scanner"):
+                self.calibration = nominal_calibration(cfg)
+            elif folder is not None:
+                try:
+                    self.calibration = GalvoCalibration.load(folder / cfg["galvo"]["calibration_file"])
+                except Exception as error:
+                    self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
         self.finder = Finder(self)
         self.traces = LiveTraces()
         self.regions: list[Region] = []  # in pixels of the full field
@@ -195,6 +209,20 @@ class TwoPhotonEngine:
                 d.set_power(power_mw)
             d.set_emission(on)
         self.links["laser"].do(do, "opto")
+        self._note(f"Opto laser {'on' if on else 'off'}" + (f", {power_mw:g} mW" if on and power_mw is not None else ""), key="opto")
+
+    def opto_pulses(self, scan: ScanPlan, plan: OptoPlan, duration_s: float | None = None) -> tuple[Pulses | None, list, list]:
+        """(pulses, errors, warnings) of a plan with the present settings."""
+        if not self.has_opto:
+            return None, ["This setup has no opto laser (Settings, General)."], []
+        return make_pulses(plan, self.cfg, scan.line_rate_hz, duration_s, self.calibration)
+
+    def _arm_opto(self, pulses: Pulses) -> None:
+        """Power and emission before the start. Its TTL line stays low until the first pulse, so there is no light yet."""
+        def do(d):
+            d.set_power(pulses.power_mw)
+            d.set_emission(True)
+        self.links["laser"].do(do, quiet=True).result(timeout=5)
 
     def light_state(self) -> dict:
         """What is lit and what detects right now, for the light path on the Optics page."""
@@ -349,7 +377,16 @@ class TwoPhotonEngine:
             waveforms(scan, self.cfg["scanner"], self.cfg["piezo"])
         except ValueError as error:
             return None, Acquisition(self.cfg["acquisition"]["type"], errors=[str(error)])
-        return scan, plan_acquisition(self.cfg, scan, self.wavelength_nm)
+        plan = plan_acquisition(self.cfg, scan, self.wavelength_nm)
+        if self.has_opto and self.opto_plan.events:
+            if plan.uses_z:
+                plan.errors.append("Opto stimulation needs a time series: during a z series the stage moves between the depths. "
+                                   "Delete the events or choose Time series.")
+            else:
+                plan.pulses, errors, warnings = self.opto_pulses(scan, self.opto_plan, plan.seconds)
+                plan.errors += [f"Opto stimulation, {e}" for e in errors]
+                plan.warnings += warnings
+        return scan, plan
 
     def set_line_offset(self, samples: int) -> None:
         """Samples added to the start delay, so that the lines of both directions fit. At once in live view."""
@@ -447,15 +484,23 @@ class TwoPhotonEngine:
         self.traces.clear()
         return self.job
 
-    def start_live(self) -> ScanPlan:
+    def start_live(self, test: OptoPlan | None = None) -> ScanPlan:
+        """test: pulses of the opto laser to try out, timed from the first image. Nothing is saved."""
         self._require_idle()
         self._need("scanner", "digitizer")
         scan, plan = self.plan()
         if scan is None:
             raise ValueError("\n".join(plan.errors))
-        job = self._begin(scan, "live")
+        pulses = None
+        if test is not None:
+            self._need("laser")
+            pulses, errors, _ = self.opto_pulses(scan, test)
+            if errors:
+                raise ValueError("\n".join(errors))
+            self._arm_opto(pulses)
+        job = self._begin(scan, "live", pulses=pulses)
         self.state = "live"
-        self.commands.put(("start", {"run": job["run"], "plan": scan, "line_offset": self.cfg["acquisition"]["line_offset"], "display": self._display(
+        self.commands.put(("start", {"run": job["run"], "plan": scan, "pulses": pulses, "line_offset": self.cfg["acquisition"]["line_offset"], "display": self._display(
             regions=self._in_frame(scan), key=self.traces.key)}))
         return scan
 
@@ -478,17 +523,23 @@ class TwoPhotonEngine:
         problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need)], float(self.cfg["min_free_disk_gb"]))
         if problem:
             raise RuntimeError(problem)
+        if plan.pulses is not None:
+            self._need("laser")
+            self.links["laser"].driver.check_power(plan.pulses.power_mw)
         cfg = copy.deepcopy({k: v for k, v in self.cfg.items() if k != "_pending"})
         names = stackid.in_time(lambda: self._new_files(cfg))
+        if plan.pulses is not None:
+            self._arm_opto(plan.pulses)
         self._tell_auxiliary(cfg, names["base"], [names["stack"]])
         self._way = None
-        job = self._begin(scan, "record", plan=plan, cfg=cfg, notes=notes, parts=[], started=time.time(), changes=[],
+        job = self._begin(scan, "record", plan=plan, cfg=cfg, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
+                          opto_plan=copy.deepcopy(self.opto_plan),
                           session=dict(self.session), at_start=self._settings_now(), segments_done=0, regions=list(self.regions))
         part = self._add_part(job, names)
         self.state = "recording"
         self._reading_from = time.time() + 5
         first = plan.segments[0]
-        start = {"run": job["run"], "plan": scan, "rounds": plan.rounds, "line_offset": self.cfg["acquisition"]["line_offset"],
+        start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "line_offset": self.cfg["acquisition"]["line_offset"],
                  "part": self._part_spec(job, part),
                  "display": self._display(regions=self._in_frame(scan), key=self.traces.key)}
         if not plan.uses_z:
@@ -596,7 +647,9 @@ class TwoPhotonEngine:
                 folder.mkdir(parents=True, exist_ok=True)
                 return {"stack": stack, "base": base, "folder": folder, "json": folder / f"{base}_acq.json",
                         "bin": [folder / f"{base}_{s}.bin" for s in self.channels],
-                        "ini": [folder / f"{base}_{s}.ini" for s in self.channels], "rois": folder / f"{base}_rois.json"}
+                        "ini": [folder / f"{base}_{s}.ini" for s in self.channels], "rois": folder / f"{base}_rois.json",
+                        "stim": folder / f"{base}_stim.csv", "opto": folder / f"{base}_opto.yaml",
+                        "calibration": folder / f"{base}_galvo_calibration.yaml"}
             self._msg(f"{base} already exists: this stack ID is not used again.", "WARN")
 
     def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
@@ -714,6 +767,21 @@ class TwoPhotonEngine:
                 segments.append({"first_frame": a - part["first"], "frames": min(b - part["first"], written) - (a - part["first"]),
                                  "z_um": s.z_um, "depth": s.depth + 1, "stack": s.stack + 1, "power_percent": s.power,
                                  "gain_percent": s.gains})
+        opto = None
+        if job["pulses"] is not None:
+            p, high = job["pulses"], scan.roi[3]
+            opto = {"events": len(job["opto_plan"].events), "pulses": len(p.on), "pulses_in_this_file": None,
+                    "laser": cfg["laser"]["name"], "wavelength_nm": cfg["laser"]["wavelength_nm"], "power_mw": p.power_mw,
+                    "only_in_turn_round": p.turn_us is not None, "turn_round_us": p.turn_us, "mean_power_in_pulse_mw": p.mean_mw,
+                    "lines_per_s": p.line_rate_hz,
+                    "scan_head": self.has_scan_head, "calibration": self.calibration.summary() if self.calibration else None}
+            try:
+                opto["pulses_in_this_file"] = write_stim(names["stim"], p, high, part["first"] * scan.layers, r["written"])
+                job["opto_plan"].save(names["opto"])
+                if self.calibration:
+                    self.calibration.save(names["calibration"])
+            except OSError as error:
+                problems.append(f"times of the opto pulses: {error}")
         meta = {
             "rig": rig_name(cfg), "engine": "twophoton", "devices": dict(cfg.get("_devices") or {}),
             "simulated": [k for k in self.kinds if drivers.is_simulated(cfg, k)],
@@ -725,7 +793,7 @@ class TwoPhotonEngine:
                           "first_frame": part["first"], "frames_per_channel": plan.rounds},
             "acquisition": plan.kind, "scan": {**scan.to_dict(), "line_offset": cfg["acquisition"]["line_offset"]}, "um_per_px": self.finder.um_per_px() or cfg["scan"]["um_per_px"],
             "files": {s: str(p) for s, p in zip(self.channels, names["bin"])},
-            "segments": segments, "zseries": cfg["zseries"] if plan.uses_z else None,
+            "segments": segments, "opto": opto, "zseries": cfg["zseries"] if plan.uses_z else None,
             "at_start": job["at_start"], "changes": [{k: v for k, v in c.items() if k != "key"} for c in job["changes"]],
             "stage_locations": self.map.to_dict()["locations"],
             "result": {"channels": {s: {"written": written, "lost": r["lost"]} for s in self.channels}, "problems": problems},
@@ -858,6 +926,8 @@ class TwoPhotonEngine:
     def _run_done(self, data) -> None:
         job = self.job
         job["stop"].set()
+        if job.get("pulses") is not None:
+            self.make_safe()
         self.job, self.state = None, "idle"
         if job["kind"] != "record":
             return

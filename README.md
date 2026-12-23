@@ -214,6 +214,12 @@ New are:
   filter of each PMT, two-photon spectra, a light path that shows what is lit now, and an assessment of excitation at the present
   wavelength (or one to plan with), collection, crosstalk, and what of the imaging and the opto laser reaches the PMTs. The filters
   shown at first are an example and are marked as such.
+- **Opto stimulation**: the table of the widefield setups. Each event has a start time, pulse width, frequency, number of pulses and power;
+  *Generate sequence* takes a list of times or a regular interval. The pulses run on the line clock of the scanner, by default with light
+  only while the scanner turns round, so that the images stay free of it. The 637 nm laser has no scan head and lights the whole field; with
+  one (Settings, General; simulated only so far) the page also has targets, drawn or taken from the ROIs, and sequences of targets.
+  Pulse times, frames and lines are in `_stim.csv`. The image on this page is the max projection of both channels, overlaid in their own
+  pseudocolours.
 - **Acquisition**: time series, z series, or both (whole stacks repeated, or a time series at each depth), with 1 to 4 piezo
   layers. Start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the
   depth. Long recordings continue in a new file after 5 minutes, or the time you enter.

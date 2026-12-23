@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -42,8 +42,15 @@ class OptoTarget:
     height: float = 0.0
     fill: str = "center"
     spacing_px: float = 20.0
+    aspect: float = 1.0  # height / width in pixels of what is round or square in the tissue (two-photon: pixels are not square)
 
     def points(self) -> list[tuple[float, float]]:
+        if self.aspect == 1.0:
+            return self._points()
+        flat = replace(self, aspect=1.0, height=self.height / self.aspect)  # as if the pixels were square
+        return [(x, self.y + (y - self.y) * self.aspect) for x, y in flat._points()]
+
+    def _points(self) -> list[tuple[float, float]]:
         if self.shape == "point" or self.fill == "center":
             return [(self.x, self.y)]
         s = max(1.0, float(self.spacing_px))
@@ -142,18 +149,22 @@ class OptoPlan:
 
 
 def make_sequence(target_names: list, start_s: float, interval_s: float, repeats: int = 1, order: str = "sequential",
-                  seed: int | None = None, **pulse) -> list[StimEvent]:
-    """One event per target per repeat, interval_s apart. order: sequential | random (shuffled per block)."""
+                  seed: int | None = None, times: list | None = None, **pulse) -> list[StimEvent]:
+    """One event per target per repeat, interval_s apart. order: sequential | random (shuffled per block).
+    times: the start of every event instead; the targets take turns."""
     rng = random.Random(seed)
+    each = max(1, len(target_names))  # without targets (no scan head) one event per block
+    if times:
+        repeats = math.ceil(len(times) / each)
+    else:
+        times = [start_s + k * interval_s for k in range(int(repeats) * each)]
     events = []
-    t = start_s
-    for _ in range(int(repeats)):
-        names = list(target_names)
+    for b in range(int(repeats)):
+        names = [[n] for n in target_names] or [[]]
         if order == "random":
             rng.shuffle(names)
-        for name in names:
-            events.append(StimEvent(start_s=round(t, 6), targets=[name], **pulse))
-            t += interval_s
+        for t, name in zip(times[b * each:], names):
+            events.append(StimEvent(start_s=round(t, 6), targets=name, **pulse))
     return events
 
 

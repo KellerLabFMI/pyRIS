@@ -65,8 +65,9 @@ class LaserPanel(theme.Panel):
         self.opto = None
         if engine.has_opto:
             nm = float(cfg["laser"].get("wavelength_nm") or 0)
-            self.opto = self._toggle("Opto laser", "Emission of the optogenetic laser. Off when the program is closed and "
-                                     "after Stop.", lambda on: self.engine.set_opto(on, self.opto_mw.value()))
+            self.opto = self._toggle("Opto laser", "Emission of the optogenetic laser. Its light comes only with the pulses that are planned on the "
+                                     "Opto stimulation page; a recording with pulses switches it on by itself. Off after Stop and "
+                                     "when the program is closed.", lambda on: self.engine.set_opto(on, self.opto_mw.value()))
             self.opto.setFixedWidth(150)
             self.opto_mw = QtWidgets.QDoubleSpinBox()
             self.opto_mw.setRange(0, float(cfg["laser"]["max_power_mw"]))
@@ -157,6 +158,10 @@ class LaserPanel(theme.Panel):
             on = bool(link.state.get("emission"))
             self.opto.setChecked(on)
             self.opto.setText("Opto on" if on else "Opto off")
+            if on and not self.opto_mw.hasFocus():  # a recording with pulses sets it, too
+                self.opto_mw.blockSignals(True)
+                self.opto_mw.setValue(float(link.state.get("power_mw") or 0))
+                self.opto_mw.blockSignals(False)
             self.opto_state.setText(self.opto_name if link.connected else "Not connected")
 
     def _dot(self, kind, words):

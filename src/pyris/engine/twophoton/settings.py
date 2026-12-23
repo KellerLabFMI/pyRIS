@@ -23,6 +23,7 @@ TWOPHOTON: dict = {
         "stage": "simulated",
         "laser": "simulated",  # the optogenetic laser
         "opto": True,
+        "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name
     "scan": {
@@ -48,6 +49,9 @@ TWOPHOTON: dict = {
         "galvo_park_v": 0.0,
         "galvo_limit_v": 5.0,
         "shutter_open_ms": 20,
+        "opto_line": "",  # digital line to the TTL input of the opto laser; hardware timed, for example port0/line1
+        "opto_counters": ["", ""],  # two free counters of the board: they place the light in the turn-round of every line
+        "turn_margin_us": 1.0,  # dark between the last pixel and the light, and between the light and the next pixel
     },
     "piezo": {
         "max_layers": 4,
@@ -62,6 +66,7 @@ TWOPHOTON: dict = {
         "signature": "",
         "start_delay": 2512,  # samples from the line trigger to the first pixel; brings the two directions in line
         "samples_per_pixel": 32,
+        "sample_rate_mhz": 800.0,
         "packing": "",  # interleaved | two_int16: how the FPGA puts two channels into its 32 bit FIFO
         "cosine": [],  # coefficients of the 80 MHz filter
         "sine": [],
@@ -119,6 +124,12 @@ TWOPHOTON: dict = {
         "min_pulse_us": 20,
         "wavelength_nm": 0,
     },
+    "galvo": {  # scan head of the opto laser, only with hardware.opto_scan_head
+        "limit_v": 10.0,
+        "park_v": [8.0, 8.0],  # outside the field of view
+        "settle_us": 300,  # dark while it moves
+        "calibration_file": "opto_calibration.yaml",  # beside the rig file: volts <-> pixels of the full two-photon field
+    },
     "acquisition": {
         "type": "time",  # time | z | time_z
         "duration_s": 300.0,
@@ -128,6 +139,7 @@ TWOPHOTON: dict = {
         "piezo_offset_v": 0.0,  # first layer; without layers the piezo stands there
         "line_offset": 0,  # samples added to digitizer.start_delay: brings the two scan directions in line
         "average": 4,  # frames averaged for the display
+        "opto_turn_round": True,  # light of the opto laser only while the scanner turns round, where nothing is recorded
     },
     "zseries": {
         "start_um": None,  # fine + coarse z, as the stage counts them; only fine z moves

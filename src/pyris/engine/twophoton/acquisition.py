@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .devices import check_power
+from .opto import Pulses
 from .scan import ScanPlan
 
 
@@ -35,6 +36,7 @@ class Acquisition:
     errors: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
     seconds: float = 0.0  # about, with the moves
+    pulses: Pulses | None = None  # of the opto laser
 
     @property
     def rounds(self) -> int:

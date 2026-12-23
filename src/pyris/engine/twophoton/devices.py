@@ -53,15 +53,18 @@ class Device(Driver):
 class Scanner(Device):
     """Resonant scanner, y galvo, piezo and laser shutter: what follows the line clock."""
 
-    def start(self, plan) -> None:
-        """Resonance on, galvo and piezo armed: they move with the first line of the digitizer."""
+    problem = ""  # why it cannot go on; the acquisition then ends
+
+    def start(self, plan, pulses=None) -> None:
+        """Resonance on, galvo and piezo armed: they move with the first line of the digitizer. pulses (opto.Pulses): of the
+        opto laser, counted from that line on; dark before, after, and without them."""
         raise NotImplementedError
 
     def set_shutter(self, is_open: bool) -> None:
         raise NotImplementedError
 
     def stop(self) -> None:
-        """Shutter closed, galvo parked, resonance off."""
+        """Shutter closed, opto laser dark, galvo parked, resonance off."""
         raise NotImplementedError
 
     def close(self) -> None:
@@ -72,6 +75,7 @@ class Scanner(Device):
 
 class Digitizer(Device):
     line_offset = 0  # samples, on top of digitizer.start_delay
+    pulses = None  # of the opto laser in this run: only the simulated one looks at them
 
     def set_line_offset(self, samples: int) -> None:
         """Brings the two scan directions in line. Also while it runs."""

@@ -10,7 +10,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
       (`scan.resonance_hz`)
 - [ ] Imaging laser: Mai Tai or InSight. Either is found by itself, only its port is needed (`imaging_laser.com_port`)
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
-- [ ] Opto laser: 673 nm as told, 637 nm in the lab's papers. If it is 637: change `devices/obis-673.yaml`
+- [ ] Opto laser: its answer to `*IDN?` has to contain 637 (`devices/obis-637.yaml`), and its TTL input has to be in use
 - [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
       Also where the opto laser is coupled in
 - [ ] Windows name of the PC into `rig.computers` (settings file: keller-rig2-2pi)
@@ -24,6 +24,9 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Terminal of the NI board that gets the line pulses (`scanner.line_clock_in`)
 - [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and
       the lines it needs to fly back (`scan.flyback_lines`)
+- [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
+      free counters (`scanner.opto_counters`) for light in the turn-round only. Present flicker unit: Dev2,
+      counter 2, lines 10 to 12; the present auxiliary program gives its opto signal on Dev2/ao0
 - [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Is the amplitude of the present
       program (9 V) the way from the first to the last layer, as pyRIS takes it? Its code does not say. It has no offset
 - [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
@@ -43,6 +46,9 @@ refuses to guess: the device then stays "not found", with the missing setting in
       `digitizer.start_delay`), also when the offset is changed in live view, first line at the start of the frame, no lost frames
       over a long recording
 - [ ] Shutter closes with Stop, at the end, and when the program is closed; PMTs off and power at 0 after closing
+- [ ] Opto pulses with an oscilloscope and a power meter: first pulse at the right line, light only in the turn-round (from
+      `digitizer.start_delay` and `scanner.turn_margin_us`), dark after Stop, after an error and when the program is closed; the
+      mean power that the page shows
 - [ ] *Find reference* in real tissue: move the stage by a known way and compare. It was only tested on simulated tissue
 - [ ] `load_bin` and `readini` read a new recording
 - [ ] Auxiliary program: it reads the stack ID from `ExpIDlocal\ExpID.txt` now; pyRIS writes
@@ -50,6 +56,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 **Not in the program yet**
 
-- [ ] Opto stimulation during a recording: only power and emission of the laser can be set. Pulses have to come while the
-      scanner turns round, and how this is wired is not known (present flicker unit: Dev2, counter 2, lines 10 to 12)
+- [ ] A scan head for the opto laser (none now). The page, the plan, the files and the simulated scanner know it
+      (`hardware.opto_scan_head: true`); its driver and the calibration to the two-photon field are not written. How: specification,
+      Two-photon engine, *A scan head for the opto laser*
 - [ ] Imaging regions that are not in the middle of a line (x): the FPGA driver refuses them until the scan direction is checked

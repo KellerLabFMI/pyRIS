@@ -1,0 +1,10 @@
+# Opto laser of the two-photon setups: 637 nm (told on 2026-12-23, and in the lab's papers).
+name: Coherent OBIS 637 nm
+kind: laser
+driver: obis
+match: '637'  # must be in its answer to *IDN?
+settings:
+  laser:
+    name: OBIS 637
+    wavelength_nm: 637
+    max_power_mw: 50.0  # the lower one of this and the rig file's value holds

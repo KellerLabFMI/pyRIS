@@ -47,7 +47,9 @@ def sections(cfg: dict) -> list[tuple]:
               tip="Written before each recording starts, for an auxiliary program that records along."),
             F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             *(F(("hardware", k), NAMES[k], "choice", choices(k)) for k in kinds(cfg)),
-            F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool")]),
+            F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
+            F(("hardware", "opto_scan_head"), "The optogenetic laser has a scan head of its own", "bool",
+              tip="Then the Opto stimulation page has targets. Without one the laser lights the whole field.")]),
         ("Scanner", ("scan", "scanner", "piezo"), RESTART, [
             F(("scan", "resonance_hz"), "Resonant scanner", "choice", [(8000, "8 kHz"), (12000, "12 kHz")],
               tip="Lines are recorded in both directions: 16,000 or 24,000 lines per second"),
@@ -60,6 +62,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("scanner", "resonant_amplitude_v"), "Resonant amplitude", "float", lo=0, hi=5, suffix=" V"),
             F(("scanner", "galvo_v"), "Y galvo at the first and last line (V)", "pair"),
             F(("scanner", "line_clock_in"), "Line pulses from the FPGA", tip="Terminal of the board; it clocks galvo and piezo"),
+            F(("scanner", "opto_line"), "Opto laser: digital line of the pulses"),
             F(("scanner", "shutter_line"), "Shutter line"),
             F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
             F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),

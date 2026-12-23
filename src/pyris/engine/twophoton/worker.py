@@ -189,7 +189,8 @@ class Run:
             self.segment = (first["number"], 0, first["rounds"] * self.plan.layers)
 
     def start(self):
-        self.scanner.start(self.plan)
+        self.digitizer.pulses = self.job.get("pulses")
+        self.scanner.start(self.plan, self.job.get("pulses"))
         self.scanner.set_shutter(True)
         self.digitizer.set_line_offset(self.job.get("line_offset", 0))
         self.digitizer.start(self.plan)
@@ -231,6 +232,8 @@ class Run:
             if self.grab is not None:
                 self._take(i, frame)
             self.behind = behind
+        if self.scanner.problem:
+            raise RuntimeError(self.scanner.problem)
         if self.writer is not None and self.writer.error:
             raise RuntimeError(self.writer.error)
         now = time.perf_counter()

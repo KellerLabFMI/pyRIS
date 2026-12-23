@@ -549,6 +549,39 @@ layer). A thread moves the stage and sets power and gain; then the acquisition p
 counted by frame number, after `zseries.settle_frames` frames. Nothing is timed by a sleep. Compensation: power exponential
 between start and stop, gain linear. Power and gain that would leave their limits are refused before the start.
 
+**Opto stimulation** (`opto.py`, `gui/twophoton/opto_page.py`). The table and the plan files are those of the widefield setups (6): start
+time, pulse width, frequency, number of pulses, power, repeats. Time series only; during a z series the stage moves. Every time
+is a line number of the scanner, counted from the first line of the recording (42 µs at 12 kHz).
+
+- The gate is one digital line of the scanner's board, clocked by the same line pulses as the galvo (`ni_resonant.PulseOutput`).
+  A long recording does not fit into the buffer of the board; a thread fills it 8 s ahead. If it fails, the line goes low
+  and the recording ends.
+- *Light only while the scanner turns round* (on by default, as in the lab's papers, for example
+  [eLife 85111](https://doi.org/10.7554/eLife.85111)): in each line the light is on from the last pixel to the first one of the next line, less
+  `scanner.turn_margin_us` on both sides. At 12 kHz the image takes 30.0 of 41.7 µs, so 9.7 µs or 23 % remain, and the mean power
+  during a pulse is 23 % of the set one. The window is computed from `digitizer.start_delay`, `samples_per_pixel` and
+  `sample_rate_mhz`; it has not been measured. Two counters place it, because it lasts beyond the next line pulse.
+- One power per recording, set over USB before the start; more than `laser.max_power_mw` is refused. Emission goes on before the start,
+  with the gate low, and off when the run has ended.
+- The image is the max projection of the last 3 s (or the mean, or the live frame) of both channels on top of each other: their
+  pseudocolours add up, and each has its own contrast (`ImagePanel.lay_over`). One channel alone can be chosen.
+- *Test event* plays one event 1 s after the start of a live view. Nothing is saved.
+- Files: `_stim.csv` (each pulse: times from the first line of that file, frame and line from 0, as they are in the `.bin`),
+  `_opto.yaml` (the plan), and `opto` in `_acq.json`. A recording of several files has a `_stim.csv` for each.
+- The plan is not kept for the next start, nor in a profile.
+
+**A scan head for the opto laser** (`hardware.opto_scan_head`, none now). Without it the laser lights the whole field and an event with
+targets is refused. With it the page has the targets of the widefield setups, on the two-photon image or made from the ROIs, in pixels
+of the full field, and sequences of them. Expansion and checks are `engine/opto.expand`, with lines as ticks. This works in the
+simulation. For a real one two things are missing, because they depend on the hardware:
+
+- its driver: two analog outputs that follow `Pulses.galvo_t`, `galvo_v` on the line clock. `ni_resonant` refuses it until then.
+- its calibration, volts to pixels of the full two-photon field, in `galvo.calibration_file` (the format of 7). The method of 7 does not
+  work here: a PMT has no image of where the opto beam is, it sees its light at every pixel. For the 637 nm laser: image a thin
+  fluorescent slide, bleach one spot per grid point, and find it in the difference of the images before and after. For a two-photon laser on
+  a scan head: scan a field of beads with that head, too, read by the same PMTs, and fit the two images to each other. Both have to be
+  repeated after a change of the wavelength or of the zoom, and checked in depth.
+
 **Optics** (`optics.py`, `gui/twophoton/optics_page.py`, `lightpath.py`). Spectra, filters, FPbase and `optics.yaml` are those of 6b.
 The light path is its own: the laser passes the primary dichroic, which reflects the emission (`main_use: transmit` for the other way
 round); then the infrared blocker, the splitter and one emission filter per PMT (`camera_paths`, numbered like the PMTs). Excitation is
