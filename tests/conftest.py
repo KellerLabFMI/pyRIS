@@ -1,0 +1,37 @@
+"""For all tests."""
+
+import gc
+import sys
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def windows_are_freed():
+    """Deletes the windows that a test has made, also those that it has only closed.
+
+    PySide6 keeps a closed window for ever if one of its signals is connected to a lambda that uses the window: Qt holds the lambda,
+    the lambda holds the window, and Python's garbage collection cannot see that circle (with PyQt6 it could). apply_style() restyles
+    every widget that is left, so each test would make the next one slower.
+
+    Python looks for unused objects only here, not while Qt makes graphics items (see free_memory_between_events).
+    """
+    before = _windows()
+    gc.disable()
+    yield
+    new = [w for w in _windows() if w not in before]
+    if new:
+        from PySide6 import QtCore, QtWidgets
+        for w in new:
+            w.deleteLater()
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        gc.collect()
+    gc.enable()
+
+
+def _windows():
+    """The windows of pyRIS. Not the menus and forms that pyqtgraph keeps for each plot: deleting those first crashes."""
+    widgets = sys.modules.get("PySide6.QtWidgets")  # most tests need no Qt: do not load it for them
+    if widgets is None or widgets.QApplication.instance() is None:
+        return []
+    return [w for w in widgets.QApplication.topLevelWidgets() if type(w).__module__.startswith("pyris.") and w.parent() is None]
