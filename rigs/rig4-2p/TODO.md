@@ -12,6 +12,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
 - [ ] Opto laser: its answer to `*IDN?` has to contain 637 (`devices/obis-637.yaml`), and its TTL input has to be in use
 - [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
+      Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
+      525/50 and 607/70: are they in this microscope? 607/70 (572 to 642 nm) would let light of a 637 nm laser through.
       Also where the opto laser is coupled in
 - [ ] Windows name of the PC into `rig.computers` (settings file: keller-rig4-2pi)
 - [ ] Lines and ports in `rig.yaml` are still those of the old settings file
@@ -54,6 +56,11 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] `load_bin` and `readini` read a new recording
 - [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
       `current_stack_id_file` (json) and stack IDs from the lab's new folder
+
+- [ ] `scanner.resonant_start_ms` (500, a guess): how long the resonant scanner needs to swing fully, before the shutter opens
+- [ ] `scanner.shutter_open_ms` (20, a guess): how long the blade needs to open and to close
+- [ ] NI board: a digital line set by software (shutter) works while another line of the same port is clocked (opto pulses)
+- [ ] MCM5000: a new target while an axis still moves is accepted
 
 **Not in the program yet**
 

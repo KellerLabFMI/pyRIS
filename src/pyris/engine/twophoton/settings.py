@@ -48,7 +48,9 @@ TWOPHOTON: dict = {
         "galvo_v": [-1.75, 1.75],  # at the first and the last line of the full field
         "galvo_park_v": 0.0,
         "galvo_limit_v": 5.0,
-        "shutter_open_ms": 20,
+        "shutter_open_ms": 20,  # waited after opening it, and after closing it before the beam stops moving
+        "resonant_start_ms": 500,  # until the resonant scanner swings fully; the shutter opens after it
+        "no_frames_s": 3.0,  # without a frame for so long the scan is ended and the shutter closed
         "opto_line": "",  # digital line to the TTL input of the opto laser; hardware timed, for example port0/line1
         "opto_counters": ["", ""],  # two free counters of the board: they place the light in the turn-round of every line
         "turn_margin_us": 1.0,  # dark between the last pixel and the light, and between the light and the next pixel
@@ -186,6 +188,7 @@ TWOPHOTON: dict = {
     },
     "simulation": {
         "lose_frames": [],  # frame numbers that the simulated digitizer does not deliver (tests)
+        "stops_at_frame": None,  # from this frame on the simulated digitizer gives nothing any more (tests)
         "not_connected": [],  # kinds of devices that cannot be opened (tests)
         "stage_um_per_s": 1500.0,
         "line_offset": 0,  # the offset at which the simulated lines are in line (tests)

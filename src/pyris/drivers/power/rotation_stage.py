@@ -1,20 +1,22 @@
 """Half-wave plate on an AllMotion rotation stage in front of a polariser.
 
 Light = sin(2 (angle - zero))^2, so 45 degrees of the plate go from the least to the most light. Commands are those of the
-AllMotion controllers: /1A<counts>R goes to a position, /1?8 asks for the encoder, /1TR stops.
+AllMotion controllers: /1A<counts>R goes to a position, /1?8 asks for the encoder, /1TR stops. While it moves, the controller
+refuses a new position, so a move that is still going on is ended first (dragging the slider).
 
 Not yet run on a rig. CHECK there: counts per degree, the angle with the least light, and that the stage finds its zero
 again after it was switched off (otherwise the power is wrong).
 """
 
 import re
+import time
 
 from ...engine.twophoton.devices import Power
 
 
 class RotationStage(Power):
     driver, title = "rotation_stage", "Half-wave plate on a rotation stage"
-    port = None
+    port, ready = None, True
 
     def open(self):
         import serial
@@ -36,6 +38,7 @@ class RotationStage(Power):
         m = re.search(r"/0(.)([^\x03]*)", answer, re.S)  # /0, a status byte, the value
         if m is None:
             raise RuntimeError(f"the rotation stage answered {answer!r} to {command}")
+        self.ready = bool(ord(m.group(1)) & 0x20)  # else it still moves
         if ord(m.group(1)) & 0x0F:
             raise RuntimeError(f"the rotation stage reports error {ord(m.group(1)) & 0x0F} after {command}")
         return m.group(2).strip()
@@ -50,6 +53,13 @@ class RotationStage(Power):
     def _write(self, fraction):
         degrees = float(self.d["zero_deg"]) + 45 * self.phase(fraction)
         self.target = round(degrees * float(self.d["counts_per_deg"]))
+        self._counts()
+        for _ in range(20):
+            if self.ready:
+                break
+            self._ask("TR")
+            time.sleep(0.02)  # until it stands
+            self._counts()
         self._ask(f"A{self.target}R")
 
     def arrived(self):

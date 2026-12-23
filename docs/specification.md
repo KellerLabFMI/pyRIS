@@ -614,7 +614,9 @@ or gain. `_rois.json` has the ROIs in pixels of the full field, the position of 
 the mean of the file (z series: of its middle depth), 16 bit, negative values 0.
 
 **z.** A depth is fine + coarse z, for saved locations, the depths of a z series, and the kept z. Only fine z is moved by a go-to
-(`engine.go_to`, `stage.moves`); coarse z moves only with its own arrows. A way goes up first, then sideways, then down, and
+(`engine.go_to`, `stage.moves`); the rotation moves only with its own arrows, and coarse z only at the microscope:
+the window shows it but has no button for it. A place that was saved with another rotation (by more
+than 0.5 degrees) is refused. A way goes up first, then sideways, then down, and
 always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um`: refused.
 
 **Finding a reference again** (`register.py`, `finder.py`).
@@ -636,7 +638,26 @@ degree is 1.7 µm at 1 mm, and a tilt of the tissue is not corrected: measure ag
 On simulated tissue x and y are right to about 0.2 µm and z to about 0.6 µm (`tests/test_twophoton_*.py`). In a mouse it depends
 on movement, brightness and how much the cells have changed; this has not been tested.
 
-**Safety.** On stop, error and close: shutter closed first, galvo parked. On close also: laser shutter closed, power 0, PMTs off
+**Safety.** On stop, error and close: shutter closed first; the beam moves on until the blade is closed (`scanner.shutter_open_ms`), then
+the galvo is parked. A step that fails does not keep the others from being done (`devices.do_all`). On close also: laser shutter closed, power 0, PMTs off
 with gain 0, opto laser off, stage stopped. PMTs stay off at the start.
+
+What can fail, and what then happens (`tests/test_twophoton_faults.py`):
+
+| Fault | What happens |
+|---|---|
+| No image for `scanner.no_frames_s` (3 s), for example because the resonance or its trigger stopped | the scan ends, shutter closed, files valid |
+| The galvo task or the pulses of the opto laser stop on the board | the same |
+| The buffer of the FPGA card is full | the same: later pixels would be at wrong places |
+| Lost frames | written as blank ones, and left out of the reference image of their layer |
+| The acquisition process dies | laser shutter closed, scanner parked by the program; `_acq.json` is written from what is in the files |
+| The program dies | the acquisition process sees it within 1 s, closes the shutter and ends. PMTs, power and laser stay as they were |
+| The live images fail | the recording goes on without them |
+| A device does not answer for 2 s | it counts as not connected; *Connect all* on the Devices page opens it again |
+| The opto laser does not answer at the start | no recording, no stack ID is used up |
+| The disk hangs at the end of the program | light, power and PMTs are switched off first; after 30 s without a sign the process is ended |
+
+The highest power in mW holds for the present wavelength, for the one the laser is tuning to, and for the measured ones between them. A
+recording does not start while a go-to is still under way, and a z series is over only when the stage is back.
 
 **To check on the rig**: `rigs/rig2-2p/TODO.md`, `rigs/rig4-2p/TODO.md`.

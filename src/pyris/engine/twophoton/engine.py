@@ -47,6 +47,7 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
 
 
 class TwoPhotonEngine:
+    SILENT_S = 30  # at the end of the program: the acquisition process gives no sign of life
     READING_MAX_WAITING = 10  # frames waiting: playback pauses
 
     def __init__(self, cfg: dict):
@@ -91,6 +92,11 @@ class TwoPhotonEngine:
         self.regions: list[Region] = []  # in pixels of the full field
         self.reference = None  # {"images", "roi"} of loaded ROIs
         self._run = 0
+        self._way = None  # of a go-to that is still going on
+        self._closing = threading.Event()
+        self._parking = None  # the thread that parks the scanner when the acquisition process has died
+        self._nm = None  # the wavelength that the laser is tuned to, until it is there
+        self._heard = time.monotonic()  # the last message of the acquisition process
         self._reading_from = 0.0
         self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
                              folders=lambda: recording_folders(self.cfg))
@@ -142,7 +148,7 @@ class TwoPhotonEngine:
                 raise RuntimeError("The acquisition process has ended: restart the program.")
             self.scan_state = {k: v for k, v in self.scan_state.items() if "error" not in v}
             self.commands.put(("open",))
-        self._told = set()
+        self._told = {k for k in self.kinds if self.device_state(k)["connected"]}  # these stay as they are
         self.state = "starting"
 
     def _need(self, *kinds) -> None:
@@ -172,12 +178,27 @@ class TwoPhotonEngine:
 
     def set_wavelength(self, nm: float) -> None:
         self._not_recording("The wavelength")
-        self.links["imaging_laser"].do(lambda d: d.check_wavelength(nm), quiet=True)
-        power = self.links["power"]
-        percent = float(power.state.get("percent", 0.0))
-        check_power(self.cfg["power"], percent, nm)  # the same % can be more light there
+        lo, hi = self.nm_range
+        if not lo <= nm <= hi:
+            raise ValueError(f"{nm:g} nm is outside {lo:g} to {hi:g} nm.")
+        self._check_light(float(self.links["power"].state.get("percent", 0.0)), nm)  # the same % can be more light there
+        self._nm = float(nm)
         self.links["imaging_laser"].do(lambda d: d.set_wavelength(nm), "nm")
         self._note(f"Wavelength {nm:g} nm")
+
+    def _on_the_way(self, wanted: float | None = None) -> list[float]:
+        """The wavelengths that the light can have now: while the laser tunes, all up to the one it goes to."""
+        now = self.wavelength_nm
+        if wanted is None:
+            if self._nm is not None and abs(now - self._nm) < 1.5:
+                self._nm = None
+            wanted = now if self._nm is None else self._nm
+        lo, hi = sorted((now, wanted))
+        return [now, wanted, *(v for v in map(float, self.cfg["power"].get("mw_at_full") or {}) if lo < v < hi)]
+
+    def _check_light(self, percent: float, wanted: float | None = None) -> None:
+        for nm in self._on_the_way(wanted):
+            check_power(self.cfg["power"], percent, nm)
 
     def set_laser_shutter(self, is_open: bool) -> None:
         """The laser's own shutter. The one of the microscope follows the scan."""
@@ -193,7 +214,7 @@ class TwoPhotonEngine:
         if not 0 <= percent <= float(self.cfg["power"]["max_percent"]):
             raise ValueError(f"Laser power {percent:g} % is outside 0 to {float(self.cfg['power']['max_percent']):g} %.")
         self._not_compensated("power_on", "The laser power")
-        check_power(self.cfg["power"], percent, self.wavelength_nm)
+        self._check_light(percent)
         self.links["power"].do(lambda d: d.set_percent(percent), "power")
         self._note(f"Laser power {percent:g} %", key="power")
 
@@ -242,7 +263,11 @@ class TwoPhotonEngine:
         def do(d):
             d.set_power(pulses.power_mw)
             d.set_emission(True)
-        self.links["laser"].do(do, quiet=True).result(timeout=5)
+        try:
+            self.links["laser"].do(do, quiet=True).result(timeout=5)
+        except Exception as error:
+            self.make_safe()
+            raise RuntimeError(f"Opto laser: {str(error) or 'no answer'}") from None
 
     def light_state(self) -> dict:
         """What is lit and what detects right now, for the light path on the Optics page."""
@@ -262,6 +287,10 @@ class TwoPhotonEngine:
     def _not_finding(self):
         if self.finder.busy:
             raise RuntimeError(f"{self.finder.busy}: wait, or press Stop.")
+
+    def _not_calibrating(self):
+        if self.head.busy:
+            raise RuntimeError(f"{self.head.busy}: wait, or press Stop.")
 
     def _not_compensated(self, key, what):
         if self.state == "recording" and self.job["plan"].uses_z and self.job["cfg"]["zseries"][key]:
@@ -296,6 +325,7 @@ class TwoPhotonEngine:
     def _stage_free(self) -> None:
         self._not_recording("The stage position")
         self._not_finding()
+        self._not_calibrating()
         if not self.links["stage"].connected:
             raise RuntimeError(f"Stage: not connected. {self.links['stage'].error}")
 
@@ -305,11 +335,15 @@ class TwoPhotonEngine:
         stage, now, s = self.links["stage"], self.position(), self.cfg["stage"]
         if only_z:
             at = {a: v for a, v in at.items() if a.startswith("z")}
+        turn = float(at.get("rotation", 0.0)) - now.get("rotation", float(at.get("rotation", 0.0)))
+        if abs(turn) > 0.5:  # turning it by itself, close to the animal, is not for a go-to
+            raise ValueError(f"That place was saved with the rotation {abs(turn):.1f}° farther to the {'right' if turn > 0 else 'left'}. Go-to "
+                             "does not turn anything: turn it by hand first, with room around the objective.")
         if "z_fine" in now and any(a.startswith("z") for a in at):
             by = depth(at) - depth(now)
             if abs(by) > float(s["max_goto_um"]):
                 raise ValueError(f"That z is {abs(by):,.0f} µm {'deeper' if by > 0 else 'higher'}. Go-to moves only fine z, at most "
-                                 f"{float(s['max_goto_um']):g} µm: first bring coarse z nearer by hand.")
+                                 f"{float(s['max_goto_um']):g} µm: first bring coarse z nearer at the microscope.")
         play, low = float(s["backlash_um"]), s["axes"].get("z_fine", {}).get("min")
         way = moves(now, at, play)
         if low is not None and way and "z_fine" in way[-1]:  # as much play as there is room for
@@ -318,7 +352,7 @@ class TwoPhotonEngine:
             try:
                 stage.driver.check(step)
             except ValueError as error:
-                raise ValueError(f"{error} Go-to moves only fine z: change coarse z by hand first."
+                raise ValueError(f"{error} Go-to moves only fine z: change coarse z at the microscope first."
                                  if "z_fine" in step else str(error)) from None
         self._way = mark = object()
         threading.Thread(target=self._go_steps, args=(way, mark), name="stage way", daemon=True).start()
@@ -359,7 +393,10 @@ class TwoPhotonEngine:
             for step in steps:
                 self._move_and_wait(step, lambda: self._way is not way)
         except Exception as error:
-            self._msg(f"Stage: {error}", "ERROR")
+            self._msg(f"Stage: {str(error) or 'no answer'}", "ERROR")
+        finally:
+            if self._way is way:
+                self._way = None
 
     def _move_and_wait(self, target: dict, cancelled) -> bool:
         """Until the stage says that it is there. Asks the stage; no frame is timed by this."""
@@ -414,7 +451,8 @@ class TwoPhotonEngine:
             waveforms(scan, self.cfg["scanner"], self.cfg["piezo"])
         except ValueError as error:
             return None, Acquisition(self.cfg["acquisition"]["type"], errors=[str(error)])
-        plan = plan_acquisition(self.cfg, scan, self.wavelength_nm)
+        nm = max(self._on_the_way(), key=lambda v: mw_at_full(self.cfg["power"], v) or 0)  # the one with the most light
+        plan = plan_acquisition(self.cfg, scan, nm)
         if self.has_opto and self.opto_plan.events:
             if plan.uses_z:
                 plan.errors.append("Opto stimulation needs a time series: during a z series the stage moves between the depths. "
@@ -524,6 +562,7 @@ class TwoPhotonEngine:
     def start_live(self, test: OptoPlan | None = None) -> ScanPlan:
         """test: pulses of the opto laser to try out, timed from the first image. Nothing is saved."""
         self._require_idle()
+        self._not_calibrating()
         self._need("scanner", "digitizer")
         scan, plan = self.plan()
         if scan is None:
@@ -539,9 +578,13 @@ class TwoPhotonEngine:
 
     def _start_live(self, scan, pulses=None, means=()) -> dict:
         """means: [first, end) of frames whose mean images come through _steps."""
-        if pulses is not None:
-            self._arm_opto(pulses)
         job = self._begin(scan, "live", pulses=pulses)
+        if pulses is not None:
+            try:
+                self._arm_opto(pulses)
+            except Exception:
+                self.job = None
+                raise
         self.state = "live"
         self.commands.put(("start", {"run": job["run"], "plan": scan, "pulses": pulses, "means": list(means),
                                      "line_offset": self.cfg["acquisition"]["line_offset"],
@@ -550,6 +593,10 @@ class TwoPhotonEngine:
 
     def start_recording(self, notes: str = "") -> dict:
         self._require_idle()
+        self._not_finding()
+        self._not_calibrating()
+        if self._way is not None:
+            raise RuntimeError("The stage is still on its way: wait, or press Stop stage.")
         self._need("scanner", "digitizer")
         scan, plan = self.plan()
         if plan.errors:
@@ -571,23 +618,28 @@ class TwoPhotonEngine:
             self._need("laser")
             self.links["laser"].driver.check_power(plan.pulses.power_mw)
         cfg = copy.deepcopy({k: v for k, v in self.cfg.items() if k != "_pending"})
-        names = stackid.in_time(lambda: self._new_files(cfg))
-        if plan.pulses is not None:
-            self._arm_opto(plan.pulses)
-        self._tell_auxiliary(cfg, names["base"], [names["stack"]])
-        self._way = None
-        job = self._begin(scan, "record", plan=plan, cfg=cfg, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
-                          opto_plan=copy.deepcopy(self.opto_plan),
-                          session=dict(self.session), at_start=self._settings_now(), segments_done=0, regions=list(self.regions))
-        part = self._add_part(job, names)
+        try:
+            if plan.pulses is not None:  # first: no stack ID is used up if the laser does not answer
+                self._arm_opto(plan.pulses)
+            names = stackid.in_time(lambda: self._new_files(cfg))
+            self._tell_auxiliary(cfg, names["base"], [names["stack"]])
+            job = self._begin(scan, "record", plan=plan, cfg=cfg, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
+                              opto_plan=copy.deepcopy(self.opto_plan),
+                              session=dict(self.session), at_start=self._settings_now(), segments_done=0, regions=list(self.regions))
+            part = self._add_part(job, names)
+            start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds,
+                     "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
+                     "display": {**self._display(regions=self._in_frame(scan), key=self.traces.key),
+                                 "on": bool(self.cfg["display"]["live_during_recording"]), "hz": float(self.cfg["display"]["live_rate_hz"])}}
+        except Exception:
+            self.job = None
+            if plan.pulses is not None:
+                self.make_safe()
+            raise
         self.state = "recording"
         self._reading_from = time.time() + 5
-        first = plan.segments[0]
-        start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "line_offset": self.cfg["acquisition"]["line_offset"],
-                 "part": self._part_spec(job, part),
-                 "display": self._display(regions=self._in_frame(scan), key=self.traces.key)}
         if not plan.uses_z:
-            start["segment"] = {"number": 0, "rounds": first.rounds, "skip": 0, "not_before": 0}
+            start["segment"] = {"number": 0, "rounds": plan.segments[0].rounds, "skip": 0, "not_before": 0}
         self.commands.put(("start", start))
         if len(plan.files) > 1:
             self._reserve_next(job)
@@ -610,11 +662,20 @@ class TwoPhotonEngine:
         plan, z, stop = job["plan"], job["cfg"]["zseries"], job["stop"]
         home, before, complete = job["at_start"]["stage"]["position"], job["at_start"], False
         coarse = float(home.get("z_coarse", 0.0))  # stays; the depths are fine + coarse
+        low = job["cfg"]["stage"]["axes"].get("z_fine", {}).get("min")
+
+        def from_above(z, cancelled):
+            """With the play of the axis taken up, as in the steps downwards."""
+            above = z - float(job["cfg"]["stage"]["backlash_um"])
+            return (self._move_and_wait({"z_fine": above if low is None else min(z, max(above, float(low)))}, cancelled)
+                    and self._move_and_wait({"z_fine": z}, cancelled))
+        deeper = plan.depths[-1] >= plan.depths[0]
         try:
             for k, s in enumerate(plan.segments):
                 if s.power is not None and s.power < self.links["power"].state.get("percent", 0):
                     self._set_power(s.power, stop)  # less light before the stage goes up
-                if not self._move_and_wait({"z_fine": s.z_um - coarse}, stop.is_set):
+                first = deeper and (k == 0 or s.z_um < plan.segments[k - 1].z_um)  # of a stack that goes down
+                if not (from_above if first else lambda z, c: self._move_and_wait({"z_fine": z}, c))(s.z_um - coarse, stop.is_set):
                     return
                 if s.power is not None:
                     self._set_power(s.power, stop)
@@ -636,22 +697,26 @@ class TwoPhotonEngine:
             complete = True
         except Exception as error:
             if not stop.is_set():
-                self._msg(f"The z series was stopped: {error}", "ERROR")
-                job["errors"].append(f"the z series was stopped: {error}")
+                why = str(error) or "a device did not answer"
+                self._msg(f"The z series was stopped: {why}", "ERROR")
+                job["errors"].append(f"the z series was stopped: {why}")
                 self.commands.put(("stop",))
         finally:
-            try:  # as it was before; after Stop or an error the stage stands still
+            # as it was before; after Stop or an error the stage stands still. Each step also if another one failed
+            def back_home():
                 if not complete:
                     self.links["stage"].do(lambda x: x.stop())
-                if z["power_on"]:
-                    self._set_power(before["power"]["percent"], threading.Event())
-                if z["gain_on"]:
-                    for d, g in enumerate(before["detector"]["gain"]):
-                        self.links["detector"].do(lambda x, d=d, g=g: x.set_gain(d, g))
-                if complete and z["go_back"] and "z_fine" in home:
-                    self.links["stage"].do(lambda x: x.move_to({"z_fine": home["z_fine"]}))
-            except Exception as error:
-                self._msg(f"After the z series: {error}", "ERROR")
+                elif z["go_back"] and "z_fine" in home:
+                    from_above(home["z_fine"], lambda: bool(job.get("stopped")))
+            for wanted, step in ((True, back_home),
+                                 (z["power_on"] and "percent" in before["power"], lambda: self._set_power(before["power"]["percent"], self._closing)),
+                                 (z["gain_on"], lambda: [self.links["detector"].do(lambda x, d=d, g=g: x.set_gain(d, g))
+                                                         for d, g in enumerate(before["detector"].get("gain", []))])):
+                if wanted and not self._closing.is_set():
+                    try:
+                        step()
+                    except Exception as error:
+                        self._msg(f"After the z series: {str(error) or 'a device did not answer'}", "ERROR")
 
     def _set_power(self, percent, stop) -> None:
         power = self.links["power"]
@@ -875,6 +940,10 @@ class TwoPhotonEngine:
             except queue.Empty:
                 break
             self._handle(kind, data)
+        if self.job is not None and "ended" in self.job:
+            leader = self.job.get("leader")
+            if leader is None or not leader.is_alive():  # it puts stage, power and gain back first
+                self._run_done(self.job["ended"])
         for link in self.links.values():
             for text in link.take_errors():
                 self._msg(text, "ERROR")
@@ -888,10 +957,23 @@ class TwoPhotonEngine:
                       "program.", "ERROR")
             self.links["imaging_laser"].do(lambda d: d.set_shutter(False), "shutter")
             self.make_safe()
-            threading.Thread(target=self._park_scanner, name="park scanner", daemon=True).start()
-            if self.job:
+            self._parking = threading.Thread(target=self._park_scanner, name="park scanner", daemon=True)
+            self._parking.start()
+            if self.job is not None and "ended" not in self.job:
                 self.job["errors"].append("the acquisition process ended")
-                self._run_done({"run": self.job["run"], "lost": 0, "saved": 0, "error": ""})
+                self.job["stop"].set()
+                self.job["ended"] = {"run": self.job["run"], "lost": 0, "saved": self._from_disk(self.job), "error": "the acquisition process ended"}
+
+    def _from_disk(self, job) -> int:
+        """After the acquisition process has ended: what is in the files that it was writing, so that they are described. Returns
+        the frames per channel of all files."""
+        saved = 0
+        for part in job.get("parts", []):
+            if part["result"] is None and all(p.exists() for p in part["names"]["bin"]):
+                frames = min((p.stat().st_size - 4) // job["scan"].frame_bytes for p in part["names"]["bin"])
+                part["result"] = {"index": part["index"], "written": max(0, frames), "lost": 0, "mean": None, "error": ""}
+            saved += part["result"]["written"] if part["result"] else 0
+        return saved
 
     def _park_scanner(self) -> None:
         """Instead of the process that ended: opening and closing the scanner closes its shutter and parks the galvo."""
@@ -920,6 +1002,7 @@ class TwoPhotonEngine:
 
     def _handle(self, kind, data) -> None:
         job = self.job
+        self._heard = time.monotonic()
         if kind == "opened":
             self.scan_state[data["kind"]] = {"label": data["label"]}
             drivers.apply(self.cfg, data["device"])
@@ -938,6 +1021,8 @@ class TwoPhotonEngine:
                 job["errors"].append(data)
                 job["stop"].set()
                 self.make_safe()
+        elif kind == "display_failed":
+            self._msg(f"The live images and traces stopped, the scan goes on: {data}", "ERROR")
         elif kind == "part_started" and job is not None:
             part = job["parts"][data["index"]]
             part["started"] = time.time()
@@ -960,7 +1045,9 @@ class TwoPhotonEngine:
             if lost > limit:
                 self._end_after(job, part, f"{data['lost']} frames were lost ({lost:.2g} %, limit {limit:g} %)")
         elif kind == "run_done" and job is not None and data["run"] == job["run"]:
-            self._run_done(data)
+            job["ended"] = data
+            if job["kind"] != "record" or data["error"] or data["saved"] < job["plan"].rounds * job["scan"].layers:
+                job["stop"].set()  # else the thread of a z series still has to take note of its last depth
 
     def _end_after(self, job, part, why) -> None:
         text = f"Recording stopped after {part['names']['base']}: {why}"
@@ -1017,21 +1104,33 @@ class TwoPhotonEngine:
         try:
             self.player.shutdown()
             self.finder.cancel()
+            self._closing.set()
+            self._way = None
             if self.job is not None:
                 leader = self.job.get("leader")
                 self.stop()
-                while self.job is not None:  # the files are finished, however long the disk takes
-                    self.poll()
-                    time.sleep(0.02)
                 if leader is not None:
                     leader.join(timeout=10)
-            self._way = None
+            for kind in ("imaging_laser", "power", "detector", "laser"):  # dark first, the files may take longer
+                if kind in self.links:
+                    self.links[kind].close()
+            self._heard = time.monotonic()
+            while self.job is not None:  # the files are finished, however long the disk takes, as long as it goes on
+                self.poll()
+                if time.monotonic() - self._heard > self.SILENT_S:
+                    self._msg("The acquisition process does not answer: it is ended. The last file may be incomplete.", "ERROR")
+                    self.process.terminate()
+                    self.process.join(timeout=5)
+                    self._heard = time.monotonic()
+                time.sleep(0.02)
             self.commands.put(("quit",))
-            for link in self.links.values():
-                link.close()
+            self.links["stage"].close()
             self.process.join(timeout=10)
             if self.process.is_alive():
                 self.process.terminate()
+                self._park_scanner()
+            elif self._parking is not None:
+                self._parking.join(timeout=10)
         finally:
             for p in self.previews:
                 p.close(unlink=True)

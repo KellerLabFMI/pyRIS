@@ -14,9 +14,7 @@ class NiPmt(Detector):
         device = str(self.d[0]["gain_line"]).split("/")[0]
         self.label = f"NI {nidaqmx.system.Device(device).product_type} ({device})"
         self.connected = True
-        for k in range(len(self.d)):
-            self.set_on(k, False)
-            self.set_gain(k, 0.0)
+        self.all_off()
 
     def _write_gain(self, k, percent):
         import nidaqmx

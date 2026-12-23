@@ -37,6 +37,7 @@ class SimulatedDigitizer(Digitizer):
         self.slide = np.ones(plan.shape, np.float32)  # what the opto laser has not bleached of it
         self.speed = float(self.cfg["simulation"]["speed"])
         self.lost = set(self.cfg["simulation"]["lose_frames"])
+        self.last = self.cfg["simulation"]["stops_at_frame"]
         self.t0 = time.perf_counter()
 
     def _due(self):
@@ -46,6 +47,9 @@ class SimulatedDigitizer(Digitizer):
         return 0 if self.speed > 1 else max(0, self._due() - self.n - 1)
 
     def read(self, timeout_s):
+        if self.last is not None and self.n >= self.last:
+            time.sleep(timeout_s)
+            return None
         wait = (self.n + 1) / (self.plan.frame_rate_hz * self.speed) + self.t0 - time.perf_counter()
         if wait > 0:
             time.sleep(min(wait, timeout_s))

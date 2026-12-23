@@ -7,6 +7,7 @@ Not yet run on a rig. CHECK there: the answers' exact form, and the port.
 """
 
 import re
+import time
 
 from ...engine.twophoton.devices import ImagingLaser
 
@@ -19,13 +20,14 @@ class SpectraPhysics(ImagingLaser):
         import serial
         self.need(self.d, "imaging_laser", "com_port")
         self.port = serial.Serial(self.d["com_port"], int(self.d["baud"]), timeout=0.5, write_timeout=1)
-        name = self._ask("*IDN?")
         try:
+            self._send("")  # ends what another program, or a try at another baud rate, left behind
+            name = self._ask("*IDN?") or self._ask("*IDN?")
             if not name:
                 raise RuntimeError(f"no answer on {self.d['com_port']}")
             self.check_identity(name)
             lo, hi = self._number("WAVelength:MIN?"), self._number("WAVelength:MAX?")
-        except RuntimeError:
+        except Exception:
             self.port.close()
             self.port = None
             raise
@@ -53,7 +55,11 @@ class SpectraPhysics(ImagingLaser):
 
     def set_shutter(self, is_open):
         self._send(f"SHUTter {int(bool(is_open))}")
-        if bool(self._number("SHUTter?")) != bool(is_open):
+        end = time.monotonic() + 1.0
+        while bool(self._number("SHUTter?")) != bool(is_open):
+            if time.monotonic() < end:
+                time.sleep(0.05)
+                continue
             raise RuntimeError(f"The laser's shutter did not {'open' if is_open else 'close'}.")
 
     def status(self):

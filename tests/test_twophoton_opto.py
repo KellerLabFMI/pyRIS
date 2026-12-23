@@ -223,6 +223,34 @@ def test_board_that_cannot_go_on_goes_dark(cfg, monkeypatch):
         s.start(make_plan(cfg), make_pulses(plan, cfg, RATE, None, nominal_calibration(cfg))[0])
 
 
+def test_board_closes_the_shutter_before_the_beam_stands_still(cfg, monkeypatch):
+    from pyris.drivers.scanner import ni_resonant
+    from pyris.engine.twophoton.scan import make_plan
+    board, waits = Board(monkeypatch), []
+    s = scanner(cfg, opto_line="port0/line1")
+    s.s.update(shutter_open_ms=20, resonant_start_ms=500)
+    monkeypatch.setattr(ni_resonant.time, "sleep", lambda t: waits.append(t) or board.log.append(("wait", t)))
+    s.start(make_plan(cfg))
+    assert waits[-1] == 0.5 and not s.problem  # it swings fully before anybody opens the shutter
+    s.set_shutter(True)
+    board.fail = True
+    assert "galvo stopped" in s.problem
+    board.log.clear()
+    s.stop()
+    kinds = [e for e in board.log if e[0] in ("level", "wait", "closed", "add_ao_voltage_chan")]
+    assert kinds[:3] == [("level", "Dev2/port0/line16", False), ("wait", 0.02), ("closed", None)] and kinds[3][0] == "add_ao_voltage_chan"
+    # a shutter that cannot be closed must not keep the galvo and the opto laser from being switched off
+    board.log.clear()
+    board.levels["Dev2/port0/line1"] = True
+
+    def broken(_on):
+        raise RuntimeError("no such line")
+    monkeypatch.setattr(s, "set_shutter", broken)
+    with pytest.raises(RuntimeError, match="no such line"):
+        s.close()
+    assert board.levels["Dev2/port0/line1"] is False and any(e[0] == "add_ao_voltage_chan" for e in board.log) and not s.connected
+
+
 @pytest.fixture
 def engine(tmp_path):
     e = TwoPhotonEngine(make(tmp_path))

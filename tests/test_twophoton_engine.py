@@ -347,12 +347,13 @@ def test_closing_leaves_everything_off(tmp_path):
     e.wait_ready()
     light(e)
     e.set_opto(True, 5)
+    opto = e.links["laser"].driver
     e.start_recording()
     time.sleep(0.3)
     e.shutdown()  # in the middle of a recording
     w = dict(zip(WORLD, e.world))
     assert w["shutter"] == w["beam"] == w["power"] == w["on0"] == w["on1"] == w["gain0"] == 0
-    assert not e.links["laser"].driver.emission
+    assert not opto.emission and not any(link.connected for link in e.links.values())
     assert details(e)["result"]["channels"]["ch525"]["written"] >= 0  # what was recorded is described
 
 
@@ -391,9 +392,9 @@ def test_window(tmp_path, rig):
         assert w.panels[1].glw.isVisible() and not e.cfg["display"]["overlay"]
         # every arrow of the stage moves its axis by one step
         start = e.position()
-        assert len(w.stage.buttons) == 10
+        assert len(w.stage.buttons) == 8  # none for coarse z
         for b, (axis, by) in zip(w.stage.buttons, (("rotation", -0.2), ("y", -10), ("rotation", 0.2), ("x", -10), ("y", 10), ("x", 10),
-                                                   ("z_fine", -10), ("z_fine", 10), ("z_coarse", -10), ("z_coarse", 10))):
+                                                   ("z_fine", -10), ("z_fine", 10))):
             at = e.position()
             b.click()
             until(lambda: all(abs(e.position()[a] - v - (by if a == axis else 0)) < 0.01 for a, v in at.items()))

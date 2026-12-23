@@ -11,7 +11,7 @@ Not yet run on a rig. CHECK there with small moves, first of all the direction o
 
 import re
 
-from ...engine.twophoton.devices import Stage
+from ...engine.twophoton.devices import Stage, do_all
 
 
 class Mcm5000(Stage):
@@ -66,8 +66,7 @@ class Mcm5000(Stage):
                 raise RuntimeError(f"the stage answered {answer!r} to a move of {a}")
 
     def stop(self):
-        for a in self.axes:
-            self._ask(a, "TR")
+        do_all(*(lambda a=a: self._ask(a, "TR") for a in self.axes))
 
     def close(self):
         try:

@@ -456,7 +456,8 @@ class TwoPhotonWindow(BaseWindow):
                 self.optics.update_live(self.engine.light_state())
         possible = state == "idle" and self._scan is not None
         self.live_btn.setEnabled(possible)
-        self.rec_btn.setEnabled(state in ("idle", "live") and bool(self._plan and not self._plan.errors) and not self.engine.finder.busy)
+        self.rec_btn.setEnabled(state in ("idle", "live") and bool(self._plan and not self._plan.errors) and not self.engine.finder.busy
+                                and not self.engine.head.busy)
         self.stop_btn.setEnabled(state in ("live", "recording"))
         for w in (self.draw_btn, self.full_btn, self.folder):
             w.setEnabled(state != "recording")

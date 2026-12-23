@@ -120,9 +120,9 @@ class StageMap:
 
 
 def moves(now: dict, at: dict, play: float = 0.0) -> list[dict]:
-    """The way to a saved location. Its depth is reached with fine z alone: coarse z is only ever moved by hand. Away from the
-    tissue first, then sideways, then down; the last `play` µm always downwards, so that the same depth is the same place."""
-    sideways = {a: float(v) for a, v in at.items() if a in now and not a.startswith("z") and v != now[a]}
+    """The way to a saved location. Its depth is reached with fine z alone: coarse z and the rotation are only ever moved by hand.
+    Away from the tissue first, then sideways, then down; the last `play` µm always downwards, so that the same depth is the same place."""
+    sideways = {a: float(v) for a, v in at.items() if a in ("x", "y") and a in now and v != now[a]}
     if "z_fine" not in now or not any(a in at for a in ("z_fine", "z_coarse")):
         return [sideways] if sideways else []
     z = depth(at) - float(now.get("z_coarse", 0.0))

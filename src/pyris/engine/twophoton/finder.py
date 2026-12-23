@@ -175,6 +175,7 @@ class Finder:
         e = self.e
         if e.state == "recording":
             raise RuntimeError("Not possible during a recording.")
+        e._not_calibrating()
         e._need("scanner", "digitizer", "stage")
         if not {"x", "y"} <= set(e.position()):
             raise RuntimeError("The stage has no x and y axis.")

@@ -11,6 +11,7 @@ and the coefficients of the filter. Without them the driver refuses to open.
 Written from the names of its registers, not yet run on a card. CHECK every line there.
 """
 
+import ctypes
 from pathlib import Path
 
 import numpy as np
@@ -54,6 +55,8 @@ class IrisFpga(Digitizer):
         self.plan, self.n = plan, 0
         self.per_frame = height * width * (1 if self.d["packing"] == "two_int16" else plan.channels)
         self.left = 0
+        self.session.abort()
+        self.session.reset()  # sets all registers to their defaults, so it comes before they are written
         self._write("samps-per-pix", per_pixel)
         self._write("samps-per-line", width * per_pixel)
         # the region is cut out by waiting longer; on the way back its other edge comes first. CHECK the direction
@@ -65,9 +68,13 @@ class IrisFpga(Digitizer):
         self._write("sine coeff", list(self.d["sine"]))
         self.fifo = self.session.fifos[self.FIFO]
         self.fifo.stop()
-        self.fifo.configure(int(self.per_frame * plan.frame_rate_hz * float(self.d["buffer_s"])))
+        self.room = self.fifo.configure(int(self.per_frame * plan.frame_rate_hz * float(self.d["buffer_s"])))
         self.fifo.start()
-        self.session.reset()
+        # one buffer for all frames. fifo.read() of nifpga makes a list of Python numbers: 0.6 million per frame are too slow
+        self.memory = (self.fifo._ctype_type * self.per_frame)()
+        self.numbers = np.frombuffer(self.memory, dtype=np.dtype(self.fifo._ctype_type))
+        if self.numbers.itemsize != 4:
+            raise RuntimeError(f"the FIFO has {8 * self.numbers.itemsize} bit numbers, not 32 bit.")
         self.session.run()
 
     def set_line_offset(self, samples):
@@ -82,11 +89,14 @@ class IrisFpga(Digitizer):
     def read(self, timeout_s):
         import nifpga
         try:
-            got = self.fifo.read(self.per_frame, int(timeout_s * 1000))
+            left = ctypes.c_size_t()
+            self.fifo._read_func(self.fifo._session, self.fifo._number, self.memory, self.per_frame, int(timeout_s * 1000), left)
         except nifpga.FifoTimeoutError:
             return None
-        self.left = int(got.elements_remaining)
-        data = np.asarray(got.data, dtype=np.int32)
+        self.left = int(left.value)
+        if self.left + self.per_frame >= self.room:  # what did not fit is gone, and all later pixels would be at wrong places
+            raise RuntimeError("this computer was too slow: the buffer of the FPGA card is full")
+        data = self.numbers.view(np.int32)
         (h, w), c = self.plan.shape, self.plan.channels
         if self.d["packing"] == "two_int16":
             lines = data.astype("<i4").view("<i2").reshape(h, w, 2).transpose(2, 0, 1)[:c]

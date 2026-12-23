@@ -50,6 +50,18 @@ class Device(Driver):
             raise RuntimeError(f"not entered in the rig file: {', '.join(f'{name}.{k}' for k in missing)}")
 
 
+def do_all(*steps) -> None:
+    """Every step, also after one that failed: switching off must not end halfway. The first error is raised at the end."""
+    first = None
+    for step in steps:
+        try:
+            step()
+        except Exception as error:
+            first = first or error
+    if first is not None:
+        raise first
+
+
 class Scanner(Device):
     """Resonant scanner, y galvo, piezo and laser shutter: what follows the line clock."""
 
@@ -133,6 +145,10 @@ class Detector(Device):
         self._write_on(k, bool(on))
         self.on[k] = bool(on)
 
+    def all_off(self) -> None:
+        do_all(*(lambda k=k: self.set_on(k, False) for k in range(len(self.d))),
+               *(lambda k=k: self.set_gain(k, 0.0) for k in range(len(self.d))))
+
     def _write_gain(self, k, percent):
         raise NotImplementedError
 
@@ -145,9 +161,7 @@ class Detector(Device):
     def close(self) -> None:
         try:
             if self.connected:
-                for k in range(len(self.d)):
-                    self.set_on(k, False)
-                    self.set_gain(k, 0.0)
+                self.all_off()
         finally:
             super().close()
 

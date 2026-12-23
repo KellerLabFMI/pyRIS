@@ -13,7 +13,11 @@ class Link:
 
     do(f, key): f(driver) in the thread, in order. A command that is still waiting is replaced by a newer one with the same
     key, so that dragging a slider does not fill the queue. The Future has the result; errors nobody waits for are kept for
-    take_errors()."""
+    take_errors().
+
+    A device that gives no answer for LOST_S is let go: it counts as not connected, and reopen() tries again."""
+
+    LOST_S = 2.0
 
     def __init__(self, name: str, connect, read, period_s: float = 0.1):
         self.name, self._connect, self._read, self.period = name, connect, read, period_s
@@ -73,7 +77,7 @@ class Link:
         self.answered = True
 
     def _loop(self):
-        next_read, failed = 0.0, 0
+        next_read, failed, since = 0.0, 0, 0.0
         while True:
             with self._wake:
                 if not self._todo and not self._closing and not self._reopen:
@@ -103,12 +107,23 @@ class Link:
                     failed = 0
                 except Exception as error:
                     failed += 1
-                    if failed == 3:  # one garbled answer is no news
-                        self._fail(f"{self.name}: {error}")
-        if self.driver is not None:
-            try:
-                self.driver.close()
-            except Exception as error:
+                    since = time.monotonic() if failed == 1 else since
+                    if failed >= 3 and time.monotonic() - since >= self.LOST_S:  # one garbled answer is no news
+                        self._fail(f"{self.name} does not answer any more: {error}. Check it, then connect it again on the "
+                                   "Devices page.")
+                        self._let_go(str(error))
+                        failed = 0
+        self._let_go()
+
+    def _let_go(self, why: str = "") -> None:
+        driver, self.driver = self.driver, None
+        if driver is None:
+            return
+        self.state, self.error, self.label = {}, why, ""
+        try:
+            driver.close()
+        except Exception as error:
+            if not why:  # else it is known
                 self._fail(f"{self.name}: {error}")
 
     def close(self) -> None:

@@ -15,7 +15,7 @@ import time
 
 import numpy as np
 
-from ...engine.twophoton.devices import Scanner
+from ...engine.twophoton.devices import Scanner, do_all
 from ...engine.twophoton.scan import waveforms
 
 
@@ -131,6 +131,7 @@ class NiResonant(Scanner):
         self.task = self.output = None
         self.piezo_at = None  # V, None: not known
         self.first_layer_v, self.layered = 0.0, False
+        self.is_open = True  # the shutter; not known at first
 
     def _ao(self, name):
         return f"{self.s['device']}/{self.s[name]}"
@@ -145,11 +146,18 @@ class NiResonant(Scanner):
         self.check_identity(product)
         self.label = f"NI {product} ({self.s['device']})"
         self.connected = True
-        self.stop()
-        if self.s["opto_line"]:
-            self._opto_dark()
+        do_all(self._opto_dark, self.stop)
+
+    def close(self):
+        try:
+            if self.connected:
+                do_all(self.stop, self._opto_dark)
+        finally:
+            self.connected = False
 
     def _opto_dark(self):
+        if not self.s["opto_line"]:
+            return
         import nidaqmx
         with nidaqmx.Task() as t:
             t.do_channels.add_do_chan(f"{self.s['device']}/{self.s['opto_line']}")
@@ -157,7 +165,16 @@ class NiResonant(Scanner):
 
     @property
     def problem(self):
-        return self.output.problem if self.output is not None else ""
+        if self.output is not None and self.output.problem:
+            return self.output.problem
+        if self.task is not None:
+            try:
+                ended = self.task.is_task_done()  # raises what went wrong on the board
+            except Exception as error:
+                return f"The galvo stopped: {error}"
+            if ended:
+                return "The galvo stopped."
+        return ""
 
     def _volts(self, names, values):
         import nidaqmx
@@ -184,6 +201,7 @@ class NiResonant(Scanner):
             self._put_piezo(float(wave["piezo"][0]) if "piezo" in wave else plan.piezo_v[0])
         amplitude = float(self.s["resonant_amplitude_v"])
         self._volts(["resonant_amplitude", "galvo_y"], [amplitude, wave["galvo_y"][0]])
+        time.sleep(float(self.s["resonant_start_ms"]) / 1000)  # until it swings fully; the shutter is still closed
         names = ["galvo_y", "resonant_amplitude"] + (["piezo"] if "piezo" in wave else [])
         n = len(wave["galvo_y"])
         data = np.stack([wave.get(k, np.full(n, amplitude)) for k in names])
@@ -213,8 +231,9 @@ class NiResonant(Scanner):
         with nidaqmx.Task() as t:
             t.do_channels.add_do_chan(f"{self.s['device']}/{self.s['shutter_line']}")
             t.write(bool(is_open), auto_start=True)
-        if is_open:  # the way of the blade; no frame is timed by this
+        if is_open != self.is_open:  # the way of the blade; no frame is timed by this
             time.sleep(float(self.s["shutter_open_ms"]) / 1000)
+        self.is_open = bool(is_open)
 
     def stop(self):
         try:
@@ -222,16 +241,16 @@ class NiResonant(Scanner):
                 output, self.output = self.output, None
                 output.stop()
         finally:
-            self._park()
+            # the beam moves until the blade is closed: it never stands still on the sample
+            do_all(lambda: self.set_shutter(False), self._end_task,
+                   lambda: self._volts(["galvo_y", "resonant_amplitude"], [float(self.s["galvo_park_v"]), 0.0]), self._piezo_back)
 
-    def _park(self):
-        try:
-            self.set_shutter(False)
-        finally:
-            if self.task is not None:
-                self.task.close()
-                self.task = None
-            self._volts(["galvo_y", "resonant_amplitude"], [float(self.s["galvo_park_v"]), 0.0])
-            if self.layered:  # from somewhere between the layers back to the first one
-                self.layered = False
-                self._put_piezo(self.first_layer_v)
+    def _end_task(self):
+        task, self.task = self.task, None
+        if task is not None:
+            task.close()
+
+    def _piezo_back(self):
+        if self.layered:  # from somewhere between the layers back to the first one
+            self.layered = False
+            self._put_piezo(self.first_layer_v)

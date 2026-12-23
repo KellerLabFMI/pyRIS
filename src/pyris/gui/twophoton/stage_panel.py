@@ -189,7 +189,7 @@ class StagePanel(theme.Panel):
         self.depth = theme.ElidedLabel()
         v.addLayout(theme.side_by_side((self.depth, 1), *(((self.keep, 0), (self.back, 0)) if at_z else ())))
 
-        # arrows as on a keyboard, with the turns at the sides of "up"; then one pair for each z
+        # arrows as on a keyboard, with the turns at the sides of "up"; then a pair for fine z. None for coarse z: it is only shown
         keys = QtWidgets.QGridLayout()
         keys.setHorizontalSpacing(4)
         keys.setVerticalSpacing(4)
@@ -197,8 +197,7 @@ class StagePanel(theme.Panel):
                 ("rotate-left", "rotation", "to the left", -1, 1, 0), ("arrow-up", "y", "up", -1, 1, 1),
                 ("rotate-right", "rotation", "to the right", 1, 1, 2), ("arrow-left", "x", "left", -1, 2, 0),
                 ("arrow-down", "y", "down", 1, 2, 1), ("arrow-right", "x", "right", 1, 2, 2),
-                ("arrow-up", "z_fine", "up, away from the tissue", -1, 1, 4), ("arrow-down", "z_fine", "down, deeper", 1, 2, 4),
-                ("arrow-up", "z_coarse", "up, away from the tissue", -1, 1, 6), ("arrow-down", "z_coarse", "down, deeper", 1, 2, 6)):
+                ("arrow-up", "z_fine", "up, away from the tissue", -1, 1, 4), ("arrow-down", "z_fine", "down, deeper", 1, 2, 4)):
             if axis not in self.axes:
                 continue
             b = theme.icon_button(name, f"{NAMES[axis]} {words}. One step", lambda a=axis, s=sign: self._step(a, s))
@@ -207,10 +206,10 @@ class StagePanel(theme.Panel):
             b.setAutoRepeatInterval(200)
             keys.addWidget(b, r, c, QtCore.Qt.AlignmentFlag.AlignHCenter)
             self.buttons.append(b)
-        for words, c, span in (("x, y, rotation", 0, 3), ("Fine z", 4, 1), ("Coarse z", 6, 1)):
+        for words, c, span in (("x, y, rotation", 0, 3), ("Fine z", 4, 1)):
             keys.addWidget(theme.label(words), 0, c, 1, span, QtCore.Qt.AlignmentFlag.AlignHCenter)
-        for c in (3, 5):
-            keys.setColumnStretch(c, 1)
+        keys.setColumnMinimumWidth(3, 2 * SIZE["padding"])
+        keys.setColumnStretch(5, 1)
         v.addLayout(keys)
         self.step = QtWidgets.QComboBox()
         for s in engine.cfg["stage"]["steps_um"]:
@@ -274,7 +273,7 @@ class StagePanel(theme.Panel):
                 self.depth.setText(f"Kept z {there}, " + ("here" if abs(by) < 0.1 else f"{abs(by):,.1f} µm {'deeper' if by > 0 else 'higher'}"))
         else:
             self.depth.setText("Not connected" if link.answered else "Connecting", detail=link.error)
-        free = link.connected and self.engine.state != "recording" and not self.engine.finder.busy
+        free = link.connected and self.engine.state != "recording" and not self.engine.finder.busy and not self.engine.head.busy
         for b in (*self.buttons, self.origin):
             b.setEnabled(free)
         if "z" in self.values:
@@ -322,8 +321,8 @@ class LocationsPanel(theme.Panel):
         self.save.clicked.connect(self._save)
         self.go = QtWidgets.QPushButton("Go to")
         self.go.setIcon(theme.own_icon("go-to"))
-        self.go.setToolTip("Move the stage to the selected location. Its z is reached with fine z alone, coarse z never "
-                           "moves by itself. Upward moves come first and downward moves last.")
+        self.go.setToolTip("Move the stage to the selected location. Its z is reached with fine z alone; coarse z "
+                           "and the rotation never move by themselves. Upward moves come first and downward moves last.")
         self.go.clicked.connect(self._go)
         self.go_z = QtWidgets.QPushButton("Only z")
         self.go_z.setToolTip("Go to the z of the selected location (fine + coarse), with fine z alone. x, y and rotation stay.")
@@ -420,7 +419,7 @@ class LocationsPanel(theme.Panel):
             self.hint.set("warning", "As saved. First find the reference")
         i = self.selected()
         self.view.show_map(self.map, e.position(), field, i, float(e.cfg["stage"]["plane_um"]))
-        ready = e.links["stage"].connected and not e.finder.busy
+        ready = e.links["stage"].connected and not e.finder.busy and not e.head.busy
         self.save.setEnabled(ready)
         for b in (self.go, self.go_z):
             b.setEnabled(ready and known and i is not None and e.state != "recording")
