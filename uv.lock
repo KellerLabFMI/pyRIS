@@ -307,6 +307,9 @@ photometrics = [
 twophoton = [
     { name = "nifpga" },
 ]
+vrcontrol = [
+    { name = "pyvisa" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -325,10 +328,11 @@ requires-dist = [
     { name = "pyserial", specifier = ">=3.5" },
     { name = "pyside6-essentials", specifier = ">=6.7.3,<6.8" },
     { name = "pyvcam", marker = "extra == 'photometrics'" },
+    { name = "pyvisa", marker = "extra == 'vrcontrol'" },
     { name = "pyyaml" },
     { name = "tifffile", specifier = ">=2026.12.12" },
 ]
-provides-extras = ["hardware", "photometrics", "twophoton"]
+provides-extras = ["hardware", "photometrics", "twophoton", "vrcontrol"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest" }]
@@ -392,6 +396,18 @@ sdist = { url = "https://files.pythonhosted.org/packages/7b/c9/777f702636241177e
 wheels = [
     { url = "https://files.pythonhosted.org/packages/eb/c1/5c85b0a7ba239363bfd71ea5bdfdedc0d60048e72104d3e33a1ebb23e198/pyvcam-2.3.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fd6b53be37ce8d00fdcabff6f504d6868159f884efbffd6375e6188e77710ed7", size = 347937, upload-time = "2026-03-03T09:39:43.733Z" },
     { url = "https://files.pythonhosted.org/packages/6d/a5/8b808d2f97e0d3e2e9f27db67704a4570d9101ed40a7f75d39f021f4a8ec/pyvcam-2.3.2-cp312-cp312-win_amd64.whl", hash = "sha256:6edc6684ad9989eed36385808a9e4cebbc702ada58fd2dc0ac0293fa7a5388df", size = 63410, upload-time = "2026-03-03T09:39:44.868Z" },
+]
+
+[[package]]
+name = "pyvisa"
+version = "1.16.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/13/72/a50adff945e66f2161a44b243970f809de19152a2e7da0473ae8ff96d642/pyvisa-1.16.2.tar.gz", hash = "sha256:75beb93eeafe20a50be5726fa4e3a645948c93d86819f9c1f8c542efa4085a38", size = 238729, upload-time = "2026-02-27T12:14:08.54Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e4/a9/776da4f397003cca093659524c3526590522f81b642936838428c11274e6/pyvisa-1.16.2-py3-none-any.whl", hash = "sha256:54f034adafd3e8d1858d57cdafec64e920444f4b84b31c9fd17487fbad0a197a", size = 181413, upload-time = "2026-02-27T12:14:07.301Z" },
 ]
 
 [[package]]

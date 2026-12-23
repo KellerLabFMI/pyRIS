@@ -33,6 +33,10 @@ photometrics = [
 twophoton = [
     "nifpga",
 ]
+# For the VR controller. Also needs NI-VISA and the driver for the mouse at the ball installed on the computer.
+vrcontrol = [
+    "pyvisa",
+]
 
 [project.scripts]
 pyris = "pyris.main:main"

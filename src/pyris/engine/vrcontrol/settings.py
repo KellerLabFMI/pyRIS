@@ -1,0 +1,85 @@
+"""Defaults of a setup with the VR controller, each with its explanation, and what makes settings unusable."""
+
+from __future__ import annotations
+
+import math
+
+from .signals import LIMIT_V
+
+VRCONTROL: dict = {
+    "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
+    "hardware": {"ball": "simulated", "analog_out": "simulated"},  # visa_mouse | simulated; ni | simulated
+    "ball": {
+        "resource": "",  # VISA name of the sensor, USB::...::RAW, as in NI MAX
+        "forward_byte": 2,  # which byte of its report has which direction (rms.mouse_x_channel, rms.mouse_y_channel)
+        "rotation_byte": 4,
+    },
+    # Lines as NI names them, for example Dev2/ao1. Empty: not wired.
+    "outputs": {
+        "running": "",
+        "visual_flow": "",
+        "rotation": "",
+        "perturbation": "",
+        "running_playback": "",  # running of the recording that is played
+        "playback_trigger": "",  # its rising edge starts the playback, for example /Dev2/PFI0
+        "gate": "",  # digital input: perturbations only while it is high
+    },
+    "feedback": {
+        "speed_gain": 2.5,  # volts per 256 counts of the sensor, for running and visual flow
+        "rotation_gain": 3.0,
+        "restrict_rotation": False,  # rotation stays 0
+        "running_threshold": 1.0,  # mean counts per report above which the window says that the animal runs
+    },
+    "perturbation": {
+        "on": False,
+        "mean_interval_s": 15.0,  # from the end of one to the start of the next
+        "range_s": 10.0,  # the interval is drawn between mean - range and mean + range
+        "duration_s": 1.0,
+        "random_duration": False,  # True: one of durations_s each time
+        "durations_s": [1.0],
+        "numbers": [1],  # one is drawn each time and given out in volts. 1 stops the visual flow, others do not
+        "external_gate": False,
+    },
+    "playback": {
+        "file": "",
+        # their names in the .ach file of the recording
+        "channels": {"shutter": "shutter", "perturbation": "Perturbation", "visual_flow": "VisualFlow",
+                     "running_playback": "Running"},
+    },
+    "vr_controller_file": "data/vr_controller.json",  # for the auxiliary recorder: see status.py
+    "session_info": {},
+    "display": {"page_names": False, "seconds": 10.0},
+    "simulation": {"trigger_after_s": 2.0},
+}
+
+LONGEST_S = 3600.0
+
+
+def _number(value, what: str, low: float, high: float) -> None:
+    try:
+        ok = low <= float(value) <= high and math.isfinite(float(value))
+    except (TypeError, ValueError):
+        ok = False
+    if not ok:
+        raise ValueError(f"{what} has to be between {low:g} and {high:g}.")
+
+
+def check(cfg: dict) -> None:
+    """ValueError with the reason when these settings cannot be used."""
+    p, b, o = cfg["perturbation"], cfg["feedback"], cfg["outputs"]
+    _number(b["speed_gain"], "The speed gain", 0, 40)
+    _number(b["rotation_gain"], "The rotation gain", 0, 40)
+    _number(p["mean_interval_s"], "The mean interval", 0, LONGEST_S)
+    _number(p["range_s"], "The range of the interval", 0, float(p["mean_interval_s"]))
+    _number(p["duration_s"], "The duration of a perturbation", 0.001, LONGEST_S)
+    for key, words, low, high in (("durations_s", "A duration of a perturbation", 0.001, LONGEST_S),
+                                  ("numbers", "The number of a perturbation", 0.001, LIMIT_V)):
+        if not isinstance(p[key], list) or not p[key]:
+            raise ValueError(f"{words} is missing.")
+        for value in p[key]:
+            _number(value, words, low, high)
+    if p["on"] and p["external_gate"] and not o["gate"]:
+        raise ValueError("The external gate has no input line.")
+    lines = [str(o[k]).lower() for k in ("running", "visual_flow", "rotation", "perturbation", "running_playback") if o[k]]
+    if len(set(lines)) < len(lines):
+        raise ValueError("Two signals have the same output.")

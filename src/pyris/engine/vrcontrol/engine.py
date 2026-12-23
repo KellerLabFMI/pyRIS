@@ -1,0 +1,298 @@
+"""The engine of the VR controller: the one object that the GUI (or a script) talks to. No Qt in here.
+
+    ball -> [loop: signals.py] -> outputs -> computer of the virtual reality, and auxiliary recorder
+
+Feedback: what the animal runs moves the virtual reality. Playback: the visual flow of an earlier recording is shown,
+started by the trigger of the next recording, whatever the animal does; feedback goes on by itself afterwards. Nothing is
+saved here. The auxiliary recorder records the signals, and gets the settings through status.py.
+
+The time of a perturbation is that of this computer, as in LabVIEW, exact to some milliseconds. What counts is the recorded
+signal.
+
+Script use:
+    eng = VRControlEngine(load_config("rigs/rig4-vrcontrol/rig.yaml")); eng.wait_ready()
+    eng.start(); ...; eng.start_playback("S1-T123.lvd"); ...; eng.stop(); eng.shutdown()
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+from ... import drivers
+from ..config import resolve_path, save_session
+from . import status
+from .device import Outputs
+from .settings import check
+from .signals import HALTS, Deglitch, Motion, Perturbations, advance, read_playback
+
+FEEDBACK = ("running", "visual_flow", "rotation", "perturbation")
+SHOWN = FEEDBACK
+
+
+class VRControlEngine:
+    WAIT_S = 0.004  # for the ball; a perturbation starts and ends at most this late while the ball is at rest
+    SHOW_HZ = 100
+    SHOWN_S = 60.0
+
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.log: list[tuple] = []
+        self.ball = self.outputs = None
+        self.ball_label = self.outputs_label = ""
+        self.device_error = ""
+        self.starting = True
+        self.mode = ""  # "" | feedback | armed | playback
+        self.number = 0  # of the present perturbation
+        self.perturbations = 0  # since the start of feedback
+        self.motion = (0.0, 0.0)  # mean counts per report: forward, rotation
+        self.progress = (0.0, 0.0)  # of the playback in s, and its length
+        self.slowest_ms = 0.0  # from the ball's report until the outputs are set, since the start
+        self.playback_file = ""
+        self._lock = threading.Lock()
+        self._ring = np.full((round(self.SHOW_HZ * self.SHOWN_S), 1 + len(SHOWN)), np.nan)
+        self._at = 0
+        self._halt = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._told = None
+        self._end = threading.Event()
+        self._teller = threading.Thread(target=self._tell_loop, name="settings for the recorder", daemon=True)
+        self._opener = threading.Thread(target=self._open, name="open devices", daemon=True)
+        self._opener.start()
+        self._teller.start()
+
+    # ------------------------------------------------------------------ state
+    @property
+    def state(self) -> str:
+        """starting | idle | live"""
+        return "live" if self.mode else "starting" if self.starting else "idle"
+
+    @property
+    def runs(self) -> bool:
+        """The animal, over the last half second."""
+        return self.motion[0] > float(self.cfg["feedback"]["running_threshold"])
+
+    def _msg(self, text: str, level: str = "INFO") -> None:
+        self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
+
+    def wait_ready(self, timeout: float = 30) -> None:
+        self._opener.join(timeout)
+        if self.device_error:
+            raise RuntimeError(self.device_error)
+
+    def _open(self):
+        problems = []
+        for kind, words in (("ball", "The sensor at the ball"), ("analog_out", "The board")):
+            name = "outputs" if kind == "analog_out" else kind
+            if getattr(self, name) is not None:
+                continue
+            try:
+                device, label, _ = drivers.connect(self.cfg, kind)
+                setattr(self, name, device)
+                setattr(self, f"{name}_label", label)
+                self._msg(f"{label} is connected.")
+            except Exception as error:
+                problems.append(f"{words} cannot be used: {str(error) or type(error).__name__}")
+                self._msg(problems[-1], "ERROR")
+        self.device_error = " ".join(problems)
+        self.starting = False
+
+    def connect(self) -> None:
+        """Try again to open what is missing."""
+        if self.device_error and not self.starting:
+            self.starting = True
+            self._opener = threading.Thread(target=self._open, name="open devices", daemon=True)
+            self._opener.start()
+
+    # ------------------------------------------------------------------ commands
+    def start(self) -> None:
+        """Feedback. ValueError or RuntimeError if that is not possible."""
+        self._ready()
+        self._run(None)
+
+    def start_playback(self, file=None) -> None:
+        """Get a recording ready; it is played when the trigger comes. Ends a running feedback."""
+        self._ready()
+        p = self.cfg["playback"]
+        file = str(file or p["file"]).strip()
+        if not file:
+            raise ValueError("Choose the recording to play.")
+        path = resolve_path(self.cfg, file)
+        if not path.is_file():
+            raise ValueError(f"There is no file {path}.")
+        c = p["channels"]
+        data = read_playback(path, {k: c[k] for k in ("shutter", *Outputs.PLAYED)})
+        p["file"] = file
+        self._run((data, str(path)))
+
+    def _ready(self):
+        if self.starting:
+            raise RuntimeError("The devices are not connected yet.")
+        if self.ball is None or self.outputs is None:
+            raise RuntimeError(self.device_error)
+        check(self.cfg)
+
+    def _run(self, playback):
+        self.stop()
+        self._halt = threading.Event()
+        self.mode = "armed" if playback else "feedback"
+        self._thread = threading.Thread(target=self._loop, args=(self._halt, playback), name="VR controller", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """All signals to 0 V. Returns when that is done."""
+        self._halt.set()
+        if self._thread is not None:
+            self._thread.join(timeout=10)
+            if self._thread.is_alive():
+                raise RuntimeError("The controller does not stop. Is the board or the sensor still connected?")
+
+    def make_safe(self) -> None:
+        """stop() has set all outputs to 0 V."""
+
+    def save_settings(self) -> None:
+        save_session(self.cfg)
+
+    def shutdown(self) -> None:
+        self._opener.join(timeout=20)
+        try:
+            self.stop()
+        except RuntimeError as error:
+            self._msg(error, "ERROR")
+        self._end.set()
+        self._teller.join(timeout=10)
+        for device in (self.outputs, self.ball):
+            if device is not None:
+                try:
+                    device.close()
+                except Exception as error:
+                    self._msg(f"{device.label} could not be closed: {error}", "WARN")
+
+    # ------------------------------------------------------------------ the loop
+    def _loop(self, halt, playback):
+        try:
+            self.slowest_ms = 0.0
+            if playback:
+                self._play(halt, *playback)
+            if not halt.is_set():
+                self._feedback(halt)
+        except Exception as error:  # a sensor or board that is gone; the mouse sees that nothing moves any more
+            self._msg(f"The VR controller has stopped: {str(error) or type(error).__name__}", "ERROR")
+        finally:
+            try:
+                self.outputs.end()
+            except Exception as error:
+                self._msg(f"The outputs could not be set to 0 V: {error}", "ERROR")
+            self.mode, self.number, self.motion = "", 0, (0.0, 0.0)
+
+    def _read(self, clean, motion) -> list[tuple[float, float]]:
+        """Reports of the ball without glitches: (forward, rotation) in counts."""
+        out = []
+        for forward, rotation in self.ball.read(self.WAIT_S):
+            if self.cfg["feedback"]["restrict_rotation"]:
+                rotation = 0
+            out.append((clean[0](forward), clean[1](rotation)))
+            motion.add(time.perf_counter(), *out[-1])
+        return out
+
+    def _feedback(self, halt):
+        c = self.cfg
+        out = dict.fromkeys(FEEDBACK, 0.0)
+        clean, motion, pert = (Deglitch(), Deglitch()), Motion(), Perturbations()
+        self.perturbations = 0
+        self.outputs.begin(FEEDBACK)
+        self.outputs.write(out)
+        self.ball.start()
+        self.mode = "feedback"
+        self._msg("Feedback.")
+        while not halt.is_set():
+            reports = self._read(clean, motion)
+            now = time.perf_counter()
+            p, b = c["perturbation"], c["feedback"]
+            before = self.number
+            if p["on"]:
+                self.number = pert(now, p, self.outputs.gate() if p["external_gate"] else True)
+                self.perturbations += bool(self.number) and not before
+            elif before or pert.waiting:
+                pert, self.number = Perturbations(), 0  # switched on again, it begins with a new interval
+            for forward, rotation in reports:
+                out["running"] = advance(out["running"], forward, b["speed_gain"])
+                if self.number != HALTS:
+                    out["visual_flow"] = advance(out["visual_flow"], forward, b["speed_gain"])
+                    out["rotation"] = advance(out["rotation"], rotation, b["rotation_gain"])
+            out["perturbation"] = float(self.number)
+            if reports or self.number != before:
+                self.outputs.write(out)
+                self.slowest_ms = max(self.slowest_ms, 1000 * (time.perf_counter() - now))
+            self.motion = motion.mean(now)
+            self._show(now, out)
+
+    def _play(self, halt, data, file):
+        volts, rate = data
+        running, clean, motion = 0.0, (Deglitch(), Deglitch()), Motion()
+        n = volts.shape[1]
+        self.playback_file, self.progress = file, (0.0, n / rate)
+        self.outputs.begin(("running",))
+        self.outputs.write({"running": 0.0})
+        self.outputs.arm(volts, rate)
+        self.ball.start()
+        self._msg(f"{Path(file).name} is ready and waits for the trigger.")
+        rows = dict(zip(self.outputs.PLAYED, volts))
+        look = 0.0
+        done, i = False, 0
+        while not halt.is_set() and not done:
+            for forward, _ in self._read(clean, motion):
+                running = advance(running, forward, self.cfg["feedback"]["speed_gain"])
+                self.outputs.write({"running": running})
+            now = time.perf_counter()
+            if now >= look:
+                look = now + 0.02
+                i, done = self.outputs.played()
+                self.progress = (i / rate, n / rate)
+                if i and self.mode == "armed":
+                    self.mode = "playback"
+                    self._msg(f"{Path(file).name} is played.")
+            self.motion = motion.mean(now)
+            k = min(max(i - 1, 0), n - 1)
+            self._show(now, {"running": running, "visual_flow": rows["visual_flow"][k], "rotation": 0.0,
+                             "perturbation": rows["perturbation"][k]})
+        self._msg("The playback is complete." if done else "The playback was stopped.")
+        self.outputs.end()
+
+    # ------------------------------------------------------------------ display
+    def _show(self, now, volts):
+        with self._lock:
+            last = self._ring[(self._at - 1) % len(self._ring), 0]
+            if self._at and now - last < 1 / self.SHOW_HZ:
+                return
+            self._ring[self._at % len(self._ring)] = (now, *(volts[s] for s in SHOWN))
+            self._at += 1
+
+    def latest(self, seconds: float) -> tuple[np.ndarray, np.ndarray]:
+        """(time in s, 0 is now; volts [samples x SHOWN]): a copy for the display."""
+        now = time.perf_counter()
+        with self._lock:
+            n = min(self._at, len(self._ring))
+            v = self._ring[(self._at - n + np.arange(n)) % len(self._ring)]
+        v = v[v[:, 0] >= now - seconds]
+        return v[:, 0] - now, v[:, 1:]
+
+    # ------------------------------------------------------------------ settings for the auxiliary recorder
+    def _tell_loop(self):
+        file, failed, last = resolve_path(self.cfg, self.cfg["vr_controller_file"]), "", 0.0
+        while True:
+            ended = self._end.wait(0.1)
+            try:
+                lines = status.ach_lines(self.cfg, self.mode or "stopped", self.playback_file)
+                if ended or lines != self._told or time.monotonic() - last > status.FRESH_S / 5:
+                    status.write(file, not ended, lines)
+                    self._told, last, failed = lines, time.monotonic(), ""
+            except Exception as error:
+                if str(error) != failed:
+                    failed = str(error)
+                    self._msg(f"The auxiliary recorder does not get the settings: {error}", "ERROR")
+            if ended:
+                return
