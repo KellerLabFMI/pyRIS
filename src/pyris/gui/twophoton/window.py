@@ -26,6 +26,7 @@ from ..settings_page import SettingsPage
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import FindPanel
+from .flicker_panel import FlickerPanel
 from .laser_panel import LaserPanel
 from .optics_page import OpticsPage
 from .opto_page import OptoPage
@@ -92,6 +93,9 @@ class TwoPhotonWindow(BaseWindow):
         self.scan_box = PiezoPanel(engine, self._live_images, self._problem)
         self.scan_box.changed.connect(self._settings_changed)
         self.left.addWidget(self.scan_box)
+        self.flicker = FlickerPanel(engine, self._problem)
+        self.flicker.changed.connect(self._settings_changed)
+        self.left.addWidget(self.flicker)
         self.left.addStretch(1)
         column = QtWidgets.QVBoxLayout()
         column.setSpacing(SIZE["gap"])
@@ -527,7 +531,7 @@ class TwoPhotonWindow(BaseWindow):
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData())
-            for w in (self.laser, self.scan_box, self.acq, self.stage, self.find, self.locations, self.rois, self.tour):
+            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.stage, self.find, self.locations, self.rois, self.tour):
                 w.update_state()
             if self.opto:
                 self.opto.update_state()

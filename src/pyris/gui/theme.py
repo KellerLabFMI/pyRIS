@@ -6,6 +6,7 @@ There are no colours, fonts or style sheets here: every value comes from labstyl
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -261,6 +262,14 @@ def colormap(name: str) -> pg.ColorMap:
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), rgb])
 
 
+def set_program_icon(app: QtWidgets.QApplication) -> None:
+    """The logo as the icon of every window and in the taskbar. Call it before the first window is shown."""
+    app.setWindowIcon(QtGui.QIcon(str(Path(__file__).parent / "logo" / "pyris.ico")))
+    if sys.platform == "win32":  # without a name of its own the program is shown under the icon of Python in the taskbar
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KellerLabFMI.pyRIS")
+
+
 def _own_pixmap(name: str, role: str) -> QtGui.QPixmap | None:
     own = Path(__file__).parent / "icons" / f"{name}.svg"
     if not own.exists():
@@ -288,6 +297,35 @@ def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.Q
     b.setFixedWidth(40)
     b.clicked.connect(lambda _checked=False: clicked())
     return b
+
+
+class LitButton(QtWidgets.QPushButton):
+    """An on/off button that is filled in green while its device is on, and looks like any other button while it is off.
+    set_lit takes what the device says, not what was clicked. The words must say on or off, too: never colour alone."""
+
+    lit = False
+
+    def set_lit(self, on: bool) -> None:
+        if on != self.lit:
+            self.lit = on
+            self.update()
+
+    def paintEvent(self, ev):
+        if not (self.lit and self.isEnabled()):
+            return super().paintEvent(ev)
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        marked = self.hasFocus() or self.underMouse()
+        p.setPen(QtGui.QPen(QtGui.QColor(COLOR["text" if marked else "ok"]), 1))
+        p.setBrush(QtGui.QColor(COLOR["ok"]))
+        p.drawRoundedRect(QtCore.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), SIZE["radius"], SIZE["radius"])
+        # icon and words in the middle, where the normal button has them
+        side, gap, words = self.iconSize().width(), 4, self.fontMetrics().horizontalAdvance(self.text())
+        x = (self.width() - side - gap - words) // 2
+        own_icon("power", "on_accent").paint(p, x, (self.height() - side) // 2, side, side)
+        p.setPen(QtGui.QColor(COLOR["on_accent"]))
+        p.drawText(self.rect().adjusted(x + side + gap, 0, 0, 0),
+                   QtCore.Qt.AlignmentFlag.AlignVCenter | QtCore.Qt.AlignmentFlag.AlignLeft, self.text())
 
 
 def add_trace(plot, pen):

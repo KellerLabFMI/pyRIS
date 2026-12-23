@@ -29,6 +29,7 @@ import numpy as np
 from ... import drivers
 from .. import savefile, stackid
 from ..config import check_save_folder, resolve_path, save_session
+from ..shutdown import Checklist, NotUsed
 from .follower import Follower
 from .lvdfile import LvdWriter, write_ach
 from .settings import check
@@ -54,6 +55,8 @@ class _File:
 
 class AuxRecEngine:
     QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
+    # what closing in the middle of a recording, or a start shortly before, does to a file
+    NO_FAULT = ("listening was stopped", "listening started", "listening had only just started")
     LOOK_S = 5.0  # try again to read the leader's file
 
     def __init__(self, cfg: dict):
@@ -63,6 +66,7 @@ class AuxRecEngine:
         self.device = None
         self.label = ""
         self.device_error = ""
+        self._ending = False
         self.starting = True
         self.listening = False
         self.saved_s = 0.0  # of the running recording
@@ -206,19 +210,49 @@ class AuxRecEngine:
     def save_settings(self) -> None:
         save_session(self.cfg)
 
-    def shutdown(self) -> None:
-        """Every file is closed and named when this returns."""
+    def shutdown(self, checklist: Checklist | None = None) -> Checklist:
+        """Every file is closed and named when this returns. Step by step, see ../shutdown.py."""
+        c = checklist if checklist is not None else Checklist()
+        if not self._ending:
+            self._ending = True
+            c.work(("Recording", self._end_recording), ("Files", self._end_files), ("Board", self._end_board))
+            for item in c.failed:
+                self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
+        return c
+
+    def _end_recording(self, item) -> str:
         self._opener.join(timeout=20)
+        recording, listening = self.state == "recording", self.listening
+        self._before = len(self.recordings), len(self.log)
         self.stop()
         for t in self._threads:
             t.join(timeout=30)
+        left = [t.name for t in self._threads if t.is_alive()]
+        if left:
+            raise RuntimeError(f"Still busy: {', '.join(left)}. The last file may be incomplete.")
+        return "Stopped" if recording else "Stopped listening" if listening else "None was running"
+
+    def _end_files(self, item) -> str:
+        done, told = self._before
         self._finish.put(None)
         self._finisher.join(timeout=60)
-        if self.device is not None:
-            try:
-                self.device.close()
-            except Exception as error:
-                self._msg(f"The board could not be closed: {error}", "WARN")
+        if self._finisher.is_alive():
+            raise RuntimeError("The last file could not be completed in time. It keeps its temporary name (aux_...).")
+        new = self.recordings[done:]
+        bad = [text for _, _, text in self.log[told:] if "could not be completed" in text]
+        bad += [f"{r['base']}: {p}" for r in new for p in r["problems"] if not any(x in p for x in self.NO_FAULT)]
+        if bad:
+            raise RuntimeError("; ".join(bad))
+        return f"Closed: {', '.join(r['base'] + (' (' + '; '.join(r['problems']) + ')' if r['problems'] else '') for r in new)}" if new \
+            else "All closed"
+
+    def _end_board(self, item) -> str:
+        if self._opener.is_alive():
+            raise RuntimeError("The board does not answer.")
+        if self.device is None:
+            raise NotUsed("Not connected")
+        self.device.close()
+        return "Stopped and closed"
 
     # ------------------------------------------------------------------ reading
     def _read_loop(self, halt, blocks):
