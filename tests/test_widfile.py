@@ -1,7 +1,9 @@
 import datetime as dt
+import os
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from pyris.engine.widfile import WidReader, WidWriter, decode_pco_timestamp, encode_pco_timestamp, read_wii, write_wii
 
@@ -32,9 +34,10 @@ def test_wii(tmp_path):
 
 
 def test_reads_existing_lab_file_if_present():
-    p = Path(r"D:\RawData\mirashre\SM_260818_001\S1-T287067_ch525.wid")
-    if not p.exists():
-        return
+    folder = os.environ.get("PYRIS_TESTDATA")  # with S1-T287067_ch525.wid
+    if not folder:
+        pytest.skip("PYRIS_TESTDATA is not set")
+    p = Path(folder) / "S1-T287067_ch525.wid"
     r = WidReader(p)  # read only
     assert r.shape == (1107, 1200)
     assert decode_pco_timestamp(r.frame(0))["time"].year == 2026

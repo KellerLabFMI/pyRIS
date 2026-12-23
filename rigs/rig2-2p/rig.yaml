@@ -5,7 +5,7 @@
 rig:
   title: Two-photon
   engine: twophoton
-  computers: []  # Windows name of the setup's PC. In the settings file: keller-rig2-2pi
+  computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # true once everything is checked; until then only simulated devices
 
 hardware:  # names of files in devices/, or auto, simulated

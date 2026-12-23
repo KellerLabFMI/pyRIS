@@ -10,6 +10,7 @@ go side by side. QT_SCALE_FACTOR=2 gives pictures with twice as many pixels.
 """
 
 import argparse
+import getpass
 import os
 import re
 import shutil
@@ -422,9 +423,11 @@ def files_and_profiles(p: Program) -> None:
 
 
 def small_rig(p: Program) -> None:
+    from dataclasses import replace
+
     from pyris import rigs
     from pyris.gui.profile_dialog import ProfileDialog
-    known = rigs.rigs()
+    known = {n: replace(r, missing="") for n, r in rigs.rigs().items()}  # as on a computer with the lab's private settings
     start = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=True)
     start.list.setCurrentRow(0)
     start.show()
@@ -989,6 +992,8 @@ def main() -> None:
     if a.parts:
         WORK = WORK.with_name(f"_screenshots_{parts[0]}")
     docs = ROOT / "docs" / "screenshots"
+    if getpass.getuser().lower() in str(ROOT).lower():
+        print(f"The pictures show the path {ROOT} with your user name. For the README take them from a clone in another folder.")
     out = Path(a.folder).resolve() if a.folder else ROOT / "data" / "screenshots"
     from pyris.gui.base_window import free_memory_between_events
     app = QtWidgets.QApplication([])
