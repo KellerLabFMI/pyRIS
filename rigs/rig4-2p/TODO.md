@@ -8,7 +8,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 **To confirm**
 
 - [x] Resonant scanner: 12 kHz. The card test counted 12018 periods and 24038 lines per second (2026-12-23)
-- [ ] Imaging laser: Mai Tai or InSight. Either is found by itself, only its port is needed (`imaging_laser.com_port`)
+- [ ] Imaging laser: a Mai Tai eHP DS (lab wiki). It is controlled by a laptop of its own, over remote desktop, so it is most likely on no COM port
+      of this PC. Then pyRIS cannot set it here (`imaging_laser.com_port`); to be decided
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
 - [ ] Opto laser: its answer to `*IDN?` has to contain 637 (`devices/obis-637.yaml`), and its TTL input has to be in use
 - [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
@@ -18,7 +19,10 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Windows of the PC: Server 2016, build 14393 (read on 2026-12-23). The window of pyRIS (PyQt6 6.12) most likely does not start there: Qt from
       6.8 on needs Windows 10 / Server 2019 (1809) or newer. The card test below works without the window
 - [ ] Windows name of the PC into `rig.computers` (settings file: keller-rig4-2pi)
-- [ ] Lines and ports in `rig.yaml` are still those of the old settings file
+- [ ] Lines and ports in `rig.yaml` are those of the settings file. The devices with these names exist (list of the PC, 2026-12-23): Dev2 is a
+      PXIe-6363 (4 analog outputs, 48 digital lines, 5 counters), PMTCrtl a USB-6001, COM3 is named Thorlabs B-Scope, COM4 a CP210x USB bridge. What hangs
+      on each line was only seen for ao2 (resonant scanner) and PFI0. NI MAX also has a simulated device, SimDev1: never use it
+- [ ] Opto laser and power meter: neither was in the list of devices of this PC. Switched off, not plugged in, or on another computer?
 
 **To find out or measure**
 
