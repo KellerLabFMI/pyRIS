@@ -56,6 +56,8 @@ def test_a_window_opens_on_its_own_monitor_or_beside_the_main_window():
     assert a[2].contains(new_place(place, [a], by))  # its monitor is missing
     # the main window has moved from the missing monitor: what stood beside it still does
     assert new_place(place, [a], QPoint(-1920, 0)) == QRect(100, 100, 800, 600)
+    place["monitor"]["name"] = ""  # remote desktop: the place on all monitors together counts
+    assert new_place(place, [there("", 0, 0), there("", 1920, 0)]) == QRect(2020, 100, 800, 600)
     del place["monitor"]  # as saved by an earlier version
     assert new_place(place, [a, there("Dell C", 1920, 0)]) == QRect(2020, 100, 800, 600)
 
@@ -308,7 +310,7 @@ def test_profile_keeps_the_windows_and_opens_them_again(start):
     assert w._store_profile("Anna") and not w._profile_changed()
     places = [p.window().geometry() for p in w.panels]
     assert places[0] == QRect(100, 120, 500, 400)
-    assert all(x["monitor"]["name"] for x in w.cfg["display"]["windows"])
+    assert all("monitor" in x for x in w.cfg["display"]["windows"])
     w._store_profile("Bert")  # another user, with nothing taken out
     w.detach.all_back()
     w._store_profile("Bert")

@@ -523,7 +523,7 @@ after a restart because devices are opened at start.
   change of the profile that is saved with Update or when closing. With several setups in one window each has its own list,
   without the main window.
 - The monitor of each window is saved too (maker, model, serial number, and where its corner was). The window opens on that
-  monitor, also when Windows has given it another place. If it is missing, the window keeps its place relative to the main
+  monitor, also when Windows has given it another place. If it is missing, or has no name (remote desktop), the window keeps its place relative to the main
   window, and comes onto the nearest monitor if it would be outside. The saved place stays until the user moves the window.
 
 ## Long recordings in several files

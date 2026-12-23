@@ -46,8 +46,9 @@ def part_name(w) -> str:
 
 
 def monitor_name(s: QtGui.QScreen) -> str:
-    """The same at every start, also when the monitors are numbered or placed in another way."""
-    return " ".join(x for x in (s.manufacturer(), s.model(), s.serialNumber()) if x) or s.name()
+    """The same at every start, also when the monitors are placed in another way. Empty over remote desktop: there Windows only
+    gives a number, and that may be another one at each connection."""
+    return " ".join(x for x in (s.manufacturer(), s.model(), s.serialNumber()) if x)
 
 
 def place_of(w) -> dict:
@@ -81,11 +82,11 @@ def on_screen(g: QtCore.QRect, screens: list) -> QtCore.QRect:
 
 def new_place(place: dict, monitors: list, by=QtCore.QPoint(0, 0)) -> QtCore.QRect:
     """Where a saved window goes now. monitors: (name, whole area, area without the task bar) of those that are there.
-    On its own monitor it keeps its place, wherever that monitor is now. Without it the window moves like the main window
-    (by), so that they stay together, and at least onto the nearest monitor."""
+    On its own monitor it keeps its place, wherever that monitor is now. Without it, or without its name, the window
+    moves like the main window (by), so that they stay together, and at least onto the nearest monitor."""
     g = QtCore.QRect(*(int(place[k]) for k in ("x", "y", "width", "height")))
     old = place.get("monitor") or {}
-    moves = [area.topLeft() - QtCore.QPoint(old["x"], old["y"]) for name, area, _ in monitors if name == old.get("name")]
+    moves = [area.topLeft() - QtCore.QPoint(old["x"], old["y"]) for name, area, _ in monitors if name and name == old.get("name")]
     g.translate(min(moves, key=lambda p: p.manhattanLength(), default=by))  # of several with the same name the closest
     return on_screen(g, [free for *_, free in monitors])
 
