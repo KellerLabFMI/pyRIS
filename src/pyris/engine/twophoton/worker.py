@@ -489,10 +489,12 @@ def scan_worker(cfg, commands, status, steps, preview_names, max_px, world):
         try:
             end()
         finally:
-            for dev in device.values():
+            problems = {}
+            for kind, dev in device.items():
                 try:
                     dev.close()
-                except Exception:
-                    pass
+                except Exception as error:
+                    problems[kind] = str(error) or type(error).__name__
             for p in previews:
                 p.close()
+            tell("closed", problems)
