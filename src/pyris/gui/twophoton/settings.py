@@ -97,6 +97,10 @@ def sections(cfg: dict) -> list[tuple]:
             F(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW")]),
         ("Z series", ("zseries",), LIVE, [
             F(("zseries", "settle_frames"), "Frames left out after each move", "int", lo=1, hi=1000)]),
+        ("PSF", ("psf",), LIVE, [
+            F(("psf", "folder"), "Folder of the measurements and their log"),
+            F(("psf", "middle"), "Measure beads only in this middle part of the lines", "float", lo=0.1, hi=1, decimals=2,
+              tip="A resonant scanner is slower near the ends of the lines, so the pixels are narrower there")]),
         ("Storage", ("storage",), LIVE, [
             F(("storage", "max_file_min"), "Longest file (longer recordings continue in a new file and stack ID)", "float",
               lo=0.1, hi=1440, decimals=1, suffix=" min"),

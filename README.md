@@ -124,6 +124,11 @@ What differs from the widefield window:
   this move and measures again. If no place is clearly the right one it says so. Once the reference is found, all other
   places of that file (its locations, its ROIs, the other recordings of that mouse and day) can be gone to directly.
   *Calibrate* is needed once: it measures how the image moves with the stage.
+- **PSF** (point spread function): with fluorescent beads of a known size, for a later deconvolution. *Show beads* scans a field that is 8 times
+  smaller, *Measure PSF* takes a stack in fine z, finds the beads that lie alone and fits their width in x, y and z, with the size
+  of the bead taken out. Each measurement is stored at once with its images, an averaged PSF as TIFF (opens in ImageJ with its size in µm) and all
+  settings. The page has a log of all measurements and says when the last one was made; every recording names the PSF that was
+  valid for it in its `_acq.json`.
 - **Recording comes first**: live images and traces pause when frames wait to be saved; only the display skips frames. In the
   simulation 40 s at 60 Hz with all processor cores busy lost no frame.
 - **Safety**: the shutter closes and the scanner parks on stop, on an error, when no image comes for 3 s, and when the program
@@ -357,6 +362,10 @@ Two-photon (one pair of `.bin` and `.ini` per channel, the format of the present
 | `_frames.csv` of each movie | only when frames were lost: which ones. A blank frame is in the place of each, so the times stay right |
 | `_rois.json`, `_ref_ch525.png`, `_ref_ch610.png` | ROIs, saved locations and stage position; the mean image of each channel (and piezo layer) as 16-bit PNG |
 | `_stim.csv`, `_opto.yaml` | only with opto stimulation: every pulse with its time, frame and line; the plan |
+
+A PSF measurement has a folder of its own, `data/psf/<date>_<time>` (Settings, *PSF*): `psf_measured.tif` (average of the beads, still with the
+size of the bead in it), `psf_fitted.tif` (the fitted Gaussian, without it), `stack_<channel>.tif` (the raw images) and `psf.json`. `psf_log.csv` beside
+them has one line per measurement.
 
 Compress widefield movies afterwards, or restore a `.wid`:
 

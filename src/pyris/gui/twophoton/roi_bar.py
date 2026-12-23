@@ -227,7 +227,7 @@ class RoiBar(QtWidgets.QWidget):
     def update_state(self):
         ref = self.engine.reference
         self.ref_btn.setEnabled(bool(ref and ref["images"]))
-        self.there.setEnabled(bool(self.stage_at) and self.engine.links["stage"].connected and self.engine.state != "recording" and not self.engine.finder.busy)
+        self.there.setEnabled(bool(self.stage_at) and self.engine.links["stage"].connected and self.engine.state != "recording" and not self.engine.busy_with)
 
 
 class TracePlot(pg.PlotWidget):

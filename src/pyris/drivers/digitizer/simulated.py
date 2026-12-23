@@ -12,6 +12,7 @@ BOX = 1200.0  # the tissue repeats itself after this many µm
 UM_PER_V = 10.0  # of the simulated piezo, if the rig file does not say it
 MARK_UM, MARK_PER_MJ = 8.0, 0.25  # width of a bleached spot, and how much 1 mJ bleaches
 LIGHT_LENGTH = 130.0  # µm in which the light is reduced to 1/e
+BEADS_PER_UM2, BEAD_BOX = 0.016, 120.0  # on the simulated slide, which repeats itself after this many µm
 
 
 class SimulatedDigitizer(Digitizer):
@@ -30,6 +31,13 @@ class SimulatedDigitizer(Digitizer):
         self.noise = [rng.standard_normal((600, 1000)).astype(np.float32) for _ in range(6)]
         self.opsin = rng.random(n) < 0.4  # these answer to the opto laser
         self._seen = {}
+        n = int(BEAD_BOX ** 2 * BEADS_PER_UM2)
+        self.beads = np.column_stack([rng.uniform(0, BEAD_BOX, n), rng.uniform(0, BEAD_BOX, n), rng.normal(0, 0.4, n)])
+        self.bead_light = rng.uniform(0.7, 1.3, n)
+        q = rng.uniform(-1, 1, (900, 3))
+        q = q[(q ** 2).sum(1) < 1]
+        self.in_bead = np.vstack([q, -q]) * float(self.cfg["simulation"]["bead_um"]) / 2
+        self.slide_z = None  # depth of the beads: where the stage was when they were first looked at
 
     def start(self, plan):
         self.plan, self.n = plan, 0
@@ -65,6 +73,8 @@ class SimulatedDigitizer(Digitizer):
     def _look(self, w, layer):
         """Background and the cells in view, for the place where the stage is. Kept until it moves."""
         tx, ty, tz, turn = self.cfg["simulation"]["tissue_at"]
+        if self.plan.zoom != 1:
+            return self._look_at_beads(w, layer)
         depth = w["z_fine"] + w["z_coarse"] + self.plan.piezo_v[layer] * (self.cfg["piezo"]["um_per_v"] or UM_PER_V) - tz
         key = (round(w["x"], 1), round(w["y"], 1), round(depth, 1), round(w["rotation"], 1))
         if self._seen.get(layer, (None,))[0] == key:
@@ -93,6 +103,30 @@ class SimulatedDigitizer(Digitizer):
         base = np.full((high, wide), 0.10 if 0 < depth < 700 else 0.01, np.float32) * (1 + 0.15 * np.sin(5 * yy)).astype(np.float32)
         self._seen[layer] = (key, base, cells, depth)
         return base, cells, depth
+
+    def _look_at_beads(self, w, layer):
+        """Beads on a slide, as the small field shows them: each blurred by the PSF of the simulated microscope."""
+        depth = w["z_fine"] + w["z_coarse"]
+        if self.slide_z is None:
+            self.slide_z = depth
+        key = ("beads", self.plan.zoom, round(w["x"], 2), round(w["y"], 2), round(depth, 2))
+        if self._seen.get(layer, (None,))[0] != key:
+            (x0, y0, wide, high), (fx, fy) = self.plan.roi, self.plan.full
+            ux, uy = (u / self.plan.zoom for u in self.cfg["scan"]["um_per_px"])
+            sx, sy, sz = (v / 2.3548 for v in self.cfg["simulation"]["psf_um"])
+            d = (self.beads[:, :2] - [w["x"], w["y"]] + BEAD_BOX / 2) % BEAD_BOX - BEAD_BOX / 2
+            base = np.full((high, wide), 0.02, np.float32)
+            gx, gy = (np.arange(wide) + x0 - fx / 2) * ux, (np.arange(high) + y0 - fy / 2) * uy
+            far = 4 * max(sx, sy) + float(np.abs(self.in_bead).max())
+            for (x, y), dz, bright in zip(d, self.beads[:, 2] + self.slide_z - depth, self.bead_light):
+                xs, ys = np.flatnonzero(np.abs(gx - x) < far), np.flatnonzero(np.abs(gy - y) < far)
+                if not len(xs) or not len(ys) or abs(dz) > 5 * sz:
+                    continue
+                a, b, c = (np.exp(-((grid[:, None] - at - q) / s) ** 2 / 2) for grid, at, q, s in (
+                    (gx[xs], x, self.in_bead[:, 0], sx), (gy[ys], y, self.in_bead[:, 1], sy), (np.zeros(1), dz, self.in_bead[:, 2], sz)))
+                base[ys[0]:ys[-1] + 1, xs[0]:xs[-1] + 1] += (1.5 * bright * (b * c) @ a.T / len(self.in_bead)).astype(np.float32)
+            self._seen[layer] = (key, base, [], 0.0)
+        return self._seen[layer][1:]
 
     def _frame(self, i):
         w = dict(zip(WORLD, self.world)) if self.world is not None else {

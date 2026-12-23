@@ -170,6 +170,19 @@ TWOPHOTON: dict = {
         "gain_on": False,
         "gain_percent": [[50.0, 50.0], [60.0, 60.0]],  # at start and at stop, one per detector; linear in between
     },
+    "psf": {  # point spread function, measured with fluorescent beads (psf.py)
+        "folder": "data/psf",  # all measurements and their log
+        "bead_um": None,  # diameter
+        "bead_name": "",
+        "objective": "",
+        "zoom": 8.0,
+        "range_um": 10.0,  # above and below the present depth
+        "step_um": 0.5,
+        "average": 30,  # frames per depth
+        "measure_pixels": True,  # first measure the size of a pixel at this zoom, with small moves of the stage
+        "channel": 0,
+        "middle": 0.5,  # only beads in this middle part of the lines count: near the ends a resonant scanner is slower
+    },
     "storage": {
         "max_file_min": 5.0,
         "disk_mb_per_s": 1000,
@@ -194,6 +207,8 @@ TWOPHOTON: dict = {
         "line_offset": 0,  # the offset at which the simulated lines are in line (tests)
         "tissue_at": [0.0, 0.0, 0.0, 0.0],  # x, y, z, turn: the mouse is mounted differently (tests, trying it out)
         "scan_head": [4.0, 1.06, 14.0, -9.0],  # how the simulated scan head is mounted: turned, scaled, shifted in x and y (pixels)
+        "bead_um": 0.2,  # of the simulated slide, which is there while the scan is zoomed
+        "psf_um": [0.55, 0.60, 3.5],  # width of the simulated PSF in x, y and z (FWHM), without the size of the beads
         "speed": 1.0,  # faster than real time (tests)
     },
 }

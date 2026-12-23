@@ -53,6 +53,12 @@ refuses to guess: the device then stays "not found", with the missing setting in
       `digitizer.start_delay` and `scanner.turn_margin_us`), dark after Stop, after an error and when the program is closed; the
       mean power that the page shows
 - [ ] *Find reference* in real tissue: move the stage by a known way and compare. It was only tested on simulated tissue
+- [ ] Zoom for the PSF: does the field get smaller in proportion to `scanner.resonant_amplitude_v` (8 x zoom is 0.56 V)? Compare the measured size of
+      a pixel on the PSF page with that of the full field divided by the zoom, at zoom 4 and 8
+- [ ] The two scan directions in line at that zoom: the phase of a resonant scanner can change with its amplitude (*Line offset*)
+- [ ] Does the FPGA program make pixels of equal width along a line, or of equal time? With equal time they are narrower near the ends
+- [ ] Fine z in steps of 0.5 µm: does it make even steps, and how much does its reading vary at rest?
+- [ ] From which signal on is the digitizer cut off (the PSF page leaves out beads above 70 % of the 16 bit range)?
 - [ ] `load_bin` and `readini` read a new recording
 - [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
       `current_stack_id_file` (json) and stack IDs from the lab's new folder

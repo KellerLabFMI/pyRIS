@@ -273,7 +273,7 @@ class StagePanel(theme.Panel):
                 self.depth.setText(f"Kept z {there}, " + ("here" if abs(by) < 0.1 else f"{abs(by):,.1f} µm {'deeper' if by > 0 else 'higher'}"))
         else:
             self.depth.setText("Not connected" if link.answered else "Connecting", detail=link.error)
-        free = link.connected and self.engine.state != "recording" and not self.engine.finder.busy and not self.engine.head.busy
+        free = link.connected and self.engine.state != "recording" and not self.engine.busy_with
         for b in (*self.buttons, self.origin):
             b.setEnabled(free)
         if "z" in self.values:
@@ -419,7 +419,7 @@ class LocationsPanel(theme.Panel):
             self.hint.set("warning", "As saved. First find the reference")
         i = self.selected()
         self.view.show_map(self.map, e.position(), field, i, float(e.cfg["stage"]["plane_um"]))
-        ready = e.links["stage"].connected and not e.finder.busy and not e.head.busy
+        ready = e.links["stage"].connected and not e.busy_with
         self.save.setEnabled(ready)
         for b in (self.go, self.go_z):
             b.setEnabled(ready and known and i is not None and e.state != "recording")

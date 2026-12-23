@@ -269,7 +269,7 @@ def load_config(path: str | Path | None = None) -> dict:
     return complete(cfg)
 
 
-SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info")
+SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf")
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:

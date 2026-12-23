@@ -36,6 +36,7 @@ from .finder import Finder
 from .link import Link
 from .head import HeadCalibration, geometry
 from .opto import Pulses, make_pulses, write_stim
+from .psf import PsfMeasurement
 from .rois import LiveTraces, moved, save_rois
 from .scan import ScanPlan, line_shift, make_plan, snap_roi, waveforms
 from .settings import pmt_name
@@ -88,6 +89,7 @@ class TwoPhotonEngine:
                 self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
         self.head = HeadCalibration(self)
         self.finder = Finder(self)
+        self.psf = PsfMeasurement(self)
         self.traces = LiveTraces()
         self.regions: list[Region] = []  # in pixels of the full field
         self.reference = None  # {"images", "roi"} of loaded ROIs
@@ -285,8 +287,18 @@ class TwoPhotonEngine:
             raise RuntimeError(f"{what} cannot be changed during a recording.")
 
     def _not_finding(self):
-        if self.finder.busy:
-            raise RuntimeError(f"{self.finder.busy}: wait, or press Stop.")
+        for job in (self.finder, self.psf):
+            if job.busy:
+                raise RuntimeError(f"{job.busy}: wait, or press Stop.")
+
+    @property
+    def busy_with(self) -> str:
+        """The job that has the stage or the live view for itself, in words."""
+        return self.finder.busy or self.psf.busy or self.head.busy
+
+    def _cancel_jobs(self) -> None:
+        self.finder.cancel()
+        self.psf.cancel()
 
     def _not_calibrating(self):
         if self.head.busy:
@@ -426,7 +438,7 @@ class TwoPhotonEngine:
         self._target = (axis, start + by, time.monotonic())
 
     def stop_stage(self) -> None:
-        self.finder.cancel()
+        self._cancel_jobs()
         self._way = self._target = None
         self.links["stage"].do(lambda d: d.stop())
 
@@ -497,7 +509,7 @@ class TwoPhotonEngine:
     def update_display(self) -> None:
         """After a change of the averaging, the layer on screen, or the live view during recording."""
         if self.job:
-            more = {} if self.regions else {"regions": self._in_frame(self.job["scan"]), "key": self.traces.key}
+            more = {} if self.regions else self._traced(self.job["scan"])
             self.commands.put(("display", self._display(**more)))
 
     def set_live_during_recording(self, on: bool) -> None:
@@ -507,14 +519,18 @@ class TwoPhotonEngine:
     def set_regions(self, regions) -> None:
         """ROIs in pixels of the full field. Their live traces start again."""
         self.regions = list(regions)
-        key = self.traces.set_regions(self.regions)
+        self.traces.set_regions(self.regions)
         if self.job:
-            self.commands.put(("display", self._display(regions=self._in_frame(self.job["scan"]), key=key)))
+            self.commands.put(("display", self._display(**self._traced(self.job["scan"]))))
 
     def _in_frame(self, scan) -> list:
         _, _, w, h = scan.roi
         return [moved(r, -scan.roi[0], -scan.roi[1]) for r in self.regions] or \
             [Region("Whole image", "rect", w / 2, h / 2, width=w, height=h, layer=self.layer)]
+
+    def _traced(self, scan) -> dict:
+        """The ROIs for the live traces. None in the small field for beads: they are places of the full field."""
+        return {"regions": self._in_frame(scan) if scan.zoom == 1 else [], "key": self.traces.key}
 
     def latest_frame(self, i: int):
         got = self.previews[i].get(self._seq[i])
@@ -555,7 +571,8 @@ class TwoPhotonEngine:
         self._run += 1
         self.job = {"kind": kind, "run": self._run, "scan": scan, "stop": threading.Event(), "errors": [], **job}
         self.progress = {}
-        self.layer = min(self.layer, scan.layers - 1)
+        if scan.zoom == 1:
+            self.layer = min(self.layer, scan.layers - 1)
         self.traces.clear()
         return self.job
 
@@ -588,7 +605,7 @@ class TwoPhotonEngine:
         self.state = "live"
         self.commands.put(("start", {"run": job["run"], "plan": scan, "pulses": pulses, "means": list(means),
                                      "line_offset": self.cfg["acquisition"]["line_offset"],
-                                     "display": self._display(regions=self._in_frame(scan), key=self.traces.key)}))
+                                     "display": self._display(**self._traced(scan))}))
         return job
 
     def start_recording(self, notes: str = "") -> dict:
@@ -629,7 +646,7 @@ class TwoPhotonEngine:
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds,
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
-                     "display": {**self._display(regions=self._in_frame(scan), key=self.traces.key),
+                     "display": {**self._display(**self._traced(scan)),
                                  "on": bool(self.cfg["display"]["live_during_recording"]), "hz": float(self.cfg["display"]["live_rate_hz"])}}
         except Exception:
             self.job = None
@@ -729,7 +746,7 @@ class TwoPhotonEngine:
 
     def stop(self) -> None:
         """End live view or recording: shutter closed, galvo parked; files stay valid."""
-        self.finder.cancel()
+        self._cancel_jobs()
         if self.job is not None:
             self.job["stop"].set()
             self.job["stopped"] = True
@@ -904,6 +921,7 @@ class TwoPhotonEngine:
             "files": {s: str(p) for s, p in zip(self.channels, names["bin"])},
             "segments": segments, "opto": opto, "zseries": cfg["zseries"] if plan.uses_z else None,
             "at_start": job["at_start"], "changes": [{k: v for k, v in c.items() if k != "key"} for c in job["changes"]],
+            "psf": self.psf.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
             "stage_locations": self.map.to_dict()["locations"],
             "result": {"channels": {s: {"written": written, "lost": r["lost"]} for s in self.channels}, "problems": problems},
         }
@@ -1103,7 +1121,7 @@ class TwoPhotonEngine:
         """Everything off: shutters closed, PMTs off, laser power 0, galvo parked, stage standing."""
         try:
             self.player.shutdown()
-            self.finder.cancel()
+            self._cancel_jobs()
             self._closing.set()
             self._way = None
             if self.job is not None:

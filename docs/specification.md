@@ -647,6 +647,30 @@ degree is 1.7 µm at 1 mm, and a tilt of the tissue is not corrected: measure ag
 On simulated tissue x and y are right to about 0.2 µm and z to about 0.6 µm (`tests/test_twophoton_*.py`). In a mouse it depends
 on movement, brightness and how much the cells have changed; this has not been tested.
 
+**Point spread function** (`psf.py`, `beads.py`, `gui/twophoton/psf_page.py`). Measured with fluorescent beads of a known diameter.
+
+1. *Zoom.* A pixel of the full field (0.5 to 0.75 µm) is as large as the PSF is wide. `ScanPlan.zoom` divides the amplitude of the resonant
+   scanner and the way of the y galvo around its middle; pixels, lines and times stay. Only this page uses it, recordings are never zoomed.
+   ROIs, regions and *Find reference* do not work in this small field, and it ends when the page is left.
+2. *Size of a pixel.* The stage moves by 8 % of the field to both sides in x and y, as in *Calibrate*, and the shift of the middle part of the
+   images gives µm per pixel at this zoom. Without this step it is the size in the full field divided by the zoom, and the log says so.
+3. *Stack.* Mean images (`psf.average` frames) at every depth, from above, with fine z only. The depth of each image is the one that the stage reports
+   when it has come to rest. If the steps come out uneven, the measurement ends with an error. The stage returns.
+4. *Beads.* Local maxima that stand out from the noise. Left out, with the reason in the log: at the edge, outside the middle part of the
+   lines (`psf.middle`: a resonant scanner is slower near the ends, so pixels are narrower there), another bead within 4 µm, brighter than 70 % of
+   the range, not inside the depth range, a fit that explains less than 80 % of the spot, and a width more than 20 % off the median (two beads that touch).
+5. *Fit.* A 3D Gaussian blurred by a sphere with the diameter of the bead, by least squares to each bead. The width of the Gaussian is the PSF
+   without the bead. Reported: the median of the beads and half of the range that holds the middle 68 %.
+6. *Average.* All beads moved to the middle of one grid (cubic interpolation), background taken away, the same weight each, sum 1.
+
+The real PSF is not exactly a Gaussian; `psf_measured.tif` shows its shape, `psf_fitted.tif` is free of noise. With beads made by other code the
+fit gives the true widths back to 2 % for beads of 0.1 to 0.5 µm (`tests/test_twophoton_psf.py`), and the whole measurement with simulated devices to 4 %. It
+was not tried on a microscope. A recording of the full field has pixels too large to win anything in x and y by a deconvolution; it is useful for z series.
+The PSF gets wider with depth in tissue, which beads on a slide do not show.
+
+Each measurement is a folder with `psf.json`; the log is read from these files, `psf_log.csv` is only written. One that went wrong is marked *Do not use*
+and stays. `_acq.json` names the newest usable one within 20 nm of the wavelength of the recording, else the newest one, with its age in days.
+
 **Safety.** On stop, error and close: shutter closed first; the beam moves on until the blade is closed (`scanner.shutter_open_ms`), then
 the galvo is parked. A step that fails does not keep the others from being done (`devices.do_all`). On close also: laser shutter closed, power 0, PMTs off
 with gain 0, opto laser off, stage stopped. PMTs stay off at the start.

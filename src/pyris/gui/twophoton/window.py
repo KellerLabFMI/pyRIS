@@ -1,7 +1,7 @@
 """The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
 
 Acquire: laser, detectors, acquisition, region and recording on the left; images, ROIs and traces in the middle; stage and
-saved locations on the right. Then Playback, Opto stimulation, Optics, Session, Devices and Settings.
+saved locations on the right. Then Playback, Opto stimulation, Optics, PSF, Session, Devices and Settings.
 """
 
 from __future__ import annotations
@@ -29,12 +29,13 @@ from .laser_panel import LaserPanel
 from .optics_page import OpticsPage
 from .opto_page import OptoPage
 from .piezo_panel import PiezoPanel
+from .psf_page import PsfPage
 from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
 from .stage_panel import LocationsPanel, StagePanel
 
-PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Session", "Devices", "Settings")
-PAGE_ICONS = ("camera", "play", "lightning", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "PSF", "Session", "Devices", "Settings")
+PAGE_ICONS = ("camera", "play", "lightning", "prism", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -181,11 +182,14 @@ class TwoPhotonWindow(BaseWindow):
         else:
             self.nav.item(PAGES.index("Opto stimulation")).setHidden(True)
         self.optics = OpticsPage(engine)
+        self.psf = PsfPage(engine, self._problem)
+        self.psf.image.color_chosen.connect(self._color_chosen)
+        self.psf.stage.origin_changed.connect(self.stage.origin_changed)
         self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=sections(self.cfg), check=check_channels)
-        for w in (self.playback, self.opto or QtWidgets.QWidget(), self.optics, self.session, self.devices, self.settings):
+        for w in (self.playback, self.opto or QtWidgets.QWidget(), self.optics, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -276,6 +280,7 @@ class TwoPhotonWindow(BaseWindow):
                 p.set_region(scan.shown)
             self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
             self.rois.set_layers(scan.layers)
+            self.psf.show_scan(scan)
             if self.opto:
                 self.opto.show_scan(scan)
             size = plan.rounds * scan.layers * scan.frame_bytes * scan.channels
@@ -283,7 +288,7 @@ class TwoPhotonWindow(BaseWindow):
             self._load = (size, rate)
             self.size_label.setText(f"{size / 1e9:.2f} GB, {rate / 1e6:.0f} MB/s" if plan.rounds else "")
             running = (self.engine.job or {}).get("scan")
-            if self.engine.state == "live" and running is not None and running != scan and not self.draw_btn.isChecked() \
+            if self.engine.state == "live" and running is not None and running != scan and running.zoom == 1 and not self.draw_btn.isChecked() \
                     and not self.engine.head.busy:
                 self._live_pending = True  # the running one has the old region
                 self.engine.stop()
@@ -347,7 +352,7 @@ class TwoPhotonWindow(BaseWindow):
         self.thumb.feed_from(next((p for p in self.panels if not p.isHidden()), self.panels[0]), self.panels)
 
     def _update_colors(self):
-        for p in self.panels + (self.opto.images if self.opto else []):
+        for p in self.panels + (self.opto.images if self.opto else []) + [self.psf.image]:
             p.set_color(theme.channel_color(self.cfg, p.channel))
         self.playback.update_colors()
 
@@ -375,6 +380,8 @@ class TwoPhotonWindow(BaseWindow):
             self.devices.update_log()
         elif PAGES[i] == "Opto stimulation" and self.opto:
             self.opto.check()  # the length of the recording may have changed
+        elif PAGES[i] == "PSF":
+            self.psf.refresh()
         elif PAGES[i] == "Session":
             self.session.refresh()
 
@@ -441,7 +448,10 @@ class TwoPhotonWindow(BaseWindow):
         running = (self.engine.job or {}).get("scan")
         for i, p in enumerate(self.panels):
             got = self.engine.latest_frame(i)
-            if got is not None and running is not None and got[0].shape == running.shape:
+            if got is None or running is None or got[0].shape != running.shape:
+                continue
+            self.psf.add_frame(got[0][running.flyback_lines:], running.shown, got[1], i)
+            if running.zoom == 1:  # the small field for beads is only for the PSF page
                 p.show_live(got[0][running.flyback_lines:], running.shown, got[1], shown=not self.rois.ref_btn.isChecked())
                 if self.opto:
                     self.opto.add_frame(*p.live, 1, got[1], True, k=i)
@@ -452,12 +462,12 @@ class TwoPhotonWindow(BaseWindow):
                 w.update_state()
             if self.opto:
                 self.opto.update_state()
+            self.psf.update_state()
             if self.pages.currentIndex() == PAGES.index("Optics"):
                 self.optics.update_live(self.engine.light_state())
         possible = state == "idle" and self._scan is not None
         self.live_btn.setEnabled(possible)
-        self.rec_btn.setEnabled(state in ("idle", "live") and bool(self._plan and not self._plan.errors) and not self.engine.finder.busy
-                                and not self.engine.head.busy)
+        self.rec_btn.setEnabled(state in ("idle", "live") and bool(self._plan and not self._plan.errors) and not self.engine.busy_with)
         self.stop_btn.setEnabled(state in ("live", "recording"))
         for w in (self.draw_btn, self.full_btn, self.folder):
             w.setEnabled(state != "recording")
@@ -525,6 +535,8 @@ class TwoPhotonWindow(BaseWindow):
     def _update_header(self, state):
         kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"), "starting": ("idle", "Starting"),
                  "idle": self._final or ("idle", "Idle")}
+        if self.engine.psf.busy:
+            kinds["live"] = ("active", "Measuring the PSF")
         if state == "recording" and self.engine.job["plan"].uses_z and not self.engine.progress.get("saving"):
             kinds["recording"] = ("active", "Recording, moving to the next depth")
         self._show_state(*kinds[state])
