@@ -179,3 +179,10 @@ QMenu { border: 1px solid $border; }
 QMenu::item { padding: 6px 20px; }
 QMenu::item:selected, QMenuBar::item:selected { background-color: $accent; color: $on_accent; }
 QStatusBar { color: $text_secondary; font-size: ${font_small}px; }
+
+/* The arrow of a button with a menu: the same place in every Qt version */
+QPushButton::menu-indicator {
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    right: 6px;
+}
