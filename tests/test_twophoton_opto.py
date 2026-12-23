@@ -251,6 +251,24 @@ def test_board_closes_the_shutter_before_the_beam_stands_still(cfg, monkeypatch)
     assert board.levels["Dev2/port0/line1"] is False and any(e[0] == "add_ao_voltage_chan" for e in board.log) and not s.connected
 
 
+def test_resonant_scanner_stays_on_until_the_end(cfg, monkeypatch):
+    """The animal must not hear when a scan starts."""
+    from pyris.drivers.scanner.ni_resonant import NiResonant
+    from pyris.engine.twophoton.scan import make_plan
+    Board(monkeypatch)
+    volts, write = [], NiResonant._volts
+    monkeypatch.setattr(NiResonant, "_volts", lambda self, names, values: volts.append(dict(zip(names, values))) or write(self, names, values))
+    s = scanner(cfg)
+    assert volts[-1] == {"resonant_amplitude": 0.0}
+    volts.clear()
+    for _ in range(2):
+        s.start(make_plan(cfg))
+        s.stop()
+    assert [v["resonant_amplitude"] for v in volts if "resonant_amplitude" in v] == [4.5]  # once, not at every start and stop
+    s.close()
+    assert volts[-1] == {"resonant_amplitude": 0.0}
+
+
 @pytest.fixture
 def engine(tmp_path):
     e = TwoPhotonEngine(make(tmp_path))

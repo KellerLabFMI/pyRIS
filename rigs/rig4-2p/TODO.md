@@ -33,17 +33,19 @@ refuses to guess: the device then stays "not found", with the missing setting in
       the upper ends of Iris' automatic contrast (channel 1, 2; 2026-12-23)
 - [x] First test of the card, without light: `tools/card_test.py`, 2026-12-23. 496 frames in 10 s, 60.12 per second. The dark frame had noise in both
       channels, in channel 2 about twice that of channel 1
-- [ ] The first frame came 1.79 s after the start of the card, which was right after the scanner was turned on. If it is the scanner that needs this
-      long, `scanner.resonant_start_ms` (500) is too short. Try: scanner on, wait 5 s, then start the card
+- [ ] The first frame came 1.79 s after the start of the FPGA card. It is as long in Iris (Georg). Shorten it later: a smaller `digitizer.startup_delay`, or
+      a card that runs on between scans. Do line pulses come before the first frame? If not, the y galvo stands still so long
+- [ ] First image: `tools/image_test.py` on a fluorescent slide, compared with Iris
 - [x] Line pulses (`scanner.line_clock_in`): /Dev2/PFI0 has one per line (24038 per second). PFI1 and PFI2 have one per period (12018 each); Iris
       connects them inside the board, for the flicker
-- [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and
-      the lines it needs to fly back (`scan.flyback_lines`)
+- [ ] Lines that the y galvo needs to fly back (`scan.flyback_lines`). Iris goes from -1.75 V up to 1.72 V, and back within the last 4 lines of a frame
+      (`AO_LineFrame.vi`); pyRIS goes from -1.75 to 1.75 V and takes the first 14 lines for the way back
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
       free counters (`scanner.opto_counters`) for light in the turn-round only. The present
       auxiliary program gives its opto signal on Dev2/ao3
-- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Is the amplitude of the present
-      program the way from the first to the last layer, as pyRIS takes it? Its code does not say. It has no offset
+- [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Iris does not make steps: it moves the
+      piezo steadily through all layers and back within the last 150 lines (`AO_LineFrame.vi`), so its images are tilted in z. pyRIS stands still at each
+      layer. To be decided which one is wanted
 - [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
       (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
@@ -58,8 +60,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Play of the stage: the last part of a go-to (`stage.backlash_um`, now 10 µm) has to be longer. And does coarse z count
       right after a long way up and down? If not, a kept z is wrong by as much
 - [ ] Power meter on Dev2/ai0 and the dark trigger on Dev2/ai8: are they used?
-- [ ] Piezo amplitude: 11 V in the settings file of 2026-12-23. pyRIS refuses more than `piezo.limit_v` (10 V), so 8 V stays until it is known
-      what these volts mean in Iris
+- [ ] Piezo amplitude: 11 V in the settings file of 2026-12-23. With its steady movement this is at most 9.97 V, and
+      the layers are 2.75 V apart; in pyRIS that distance is an amplitude of 8.25 V with 4 layers
 
 **To check with the real devices**
 
@@ -81,7 +83,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
       `current_stack_id_file` (json) and stack IDs from the lab's new folder
 
-- [ ] `scanner.resonant_start_ms` (500, a guess): how long the resonant scanner needs to swing fully, before the shutter opens
+- [ ] `scanner.resonant_start_ms` (500, a guess): how long the resonant scanner needs to swing fully when it is turned on
 - [ ] `scanner.shutter_open_ms` (20, a guess): how long the blade needs to open and to close
 - [ ] NI board: a digital line set by software (shutter) works while another line of the same port is clocked (opto pulses)
 - [ ] MCM5000: a new target while an axis still moves is accepted

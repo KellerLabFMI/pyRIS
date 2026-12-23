@@ -278,9 +278,14 @@ class Run:
         self.display.start()
         self.digitizer.pulses = self.job.get("pulses")
         self.scanner.start(self.plan, self.job.get("pulses"))
-        self.scanner.set_shutter(True)
         self.digitizer.set_line_offset(self.job.get("line_offset", 0))
+        wait = float(self.scanner.cfg["digitizer"]["shutter_after_ms"]) / 1000
+        if not wait:
+            self.scanner.set_shutter(True)
         self.digitizer.start(self.plan)
+        if wait:  # the card gives no line pulse yet, so the beam would stand on one line of the sample
+            time.sleep(wait)
+            self.scanner.set_shutter(True)
         self._last = time.monotonic()
 
     def arm(self, s: dict) -> None:

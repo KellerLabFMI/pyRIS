@@ -413,7 +413,7 @@ def test_fpga_is_reset_before_its_registers_are_written_and_a_full_buffer_ends_t
     cfg = make(tmp_path)
     cfg["acquisition"]["roi"] = None
     (tmp_path / "bit").write_text("")
-    cfg["digitizer"].update(bitfile=str(tmp_path / "bit"), signature="S", packing="interleaved", cosine=[1], sine=[1])
+    cfg["digitizer"].update(bitfile=str(tmp_path / "bit"), signature="S", packing="interleaved", cosine=[1], sine=[1], data_scaling=1)
     from pyris.drivers.digitizer.iris_fpga import IrisFpga
     d, plan = IrisFpga(cfg), make_plan(cfg)
     d.open()

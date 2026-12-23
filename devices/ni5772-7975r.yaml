@@ -13,6 +13,7 @@ settings:
     samples_per_pixel: 4  # of the clock of the FPGA program, 4 samples of the 5772 each
     sample_rate_mhz: 200.0  # of that clock
     startup_delay: 7552000
+    shutter_after_ms: 1500  # its first frame comes 1.8 s after the start (rig4, 2026-12-23). Iris also waits 1.5 s (CRS.shutterdelay)
     data_scaling: 1000  # Iris divides by it ("data scaling" in D_FPGA_5772_2ch.vi), so that the pixels fit into 16 bit
     # 100 cos and 100 sin of 2 pi 3.01 i / 32, i = 0 to 31 (ComputeCoeffcients.vi)
     cosine: [100, 83, 38, -20, -71, -98, -92, -54, 2, 57, 93, 98, 69, 17, -41, -85, -100, -81, -35, 23, 73, 99, 91, 52, -5, -60, -94, -97, -67, -14, 44, 86]

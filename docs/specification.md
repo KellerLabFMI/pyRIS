@@ -543,6 +543,13 @@ most 2 waited, and every 7th frame compared bit by bit with what the digitizer h
 and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both
 setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
 
+**The resonant scanner stays on.** The first scan turns it on; it goes off when the program closes, not between scans. So the animal does not
+hear when a scan starts, and the scanner is warm. A control of its own in the window is still to come.
+
+**Start of a scan.** The first frame comes 1.8 s after the start of the FPGA card (rig4, 2026-12-23), and until then the y galvo most likely gets
+no line pulse. The shutter therefore opens `digitizer.shutter_after_ms` (1500, as in Iris) after that start: the beam must not stand on one line of
+the sample. How to shorten the 1.8 s is open: a smaller `startup_delay`, or a card that runs on between scans.
+
 **Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
 program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
 `pyris.flyback_lines` are shown whole.
@@ -743,7 +750,7 @@ Each measurement is a folder with `psf.json`; the log is read from these files, 
 and stays. `_acq.json` names the newest usable one within 20 nm of the wavelength of the recording, else the newest one, with its age in days.
 
 **Safety.** On stop, error and close: shutter closed first; the beam moves on until the blade is closed (`scanner.shutter_open_ms`), then
-the galvo is parked. A step that fails does not keep the others from being done (`devices.do_all`). On close also: laser shutter closed, power 0, PMTs off
+the y galvo is parked; the resonant scanner goes off only on close. A step that fails does not keep the others from being done (`devices.do_all`). On close also: laser shutter closed, power 0, PMTs off
 with gain 0, opto laser off, stage stopped. PMTs stay off at the start.
 
 What can fail, and what then happens (`tests/test_twophoton_faults.py`):

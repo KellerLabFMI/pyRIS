@@ -1,0 +1,71 @@
+"""tools/image_test.py with simulated devices: what it saves, and that the shutter and the PMTs are off afterwards."""
+
+import importlib.util
+
+import numpy as np
+import pytest
+
+from pyris.drivers.detector.simulated import SimulatedDetector
+from pyris.drivers.digitizer.simulated import SimulatedDigitizer
+from pyris.drivers.scanner.simulated import SimulatedScanner
+from pyris.engine.config import REPO_ROOT
+from pyris.engine.twophoton.devices import WORLD
+
+
+@pytest.fixture
+def tool(monkeypatch):
+    spec = importlib.util.spec_from_file_location("image_test", REPO_ROOT / "tools" / "image_test.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    world = module.world = np.zeros(len(WORLD))
+    world[WORLD.index("power")] = 20
+    log = module.log = []
+
+    def simulated(kind, name):
+        class Device(kind):
+            def __init__(self, cfg):
+                cfg["simulation"]["speed"] = 5
+                super().__init__(cfg, world)
+
+            def _tell(self, **values):
+                log.append(values)
+                super()._tell(**values)
+        monkeypatch.setattr(module, name, Device)
+    for kind, name in ((SimulatedScanner, "NiResonant"), (SimulatedDigitizer, "IrisFpga"), (SimulatedDetector, "NiPmt")):
+        simulated(kind, name)
+    monkeypatch.setattr(module, "SETTLE_FRAMES", 3)
+    monkeypatch.setattr("builtins.input", lambda text: "yes")
+    return module
+
+
+def is_dark(tool):
+    return all(tool.world[WORLD.index(k)] == 0 for k in ("shutter", "on0", "on1", "gain0", "gain1"))
+
+
+def test_images_are_saved_and_all_is_off(tool, tmp_path):
+    assert tool.main(["rig4-2p", "none", "--gain", "50", "--frames", "10", "--folder", str(tmp_path)]) == 0
+    saved = np.load(next(tmp_path.glob("*.npz")))
+    assert set(saved) == {"pmts_off", "pmts_on", "image"} and saved["image"].shape == (2, 400, 750)
+    assert saved["image"].std() > 2 * saved["pmts_on"].std() and len(list(tmp_path.glob("*.png"))) == 2
+    assert "OK: 0 frames were lost" in next(tmp_path.glob("*.txt")).read_text(encoding="utf-8")
+    first_open = tool.log.index({"shutter": True})
+    assert {"on0": True} in tool.log[:first_open] and is_dark(tool)
+
+
+def test_all_is_off_after_an_error(tool, tmp_path, monkeypatch):
+    read, n = tool.IrisFpga.read, []
+
+    def fails(self, timeout_s):
+        n.append(1)
+        if tool.world[WORLD.index("shutter")]:
+            raise RuntimeError("card gone")
+        return read(self, timeout_s)
+    monkeypatch.setattr(tool.IrisFpga, "read", fails)
+    assert tool.main(["rig4-2p", "none", "--gain", "50", "--frames", "10", "--folder", str(tmp_path)]) == 1
+    assert {"shutter": True} in tool.log and is_dark(tool) and not list(tmp_path.glob("*.npz"))
+
+
+def test_too_much_gain_is_refused(tool, tmp_path):
+    with pytest.raises(ValueError, match="outside"):
+        tool.main(["rig4-2p", "none", "--gain", "95", "--folder", str(tmp_path)])
+    assert not tool.log
