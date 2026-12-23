@@ -85,8 +85,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
       `current_stack_id_file` (json) and stack IDs from the lab's new folder
 
-- [ ] `stack_id_folder`: `StackIDs` on the lab's NAS. Look at what is in it before pyRIS writes there, then enter it; until then
-      pyRIS uses test numbers. The first number is 350000 (Georg)
+- [ ] `stack_id_folder`: `StackIDs` on the lab's NAS. It is empty (2026-12-23), the first number is 350000. Enter it when the full setup
+      passed its tests; until then pyRIS uses test numbers
 - [ ] `scanner.resonant_start_ms` (500, a guess): how long the resonant scanner needs to swing fully when it is turned on
 - [ ] `scanner.shutter_open_ms` (20, a guess): how long the blade needs to open and to close
 - [ ] NI board: a digital line set by software (shutter) works while another line of the same port is clocked (opto pulses)
