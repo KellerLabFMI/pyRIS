@@ -3,6 +3,7 @@
 import json
 import os
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -481,11 +482,15 @@ def test_window(tmp_path, rig):
         (on, _), (off, _) = w.laser.pmts
         until(lambda: on.lit)
         assert fill(on) == COLOR["ok"] and fill(off) == COLOR["control"] and off.text() == "PMT 2 (ch610) off"
-        link = e.links["detector"]
-        driver, link.driver = link.driver, None
+        class Unplugged:  # the engine as the panel sees it without the PMTs; the real one keeps its device
+            links = {**e.links, "detector": SimpleNamespace(connected=False, state={})}
+
+            def __getattr__(self, name):
+                return getattr(e, name)
+        w.laser.engine = Unplugged()
         w.laser.update_state()
         assert not on.lit and fill(on) != COLOR["ok"] and on.text() == "PMT 1 (ch525)"
-        link.driver = driver
+        w.laser.engine = e
         w.laser.update_state()
         assert w.laser.pmts[0][0].text() == "PMT 1 (ch525) on" and w.panels[1].title.text() == "PMT 2 (ch610)"
         w.settings.nav.setCurrentRow([s[0] for s in w.settings.sections].index("Detectors"))
