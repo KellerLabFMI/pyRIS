@@ -567,7 +567,10 @@ stop it goes back to the first layer. `piezo.um_per_v` is only for showing µm. 
 whole way, too, is an assumption.
 
 **FPGA card.** The values that belong to a bitfile are in `devices/ni5772-*.yaml` with its signature; another bitfile is refused. They
-were read from the source of Iris (r289, June 2020), and nothing was measured on a card. The program counts in cycles of the 200 MHz
+were read from the source of Iris (r289, June 2020; for rig4 the files of its PC). On the card of rig4, dark frames came at 60.12 per
+second (2026-12-23, 60 expected); no image was taken yet. The numbers of the FIFO are divided by `digitizer.data_scaling` (1000, as in
+Iris) and rounded to 16 bit; larger ones become 32767. In those dark frames most numbers were 2000 to 30000 before the division, so
+without it even noise is cut off. The program counts in cycles of the 200 MHz
 data clock of the 5772, each with 4 values of the 800 MS/s; these cycles are the "samples" of `start_delay`, `samples_per_pixel` and
 the line offset. 4 of them are a pixel, so 750 pixels take 15.0 µs. That fits the start delay of 2512 (12.6 µs): the image is then in
 the middle of the 41.7 µs of a line. Both channels are always sent, one 32 bit number each, in turn. `tests/test_twophoton_fpga.py`

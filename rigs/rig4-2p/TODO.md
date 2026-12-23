@@ -1,13 +1,13 @@
 # rig4-2p: to do
 
 The two-photon engine and its window work with simulated devices. The drivers for the real ones are written from the
-lab's present program (Iris) and from manuals; **none of them has run on hardware yet**. What the program does not know it
+lab's present program (Iris) and from manuals. **Only the FPGA card and the resonant scanner have run**, in the card test of
+2026-12-23, without light. What the program does not know it
 refuses to guess: the device then stays "not found", with the missing setting in words.
 
 **To confirm**
 
-- [ ] Resonant scanner: 12 kHz (follows from the 60 Hz frame rate that was given). Compare the rate with the real line trigger
-      (`scan.resonance_hz`)
+- [x] Resonant scanner: 12 kHz. The card test counted 12018 periods and 24038 lines per second (2026-12-23)
 - [ ] Imaging laser: Mai Tai or InSight. Either is found by itself, only its port is needed (`imaging_laser.com_port`)
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
 - [ ] Opto laser: its answer to `*IDN?` has to contain 637 (`devices/obis-637.yaml`), and its TTL input has to be in use
@@ -24,11 +24,13 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 - [ ] FPGA (PXIe-7975R with NI 5772): whether the licence of the bitfile (CC BY-SA 3.0) and its authors allow its use here. The bitfile is on the PC in
       `C:\Code\IrisOLD\FPGA Bitfiles`; the one ending in v0 is the one in use (signature in `devices/`)
-- [ ] FPGA: packing, samples per pixel, start-up delay and filter were read from the source of Iris, not measured
-- [ ] First test of the card, without light: `tools/card_test.py`. It opens the card, takes frames with the resonant scanner on, and counts the
-      pulses on PFI0, PFI1 and PFI2 (`scanner.line_clock_in`)
-- [ ] Line pulses (`scanner.line_clock_in`): /Dev2/PFI0 in the settings file. Iris also connects /Dev2/PFI2 to /Dev2/PFI1 inside the board, for
-      the flicker. Compare with the pulses that the card test counts
+- [ ] FPGA: packing, samples per pixel, start-up delay, filter and `digitizer.data_scaling` (1000) were read from the source of Iris. Compare an
+      image, and its brightness, with one of Iris
+- [x] First test of the card, without light: `tools/card_test.py`, 2026-12-23. 496 frames in 10 s, 60.12 per second. The dark frame had noise in both
+      channels, in channel 2 about twice that of channel 1
+- [ ] In that test the frames began about 1.7 s after the start (496 frames are 8.25 s). Why, and is it the same in Iris?
+- [x] Line pulses (`scanner.line_clock_in`): /Dev2/PFI0 has one per line (24038 per second). PFI1 and PFI2 have one per period (12018 each); Iris
+      connects them inside the board, for the flicker
 - [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and
       the lines it needs to fly back (`scan.flyback_lines`)
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two

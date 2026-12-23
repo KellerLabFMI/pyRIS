@@ -30,7 +30,7 @@ def config(rig):
 @pytest.mark.parametrize("rig", CARDS)
 def test_values_of_the_bitfile_are_complete(rig):
     d = config(rig)["digitizer"]
-    assert d["packing"] == "interleaved" and d["samples_per_pixel"] * 4 == 16  # values of the 5772 in a pixel
+    assert d["data_scaling"] == 1000 and d["packing"] == "interleaved" and d["samples_per_pixel"] * 4 == 16  # values of the 5772 in a pixel
     phase = [2 * math.pi * 3.01 * i / 32 for i in range(32)]
     assert d["cosine"] == [round(100 * math.cos(p)) for p in phase] and d["sine"] == [round(100 * math.sin(p)) for p in phase]
 
@@ -47,7 +47,7 @@ class Library:
     """Stands for NiFpga.dll: notes what is written and gives counting numbers."""
 
     def __init__(self):
-        self.calls, self.n = [], 0
+        self.calls, self.n, self.factor = [], 0, 1000
 
     def __getattr__(self, name):
         return self[name]
@@ -58,7 +58,7 @@ class Library:
             if name == "ConfigureFifo2":
                 args[3].value = args[2]
             if name.startswith("ReadFifo"):
-                np.frombuffer(args[2], np.int32)[:] = np.arange(self.n, self.n + args[3]) % 30000
+                np.frombuffer(args[2], np.int32)[:] = np.arange(self.n, self.n + args[3]) % 30000 * self.factor
                 self.n += args[3]
                 args[5].value = 0
         return call
@@ -107,6 +107,13 @@ def test_driver_fits_the_real_bitfile(rig, channels, monkeypatch):
         if channels == 2:
             assert frame[1, 0, 0] == first + 1
     assert ctypes.sizeof(d.fifo._ctype_type) == 4
+    library.n, library.factor = 0, 500  # rounded as LabVIEW does: 0.5 to 0, 1.5 to 2
+    assert d.read(0.1)[1][0, 0, :4].tolist() == [0, 1, 2, 3]
+    if channels == 2:
+        library.n = 0
+        assert d.read(0.1)[1][1, 0, :4].tolist() == [0, 2, 2, 4]
+    library.n, library.factor = 0, 60000  # limited, not wrapped round
+    assert d.read(0.1)[1].max() == 32767 and d.read(0.1)[1].min() >= 0
     d.close()
 
 

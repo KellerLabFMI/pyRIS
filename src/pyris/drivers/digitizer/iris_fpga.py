@@ -3,14 +3,16 @@
 The FPGA program (bitfile) turns the 800 MS/s signal into pixels: it waits for the line trigger of the scanner, sums
 samples_per_pixel samples through its 80 MHz filter for each pixel, and puts the lines of both directions into a FIFO. It
 also makes the line pulse that clocks the galvo. Its samples are cycles of its 200 MHz clock; in each, 4 values arrive.
-It always sends both channels, also when only one is wanted.
+It always sends both channels, also when only one is wanted. Its 32 bit numbers are divided by digitizer.data_scaling, as the present
+software does; without this most of them do not fit into the 16 bit of a pixel.
 
 The bitfile is not part of this repository (its licence has to be cleared); digitizer.bitfile is its path on the PC.
 What the bitfile does not say about itself has to be entered: how two channels share the 32 bit FIFO (digitizer.packing)
 and the coefficients of the filter. They are in devices/, next to the signature of the bitfile that they belong to. Without
 them the driver refuses to open.
 
-Written from the names of its registers and the source of the present software (r289), not yet run on a card. CHECK every line there.
+Written from the names of its registers and the source of the present software. On the card of rig4 it took dark frames at the
+expected rate (2026-12-23); an image was not yet compared with one of the present software. CHECK: still open on the rig.
 """
 
 import ctypes
@@ -33,9 +35,11 @@ class IrisFpga(Digitizer):
         self.running = False
 
     def open(self):
-        self.need(self.d, "digitizer", "resource", "bitfile", "signature", "packing", "cosine", "sine")
+        self.need(self.d, "digitizer", "resource", "bitfile", "signature", "packing", "cosine", "sine", "data_scaling")
         if self.d["packing"] not in ("interleaved", "two_int16"):
             raise RuntimeError("digitizer.packing has to be interleaved or two_int16.")
+        if not self.d["data_scaling"] > 0:
+            raise RuntimeError("digitizer.data_scaling has to be larger than 0.")
         if not Path(self.d["bitfile"]).exists():
             raise RuntimeError(f"There is no bitfile {self.d['bitfile']}.")
         try:
@@ -108,6 +112,7 @@ class IrisFpga(Digitizer):
         if self.d["packing"] == "two_int16":
             lines = data.astype("<i4").view("<i2").reshape(h, w, 2).transpose(2, 0, 1)[:c]
         else:
+            data = np.rint(data.astype(np.float32) / np.float32(self.d["data_scaling"]))  # as LabVIEW: single, half to even, limited
             lines = np.clip(data, -32768, 32767).astype(np.int16).reshape(h, w, self.CHANNELS).transpose(2, 0, 1)[:c]
         i, self.n = self.n, self.n + 1
         return i, turn_lines(lines, i * h)

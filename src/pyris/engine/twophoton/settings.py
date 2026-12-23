@@ -72,6 +72,7 @@ TWOPHOTON: dict = {
         "samples_per_pixel": 4,
         "sample_rate_mhz": 200.0,
         "startup_delay": None,  # register StartupDelay; None: left as the bitfile has it
+        "data_scaling": None,  # the numbers of the FIFO are divided by this before they become 16 bit pixels
         "packing": "",  # interleaved | two_int16: how the FPGA puts its two channels into its 32 bit FIFO
         "cosine": [],  # coefficients of the 80 MHz filter
         "sine": [],
