@@ -169,12 +169,14 @@ class TwoPhotonWindow(BaseWindow):
         rl.addWidget(self.locations, 1)
         row.addWidget(right_scroll)
 
-        self.show_boxes = {}
+        self.save_boxes = {}
+        self._marked = None  # what the images say about channels that are not recorded
         for k, p in enumerate(self.panels):
-            cb = self.show_boxes[p.channel] = QtWidgets.QCheckBox(pmt_name(self.cfg, k))
-            cb.setChecked(True)
-            cb.setToolTip("Show this channel (display only, the recording keeps every channel)")
-            cb.toggled.connect(self._apply_show)
+            cb = self.save_boxes[p.channel] = QtWidgets.QCheckBox(f"Record {pmt_name(self.cfg, k)}")
+            cb.setChecked(True)  # at every start, so that no channel is missed by accident
+            cb.setToolTip("Save this channel when you record. Without the tick it is shown but gets no file. "
+                          "It cannot be changed during a recording.")
+            cb.toggled.connect(self._saving_changed)
             self.show_row.addWidget(cb)
         self.overlay_btn = QtWidgets.QPushButton("Overlay")
         self.overlay_btn.setCheckable(True)
@@ -311,8 +313,8 @@ class TwoPhotonWindow(BaseWindow):
             self.psf.show_scan(scan)
             if self.opto:
                 self.opto.show_scan(scan)
-            size = plan.rounds * scan.layers * scan.frame_bytes * scan.channels
-            rate = scan.frame_rate_hz * scan.frame_bytes * scan.channels
+            size = self.engine.bytes_of(scan, plan)
+            rate = scan.frame_rate_hz * scan.frame_bytes * len(self.engine.saved_channels)
             self._load = (size, rate)
             self._show_size()
             running = (self.engine.job or {}).get("scan")
@@ -397,23 +399,37 @@ class TwoPhotonWindow(BaseWindow):
         self._settings_changed()
 
     # ------------------------------------------------------------------ display
+    def _saving_changed(self, *_):
+        """Which channels the next recording has."""
+        self.engine.saved_channels = [c for c, b in self.save_boxes.items() if b.isChecked()]
+        self._mark_unsaved()
+        self._settings_changed()  # size and data rate
+
+    def _mark_unsaved(self):
+        """Says in the image which channel is not recorded."""
+        over = self.overlay_btn.isChecked()
+        words = "Not recording" if self.engine.state == "recording" else "Will not be recorded"
+        off = [not b.isChecked() for b in self.save_boxes.values()]
+        if (over, words, off) == self._marked:
+            return
+        self._marked = (over, words, off)
+        names = [pmt_name(self.cfg, k) for k in range(len(self.panels))]
+        for k, p in enumerate(self.panels):
+            # one image of all channels: named in the first one; the frame would say that nothing is recorded
+            which = [n for n, x in zip(names, off) if x] if over and k == 0 else [names[k]] if off[k] and not over else []
+            p.set_mark(f"{words}: {', '.join(which)}" if which else "", frame=not over or all(off))
+
     def _apply_show(self, *_):
-        """Which channels are shown, and whether in one image. One alone is never laid over anything."""
-        self.cfg["display"]["overlay"] = self.overlay_btn.isChecked()
-        self.overlay_btn.setEnabled(all(b.isChecked() for b in self.show_boxes.values()))
-        over = self.overlay_btn.isChecked() and self.overlay_btn.isEnabled()
+        """The channels side by side or in one image."""
+        over = self.cfg["display"]["overlay"] = self.overlay_btn.isChecked()
         for p in self.panels[1:]:
             p.lay_over(self.panels[0]) if over else p.take_back()
         wide = over and not self.detach.is_out(self.panels[0])  # in its own window it has the space there
         self.panels[0].put_image(self.over_box if wide else None)  # below it colour and contrast of every channel
         self.middle.setStretchFactor(self.over_box, int(wide))
         self.middle.setStretchFactor(self.image_box, int(not wide))
-        for p, plot in zip(self.panels, self.traces.plots):
-            on = self.show_boxes[p.channel].isChecked()
-            p.setVisible(on)
-            plot.setVisible(on)
-        self.engine.shown_channels = [c for c, b in self.show_boxes.items() if b.isChecked()]
-        self.thumb.feed_from(next((p for p in self.panels if not p.isHidden()), self.panels[0]), self.panels)
+        self._mark_unsaved()
+        self.thumb.feed_from(self.panels[0], self.panels)
 
     def _update_colors(self):
         for p in self.panels + (self.opto.images if self.opto else []) + [self.psf.image]:
@@ -548,8 +564,9 @@ class TwoPhotonWindow(BaseWindow):
         self.rec_btn.setEnabled(state in ("idle", "live") and not self.engine.busy_with and
                                 (self.tour.ready if self.acq.across.isChecked() else bool(self._plan and not self._plan.errors)))
         self.stop_btn.setEnabled(state in ("live", "recording") or touring)
-        for w in (self.draw_btn, self.full_btn, self.folder):
+        for w in (self.draw_btn, self.full_btn, self.folder, *self.save_boxes.values()):
             w.setEnabled(state != "recording" and not touring)
+        self._mark_unsaved()
         if state == "idle" and before in ("idle", "live"):
             if self._record_pending:
                 self._record_pending = self._live_pending = False

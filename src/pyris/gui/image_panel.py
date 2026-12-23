@@ -410,6 +410,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb.invertY(True)
         self.img = pg.ImageItem()
         self.vb.addItem(self.img)
+        self.mark = None  # set_mark
         self.flip = (False, False)
         self._shown_in = self.vb  # another panel's after lay_over
         # contrast: a low strip under the image, so that the image keeps the whole width, or a column beside it
@@ -525,6 +526,23 @@ class ImagePanel(QtWidgets.QWidget):
         if self.corner is not None:
             self.corner.set_flip(*self.flip)
         self._place_labels()
+
+    def set_mark(self, words: str = "", frame: bool = True):
+        """Words that cannot be overlooked in the upper left corner of the image, with a frame around it; "" for none."""
+        if self.mark is not None:
+            self.vb.scene().removeItem(self.mark)
+            self.mark = None
+        color = theme.COLOR["warning"]
+        self.vb.setBorder(pg.mkPen(color, width=4) if words and frame else None)
+        if words:
+            self.mark = pg.TextItem(words, color=color, fill=theme.COLOR["window"], border=pg.mkPen(color, width=1))
+            font = self.font()
+            font.setBold(True)
+            font.setPixelSize(round(1.4 * theme.SIZE["font_title"]))
+            self.mark.setFont(font)
+            self.mark.setParentItem(self.vb)  # not in the image: it stays in the corner, also when flipped or zoomed
+            self.mark.setPos(10, 10)
+            self.mark.setZValue(2000)
 
     def set_field(self, field):
         """(x0, y0, width, height): all that can be seen, if that is less than the sensor_size."""

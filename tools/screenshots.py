@@ -659,10 +659,10 @@ def twophoton_images(shots: Path) -> None:
         pump(2)
         p.shot("twophoton_live_overlay")
         w.overlay_btn.click()
-        w.show_boxes["ch610"].click()
+        w.save_boxes["ch610"].click()
         pump(1)
-        p.shot("twophoton_live_one_channel")
-        w.show_boxes["ch610"].click()
+        p.shot("twophoton_live_one_not_recorded")
+        w.save_boxes["ch610"].click()
         p.shot("twophoton_stage_panel", w.stage)
         e.cfg["display"]["flip_x"] = True  # as with Apply in the settings, but kept nowhere
         w._update_flip()

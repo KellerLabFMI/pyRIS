@@ -328,6 +328,10 @@ def test_reference_is_found_again_and_the_other_places_with_it(tmp_path):
         f.move()
         until(e, lambda: not f.busy)
         assert f.result.remaining and max(abs(v) for v in f.result.move.values()) < 0.3
+        f.file["images"].pop("ch610")  # as in a recording without this channel
+        f.measure(0)
+        until(e, lambda: not f.busy)
+        assert not f.error and f.result.clear and max(abs(v) for v in f.result.move.values()) < 0.5
         # far away it says that this is not the place
         e.go({"x": 700.0, "y": 500.0})
         until(e, stands_at(e, x=700, y=500))
@@ -390,9 +394,10 @@ def test_window(tmp_path, rig):
         # both channels in one image, and back
         w.overlay_btn.click()
         assert e.cfg["display"]["overlay"] and not w.panels[1].glw.isVisible()
-        w.show_boxes["ch610"].click()
-        assert not w.overlay_btn.isEnabled() and w.panels[1]._shown_in is w.panels[1].vb
-        w.show_boxes["ch610"].click()
+        w.save_boxes["ch610"].click()  # said in the one image that there is
+        assert "PMT 2 (ch610)" in w.panels[0].mark.toPlainText() and w.panels[1].mark is None
+        w.save_boxes["ch610"].click()
+        assert w.panels[0].mark is None and e.saved_channels == ["ch525", "ch610"]
         w.overlay_btn.click()
         assert w.panels[1].glw.isVisible() and not e.cfg["display"]["overlay"]
         # every arrow of the stage moves its axis by one step
@@ -511,8 +516,7 @@ def test_window(tmp_path, rig):
         app.processEvents()
 
 
-def test_playback_opens_with_the_channels_that_were_shown(tmp_path):
-    """A channel ticked off on Acquire is recorded all the same; Playback hides it until it is ticked there."""
+def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
     from PySide6 import QtWidgets
 
     from labstyle import apply_style
@@ -529,48 +533,57 @@ def test_playback_opens_with_the_channels_that_were_shown(tmp_path):
             assert time.time() - t < seconds, e.log
             app.processEvents()
             time.sleep(0.005)
-
-    def record():
-        e.last_result = None
-        w.nav.setCurrentRow(0)
-        until(w.rec_btn.isEnabled)
-        w.rec_btn.click()
-        until(lambda: e.last_result is not None and e.state == "idle")
-        base = details(e)["base"]
-        w.nav.setCurrentRow(PAGES.index("Playback"))
-        until(lambda: w.playback._rec is not None and w.playback._rec.base == base and w.playback._frames)
-
-    def shown():
-        p = w.playback
-        images, plots = ([not x.isHidden() for x in xs] for xs in (p.panels, [p.plots[k, "dff"] for k in range(2)]))
-        assert images == plots == [b.isChecked() for b in p.show_boxes]
-        return images
     try:
         until(lambda: e.state == "idle")
+        e.session = {"mouse_id": "M1", "state": "awake"}  # else it asks
         light(e)
-        w.show_boxes["ch610"].click()
-        record()
-        first = w.playback._rec.base
-        assert details(e)["shown_channels"] == ["ch525"]
-        files = sorted(e_folder(e).glob(f"{first}_*.bin"))
-        assert [f.stem.rsplit("_", 1)[1] for f in files] == ["ch525", "ch610"]  # both are saved
-        assert files[0].stat().st_size == files[1].stat().st_size and BinReader(files[1]).frame(0).any()
-        assert shown() == [True, False]
-        w.playback.show_boxes[1].click()
-        assert shown() == [True, True]
-        w.playback.show_boxes[0].click()
-        assert shown() == [False, True] and w.playback.thumb is w.playback.panels[1].thumb
-        w.show_boxes["ch610"].click()
-        record()
-        assert details(e)["shown_channels"] == ["ch525", "ch610"] and shown() == [True, True]
-        # a file from before this entry opens with both
-        path = e_folder(e) / f"{first}_acq.json"
-        meta = json.loads(path.read_text(encoding="utf-8"))
-        del meta["shown_channels"]
-        path.write_text(json.dumps(meta), encoding="utf-8")
-        w.playback.open(str(files[0]))
-        until(lambda: w.playback._rec is not None and w.playback._rec.base == first)
-        assert shown() == [True, True]
+        e.set_gain(0, 40)
+        e.set_gain(1, 60)
+        until(lambda: e.links["detector"].state["gain"] == [40, 60])
+        both = w._load
+        w.save_boxes["ch525"].click()
+        assert w._load == tuple(x / 2 for x in both)
+        assert "Will not be recorded: PMT 1 (ch525)" == w.panels[0].mark.toPlainText() and w.panels[1].mark is None
+        w.panels[0].live = None
+        until(w.rec_btn.isEnabled)
+        w.rec_btn.click()
+        until(lambda: "Not recording" in w.panels[0].mark.toPlainText())
+        assert not any(b.isEnabled() for b in w.save_boxes.values())
+        until(lambda: e.last_result is not None and e.state == "idle")
+        until(lambda: "Will not" in w.panels[0].mark.toPlainText() and w.save_boxes["ch525"].isEnabled())
+        assert w.panels[0].live is not None and w.panels[0].isVisible()  # shown all the same
+        m = details(e)
+        base = m["base"]
+        assert not list(e_folder(e).glob(f"{base}*ch525*"))
+        assert list(m["files"]) == list(m["result"]["channels"]) == ["ch610"] and m["channels_not_recorded"] == ["ch525"]
+        assert m["result"]["problems"] == [] and BinReader(m["files"]["ch610"]).n == m["frames_per_channel"]
+        ini = read_ini(m["files"]["ch610"].replace(".bin", ".ini"))
+        assert float(next(v for k, v in ini.items() if k.endswith("pmt_gain_percent"))) == 60  # its own, not that of PMT 1
+        # the file holds PMT 2: its mean is the reference image of PMT 2
+        images = load_rois(e_folder(e) / f"{base}_rois.json")["images"]
+        frames = BinReader(m["files"]["ch610"])
+        mean = np.mean([frames.frame(i) for i in range(frames.n)], axis=0)[-images["ch610"][0].shape[0]:]
+        assert list(images) == ["ch610"] and np.abs(np.clip(mean, 0, None) - images["ch610"][0]).max() <= 1
+        w.nav.setCurrentRow(PAGES.index("Playback"))
+        until(lambda: w.playback._rec is not None and w.playback._frames)
+        assert [p.title.text() for p in w.playback.panels if not p.isHidden()] == ["ch610"] and not w.playback._rec.problems
+        w.save_boxes["ch610"].click()
+        with pytest.raises(ValueError, match="No channel is ticked"):
+            e.start_recording()
+        assert e.state == "idle"
     finally:
         w.close()
         app.processEvents()
+
+
+def test_every_file_of_a_recording_has_the_ticked_channels(engine):
+    e = engine
+    light(e)
+    e.saved_channels = ["ch610"]
+    e.cfg["storage"]["max_file_min"] = 0.25 / 60  # 0.5 s in two files
+    e.start_recording()
+    e.saved_channels = ["ch525"]  # too late for this one
+    r = e.wait_idle(30)
+    assert r["problems"] == []
+    names = sorted(p.name for p in e_folder(e).glob("*.bin"))
+    assert len(names) == 2 and all(n.endswith("_ch610.bin") for n in names)

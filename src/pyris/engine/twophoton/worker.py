@@ -32,7 +32,8 @@ class BinPreview(Preview):
 
 
 class Writer(threading.Thread):
-    """Writes the frames one after the other into the files of the recording. Each frame: [channel, line, pixel]."""
+    """Writes the frames one after the other into the files of the recording. Each frame: [channel, line, pixel], with all
+    channels; part["channels"] are the numbers of those that have a file."""
 
     PART_WAIT_S = 60  # for the stack ID of the next file
 
@@ -108,8 +109,8 @@ class Writer(threading.Thread):
                 elif part["mean_of"][0] <= n < part["mean_of"][1]:
                     total[n % self.plan.layers] += frame
                     count[n % self.plan.layers] += 1
-                for f, channel in zip(files, frame):
-                    f.write(channel)
+                for f, k in zip(files, part["channels"]):
+                    f.write(frame[k])
                 n += 1
                 self.written += 1
                 if n == part["frames"]:

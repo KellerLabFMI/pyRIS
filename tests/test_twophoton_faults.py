@@ -138,7 +138,7 @@ def test_reference_counts_the_lost_frames_of_its_layer(tmp_path):
     plan, told = make_plan(cfg), {}
     w = worker.Writer(plan, lambda kind, data: told.update({kind: data}))
     w.parts.put({"index": 0, "frames": 8, "mean_of": (0, 8), "bin": [str(tmp_path / f"{c}.bin") for c in "ab"],
-                 "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {}, "time_now": False} for c in "ab"]})
+                 "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {}, "time_now": False} for c in "ab"], "channels": [0, 1]})
     for i in range(8):
         w.put(None if i in (2, 4) else np.full((2, *plan.shape), 10 * (1 + i % 2), np.int16))  # both of the first layer
     w.finish()
@@ -159,7 +159,7 @@ def test_slow_disk_loses_nothing_and_the_screen_waits(tmp_path, monkeypatch):
     plan, n = make_plan(cfg), 150  # they come in 0.75 s, writing takes 1.8 s
     commands, status, steps = queue.Queue(), queue.Queue(), queue.Queue()
     part = {"index": 0, "frames": n, "mean_of": (0, n), "bin": [str(tmp_path / f"{c}.bin") for c in "ab"],
-            "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {}, "time_now": False} for c in "ab"]}
+            "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {}, "time_now": False} for c in "ab"], "channels": [0, 1]}
     commands.put(("start", {"run": 1, "plan": plan, "rounds": n, "part": part,
                             "segment": {"number": 0, "rounds": n, "skip": 0, "not_before": 0}}))
     read = SimulatedDigitizer.read
