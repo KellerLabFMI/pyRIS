@@ -432,6 +432,7 @@ def test_window(tmp_path, rig):
         w.acq.step.setValue(20)
         w.acq.frames.setValue(4)
         assert w._plan.depths == [150, 170, 190] and w._plan.rounds == 12
+        until(w.rec_btn.isEnabled)  # refreshed 30 times a second; off while the range had no stop
         w.rec_btn.click()  # live stops, then the recording starts
         until(lambda: e.last_result is not None and e.state == "idle")
         assert e.last_result["problems"] == [] and not w.problem_text()

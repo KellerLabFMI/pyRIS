@@ -5,7 +5,7 @@
 Run it after every visible change of the GUI. It uses the real window with simulated devices, in the
 folder data/_screenshots (removed at the end): no device, no setting of this PC and no recording is touched.
 All pictures go to data/screenshots, which is not in git; those that the README shows also to docs/screenshots.
-Takes about 3 minutes.
+Takes about 5 minutes.
 """
 
 import os
@@ -555,6 +555,171 @@ def four_setups(shots: Path) -> None:
         pump(0.3)
 
 
+class TwoPhoton:
+    """One start of a two-photon setup with simulated tissue. The mouse may lie a little differently at the next start."""
+
+    def __init__(self, shots: Path, tissue=(0, 0, 0, 0)):
+        from pyris.engine.config import load_config
+        from pyris.engine.twophoton.engine import TwoPhotonEngine
+        from pyris.gui.twophoton.window import TwoPhotonWindow
+        self.shots, work = shots, WORK / "rig2-2p"
+        folder = work.relative_to(ROOT).as_posix()
+        work.mkdir(exist_ok=True)
+        rig = yaml.safe_load((ROOT / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
+        rig.update(save_folder=f"{folder}/data", test_stack_id_folder=f"{folder}/ids", min_free_disk_gb=1,
+                   current_stack_id_file=f"{folder}/current.json", optics_file=f"{folder}/optics.yaml")
+        rig.setdefault("simulation", {})["tissue_at"] = list(tissue)
+        (work / "rig.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
+        cfg = load_config(work / "rig.yaml")
+        cfg["_simulate"] = True
+        self.engine = TwoPhotonEngine(cfg)
+        self.w = w = TwoPhotonWindow(self.engine)
+        w.resize(1920, 1080)
+        w.show()
+        until(lambda: self.engine.state == "idle", "the devices")
+        w.session.mouse.setText("M-0412")
+        w.session.experimenter.setCurrentText("Tester")
+        w.session.project.setText("Test project")
+        w.session.save()
+        w.laser.shutter.click()
+        w.laser.power._box.setValue(15)
+        for on, _gain in w.laser.pmts:
+            on.click()
+
+    def go(self, **place) -> None:
+        self.engine.go(place)
+        until(lambda: all(abs(self.engine.position()[k] - v) < 0.2 for k, v in place.items()), "the stage")
+        pump(0.5)
+
+    def live(self, seconds: float) -> None:
+        self.w._live()
+        until(lambda: self.engine.state == "live", "live view")
+        pump(seconds)
+
+    def record(self, wait: float) -> None:
+        self.w._record()
+        until(lambda: self.engine.state == "recording", "the recording")
+        pump(wait)
+
+    def idle(self) -> None:
+        until(lambda: self.engine.state == "idle", "the end of the run", 120)
+        pump(0.5)
+        if self.engine.last_result and self.engine.last_result["problems"]:
+            raise RuntimeError(self.engine.last_result["problems"])
+
+    def regions_on_cells(self, n: int) -> None:
+        """Circles around the brightest cells of the first image."""
+        image, (x0, y0, _w, _h) = self.w.panels[0].live
+        size = 10  # pixels of a block
+        rows, cols = image.shape[0] // size, image.shape[1] // size
+        left = np.asarray(image[:rows * size, :cols * size], float).reshape(rows, size, cols, size).mean((1, 3))
+        left[:3], left[-3:], left[:, :3], left[:, -3:] = 0, 0, 0, 0
+        for _ in range(n):
+            j, i = np.unravel_index(left.argmax(), left.shape)
+            near = left[j - 2:j + 3, i - 2:i + 3] - left[j - 2:j + 3, i - 2:i + 3].min()
+            dy, dx = (np.sum(near * step) / near.sum() for step in np.mgrid[-2:3, -2:3])
+            x, y = x0 + (i + dx + 0.5) * size, y0 + (j + dy + 0.5) * size
+            self.w.rois._drawn("circle", x, y, x + 18, y)
+            left[max(j - 4, 0):j + 5, max(i - 6, 0):i + 7] = 0
+
+    def page(self, name: str) -> None:
+        from pyris.gui.twophoton.window import PAGES
+        self.w.nav.setCurrentRow(PAGES.index(name))
+        pump(0.6)
+
+    def shot(self, name: str) -> None:
+        pump(0.4)
+        if not self.w.grab().save(str(self.shots / f"{name}.png")):
+            raise OSError(f"{name}.png was not written")
+        print("  ", name, flush=True)
+
+    def close(self) -> None:
+        self.engine.cfg.pop("_profile", None)
+        self.w.close()
+        pump(0.5)
+
+
+def twophoton(shots: Path) -> None:
+    """rig2-2p: recording, z series with both channels in one image, opto stimulation, and a reference found again."""
+    from pyris.engine.opto import make_sequence
+    p = TwoPhoton(shots)
+    try:
+        w, e = p.w, p.engine
+        p.live(2)
+        p.regions_on_cells(5)
+        for x, y, z in ((60, -40, 150), (-50, 45, 185), (0, 0, 150)):
+            p.go(x=float(x), y=float(y), z_fine=float(z))
+            if (x, y) != (0, 0):
+                w.locations._save()
+        w.stage.zero.click()
+        w.acq.duration.setValue(16)
+        p.record(13)
+        p.shot("twophoton_acquire")
+        p.idle()
+        reference = max((WORK / "rig2-2p" / "data").glob("*_rois.json"))
+        p.page("Playback")
+        until(lambda: w.playback._rec is not None and w.playback._rec.movies[0].n > 300, "the recording", 20)
+        w.playback._go(400)
+        pump(4)
+        p.shot("twophoton_playback")
+
+        # a z series with a series at each depth, power and gain following the depth
+        p.page("Acquire")
+        w.acq.types["time_z"].click()
+        w.acq._set_here("start")
+        p.go(z_fine=230.0)
+        w.acq._set_here("stop")
+        w.acq.comp_power.setChecked(True)
+        w.acq.step.setValue(10)
+        w.acq.frames.setValue(20)
+        w.acq.interval.setValue(0)
+        w.acq.repeats.setValue(2)
+        w.overlay_btn.click()
+        p.record(3)
+        p.shot("twophoton_z_series")
+        p.idle()
+        w.overlay_btn.click()
+
+        w.acq.types["time"].click()
+        w.acq.duration.setValue(60)
+        p.go(z_fine=150.0)
+        p.page("Opto stimulation")
+        w.opto.live_btn.click()
+        e.opto_plan.events = make_sequence([], 0, 1, times=[5, 12.5, 20, 31, 44], pulse_ms=15, freq_hz=20, n_pulses=20,
+                                           power_mw=20)
+        w.opto.refresh()
+        pump(3)
+        p.shot("twophoton_opto")
+        w.opto.live_btn.click()
+        p.idle()
+        p.page("Optics")
+        w.optics.show_view(1)
+        p.shot("twophoton_light_path")
+    finally:
+        p.close()
+
+    p = TwoPhoton(shots, tissue=(25, -18, 9, 0))
+    try:
+        w, e = p.w, p.engine
+        p.live(1)
+        w.rois.load(reference)
+        for button in (w.find.calibrate, w.find.measure):
+            until(button.isEnabled, "the button")
+            button.click()
+            until(lambda: e.finder.busy or e.finder.error, "the start")
+            until(lambda: not e.finder.busy, "the reference", 90)
+            if e.finder.error:
+                raise RuntimeError(e.finder.error)
+        if e.finder.result is None or not e.finder.result.clear:
+            raise RuntimeError("the reference was not found")
+        pump(8)
+        p.shot("twophoton_find_reference")
+        w._stop()
+        p.idle()
+    finally:
+        p.close()
+
+
 def shutter(rig: dict) -> None:
     rig["shutters"] = [{"name": "LED shutter", "line": "port0/line7", "mode": "auto", "covers": ["led:0", "led:1"]}]
 
@@ -582,6 +747,8 @@ def main() -> None:
                 p.close()
         print("four_setups", flush=True)
         four_setups(shots)
+        print("twophoton", flush=True)
+        twophoton(shots)
         # only now, when every picture was made
         out.mkdir(parents=True, exist_ok=True)
         new = {f.name for f in shots.glob("*.png")}

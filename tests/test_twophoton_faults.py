@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from pyris import drivers, rigs
+from pyris.drivers.digitizer.simulated import SimulatedDigitizer
 from pyris.engine.config import load_config
 from pyris.engine.twophoton import worker
 from pyris.engine.twophoton.binfile import BinReader
@@ -161,8 +162,14 @@ def test_slow_disk_loses_nothing_and_the_screen_waits(tmp_path, monkeypatch):
             "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {}, "time_now": False} for c in "ab"]}
     commands.put(("start", {"run": 1, "plan": plan, "rounds": n, "part": part,
                             "segment": {"number": 0, "rounds": n, "skip": 0, "not_before": 0}}))
-    commands_after = threading.Timer(0.9, lambda: commands.put(("quit",)))
-    commands_after.start()
+    read = SimulatedDigitizer.read
+
+    def read_then_quit(self, *a):
+        got = read(self, *a)
+        if got is not None and got[0] == n - 1:  # the program is closed as soon as the last frame is there
+            commands.put(("quit",))
+        return got
+    monkeypatch.setattr(SimulatedDigitizer, "read", read_then_quit)
     worker.scan_worker(cfg, commands, status, steps, [], 0, w)
     told = [(kind, data) for _, kind, data in status.queue]
     progress = [d for kind, d in told if kind == "progress"]
