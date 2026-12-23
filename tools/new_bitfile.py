@@ -4,7 +4,7 @@ r"""Take a newly compiled bitfile of the NI 5772 into use, beside the present on
 
 The first settings file is the one that works with the present bitfile. The new file has to be for the same card and to have the same registers and
 the same FIFO as the present one, otherwise nothing is changed. Then its signature goes into the device file (devices/ni5772-7975r-phase.yaml),
-and the second settings file is written: like the first, but with the new bitfile. The card is not touched.
+if it is not there yet, and the second settings file is written: like the first, but with the new bitfile. The card is not touched.
 
 That registers and FIFO are the same does not say that the program computes the right thing: only frames from the card show that.
 """
@@ -84,7 +84,8 @@ def main(args=None) -> int:
     settings = replace_line(settings, "digitizer", a.device)
     if a.new.exists() and a.new.read_text(encoding="utf-8") != settings:
         raise SystemExit(f"Nothing was changed: {a.new} exists already and is different.")
-    device.write_text(replace_line(text, "signature", f'"{new["signature"]}"'), encoding="utf-8")
+    if not known or not known[1]:  # else git would see a change
+        device.write_text(replace_line(text, "signature", f'"{new["signature"]}"'), encoding="utf-8")
     a.new.parent.mkdir(parents=True, exist_ok=True)
     a.new.write_text(settings, encoding="utf-8")
     print(f"The new bitfile fits: {new['card']}, {len(new['controls'])} controls, {len(new['fifos'])} FIFO, all as in the present one.")

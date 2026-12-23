@@ -1,5 +1,7 @@
 # Rig 4 with its real scanner, FPGA card and PMTs, and WITHOUT stage, piezo and wave plate: pyRIS cannot move any of them.
-#   uv run --extra twophoton python -m pyris.main --config <a copy of this file in a folder of its own> --profile=
+# Copy it as rig.yaml into a folder of its own outside pyRIS, because settings are saved beside it. The name of the folder is shown and saved:
+#   uv run --extra twophoton python -m pyris.main --config C:\Code\rig4\bitfile-v0\rig.yaml --profile=
+# tools/new_bitfile.py makes the same file for another bitfile.
 # Without a port the drivers of stage and wave plate refuse before they open one; without scanner.piezo nothing is written to the piezo.
 # tests/test_twophoton_no_stage.py checks it. The laser power is what was set by hand or in Iris: pyRIS neither knows nor changes it.
 # rig.yaml beside this file has the same values with these devices; `ready` stays false.
@@ -9,7 +11,7 @@
 rig:
   title: Two-photon
   engine: twophoton
-  computers: []  # Windows name of the PC: only in the private pyRIS-config
+  computers: []  # Windows name of the PC: in the lab's private settings, which this file does not use
   ready: false  # true once everything is checked; until then only simulated devices
 
 hardware:  # names of files in devices/, or auto, simulated
@@ -35,6 +37,12 @@ scanner:
   line_clock_in: /Dev2/PFI0  # daq_ch.line_galvo_clock of the present program
   resonant_amplitude_v: 4.5
   galvo_delay_lines: 4  # 0.17 ms, seen in the flyback of an image of a brain slice (2026-12-23)
+
+flicker:  # of the monitor in front of the animal, as in the present program
+  line: port0/line1
+  inverted_line: port0/line9  # for a projector
+  clock_in: /Dev2/PFI2  # one pulse per period of the resonant scanner
+  counter: ctr2
 
 piezo:
   um_per_v: null  # only to show the distance of the layers in µm

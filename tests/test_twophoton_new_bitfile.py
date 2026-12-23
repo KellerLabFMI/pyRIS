@@ -43,7 +43,10 @@ def setup(tmp_path):
 def test_a_file_that_fits_is_entered(setup, tmp_path):
     run, device, present, new = setup
     file = bitfile(tmp_path / "new.lvbitx", NEW, [*REGISTERS, ("coefficient", "U8", "true")])
-    assert run(file) == 0 and run(file) == 0  # a second time changes nothing
+    assert run(file) == 0
+    with_note = device.read_text(encoding="utf-8").replace(NEW + '"', NEW + '"  # note')
+    device.write_text(with_note, encoding="utf-8")
+    assert run(file) == 0 and device.read_text(encoding="utf-8") == with_note  # a second time changes nothing
     assert yaml.safe_load(device.read_text(encoding="utf-8"))["settings"]["digitizer"]["signature"] == NEW
     a, b = load_config(present), load_config(new)
     assert b["digitizer"].pop("bitfile") == str(file) and b["hardware"].pop("digitizer") == "ni5772-7975r-phase"
