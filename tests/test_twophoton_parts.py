@@ -132,7 +132,7 @@ def test_compensation_and_its_limits(cfg):
     assert np.allclose([s.power for s in a.segments], [10, 20, 40])  # exponential
     assert [s.gains for s in a.segments] == [(40, 50), (50, 60), (60, 70)]
     cfg["power"]["mw_at_full"] = {930: 200}
-    assert "50 mW" in plan_acquisition(cfg, make_plan(cfg), 930).errors[0]  # 80 mW at the deepest: refused, not clipped
+    assert "75 mW" in plan_acquisition(cfg, make_plan(cfg), 930).errors[0]  # 80 mW at the deepest: refused, not clipped
     cfg["power"]["mw_at_full"] = {}
     z["gain_percent"][1] = [95, 50]
     assert "gain" in plan_acquisition(cfg, make_plan(cfg), 930).errors[0].lower()
@@ -142,12 +142,12 @@ def test_power_limit_in_mw(cfg):
     p = cfg["power"]
     check_power(p, 100, 930)  # nothing measured: only percent can be limited
     p["mw_at_full"] = {920: 100, 1040: 60}
-    check_power(p, 50, 920)
+    check_power(p, 75, 920)
     with pytest.raises(ValueError, match="more than the allowed"):
-        check_power(p, 51, 920)
-    check_power(p, 80, 1040)
+        check_power(p, 76, 920)
+    check_power(p, 100, 1040)
     with pytest.raises(ValueError):
-        check_power(p, 60, 0)  # wavelength not known: the highest measured value counts
+        check_power(p, 80, 0)  # wavelength not known: the highest measured value counts
 
 
 def test_devices_refuse_what_is_outside_and_what_is_not_entered(cfg):

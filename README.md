@@ -130,9 +130,9 @@ What differs from the widefield window:
   places of that file (its locations, its ROIs, the other recordings of that mouse and day) can be gone to directly.
   *Calibrate* is needed once: it measures how the image moves with the stage.
 - **Laser power at the sample**: put a power meter under the objective and press *Measure* on the Laser power page, usually once on a day of
-  recordings. The power goes up in steps of 5 %. A Thorlabs meter is read directly, otherwise you type each reading. The log has every
+  recordings. The power goes up in steps of 5 %. A Thorlabs meter (the lab has a PM100D) is read directly, otherwise you type each reading. The log has every
   measurement with date, time, wavelength and meter. From then on the program shows mW, saves them with every recording and refuses more than the limit
-  for animals (`power.max_power_mw`, now 50 mW). The Acquire page says when the power was not measured today.
+  for animals (`power.max_power_mw`, now 75 mW). The Acquire page says when the power was not measured today.
 - **PSF** (point spread function): with fluorescent beads of a known size, for a later deconvolution. *Show beads* scans a field that is 8 times
   smaller, *Measure PSF* takes a stack in fine z, finds the beads that lie alone and fits their width in x, y and z, with the size
   of the bead taken out. Each measurement is stored at once with its images, an averaged PSF as TIFF (opens in ImageJ with its size in µm) and as `.bin`, and all

@@ -94,7 +94,7 @@ TWOPHOTON: dict = {
         "name": "Laser power",
         "com_port": "",
         "max_percent": 100.0,  # of the light that the modulator lets through at most; refused above
-        "max_power_mw": 50.0,  # at the sample; refused above, once it was measured (Laser power page) or mw_at_full is entered
+        "max_power_mw": 75.0,  # at the sample; refused above, once it was measured (Laser power page) or mw_at_full is entered
         "mw_at_full": {},  # {wavelength in nm: mW at the sample at 100 %}, measured. Not needed with the Laser power page
         "zero_deg": None,  # rotation stage: angle of the half-wave plate with the least light
         "counts_per_deg": None,

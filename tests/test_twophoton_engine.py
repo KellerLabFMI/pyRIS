@@ -206,8 +206,8 @@ def test_missing_devices_say_so_and_limits_hold(tmp_path):
         with pytest.raises(RuntimeError, match="Stage: not connected"):
             e.start_recording()
         e.cfg["power"]["mw_at_full"] = {930: 200}
-        with pytest.raises(ValueError, match="50 mW"):
-            e.set_power(30)
+        with pytest.raises(ValueError, match="75 mW"):
+            e.set_power(40)
         with pytest.raises(ValueError):
             e.set_power(101)
     finally:

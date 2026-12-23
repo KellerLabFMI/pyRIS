@@ -59,8 +59,8 @@ def test_with_a_meter(engine):
     assert r["usable"] and r["wavelength_nm"] == 930 and r["note"] == "before the mice" and r["room_mw"] == pytest.approx(0.05, abs=0.01)
     until(e, lambda: e.links["detector"].state["on"] == [True, True] and e.links["power"].state["percent"] == 15)
     assert e.power_mw(20) == r["points"][1]["mw"] and m.missing_today() == ""
-    with pytest.raises(ValueError, match="mW"):  # 50 mW are allowed on an animal
-        e.set_power(40)
+    with pytest.raises(ValueError, match="mW"):  # 75 mW are allowed on an animal
+        e.set_power(50)
     rows = list(csv.DictReader(open(m.log.folder / "laser_power_log.csv", encoding="utf-8-sig")))
     assert len(rows) == 6 and rows[-1]["percent"] == "100.0" and rows[0]["measured"][:10] == time.strftime("%Y-%m-%d")
     assert m.log.folder.name == "simulated"
@@ -100,11 +100,13 @@ def test_typed_readings_back_and_enough(engine):
         m.enter(1)
 
 
-def test_it_ends_before_the_sensor_gets_too_much(engine):
+@pytest.mark.parametrize("entered, reported", ((100, 500), (500, 100)))  # the second: another sensor is connected
+def test_it_ends_before_the_sensor_gets_too_much(engine, entered, reported):
     e, m = engine, engine.sample_power
-    ready(e, step_percent=10, sensor_max_mw=100)
+    ready(e, step_percent=10, sensor_max_mw=entered)
     m.connect()
     until(e, lambda: m.connected)
+    m.meter.driver.max_mw = reported
     m.start()
     highest = 0.0
     while m.busy:

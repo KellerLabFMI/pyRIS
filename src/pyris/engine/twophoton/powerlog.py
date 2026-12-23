@@ -314,6 +314,8 @@ class PowerMeasurement(StageJob):
 
     def _measure(self, note: str) -> None:
         e, top = self.e, float(self.e.cfg["power_meter"]["sensor_max_mw"])
+        if self.with_meter and self.meter.driver.max_mw:  # another sensor than the one that was entered
+            top = min(top, float(self.meter.driver.max_mw))
         laser, before = dict(e.links["imaging_laser"].state), float(e.links["power"].state.get("percent") or 0.0)
         nm, room, ended = float(laser["wavelength_nm"]), 0.0, ""
         pmt = e.links["detector"]

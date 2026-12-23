@@ -668,7 +668,9 @@ turned by more than 0.5 degrees, a warning says that this may be a different ROI
 
 **Laser power at the sample** (`powerlog.py`, `gui/twophoton/power_page.py`, `drivers/power_meter/`). Measured about once on a day of recordings.
 
-1. The user puts the sensor under the objective and confirms it for each measurement. `power_meter.sensor_max_mw` has to be entered. The limit
+1. The user puts the sensor under the objective and confirms it for each measurement. `power_meter.sensor_max_mw` has to be entered (500 mW on both rigs, for
+   the S121C). If the connected sensor reports a lower range, that one counts. The S121C also takes at most 20 W/cm², so it stays out of focus,
+   with the light spread over 2 mm or more. The limit
    for animals (`power.max_power_mw`) does not hold meanwhile: the measurement usually goes to 100 %.
 2. Power 0, PMTs off. With a meter: its wavelength is set, and the light of the room is read with the shutter closed and later subtracted.
 3. The scan starts as in live view, so the reading is the mean power of a scanned beam. At each step (0 to 100 % in steps of 5 %): set, wait

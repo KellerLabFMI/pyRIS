@@ -35,9 +35,10 @@ refuses to guess: the device then stays "not found", with the missing setting in
       (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
       after it was switched off
-- [ ] Power at the sample: measure it on the Laser power page. Without it the program can only show and limit percent, not mW. Is 50 mW
-      the right limit (`power.max_power_mw`)?
-- [ ] Power meter: which model and sensor, and the most that the sensor takes. Is it found (Thorlabs Optical Power Monitor installed, meter in the
+- [ ] Power at the sample: measure it on the Laser power page. Without it the program can only show and limit percent, not mW. The limit
+      is 75 mW for now (`power.max_power_mw`)
+- [ ] Power meter: a Thorlabs PM100D, most likely with the sensor S121C. Read the name on the sensor: `power_meter.sensor_max_mw` is 500 mW for
+      the S121C, an S120C takes only 50 mW. Is it found (Thorlabs Optical Power Monitor installed, meter in the
       driver mode TLPM), and is the reading the one on its display?
 - [ ] Size of a pixel and direction of the stage axes: press *Calibrate* on the Acquire page (load any ROIs with a reference
       image first), it measures both. Compare the pixel size it writes into the log with a grid
