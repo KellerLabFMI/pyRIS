@@ -39,7 +39,7 @@ class Reader(threading.Thread):
     def __init__(self, card):
         super().__init__(name="reader", daemon=True)
         self.card, self.frames, self.end, self.error = card, queue.Queue(), threading.Event(), None
-        self.n, self.lost, self.busy_s, self.most_waiting = 0, 0, 0.0, 0
+        self.n, self.lost, self.busy_s, self.board_s, self.most_waiting = 0, 0, 0.0, 0.0, 0
 
     def run(self):
         last = None
@@ -76,6 +76,10 @@ class Reader(threading.Thread):
                     raise RuntimeError("no more frames come")
                 continue
             end = time.monotonic() + 1.0
+            begin = time.perf_counter()
+            if scanner.problem:
+                raise RuntimeError(scanner.problem)
+            self.board_s = max(self.board_s, time.perf_counter() - begin)
             if left_out > 0:
                 left_out -= 1
                 continue
@@ -111,7 +115,10 @@ def take(cfg, scanner, card, pmts, gain, frames, say):
             do_all(lambda: scanner.set_shutter(False), pmts.all_off, scanner.stop, stop_reading, card.stop)
             say(f"{time.perf_counter() - begin:6.2f} s  shutter closed, PMTs off, galvo parked")
         finally:
-            say(f"{reader.n} frames read; at most {reader.most_waiting} waited in the buffer; the slowest of these took {1000 * reader.busy_s:.0f} ms")
+            say(f"{reader.n} frames read; at most {reader.most_waiting} waited in the buffer; the slowest of these took {1000 * reader.busy_s:.0f} ms; "
+                f"asking the NI board for problems took up to {1000 * reader.board_s:.0f} ms")
+            if getattr(card, "took", None):
+                say("Start of the card: " + ", ".join(f"{k} {v:.2f} s" for k, v in card.took.items()))
     for name, images in out.items():
         for k, image in enumerate(images[:, plan.flyback_lines:]):
             say(f"{name}, channel {k + 1}: mean {image.mean():.1f}, darkest line {image.mean(axis=1).min():.1f}, brightest pixel {image.max():.1f}")

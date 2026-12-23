@@ -106,6 +106,13 @@ def test_driver_fits_the_real_bitfile(rig, channels, monkeypatch):
         assert i == k and frame.shape == (channels, h, w) and frame[0, 0, :3].tolist() == [first, first + 2, first + 4]
         if channels == 2:
             assert frame[1, 0, 0] == first + 1
+    # the buffer is made once, before the reset: the time from the reset to the first frame must not depend on it
+    names = [name for name, _ in library.calls]
+    assert names.index("ConfigureFifo2") < names.index("Reset") < names.index("StartFifo") < names.index("Run")
+    d.stop()
+    d.start(plan)
+    names = [name for name, _ in library.calls]
+    assert names.count("ConfigureFifo2") == 1 and names.count("Reset") == names.count("Run") == 2
     assert ctypes.sizeof(d.fifo._ctype_type) == 4
     library.n, library.factor = 0, 500  # rounded as LabVIEW does: 0.5 to 0, 1.5 to 2
     assert d.read(0.1)[1][0, 0, :4].tolist() == [0, 1, 2, 3]

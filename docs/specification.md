@@ -543,7 +543,8 @@ most 2 waited, and every 7th frame compared bit by bit with what the digitizer h
 `tests/test_twophoton_faults.py`. Not tested: the FPGA card, whose buffer holds `digitizer.buffer_s` (2 s; rig4: 13.5 s).
 The card writes into that buffer by DMA (`FIFO 5772` of the bitfile, target to host), and a loop does nothing but read it frame by frame and
 pass the frame on, as in the LabVIEW program. While a scan runs nothing slow may be done in that loop: an image test that turned the PMTs on
-between two reads ended with a full buffer (rig4, 2026-12-23; most likely for this reason).
+between two reads ended with a full buffer (rig4, 2026-12-23). The reason is not proven: the PMTs answered within 10 ms in the next run. The NI board is
+now asked for problems 10 times a second, not for every frame.
 
 **Clock.** The resonant scanner gives the line, the FPGA counts lines and gives one pulse per line, and this clocks the y galvo
 and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both

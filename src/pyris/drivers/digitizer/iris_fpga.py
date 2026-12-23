@@ -16,6 +16,7 @@ expected rate (2026-12-23); an image was not yet compared with one of the presen
 """
 
 import ctypes
+import time
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +34,8 @@ class IrisFpga(Digitizer):
         self.d = cfg["digitizer"]
         self.session = None
         self.running = False
+        self.room, self.asked = 0, None  # of the buffer in this computer, in numbers
+        self.took = {}  # seconds of the steps of the last start, and from its end to the first frame
 
     def open(self):
         self.need(self.d, "digitizer", "resource", "bitfile", "signature", "packing", "cosine", "sine", "data_scaling")
@@ -64,8 +67,23 @@ class IrisFpga(Digitizer):
         self.plan, self.n = plan, 0
         self.per_frame = height * width * (1 if self.d["packing"] == "two_int16" else self.CHANNELS)
         self.left = 0
+        self.took, begin = {}, time.perf_counter()
+
+        def done(step):
+            self.took[step] = time.perf_counter() - begin - sum(self.took.values())
         self.session.abort()
+        self.fifo = self.session.fifos[self.FIFO]
+        # The buffer is made once and kept, as in the present software: it takes long, and after the reset the card already gets ready for
+        # its first frame. The time from the reset to the first frame has to stay the same (shutter_after_ms).
+        asked = int(self.per_frame * plan.frame_rate_hz * float(self.d["buffer_s"]))
+        if asked != self.asked:
+            self.asked = None
+            self.fifo.stop()
+            self.room = self.fifo.configure(asked)
+            self.asked = asked
+        done("buffer")
         self.session.reset()  # sets all registers to their defaults, so it comes before they are written
+        done("reset")
         self._write("samps-per-pix", per_pixel)
         self._write("samps-per-line", width * per_pixel)
         # the region is cut out by waiting longer; on the way back its other edge comes first. CHECK the direction
@@ -77,9 +95,7 @@ class IrisFpga(Digitizer):
             self._write("StartupDelay", int(self.d["startup_delay"]))
         self._write("cos coeff", list(self.d["cosine"]))
         self._write("sine coeff", list(self.d["sine"]))
-        self.fifo = self.session.fifos[self.FIFO]
         self.fifo.stop()
-        self.room = self.fifo.configure(int(self.per_frame * plan.frame_rate_hz * float(self.d["buffer_s"])))
         self.fifo.start()
         # one buffer for all frames. fifo.read() of nifpga makes a list of Python numbers: 0.6 million per frame are too slow
         self.memory = (self.fifo._ctype_type * self.per_frame)()
@@ -87,6 +103,8 @@ class IrisFpga(Digitizer):
         if self.numbers.itemsize != 4:
             raise RuntimeError(f"the FIFO has {8 * self.numbers.itemsize} bit numbers, not 32 bit.")
         self.session.run()
+        done("registers and start")
+        self.started = time.perf_counter()
 
     def set_line_offset(self, samples):
         """The register is read at every line trigger. CHECK that it may be written during a scan."""
@@ -114,6 +132,8 @@ class IrisFpga(Digitizer):
         else:
             data = np.rint(data.astype(np.float32) / np.float32(self.d["data_scaling"]))  # as LabVIEW: single, half to even, limited
             lines = np.clip(data, -32768, 32767).astype(np.int16).reshape(h, w, self.CHANNELS).transpose(2, 0, 1)[:c]
+        if self.n == 0:
+            self.took["first frame"] = time.perf_counter() - self.started
         i, self.n = self.n, self.n + 1
         return i, turn_lines(lines, i * h)
 
@@ -132,4 +152,4 @@ class IrisFpga(Digitizer):
         finally:
             if self.session is not None:
                 self.session.close()
-                self.session = None
+                self.session = self.asked = None

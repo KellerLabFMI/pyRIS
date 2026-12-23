@@ -418,7 +418,8 @@ def test_fpga_is_reset_before_its_registers_are_written_and_a_full_buffer_ends_t
     d, plan = IrisFpga(cfg), make_plan(cfg)
     d.open()
     d.start(plan)
-    assert log.index("reset") < log.index("samps-per-pix") and log[-1] == "run" and "reset" not in log[2:]
+    assert log.index("reset") < log.index("samps-per-pix") and log[-1] == "run" and log.count("reset") == 1
+    assert log.index("configure") < log.index("reset")  # making the buffer takes long, and the card gets ready from the reset on
     i, a = d.read(0.1)
     i2, b = d.read(0.1)
     assert (i, i2) == (0, 1) and a.shape == (2, *plan.shape) and a.dtype == np.int16 and a[1, 0, 0] == 1 and np.array_equal(a, b)
