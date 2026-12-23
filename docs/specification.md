@@ -617,7 +617,7 @@ wider than high (`Region.aspect`).
 
 **Channels that are recorded.** The ticks above the images set `TwoPhotonEngine.saved_channels`. `start_recording` copies it into the job, so all
 files of a recording have the same channels; the digitizer always reads all, and `Writer` writes those of `part["channels"]`. A channel
-without the tick is shown with words above its image (`ImagePanel.set_mark`) and has no `.bin`, no `.ini` and no reference image; `_acq.json` names it in
+without the tick is shown with words above its image (`ImagePanel.set_mark`), side by side with the others also if *Overlay* is on, and has no `.bin`, no `.ini` and no reference image; `_acq.json` names it in
 `channels_not_recorded`. *Find reference* then compares only the channels that the reference has. No channel ticked: refused.
 
 **Flip of the view.** `display.flip_x` and `flip_y` (Settings, Image view) mirror how the images of all PMTs are shown, for a microscope whose

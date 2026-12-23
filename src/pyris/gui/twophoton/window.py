@@ -183,7 +183,8 @@ class TwoPhotonWindow(BaseWindow):
         self.overlay_btn.setIcon(theme.own_icon("overlay"))
         self.overlay_btn.setChecked(bool(self.cfg["display"]["overlay"]))
         self.overlay_btn.setToolTip("Show the channels on top of each other in one image, each in its own colour and with its own "
-                                    "contrast. Off: side by side. Display only, also during a recording.")
+                                    "contrast. Off: side by side. Display only, also during a recording. Needs at least two channels "
+                                    "that are recorded.")
         self.overlay_btn.toggled.connect(self._apply_show)
         self.overlay_btn.setVisible(len(self.panels) > 1)
         self.show_row.addWidget(self.overlay_btn)
@@ -402,26 +403,24 @@ class TwoPhotonWindow(BaseWindow):
     def _saving_changed(self, *_):
         """Which channels the next recording has."""
         self.engine.saved_channels = [c for c, b in self.save_boxes.items() if b.isChecked()]
-        self._mark_unsaved()
+        self._apply_show()
         self._settings_changed()  # size and data rate
 
     def _mark_unsaved(self):
         """Says in the image which channel is not recorded."""
-        over = self.overlay_btn.isChecked()
         words = "Not recording" if self.engine.state == "recording" else "Will not be recorded"
         off = [not b.isChecked() for b in self.save_boxes.values()]
-        if (over, words, off) == self._marked:
+        if (words, off) == self._marked:
             return
-        self._marked = (over, words, off)
-        names = [pmt_name(self.cfg, k) for k in range(len(self.panels))]
+        self._marked = (words, off)
         for k, p in enumerate(self.panels):
-            # one image of all channels: named in the first one
-            which = [n for n, x in zip(names, off) if x] if over and k == 0 else [names[k]] if off[k] and not over else []
-            p.set_mark(f"{words}: {', '.join(which)}" if which else "" if any(off) and not over else None)
+            p.set_mark(f"{words}: {pmt_name(self.cfg, k)}" if off[k] else "" if any(off) else None)
 
     def _apply_show(self, *_):
-        """The channels side by side or in one image."""
-        over = self.cfg["display"]["overlay"] = self.overlay_btn.isChecked()
+        """The channels side by side or in one image; side by side while fewer than two of them are recorded."""
+        self.cfg["display"]["overlay"] = self.overlay_btn.isChecked()  # comes back with the second channel
+        self.overlay_btn.setEnabled(len(self.engine.saved_channels) > 1)
+        over = self.overlay_btn.isChecked() and self.overlay_btn.isEnabled()
         for p in self.panels[1:]:
             p.lay_over(self.panels[0]) if over else p.take_back()
         wide = over and not self.detach.is_out(self.panels[0])  # in its own window it has the space there

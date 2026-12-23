@@ -394,10 +394,10 @@ def test_window(tmp_path, rig):
         # both channels in one image, and back
         w.overlay_btn.click()
         assert e.cfg["display"]["overlay"] and not w.panels[1].glw.isVisible()
-        w.save_boxes["ch610"].click()  # said in the one image that there is
-        assert "PMT 2 (ch610)" in w.panels[0].mark.text and w.panels[1].mark is None
+        w.save_boxes["ch610"].click()  # one channel is left: no overlay, until there are two again
+        assert not w.overlay_btn.isEnabled() and w.panels[1]._shown_in is w.panels[1].vb and "PMT 2 (ch610)" in w.panels[1].mark.text
         w.save_boxes["ch610"].click()
-        assert w.panels[0].mark is None and e.saved_channels == ["ch525", "ch610"]
+        assert w.panels[1]._shown_in is w.panels[0].vb and w.panels[1].mark is None and e.saved_channels == ["ch525", "ch610"]
         w.overlay_btn.click()
         assert w.panels[1].glw.isVisible() and not e.cfg["display"]["overlay"]
         # every arrow of the stage moves its axis by one step
@@ -487,6 +487,16 @@ def test_window(tmp_path, rig):
         (on, _), (off, _) = w.laser.pmts
         until(lambda: on.lit)
         assert fill(on) == COLOR["ok"] and fill(off) == COLOR["control"] and off.text() == "PMT 2 (ch610) off"
+        assert w.laser.shutter.lit and fill(w.laser.shutter) == COLOR["ok"] and not w.laser.opto.lit
+        w.laser.opto.click()
+        until(lambda: w.laser.opto.lit)
+        assert fill(w.laser.opto) == COLOR["ok"]
+        w.laser.opto.click()
+        until(lambda: not w.laser.opto.lit)
+        w.laser.shutter.click()
+        until(lambda: not w.laser.shutter.lit)
+        assert fill(w.laser.shutter) == COLOR["control"]
+
         class Unplugged:  # the engine as the panel sees it without the PMTs; the real one keeps its device
             links = {**e.links, "detector": SimpleNamespace(connected=False, state={})}
 

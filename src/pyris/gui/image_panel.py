@@ -528,14 +528,16 @@ class ImagePanel(QtWidgets.QWidget):
         self._place_labels()
 
     def set_mark(self, words: str | None = None):
-        """Large grey words in a strip of their own above the image, which they never cover. "": the empty strip, so that images
-        side by side stay equally large; None: no strip."""
+        """Grey words in the middle of a strip of their own above the image, which they never cover, in the font of the title.
+        "": the empty strip, so that images side by side stay equally large; None: no strip."""
         if self.mark is not None:
             self.glw.removeItem(self.mark)
             self.mark = None
         if words is not None:
-            px = round(1.4 * theme.SIZE["font_title"])
-            self.mark = pg.LabelItem(words or "&nbsp;", color=theme.current().text2, size=f"{px}px", bold=True, justify="left")
+            self.mark = pg.LabelItem(color=theme.current().text2)
+            self.title.ensurePolished()
+            self.mark.item.setFont(self.title.font())
+            self.mark.setText(words or "&nbsp;")
             self.glw.addItem(self.mark, row=0, col=0)
 
     def set_field(self, field):
