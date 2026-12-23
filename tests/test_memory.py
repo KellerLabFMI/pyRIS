@@ -30,3 +30,33 @@ def test_unused_objects_are_freed_by_the_timer_only():
         assert unused() is None
     finally:
         memory.timer.stop()
+
+
+def test_the_menus_of_the_plots_do_not_keep_a_deleted_window():
+    """pyqtgraph's menus belong to no window. With "Detach" in them they kept every window, and the tests took more than twice as long."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    import pyqtgraph as pg
+    from PySide6 import QtCore, QtWidgets
+
+    from pyris.gui.detach import Detacher
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+    class Window(QtWidgets.QWidget):
+        PAGES = ["Acquire"]
+
+        def __init__(self):
+            super().__init__()
+            self.pages = QtWidgets.QStackedWidget(self)
+            self.pages.addWidget(QtWidgets.QWidget())
+            self.plot = pg.PlotWidget(self.pages.widget(0))
+            self.detach = Detacher(self)
+            self.detach.find()
+    w = Window()
+    menu = w.plot.getPlotItem().getViewBox().menu
+    assert menu.actions()[0].text() == "Detach"
+    kept = weakref.ref(w), weakref.ref(w.plot), weakref.ref(menu)
+    w.deleteLater()
+    del w, menu
+    app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    gc.collect()
+    assert [k() for k in kept] == [None, None, None]
