@@ -404,7 +404,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb = _DrawBox()
         self.vb.drawn.connect(self.roi_drawn)
         self.vb.polygon_drawn.connect(self.polygon_drawn)
-        self.glw.addItem(self.vb)
+        self.glw.addItem(self.vb, row=1, col=0)  # above it: set_mark
         self.vb.scene().sigMouseMoved.connect(self.vb.mouse_moved)
         self.vb.setAspectLocked(True)
         self.vb.invertY(True)
@@ -527,20 +527,16 @@ class ImagePanel(QtWidgets.QWidget):
             self.corner.set_flip(*self.flip)
         self._place_labels()
 
-    def set_mark(self, words: str = ""):
-        """Large grey words in the upper left corner of the image; "" for none."""
+    def set_mark(self, words: str | None = None):
+        """Large grey words in a strip of their own above the image, which they never cover. "": the empty strip, so that images
+        side by side stay equally large; None: no strip."""
         if self.mark is not None:
-            self.vb.scene().removeItem(self.mark)
+            self.glw.removeItem(self.mark)
             self.mark = None
-        if words:
-            self.mark = pg.TextItem(words, color=theme.current().text2)
-            font = self.font()
-            font.setBold(True)
-            font.setPixelSize(round(1.4 * theme.SIZE["font_title"]))
-            self.mark.setFont(font)
-            self.mark.setParentItem(self.vb)  # not in the image: it stays in the corner, also when flipped or zoomed
-            self.mark.setPos(10, 10)
-            self.mark.setZValue(2000)
+        if words is not None:
+            px = round(1.4 * theme.SIZE["font_title"])
+            self.mark = pg.LabelItem(words or "&nbsp;", color=theme.current().text2, size=f"{px}px", bold=True, justify="left")
+            self.glw.addItem(self.mark, row=0, col=0)
 
     def set_field(self, field):
         """(x0, y0, width, height): all that can be seen, if that is less than the sensor_size."""

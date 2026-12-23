@@ -417,7 +417,7 @@ class TwoPhotonWindow(BaseWindow):
         for k, p in enumerate(self.panels):
             # one image of all channels: named in the first one
             which = [n for n, x in zip(names, off) if x] if over and k == 0 else [names[k]] if off[k] and not over else []
-            p.set_mark(f"{words}: {', '.join(which)}" if which else "")
+            p.set_mark(f"{words}: {', '.join(which)}" if which else "" if any(off) and not over else None)
 
     def _apply_show(self, *_):
         """The channels side by side or in one image."""

@@ -395,7 +395,7 @@ def test_window(tmp_path, rig):
         w.overlay_btn.click()
         assert e.cfg["display"]["overlay"] and not w.panels[1].glw.isVisible()
         w.save_boxes["ch610"].click()  # said in the one image that there is
-        assert "PMT 2 (ch610)" in w.panels[0].mark.toPlainText() and w.panels[1].mark is None
+        assert "PMT 2 (ch610)" in w.panels[0].mark.text and w.panels[1].mark is None
         w.save_boxes["ch610"].click()
         assert w.panels[0].mark is None and e.saved_channels == ["ch525", "ch610"]
         w.overlay_btn.click()
@@ -543,14 +543,17 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
         both = w._load
         w.save_boxes["ch525"].click()
         assert w._load == tuple(x / 2 for x in both)
-        assert "Will not be recorded: PMT 1 (ch525)" == w.panels[0].mark.toPlainText() and w.panels[1].mark is None
+        assert "Will not be recorded: PMT 1 (ch525)" == w.panels[0].mark.text and w.panels[1].mark.text == "&nbsp;"
+        app.processEvents()
+        a, b = (p.vb.sceneBoundingRect() for p in w.panels)
+        assert a.top() >= w.panels[0].mark.sceneBoundingRect().bottom() and a.size() == b.size()  # beside the image, both as large
         w.panels[0].live = None
         until(w.rec_btn.isEnabled)
         w.rec_btn.click()
-        until(lambda: "Not recording" in w.panels[0].mark.toPlainText())
+        until(lambda: "Not recording" in w.panels[0].mark.text)
         assert not any(b.isEnabled() for b in w.save_boxes.values())
         until(lambda: e.last_result is not None and e.state == "idle")
-        until(lambda: "Will not" in w.panels[0].mark.toPlainText() and w.save_boxes["ch525"].isEnabled())
+        until(lambda: "Will not" in w.panels[0].mark.text and w.save_boxes["ch525"].isEnabled())
         assert w.panels[0].live is not None and w.panels[0].isVisible()  # shown all the same
         m = details(e)
         base = m["base"]
