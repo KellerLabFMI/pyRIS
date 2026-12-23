@@ -11,6 +11,8 @@ from pathlib import Path
 
 import yaml
 
+from .savefile import write_text
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG_PATH = REPO_ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml"
 
@@ -285,9 +287,7 @@ def save_overrides(cfg: dict, sections: dict) -> Path:
         with open(path, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
     data.update(copy.deepcopy(sections))
-    with open(path, "w", encoding="utf-8") as f:
-        yaml.safe_dump(data, f, sort_keys=False)
-    return path
+    return write_text(path, yaml.safe_dump(data, sort_keys=False))
 
 
 def save_session(cfg: dict) -> None:
@@ -298,8 +298,12 @@ def save_session(cfg: dict) -> None:
         update(cfg, {"session_info": cfg["session_info"]})
         return
     path = Path(cfg.get("_path") or DEFAULT_CONFIG_PATH).with_name("session.yaml")
-    with open(path, "w", encoding="utf-8") as f:
-        yaml.safe_dump({k: cfg[k] for k in SESSION_KEYS if k in cfg}, f, sort_keys=False)
+    write_text(path, yaml.safe_dump({k: cfg[k] for k in SESSION_KEYS if k in cfg}, sort_keys=False))
+
+
+def check_save_folder(cfg: dict) -> None:
+    if not str(cfg["save_folder"]).strip():  # it would be the folder of the program
+        raise ValueError("Enter a save folder.")
 
 
 def resolve_path(cfg: dict, value: str) -> Path:

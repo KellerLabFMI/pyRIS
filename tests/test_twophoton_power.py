@@ -211,21 +211,21 @@ def test_page(tmp_path):
         w._live()
         wait(lambda: e.state == "live")
         w.nav.setCurrentRow(PAGES.index("Laser power"))
-        p.step.setValue(25)
+        p.step.setValue(20)
         wait(lambda: not m.problems())
         wait(lambda: not p.go.isEnabled() and "tick the box" in p.state.text())  # the sensor has to be there
         p.there.setChecked(True)
         wait(p.go.isEnabled)
         p.go.click()  # live view is stopped first
-        for percent, mw in ((0, 0.2), (25, 45.0), (50, 90.5)):
+        for percent, mw in ((0, 0.2), (20, 36.0), (40, 72.4)):
             wait(lambda: m.waits_for == percent and p.reading.isEnabled() and f"{percent} %" in p.ask.text())
             assert p.typing.isVisible() and not p.laser.isEnabled() and w.stop_btn.isEnabled() and not w.rec_btn.isEnabled()
             p.reading.setValue(mw)
             p.next.click()
-        wait(lambda: m.waits_for == 75 and p.enough.isEnabled())
+        wait(lambda: m.waits_for == 60 and p.enough.isEnabled())
         p.enough.click()
         wait(lambda: not m.busy and p.table.rowCount() == 1)
-        assert p.values.rowCount() == 3 and p.values.item(1, 1).text() == "45.00 mW" and p.table.item(0, 4).text() == "90.5 mW at 50 %"
+        assert p.values.rowCount() == 3 and p.values.item(1, 1).text() == "36.00 mW" and p.table.item(0, 4).text() == "72.4 mW at 40 %"
         assert p.table.item(0, 0).text() == time.strftime("%Y-%m-%d") and not p.there.isChecked()
         w.nav.setCurrentRow(0)
         wait(lambda: not w.power_note.isVisible() and "mW at the sample" in w.laser.power_words.text())

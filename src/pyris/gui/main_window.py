@@ -618,7 +618,7 @@ class MainWindow(BaseWindow):
         self.size_label.setText(size, detail=f"{size}, {ncam} channel{'s' if ncam != 1 else ''}"
                                 + (f"\nEach file holds up to {minutes:g} min; there is no gap between them."
                                    if files > 1 else ""))
-        self.rec_btn.setEnabled(sched.ok and self.engine.state == "idle")
+        self.rec_btn.setEnabled(sched.ok and self._can_record())
         self.live_btn.setEnabled(sched.ok and self.engine.state == "idle")
 
     def _faster_with_one_channel(self, params, sched) -> list:
@@ -819,6 +819,10 @@ class MainWindow(BaseWindow):
         except Exception as error:
             self._error(error)
 
+    def _can_record(self) -> bool:
+        """From the live view, too: it stops, then the recording starts."""
+        return self.engine.state == "idle" or (self.engine.state == "live" and not self._moving and not self._record_pending)
+
     def _record(self, _checked=False, *, asked=False):
         """asked: the missing session was accepted elsewhere (several setups started together)."""
         try:
@@ -919,7 +923,7 @@ class MainWindow(BaseWindow):
             self._draw_traces()
         busy = state != "idle"
         self.live_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
-        self.rec_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
+        self.rec_btn.setEnabled(self._can_record() and bool(self._sched and self._sched.ok))
         if self.calib:
             self.calib.run.setEnabled(not busy)
         for w in (self.mode, self.binning, self.draw_btn, self.duration, self.online, self.codec):

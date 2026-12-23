@@ -70,10 +70,14 @@ def find_recordings(folders, limit: int = 100) -> list[dict]:
             stem, ext = os.path.splitext(e.name)
             if ext not in (".wid", ".h5", ".bin") and not e.name.endswith("_acq.json"):
                 continue
+            try:
+                modified = e.stat().st_mtime
+            except OSError:  # deleted since: the raw file of one that was compressed
+                continue
             base, suffix = _split_name(stem)
             r = found.setdefault(base, {"base": base, "folder": str(folder), "modified": 0.0, "channels": {},
                                         "meta": None})
-            r["modified"] = max(r["modified"], e.stat().st_mtime)
+            r["modified"] = max(r["modified"], modified)
             if ext == ".json":
                 if r["meta"] is None:
                     r["meta"], r["folder"] = str(folder / e.name), str(folder)
@@ -352,7 +356,7 @@ class Region:
         if self.shape == "polygon":
             m = self._inside(y0, y1, width)
             if y0 == 0:
-                m[0, :STAMP_PIXELS] = False
+                m[0, :stamp] = False
             return y0, y1, m
         yy = np.arange(y0, y1)[:, None] + 0.5 - self.y
         xx = np.arange(width)[None, :] + 0.5 - self.x
@@ -361,7 +365,7 @@ class Region:
         else:
             m = (np.abs(yy) <= hy) & (np.abs(xx) <= hx)
         if y0 == 0:
-            m[0, :STAMP_PIXELS] = False
+            m[0, :stamp] = False
         return y0, y1, m
 
     def _inside(self, y0: int, y1: int, width: int) -> np.ndarray:

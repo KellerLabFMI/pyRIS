@@ -23,6 +23,8 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from .savefile import write_text
+
 
 def grid_points(center_v, half_range_v: float, n: int) -> np.ndarray:
     """Grid of galvo positions in a serpentine order (short moves). Shape (n*n, 2)."""
@@ -144,8 +146,7 @@ class GalvoCalibration:
     def save(self, path) -> None:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            yaml.safe_dump(self.to_dict(), f, sort_keys=False)
+        write_text(path, yaml.safe_dump(self.to_dict(), sort_keys=False))
 
     @classmethod
     def load(cls, path) -> "GalvoCalibration | None":

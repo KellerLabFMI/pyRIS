@@ -346,7 +346,7 @@ class TourPanel(theme.Panel):
         last = self.table.columnCount() - 1
         for i, p in enumerate(self.places[:self.table.rowCount()]):
             item = self.table.item(i, last)
-            text = ("Now" if t.busy and p.name == t.place.name else ", ".join(t.saved.get(p.name, []))
+            text = ("Now" if t.busy and not t.ending and p.name == t.place.name else ", ".join(t.saved.get(p.name, []))
                     or " ".join(getattr(self, "_errors", {}).get(p.name, [])))
             if item is not None and item.text() != text:
                 self.table.blockSignals(True)

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import csv
 import json
-import os
 import queue
 import time
 from datetime import datetime
@@ -26,10 +25,12 @@ import numpy as np
 
 from ... import drivers
 from ..config import resolve_path, rig_name
+from ..savefile import replace as replace_file, write_text
 from .devices import NEAR_NM
 from .stagejob import Cancelled, StageJob
 
 LOG = ("measured", "wavelength_nm", "percent", "mw", "source", "meter", "laser_w", "experimenter", "note", "usable", "why_not", "id")
+FIRST_MAX = 20.0  # %: the first step above 0 while no measurement says how much light that is
 MAX_OFF = 0.03  # of the highest reading: farther off a straight line is said
 
 
@@ -62,10 +63,7 @@ class PowerLog:
         return next(d for d in self.entries if d["id"] == name)
 
     def save(self, entry: dict) -> None:
-        path = self.folder / f"{entry['id']}.json"
-        new = path.with_suffix(".tmp")
-        new.write_text(json.dumps(entry, indent=2, default=float), encoding="utf-8")
-        os.replace(new, path)
+        write_text(self.folder / f"{entry['id']}.json", json.dumps(entry, indent=2, default=float))
         self.read()
         self._write_csv()
 
@@ -81,7 +79,7 @@ class PowerLog:
             for d in reversed(self.entries):
                 for p in d["points"]:
                     w.writerow({**d, "percent": p["percent"], "mw": p["mw"]})
-        os.replace(new, self.folder / "laser_power_log.csv")  # fails while Excel has it open
+        replace_file(new, self.folder / "laser_power_log.csv")  # fails while Excel has it open
 
     def last(self, nm: float | None = None) -> dict | None:
         """The newest usable one, with nm: at this wavelength."""
@@ -197,8 +195,13 @@ class PowerMeasurement(StageJob):
     def problems(self) -> list[str]:
         e, s = self.e, self.e.cfg["power_meter"]
         laser, power, out = e.links["imaging_laser"], e.links["power"], []
-        if not self.plan():
+        steps = self.plan()
+        if not steps:
             out.append("The last step has to be above the first.")
+        first = next((p for p in steps if p > 0), 0)
+        if first > FIRST_MAX and laser.connected and e.power_mw(first) is None:
+            out.append(f"Nothing is known yet about the power at this wavelength: start with {FIRST_MAX:g} % or less, so that the "
+                       "sensor does not get too much.")
         if not s["sensor_max_mw"]:
             out.append("Enter what the sensor takes at most (it is written on it).")
         if not power.connected:
@@ -279,9 +282,10 @@ class PowerMeasurement(StageJob):
         self._finish = True
 
     def expected(self, percent: float) -> float | None:
-        """On a line through the last two steps; at the start from the last measurement."""
+        """On a line through the last two steps; at the start from the last measurement, or in proportion to the first step."""
         if len(self.points) < 2:
-            return self.e.power_mw(percent)
+            seen = [p["mw"] * percent / p["percent"] for p in self.points if p["percent"] > 0]
+            return max([v for v in (self.e.power_mw(percent), *seen) if v is not None], default=None)
         a, b = self.points[-2:]
         return b["mw"] + (b["mw"] - a["mw"]) * (percent - b["percent"]) / (b["percent"] - a["percent"])
 

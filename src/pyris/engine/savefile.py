@@ -1,0 +1,36 @@
+"""Files that are written anew: as a whole or not at all.
+
+Written beside the old one first, which then takes its place. On Windows that is refused while another program (a virus
+scanner, a synchronisation, a viewer) has the old one open, mostly for a moment only, so it is tried for half a second.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from pathlib import Path
+
+
+def replace(new, file) -> None:
+    """new takes the place of file."""
+    for last in (False,) * 24 + (True,):
+        try:
+            os.replace(new, file)
+            return
+        except PermissionError:
+            if last:
+                raise
+            time.sleep(0.02)
+
+
+def write_text(file, text: str, safe: bool = True) -> Path:
+    """safe: it is on the disk before the old one goes, also if the power fails at that moment; that can take a while."""
+    file = Path(file)
+    new = file.with_name(file.name + ".tmp")
+    with open(new, "w", encoding="utf-8") as f:
+        f.write(text)
+        if safe:
+            f.flush()
+            os.fsync(f.fileno())
+    replace(new, file)
+    return file

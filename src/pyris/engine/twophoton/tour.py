@@ -66,6 +66,7 @@ class Tour(StageJob):
         self.saved: dict[str, list] = {}  # name of the place -> files
         self.starting = False  # its own call of start_recording is not refused because of itself
         self._recording = False
+        self.ending = False  # all recordings are made; power and gain go back
         self._failed = ""
         self._first_id = None
 
@@ -133,7 +134,7 @@ class Tour(StageJob):
         self.number, self.saved, self.error, self._first_id = 0, {}, "", None
         self._cancel = threading.Event()
         self._job = {"stop": self._cancel}
-        self._before = e._settings_now()
+        self._before, self.ending = e._settings_now(), False
         e._way = None
         e._msg(f"Recording at {len(places)} locations" + (f", {rounds} rounds" if rounds > 1 else "") + ": "
                + ", ".join(p.name for p in places))
@@ -203,7 +204,9 @@ class Tour(StageJob):
             if e.state == "idle":
                 self._recorded(e.last_result or {})
         elif not self._thread.is_alive():
-            if self._cancel.is_set():
+            if self.ending:
+                self._ended()
+            elif self._cancel.is_set():
                 self._end("Stopped.")
             elif self._failed:
                 self._end(f"on the way to {self.place.name}: {self._failed}")
@@ -240,9 +243,16 @@ class Tour(StageJob):
             self._end("")
 
     def _end(self, error: str) -> None:
-        self.error, self.busy, self._recording = error, "", False
-        if not self.e._closing.is_set():
-            threading.Thread(target=self._light_as_before, name="light as before", daemon=True).start()
+        self.error, self._recording, self.ending = error, False, True
+        if self.e._closing.is_set():
+            self._ended()
+            return
+        self.busy = "Setting laser power and gain back"  # no other recording begins before that
+        self._thread = threading.Thread(target=self._light_as_before, name="light as before", daemon=True)
+        self._thread.start()
+
+    def _ended(self) -> None:
+        self.busy, self.ending, error = "", False, self.error
         done = f"{self.number} of {self.total} recordings"
         if error and error != "Stopped.":
             self.e._msg(f"Recording at several locations ended after {done}: {error}", "ERROR")

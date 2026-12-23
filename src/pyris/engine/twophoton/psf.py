@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import csv
 import json
-import os
 import time
 from datetime import datetime
 from pathlib import Path
@@ -29,6 +28,7 @@ import tifffile
 from ... import drivers
 from ..config import resolve_path, rig_name
 from ..files import check_disks
+from ..savefile import replace as replace_file, write_text
 from . import beads
 from .binfile import BinWriter, write_ini
 from .register import Picture
@@ -96,10 +96,7 @@ class PsfLog:
         raise RuntimeError(f"no new folder in {self.folder}")
 
     def save(self, entry: dict) -> None:
-        path = self.folder / entry["id"] / "psf.json"
-        new = path.with_suffix(".tmp")
-        new.write_text(json.dumps(entry, indent=2, default=float), encoding="utf-8")
-        os.replace(new, path)
+        write_text(self.folder / entry["id"] / "psf.json", json.dumps(entry, indent=2, default=float))
         self.read()
         self._write_csv()
 
@@ -118,7 +115,7 @@ class PsfLog:
             for d in reversed(self.entries):
                 size = dict(zip(("fwhm_x_um", "fwhm_y_um", "fwhm_z_um"), (round(v, 3) for v in d["fwhm_um"] or ())))
                 w.writerow({**d, **size, "beads": len(d["beads"]), "um_per_px_x": d["um_per_px"][0], "um_per_px_y": d["um_per_px"][1]})
-        os.replace(new, self.folder / "psf_log.csv")  # fails while Excel has it open
+        replace_file(new, self.folder / "psf_log.csv")  # fails while Excel has it open
 
     def last(self, nm: float | None = None) -> dict | None:
         """The newest one that can be used; with nm the newest one at about this wavelength, if there is one."""

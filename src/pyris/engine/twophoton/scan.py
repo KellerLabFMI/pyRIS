@@ -71,8 +71,9 @@ def snap_roi(roi, scan: dict) -> tuple[int, int, int, int]:
     w_full, h_full, step = int(scan["pixels"]), int(scan["lines"]), int(scan["roi_step"])
     out = []
     for lo, size, full, least in ((roi[0], roi[2], w_full, scan["min_pixels"]), (roi[1], roi[3], h_full, scan["min_lines"])):
-        size = min(full, max(int(least), int(np.ceil(size / step - 1e-9)) * step))
-        lo = int(np.clip(int(np.floor(lo / step + 1e-9)) * step, 0, full - size))
+        start = int(np.floor(lo / step + 1e-9)) * step
+        size = min(full, max(int(least), int(np.ceil((lo + size) / step - 1e-9)) * step - start))  # to the end of what was drawn
+        lo = int(np.clip(start, 0, full - size))
         out.append((lo, size))
     return out[0][0], out[1][0], out[0][1], out[1][1]
 

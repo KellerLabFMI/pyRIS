@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 from collections import deque
 from dataclasses import asdict, fields
+from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
@@ -297,6 +298,13 @@ class OptoTab(QtWidgets.QWidget):
                 t.width, t.height = float(size[0]), float(size[1])
         self.refresh()
 
+    @staticmethod
+    def _number(text: str) -> float:
+        value = float(text)
+        if not np.isfinite(value):
+            raise ValueError(f"{text} is not a number that can be used here")
+        return value
+
     def _targets_edited(self, item):
         if self._busy:
             return
@@ -318,7 +326,7 @@ class OptoTab(QtWidgets.QWidget):
                     raise ValueError(f"fill is one of {opto_mod.FILLS}")
                 setattr(t, k, value)
             else:
-                setattr(t, k, float(value))
+                setattr(t, k, self._number(value))
         except ValueError as error:
             self.result.set("error", str(error))
         self.refresh()
@@ -359,9 +367,9 @@ class OptoTab(QtWidgets.QWidget):
             elif k == "label":
                 e.label = text
             elif types[k] in ("int", int):
-                setattr(e, k, int(float(text)))
+                setattr(e, k, int(self._number(text)))
             else:
-                setattr(e, k, float(text))
+                setattr(e, k, self._number(text))
         except ValueError as error:
             self.result.set("error", str(error))
         self.refresh()
@@ -383,7 +391,11 @@ class OptoTab(QtWidgets.QWidget):
     def _load(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load opto plan", "", "YAML (*.yaml *.yml)")
         if path:
-            p = opto_mod.OptoPlan.load(path)
+            try:
+                p = opto_mod.OptoPlan.load(path)
+            except Exception as error:  # any file can be chosen
+                self.result.set("error", f"{Path(path).name} is not a stimulation plan: {error}")
+                return
             aimed = not self.with_targets and any(e.targets for e in p.events)
             if not self.with_targets:
                 p.targets = []
@@ -399,7 +411,10 @@ class OptoTab(QtWidgets.QWidget):
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save opto plan", f"{self.plan.name}.yaml",
                                                         "YAML (*.yaml)")
         if path:
-            self.plan.save(path)
+            try:
+                self.plan.save(path)
+            except OSError as error:
+                self.result.set("error", f"The plan could not be saved: {error}")
 
     def _aim(self):
         i = self.selected_target()

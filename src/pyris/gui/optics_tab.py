@@ -35,6 +35,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.cfg = engine.cfg
         self.optics = om.load_optics(self.cfg)
         self._busy = False
+        self._not_saved = ""  # why the last change is not in the file
 
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -206,8 +207,9 @@ class OpticsTab(QtWidgets.QWidget):
     def _save(self):
         try:
             om.save_optics(self.cfg, self.optics)
+            self._not_saved = ""
         except OSError as error:
-            self.report.set_error(f"Could not save optics settings: {error}")
+            self._not_saved = f"Could not save optics settings: {error}"
 
     def channels(self):
         return channels_from_config(self.cfg)
@@ -303,8 +305,8 @@ class OpticsTab(QtWidgets.QWidget):
                 typ = self.table.cellWidget(r, 1).currentText()
                 spec = self.table.item(r, 2).text().strip()
                 new = dict(c)
-                if name != c["name"]:
-                    renamed[c["name"]] = name
+                if name != c["name"] and any(name == o["name"] for o in comps if o is not c):
+                    raise ValueError(f"there is another filter named {name}")
                 new["name"] = name
                 new["t_max"] = float(self.table.item(r, 3).text())
                 new["od"] = float(self.table.item(r, 4).text())
@@ -323,16 +325,16 @@ class OpticsTab(QtWidgets.QWidget):
                         new["bands"] = om.parse_bands(spec) if spec else [[500, 550]]
                         new.pop("edge", None)
                 comps[r] = new
+                if name != c["name"]:
+                    renamed[c["name"]] = name
             except (ValueError, AttributeError) as error:
                 errors.append(f"row {r + 1}: {error}")
         for old, new in renamed.items():
             self._rename_refs(old, new)
-        if errors:
-            self.report.set_rows([("error", e) for e in errors])
         self._save()
         self._fill_table()
         self._fill_paths()
-        self.refresh()
+        self.refresh(errors)
 
     def _rename_refs(self, old, new):
         s = self.scope
@@ -604,13 +606,15 @@ class OpticsTab(QtWidgets.QWidget):
     def _layout_moved(self, key, x, y):
         """An element was dragged in the light-path diagram: keep its place for this microscope."""
         self.scope.setdefault("layout", {})[key] = [round(x, 1), round(y, 1)]
-        om.save_optics(self.cfg, self.optics)
+        self._save()
+        if self._not_saved:
+            self.refresh()
         QtCore.QTimer.singleShot(0, lambda: self.lightpath.set_state(
             self._live_state if self.live_box.isChecked() else None))
 
     def _reset_layout(self):
         if self.scope.pop("layout", None) is not None:
-            om.save_optics(self.cfg, self.optics)
+            self._save()
         self.lightpath.set_state(self._live_state if self.live_box.isChecked() else None)
 
     def _describe(self, state):
@@ -641,7 +645,8 @@ class OpticsTab(QtWidgets.QWidget):
     def show_view(self, index):
         self.view_bar.setCurrentIndex(index)
 
-    def refresh(self):
+    def refresh(self, errors=()):
+        """errors: of what was just typed; they are shown above the assessment."""
         try:
             res = self._evaluate()
         except Exception as error:
@@ -663,7 +668,7 @@ class OpticsTab(QtWidgets.QWidget):
             self.explorer.select_defaults(self.channels(), sample)
             self._explorer_seeded = True
 
-        rows = list(res.get("first", []))
+        rows = [("error", text) for text in (*errors, self._not_saved) if text] + list(res.get("first", []))
         for row in res["channels"]:
             rows.append(("", self._heading(row) + (f" · {row['dye']}" if row.get("dye") else "")))
             rows += [(kind, text) for kind, text in row["items"]]

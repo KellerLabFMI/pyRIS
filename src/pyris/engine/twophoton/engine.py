@@ -15,7 +15,6 @@ from __future__ import annotations
 import copy
 import json
 import multiprocessing as mp
-import os
 import queue
 import threading
 import time
@@ -24,11 +23,12 @@ from types import SimpleNamespace
 
 from .. import stackid
 from ... import drivers
-from ..config import has_opto, resolve_path, rig_name, save_session
+from ..config import check_save_folder, has_opto, resolve_path, rig_name, save_session
 from ..calibration import GalvoCalibration
 from ..files import check_disks, recording_folders, write_png16
 from ..opto import OptoPlan
 from ..playback import Player, Region
+from ..savefile import replace as replace_file
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values
 from .devices import AXES, WORLD, check_power, measured_nm, mw_at
@@ -185,7 +185,7 @@ class TwoPhotonEngine:
 
     def set_wavelength(self, nm: float) -> None:
         self._not_recording("The wavelength")
-        self._not_measuring_power()
+        self._not_finding()  # what is measured or recorded at several locations is for one wavelength
         lo, hi = self.nm_range
         if not lo <= nm <= hi:
             raise ValueError(f"{nm:g} nm is outside {lo:g} to {hi:g} nm.")
@@ -224,12 +224,14 @@ class TwoPhotonEngine:
             raise ValueError(f"Laser power {percent:g} % is outside 0 to {float(self.cfg['power']['max_percent']):g} %.")
         self._not_compensated("power_on", "The laser power")
         self._not_measuring_power()
+        self._not_on_the_way()
         self._check_light(percent)
         self.links["power"].do(lambda d: d.set_percent(percent), "power")
         self._note(f"Laser power {percent:g} %", key="power")
 
     def set_gain(self, k: int, percent: float) -> None:
         self._not_compensated("gain_on", "The PMT gain")
+        self._not_on_the_way()
         self.links["detector"].do(lambda d: d.set_gain(k, percent), f"gain{k}")
         self._note(f"{pmt_name(self.cfg, k)} gain {percent:g} %", key=f"gain{k}")
 
@@ -270,8 +272,8 @@ class TwoPhotonEngine:
         new = file.with_suffix(".tmp")
         calibration.save(new)
         if file.exists():
-            os.replace(file, file.with_name(file.name + ".old"))
-        os.replace(new, file)
+            replace_file(file, file.with_name(file.name + ".old"))
+        replace_file(new, file)
 
     def _arm_opto(self, pulses: Pulses) -> None:
         """Power and emission before the start. Its TTL line stays low until the first pulse, so there is no light yet."""
@@ -311,6 +313,11 @@ class TwoPhotonEngine:
 
     def _not_touring(self):
         if self.tour.busy and not self.tour.starting:
+            raise RuntimeError(f"{self.tour.busy}: wait, or press Stop.")
+
+    def _not_on_the_way(self):
+        """To the next location, where power and gain are set to the values of that one."""
+        if self.tour.busy and self.state != "recording":
             raise RuntimeError(f"{self.tour.busy}: wait, or press Stop.")
 
     @property
@@ -622,6 +629,7 @@ class TwoPhotonEngine:
         scan, plan = self.plan()
         if scan is None:
             raise ValueError("\n".join(plan.errors))
+        self._check_light(float(self.links["power"].state.get("percent") or 0.0))
         pulses = None
         if test is not None:
             self._need("laser")
@@ -656,6 +664,7 @@ class TwoPhotonEngine:
         return plan.rounds * scan.layers * scan.frame_bytes * scan.channels
 
     def check_space(self, need: int) -> None:
+        check_save_folder(self.cfg)
         problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need)], float(self.cfg["min_free_disk_gb"]))
         if problem:
             raise RuntimeError(problem)
@@ -672,6 +681,7 @@ class TwoPhotonEngine:
         scan, plan = self.plan(settings)
         if plan.errors:
             raise ValueError("\n".join(plan.errors))
+        self._check_light(float(self.links["power"].state.get("percent") or 0.0))  # the limit may be known only since it was set
         z = settings["zseries"]
         if plan.uses_z:
             self._need("stage", *(["power"] if z["power_on"] else []), *(["detector"] if z["gain_on"] else []))

@@ -6,12 +6,13 @@ deeper. The depth of a location is z_fine + z_coarse, whichever of the two moved
 
 from __future__ import annotations
 
-import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import yaml
+
+from ..savefile import write_text
 
 ABOVE, IN_PLANE, BELOW = -1, 0, 1
 
@@ -56,9 +57,7 @@ class StageMap:
     def save(self) -> None:
         if self.path is None:
             return
-        new = self.path.with_suffix(".tmp")
-        new.write_text(yaml.safe_dump(self.to_dict(), sort_keys=False, allow_unicode=True), encoding="utf-8")
-        os.replace(new, self.path)
+        write_text(self.path, yaml.safe_dump(self.to_dict(), sort_keys=False, allow_unicode=True))
 
     def to_dict(self) -> dict:
         return {"origin": dict(self.origin), "locations": [asdict(x) for x in self.locations],

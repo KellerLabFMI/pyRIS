@@ -27,6 +27,8 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from .savefile import write_text
+
 SHAPES = ("point", "circle", "rect")
 FILLS = ("center", "spiral", "grid")
 
@@ -136,8 +138,7 @@ class OptoPlan:
     def save(self, path) -> None:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            yaml.safe_dump(self.to_dict(), f, sort_keys=False)
+        write_text(path, yaml.safe_dump(self.to_dict(), sort_keys=False))
 
     @classmethod
     def load(cls, path) -> "OptoPlan":
@@ -222,7 +223,7 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
         if not np.all(np.abs(volts) <= limit):  # nor what is not a number
             errors.append(f"{tag}: a target point needs more than ±{limit} V on the galvos (outside the scan field).")
             continue
-        if ev.power_mw > max_mw or ev.power_mw < 0:
+        if not 0 <= ev.power_mw <= max_mw:  # nor what is not a number
             errors.append(f"{tag}: power {ev.power_mw} mW is outside 0..{max_mw} mW (max in config).")
             continue
         if ev.freq_hz <= 0 or ev.n_pulses < 1:

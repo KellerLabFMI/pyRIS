@@ -5,6 +5,12 @@ of pages, status footer, user profiles and closing. A window of one kind of setu
 from __future__ import annotations
 
 import copy
+import sys
+import threading
+import time
+import traceback
+import weakref
+from pathlib import Path
 
 from PyQt6 import QtCore, QtWidgets
 
@@ -16,6 +22,30 @@ from .profile_dialog import ProfileDialog, ask_name
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
 
 from . import theme
+
+
+def tell_unexpected_errors() -> None:
+    """An error that no code expected goes to the problem strip of every window as well: a program that was not started from
+    a console shows it nowhere else."""
+    before, last = sys.excepthook, {}
+
+    def tell(kind, error, trace):
+        try:
+            before(kind, error, trace)
+        except Exception:
+            pass  # without a console there is nothing to print to
+        if not issubclass(kind, Exception):
+            return
+        where = traceback.extract_tb(trace)[-1:] if trace else []
+        text = f"Unexpected error in the program: {kind.__name__}: {error}" + "".join(
+            f" ({Path(at.filename).name}, line {at.lineno})" for at in where) + ". Please report it."
+        if time.monotonic() - last.get(text, -60.0) < 60:  # from a timer it can come many times a second
+            return
+        last[text] = time.monotonic()
+        for w in list(BaseWindow.open_windows):
+            w.engine._msg(text, "ERROR")
+    sys.excepthook = tell
+    threading.excepthook = lambda a: tell(a.exc_type, a.exc_value, a.exc_traceback)
 
 
 class PageList(QtWidgets.QFrame):
@@ -76,9 +106,11 @@ class BaseWindow(QtWidgets.QMainWindow):
     LIVE_TIP = ""
 
     closed = QtCore.pyqtSignal()  # the engine has ended
+    open_windows = weakref.WeakSet()  # of this program
 
     def __init__(self, engine):
         super().__init__()
+        self.open_windows.add(self)
         self.engine = engine
         self.cfg = engine.cfg
         self.setWindowTitle(f"pyRIS {rig_name(self.cfg)}".strip())
@@ -359,12 +391,16 @@ class BaseWindow(QtWidgets.QMainWindow):
             ev.ignore()
             return
         self.timer.stop()
+        not_kept = ""
         if not self.cfg.get("_profile"):
             try:
                 self._params()
                 self.engine.save_settings()
-            except Exception:
-                pass
+            except Exception as error:
+                not_kept = str(error) or type(error).__name__
         self.engine.shutdown()
+        if not_kept:  # told only now: light off comes first
+            QtWidgets.QMessageBox.warning(self, "Settings", f"The settings could not be kept for the next start: {not_kept}")
         ev.accept()
+        self.open_windows.discard(self)
         self.closed.emit()

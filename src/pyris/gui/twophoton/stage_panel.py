@@ -398,7 +398,7 @@ class LocationsPanel(theme.Panel):
         if item.column() == 0:
             try:
                 self.engine.map.rename(item.row(), item.text())
-            except ValueError as error:
+            except (ValueError, OSError) as error:
                 self.problem(str(error))
             self.fill(select=item.row())
             self.edited.emit()
@@ -414,7 +414,10 @@ class LocationsPanel(theme.Panel):
     def _delete(self):
         i = self.selected()
         if i is not None and self.own:
-            self.engine.map.remove(i)
+            try:
+                self.engine.map.remove(i)
+            except OSError as error:
+                self.problem(f"The list of locations could not be saved: {error}")
             self.table.clearSelection()
             self.fill()
             self.edited.emit()

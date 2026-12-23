@@ -336,7 +336,7 @@ Window, top to bottom (guidelines 5.4):
 |---|---|
 | Top bar | `StatusDot` and words: Idle (grey), "Live, not saving" (grey), "Recording" (blue) with the file name and "n of N frames saved", "Calibrating, not saving", then "Saved" (green) or "Saved with N frames lost" / "Saved with problems" (red) |
 | Problem strip | every engine message of level ERROR, every problem of a finished recording, every refused command; stays until acknowledged |
-| Main buttons | Record (the window's only primary button), Live, Stop, Snapshot, channel display checkboxes |
+| Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, channel display checkboxes |
 | Pages | `PageList` (eight pages) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 
@@ -472,6 +472,15 @@ after a restart because devices are opened at start.
   follows the even-odd rule.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
+
+## Files that are written anew, and unexpected errors
+
+- Settings, profiles, optics, calibrations, the map of the stage, the logs of power and PSF and the file for auxiliary programs go through
+  `engine/savefile.py`: written beside the old file, which is then replaced as a whole. Windows refuses that while another program has the old one
+  open, so it is tried for half a second; after that the old file is still complete and the window says that it could not be saved.
+- An error that no code expected goes to the log and the problem strip of every open window (`tell_unexpected_errors` in
+  `gui/base_window.py`), because a program that is not started from a console shows it nowhere else. The program goes on.
+- An empty save folder is refused at Record: it would be the folder of the program.
 
 ## User profiles
 
@@ -662,7 +671,8 @@ turned by more than 0.5 degrees, a warning says that this may be a different ROI
    `.ini`: `pyris.location`, `location_number`, `location_round`, `location_first_stack_id` (of the series), `location_x_um`, `location_y_um`,
    `location_z_um` (fine + coarse, as saved) and, in every recording, the real position `pyris.stage_*`. `_acq.json`: `location`, with all settings.
 4. Stop ends the series, also on the way. It ends by itself with an error if the stage does not arrive or a recording is not complete, because the
-   next one would most likely fail as well. Power and gains go back to what they were.
+   next one would most likely fail as well. Power and gains go back to what they were, and only then the next recording can begin.
+5. The wavelength cannot be changed during the series, power and gain not on the way.
 
 *Keep* in the list of a loaded file copies its places into the saved locations, with what was recorded there if the file says so.
 
@@ -675,7 +685,8 @@ turned by more than 0.5 degrees, a warning says that this may be a different ROI
 2. Power 0, PMTs off. With a meter: its wavelength is set, and the light of the room is read with the shutter closed and later subtracted.
 3. The scan starts as in live view, so the reading is the mean power of a scanned beam. At each step (0 to 100 % in steps of 5 %): set, wait
    (`settle_s`), mean of `readings`; without a meter the program waits for the typed value. *Back* repeats the step before.
-4. Before each step the reading is predicted from the last two. The measurement ends before a step above what the sensor takes.
+4. Before each step the reading is predicted from the last two (after one step in proportion to it, before that from the last measurement). The
+   measurement ends before a step above what the sensor takes. While nothing is known at this wavelength the first step above 0 can be 20 % at most.
 5. Power 0, shutter closed, then the PMTs on again and the power back, if the limit allows it. The same after Stop and after an error; then nothing is stored.
 
 The newest usable measurement of a wavelength counts within 5 nm, whatever its age; between two measured wavelengths a straight line, outside none.
