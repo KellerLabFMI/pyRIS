@@ -1,4 +1,9 @@
-# pyRIS
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/pyris-dark-background.svg">
+    <img src="docs/logo/pyris-light-background.svg" alt="pyRIS" width="355">
+  </picture>
+</h1>
 
 Acquisition software for the lab's imaging setups: widefield, fibre photometry and two-photon.
 
