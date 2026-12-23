@@ -3,6 +3,7 @@ whether the current channels suit them. All numbers come from engine/optics.py."
 
 from __future__ import annotations
 
+import copy
 import shutil
 from pathlib import Path
 
@@ -34,6 +35,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.engine = engine
         self.cfg = engine.cfg
         self.optics = om.load_optics(self.cfg)
+        self._kept = copy.deepcopy(self.optics)  # as in the file, or the example while there is none
         self._busy = False
         self._not_saved = ""  # why the last change is not in the file
 
@@ -205,8 +207,12 @@ class OpticsTab(QtWidgets.QWidget):
         return [c["name"] for c in self.scope.get("components", [])]
 
     def _save(self):
+        if self.optics == self._kept:  # looking at the page makes no file
+            self._not_saved = ""
+            return
         try:
             om.save_optics(self.cfg, self.optics)
+            self._kept = copy.deepcopy(self.optics)
             self._not_saved = ""
         except OSError as error:
             self._not_saved = f"Could not save optics settings: {error}"
@@ -238,7 +244,6 @@ class OpticsTab(QtWidgets.QWidget):
         self.refresh()
 
     def _copy_scope(self):
-        import copy
         m = copy.deepcopy(self.scope)
         names = {x["name"] for x in self.optics["microscopes"]}
         base = m["name"] + " copy"

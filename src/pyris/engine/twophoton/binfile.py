@@ -130,6 +130,8 @@ def ini_values(cfg: dict, scan, suffix: str, started: float, extra: dict | None 
         "pyris.line_offset": int(cfg["acquisition"]["line_offset"]),
         "pyris.layer_distance_um": scan.layer_um if scan.layer_um or scan.layers == 1 else "not measured",
         "pyris.flyback_lines": scan.flyback_lines,  # first lines of every frame, not part of the image
+        # how the images were shown; the pixels in the file are always in the order of the scan
+        **{f"pyris.view_only_{k}": int(bool(cfg["display"].get(k))) for k in ("flip_x", "flip_y")},
         "pyris.roi_x0": scan.roi[0], "pyris.roi_y0": scan.roi[1],
         "pyris.roi_width": scan.roi[2], "pyris.roi_height": scan.roi[3],
         "pyris.full_width": scan.full[0], "pyris.full_height": scan.full[1],

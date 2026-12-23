@@ -21,7 +21,7 @@ from ..engine.twophoton.rois import load_rois, moved, save_rois
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
-from .image_panel import ImagePanel, RoiThumbnail
+from .image_panel import ImagePanel, RoiThumbnail, view_flip
 from .regions import SHAPES, dragged, next_name, reshaped, shape_buttons
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
@@ -355,6 +355,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 panel.set_channel(m.suffix, theme.channel_color(self.engine.cfg, m.suffix))
                 panel.set_aspect(m.aspect)
                 panel.set_sensor_size(m.width, m.height)
+                panel.set_flip(*view_flip(self.engine.cfg))
                 for kind, words in zip(KINDS, ("mean", "ΔF/F")):
                     self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
                     self.plots[k, kind].showAxis("bottom", k == n - 1)
@@ -364,6 +365,7 @@ class PlaybackPage(QtWidgets.QWidget):
         skip = getattr(rec.movies[0], "skip", 0)  # the thumbnail begins below the flyback, too
         if place and skip:
             place, full = (place[0], place[1] - skip, *place[2:]), (full[0], full[1] - skip)
+        self.thumb.set_flip(*view_flip(self.engine.cfg))
         self.thumb.clear()
         self.thumb.set_roi(place, full, rec.movies[0].aspect)
         self.thumb.setVisible(place is not None)  # older files do not say where the region was

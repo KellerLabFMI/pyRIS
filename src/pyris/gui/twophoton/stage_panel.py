@@ -14,6 +14,7 @@ from labstyle import SIZE, icon
 
 from ...engine.twophoton.stage import ABOVE, BELOW, StageMap, depth
 from .. import theme
+from ..image_panel import view_flip
 
 SAVE_TIP = "Save the present location of the stage (all axes), with the present settings for a recording there"
 NAMES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
@@ -24,7 +25,8 @@ def number(v: float | None, axis: str = "x") -> str:
 
 
 class StageMapView(QtWidgets.QWidget):
-    """The saved locations around the field of view, seen from above: x to the right, y down as in the images. A small arrow
+    """The saved locations around the field of view, seen from above: x to the right, y down as in the images, and flipped
+    like these (Settings, Image view). A small arrow
     beside a location says that it is above or below the plane that is in focus now."""
 
     chosen = QtCore.pyqtSignal(int)
@@ -34,13 +36,14 @@ class StageMapView(QtWidgets.QWidget):
         self.setMinimumHeight(150)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
         self.map, self.now, self.field, self.selected, self.plane = StageMap(), {}, (100.0, 100.0), None, 5.0
+        self.flip = (False, False)
         self._places = []
         self.setMouseTracking(True)
 
-    def show_map(self, stage_map, now, field_um, selected, plane_um):
-        key = (repr(stage_map.to_dict()), tuple(round(v, 1) for v in now.values()), field_um, selected, plane_um)
+    def show_map(self, stage_map, now, field_um, selected, plane_um, flip=(False, False)):
+        key = (repr(stage_map.to_dict()), tuple(round(v, 1) for v in now.values()), field_um, selected, plane_um, flip)
         if key != getattr(self, "_key", None):
-            self._key = key
+            self._key, self.flip = key, flip
             self.map, self.now, self.field, self.selected, self.plane = stage_map, dict(now), field_um, selected, plane_um
             self.update()
 
@@ -67,9 +70,10 @@ class StageMapView(QtWidgets.QWidget):
             p.drawText(self.rect(), QtCore.Qt.AlignmentFlag.AlignCenter, "The stage gives no position")
             return
         k, cx, cy = self._view()
+        sx, sy = (-1 if on else 1 for on in self.flip)
 
         def at(x, y):
-            return QtCore.QPointF(self.width() / 2 + (x - cx) / k, self.height() / 2 + (y - cy) / k)
+            return QtCore.QPointF(self.width() / 2 + sx * (x - cx) / k, self.height() / 2 + sy * (y - cy) / k)
         o = at(self.map.origin.get("x", 0.0), self.map.origin.get("y", 0.0))  # origin: a thin cross
         p.setPen(pg.mkPen(t.idle, width=1, style=QtCore.Qt.PenStyle.DashLine))
         p.drawLine(QtCore.QPointF(o.x(), 0), QtCore.QPointF(o.x(), self.height()))
@@ -77,7 +81,7 @@ class StageMapView(QtWidgets.QWidget):
         here = at(self.now.get("x", 0.0), self.now.get("y", 0.0))
         p.save()  # the field of view
         p.translate(here)
-        p.rotate(self.now.get("rotation", 0.0))
+        p.rotate(sx * sy * self.now.get("rotation", 0.0))
         w, h = self.field[0] / k, self.field[1] / k
         p.setPen(pg.mkPen(t.accent, width=2))
         p.drawRect(QtCore.QRectF(-w / 2, -h / 2, w, h))
@@ -244,6 +248,9 @@ class StagePanel(theme.Panel):
 
     def _step(self, axis, sign):
         by = self.turn.value() if axis == "rotation" else self.step.currentData()
+        x, y = view_flip(self.engine.cfg)  # the arrows point as in the images, also in a flipped view
+        if {"x": x, "y": y, "rotation": x != y}.get(axis):
+            sign = -sign
         self._try(lambda: self.engine.step_stage(axis, sign * by))
 
     def _set_origin(self):
@@ -432,7 +439,7 @@ class LocationsPanel(theme.Panel):
         if not known:
             self.hint.set("warning", "As saved. First find the reference")
         i = self.selected()
-        self.view.show_map(self.map, e.position(), field, i, float(e.cfg["stage"]["plane_um"]))
+        self.view.show_map(self.map, e.position(), field, i, float(e.cfg["stage"]["plane_um"]), view_flip(e.cfg))
         ready = e.links["stage"].connected and not e.busy_with
         self.save.setText("Save here" if self.own else "Keep" if i is not None else "Keep all")
         self.save.setToolTip(SAVE_TIP if self.own else "Add the selected place (or all of them) to the locations of this setup, for example to record "

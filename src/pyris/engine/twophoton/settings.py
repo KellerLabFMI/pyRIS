@@ -205,6 +205,7 @@ TWOPHOTON: dict = {
     "display": {
         "channel_colors": {"ch525": "green", "ch610": "red"},
         "live_during_recording": True,
+        "flip_x": False, "flip_y": False,  # left to right, top to bottom: the view only, never the files
         "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour
         "playback_after_recording": False,
         "page_names": False,

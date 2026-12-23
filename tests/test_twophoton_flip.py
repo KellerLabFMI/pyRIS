@@ -1,0 +1,156 @@
+"""The view of the PMT images can be flipped. Places, moves of the stage and files stay those of the scan."""
+
+import os
+
+import numpy as np
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6 import QtCore, QtWidgets
+
+from labstyle import apply_plot_style, apply_style
+from pyris.engine.playback import Region
+from pyris.engine.twophoton.binfile import BinReader, read_ini
+from pyris.engine.twophoton.engine import TwoPhotonEngine
+from pyris.gui.image_panel import ImagePanel, RoiThumbnail
+from pyris.gui.twophoton.window import TwoPhotonWindow
+from test_twophoton_engine import e_folder, light, make
+from test_twophoton_tour import until
+
+FLIPS = [(False, False), (True, False), (False, True), (True, True)]
+
+
+@pytest.fixture
+def app():
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    apply_plot_style()
+    return app
+
+
+@pytest.fixture
+def window(app, tmp_path):
+    e = TwoPhotonEngine(make(tmp_path, speed=20))
+    e.wait_ready()
+    w = TwoPhotonWindow(e)
+    w.resize(1920, 1080)
+    w.show()
+    app.processEvents()
+    yield w
+    w.close()
+    app.processEvents()
+
+
+def apply_flip(w, left_right, top_bottom):
+    """As the user does it."""
+    s = w.settings
+    s.nav.setCurrentRow([x[0] for x in s.sections].index("Image view"))
+    for f, on in zip(s.fields["Image view"], (left_right, top_bottom)):
+        f.widget.setChecked(on)
+    s.apply()
+
+
+def bright(widget):
+    """Centre of the brightest corner of a widget, as (right half, lower half)."""
+    img = widget.grab().toImage()
+    a = np.array([[img.pixelColor(x, y).lightness() for x in range(0, img.width(), 4)] for y in range(0, img.height(), 4)], float)
+    y, x = np.nonzero(a > 0.8 * a.max())
+    return x.mean() > a.shape[1] / 2, y.mean() > a.shape[0] / 2
+
+
+@pytest.mark.parametrize("flip", FLIPS)
+def test_image_click_and_names_in_a_flipped_view(app, flip):
+    p = ImagePanel("", (400, 300), kind="int16")
+    p.resize(700, 700)
+    p.show()
+    frame = np.zeros((300, 400), np.int16)
+    frame[20:80, 20:100] = 30000  # at the upper left of the scan
+    p.set_flip(*flip)
+    p.show_frame(frame, (0, 0, 400, 300), 1)
+    p.full_range()
+    r = Region("R1", "circle", 200, 150, radius=20)
+    p.set_targets([r])
+    app.processEvents()
+    assert bright(p.glw) == flip
+    got = []
+    p.clicked.connect(lambda x, y: got.append((x, y)))
+    at = p.vb.mapViewToScene(QtCore.QPointF(60, 50))
+
+    class Click:
+        button = staticmethod(lambda: QtCore.Qt.MouseButton.LeftButton)
+        scenePos = staticmethod(lambda: at)
+    p._on_click(Click)
+    assert np.allclose(got[0], (60, 50), atol=1)  # the pixel of the scan, wherever it is shown
+    name = p.vb.mapViewToScene(p.overlays[1].pos())
+    middle = p.vb.mapViewToScene(QtCore.QPointF(200, 150))
+    assert name.x() > middle.x() and name.y() < middle.y()
+    assert p.flipped.isVisible() == any(flip)
+    p.close()
+
+
+@pytest.mark.parametrize("flip", FLIPS)
+def test_thumbnail_is_flipped_too(app, flip):
+    t = RoiThumbnail((400, 400))
+    frame = np.zeros((400, 400), np.int16)
+    frame[20:120, 20:120] = 1000
+    t.set_image(frame, (0, 1000), full=True)
+    t.set_flip(*flip)
+    assert bright(t) == flip
+
+
+def test_flip_changes_the_view_and_no_file(window, app, monkeypatch):
+    w, e = window, window.engine
+    light(e)
+    e.start_live()
+    until(e, lambda: e.state == "live")
+    for _ in range(40):
+        w._tick()
+        app.processEvents()
+        QtCore.QThread.msleep(20)
+    e.stop()
+    until(e, lambda: e.state == "idle")
+    before = [p.live[0].copy() for p in w.panels]
+    page = w.settings
+    apply_flip(w, True, False)
+    assert "saved .bin files" in page.note.text() and page.msg.text() == "Applied and saved."
+    panels = [*w.panels, w.psf.image, *(w.opto.images if w.opto else ())]
+    assert all(p.flip == (True, False) and p.vb.xInverted() and p.vb.yInverted() for p in panels)
+    assert w.thumb.flip == w.playback.thumb.flip == (True, False)
+    assert all(np.array_equal(a, p.live[0]) for a, p in zip(before, w.panels))
+    kept = {}
+    monkeypatch.setattr(e, "save_snapshot", lambda frames, folder: kept.update(frames) or ["a.png"])
+    w._snapshot()
+    assert all(np.array_equal(a, kept[p.channel]) for a, p in zip(before, w.panels))
+    means = []
+    e.cfg["acquisition"]["duration_s"] = 0.5
+    for flip in ((False, False), (True, True)):
+        apply_flip(w, *flip)
+        e.start_recording()
+        e.wait_idle(30)
+        file = max(e_folder(e).glob("*_ch525.bin"))
+        read = BinReader(file)
+        means.append(np.mean([read.frame(i) for i in range(30)], axis=0))
+        ini = read_ini(file.with_suffix(".ini"))
+        assert (ini["pyris.view_only_flip_x"], ini["pyris.view_only_flip_y"]) == tuple(str(int(f)) for f in flip)
+    a, b = (m[14:].ravel() for m in means)
+    assert np.corrcoef(a, b)[0, 1] > 0.8 > 0.5 > np.corrcoef(a, means[1][14:][::-1, ::-1].ravel())[0, 1]
+
+
+@pytest.mark.parametrize("flip", FLIPS)
+def test_arrows_and_map_of_the_stage_follow_the_view(window, app, monkeypatch, flip):
+    w, e = window, window.engine
+    apply_flip(w, *flip)
+    went = {}
+    monkeypatch.setattr(e, "step_stage", lambda axis, by: went.update({axis: np.sign(by)}))
+    for axis in ("x", "y", "z_fine", "rotation"):
+        w.stage._step(axis, 1)  # right, down, deeper, turned to the right
+    x, y = (-1 if f else 1 for f in flip)
+    assert went == {"x": x, "y": y, "z_fine": 1, "rotation": x * y}
+    at = e.position()
+    e.map.add({**at, "x": at["x"] + 300, "y": at["y"] + 200})
+    w.locations.fill()
+    m = w.locations.view
+    m.grab()
+    assert m.flip == flip
+    assert (m._places[0].x() > m.width() / 2) == (not flip[0]) and (m._places[0].y() > m.height() / 2) == (not flip[1])

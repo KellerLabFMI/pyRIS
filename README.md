@@ -114,6 +114,8 @@ What differs from the widefield window:
   two scan directions in line, by hand or with *Measure*, also during live view.
 - **Proportions**: the scanned field of 750 x 400 pixels is shown as a square, less the lines of the flyback: the image is 3.5 %
   lower than wide. The files keep their pixels.
+- **Flip** (Settings, Image view): show the images left to right or top to bottom. Only the view changes, with everything drawn on it, the map and
+  the arrows of the stage; the saved files stay as scanned.
 - **Overlay** (above the images): both channels on top of each other in one image, each in its own colour and with its own contrast, in live view
   and while recording. Again: side by side.
 - **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.

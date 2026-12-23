@@ -16,6 +16,16 @@ pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
 TARGET_COLORS = theme.SET2
 
 
+FLIP_NOTE = ("Only the view is flipped, with everything that is drawn on it, the map of the locations and the arrows of the stage. "
+             "The saved .bin files, reference images and snapshots stay as they were scanned.")
+
+
+def view_flip(cfg) -> tuple[bool, bool]:
+    """Left to right, top to bottom."""
+    d = cfg["display"]
+    return bool(d.get("flip_x")), bool(d.get("flip_y"))
+
+
 class _DrawBox(pg.ViewBox):
     """The image area. While a shape is chosen, a left drag draws it instead of moving the view.
     A polygon is clicked corner by corner: double click finishes it, right click takes the last corner
@@ -122,9 +132,14 @@ class RoiThumbnail(QtWidgets.QWidget):
         super().__init__(parent)
         self.setToolTip(words)
         self.sensor, self.roi, self.aspect = (1, 1), None, 1.0
+        self.flip = (False, False)
         self._inset = self._full = None  # QImage, 8 bit grey
         self._t = 0.0
         self.set_roi(None, sensor)
+
+    def set_flip(self, left_right, top_bottom):
+        self.flip = (bool(left_right), bool(top_bottom))
+        self.update()
 
     def feed_from(self, panel, panels):
         """Show the image of this one of the panels."""
@@ -174,6 +189,9 @@ class RoiThumbnail(QtWidgets.QWidget):
         p.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
         area = QtCore.QRectF(self.rect())
         p.fillRect(area, pg.mkColor(t.panel))
+        p.save()
+        p.translate(area.width() * self.flip[0], area.height() * self.flip[1])
+        p.scale(-1 if self.flip[0] else 1, -1 if self.flip[1] else 1)
         if self._full is not None:
             p.setOpacity(1.0 if self.roi is None else 0.45)
             p.drawImage(area, self._full)
@@ -186,6 +204,7 @@ class RoiThumbnail(QtWidgets.QWidget):
                 p.drawImage(box, self._inset)
             p.setPen(pg.mkPen(t.accent, width=1))
             p.drawRect(box)
+        p.restore()
         p.setPen(pg.mkPen(t.text2, width=1))
         p.drawRect(area.adjusted(0, 0, -1, -1))
 
@@ -366,7 +385,10 @@ class ImagePanel(QtWidgets.QWidget):
         self.auto.clicked.connect(self._auto_clicked)
         self.full_btn = QtWidgets.QPushButton("Full range")
         self.full_btn.clicked.connect(self.full_range)
+        self.flipped = theme.label("View flipped")
+        self.flipped.hide()
         top.addWidget(self.title)
+        top.addWidget(self.flipped)
         top.addWidget(self.info, 1)
         self.channel, self.color = "", ""
         self.color_btn = QtWidgets.QPushButton()
@@ -388,6 +410,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb.invertY(True)
         self.img = pg.ImageItem()
         self.vb.addItem(self.img)
+        self.flip = (False, False)
         self._shown_in = self.vb  # another panel's after lay_over
         # contrast: a low strip under the image, so that the image keeps the whole width, or a column beside it
         self.vertical_lut = vertical_lut
@@ -490,6 +513,18 @@ class ImagePanel(QtWidgets.QWidget):
             self.vb.aspect = aspect
             self.vb.setAspectLocked(True, aspect)
             self._fit()
+
+    def set_flip(self, left_right: bool, top_bottom: bool):
+        """Show the image mirrored. Only how it looks: the frames and all places stay in image pixels."""
+        self.flip = (bool(left_right), bool(top_bottom))
+        self.vb.invertX(self.flip[0])
+        self.vb.invertY(not self.flip[1])  # rows are counted from the top
+        words = " and ".join(w for w, on in zip(("left to right", "top to bottom"), self.flip) if on)
+        self.flipped.setToolTip(f"Flipped {words}. {FLIP_NOTE}")
+        self.flipped.setVisible(any(self.flip))
+        if self.corner is not None:
+            self.corner.set_flip(*self.flip)
+        self._place_labels()
 
     def set_field(self, field):
         """(x0, y0, width, height): all that can be seen, if that is less than the sensor_size."""
@@ -812,7 +847,7 @@ class ImagePanel(QtWidgets.QWidget):
             self.vb.addItem(item)
             self.overlays.append(item)
             label = pg.TextItem(t.name, color=color, anchor=(0, 1))
-            label.setPos(t.x + max(t.radius, t.width / 2, 8), t.y - max(t.radius * getattr(t, "aspect", 1.0), t.height / 2, 8))
+            label.beside = (t.x, t.y, max(t.radius, t.width / 2, 8), max(t.radius * getattr(t, "aspect", 1.0), t.height / 2, 8))
             self.vb.addItem(label)
             self.overlays.append(label)
             pts = t.points()
@@ -820,6 +855,14 @@ class ImagePanel(QtWidgets.QWidget):
                 sp = pg.ScatterPlotItem([p[0] for p in pts], [p[1] for p in pts], size=3, pen=None, brush=color)
                 self.vb.addItem(sp)
                 self.overlays.append(sp)
+        self._place_labels()
+
+    def _place_labels(self):
+        """Names to the right of and above their shapes on the screen, also in a flipped view."""
+        for item in self.overlays:
+            if isinstance(item, pg.TextItem):
+                x, y, right, up = item.beside
+                item.setPos(x - right if self.flip[0] else x + right, y + up if self.flip[1] else y - up)
 
     @staticmethod
     def _roi_moved(item, i, on_moved):

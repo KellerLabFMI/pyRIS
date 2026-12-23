@@ -664,6 +664,17 @@ def twophoton_images(shots: Path) -> None:
         p.shot("twophoton_live_one_channel")
         w.show_boxes["ch610"].click()
         p.shot("twophoton_stage_panel", w.stage)
+        e.cfg["display"]["flip_x"] = True  # as with Apply in the settings, but kept nowhere
+        w._update_flip()
+        pump(1)
+        p.shot("twophoton_live_flipped")
+        e.cfg["display"]["flip_x"] = False
+        w._update_flip()
+        w.page_list.button.click()
+        pump(0.6)
+        p.shot("twophoton_page_list_names", w.page_list)
+        w.page_list.button.click()
+        pump(0.6)
         w._stop()
         p.idle()
         w.scan_box.layers.setValue(4)

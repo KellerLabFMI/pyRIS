@@ -264,7 +264,7 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)
 
-Microscope set-ups live in `optics.yaml` in the folder of the setup: components (band-pass, multi-band, long-pass,
+Microscope set-ups live in `optics.yaml` in the folder of the setup, which is made at the first change: components (band-pass, multi-band, long-pass,
 short-pass, dichroic with an edge, or measured transmission from a CSV), the excitation filter
 for each LED, the main dichroic, and for each camera an optional splitter dichroic (transmit or
 reflect) and an emission filter. LED spectra are Gaussians from `leds[].center_nm` / `fwhm_nm`.
@@ -552,6 +552,14 @@ full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 li
 the overlay of the reference; a smaller region keeps the same proportions (`ScanPlan.aspect`, `ImagePanel.set_aspect`). It is
 only how it looks: files, snapshots and ROI coordinates stay in pixels. A circle is drawn round on the screen, so in pixels it is
 wider than high (`Region.aspect`).
+
+**Flip of the view.** `display.flip_x` and `flip_y` (Settings, Image view) mirror how the images of all PMTs are shown, for a microscope whose
+image comes out mirrored. Both PMTs flip together, as they come from the same scan. It is done in the view alone (`ImagePanel.set_flip` turns the
+axes of the view round), so ROIs, imaging region, opto targets and clicks keep their pixels of the scan, and a go-to or the laser goes to the same
+place as before. Thumbnail, the picture of *Find reference* and playback are flipped with it, and so are the map of the saved locations and the
+arrows for x, y and rotation: "right" is to the right on the screen. The curves and sections of the PSF page keep the axes of the scan.
+Nothing that is saved is flipped: `.bin`, ROI and reference files, snapshots. The words "View flipped" stand above each image, and the
+`.ini` notes it (`pyris.view_only_flip_x`, `pyris.view_only_flip_y`).
 
 **Piezo.** Layer k of n stands at offset + amplitude x k / (n - 1) volts, 1 to 4 layers. In the first `piezo.retrace_lines` lines of
 each frame it moves there from the layer before; these lines are not at one depth. With one layer it is off and stands at the offset. After a

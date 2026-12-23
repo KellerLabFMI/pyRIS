@@ -437,7 +437,7 @@ class SettingsPage(QtWidgets.QWidget):
         except OSError as error:
             self.msg.set("error", f"Could not save: {error}")
             return
-        if note == LIVE:
+        if note != RESTART:
             for k, v in changed.items():
                 self.cfg[k] = v
             if "display" in changed and self.on_display:

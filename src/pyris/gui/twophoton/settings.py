@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ...drivers import choices, kinds
 from ...engine.twophoton.engine import NAMES
+from ..image_panel import FLIP_NOTE
 from ..settings_page import LIVE, RESTART, _Field as F
 
 AXES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
@@ -77,6 +78,9 @@ def sections(cfg: dict) -> list[tuple]:
               [("", "not known"), ("interleaved", "one after the other"), ("two_int16", "two 16 bit halves")]),
             F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]),
         ("Detectors", ("detectors", "detector", "channels"), RESTART, detectors),
+        ("Image view", ("display",), f"{FLIP_NOTE} {LIVE}", [
+            F(("display", "flip_x"), "Flip the PMT images left to right (view only, not the saved files)", "bool"),
+            F(("display", "flip_y"), "Flip the PMT images top to bottom (view only, not the saved files)", "bool")]),
         ("Imaging laser", ("imaging_laser", "power"), RESTART, [
             F(("imaging_laser", "name"), "Name"), F(("imaging_laser", "com_port"), "Serial port"),
             F(("imaging_laser", "baud"), "Baud rate", "int"),

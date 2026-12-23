@@ -18,7 +18,7 @@ from ...engine.config import resolve_path
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import theme
 from ..base_window import BaseWindow
-from ..image_panel import ImagePanel, RoiThumbnail
+from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..playback_page import PlaybackPage
 from ..session_page import SessionPage
 from ..settings_page import SettingsPage
@@ -209,6 +209,7 @@ class TwoPhotonWindow(BaseWindow):
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._apply_show()
+        self._update_flip()
         self._settings_changed()
         self._start()
 
@@ -373,7 +374,16 @@ class TwoPhotonWindow(BaseWindow):
 
     def _display_settings_changed(self):
         self._update_colors()
+        self._update_flip()
         self.live_rec.setChecked(bool(self.cfg["display"]["live_during_recording"]))
+
+    def _update_flip(self):
+        """All images of the PMTs mirrored alike, or none; no file changes."""
+        flip = view_flip(self.cfg)
+        for p in (*self.panels, *self.playback.panels, self.psf.image, *(self.opto.images if self.opto else ())):
+            p.set_flip(*flip)
+        for thumb in (self.thumb, self.playback.thumb):
+            thumb.set_flip(*flip)
 
     def _storage_settings_changed(self):
         self.acq.max_file.setValue(float(self.cfg["storage"]["max_file_min"]))
@@ -483,13 +493,14 @@ class TwoPhotonWindow(BaseWindow):
         self._rec_t0 = time.time()
 
     def _snapshot(self):
-        """Images on screen as 16-bit PNG, one per visible channel; display only, the recording is not touched."""
+        """Images on screen as 16-bit PNG, one per visible channel, as scanned: without a flip of the view. The recording is not touched."""
         frames = {p.channel: p.live[0] for p in self.panels if p.live is not None and not p.isHidden()}
         if not frames:
             self._flash("No image yet: start Live or a recording.")
             return
         try:
-            self._flash(f"Snapshot saved: {', '.join(self.engine.save_snapshot(frames, self.folder.text()))}")
+            names = ", ".join(self.engine.save_snapshot(frames, self.folder.text()))
+            self._flash(f"Snapshot saved{' as scanned, not flipped' if any(view_flip(self.cfg)) else ''}: {names}")
         except Exception as error:
             self._error(error)
 

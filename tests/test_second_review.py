@@ -2,9 +2,11 @@
 
 import copy
 import json
+import multiprocessing
 import os
 import sys
 import time
+import types
 
 import numpy as np
 import pytest
@@ -273,3 +275,42 @@ def test_the_text_of_the_calibration_dialog_is_not_cut_off():
     app.processEvents()
     assert d.about.height() >= d.about.heightForWidth(d.about.width()) > 60
     d.close()
+
+
+def _put_and_end(q):
+    from pyris.engine.workers import _empty
+    for _ in range(3000):
+        q.put(np.zeros(64))
+    _empty([None, q])
+
+
+def test_the_board_process_ends_with_triggers_that_nobody_read():
+    """It waited for the simulated camera, for 5 s when the program closed."""
+    ctx = multiprocessing.get_context("spawn")
+    q = ctx.Queue()
+    p = ctx.Process(target=_put_and_end, args=(q,), daemon=True)
+    p.start()
+    p.join(30)
+    ended = p.exitcode
+    if p.is_alive():
+        p.terminate()
+    assert ended == 0
+
+
+@pytest.mark.parametrize("kind", ["widefield", "two-photon"])
+def test_looking_at_the_optics_makes_no_file(tmp_path, kind):
+    from PyQt6 import QtWidgets
+
+    from pyris.engine.config import load_config
+    from pyris.gui.optics_tab import OpticsTab
+    from pyris.gui.twophoton.optics_page import OpticsPage
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    cfg = load_config("rigs/rig2-wf-1c/rig.yaml" if kind == "widefield" else "rigs/rig2-2p/rig.yaml")
+    file = tmp_path / "optics.yaml"
+    cfg.update(optics_file=str(file), _profile=None)
+    engine = types.SimpleNamespace(cfg=cfg, has_opto=False, channels=cfg.get("detectors", []), shutters=dict)
+    t = (OpticsTab if kind == "widefield" else OpticsPage)(engine)
+    app.processEvents()
+    assert not file.exists()
+    t._copy_scope()
+    assert file.exists() and "copy" in file.read_text(encoding="utf-8")
