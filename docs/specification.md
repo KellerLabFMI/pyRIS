@@ -651,6 +651,9 @@ on movement, brightness and how much the cells have changed; this has not been t
 kind of recording, duration or depths, laser power and gains. A new location gets the settings of the Acquire page; if its depth lies outside
 the z range, the range is moved so that this depth is its middle. Imaging region, piezo layers, line offset and the drawn ROIs are the same for all.
 
+z start and z stop of a place are taken from the present depth with a button, not typed. If the stage is more than 5 µm away from the place in x and y, or
+turned by more than 0.5 degrees, a warning says that this may be a different ROI, names the one it is at, and offers to set it anyway or to go there.
+
 1. Before the first move everything is checked for all places: the way there and back, depths, power (also in mW), gains, disk space. One
    problem refuses the whole series and names the place.
 2. The stage goes there like a go-to: x, y and fine z only, never coarse z or rotation. Meanwhile the scanner stands and the shutter is closed.

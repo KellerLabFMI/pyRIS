@@ -189,7 +189,32 @@ def test_the_table(tmp_path):
         box.setCurrentIndex(box.findData("z"))
         box.activated.emit(box.currentIndex())
         assert not w.tour.ready and t.item(1, col["State"]).text()  # no z start and stop yet: said in its line
-        for name, text in (("z start", "150"), ("z stop", "170"), ("Step", "10"), ("Frames", "8"), ("Laser (%)", "12 to 20"), ("PMT 1 (%)", "40-")):
+        asked = []
+        w.tour._ask = lambda p, words: asked.append(words) or answer
+
+        def to(**at):
+            e.links["stage"].do(lambda d: d.move_to(at))
+            wait(lambda: all(abs(e.position()[a] - v) < 0.01 for a, v in at.items()))
+        start, stop = (t.cellWidget(1, col[k]) for k in ("z start", "z stop"))
+        assert start.text() == "Set" and not t.cellWidget(0, col["z start"]).isEnabled()  # a time series has none
+        to(x=30.0, y=10.0, z_fine=150.0)
+        start.click()
+        assert not asked and start.text() == "150.0" and b.record["start_um"] == 150
+        to(x=a.at["x"], y=a.at["y"], z_fine=170.0)  # at the other location
+        answer = ""
+        stop.click()
+        assert "different ROI" in asked[0] and "at L1, 32 µm away from L2" in asked[0] and b.record["stop_um"] is None
+        answer = "go"
+        stop.click()
+        wait(lambda: e._way is None and abs(e.position()["x"] - 30) < 0.1)
+        assert b.record["stop_um"] is None
+        to(x=0.0)
+        to(z_fine=170.0)
+        answer = "set"
+        stop.click()
+        assert b.record["stop_um"] == 170 and stop.text() == "170.0" and len(asked) == 3
+        to(x=30.0)
+        for name, text in (("Step", "10"), ("Frames", "8"), ("Laser (%)", "12 to 20"), ("PMT 1 (%)", "40-")):
             t.item(1, col[name]).setText(text)
         assert len(told) == 1 and "PMT 1" in told[0] and b.record["gains"][0] == [50.0, 50.0]  # stays as it was
         assert a.record["duration_s"] == 0.3 and a.record["power"] == [11.0, 11.0]

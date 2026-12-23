@@ -104,7 +104,8 @@ What differs from the widefield window:
   depth. Long recordings continue in a new file after 5 minutes, or the time you enter.
 - **At several locations**: a table under the images with one line for each saved location. Tick those to record at and give each its own
   recording (time series, z series, repeated stacks, or a time series at each depth) with its duration or z start and stop, laser power and
-  PMT gain; `15 to 25` follows the depth. *Record* sends the stage to one after the other, for as many rounds as you like. Each place gets
+  PMT gain; `15 to 25` follows the depth. z start and z stop are buttons: *Go to* the location, move to the depth, press the button. If the stage
+  is not at that location, the program says so and asks first. *Record* sends the stage to one after the other, for as many rounds as you like. Each place gets
   its own stack ID and files, and its `.ini` and `_acq.json` say which location it is and where it lies.
 - **Piezo and lines**: number of piezo layers, amplitude (volts from the first to the last layer) and offset (volts of the first
   layer; with one layer the piezo is off and stands there). Volts outside the limits of the setup are refused. *Line offset* brings the

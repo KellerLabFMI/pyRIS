@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 
 from PyQt6 import QtCore, QtWidgets
@@ -18,13 +19,15 @@ KINDS = {"time": ("Time series", "time-series", "Frames at one depth for the giv
          "depths": ("Time at each depth", "time-z-series", "A time series at every depth, for the given time")}
 # key in Location.record, title, decimals, lowest, highest, kinds that use it, tooltip
 FIELDS = (("time", "Time (s)", 1, 0.1, 86400, ("time", "depths"), "Duration of the time series; with Time at each depth: at every depth"),
-          ("start_um", "z start", 1, -1e5, 1e5, ("z", "stacks", "depths"), "µm, fine + coarse z, from the origin of the stage"),
-          ("stop_um", "z stop", 1, -1e5, 1e5, ("z", "stacks", "depths"), "µm, fine + coarse z, from the origin of the stage"),
+          ("start_um", "z start", 1, -1e5, 1e5, ("z", "stacks", "depths"), "Take the present depth as z start of this location"),
+          ("stop_um", "z stop", 1, -1e5, 1e5, ("z", "stacks", "depths"), "Take the present depth as z stop of this location"),
           ("step_um", "Step", 1, 0.1, 1000, ("z", "stacks", "depths"), "µm between two depths"),
           ("frames", "Frames", 0, 1, 100000, ("z", "stacks"), "At every depth"),
           ("repeats", "Stacks", 0, 1, 100000, ("stacks",), "How many"),
           ("interval_s", "Every (s)", 1, 0, 86400, ("stacks",), "From the start of one stack to the start of the next. 0: without a pause"))
-WIDTHS = (62, 62, 62, 48, 58, 56, 66)
+WIDTHS = (60, 88, 88, 46, 54, 52, 62)
+ENDS = {4: "start_um", 5: "stop_um"}  # columns with a button in place of a number
+AWAY_UM = 5.0  # in x and y: farther away from a location the stage may be at another one
 PAIR = "One value, or two for a z series: 15 to 25 is 15 at its start and 25 at its stop. "
 
 
@@ -52,10 +55,14 @@ class TourPanel(theme.Panel):
         self.same = QtWidgets.QPushButton("Same for all")
         self.same.setToolTip("Give all locations the settings of the selected one. A z range is moved along with the depth of the location.")
         self.same.clicked.connect(self._same)
+        self.go = QtWidgets.QPushButton("Go to")
+        self.go.setIcon(theme.own_icon("go-to"))
+        self.go.setToolTip("Move x, y and fine z to the selected location, for example to set its z start and z stop")
+        self.go.clicked.connect(lambda: self._go_to(self._rows()[0]))
         self.traces = QtWidgets.QPushButton("Traces")
         self.traces.setCheckable(True)
         self.traces.setToolTip("Show the traces of the ROIs in place of the table")
-        v.addLayout(theme.side_by_side((self.words, 1), (self.rounds, 0), (self.take, 0), (self.same, 0), (self.traces, 0)))
+        v.addLayout(theme.side_by_side((self.words, 1), (self.rounds, 0), (self.go, 0), (self.take, 0), (self.same, 0), (self.traces, 0)))
         self.table = QtWidgets.QTableWidget(0, 0)
         self.light = [("Laser (%)", "Laser power. " + PAIR), *((f"{d['name']} (%)", "Gain. " + PAIR) for d in cfg["detectors"])]
         titles = ["", "Location", "Recording", *(f[1] for f in FIELDS), *(w for w, _ in self.light), "State"]
@@ -70,7 +77,7 @@ class TourPanel(theme.Panel):
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.DoubleClicked | QtWidgets.QAbstractItemView.EditTrigger.EditKeyPressed
                                    | QtWidgets.QAbstractItemView.EditTrigger.AnyKeyPressed | QtWidgets.QAbstractItemView.EditTrigger.SelectedClicked)
         head = self.table.horizontalHeader()
-        for c, w in enumerate((30, 62, 168, *WIDTHS, *(72 for _ in self.light), 0)):
+        for c, w in enumerate((30, 62, 168, *WIDTHS, *(66 for _ in self.light), 0)):
             self.table.setColumnWidth(c, w)
         head.setSectionResizeMode(len(titles) - 1, QtWidgets.QHeaderView.ResizeMode.Stretch)
         head.setMinimumSectionSize(24)
@@ -82,7 +89,7 @@ class TourPanel(theme.Panel):
 
     def show_table(self, on):
         self.table.setVisible(on)
-        for w in (self.rounds, self.take, self.same):
+        for w in (self.rounds, self.go, self.take, self.same):
             w.setVisible(on)
         self.setMinimumHeight(0)
         self.setMaximumHeight(16777215)
@@ -138,12 +145,24 @@ class TourPanel(theme.Panel):
             t.setCellWidget(i, 2, box)
         box.setAccessibleName(f"Recording at {p.name}")
         box.setCurrentIndex(box.findData(r["kind"]))
+        for c, key in ENDS.items():
+            b = t.cellWidget(i, c)
+            if b is None:
+                b = QtWidgets.QPushButton()
+                b.setIcon(theme.own_icon("z-start" if key == "start_um" else "z-stop"))
+                b.clicked.connect(lambda _=False, i=i, key=key: self._end_here(i, key))
+                t.setCellWidget(i, c, b)
+            v, used, end = r[key], r["kind"] != "time", "start" if key == "start_um" else "stop"
+            b.setEnabled(used)
+            b.setText("" if not used else "Set" if v is None else f"{v - self._origin():.1f}")
+            b.setAccessibleName(f"z {end} of {p.name}: the present depth")
+            b.setToolTip(f"Take the present depth (fine + coarse z) as z {end} of {p.name}. "
+                         + ("Not set yet." if v is None else f"Now {v - self._origin():.1f} µm from the origin of the stage.")
+                         if used else "Only for a z series")
         texts = []
         for key, _, decimals, _, _, kinds, _ in FIELDS:
-            v = r[self._key(r, key)]
-            if key in ("start_um", "stop_um") and v is not None:
-                v -= self._origin()
-            texts.append(None if r["kind"] not in kinds else "not set" if v is None else f"{v:.{decimals}f}")
+            shown = r["kind"] in kinds and key not in ENDS.values()
+            texts.append(f"{r[self._key(r, key)]:.{decimals}f}" if shown else None)
         for pair in (r["power"], *r["gains"]):
             one = pair is None or r["kind"] == "time" or pair[0] == pair[1]
             texts.append("–" if pair is None else f"{pair[0]:g}" if one else f"{pair[0]:g} to {pair[1]:g}")
@@ -178,6 +197,52 @@ class TourPanel(theme.Panel):
         self.places[i].record["on"] = on
         self._kept()
 
+    # ------------------------------------------------------------------ z start and stop
+    def _elsewhere(self, p) -> str:
+        """Why the stage may not be at this location. Its depth does not count: that is what is being set."""
+        at = self.engine.position()
+        far = math.hypot(*(at.get(a, 0.0) - p.at.get(a, 0.0) for a in ("x", "y")))
+        turned = abs(at.get("rotation", 0.0) - p.at.get("rotation", 0.0))
+        if far <= AWAY_UM and turned <= 0.5:
+            return ""
+        near = next((x.name for x in self.places if x is not p
+                     and math.hypot(*(at.get(a, 0.0) - x.at.get(a, 0.0) for a in ("x", "y"))) <= AWAY_UM), "")
+        return ("The stage is " + (f"at {near}, " if near else "") + f"{far:.0f} µm away from {p.name}"
+                + (f" and turned by {turned:.1f}°" if turned > 0.5 else "") + ".")
+
+    def _end_here(self, i, key):
+        e, p = self.engine, self.places[i]
+        at = e.position()
+        if "z_fine" not in at or not e.links["stage"].connected:
+            return self.problem("The stage gives no position.")
+        if e.busy_with or e._way is not None:
+            return self.problem("The stage is still moving: press the button again when it stands.")
+        self.table.selectRow(i)
+        why = self._elsewhere(p)
+        if why:
+            end = "z start" if key == "start_um" else "z stop"
+            answer = self._ask(p, f"You may be at a different ROI. {why}\n\nTake the depth of this place as {end} of {p.name}?")
+            if answer == "go":
+                return self._go_to(i)
+            if answer != "set":
+                return
+        p.record[key] = round(depth(e.position()), 3)
+        self._kept(i)
+
+    def _ask(self, p, words) -> str:
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Different ROI?", words, parent=self)
+        choices = {box.addButton("Set anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole): "set",
+                   box.addButton(f"Go to {p.name}", QtWidgets.QMessageBox.ButtonRole.ActionRole): "go"}
+        box.setDefaultButton(box.addButton("Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole))
+        box.exec()
+        return choices.get(box.clickedButton(), "")
+
+    def _go_to(self, i):
+        try:
+            self.engine.go_to(self.places[i].at)
+        except Exception as error:
+            self.problem(str(error))
+
     def _edited(self, item):
         i, c, r = item.row(), item.column(), self.places[item.row()].record
         try:
@@ -186,7 +251,7 @@ class TourPanel(theme.Panel):
                 v, = self._numbers(item.text(), 1, words)
                 if not low <= v <= high or (not decimals and v != int(v)):
                     raise ValueError(f"{words}: {'a whole number, ' if not decimals else ''}{low:g} to {high:g}.")
-                r[self._key(r, key)] = int(v) if not decimals else v + (self._origin() if key in ("start_um", "stop_um") else 0.0)
+                r[self._key(r, key)] = v if decimals else int(v)
             else:
                 k = c - 3 - len(FIELDS)
                 v = self._numbers(item.text(), 1 if r["kind"] == "time" else 2, self.light[k][0])
@@ -268,6 +333,7 @@ class TourPanel(theme.Panel):
         self.table.setEnabled(not busy)
         rows = self._rows()
         self.rounds.setEnabled(not busy)
+        self.go.setEnabled(not busy and len(rows) == 1 and self.engine.links["stage"].connected)
         self.take.setEnabled(not busy and bool(rows))
         self.same.setEnabled(not busy and len(rows) == 1 and len(self.places) > 1)
         if t.busy != self._t:
