@@ -17,7 +17,7 @@ expected rate (2026-12-23); an image was not yet compared with one of the presen
 
 import ctypes
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import numpy as np
 
@@ -53,7 +53,7 @@ class IrisFpga(Digitizer):
         if bitfile.signature != self.d["signature"]:  # another program would understand the registers differently
             raise RuntimeError(f"the bitfile has the signature {bitfile.signature}, not {self.d['signature']}.")
         self.session = nifpga.Session(bitfile, self.d["resource"], no_run=True, reset_if_last_session_on_exit=True)
-        self.label = f"NI 5772 ({self.d['resource']})"
+        self.label = f"NI 5772 ({self.d['resource']}), {PureWindowsPath(self.d['bitfile']).stem}"
         self.connected = True
 
     def _write(self, name, value):

@@ -6,6 +6,7 @@ import time
 import numpy as np
 import pytest
 
+from pyris import rigs
 from pyris.drivers.detector.simulated import SimulatedDetector
 from pyris.drivers.digitizer.simulated import SimulatedDigitizer
 from pyris.drivers.scanner.simulated import SimulatedScanner
@@ -46,11 +47,24 @@ def is_dark(tool):
 def test_images_are_saved_and_all_is_off(tool, tmp_path):
     assert tool.main(["rig4-2p", "none", "--gain", "50", "--frames", "10", "--folder", str(tmp_path)]) == 0
     saved = np.load(next(tmp_path.glob("*.npz")))
-    assert set(saved) == {"pmts_off", "pmts_on", "image"} and saved["image"].shape == (2, 400, 750)
+    assert {"pmts_off", "pmts_on", "image", "pmts_off_sd", "pmts_on_sd", "image_sd", "bitfile", "signature", "gain"} == set(saved)
+    assert saved["image"].shape == (2, 400, 750)
     assert saved["image"].std() > 2 * saved["pmts_on"].std() and len(list(tmp_path.glob("*.png"))) == 2
     assert "OK: 0 frames were lost" in next(tmp_path.glob("*.txt")).read_text(encoding="utf-8")
     first_open = tool.log.index({"shutter": True})
     assert {"on0": True} in tool.log[:first_open] and is_dark(tool)
+
+
+def test_dark_with_a_settings_file(tool, tmp_path):
+    """The bitfile comes from the file, its folder names the results, and the shutter stays closed."""
+    file = tmp_path / "bitfile-x" / "rig.yaml"
+    file.parent.mkdir()
+    file.write_text((rigs.RIG_FOLDER / "rig4-2p" / "no-stage.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    assert tool.main([str(file), "--gain", "50", "--frames", "10", "--dark", "--raw", "--folder", str(tmp_path)]) == 0
+    saved, raw = np.load(next(tmp_path.glob("bitfile-x_*.npz"))), np.load(next(tmp_path.glob("bitfile-x_*.npy")))
+    assert str(saved["bitfile"]).endswith("v0.lvbitx") and str(saved["signature"]).startswith("B4053CBF")
+    assert raw.shape == (10, 2, 400, 750) and np.allclose(raw.mean(axis=0), saved["image"], atol=1e-3)
+    assert {"shutter": True} not in tool.log and {"on0": True} in tool.log and is_dark(tool)
 
 
 def test_all_is_off_after_an_error(tool, tmp_path, monkeypatch):

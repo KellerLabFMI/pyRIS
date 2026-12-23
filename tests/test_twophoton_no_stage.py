@@ -1,6 +1,7 @@
 """rigs/rig4-2p/no-stage.yaml: with it pyRIS moves neither stage nor wave plate nor piezo, whatever is pressed. The drivers of stage, wave plate
 and lasers are the real ones; every serial port that is opened is noted. Scanner, card and PMTs are simulated in the first test."""
 
+import json
 import sys
 import time
 import types
@@ -59,6 +60,12 @@ def test_no_port_is_opened_from_start_to_close(ports, tmp_path):
         until("idle")
         e.start_recording(settings={**e.cfg, "acquisition": {**e.cfg["acquisition"], "duration_s": 0.5}})
         e.wait_idle(30)
+        saved = json.loads(next((tmp_path / "data").rglob("*_acq.json")).read_text(encoding="utf-8"))
+        assert saved["fpga"] == {"bitfile": "simulated", "signature": ""}
+        e.cfg["hardware"]["digitizer"] = "ni5772-7975r"
+        drivers.apply(e.cfg, "ni5772-7975r")
+        real = e._fpga(e.cfg)
+        assert real["bitfile"].endswith("_1bZOHz2KPv0.lvbitx") and "\\" not in real["bitfile"] and real["signature"].startswith("B4053CBF")
     finally:
         e.shutdown()
     assert ports == []
