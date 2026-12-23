@@ -1,10 +1,11 @@
 # All tests, on Windows as on the setups, with simulated devices. No merge to master before this is green (CLAUDE.md).
+# They run when a pull request is marked ready for review, for every commit pushed after that, and by hand (Actions, Tests, Run workflow).
+# Not for drafts: Windows minutes of a private repository are limited.
 name: Tests
 
 on:
   pull_request:
-  push:
-    branches: [master]
+    types: [opened, reopened, ready_for_review, synchronize]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +18,7 @@ concurrency:  # a new push stops the run of the one before
 jobs:
   windows:
     name: All tests on Windows
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: windows-latest
     timeout-minutes: 60
     env:
