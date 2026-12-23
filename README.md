@@ -44,7 +44,11 @@ Python packages come from PyPI through uv (no conda). On a pco setup you also ne
 (Basler) ME4 Camera Link runtime, and on every setup the NI-DAQmx driver. A setup with a Photometrics camera needs
 `uv sync --extra photometrics` and the PVCAM runtime.
 
-On the PC of a setup (its Windows name is under `computers` in the setup's `rig.yaml`) the program selects this setup and
+A rig PC also needs the lab's private settings: clone the private repository [lab-config](https://github.com/KellerLabFMI/lab-config) beside
+the pyRIS folder, or name its folder in the environment variable `LAB_CONFIG`. Its README says how to do that without a login.
+Without it the program says so and only runs with simulated devices. See [Private settings](#private-settings).
+
+On the PC of a setup (its Windows name is under `computers` in the setup's file in the lab's private settings) the program selects this setup and
 its hardware. On any other PC it offers all setups, with simulated devices.
 
 ![Start](docs/screenshots/start.png)
@@ -62,6 +66,21 @@ its hardware. On any other PC it offers all setups, with simulated devices.
 program tries the devices in `devices/` one after the other at the start, takes the first that answers with the right
 name, and uses its settings. If none answers it says so; it never uses a simulated device instead. The highest laser power
 is always the lower one of device and setup.
+
+### Private settings
+
+pyRIS holds nothing that could not be public. What belongs to the lab is in its private repository, which has a
+`pyris/rigs/<setup>/rig.yaml` for each setup. It is merged over the file of the same name here and may have any of its settings:
+
+| Goes into the private repository | Stays here |
+|---|---|
+| network folders (`stack_id_folder`, `current_stack_id_file`), Windows names of the PCs (`rig.computers`), save folders | devices, wiring, ports, limits, `ready` |
+
+- `stack_id_folder` and `current_stack_id_file` cannot be changed on the Settings page, and no profile keeps them, once
+  the private settings have them. So a new address there reaches every user.
+- If the file of a setup is missing, its hardware is not used: the start dialog says what to do. `--simulate` works without it,
+  and so does `--config`, which reads only the file it names.
+- Passwords and tokens go into neither repository, but into environment variables of the PC. pyRIS needs none today.
 
 `usual_camera` names the camera a setup normally has: it is tried first, and simulated when there is no hardware.
 
@@ -377,7 +396,7 @@ reads out faster and gives more light. Full frame needs an exposure longer than 
 
 ## Stack IDs
 
-Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in `rig.yaml` (Settings, General):
+Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in the setup's file in the lab's private settings:
 
 ```
 <folder>/350/350000.json ... 350999.json
@@ -443,9 +462,14 @@ reading: date and time, wavelength, percent, mW.
 Compress widefield movies afterwards, or restore a `.wid`:
 
 ```
-uv run pyris-compress D:\RawData\mirashre\SM_260818_001 --codec zstd
+uv run pyris-compress D:\RawData\<user>\SM_260818_001 --codec zstd
 uv run pyris-compress --to-wid file.h5
 uv run pyris-compress --plugin-path     # folder for MATLAB's HDF5_PLUGIN_PATH (zstd codec)
 ```
 
 Design notes and the rationale for each choice: [docs/specification.md](docs/specification.md).
+
+# Licence
+
+MIT, see [LICENSE](LICENSE). In `labstyle/` are the fonts Source Sans 3 and JetBrains Mono (SIL Open Font License 1.1) and icons of
+Phosphor (MIT); their licences are beside them. PySide6 (LGPL v3) and the drivers of the devices are not part of this repository.

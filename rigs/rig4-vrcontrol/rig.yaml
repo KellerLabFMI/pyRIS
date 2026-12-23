@@ -6,7 +6,7 @@
 rig:
   title: VR controller of rig 4
   engine: vrcontrol
-  computers: []  # Windows name of the PC
+  computers: []  # Windows name of the PC: in the lab's private settings
   ready: false  # true once everything is checked; until then only simulated devices
 
 hardware:

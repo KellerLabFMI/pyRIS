@@ -35,3 +35,12 @@ def _windows():
     if widgets is None or widgets.QApplication.instance() is None:
         return []
     return [w for w in widgets.QApplication.topLevelWidgets() if type(w).__module__.startswith("pyris.") and w.parent() is None]
+
+
+@pytest.fixture(autouse=True)
+def private_settings(tmp_path_factory):
+    """No test reads the lab's own private settings, which may be beside this folder. Gives the folder used instead."""
+    folder = tmp_path_factory.mktemp("lab")
+    with pytest.MonkeyPatch.context() as patch:  # not the fixture monkeypatch: it would then be undone after windows_are_freed
+        patch.setenv("LAB_CONFIG", str(folder))
+        yield folder

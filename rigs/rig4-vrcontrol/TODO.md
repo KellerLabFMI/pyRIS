@@ -5,7 +5,7 @@ is done.
 
 **To find out**
 
-- [ ] Windows name of the PC into `rig.computers`
+- [ ] Windows name of the PC: `rig.computers` in the lab's private settings
 - [ ] VISA name of the sensor at the ball into `ball.resource` (tab Hardware, MouseSensor in VR_controller.vi)
 - [ ] Is the LabVIEW program on the PC the one of revision 687, and are the lines in its settings file those in `rig.yaml`?
 - [ ] Rotation and the running of a playback have no line in the settings file. Are they wired?

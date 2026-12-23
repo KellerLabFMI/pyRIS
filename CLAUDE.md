@@ -19,13 +19,16 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 - `src/pyris/engine/` has no Qt imports (tested). The GUI only shows engine data and sends commands.
 - The board is the only clock. Never time triggers, LEDs or laser pulses with sleeps or Qt timers.
 - Frames go camera → queue → file in the camera process. Only the display may skip frames.
-- `.wid` files must stay byte-compatible with the lab format (see `engine/widfile.py`). Never modify raw data in `D:\RawData`.
+- `.wid` files must stay byte-compatible with the lab format (see `engine/widfile.py`). Never modify raw data.
 - Two-photon: a go-to moves fine z only, never coarse z; places are compared in fine + coarse z.
 - Laser off and y galvo parked on stop, error and close. The resonant scanner stays on between scans, so that the animal does not hear them start;
   it goes off on close. Never exceed `laser.max_power_mw`; refuse, do not clip.
 - After a visible change of the GUI, run `tools/screenshots.py` and commit the pictures with the change (only those that the README shows are in git).
 - Hardware is only touched in `src/pyris/drivers/`, one file per kind of device. Settings of a device belong in
   `devices/`, wiring in `rigs/<setup>/rig.yaml`. Never fall back from missing hardware to a simulated device.
+- Nothing private in this repository, its issues or pull requests: network folders, computer and user names go into
+  `pyris/rigs/<setup>/rig.yaml` of the lab's private repository (`LAB_REPO` in `engine/config.py`), passwords and tokens into neither (environment variables
+  of the PC). If the private settings are missing, the program says so and uses no hardware.
 - Do not guess hardware or wiring of a setup: what is not known goes into its `TODO.md`, and `ready` stays false.
 - Every device has a simulated version; keep them in step with the real ones.
 
