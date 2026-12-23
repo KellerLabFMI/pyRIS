@@ -29,10 +29,12 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] FPGA (PXIe-7975R with NI 5772): whether the licence of the bitfile (CC BY-SA 3.0) and its authors allow its use here. The bitfile is on the PC in
       `C:\Code\IrisOLD\FPGA Bitfiles`; the one ending in v0 is the one in use (signature in `devices/`)
 - [ ] FPGA: packing, samples per pixel, start-up delay, filter and `digitizer.data_scaling` (1000) were read from the source of Iris. Compare an
-      image, and its brightness, with one of Iris. Its dark image of the same day has 64 and 271 as the upper ends of the automatic contrast (channel 1, 2)
+      image, and its brightness, with one of Iris. In the dark they agree: largest value 63 and 264 in pyRIS, 64 and 271 as
+      the upper ends of Iris' automatic contrast (channel 1, 2; 2026-12-23)
 - [x] First test of the card, without light: `tools/card_test.py`, 2026-12-23. 496 frames in 10 s, 60.12 per second. The dark frame had noise in both
       channels, in channel 2 about twice that of channel 1
-- [ ] In that test the frames began about 1.7 s after the start (496 frames are 8.25 s). Why, and is it the same in Iris?
+- [ ] The first frame came 1.79 s after the start of the card, which was right after the scanner was turned on. If it is the scanner that needs this
+      long, `scanner.resonant_start_ms` (500) is too short. Try: scanner on, wait 5 s, then start the card
 - [x] Line pulses (`scanner.line_clock_in`): /Dev2/PFI0 has one per line (24038 per second). PFI1 and PFI2 have one per period (12018 each); Iris
       connects them inside the board, for the flicker
 - [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and
