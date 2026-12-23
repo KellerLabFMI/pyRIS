@@ -353,6 +353,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 m = rec.movies[k]
                 panel.title.setText(m.suffix)
                 panel.set_channel(m.suffix, theme.channel_color(self.engine.cfg, m.suffix))
+                panel.set_aspect(m.aspect)
                 panel.set_sensor_size(m.width, m.height)
                 for kind, words in zip(KINDS, ("mean", "dF/F")):
                     self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
@@ -364,7 +365,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if place and skip:
             place, full = (place[0], place[1] - skip, *place[2:]), (full[0], full[1] - skip)
         self.thumb.clear()
-        self.thumb.set_roi(place, full)
+        self.thumb.set_roi(place, full, rec.movies[0].aspect)
         self.thumb.setVisible(place is not None)  # older files do not say where the region was
         self.thumb.feed_from(self.panels[0], self.panels)
         if any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
@@ -525,7 +526,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._note = ""
 
     def _region_drawn(self, shape, x0, y0, x1, y1):
-        self._add_region(dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer))
+        self._add_region(dragged(self._next_name(), shape, x0, y0, x1, y1, self._rec.layer, self._rec.movies[0].aspect))
 
     def _next_name(self):
         return next_name([*self.regions, *(r for rs in self._other_layers.values() for r in rs)])

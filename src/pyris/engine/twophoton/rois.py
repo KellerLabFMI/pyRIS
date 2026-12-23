@@ -42,6 +42,7 @@ def save_rois(path, regions, roi, full, images: dict | None = None, stage: dict 
     data = {"saved": time.strftime("%Y-%m-%d %H:%M:%S"), "coordinates": "pixels of the full field", "note": note,
             "full_field": list(full), "imaged_region": list(roi), "stage": stage or {}, "reference": refs,
             "rois": [{"name": r.name, "shape": r.shape, "layer": r.layer + 1, "x": r.x, "y": r.y, "radius": r.radius,
+                      "aspect": r.aspect,
                       "width": r.width, "height": r.height, "corners": [list(c) for c in r.corners]} for r in regions]}
     with open(path, "x", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
@@ -54,7 +55,8 @@ def load_rois(path, images: bool = True) -> dict:
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
         regions = [Region(r["name"], r["shape"], float(r["x"]), float(r["y"]), float(r["radius"]), float(r["width"]),
-                          float(r["height"]), tuple((float(x), float(y)) for x, y in r["corners"]), int(r["layer"]) - 1)
+                          float(r["height"]), tuple((float(x), float(y)) for x, y in r["corners"]), int(r["layer"]) - 1,
+                          float(r.get("aspect", 1.0)))
                    for r in d["rois"]]
         roi, full = tuple(d["imaged_region"]), tuple(d["full_field"])
     except (OSError, ValueError, KeyError, TypeError) as error:

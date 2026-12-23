@@ -19,7 +19,7 @@ hardware:  # names of files in devices/, or auto, simulated
   opto: true
 
 scan:
-  resonance_hz: 8000  # 8000 or 12000: to be confirmed. This is all that has to be changed for the other scanner
+  resonance_hz: 12000  # 60 Hz for 750 x 400 pixels, 15 Hz for each of 4 piezo layers. An 8 kHz scanner: 8000, nothing else
 
 scanner:
   device: Dev2

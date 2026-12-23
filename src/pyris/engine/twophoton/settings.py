@@ -24,7 +24,7 @@ TWOPHOTON: dict = {
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name
     "scan": {
-        "resonance_hz": 8000,  # 8000 or 12000: lines are recorded in both directions, so twice as many per second
+        "resonance_hz": 12000,  # 12000 or 8000: lines are recorded in both directions, so twice as many per second
         "pixels": 750,  # of the full field
         "lines": 400,  # of the full field, with the flyback of the y galvo
         "flyback_lines": 14,  # first lines of every frame, in which the y galvo returns

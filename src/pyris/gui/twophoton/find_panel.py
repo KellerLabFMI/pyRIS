@@ -15,7 +15,7 @@ AXES = (("x", "x"), ("y", "y"), ("z_fine", "Fine z"))
 
 
 class Overlay(QtWidgets.QWidget):
-    """The full field: reference in magenta, present image in green, white where they agree."""
+    """The full field as a square: reference in magenta, present image in green, white where they agree."""
 
     HEIGHT = 156
 
@@ -35,10 +35,11 @@ class Overlay(QtWidgets.QWidget):
         out[y:y + h, x:x + w] = np.clip((a - low) / max(high - low, 1.0), 0, 1)
         return (255 * out[::2, ::2]).astype(np.uint8)
 
-    def show_pair(self, reference, ref_roi, live, live_roi, full):
+    def show_pair(self, reference, ref_roi, live, live_roi, full, first_line=0):
+        """first_line: the field begins there, below the flyback."""
         r = self._part(reference, ref_roi, full)
         g = self._part(live, live_roi, full) if live is not None else np.zeros_like(r)
-        a = np.ascontiguousarray(np.dstack([r, g, r]))
+        a = np.ascontiguousarray(np.dstack([r, g, r])[first_line // 2:])
         self.image = QtGui.QImage(a.data, a.shape[1], a.shape[0], 3 * a.shape[1], QtGui.QImage.Format.Format_RGB888).copy()
         self.update()
 
@@ -47,8 +48,8 @@ class Overlay(QtWidgets.QWidget):
             return
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
-        size = self.image.size().scaled(self.size(), QtCore.Qt.AspectRatioMode.KeepAspectRatio)
-        p.drawImage(QtCore.QRect(QtCore.QPoint((self.width() - size.width()) // 2, 0), size), self.image)
+        side = min(self.width(), self.height())
+        p.drawImage(QtCore.QRect((self.width() - side) // 2, 0, side, side), self.image)
 
 
 class FindPanel(theme.Panel):
@@ -169,4 +170,5 @@ class FindPanel(theme.Panel):
             if p is not None:
                 stack = ref["images"][p.channel]
                 live, roi = p.live or (None, None)
-                self.overlay.show_pair(stack[min(e.layer, len(stack) - 1)], ref["roi"], live, roi, (e.sensor.width, e.sensor.height))
+                self.overlay.show_pair(stack[min(e.layer, len(stack) - 1)], ref["roi"], live, roi, (e.sensor.width, e.sensor.height),
+                                       int(e.cfg["scan"]["flyback_lines"]))

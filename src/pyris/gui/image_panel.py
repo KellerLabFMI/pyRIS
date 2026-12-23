@@ -24,6 +24,8 @@ class _DrawBox(pg.ViewBox):
     drawn = QtCore.pyqtSignal(str, float, float, float, float)  # shape, start x, y, end x, y
     polygon_drawn = QtCore.pyqtSignal(object)  # [(x, y), ...]
 
+    aspect = 1.0  # width / height of an image pixel on the screen
+
     def __init__(self):
         super().__init__()
         self.shape_to_draw = None
@@ -86,8 +88,9 @@ class _DrawBox(pg.ViewBox):
             self.drawn.emit(self.shape_to_draw, a.x(), a.y(), b.x(), b.y())
             return
         if self.shape_to_draw == "circle":
-            r = QtCore.QLineF(a, b).length()
-            self._outline = QtWidgets.QGraphicsEllipseItem(a.x() - r, a.y() - r, 2 * r, 2 * r)
+            k = self.aspect
+            r = float(np.hypot(b.x() - a.x(), (b.y() - a.y()) / k))
+            self._outline = QtWidgets.QGraphicsEllipseItem(a.x() - r, a.y() - r * k, 2 * r, 2 * r * k)
         else:
             self._outline = QtWidgets.QGraphicsRectItem(QtCore.QRectF(a, b).normalized())
         self._outline.setPen(pg.mkPen(theme.current().accent, width=2))
@@ -97,6 +100,13 @@ class _DrawBox(pg.ViewBox):
 def part_of(roi, sensor):
     """roi as a tuple, or None when it is the whole sensor (or not known)."""
     return None if roi is None or tuple(roi) == (0, 0, *sensor) else tuple(roi)
+
+
+class _RoundRoi(pg.EllipseROI):
+    """A circle also where pixels are not shown as squares: its handle keeps the proportions."""
+
+    def _addHandles(self):
+        self.addScaleHandle([0.5 * 2 ** -0.5 + 0.5] * 2, [0.5, 0.5], lockAspect=True)
 
 
 class RoiThumbnail(QtWidgets.QWidget):
@@ -129,14 +139,15 @@ class RoiThumbnail(QtWidgets.QWidget):
         self._inset = self._full = None
         self.update()
 
-    def set_roi(self, roi, sensor):
-        """roi: [x0, y0, width, height] on the sensor, None for the whole sensor."""
+    def set_roi(self, roi, sensor, aspect: float = 1.0):
+        """roi: [x0, y0, width, height] on the sensor, None for the whole sensor. aspect: as of the images."""
         roi, sensor = part_of(roi, sensor), tuple(sensor)
         if (roi, sensor) == (self.roi, self.sensor) and self.width() == self.minimumWidth() > 1:
             return
         self.sensor, self.roi, self._inset, self._t = sensor, roi, None, 0.0
-        k = self.SIDE / max(sensor)
-        self.setFixedSize(max(1, round(sensor[0] * k)), max(1, round(sensor[1] * k)))
+        w, h = sensor[0], sensor[1] / aspect
+        k = self.SIDE / max(w, h)
+        self.setFixedSize(max(1, round(w * k)), max(1, round(h * k)))
         self.update()
 
     def due(self) -> bool:
@@ -468,6 +479,17 @@ class ImagePanel(QtWidgets.QWidget):
         self.sensor_rect.setRect(0, 0, width, height)
         self._fit()
 
+    @property
+    def aspect(self) -> float:
+        return self.vb.aspect
+
+    def set_aspect(self, aspect: float):
+        """Width / height of an image pixel on the screen. Only how it looks: all places stay in image pixels."""
+        if aspect != self.vb.aspect:
+            self.vb.aspect = aspect
+            self.vb.setAspectLocked(True, aspect)
+            self._fit()
+
     def set_field(self, field):
         """(x0, y0, width, height): all that can be seen, if that is less than the sensor_size."""
         self.field = tuple(field)
@@ -662,7 +684,7 @@ class ImagePanel(QtWidgets.QWidget):
 
     def _screen_step(self) -> int:
         """Image pixels for one screen pixel: more would be coloured in only to be thrown away."""
-        px = self.vb.viewPixelSize()[0] * self._frame.shape[1] / max(self._rect.width(), 1e-9)
+        px = min(self.vb.viewPixelSize()) * self._frame.shape[1] / max(self._rect.width(), 1e-9)
         return max(1, min(int(px / self.devicePixelRatioF()), 16))
 
     def _draw(self):
@@ -727,8 +749,10 @@ class ImagePanel(QtWidgets.QWidget):
             pen = pg.mkPen(color, width=width)
             if t.shape == "circle":
                 r = max(t.radius, 1)
-                item = pg.CircleROI([t.x - r, t.y - r], [2 * r, 2 * r], pen=pen, movable=editable,
-                                    resizable=editable, removable=False)
+                k = getattr(t, "aspect", 1.0)
+                make = pg.CircleROI if k == 1 else _RoundRoi
+                item = make([t.x - r, t.y - r * k], [2 * r, 2 * r * k], pen=pen, movable=editable, resizable=editable,
+                            removable=False)
             elif t.shape == "rect":
                 item = pg.RectROI([t.x - t.width / 2, t.y - t.height / 2], [t.width, t.height], pen=pen,
                                   movable=editable, resizable=editable)

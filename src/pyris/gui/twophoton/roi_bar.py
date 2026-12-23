@@ -108,7 +108,7 @@ class RoiBar(QtWidgets.QWidget):
             self.flash("Drag on an image, as often as you like. Click the button again to stop drawing.")
 
     def _drawn(self, shape, x0, y0, x1, y1):
-        self._add(dragged(next_name(self.engine.regions), shape, x0, y0, x1, y1, self.engine.layer))
+        self._add(dragged(next_name(self.engine.regions), shape, x0, y0, x1, y1, self.engine.layer, self.panels[0].aspect))
 
     def _polygon(self, corners):
         if len(corners) >= 3:

@@ -6,7 +6,8 @@ import struct
 import numpy as np
 import pytest
 
-from pyris import drivers
+from pyris import drivers, rigs
+from pyris.engine.config import load_config
 from pyris.engine.playback import BinMovie, Region, find_recordings
 from pyris.engine.twophoton.acquisition import depths, plan_acquisition
 from pyris.engine.twophoton.binfile import BinReader, BinWriter, ini_values, read_ini, write_ini
@@ -21,7 +22,18 @@ from pyris.engine.twophoton.stage import ABOVE, BELOW, IN_PLANE, StageMap, moves
 
 @pytest.fixture
 def cfg():
-    return copy.deepcopy(TWOPHOTON)
+    out = copy.deepcopy(TWOPHOTON)
+    out["scan"]["resonance_hz"] = 8000  # 40 Hz for the full field
+    return out
+
+
+@pytest.mark.parametrize("rig", ["rig2-2p", "rig4-2p"])
+def test_rate_of_the_setups(rig):
+    cfg = load_config(rigs.RIG_FOLDER / rig / "rig.yaml")
+    cfg["acquisition"].update(roi=None, layers=1)
+    assert make_plan(cfg).rate_hz == 60 and "piezo" not in waveforms(make_plan(cfg), cfg["scanner"], cfg["piezo"])
+    cfg["acquisition"]["layers"] = 4
+    assert make_plan(cfg).rate_hz == 15
 
 
 def test_frame_rate_follows_scanner_region_and_layers(cfg):
@@ -350,3 +362,17 @@ def test_other_places_follow_the_reference(cfg):
     a = Anchor({"x": 0.0, "y": 0.0, "z_fine": 10.0, "z_coarse": 5.0}, {"x": 7.0, "y": -3.0, "z_fine": 30.0, "z_coarse": 5.0}, 90.0, ())
     got = a.present({"x": 100.0, "y": 0.0, "z_fine": 12.0, "z_coarse": 5.0})
     assert np.allclose([got[k] for k in ("x", "y", "z_fine", "z_coarse")], [7, 97, 32, 5])
+
+
+# ---------------------------------------------------------------------- square images
+def test_circle_is_round_on_the_screen(cfg, tmp_path):
+    from pyris.gui.regions import dragged, reshaped
+    k = make_plan(cfg).aspect
+    assert k == 386 / 750  # the field without the flyback is a square
+    r = dragged("R1", "circle", 300, 200, 300, 200 + 40 * k, aspect=k)  # downwards by as much as 40 pixels sideways
+    assert r.radius == pytest.approx(40)
+    y0, y1, mask = r.mask(400, 750, 0)
+    assert (mask.any(axis=0).sum(), mask.any(axis=1).sum()) == (80, 42)
+    save_rois(tmp_path / "a_rois.json", [r], (0, 14, 750, 386), (750, 400))
+    assert load_rois(tmp_path / "a_rois.json")["regions"] == [r]
+    assert reshaped(r, 310, 210, (60, 60 * k)).aspect == k

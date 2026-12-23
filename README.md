@@ -213,8 +213,9 @@ New are:
   layers. Start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the
   depth. Long recordings continue in a new file after 5 minutes, or the time you enter.
 - **Piezo and lines**: number of piezo layers, amplitude (volts from the first to the last layer) and offset (volts of the first
-  layer; with one layer the piezo stands there). Volts outside the limits of the setup are refused. *Line offset* brings the
+  layer; with one layer the piezo is off and stands there). Volts outside the limits of the setup are refused. *Line offset* brings the
   two scan directions in line, by hand or with *Measure*, also during live view.
+- **Square images**: the full field is shown as a square; the files keep their 750 x 400 pixels.
 - **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
   The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
   not in the reference images; `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.

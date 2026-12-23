@@ -28,6 +28,7 @@ def make(tmp_path, rig="rig2-2p", **simulation):
                min_free_disk_gb=0)
     cfg["simulation"].update(simulation)
     cfg["acquisition"].update(roi=[200, 100, 128, 80], duration_s=0.5)
+    cfg["scan"]["resonance_hz"] = 8000  # 200 Hz with 80 lines
     return cfg
 
 
@@ -85,11 +86,13 @@ def test_z_series_moves_compensates_and_returns(engine):
     e.cfg["zseries"].update(start_um=150.0, stop_um=210.0, step_um=30.0, frames=6, power_on=True, power_percent=[10, 40],
                             gain_on=True, gain_percent=[[50, 50], [70, 60]])
     e.start_recording()
-    seen = set()
+    seen, before = set(), None
     while e.state == "recording":
         e.poll()
-        if e.progress.get("saving"):
-            seen.add(round(e.position()["z_fine"]))
+        z = e.position()["z_fine"]
+        if e.progress.get("saving") and z == before:  # at rest: the news of the saving can be 0.1 s old
+            seen.add(round(z))
+        before = z
         with pytest.raises(RuntimeError):
             e.go({"x": 100.0}) if e.state == "recording" else (_ for _ in ()).throw(RuntimeError())
         time.sleep(0.005)
@@ -258,12 +261,14 @@ def test_go_to_uses_fine_z_only(engine):
     e.cfg["acquisition"]["type"] = "z"
     e.cfg["zseries"].update(start_um=1140.0, stop_um=1160.0, step_um=10.0, frames=4)
     e.start_recording()
-    seen = set()
+    seen, before = set(), None
     while e.state == "recording":
         e.poll()
-        if e.progress.get("saving"):
-            seen.add(round(e.position()["z_fine"]))
-        time.sleep(0.002)
+        z = e.position()["z_fine"]
+        if e.progress.get("saving") and z == before:  # at rest: the news of the saving can be 0.1 s old
+            seen.add(round(z))
+        before = z
+        time.sleep(0.01)
     assert e.last_result["problems"] == [] and seen <= {170, 180, 190} and e.position()["z_coarse"] == 970
 
 

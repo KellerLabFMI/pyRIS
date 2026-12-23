@@ -36,7 +36,7 @@ class PiezoPanel(theme.Panel):
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.layers = _spin(1, int(piezo["max_layers"]), int(a["layers"]), "", 1, 0,
                             "Planes that the piezo visits in turn, frame by frame. Each is seen at the frame rate divided by "
-                            "their number.")
+                            "their number. 1: the piezo is off.")
         self.amplitude = _spin(0, high - low, float(a["piezo_amplitude_v"]), " V", 0.1, 2,
                                "Volts from the first to the last layer. The others are evenly between.")
         self.offset = _spin(low, high, float(a["piezo_offset_v"]), " V", 0.1, 2,
@@ -87,10 +87,11 @@ class PiezoPanel(theme.Panel):
         if scan is None:
             self.words.setText("")  # what is wrong is said below the acquisition
         elif scan.layers == 1:
-            self.words.setText(f"One layer, piezo at {scan.piezo_v[0]:g} V")
+            self.words.setText(f"Piezo off, it stands at {scan.piezo_v[0]:g} V. {scan.rate_hz:.4g} Hz")
         else:
-            apart = f", {scan.layer_um:.1f} µm apart" if scan.layer_um else ", µm per volt not measured"
-            self.words.setText("Layers at " + ", ".join(f"{x:.2f}".rstrip("0").rstrip(".") for x in scan.piezo_v) + f" V{apart}")
+            apart = f", {scan.layer_um:.1f} µm apart" if scan.layer_um else ", µm not measured"
+            self.words.setText("Layers at " + ", ".join(f"{x:.2f}".rstrip("0").rstrip(".") for x in scan.piezo_v) + f" V{apart}. {scan.rate_hz:.4g} Hz each", detail="Layers at " + ", ".join(f"{x:g}" for x in scan.piezo_v) + f" V{apart}. "
+                               f"{scan.frame_rate_hz:.4g} frames per second, {scan.rate_hz:.4g} of each layer")
 
     def update_state(self):
         e = self.engine

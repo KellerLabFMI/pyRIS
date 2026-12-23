@@ -286,8 +286,8 @@ class AcquisitionPanel(theme.Panel):
             known = self._absolute(key) is not None
             self.set_btns[key].setEnabled(free and there and (key != "middle" or known))
             self.go_btns[key].setEnabled(free and there and known)
-        for w in (*self.types.values(), self.duration, self.max_file, self.at["start"],
-                  self.at["stop"], self.step, self.frames, self.depth_s, self.order, self.repeats, self.interval,
+        for w in (*self.types.values(), self.duration, self.max_file, *self.at.values(),
+                  self.step, self.frames, self.depth_s, self.order, self.repeats, self.interval,
                   self.comp_power, self.comp_gain, self.go_back, self.comp_box):
             w.setEnabled(free)
         if free:

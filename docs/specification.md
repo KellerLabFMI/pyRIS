@@ -522,15 +522,20 @@ after a restart because devices are opened at start.
 The display gets copies. Slow devices (PMTs, imaging laser, laser power, stage, opto laser) have a thread each (`link.py`).
 
 **Clock.** The resonant scanner gives the line, the FPGA counts lines and gives one pulse per line, and this clocks the y galvo
-and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 40 Hz at 8 kHz and 60 Hz
-at 12 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
+and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both
+setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
 
 **Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
 program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
 `pyris.flyback_lines` are shown whole.
 
+**Square images.** The full field without the flyback (750 x 386 pixels) is shown as a square, in live view, playback, thumbnails
+and the overlay of the reference; a smaller region keeps the same proportions (`ScanPlan.aspect`, `ImagePanel.set_aspect`). It is
+only how it looks: files, snapshots and ROI coordinates stay in pixels. A circle is drawn round on the screen, so in pixels it is
+wider than high (`Region.aspect`).
+
 **Piezo.** Layer k of n stands at offset + amplitude x k / (n - 1) volts, 1 to 4 layers. In the first `piezo.retrace_lines` lines of
-each frame it moves there from the layer before; these lines are not at one depth. With one layer it stands at the offset. After a
+each frame it moves there from the layer before; these lines are not at one depth. With one layer it is off and stands at the offset. After a
 stop it goes back to the first layer. `piezo.um_per_v` is only for showing µm. That the amplitude of the present program is the
 whole way, too, is an assumption.
 

@@ -102,6 +102,7 @@ class Movie:
     """One channel of a recording (.wid, or the lossless .h5 copy), read-only."""
 
     stamp, dtype = STAMP_PIXELS, np.uint16
+    aspect = 1.0  # width / height of a pixel on the screen
 
     def full_field(self) -> list[int] | None:
         """Two-photon: width and height of the whole field."""
@@ -246,6 +247,12 @@ class BinMovie(Movie):
     def full_field(self) -> list[int] | None:
         return self._region("full_width", "full_height")
 
+    @property
+    def aspect(self) -> float:
+        """The full field is shown as a square; a file that does not say its field counts as the whole of it."""
+        w, h = self.full_field() or (self.width, self.height + self.skip)
+        return (h - self.skip) / w
+
     def frame(self, i: int) -> np.ndarray:
         return self._bin.frame(i)[self.skip:]
 
@@ -313,6 +320,7 @@ class Region:
     height: float = 0.0
     corners: tuple = ()  # polygon: (x, y) of each corner; x, y, width and height are its bounding box
     layer: int = 0  # piezo layer it was drawn on (two-photon)
+    aspect: float = 1.0  # circle: half its height / radius in pixels. It is round where a pixel is shown this much wider than high
 
     @classmethod
     def polygon(cls, name: str, corners, layer: int = 0) -> "Region":
@@ -329,13 +337,14 @@ class Region:
     @property
     def key(self) -> tuple:
         return (self.shape, round(self.x, 2), round(self.y, 2), round(self.radius, 2), round(self.width, 2),
-                round(self.height, 2), tuple((round(x, 2), round(y, 2)) for x, y in self.corners))
+                round(self.height, 2), tuple((round(x, 2), round(y, 2)) for x, y in self.corners),
+                round(self.aspect, 4))
 
     def mask(self, height: int, width: int, stamp: int = STAMP_PIXELS) -> tuple[int, int, np.ndarray]:
         """(first line, last line + 1, mask of those lines): pixels whose centre is inside. stamp: pixels of the time
         stamp at the start of the first line, which are left out."""
         hx = self.radius if self.shape == "circle" else self.width / 2
-        hy = self.radius if self.shape == "circle" else self.height / 2
+        hy = self.radius * self.aspect if self.shape == "circle" else self.height / 2
         y0, y1 = max(0, int(np.floor(self.y - hy))), min(height, int(np.ceil(self.y + hy)))
         if y1 <= y0:
             return 0, 0, np.zeros((0, width), dtype=bool)
@@ -347,7 +356,7 @@ class Region:
         yy = np.arange(y0, y1)[:, None] + 0.5 - self.y
         xx = np.arange(width)[None, :] + 0.5 - self.x
         if self.shape == "circle":
-            m = yy ** 2 + xx ** 2 <= self.radius ** 2
+            m = (yy / self.aspect) ** 2 + xx ** 2 <= self.radius ** 2
         else:
             m = (np.abs(yy) <= hy) & (np.abs(xx) <= hx)
         if y0 == 0:

@@ -6,7 +6,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 **To confirm**
 
-- [ ] Resonant scanner: 8 or 12 kHz (`scan.resonance_hz`, nothing else)
+- [ ] Resonant scanner: 12 kHz (follows from the 60 Hz frame rate that was given). Compare the rate with the real line trigger
+      (`scan.resonance_hz`)
 - [ ] Imaging laser: Mai Tai or InSight. Either is found by itself, only its port is needed (`imaging_laser.com_port`)
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
 - [ ] Opto laser: 673 nm as told, 637 nm in the lab's papers. If it is 637: change `devices/obis-673.yaml`

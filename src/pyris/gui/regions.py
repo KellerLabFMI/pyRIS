@@ -11,10 +11,10 @@ from . import theme
 SHAPES = {"rect": "Rectangle", "circle": "Circle", "polygon": "Polygon"}
 
 
-def dragged(name: str, shape: str, x0, y0, x1, y1, layer: int = 0) -> Region:
-    """From a drag: a rectangle from corner to corner, a circle from its centre outwards."""
+def dragged(name: str, shape: str, x0, y0, x1, y1, layer: int = 0, aspect: float = 1.0) -> Region:
+    """From a drag: a rectangle from corner to corner, a circle from its centre outwards. aspect: of the panel."""
     if shape == "circle":
-        return Region(name, shape, x0, y0, radius=float(np.hypot(x1 - x0, y1 - y0)), layer=layer)
+        return Region(name, shape, x0, y0, radius=float(np.hypot(x1 - x0, (y1 - y0) / aspect)), layer=layer, aspect=aspect)
     return Region(name, shape, (x0 + x1) / 2, (y0 + y1) / 2, width=abs(x1 - x0), height=abs(y1 - y0), layer=layer)
 
 
@@ -23,7 +23,7 @@ def reshaped(r: Region, x, y, size) -> Region:
     if r.shape == "polygon":
         return Region.polygon(r.name, size, r.layer) if len(size) >= 3 else r
     if r.shape == "circle":
-        return Region(r.name, r.shape, float(x), float(y), radius=abs(float(size[0])) / 2, layer=r.layer)
+        return Region(r.name, r.shape, float(x), float(y), radius=abs(float(size[0])) / 2, layer=r.layer, aspect=r.aspect)
     return Region(r.name, r.shape, float(x), float(y), width=abs(float(size[0])), height=abs(float(size[1])), layer=r.layer)
 
 

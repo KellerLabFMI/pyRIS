@@ -79,12 +79,12 @@ class TwoPhotonWindow(BaseWindow):
         self.left.setSpacing(SIZE["gap"])
         self.laser = LaserPanel(engine)
         self.left.addWidget(self.laser)
-        self.scan_box = PiezoPanel(engine, self._live_images, self._problem)
-        self.scan_box.changed.connect(self._settings_changed)
-        self.left.addWidget(self.scan_box)
         self.acq = AcquisitionPanel(engine, self._problem)
         self.acq.changed.connect(self._settings_changed)
         self.left.addWidget(self.acq)
+        self.scan_box = PiezoPanel(engine, self._live_images, self._problem)
+        self.scan_box.changed.connect(self._settings_changed)
+        self.left.addWidget(self.scan_box)
         self.left.addStretch(1)
         column = QtWidgets.QVBoxLayout()
         column.setSpacing(SIZE["gap"])
@@ -99,12 +99,15 @@ class TwoPhotonWindow(BaseWindow):
         row.addLayout(middle, 1)
         full = (engine.sensor.width, engine.sensor.height)
         self.panels = []
+        images = QtWidgets.QHBoxLayout()  # side by side as in Playback: square images are largest so
+        images.setSpacing(SIZE["gap"])
+        middle.addLayout(images, 1)
         for suffix in engine.channels:
-            p = ScanPanel(suffix, full, vertical_lut=True, kind="int16")
+            p = ScanPanel(suffix, full, kind="int16")
             p.set_channel(suffix, theme.channel_color(self.cfg, suffix))
             p.color_chosen.connect(self._color_chosen)
             self.panels.append(p)
-            middle.addWidget(p, 1)
+            images.addWidget(p, 1)
         self.rois = RoiBar(engine, self.panels, self._flash, self._problem)
         self.rois.reference_switched.connect(self._show_reference)
         middle.addWidget(self.rois)
@@ -113,7 +116,7 @@ class TwoPhotonWindow(BaseWindow):
         self.traces = LiveTraces(engine)
         strip.addWidget(self.traces, 1)
         self.thumb = RoiThumbnail(full, words="The imaging region in the full field, the same for all channels")
-        self.thumb.SIDE = 200
+        self.thumb.SIDE = 160
         self.thumb.set_roi(None, (1, 1))
         self.thumb.set_roi(None, full)
         strip.addWidget(self._build_region())
@@ -240,9 +243,10 @@ class TwoPhotonWindow(BaseWindow):
                                    "more at the top of every frame, in which the galvo flies back.")
             self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else ""))
             for p in self.panels:
+                p.set_aspect(scan.aspect)
                 p.set_field((0, skip, scan.full[0], scan.full[1] - skip))
                 p.set_region(scan.shown)
-            self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip))  # it begins below the flyback
+            self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
             self.rois.set_layers(scan.layers)
             size = plan.rounds * scan.layers * scan.frame_bytes * scan.channels
             rate = scan.frame_rate_hz * scan.frame_bytes * scan.channels
