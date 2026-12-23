@@ -442,3 +442,8 @@ uv run pyris-compress --plugin-path     # folder for MATLAB's HDF5_PLUGIN_PATH (
 ```
 
 Design notes and the rationale for each choice: [docs/specification.md](docs/specification.md).
+
+# Licence
+
+MIT, see [LICENSE](LICENSE). In `labstyle/` are the fonts Source Sans 3 and JetBrains Mono (SIL Open Font License 1.1) and icons of
+Phosphor (MIT); their licences are beside them. PySide6 (LGPL v3) and the drivers of the devices are not part of this repository.
