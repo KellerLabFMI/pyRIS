@@ -83,8 +83,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] From which signal on is the digitizer cut off (the PSF page leaves out beads above 70 % of the 16 bit range)?
 - [ ] Monitor flicker (`flicker:` in `rig.yaml`, from the settings file of Iris): the line really goes to the monitor, and high is lit; /Dev2/PFI2 gets one pulse per
       period without Iris, which connects PFI1 and PFI2 inside the board (if not: PFI1).
-      Which line is the inverted one, for a projector: port0/line9 or line2? The two public
-      settings files differ. Times: 12, 30, 37, 27 µs in one of them only fit an 8 kHz scanner, so pyRIS calculates them. With a photodiode or an oscilloscope: dark while pixels are recorded, the same brightness with
+      The inverted one, for a projector, is port0/line9 (Shreyas, 2026-12-23).
+      Times: 12, 30, 37, 27 µs in one of them only fit an 8 kHz scanner, so pyRIS calculates them. With a photodiode or an oscilloscope: dark while pixels are recorded, the same brightness with
       and without a scan, lit after the program was closed. Not while Iris runs its flicker: both would use counter 2 and the same line
 - [ ] `load_bin` and `readini` read a new recording
 - [ ] Auxiliary program: it reads the stack ID from `TempData\ExpIDlocal\ExpID.txt` now; pyRIS writes
