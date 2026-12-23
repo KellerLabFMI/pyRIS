@@ -1,6 +1,7 @@
 """Simulated scanner. It computes the same waveforms as the real one, so a plan that is refused there is refused here."""
 
 from ...engine.twophoton.devices import Scanner
+from ...engine.twophoton.flicker import problem
 from ...engine.twophoton.scan import waveforms
 
 
@@ -23,3 +24,7 @@ class SimulatedScanner(Scanner):
 
     def resonance(self, is_on):
         pass
+
+    def set_flicker(self, mode, times=()):
+        if mode == "flicker" and problem(times, self.cfg):
+            raise ValueError(problem(times, self.cfg))

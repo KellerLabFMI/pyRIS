@@ -31,6 +31,12 @@ scanner:
   line_clock_in: /Dev2/PFI0  # daq_ch.line_galvo_clock of the present program
   resonant_amplitude_v: 4.5
 
+flicker:  # of the monitor in front of the animal, as in the present program
+  line: port0/line1
+  inverted_line: ""  # for a projector: port0/line9 or line2, see TODO.md
+  clock_in: /Dev2/PFI2  # one pulse per period of the resonant scanner
+  counter: ctr2
+
 piezo:
   um_per_v: null  # only to show the distance of the layers in µm
   retrace_lines: 150

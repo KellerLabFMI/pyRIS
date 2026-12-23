@@ -66,6 +66,7 @@ class Scanner(Device):
     """Resonant scanner, y galvo, piezo and laser shutter: what follows the line clock."""
 
     problem = ""  # why it cannot go on; the acquisition then ends
+    flicker_problem = ""  # why the monitor flicker stopped; a scan goes on
 
     def start(self, plan, pulses=None) -> None:
         """Resonance on if it is not yet, galvo and piezo armed: they move with the first line of the digitizer. pulses (opto.Pulses): of the
@@ -81,6 +82,10 @@ class Scanner(Device):
         raise NotImplementedError
 
     def resonance(self, is_on: bool) -> None:
+        raise NotImplementedError
+
+    def set_flicker(self, mode: str, times=()) -> None:
+        """Of the monitor (flicker.py): off (lit all the time), flicker or dark. It goes on between the scans, until close()."""
         raise NotImplementedError
 
     def close(self) -> None:

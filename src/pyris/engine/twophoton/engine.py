@@ -23,13 +23,14 @@ from types import SimpleNamespace
 
 from .. import stackid
 from ... import drivers
-from ..config import check_save_folder, has_opto, resolve_path, rig_name, save_session
+from ..config import check_save_folder, has_opto, resolve_path, rig_name, save_overrides, save_session
 from ..calibration import GalvoCalibration
 from ..files import check_disks, recording_folders, write_png16
 from ..opto import OptoPlan
 from ..playback import Player, Region
 from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..savefile import replace as replace_file
+from . import flicker
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values
 from .devices import AXES, WORLD, check_power, measured_nm, mw_at
@@ -66,6 +67,7 @@ class TwoPhotonEngine:
         self.channels = [c["suffix"] for c in cfg["channels"]]
         self.scan_state: dict[str, dict] = {}  # scanner, digitizer: {"label"} or {"error"}
         self.layer = 0  # on screen
+        self.flicker = {"mode": "off", "times": []}  # of the monitor; off at every start
         self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
         self.has_opto = has_opto(cfg)
         self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k != "laser" or self.has_opto))
@@ -259,9 +261,44 @@ class TwoPhotonEngine:
         """(pulses, errors, warnings) of a plan with the present settings."""
         if not self.has_opto:
             return None, ["This setup has no opto laser (Settings, General)."], []
+        if self.flicker["mode"] == "flicker":
+            return None, ["not while the monitor flickers: the NI board has only one timing for digital lines. Switch the flicker off."], []
         if self.calibration_outdated and any(ev.targets for ev in plan.events):
             return None, ["the settings of the scanner have changed since the scan head was calibrated. Calibrate it again."], []
         return make_pulses(plan, self.cfg, scan.line_rate_hz, duration_s, self.calibration)
+
+    def set_flicker(self, mode: str) -> None:
+        """Of the monitor: off (lit all the time), flicker or dark. It goes on between the scans."""
+        if mode not in flicker.MODES:
+            raise ValueError(f"Monitor flicker: {mode}?")
+        self._need("scanner")
+        times = []
+        if mode == "flicker":
+            times = flicker.times_of(self.cfg)
+            wrong = flicker.problem(times, self.cfg)
+            if wrong:
+                raise ValueError(wrong)
+            if self.job is not None and self.job.get("pulses") is not None:
+                raise RuntimeError("The monitor cannot flicker while opto pulses are played: the NI board has only one timing for digital lines.")
+        self.flicker = {"mode": mode, "times": times}  # corrected when the board refuses
+        self.commands.put(("flicker", (mode, times)))
+        self._note({"off": "Monitor lit all the time", "dark": "Monitor dark",
+                    "flicker": f"Monitor flicker, {' / '.join(map(str, times))} µs"}[mode])
+
+    def set_flicker_times(self, times=None) -> None:
+        """Lit, dark, lit, dark after the pulse of a period, in µs; None: calculated. They belong to the setup and are kept."""
+        self._not_recording("The times of the monitor flicker")
+        times = flicker.calculated(self.cfg) if times is None else [int(t) for t in times]
+        wrong = flicker.problem(times, self.cfg)
+        if wrong:
+            raise ValueError(wrong)
+        self.cfg["flicker"]["timing_us"] = times
+        waiting = self.cfg.get("_pending") or {}
+        if "flicker" in waiting:  # lines that were changed in Settings and wait for a restart
+            waiting["flicker"]["timing_us"] = list(times)
+        if self.flicker["mode"] == "flicker":
+            self.set_flicker("flicker")
+        save_overrides(self.cfg, {"flicker": waiting.get("flicker") or self.cfg["flicker"]})
 
     @property
     def calibration_outdated(self) -> bool:
@@ -936,6 +973,7 @@ class TwoPhotonEngine:
             out.setdefault(k, {})
         out["power_mw"] = self.power_mw(float(out["power"].get("percent", 0)))
         out["stage"] = self._stage_info()
+        out["monitor_flicker"] = {"mode": self.flicker["mode"], "lit_dark_lit_dark_us": list(self.flicker["times"])}
         return out
 
     def _save_part(self, job, part, ended: bool) -> None:
@@ -1122,6 +1160,11 @@ class TwoPhotonEngine:
                 job["errors"].append(data)
                 job["stop"].set()
                 self.make_safe()
+        elif kind == "flicker":
+            if data["error"]:
+                self.flicker = {"mode": "off", "times": []}
+                self._note("Monitor flicker stopped, lit all the time")
+                self._msg(f"Monitor flicker: {data['error']}", "ERROR")
         elif kind == "display_failed":
             self._msg(f"The live images and traces stopped, the scan goes on: {data}", "ERROR")
         elif kind == "part_started" and job is not None:
