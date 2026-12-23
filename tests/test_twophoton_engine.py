@@ -546,7 +546,7 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
         assert "Will not be recorded: PMT 1 (ch525)" == w.panels[0].mark.text and w.panels[1].mark.text == "&nbsp;"
         app.processEvents()
         a, b = (p.vb.sceneBoundingRect() for p in w.panels)
-        assert a.top() >= w.panels[0].mark.sceneBoundingRect().bottom() and a.size() == b.size()  # beside the image, both as large
+        assert a.top() >= w.panels[0].mark.sceneBoundingRect().bottom() and (a.top(), a.height()) == (b.top(), b.height())  # above the image, both as high
         w.panels[0].live = None
         until(w.rec_btn.isEnabled)
         w.rec_btn.click()
