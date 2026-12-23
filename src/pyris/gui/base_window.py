@@ -17,6 +17,7 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import fixed_settings
 from ..engine import profiles
 from ..engine.config import rig_name
+from .detach import Detacher
 from .devices_page import StopDialog
 from .profile_dialog import ProfileDialog, ask_name
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
@@ -56,6 +57,16 @@ def free_memory_between_events():
     return GarbageCollector()
 
 
+class _Pages(QtWidgets.QListWidget):
+    """A right click is for the menu (detach.py); it does not open the page."""
+
+    def mousePressEvent(self, ev):
+        if ev.button() == QtCore.Qt.MouseButton.RightButton:
+            ev.accept()
+        else:
+            super().mousePressEvent(ev)
+
+
 class PageList(QtWidgets.QFrame):
     """The list of pages: icons only, or icons with names. The button on top switches between the two."""
 
@@ -65,7 +76,7 @@ class PageList(QtWidgets.QFrame):
         super().__init__()
         set_kind(self, "panel")
         self.pages = pages
-        self.list = QtWidgets.QListWidget()
+        self.list = _Pages()
         set_kind(self.list, "sidelist")
         self.list.setIconSize(QtCore.QSize(20, 20))
         self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -131,6 +142,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._n_msgs = 0
         self.next_profile = None  # set when the program is to start again with another profile
         self.cfg.setdefault("display", {})
+        self.detach = Detacher(self)  # parts in windows of their own
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -167,6 +179,19 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._params()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
+        self.detach.place_main()
+        QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
+
+    def _page_changed(self, i):
+        self.pages.setCurrentIndex(i)
+        self.page_opened(i)
+        self.detach.page_chosen(i)
+
+    def page_opened(self, i):
+        """A page came on the screen, here or in its own window: bring it up to date."""
+
+    def contextMenuEvent(self, ev):
+        self.detach.context_menu(self, ev)
 
     def _profile_optics(self):
         """The light path that is saved in a profile, None where a setup has none."""
@@ -315,6 +340,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._problem(error)
 
     def _profile_changed(self) -> bool:
+        self.detach.store()
         # settings that a device brings along (it may have been found after the start) are no change by the user
         fixed = fixed_settings(self.cfg)
         now, kept = profiles.comparable(profiles.snapshot(self.cfg)), copy.deepcopy(self._kept)
@@ -335,6 +361,7 @@ class BaseWindow(QtWidgets.QMainWindow):
     def _store_profile(self, name) -> bool:
         try:
             self._params()
+            self.detach.store()
             profiles.save(name, self.cfg, self._profile_optics())
         except Exception as error:
             self._problem(f"Profile {name} could not be saved: {error}")
@@ -399,6 +426,8 @@ class BaseWindow(QtWidgets.QMainWindow):
             ev.ignore()
             return
         self.timer.stop()
+        self.detach.store()
+        self.detach.end()
         not_kept = ""
         if not self.cfg.get("_profile"):
             try:

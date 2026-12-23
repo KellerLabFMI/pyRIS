@@ -515,6 +515,33 @@ def test_changing_the_profile_of_one_unit_leaves_the_others_running(four):
     assert profiles.names(w.rig.units["B"]) == ["Test"] and profiles.names(w.rig.units["A"]) == []
 
 
+def test_detached_images_of_several_units(four):
+    w, _ = four
+    images = {n: x.panels[0] for n, x in w.wins.items()}
+    for n in "AB":
+        w.wins[n].detach.take_out(images[n])
+    a, b = images["A"].window(), images["B"].window()
+    assert a.isVisible() and b.isVisible() and w.pages.currentIndex() == 0  # beside the overview
+    assert a.windowTitle().endswith(" A") and b.windowTitle().endswith(" B")
+    assert set(w.wins["A"].detach.handles(a)) == {int(w.winId()), int(b.winId())}  # to snap to
+    images["A"]._set_levels(100.0, 900.0)
+    w.tabs.setCurrentIndex(2)
+    assert images["A"].levels() == w.tiles["A"].panel.levels() == (100.0, 900.0)
+    a.setGeometry(50, 80, 640, 500)
+    x = w.wins["A"]
+    assert x._store_profile("Anna")
+    assert [p["part"] for p in x.cfg["display"]["windows"]] == ["Acquire, Image 1"]  # the main window is of all four
+    x.next_profile, x._may_close = "Anna", True
+    x.close()  # opens again with this profile
+    assert not a.isVisible() and b.isVisible()
+    w.until(lambda: w.wins.get("A") not in (None, x) and w.wins["A"].detach.out)
+    again = w.wins["A"].panels[0].window()
+    g = again.geometry()
+    assert again.isVisible() and (g.width(), g.height()) == (640, 500)
+    assert abs(g.x() - 50) <= 3 and abs(g.y() - 80) <= 3  # the test screen has frames of 2 px
+    assert not w.wins["A"]._profile_changed()
+
+
 def test_start_dialog_for_several_units():
     from PySide6 import QtWidgets
 

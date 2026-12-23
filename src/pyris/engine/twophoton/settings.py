@@ -213,6 +213,7 @@ TWOPHOTON: dict = {
         "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour
         "playback_after_recording": False,
         "page_names": False,
+        "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "live_rate_hz": 10,
         "trace": "dff",  # dff | mean
     },

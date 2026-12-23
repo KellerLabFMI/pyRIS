@@ -70,6 +70,7 @@ class _TestRow:
 
 
 class TestPanel(theme.Panel):
+    detachable = False  # leaving the page switches the lights off, so it stays on the page
     """Switch every output by hand, to check wiring and light sources while nothing is running."""
 
     __test__ = False  # not a test class for pytest
