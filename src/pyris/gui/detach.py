@@ -45,12 +45,21 @@ def part_name(w) -> str:
     return w.findChild(QtWidgets.QLabel).text().split(" (")[0]  # the first one is the title
 
 
+def monitor_name(s: QtGui.QScreen) -> str:
+    """The same at every start, also when the monitors are numbered or placed in another way."""
+    return " ".join(x for x in (s.manufacturer(), s.model(), s.serialNumber()) if x) or s.name()
+
+
 def place_of(w) -> dict:
-    """Where a window is and how it is shown."""
-    full, large = w.isFullScreen(), w.isMaximized()
-    g = w.normalGeometry() if full or large else w.geometry()
+    """Where a window is, how it is shown, and on which monitor: its name and where its upper left corner is."""
+    full, large, screen = w.isFullScreen(), w.isMaximized(), w.screen()
+    g = w.geometry()
+    if full or large:  # it opens in the same way on the monitor that has its normal place
+        g = on_screen(w.normalGeometry(), [screen.availableGeometry()])
+    corner = screen.geometry().topLeft()
     return {"x": g.x(), "y": g.y(), "width": g.width(), "height": g.height(),
-            "shown": "full screen" if full else "maximised" if large else "normal"}
+            "shown": "full screen" if full else "maximised" if large else "normal",
+            "monitor": {"name": monitor_name(screen), "x": corner.x(), "y": corner.y()}}
 
 
 def on_screen(g: QtCore.QRect, screens: list) -> QtCore.QRect:
@@ -70,10 +79,20 @@ def on_screen(g: QtCore.QRect, screens: list) -> QtCore.QRect:
     return QtCore.QRect(QtCore.QPoint(x, y), size)
 
 
-def put_window(w, place: dict) -> QtCore.QRect:
-    """Before it is shown. Returns where it was put."""
+def new_place(place: dict, monitors: list, by=QtCore.QPoint(0, 0)) -> QtCore.QRect:
+    """Where a saved window goes now. monitors: (name, whole area, area without the task bar) of those that are there.
+    On its own monitor it keeps its place, wherever that monitor is now. Without it the window moves like the main window
+    (by), so that they stay together, and at least onto the nearest monitor."""
     g = QtCore.QRect(*(int(place[k]) for k in ("x", "y", "width", "height")))
-    g = on_screen(g, [s.availableGeometry() for s in QtGui.QGuiApplication.screens()])
+    old = place.get("monitor") or {}
+    moves = [area.topLeft() - QtCore.QPoint(old["x"], old["y"]) for name, area, _ in monitors if name == old.get("name")]
+    g.translate(min(moves, key=lambda p: p.manhattanLength(), default=by))  # of several with the same name the closest
+    return on_screen(g, [free for *_, free in monitors])
+
+
+def put_window(w, place: dict, by=QtCore.QPoint(0, 0)) -> QtCore.QRect:
+    """Before it is shown. Returns where it was put."""
+    g = new_place(place, [(monitor_name(s), s.geometry(), s.availableGeometry()) for s in QtGui.QGuiApplication.screens()], by)
     w.setGeometry(g)
     state = {"full screen": Qt.WindowState.WindowFullScreen, "maximised": Qt.WindowState.WindowMaximized}.get(place.get("shown"))
     if state is not None:
@@ -84,11 +103,13 @@ def put_window(w, place: dict) -> QtCore.QRect:
 class _Kept:
     """The saved place of a window counts until the user moves it, also where another screen gave it another place."""
 
-    def __init__(self, window, saved=None):
+    def __init__(self, window, saved=None, by=QtCore.QPoint(0, 0)):
         self.window, self.saved = window, None
+        self.moved_by = QtCore.QPoint(0, 0)  # from the saved place
         if saved:
-            self.at = put_window(window, saved)
-            self.saved = {k: saved[k] for k in ("x", "y", "width", "height")} | {"shown": saved.get("shown", "normal")}
+            self.at = put_window(window, saved, by)
+            self.moved_by = self.at.topLeft() - QtCore.QPoint(saved["x"], saved["y"])
+            self.saved = {k: v for k, v in saved.items() if k != "part"}
 
     def place(self) -> dict:
         now = place_of(self.window)
@@ -337,7 +358,7 @@ class Detacher(QtCore.QObject):
             win.setGeometry(on_screen(g, [s.availableGeometry() for s in QtGui.QGuiApplication.screens()]))
         else:
             win.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.out[part][3] = _Kept(win, saved)
+        self.out[part][3] = _Kept(win, saved, self._main.moved_by if self._main else QtCore.QPoint(0, 0))
         part.setVisible(not hidden)
         self._show_state()
         win.setVisible(not hidden)
@@ -469,7 +490,10 @@ class Detacher(QtCore.QObject):
             try:
                 ok.append({"part": str(x["part"]), **{k: int(x[k]) for k in ("x", "y", "width", "height")},
                            "shown": str(x.get("shown", "normal"))})
-            except (TypeError, KeyError, ValueError):
+                if x.get("monitor"):
+                    m = x["monitor"]
+                    ok[-1]["monitor"] = {"name": str(m["name"]), "x": int(m["x"]), "y": int(m["y"])}
+            except (TypeError, KeyError, ValueError):  # without a monitor: the place alone
                 pass
         return ok
 

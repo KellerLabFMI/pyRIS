@@ -517,11 +517,14 @@ after a restart because devices are opened at start.
 - `gui/snapping.py`: while a window is dragged or resized its edges snap (12 px at 100 %) to those of the other windows of
   this program, the main one included, but not to the edges of the screen. It changes the rectangle in Windows' own
   WM_MOVING and WM_SIZING messages. The invisible border that Windows adds is taken into account.
+  Windows side by side overlap by 2 px, because the line around each is see-through and looked like a gap.
 - `display.windows` lists which parts are out, where (screen coordinates without the frame, for normal, maximised or full
   screen) and, if there are any, where the main window is. So the profile keeps the whole arrangement; moving a window is a
   change of the profile that is saved with Update or when closing. With several setups in one window each has its own list,
-  without the main window. If the monitor is missing, the window opens on the nearest one, and the saved place stays
-  until the user moves it.
+  without the main window.
+- The monitor of each window is saved too (maker, model, serial number, and where its corner was). The window opens on that
+  monitor, also when Windows has given it another place. If it is missing, the window keeps its place relative to the main
+  window, and comes onto the nearest monitor if it would be outside. The saved place stays until the user moves the window.
 
 ## Long recordings in several files
 

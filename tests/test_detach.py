@@ -12,8 +12,9 @@ from pyris.gui.snapping import snap
 # ------------------------------------------------------------------ geometry
 def test_a_moved_window_snaps_beside_and_in_line_with_a_close_one():
     other = (100, 100, 500, 400)
-    assert snap((508, 107, 908, 507), [other], 12) == (500, 100, 900, 500)  # to its right, tops in line
-    assert snap((95, 409, 495, 700), [other], 12) == (100, 400, 500, 691)  # below
+    assert snap((508, 107, 908, 507), [other], 12) == (498, 100, 898, 500)  # to its right, tops in line
+    assert snap((95, 409, 495, 700), [other], 12) == (100, 398, 500, 689)  # below
+    assert snap((-307, 100, 93, 400), [other], 12) == (-298, 100, 102, 400)  # to its left
     assert snap((520, 130, 920, 530), [other], 12) == (520, 130, 920, 530)  # too far away
     assert snap((508, 700, 908, 900), [other], 12) == (508, 700, 908, 900)  # beside its edge, but far below it
     assert snap((8, 300, 408, 1035), [], 12) == (8, 300, 408, 1035)  # the edges of the screen do not count
@@ -21,8 +22,9 @@ def test_a_moved_window_snaps_beside_and_in_line_with_a_close_one():
 
 def test_only_the_dragged_edges_of_a_resized_window_snap():
     other = (500, 100, 900, 400)
-    assert snap((90, 95, 492, 392), [other], 12, "r") == (90, 95, 500, 392)
-    assert snap((90, 95, 492, 392), [other], 12, "rb") == (90, 95, 500, 400)
+    assert snap((90, 95, 492, 392), [other], 12, "r") == (90, 95, 502, 392)
+    assert snap((90, 95, 492, 392), [other], 12, "rb") == (90, 95, 502, 400)
+    assert snap((907, 95, 1300, 392), [other], 12, "l") == (898, 95, 1300, 392)
     assert snap((90, 95, 492, 392), [other], 12, "") == (90, 95, 492, 392)
 
 
@@ -36,6 +38,26 @@ def test_a_window_of_a_missing_monitor_comes_to_one_that_is_there():
     moved = on_screen(QRect(2500, 100, 800, 600), [screen])
     assert screen.contains(moved) and moved.size() == QRect(0, 0, 800, 600).size()
     assert screen.contains(on_screen(QRect(-3000, -900, 2500, 1400), [screen]))
+
+
+def test_a_window_opens_on_its_own_monitor_or_beside_the_main_window():
+    from PySide6.QtCore import QPoint, QRect
+
+    from pyris.gui.detach import new_place
+
+    def there(name, x, y, w=1920, h=1080):
+        return name, QRect(x, y, w, h), QRect(x, y, w, h - 40)
+    place = {"x": 2020, "y": 100, "width": 800, "height": 600, "monitor": {"name": "Dell B", "x": 1920, "y": 0}}
+    a, by = there("Dell A", 0, 0), QPoint(-50, 30)
+    assert new_place(place, [a, there("Dell B", 1920, 0)], by) == QRect(2020, 100, 800, 600)
+    assert new_place(place, [a, there("Dell B", -1920, 0)], by) == QRect(-1820, 100, 800, 600)  # now on the left
+    twins = [there("Dell B", 0, 0), there("Dell B", 1920, 0)]
+    assert new_place(place, twins, by) == QRect(2020, 100, 800, 600)
+    assert a[2].contains(new_place(place, [a], by))  # its monitor is missing
+    # the main window has moved from the missing monitor: what stood beside it still does
+    assert new_place(place, [a], QPoint(-1920, 0)) == QRect(100, 100, 800, 600)
+    del place["monitor"]  # as saved by an earlier version
+    assert new_place(place, [a, there("Dell C", 1920, 0)]) == QRect(2020, 100, 800, 600)
 
 
 # ------------------------------------------------------------------ the windows
@@ -286,6 +308,7 @@ def test_profile_keeps_the_windows_and_opens_them_again(start):
     assert w._store_profile("Anna") and not w._profile_changed()
     places = [p.window().geometry() for p in w.panels]
     assert places[0] == QRect(100, 120, 500, 400)
+    assert all(x["monitor"]["name"] for x in w.cfg["display"]["windows"])
     w._store_profile("Bert")  # another user, with nothing taken out
     w.detach.all_back()
     w._store_profile("Bert")
@@ -390,4 +413,4 @@ def test_native_drag_snaps(start):
     set_cursor(x + grip[0], y + grip[1])
     r = wintypes.RECT(x, y, x + left[2] - left[0], y + left[3] - left[1])
     assert send(hb, s.WM_MOVING, 9, ctypes.addressof(r)) == 1
-    assert (r.left + border[0], r.top + border[1]) == (want[2], want[1])
+    assert (r.left + border[0], r.top + border[1]) == (want[2] - s.OVERLAP, want[1])
