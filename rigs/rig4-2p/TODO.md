@@ -36,7 +36,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] The first frame came 1.79 s after the start of the FPGA card. It is as long in Iris (Georg). Shorten it later: a smaller `digitizer.startup_delay`, or
       a card that runs on between scans. Do line pulses come before the first frame? If not, the y galvo stands still so long
 - [x] First image (brain slice, 600 frames, 2026-12-23): cells and vessels are sharp, the scan directions are 0.5 pixels apart (`acquisition.line_offset`
-      1 would take it away). Channel 1 shows the green label, channel 2 only noise; the slice has no red label, so PMT 2 is not tested
+      1 would take it away). Channel 1 shows the green label, channel 2 only noise; the slice has no red label. In the dark, PMT 2 gives
+      single pulses once it is on (2026-12-23, new bitfile), so it works; not yet seen with red light
 - [ ] The same place of a sample with pyRIS and with Iris, at the same power and PMT %: orientation, brightness, size of the field
 - [ ] Channel 2 has noise that is alike in neighbouring pixels, and a short pulse at pixels 7 to 20 of every line, scanned from its start: electrical
 - [x] Line pulses (`scanner.line_clock_in`): /Dev2/PFI0 has one per line (24038 per second). PFI1 and PFI2 have one per period (12018 each); Iris

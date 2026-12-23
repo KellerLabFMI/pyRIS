@@ -586,8 +586,8 @@ setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz
 **The resonant scanner stays on.** The first scan turns it on; it goes off when the program closes, not between scans. So the animal does not
 hear when a scan starts, and the scanner is warm. A control of its own in the window is still to come.
 
-**Start of a scan.** The first frame comes 1.8 s after the start of the FPGA card (rig4, 2026-12-23), and until then the y galvo most likely gets
-no line pulse. The shutter therefore opens `digitizer.shutter_after_ms` (1500, as in Iris) after that start: the beam must not stand on one line of
+**Start of a scan.** The first frame has come 1.94 s after the start of the FPGA card (rig4, 2026-12-23, two bitfiles), and until then the y galvo most likely gets
+no line pulse. The shutter therefore opens `digitizer.shutter_after_ms` (1800; Iris waits 1500) after that start: the beam must not stand on one line of
 the sample. How to shorten the 1.8 s is open: a smaller `startup_delay`, or a card that runs on between scans.
 
 **Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
