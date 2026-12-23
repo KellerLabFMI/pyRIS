@@ -19,7 +19,7 @@ places to check there are marked `CHECK` in the code and listed in section 9.
 ## 2. Architecture
 
 ```
-GUI process (PyQt6, pyqtgraph)            engine/ has no Qt; usable from scripts
+GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   └─ Engine: planning, laser over USB, job control, result files
        ├─ camera process 0: read thread → queue (≤4 GB) → write thread → .wid ; newest frame → shared memory
        ├─ camera process 1: same

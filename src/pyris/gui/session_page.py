@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from ..engine.files import recordings_today
 from labstyle import StatusDot, icon

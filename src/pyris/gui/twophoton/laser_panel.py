@@ -3,7 +3,7 @@ back to it, with the reason under the controls."""
 
 from __future__ import annotations
 
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, StatusDot
 from labstyle.widgets import SliderWithBox

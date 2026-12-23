@@ -9,7 +9,7 @@ import pytest
 @pytest.fixture
 def window(tmp_path):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PyQt6 import QtWidgets
+    from PySide6 import QtWidgets
 
     from labstyle import apply_plot_style, apply_style
     from pyris.engine.config import load_config
@@ -68,7 +68,7 @@ def test_a_refused_schedule_is_told_in_full(window):
 
 
 def test_a_long_text_ends_in_an_ellipsis_with_the_whole_text_as_tooltip(window):
-    from PyQt6 import QtWidgets
+    from PySide6 import QtWidgets
 
     from pyris.gui.theme import ElidedLabel
     lab = ElidedLabel("a long text that does not fit in here")
@@ -101,7 +101,7 @@ def test_page_list_shows_icons_and_can_show_names(window):
 
 def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(window):
     import numpy as np
-    from PyQt6 import QtCore, QtTest
+    from PySide6 import QtCore, QtTest
 
     from pyris.engine.widfile import MAX_COUNTS
     w = window
@@ -140,7 +140,7 @@ def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(wind
 
 def test_gamma_handle_bends_the_curve_and_the_colours_follow(window):
     import numpy as np
-    from PyQt6 import QtCore, QtTest
+    from PySide6 import QtCore, QtTest
     w = window
     p = w.panels[0]
     ramp = np.linspace(0, 65535, 256 * 256).reshape(256, 256).astype(np.uint16)

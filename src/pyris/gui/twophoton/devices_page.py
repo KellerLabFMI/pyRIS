@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PyQt6 import QtWidgets
+from PySide6 import QtWidgets
 
 from labstyle import icon, set_kind
 

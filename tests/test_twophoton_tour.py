@@ -150,7 +150,7 @@ def test_settings_of_a_place():
 
 
 def test_the_table(tmp_path):
-    from PyQt6 import QtWidgets
+    from PySide6 import QtWidgets
 
     from pyris.engine.twophoton.stage import StageMap
     from pyris.gui.twophoton.window import TwoPhotonWindow

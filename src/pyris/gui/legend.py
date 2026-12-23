@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pyqtgraph as pg
 from pyqtgraph.graphicsItems.LegendItem import ItemSample
-from PyQt6 import QtCore
+from PySide6 import QtCore
 
 
 class _Sample(ItemSample):
@@ -15,7 +15,7 @@ class _Sample(ItemSample):
 class ToggleLegend(pg.LegendItem):
     """What was hidden stays hidden, by its name, when the plot is drawn again."""
 
-    toggled = QtCore.pyqtSignal(str, bool)  # name, shown
+    toggled = QtCore.Signal(str, bool)  # name, shown
 
     def __init__(self, plot: pg.PlotWidget, offset=(-10, 10)):
         super().__init__(offset=offset, sampleType=_Sample)

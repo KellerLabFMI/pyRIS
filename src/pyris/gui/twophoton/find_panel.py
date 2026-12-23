@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 
 import numpy as np
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE
 
@@ -58,7 +58,7 @@ class Overlay(QtWidgets.QWidget):
 class FindPanel(theme.Panel):
     """Shown while a file with reference images is loaded."""
 
-    found = QtCore.pyqtSignal()  # the reference has a (new) place
+    found = QtCore.Signal()  # the reference has a (new) place
 
     def __init__(self, engine, panels, problem):
         super().__init__("Find reference")

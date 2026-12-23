@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from ..engine.config import resolve_path
 from ..engine.files import recording_folders
@@ -30,8 +30,8 @@ KEEP_PERCENT = (100, 50, 25, 10, 5, 2, 1)  # of the frames; 1 % is the default
 
 
 class PlaybackPage(QtWidgets.QWidget):
-    problem = QtCore.pyqtSignal(str)
-    color_chosen = QtCore.pyqtSignal(str, str)  # channel, colour
+    problem = QtCore.Signal(str)
+    color_chosen = QtCore.Signal(str, str)  # channel, colour
 
     def __init__(self, engine, parent=None):
         super().__init__(parent)

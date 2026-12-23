@@ -4,8 +4,8 @@ import tempfile
 from pathlib import Path
 from string import Template
 
-from PyQt6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPalette, QPixmap
-from PyQt6.QtWidgets import QApplication, QWidget
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPalette, QPixmap
+from PySide6.QtWidgets import QApplication, QWidget
 
 from .tokens import COLOR, FONT, PLOT_LINES, SIZE
 

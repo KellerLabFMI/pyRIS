@@ -3,7 +3,7 @@ and shutter, the scan head, the primary dichroic, objective and sample; the emis
 
 from __future__ import annotations
 
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ...engine import optics as om
 from ...engine.twophoton import optics as tp

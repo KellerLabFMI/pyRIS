@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 
-from PyQt6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from ..engine import profiles
 from ..engine.config import load_config

@@ -164,7 +164,7 @@ What differs from the widefield window:
 
 ## Look
 
-The window follows the Keller lab GUI guidelines v1.0.0 (KellerLabFMI/lab-standards); the look comes
+The window follows the Keller lab GUI guidelines v2.0.0 (KellerLabFMI/lab-standards); the look comes
 only from the `labstyle/` folder, an unchanged copy from that repo. From top to bottom:
 
 - **Top bar**: what the program is doing, in words: "Idle", "Live, not saving", "Recording" with the
