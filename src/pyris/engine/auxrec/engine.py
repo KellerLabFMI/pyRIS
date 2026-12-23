@@ -1,0 +1,401 @@
+"""The engine of the auxiliary recorder: the one object that the GUI (or a script) talks to. No Qt in here.
+
+It listens to all channels all the time and records while the shutter signal is high, with some time before and after it.
+Whatever starts the recordings gives that signal; this program does not know more about it than the signal and, in
+follower mode, the file with the stack ID (follower.py).
+
+    board -> [reader] -> queue -> [writer: splitter.py, .lvd] -> [finisher: name, .ach]
+
+A recording is written under a temporary name (aux_<date>_<time>) and gets its stack ID when it is complete. Without a
+number it keeps that name. Nothing is ever written over.
+
+Script use:
+    eng = AuxRecEngine(load_config("rigs/rig4-aux/rig.yaml")); eng.wait_ready()
+    eng.listen(); ...; eng.stop(); eng.shutdown()
+"""
+
+from __future__ import annotations
+
+import datetime
+import queue
+import shutil
+import socket
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+from ... import drivers
+from .. import savefile, stackid
+from ..config import check_save_folder, resolve_path, save_session
+from .follower import Follower
+from .lvdfile import LvdWriter, write_ach
+from .settings import check
+from .splitter import Splitter
+
+FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording (pyRIS makes a gap of 10 ms)
+SHOWN_S = 60.0  # kept for the display
+
+
+class _File:
+    """One recording on its way to the disk."""
+
+    def __init__(self, part, rate):
+        self.part, self.rate = part, rate
+        self.writer: LvdWriter | None = None
+        self.look = None
+        self.problems: list[str] = []
+        self.failed = False  # writing: the rest is not tried any more
+        self.missing = 0  # samples that could not be written
+        self.base = ""
+        self.started = datetime.datetime.now()
+
+
+class AuxRecEngine:
+    QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
+    LOOK_S = 5.0  # try again to read the leader's file
+
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.log: list[tuple] = []
+        self.recordings: list[dict] = []  # since the start, oldest first
+        self.device = None
+        self.label = ""
+        self.device_error = ""
+        self.starting = True
+        self.listening = False
+        self.saved_s = 0.0  # of the running recording
+        self.current = ""  # its name
+        self._files: dict = {}  # Part -> _File, of the writer thread
+        self._recording = 0
+        self._lock = threading.Lock()
+        self._ring = np.zeros((0, len(cfg["channels"])))
+        self._at = 0  # samples since the start of listening
+        self._halt = threading.Event()
+        self._threads: list[threading.Thread] = []
+        self._finish: queue.Queue = queue.Queue()
+        self._finisher = threading.Thread(target=self._finish_loop, name="finish files", daemon=True)
+        self._finisher.start()
+        self.simulated = drivers.is_simulated(cfg, "analog_in")
+        self.leader_file = None if self.simulated or not str(cfg["current_stack_id_file"]).strip() \
+            else resolve_path(cfg, cfg["current_stack_id_file"])
+        self.follower = Follower(self._ask_leader)
+        self._opener = threading.Thread(target=self._open, name="open board", daemon=True)
+        self._opener.start()
+
+    # ------------------------------------------------------------------ state
+    @property
+    def state(self) -> str:
+        """starting | idle | live (listening) | recording"""
+        if self._recording:
+            return "recording"
+        return "starting" if self.starting else "live" if self.listening else "idle"
+
+    def _msg(self, text: str, level: str = "INFO") -> None:
+        self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
+
+    def wait_ready(self, timeout: float = 30) -> None:
+        self._opener.join(timeout)
+        if self.device_error:
+            raise RuntimeError(self.device_error)
+
+    def _open(self):
+        try:
+            check(self.cfg)
+            self.device, self.label, _ = drivers.connect(self.cfg, "analog_in")
+            self.device_error = ""
+            self._msg(f"{self.label} is connected.")
+        except Exception as error:
+            self.device_error = str(error) or type(error).__name__
+            self._msg(f"The board cannot be used: {self.device_error}", "ERROR")
+        finally:
+            self.starting = False
+
+    def connect(self) -> None:
+        """Try again to open the board."""
+        if self.device is None and not self.starting:
+            self.starting = True
+            self._opener = threading.Thread(target=self._open, name="open board", daemon=True)
+            self._opener.start()
+
+    # ------------------------------------------------------------------ the leader
+    def _ask_leader(self):
+        if self.simulated:
+            return self.device.leader()
+        if self.leader_file is None:
+            raise RuntimeError("no file with the stack ID is set")
+        return stackid.read_current(self.leader_file)
+
+    def leader_state(self) -> tuple[str, str]:
+        """(status kind, words) for the window."""
+        if self.simulated:
+            return "ok", "Simulated leader, test stack IDs"
+        if self.leader_file is None:
+            return "warning", "No file with the stack ID is set"
+        if self.follower.error:
+            return "error", f"Stack ID of the leader cannot be read: {self.follower.error}"
+        return ("ok", "Follows the leader's stack ID") if self.follower.known else ("idle", "Not read yet")
+
+    def _look_before(self, halt):
+        told = False
+        while not self.follower.look_before():
+            if not told and self.leader_file is not None:
+                told = True
+                self._msg(f"The stack ID of the leader cannot be read: {self.follower.error}", "ERROR")
+            if self.leader_file is None and not self.simulated or halt.wait(self.LOOK_S):
+                return
+
+    # ------------------------------------------------------------------ commands
+    def listen(self) -> None:
+        """Start listening. ValueError or RuntimeError if that is not possible."""
+        if self.listening or self._recording:
+            return
+        if self.device is None:
+            raise RuntimeError(self.device_error or "The board is not connected yet.")
+        for t in self._threads:
+            t.join(timeout=5)
+        check(self.cfg)
+        check_save_folder(self.cfg)
+        folder = self.folder()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            probe = folder / f"aux_test_{socket.gethostname()}.tmp"
+            probe.write_bytes(b"")
+            probe.unlink()
+        except OSError as error:
+            raise RuntimeError(f"The save folder cannot be written: {error}") from None
+        self._check_disk()
+        if not self.simulated and self.leader_file is None:
+            self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
+        self.device.start()
+        rate = self.device.rate
+        self.follower.restart()
+        with self._lock:
+            self._ring = np.full((max(1, round(rate * SHOWN_S)), len(self.cfg["channels"])), np.nan)
+            self._at = 0
+        self._halt = halt = threading.Event()
+        blocks: queue.Queue = queue.Queue(maxsize=max(10, round(self.QUEUE_S * rate / self.device.block)))
+        self.listening = True
+        self._threads = [threading.Thread(target=self._look_before, args=(halt,), name="leader", daemon=True),
+                         threading.Thread(target=self._read_loop, args=(halt, blocks), name="read board", daemon=True),
+                         threading.Thread(target=self._write_loop, args=(blocks, rate), name="write", daemon=True)]
+        for t in self._threads:
+            t.start()
+        self._msg("Listening.")
+
+    def stop(self) -> None:
+        """Stop listening. A running recording ends here and is kept. Returns at once."""
+        self._halt.set()
+
+    def make_safe(self) -> None:
+        """This program sets no outputs."""
+
+    def folder(self) -> Path:
+        return resolve_path(self.cfg, self.cfg["save_folder"])
+
+    def _check_disk(self) -> None:
+        try:
+            free = shutil.disk_usage(self.folder()).free
+        except OSError as error:
+            self._msg(f"The save folder cannot be reached: {error}", "ERROR")
+            return
+        if free < float(self.cfg["min_free_disk_gb"]) * 1e9:
+            self._msg(f"Only {free / 1e9:.1f} GB are free in {self.folder()}.", "ERROR")
+
+    def save_settings(self) -> None:
+        save_session(self.cfg)
+
+    def shutdown(self) -> None:
+        """Every file is closed and named when this returns."""
+        self._opener.join(timeout=20)
+        self.stop()
+        for t in self._threads:
+            t.join(timeout=30)
+        self._finish.put(None)
+        self._finisher.join(timeout=60)
+        if self.device is not None:
+            try:
+                self.device.close()
+            except Exception as error:
+                self._msg(f"The board could not be closed: {error}", "WARN")
+
+    # ------------------------------------------------------------------ reading
+    def _read_loop(self, halt, blocks):
+        reason = ""
+        try:
+            while not halt.is_set():
+                block = self.device.read()
+                blocks.put(block, timeout=5)
+                self._show(block)
+        except queue.Full:
+            reason = "The disk does not keep up with writing"
+        except Exception as error:
+            reason = str(error) or type(error).__name__
+        finally:
+            try:
+                self.device.stop()
+            except Exception as error:
+                reason = reason or f"The board could not be stopped: {error}"
+            halt.set()
+            blocks.put(reason)  # what was read before is still written
+            if reason:
+                self._msg(f"Not listening any more: {reason}", "ERROR")
+
+    def _show(self, block):
+        n = len(self._ring)
+        block = block[-n:]
+        with self._lock:
+            i = (self._at + np.arange(len(block))) % n
+            self._ring[i] = block
+            self._at += len(block)
+
+    def latest(self, seconds: float) -> tuple[np.ndarray, np.ndarray]:
+        """(time in s, 0 is now; volts [samples x channels]): a copy for the display."""
+        with self._lock:
+            n = min(len(self._ring), self._at, round(seconds * self.rate))
+            if n <= 0:
+                return np.zeros(0), np.zeros((0, len(self.cfg["channels"])))
+            v = self._ring[(self._at - n + np.arange(n)) % len(self._ring)]
+        return (np.arange(n) - n + 1) / self.rate, v
+
+    @property
+    def rate(self) -> float:
+        return self.device.rate if self.device is not None else float(self.cfg["analog_in"]["sample_rate_hz"])
+
+    # ------------------------------------------------------------------ writing
+    def _write_loop(self, blocks, rate):
+        r = self.cfg["recorder"]
+        names = [c["name"] for c in self.cfg["channels"]]
+        cut = Splitter(names.index(r["trigger"]), float(r["threshold_v"]), 0, 0, round(FOLLOWS_S * rate))
+        try:
+            while not isinstance(block := blocks.get(), str):
+                cut.pre, cut.post = (round(float(r[k]) * rate) for k in ("pre_s", "post_s"))
+                for what, part, *data in cut.feed(block):
+                    if what == "start":
+                        self._begin(part, rate)
+                    elif what == "data":
+                        self._write(self._files[part], data[0])
+                    elif what == "fall":
+                        self._files[part].look.fell.set()
+                    else:
+                        self._end(part)
+            for part in list(self._files):
+                f = self._files[part]
+                why = block or "listening was stopped"
+                if part.fall is None:
+                    f.problems.append(f"ended before the signal went low: {why}")
+                else:
+                    f.problems.append(f"less than the set time after the signal: {why}")
+                self._end(part)
+        except Exception as error:  # not expected: nothing is recorded from here on, so it has to be seen
+            self._msg(f"Recording has failed: {type(error).__name__}: {error}", "ERROR")
+            self._halt.set()
+            for part in list(self._files):
+                self._files[part].problems.append(f"incomplete: {error}")
+                self._end(part)
+            while not isinstance(blocks.get(), str):  # the reader must not wait for room in the queue
+                pass
+        finally:
+            self.listening = False
+
+    def _begin(self, part, rate):
+        f = self._files[part] = _File(part, rate)
+        self._recording += 1
+        f.look = self.follower.rise(part.follows, part.whole)
+        if not part.whole:
+            f.problems.append("the signal was high already when listening started")
+        elif (short := round(float(self.cfg["recorder"]["pre_s"]) * rate) - (part.rise - part.first)) > 0:
+            f.problems.append(f"{short} samples fewer before the signal than set: listening had only just started")
+        self._check_disk()
+        name = f"aux_{f.started:%Y%m%d_%H%M%S}"
+        n = 1
+        while f.writer is None and not f.failed:
+            f.base = name if n == 1 else f"{name}_{n}"
+            n += 1
+            if (self.folder() / f"{f.base}.ach").exists():
+                continue
+            try:
+                f.writer = LvdWriter(self.folder() / f"{f.base}.lvd", rate, len(self.cfg["channels"]), f.started,
+                                     float(self.cfg["analog_in"]["range_v"]))
+            except FileExistsError:
+                continue
+            except OSError as error:
+                self._failed(f, error)
+        self.current, self.saved_s = f.base, 0.0
+
+    def _failed(self, f, error):
+        f.failed = True
+        f.problems.append(f"writing failed: {error}")
+        self._msg(f"{f.base} cannot be written, data are being lost: {error}", "ERROR")
+
+    def _write(self, f, data):
+        if not f.failed:
+            try:
+                f.writer.write(data)
+            except OSError as error:
+                self._failed(f, error)
+        if f.failed:
+            f.missing += len(data)
+        elif f.base == self.current:
+            self.saved_s = f.writer.samples / f.rate
+
+    def current_name(self) -> str:
+        """Of the running recording: its stack ID as soon as that is known."""
+        f = next((f for f in list(self._files.values()) if f.base == self.current), None)
+        number = f.look.number if f is not None and f.look is not None else None
+        return self.current if number is None else f"{self.cfg['file_prefix']}{number}"
+
+    def _end(self, part):
+        f = self._files.pop(part)
+        f.look.fell.set()
+        self._finish.put(f)
+        self._recording -= 1
+
+    # ------------------------------------------------------------------ finishing
+    def _finish_loop(self):
+        while (f := self._finish.get()) is not None:
+            try:
+                self._complete(f)
+            except Exception as error:
+                self._msg(f"{f.base} could not be completed: {error}", "ERROR")
+
+    def _complete(self, f):
+        folder, temporary, samples = self.folder(), f.base, 0
+        if f.writer is not None:
+            folder, samples = f.writer.path.parent, f.writer.samples
+            try:
+                f.writer.close()
+            except OSError as error:
+                f.problems.append(f"the file could not be completed: {error}")
+        if f.missing:
+            f.problems.append(f"{f.missing} samples were not saved")
+        f.look.done.wait(2 * self.follower.READ_S + 1)
+        number = f.look.number
+        if number is None:
+            f.problems.append(f"no stack ID: {f.look.why or 'the leader did not answer in time'}")
+        elif f.writer is not None:
+            name = f"{self.cfg['file_prefix']}{number}"
+            if (folder / f"{name}.lvd").exists() or (folder / f"{name}.ach").exists():
+                f.problems.append(f"there are files of {name} already, they were not touched")
+            else:
+                try:
+                    savefile.replace(f.writer.path, folder / f"{name}.lvd")
+                    f.base = name
+                except OSError as error:
+                    f.problems.append(f"could not be renamed to {name}: {error}")
+        r = self.cfg["recorder"]
+        if f.writer is not None:
+            try:
+                write_ach(folder / f"{f.base}.ach", self.cfg, f.rate, number, socket.gethostname().lower(), {
+                    "trigger_channel": r["trigger"], "trigger_threshold": r["threshold_v"],
+                    "samples": samples, "samples_before_trigger": f.part.rise - f.part.first,
+                    "samples_trigger_high": "" if f.part.fall is None else f.part.fall - f.part.rise,
+                    "started": f.started.isoformat(timespec="milliseconds"), "recorded_as": temporary,
+                    "problems": "; ".join(f.problems)})
+            except OSError as error:
+                f.problems.append(f"the .ach file could not be written: {error}")
+        self.recordings.append({"base": f.base, "started": f.started.strftime("%H:%M:%S"), "seconds": samples / f.rate,
+                                "stack_id": number, "problems": list(f.problems), "folder": str(folder)})
+        self._msg(f"{f.base}: {samples / f.rate:.1f} s saved" + "".join(f"; {p}" for p in f.problems) + ".",
+                  "ERROR" if f.problems else "INFO")
