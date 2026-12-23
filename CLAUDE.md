@@ -27,3 +27,15 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
   `devices/`, wiring in `rigs/<setup>/rig.yaml`. Never fall back from missing hardware to a simulated device.
 - Do not guess hardware or wiring of a setup: what is not known goes into its `TODO.md`, and `ready` stays false.
 - Every device has a simulated version; keep them in step with the real ones.
+
+## Working in parallel
+
+The open issues and draft pull requests on GitHub are the work plan.
+
+- At the start of a session: update to the latest `master`, then read the open issues, the open pull requests,
+  and the files each one changes. If someone is working on the files you need, tell the user before editing.
+- Before starting: open or claim an issue that says what will change and which files or modules it touches.
+- On the first day: push a branch and open a draft pull request that links the issue. No direct commits to `master`.
+- One topic per pull request, merged within a day or two. Update from `master` at least daily while it is open.
+- Large renames, moves, and reformatting go in a pull request of their own, agreed with the others first.
+- Close the issue, or say in it that the work has stopped.
