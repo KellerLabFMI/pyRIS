@@ -18,17 +18,14 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from ..stim.modules import MODULES
+from ..stim.modules import MODULES, PULSES, Field, Module
 from ..stim.pattern import Timing
 from .settings import input_of, number
 
-STIMULATOR = {
-    # Of one electrode. null: not entered yet, a real headstage then gives no current. More is refused, never cut off
-    "limit_ua": None,
-    "limit_nc": None,  # charge of one phase: current times its length
-    # After the last pulse of a run the electrode is connected to the ground through a small current source, for what the two phases left. 0: not
-    "recovery_ms": 1.0,
-}
+FIELDS = (Field("current_ua", "Current of a phase", " µA", hi=2550.0),
+          Field("phase_us", "Length of a phase", " µs", lo=10.0, hi=5000.0, decimals=1, tip="A pulse has two phases of the same length and opposite current"),
+          Field("gap_us", "Gap between the phases", " µs", hi=5000.0, decimals=1),
+          *(f for f in PULSES if f.key != "pulse_ms"))
 SITE = {"electrode": "", "back": "", "current_ua": 0.0, "phase_us": 100.0, "gap_us": 0.0, "first": "negative"}  # back: empty is the ground
 FIRST = ("negative", "positive")  # phase
 SITES = 8  # triggers of the stimulator
@@ -86,6 +83,11 @@ class Program:
         run, pulse = divmod(i, self.pulses)
         return run * self.length + pulse * self.period + second * (self.phase + self.gap)
 
+    @property
+    def busy(self) -> int:
+        """From the first pulse of a train until the electrode is no longer used. The stimulator may go on counting after that."""
+        return (self.runs - 1) * self.length + (self.pulses - 1) * self.period + self.width + (self.recovery + 2 if self.recovery else 0)
+
     def onsets(self) -> np.ndarray:
         """All pulses as planned, after the start trigger."""
         train = (np.arange(self.runs)[:, None] * self.length + np.arange(self.pulses) * self.period).ravel()
@@ -99,6 +101,45 @@ class Program:
 def site_defaults(key: str) -> dict:
     """Of a new site of this module."""
     return {**SITE, **{k: v for k, v in MODULES[key].defaults().items() if k != "pulse_ms"}}
+
+
+class Electrical(Module):
+    """DBS or transcranial stimulation by the headstage itself. What is set is a list of sites."""
+    about = "Current through electrodes of the headstage. The other electrodes go on recording."
+    signals, fields = {}, ()  # no line, and a view of its own on the page
+
+    def __init__(self, key: str, cfg: dict):
+        self.key, self.name, self.cfg = key, MODULES[key].name, cfg
+
+    def defaults(self):
+        return {"sites": []}
+
+    def problem(self, site: dict, rate: float) -> str:
+        """Why this site cannot be used, or an empty text."""
+        try:
+            program(self.key, site, rate, self.cfg["stimulator"])
+        except (KeyError, TypeError, ValueError) as error:
+            return str(error)
+        return ""
+
+    def problems(self, s, lines, rate):
+        if not s["sites"]:
+            return ["Add an electrode or a pair."]
+        out = [(site.get("electrode") or "New electrode", why) for site in s["sites"] if (why := self.problem(site, rate))]
+        if out:
+            return [f"{name}: {why}" if len(s["sites"]) > 1 else why for name, why in out]
+        try:
+            with_steps(self.programs(s, rate))
+        except ValueError as error:
+            return [str(error)]
+        return []
+
+    def programs(self, s: dict, rate: float) -> list[Program]:
+        return [program(self.key, site, rate, self.cfg["stimulator"]) for site in s["sites"]]
+
+    def edges(self, s, rate):
+        """signal is here the electrode."""
+        return {p.electrode: (on, on + p.width) for p in self.programs(s, rate) for on in (p.onsets(),)}
 
 
 def _samples(us: float, what: str, rate: float) -> int:
@@ -258,12 +299,18 @@ class Runner:
 
     def __init__(self, programs: list[Program], rise: int, switch):
         """rise: sample of the start trigger."""
+        self.programs = programs
         self.ways, self.rise, self.switch = [_Way(p) for p in programs], rise, switch
         self.over = ""  # why it ended early
 
     @property
     def done(self) -> bool:
         return bool(self.over) or all(w.done for w in self.ways)
+
+    @property
+    def high(self) -> bool:
+        """Is one of the triggers on?"""
+        return any(w.high for w in self.ways)
 
     def feed(self, on: np.ndarray, weak: np.ndarray, first: int, now: int, lost: bool = False) -> list[tuple[int, int, int]]:
         """on, weak: [samples x sites], whether the current was on, and whether the voltage did not suffice for it. first: number of the first
@@ -312,7 +359,7 @@ class Runner:
         if w.high and end > w.since + (p.runs - 1) * p.length:
             self.switch(k, False)
             w.high = False
-        if not w.high and end >= w.since + p.runs * p.length:
+        if not w.high and end >= w.since + (p.busy if w.train == len(p.starts) - 1 else p.runs * p.length):
             w.train, w.asked, w.since = w.train + 1, None, None
         return new
 
@@ -335,16 +382,16 @@ class Runner:
         w._told = max(w._told, *which)
 
     def stop(self, why: str) -> None:
-        """No more triggers. The caller ends the current."""
+        """No more triggers. The caller ends the current. why: goes after "because"."""
         self.over = self.over or why
 
     def state(self) -> list[tuple[int, int, bool]]:
         """(pulses given, planned, does a train run now) of each site."""
-        return [(w.given, w.p.count, w.since is not None and not self.over) for w in self.ways]
+        return [(w.given, w.p.count, w.since is not None and w.edge < w.p.edges and not self.over) for w in self.ways]
 
     def problems(self) -> list[str]:
         """After the recording."""
-        out = []
+        out = [f"{w.p.name}: only {w.given} of {w.p.count} pulses, because {self.over}" for w in self.ways if self.over and w.given < w.p.count]
         for w in self.ways:
             if w.weak:
                 out.append(f"{w.p.name}: in {w.weak} of {w.given} pulses the current was lower than set, because the electrode needs more voltage than "

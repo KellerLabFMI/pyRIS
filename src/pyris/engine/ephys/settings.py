@@ -156,6 +156,16 @@ ELECTRODES: dict = {
     },
     "sync": {"shortest_s": 0.5, "longest_s": 1.0},  # the line stays high, and low, for a random time between these, while listening
     "pulse_outputs": [],
+    # Current through electrodes, with a headstage that can do that: electrical.py
+    "stimulator": {
+        # Of one electrode. null: not entered yet, a real headstage then gives no current. More is refused, never cut off
+        "limit_ua": None,
+        "limit_nc": None,  # charge of one phase: its current times its length
+        # After the last pulse of a run the electrode is connected to the ground through a small current source, for what the two phases left. 0: not
+        "recovery_ms": 1.0,
+    },
+    "stim": {"use": [], "dbs": {"sites": []}, "transcranial": {"sites": []}},  # modules of the page Stim that the experiment uses, their sites
+    "stim_lines": {},  # these modules have none
     "event_detectors": [],
     "closed_loop": {"on": False, "rules": []},
 }
@@ -305,6 +315,10 @@ def _check_electrodes(cfg: dict, names: list[str]) -> None:
     number(e["high_hz"], "The upper end of the band in Hz", max(low, 100), 20000, above=True)
     number(e["dsp_hz"], "The frequency of the offset filter in Hz", 0, 10000)
     number(e["impedance_hz"], "The frequency for impedances in Hz", 20, 5000)
+    for key, words in (("limit_ua", "The highest current in µA"), ("limit_nc", "The highest charge of a phase in nC")):
+        if cfg["stimulator"][key] is not None:
+            number(cfg["stimulator"][key], words, 0, above=True)
+    number(cfg["stimulator"]["recovery_ms"], "The time for the charge that is left in ms", 0, 100)
     if missing := [n for n in reference(cfg) if n not in electrodes(cfg)]:
         raise ValueError(f"The reference {missing[0]} is not one of the electrodes.")
     if cfg["started_by"] == "trigger" and not cfg["trigger"]["channel"] and not lines["start_in"]:

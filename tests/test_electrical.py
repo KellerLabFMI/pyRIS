@@ -4,13 +4,14 @@ import numpy as np
 import pytest
 
 from pyris.drivers import stim_sequencer as s
-from pyris.engine.ephys.electrical import STIMULATOR, Failed, Runner, program, site_defaults, with_steps
+from pyris.engine.ephys.electrical import Failed, Runner, program, with_steps
+from pyris.engine.ephys.settings import ELECTRODES
 
 RATE = 30000.0
 
 
 def make(key="dbs", stimulator=None, **values):
-    return program(key, {"electrode": "1-7", "current_ua": 100.0, "phase_us": 100.0, "start_delay_s": 0.0, **values}, RATE, {**STIMULATOR, **(stimulator or {})})
+    return program(key, {"electrode": "1-7", "current_ua": 100.0, "phase_us": 100.0, "start_delay_s": 0.0, **values}, RATE, {**ELECTRODES["stimulator"], **(stimulator or {})})
 
 
 def intan(r, triggers):
@@ -191,10 +192,9 @@ def test_the_runner_notices_what_was_not_planned():
     failing(on_at(4000), "another time than planned")
     failing(off, "a pulse is missing")
     failing(never, "did not start")
-    b = Board([make(inter_hz=50.0, train_on_s=1.0)])
-    b.switch = lambda *_: None
+    b = Board([make(inter_hz=50.0, train_on_s=1.0, train_off_s=3.0, trains=2)])
     b.runner.switch = lambda k, on: Board.switch(b, k, True)  # the trigger does not go off
-    with pytest.raises(Failed, match="more pulses than planned|current without a trigger"):
+    with pytest.raises(Failed, match="current without a trigger"):
         b.play()
 
 

@@ -13,8 +13,8 @@ Recordings are started by another program (started_by: trigger) or here. With th
 for the auxiliary recorder, and gives "pyRIS start trigger out".
 
 Files of a recording S1-T350012: S1-T350012_patch.dat, .npy and .oebin in the save folder (oefile.py; for electrodes _EEG or _LFP, as file_ending
-says, and _DIs.npy, _DIt.npy), and in the records folder S1-T350012_events.csv with everything that was found and done, and S1-T350012_ephys.json
-with all settings.
+says, and _DIs.npy, _DIt.npy), and in the records folder S1-T350012_events.csv with everything that was found and done, S1-T350012_estim.csv with every
+pulse through an electrode, and S1-T350012_ephys.json with all settings.
 
 Script use:
     eng = EphysEngine(load_config("rigs/rig4-ephys/rig.yaml")); eng.wait_ready()
@@ -45,7 +45,7 @@ from ..journal import commands
 from ..manipulator import Manipulator, has_one
 from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
-from .core import run
+from .core import MAY_GO_ON, run
 from .oefile import endings
 from .protocol import locate, protocol_volts, seal_volts
 from .settings import board, check, electrodes, kind, reference, uses_lines
@@ -54,7 +54,9 @@ from .stim import EphysStim
 SHOWN_S = 60.0  # kept for the display
 SHOWN_BYTES = 200e6
 REACH_S = 0.25  # the true start of a waveform is looked for so far around the one that the program knows
-LIVE = ("event_detectors", "closed_loop", "command", "recorder", "trigger", "seal", "protocol", "reference")  # may be changed while listening
+LIVE = ("event_detectors", "closed_loop", "command", "recorder", "trigger", "seal", "protocol", "reference", "stimulator")  # may be changed
+# while listening
+ARMED = "Stimulation is armed. Disarm it first."
 
 
 def _process(cfg, pipe, name, shape) -> None:
@@ -79,6 +81,7 @@ class EphysEngine(StartsUp):
     NO_FAULT = ("listening was stopped", "listening started", "listening had only just started")
     ANSWER_S = 15.0  # the process answers a command within this
     LOOK_S = 5.0
+    TRIES, OPEN_S = 3, 60.0  # to open the board again after its process has died
     IMPEDANCE_S = 120.0  # and the impedances, one electrode after the other, within this
     LEFT = " The command output may still have its last value."
 
@@ -100,6 +103,7 @@ class EphysEngine(StartsUp):
         self.about: dict = {}  # what a board for electrodes has found and set
         self.impedances: dict = {}  # name of the channel: (ohm, degrees), as measured last
         self.measuring = False  # impedances
+        self._loading = False  # listening stops for a moment, to get the stimulator ready
         self._drawn: tuple | None = None  # of latest(): what the stretches are, number of the first one, their values
         self._leader = None  # of the simulated leader
         self._files: dict = {}  # number: what is known about a recording
@@ -126,6 +130,7 @@ class EphysEngine(StartsUp):
 
     def _start_core(self) -> None:
         self.starting, self.device_error, self.label = True, "", ""
+        self.stim.armed.clear()  # the board forgets what it was ready for
         self._ready = threading.Event()
         try:
             check(self.cfg)
@@ -209,12 +214,27 @@ class EphysEngine(StartsUp):
         for answer in list(self._answers.values()):
             answer.put((None, "The program that reads the board has ended."))
         if pipe is self._pipe and closed is None and not self._ending:
+            armed = bool(self.stim.armed)
             self._halt.set()
             self.listening, self.now, self.current = False, {}, ""
             self._files.clear()
             self._failed("The program that reads the board has ended unexpectedly." + self.LEFT * self.cell
                          + (" Switch the external command off at the amplifier, then press Connect." if self.cell else " Press Connect."))
+            if armed:
+                self._open_again()
+                return
         self._ready.set()
+
+    def _open_again(self) -> None:
+        """The stimulator goes on by itself with what it was doing. Opening it again ends that."""
+        self._msg("Stimulation was armed: the board is opened again now, which ends any current.", "WARN")
+        for _ in range(self.TRIES):
+            self.connect()
+            self._ready.wait(self.OPEN_S)
+            if not self.starting and not self.device_error:
+                return
+            time.sleep(1)
+        self._msg(MAY_GO_ON, "ERROR")
 
     def _failed(self, why: str) -> None:
         self.device_error = why
@@ -230,6 +250,12 @@ class EphysEngine(StartsUp):
 
     def _on_about(self, content):
         self.about = content
+        self.rate = content.get("sample_rate_hz", self.rate)
+
+    def _on_unarmed(self, why):
+        """The stimulator did not do what was planned."""
+        self.stim.armed.clear()
+        self._msg(f"The stimulation was stopped: {why}. Nothing is armed any more.", "ERROR")
 
     def _on_failed(self, why):
         self._failed(why)
@@ -270,6 +296,8 @@ class EphysEngine(StartsUp):
             f["number"] = told["stack_id"] if told else None
         else:
             f["look"] = self.follower.rise(about["follows"], about["whole"])
+            if about["whole"] and not about["follows"] and (names := self.stim.not_armed()):
+                self._msg(f"No stimulation in this recording by {', '.join(names)}: chosen, but not armed.", "ERROR")
         self.current = about["base"]
         self._check_disk()
 
@@ -290,6 +318,8 @@ class EphysEngine(StartsUp):
 
     def _on_stopped(self, why):
         self.listening = False
+        if not self._loading:
+            self.stim.armed.clear()
         self._halt.set()
         self.now = {}
         if why:
@@ -514,6 +544,8 @@ class EphysEngine(StartsUp):
             raise RuntimeError("Press Listen first.")
         if self._files or self._next:
             raise RuntimeError("A recording is running.")
+        if names := self.stim.not_armed():
+            raise RuntimeError(f"{', '.join(names)} is chosen on the Stim page, but not armed. Arm it, or leave it out.")
         cfg, info = self.cfg, {"setup": rig_name(self.cfg)}
         if self.simulated:
             folder = resolve_path(cfg, cfg["test_stack_id_folder"])
@@ -538,6 +570,22 @@ class EphysEngine(StartsUp):
     def end_recording(self) -> None:
         """The recording that was started here goes on for post_s."""
         self._ask("record", False)
+
+    def _arm(self, programs: list) -> None:
+        """These electrodes get current in the next recordings, and only these. Listening stops for a moment if the board has to be prepared."""
+        if self.measuring:
+            raise RuntimeError("The impedances are being measured.")
+        if self._ask("arm", programs):
+            return
+        again, self._loading = self.listening, True
+        try:
+            if again:
+                self._ask("stop")
+            self._ask("load", programs)
+        finally:
+            self._loading = False
+            if again:
+                self.listen()
 
     def set_seal(self, on: bool) -> None:
         self._needs_cell()
@@ -575,6 +623,8 @@ class EphysEngine(StartsUp):
 
     def measure_impedances(self) -> dict:
         """{name of the channel: (ohm, degrees)}, also in `impedances`. Takes some seconds; not while listening."""
+        if self.stim.armed:
+            raise RuntimeError(ARMED)
         if self.listening:
             raise RuntimeError("Press Stop first: the board measures with a signal of its own.")
         self.impedances = {}
@@ -586,6 +636,8 @@ class EphysEngine(StartsUp):
         """The same without waiting. `measuring` is True until it is done; a problem goes to the log."""
         if self.listening:
             raise RuntimeError("Press Stop first: the board measures with a signal of its own.")
+        if self.stim.armed:
+            raise RuntimeError(ARMED)
         if self.measuring:
             return
 
@@ -616,9 +668,10 @@ class EphysEngine(StartsUp):
         self.cfg["channels"] = channels
 
     def make_safe(self) -> None:
-        """No seal test, no protocol, no closed loop; the command stays at its holding value, so that a cell is not lost."""
+        """No seal test, no protocol, no stimulation, no closed loop; the command stays at its holding value, so that a cell is not lost."""
         if self.listening:
             self._ask("quiet")
+            self.stim.armed.clear()
             self.cfg["closed_loop"] = {**self.cfg["closed_loop"], "on": False}
 
     def _needs_cell(self) -> None:
@@ -637,6 +690,8 @@ class EphysEngine(StartsUp):
         rest = [k for k in sections if k not in LIVE and sections[k] != self.cfg[k]]
         if rest and self.listening:
             raise ValueError("Stop listening first: the channels and the board cannot be changed meanwhile.")
+        if self.stim.armed and (rest or "stimulator" in sections and sections["stimulator"] != self.cfg["stimulator"]):
+            raise ValueError(ARMED)
         if self.cell and "command" in sections and sections["command"]["mode"] != self.cfg["command"]["mode"] and \
                 (self.now.get("sealing") or self.now.get("protocol")):
             raise ValueError("End the seal test and the protocol before you change the mode.")
@@ -793,10 +848,12 @@ class EphysEngine(StartsUp):
         protocols = self._protocols_of(f, raw / f"{temporary}{files[0]}") if self.cell else []
         base = temporary
         moves = [*((raw, ending) for ending in files), (records, "_events.csv")]
+        if (records / f"{temporary}_estim.csv").exists():
+            moves.append((records, "_estim.csv"))
         if number is not None:
             name = f"{self.cfg['file_prefix']}{number}"
             to = record_folder(records, name)
-            targets = [(raw if folder == raw and ending != "_events.csv" else to) / f"{name}{ending}" for folder, ending in moves]
+            targets = [(raw if folder == raw and ending not in ("_events.csv", "_estim.csv") else to) / f"{name}{ending}" for folder, ending in moves]
             if any(p.exists() for p in [*targets, to / f"{name}_ephys.json"]):
                 problems.append(f"there are files of {name} already, they were not touched")
             else:
@@ -813,10 +870,11 @@ class EphysEngine(StartsUp):
                  "first_sample": f["first"],  # since the start of listening: the times in the .npy and .csv files count from there
                  "start_trigger_at_sample": f["rise"] - f["first"],
                  "start_trigger_low_at_sample": None if f["fall"] is None else f["fall"] - f["first"],
-                 "problems": problems, "protocols": protocols, "board": {"name": self.label, **self.about}, "impedances": self.impedances,
+                 "problems": problems, "protocols": protocols, "stimulation": f["stimulation"], "board": {"name": self.label, **self.about}, "impedances": self.impedances,
                  "manipulator": f["tip"],
                  "settings": {k: s[k] for k in ("started_by", "patch", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "command",
-                                                "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "session_info") if k in s}}
+                                                "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "stim", "stimulator",
+                                                "session_info") if k in s}}
         try:
             savefile.write_text(where / f"{base}_ephys.json", json.dumps(about, indent=1, ensure_ascii=False))
         except OSError as error:

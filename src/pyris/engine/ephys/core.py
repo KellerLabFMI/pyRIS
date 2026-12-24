@@ -4,6 +4,7 @@ It runs in a process of its own (engine.py), at high priority, so that drawing i
 one block of a few milliseconds:
 
     read -> detectors -> rules -> output        first, as quickly as possible
+         -> triggers of the stimulator
          -> copy for the display, seal test
          -> cut into recordings -> [writer thread] -> disk
 
@@ -17,12 +18,15 @@ messages (kind, content):
     stopped         why, or an empty text
     started, fell, ended   of a recording, with its number
     event           (kind, name, sample, value, unit)
+    unarmed         why the stimulation through electrodes was ended
     now             what the window shows, ten times per second
     done            answer to a command that waits for one: (number, value, error)
 """
 
 from __future__ import annotations
 
+import csv
+import dataclasses
 import datetime
 import queue
 import threading
@@ -33,7 +37,9 @@ import numpy as np
 
 from ... import drivers
 from ..auxrec.splitter import Splitter
+from ..stim.control import HEAD
 from . import detectors
+from .electrical import Failed, Runner
 from .loop import Loop, command_volts, used_channels
 from .oefile import StreamWriter
 from .protocol import seal_result, to_volts
@@ -44,6 +50,9 @@ FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording, as 
 TELL_S = 0.1
 QUEUE_S = 30.0  # what may wait for the disk
 EVENTS_HEAD = "sample,time_s,kind,name,value,unit\n"
+GIVEN_HEAD = (*HEAD, "current_ua")  # of _estim.csv
+ENDED = "the recording ended"
+MAY_GO_ON = "The stimulator may still give current: switch the XDAQ off."
 
 
 class Writer:
@@ -74,7 +83,8 @@ class Writer:
             self.bytes -= size
 
     def _open(self, number, base, events, rate, channels, first, about):
-        f = self._files[number] = {"stream": None, "events": None, "failed": "", "first": first, "rate": rate, "missing": 0}
+        f = self._files[number] = {"stream": None, "events": None, "given": None, "failed": "", "first": first, "rate": rate, "missing": 0}
+        f["given_path"] = Path(events).with_name(f"{Path(base).name}_estim.csv")
         f["stream"] = StreamWriter(base, about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"])
         Path(events).parent.mkdir(parents=True, exist_ok=True)
         f["events"] = open(events, "x", encoding="utf-8", newline="\n")
@@ -103,10 +113,20 @@ class Writer:
                 f["events"].write(f"{sample - f['first']},{sample / f['rate']:.6f},{kind},{name},{value},{unit}\n")
             f["events"].flush()
 
+    def _given(self, number, rows):
+        """Pulses through electrodes, as in the files of the other modules of the Stim page: engine/stim/control.py."""
+        f = self._files[number]
+        if f["given"] is None:
+            f["given"] = open(f["given_path"], "x", encoding="utf-8", newline="")
+            csv.writer(f["given"]).writerow(GIVEN_HEAD)
+        rate = f["rate"]
+        csv.writer(f["given"]).writerows([module, signal, line, pulse, f"{on / rate:.6f}", f"{off / rate:.6f}", on, off, "biphasic", "", ua]
+                                         for module, signal, line, pulse, on, off, ua in rows)
+
     def _end(self, number, about):
         f = self._files.pop(number)
         about["samples"], about["missing"] = f["stream"].samples if f["stream"] else 0, f["missing"]
-        for part in ("stream", "events"):
+        for part in ("stream", "events", "given"):
             if f[part] is not None:
                 try:
                     f[part].close()
@@ -135,6 +155,11 @@ class Core:
         self._detectors: list = []
         self._loop = None
         self._seal = self._protocol = self._starts = self._leader = None
+        self._loaded: list = []  # Programs that the stimulator is ready for
+        self._sites: list[int] = []  # which of them are armed
+        self._runner: Runner | None = None  # of the recording that runs, or the last one
+        self._pulses: list[tuple] = []  # that began in the block that is looked at
+        self._fell: int | None = None  # the start trigger is low since this sample
         self._told = 0.0
 
     # ------------------------------------------------------------------ commands
@@ -155,14 +180,54 @@ class Core:
 
     def about(self) -> dict:
         """What a board for electrodes has found and set."""
-        return {} if self.cell else {**self.device.about(), "can_measure": self.device.can_measure}
+        return {} if self.cell else {**self.device.about(), "sample_rate_hz": self.device.rate, "can_measure": self.device.can_measure}
 
     def impedances(self) -> dict:
         """{name of the channel: (ohm, degrees)}"""
         if self.listening:
             raise RuntimeError("Not while listening: the board measures with a signal of its own.")
+        self._loaded, self._sites = [], []  # it changes the settings of the headstage
         found = self.device.impedances(float(self.cfg["electrodes"]["impedance_hz"]))
         return {c["name"]: found[c["input"]] for c in self.cfg["channels"] if c["input"] in found}
+
+    def arm(self, programs: list) -> bool:
+        """These sites get current in the next recordings, and only these. False: load() is needed first."""
+        if self._runner is not None and not self._runner.done:
+            raise RuntimeError("Not while the stimulation runs.")
+        if not all(p in self._loaded for p in programs):
+            return False
+        self._sites = [self._loaded.index(p) for p in programs]
+        return True
+
+    def load(self, programs: list) -> None:
+        """Get the stimulator ready for these sites, and arm them. Not while listening."""
+        if self.listening:
+            raise RuntimeError("Not while listening.")
+        self._loaded, self._sites = [], []
+        if any(abs(p.rate - self.device.rate) > 1e-6 * p.rate for p in programs):
+            raise RuntimeError(f"The board runs at {self.device.rate:g} samples per second, not as set.")
+        self.device.load(programs)
+        self._loaded, self._sites = list(programs), list(range(len(programs)))
+
+    def abort(self, why: str = "Stop was pressed") -> None:
+        """No current any more, at once, and nothing armed. The recording goes on. why: goes after "because"."""
+        self._sites = []
+        if self._runner is not None and not self._runner.done:
+            self._runner.stop(why)
+        self._halt()
+
+    def _end_current(self, why: str) -> None:
+        """Of the recording that ended. What is armed stays so for the next one."""
+        if self._runner is not None and not self._runner.done:
+            self._runner.stop(why)
+            self._halt()
+
+    def _halt(self) -> None:
+        if self._loaded:
+            try:
+                self.device.halt()
+            except Exception as error:
+                self.tell("log", (f"{error}. {MAY_GO_ON}", "ERROR"))
 
     def listen(self) -> dict:
         """Start. Returns what the engine needs to read the ring."""
@@ -178,7 +243,8 @@ class Core:
         self._sync = RandomPulses(cfg["sync"]) if not self.cell and cfg["lines"]["sync"] else None
         self._cut = Splitter(0, 0.0, 0, 0, round(FOLLOWS_S * self.rate))
         self.pos, self._parts, self._wanted, self._starts, self._high = 0, {}, False, None, False
-        self._seal = self._protocol = None
+        self._seal = self._protocol = self._runner = None
+        self._pulses, self._fell = [], 0
         if self.ring is not None:
             self.ring[1][0] = 0
         self._build()
@@ -306,8 +372,9 @@ class Core:
         self._wanted = on
 
     def quiet(self) -> None:
-        """Seal test, protocol and closed loop end; the command goes to its holding value."""
+        """Seal test, protocol, stimulation and closed loop end; the command goes to its holding value."""
         self._seal = self._protocol = self._starts = None
+        self.abort("all outputs were switched off")
         self.cfg["closed_loop"] = {**self.cfg["closed_loop"], "on": False}
         if self.listening:
             self._build()
@@ -320,6 +387,8 @@ class Core:
         start, n = self.pos, len(block)
         self.pos += n
         rows = self._look(block, start) if self._detectors else []
+        if self._runner is not None and not self._runner.done:
+            self._stimulate(start)
         if self.ring is not None:
             data, count = self.ring
             data[(start + np.arange(n)) % len(data)] = block
@@ -331,6 +400,7 @@ class Core:
             self.out.sync(high)
         level = self._level(everything, n)
         self._high = bool(level[-1])
+        self._fell = None if self._high else start if self._fell is None else self._fell
         if self._seal is not None:
             self._feed_seal(block, start)
         if self._protocol is not None and self.pos >= self._protocol["end"]:
@@ -347,6 +417,36 @@ class Core:
         if now - self._told >= TELL_S:
             self._told = now
             self.tell("now", self._now())
+
+    def _stimulate(self, start: int) -> None:
+        """Compare what the stimulator did with what was planned, and switch its triggers."""
+        d, r, sites = self.device, self._runner, self._running
+        try:
+            on, weak = ((bits[:, None] >> sites & 1).astype(bool) for bits in (d.current, d.weak))
+            self._pulses = r.feed(on, weak, start, d.now(), d.lost > self._lost)
+        except Exception as error:
+            why = str(error).rstrip(".") or type(error).__name__
+            self.abort(why)
+            self.tell("unarmed", why)
+            return
+        if r.done:
+            self._halt()  # the stimulator may still count, and would not see the next trigger
+        elif self._fell is not None and self.pos > self._fell + (0 if self.here else FOLLOWS_S * self.rate):
+            self._end_current(ENDED)
+
+    def _list_pulses(self) -> None:
+        """Into the file of the recording in which they began."""
+        pulses, self._pulses = self._pulses, []
+        rows = {}
+        for site, on, off in pulses:
+            part = next((p for p in reversed(self._parts) if p.rise <= on), None)
+            if part is not None:
+                p = self._runner.programs[site]
+                self._given[site] += 1
+                rows.setdefault(part, []).append((p.module, p.electrode, p.line, self._given[site], on - part.rise, off - part.rise,
+                                                  -p.current_ua if p.first == "negative" else p.current_ua))
+        for part, found in rows.items():
+            self.writer.put("given", self._parts[part], found)
 
     def _level(self, block, n) -> np.ndarray:
         if self.here:
@@ -427,7 +527,9 @@ class Core:
                     self.out.start_line(False)
                 self.tell("fell", self._parts[part])
             else:
+                self._list_pulses()  # those of this block may belong to it
                 self._end(part, [])
+        self._list_pulses()
         if self._starts is not None and self._starts[2] is not None:
             open_ = [p for p in self._parts if p.fall is None]
             if open_ and self.pos >= open_[-1].rise + self._starts[2] * self.rate:
@@ -460,14 +562,33 @@ class Core:
         part.problems = problems
         if self._loop is not None:
             self._loop.new_recording()
+        if part.follows and not self.here:  # the next file of the same recording: the stimulation goes on
+            part.runner = self._runner
+        else:
+            self._end_current(ENDED)
+            part.runner = self._runner = None
+            if self._sites and part.whole:
+                sites = list(self._sites)
+                part.runner = self._runner = Runner([self._loaded[k] for k in sites], part.rise, lambda k, on: self.device.switch(sites[k], on))
+                self._running, self._given = np.array(sites), [0] * len(sites)
+            elif self._sites:
+                problems.append("no stimulation: it can only start with the start trigger")
         if self.here and self.out is not None:
             self.out.start_line(True)
         self.tell("started", (number, {"base": base, "started": started, "rise": part.rise, "first": part.first, "follows": part.follows,
                                        "whole": part.whole}))
 
     def _end(self, part, problems) -> None:
-        number = self._parts.pop(part)
-        self.writer.put("end", number, {"fall": part.fall, "rise": part.rise, "first": part.first, "problems": part.problems + problems})
+        number, r = self._parts.pop(part), part.runner
+        if r is not None and r is self._runner and not r.done and not any(p.runner is r for p in self._parts):
+            self._end_current(ENDED)
+        about = {"fall": part.fall, "rise": part.rise, "first": part.first, "problems": part.problems + problems, "stimulation": []}
+        if r is not None:
+            about["stimulation"] = [{**dataclasses.asdict(p), "pulses_given": given, "pulses_planned": planned}
+                                    for p, (given, planned, _) in zip(r.programs, r.state())]
+            if r.done:
+                about["problems"] += r.problems()
+        self.writer.put("end", number, about)
 
     def _now(self) -> dict:
         views = []
@@ -480,6 +601,7 @@ class Core:
         delays = self._loop.delays_ms
         return {"trigger": self._high, "recording": len(self._parts), "seconds": (self.pos - running[-1].rise) / self.rate if running else 0.0,
                 "detectors": views, "seal": self._seal["result"] if self._seal else None, "sealing": self._seal is not None,
+                "stimulation": self._runner.state() if self._runner else [],
                 "protocol": self._protocol is not None, "armed": self._starts is not None, "waiting_mb": self.writer.bytes / 1e6,
                 "behind_ms": 1000 * (self.device.now() - self.pos) / self.rate,
                 "loop": {"done": self._loop.done, "sham": self._loop.sham, "failed": self._loop.failed,
@@ -491,11 +613,15 @@ class Core:
         problem = why
         if self.listening:
             self.listening = False
+            stimulates = self._runner is not None and not self._runner.done
+            self.abort(why or "listening was stopped")
             for board in self._boards():
                 try:
                     board.stop()
                 except Exception as error:
                     problem = problem or f"the board could not be stopped: {error}"
+                    if stimulates and board is self.device:
+                        problem += f". {MAY_GO_ON}"
             self._seal = self._protocol = self._starts = None
             for part in list(self._parts):
                 self._end(part, [("ended before the start trigger went low: " if part.fall is None else "less than the set time at the end: ")

@@ -120,7 +120,7 @@ class SimulatedElectrodes(ElectrodeBoard):
         if not self._sites:
             self.current = self.weak = None
             return 0.0
-        self.current, self.weak, seen = np.zeros(n, np.int16), np.zeros(n, np.int16), 0.0
+        self.current, self.weak, seen = np.zeros(n, np.int16), np.zeros(n, np.int16), 0.0  # there is always enough voltage
         for k, (_, both) in enumerate(self._sites):
             for q, near in both:
                 way = q.run(n, self._triggers << MANUAL)
@@ -156,4 +156,4 @@ class SimulatedElectrodes(ElectrodeBoard):
         return found
 
     def stop(self) -> None:
-        """Nothing is driven here."""
+        self.halt()

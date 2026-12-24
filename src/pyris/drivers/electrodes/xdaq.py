@@ -209,11 +209,13 @@ class Xdaq(CountedBoard):
                     write(chip, electrode, StimRegister(r), value)
                 sites[-1].append((column, chip, electrode))
         for (column, chip), numbers in currents.items():
-            self._set_currents(column, chip, numbers, steps.get((column, chip)))
+            self._set_currents(chip, numbers, steps.get((column, chip)))
+        if currents:
+            self._check_currents({column: numbers for (column, _), numbers in currents.items()})
         self._sites = sites
 
-    def _set_currents(self, column: int, number: int, numbers: dict[int, int], step_ua: float | None) -> None:
-        """Into one chip, and look whether they are there. All its other electrodes get 0."""
+    def _set_currents(self, number: int, numbers: dict[int, int], step_ua: float | None) -> None:
+        """Into one chip. All its other electrodes get 0."""
         from pyxdaq.constants import StimStepSize
         x, chip = self.xdaq, self._chip()
         if step_ua is not None:
@@ -221,22 +223,27 @@ class Xdaq(CountedBoard):
         for electrode, n in numbers.items():
             for way in ("negative", "positive"):
                 chip.controller.set(f"{way}CurrentMagnitude{electrode}", n)
-        x.stim.disable()  # otherwise the headstage gets the commands of the stimulator, and not this list
+        x.enable_auxcmd_on_stream(number)
         try:
-            commands = chip.createCommandListRegisterConfig(update_stim=True, readonly=False)
-            x.upload_auxcmd(commands, 0, 0)
-            x.set_auxcmd_length(0, 0, len(commands) - 1)
-            x.enable_auxcmd_on_stream(number)
-            back = x.acquire_samples(LIST).aux[:, 0, column, 0] & 0xFF
+            self._run_list(chip.createCommandListRegisterConfig(update_stim=True, readonly=False))
         finally:
             x.enable_auxcmd_on_stream("all")
-            commands = chip.createCommandListRegisterConfig(update_stim=False, readonly=True)
-            x.upload_auxcmd(commands, 0, 0)
-            x.set_auxcmd_length(0, 0, len(commands) - 1)
-        wanted = [numbers.get(e, 0) for e in range(CHIP)]
-        for at in (READ_NEGATIVE, READ_POSITIVE):
-            if back[at:at + CHIP].tolist() != wanted:
-                raise RuntimeError("The headstage has not taken the currents.")
+
+    def _check_currents(self, wanted: dict[int, dict[int, int]]) -> None:
+        """Are they in every chip as they should be, and 0 in all the others? wanted: column of a chip: {electrode: steps}"""
+        back = self._run_list(self._chip().createCommandListRegisterConfig(update_stim=False, readonly=True))
+        for column in range(back.shape[1]):
+            steps = [wanted.get(column, {}).get(e, 0) for e in range(CHIP)]
+            for at in (READ_NEGATIVE, READ_POSITIVE):
+                if back[at:at + CHIP, column].tolist() != steps:
+                    raise RuntimeError("The headstage has not taken the currents.")
+
+    def _run_list(self, commands) -> np.ndarray:
+        """Send these commands once to the chips. Returns the lower half of each answer [commands x chips]."""
+        self.xdaq.stim.disable()  # otherwise the headstage gets the commands of the stimulator, and not this list
+        self.xdaq.upload_auxcmd(commands, 0, 0)
+        self.xdaq.set_auxcmd_length(0, 0, len(commands) - 1)
+        return self.xdaq.acquire_samples(LIST).aux[:, 0, :, 0] & 0xFF
 
     def switch(self, site, on) -> None:
         self.xdaq.stim.trigger(site, on)
