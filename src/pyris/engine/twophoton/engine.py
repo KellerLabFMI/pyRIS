@@ -964,10 +964,9 @@ class TwoPhotonEngine(StartsUp):
             self.links["laser"].do(lambda d: d.set_emission(False), "opto")
 
     # ------------------------------------------------------------------ files
-    def _new_files(self, cfg, channels, session=None) -> dict:
+    def _new_files(self, cfg, channels) -> dict:
         """The next stack ID and its file names, "bin" and "ini" for each of these channels. One whose files exist is passed over: nothing is written over."""
-        who = self.session if session is None else session  # that of the recording: the mouse ID may be changed while it runs
-        info = {"setup": rig_name(cfg), "experimenter": who.get("experimenter", ""), "mouse": who.get("mouse_id", "")}
+        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
         while True:
             if self.test_numbers:
                 folder = resolve_path(cfg, cfg["test_stack_id_folder"])
@@ -1066,7 +1065,7 @@ class TwoPhotonEngine(StartsUp):
         def get():
             for attempt in range(20):
                 try:
-                    names = self._new_files(job["cfg"], job["channels"], job["session"])
+                    names = self._new_files(job["cfg"], job["channels"])
                     break
                 except Exception as error:
                     if attempt == 0:

@@ -1,7 +1,6 @@
 """The mouse ID of the Acquire page, the session details that can be hidden, and ROI files of another mouse."""
 
 import json
-from pathlib import Path
 
 import pytest
 from test_acquire_layout import window  # noqa: F401
@@ -63,16 +62,6 @@ def test_record_without_a_mouse_asks(window, monkeypatch):  # noqa: F811
     window.mouse.id.setText("M-1")
     window._record()
     assert len(asked) == 1 and len(started) == 1
-
-
-def test_every_stack_id_says_which_mouse(window):  # noqa: F811
-    e = window.engine
-    window.mouse.id.setText("M-2")  # already the next one, while the recording of M-1 goes on in a new file
-    chans = [{"suffix": "ch525", "camera": 0}]
-    for session, mouse in ((None, "M-2"), ({"mouse_id": "M-1", "experimenter": "Tester"}, "M-1")):
-        stack = e._new_files(e.cfg, chans, session)[0]
-        [file] = Path(e.cfg["test_stack_id_folder"]).rglob(f"{stack}.json")
-        assert json.loads(file.read_text(encoding="utf-8"))["mouse"] == mouse
 
 
 @pytest.fixture
