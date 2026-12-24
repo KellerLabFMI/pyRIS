@@ -45,6 +45,8 @@ What all windows share (top bar, contrast, profiles, settings) is described in [
 - **Presets:** click one to set its power. Hold it for a second to store the present power in it.
 - The power is the setting of the laser, not the power at the end of the fiber.
 - A power above the maximum of the setup is refused.
+- **Another laser:** the gear button opens Settings, where the laser is chosen from those in `devices/`. Restart pyRIS then: it checks that
+  the laser that answers is the one that was chosen. Camera and LED are changed in the same way, with the gear button beside *Binning*.
 - The light goes off, and the mirrors are parked, on stop, on an error and when the program closes.
 
 ## Find fibers
@@ -64,6 +66,7 @@ A protocol says which fibers are stimulated, at which powers and how often. Each
 
 - **Trial:** pre time, stimulation, post time. The post time is random between a minimum and a maximum.
 - **Stimulation:** one laser pulse per frame, in the dark gap between two exposures. The light of the laser never falls into an exposure.
+- **Laser with a shutter:** the time that the shutter takes to close is kept free as well. While it is not known, protocols are refused.
 - **Block:** every condition (fiber and power) once, in a new random order.
 - *Every fiber* makes one condition for every fiber with every power that is in the table.
 

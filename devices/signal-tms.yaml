@@ -1,0 +1,10 @@
+name: "TMS pulse"
+what: "When a magnetic pulse was given"
+kind: signal
+entry:
+  channels:
+    name: "rTMSpulse"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0 5]"
+    key: "[off,on]"
+    description: "Controls the rTMS unit"

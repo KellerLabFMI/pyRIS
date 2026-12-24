@@ -5,6 +5,12 @@ lab's present program (Iris) and from manuals. **Only the FPGA card and the reso
 2026-12-23, without light. What the program does not know it
 refuses to guess: the device then stays "not found", with the missing setting in words.
 
+**Before the first real recording**
+
+- [ ] `mouse_folder`: replace the dummy (`data/mice_dummy_server` in `rig.yaml`, a folder on this PC) by the real folder with the mice on the NAS, in the
+      lab's private settings. It has one folder per user, and in it one per mouse. Until then places, ROIs and reference images are only on this PC,
+      and the window warns of it. First delete the mice that were only made for trying, in `data/mice`: everything in there is copied to the NAS
+
 **To confirm**
 
 - [x] Resonant scanner: 12 kHz. The card test counted 12018 periods and 24038 lines per second (2026-12-23)
@@ -93,7 +99,6 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Opto pulses with an oscilloscope and a power meter: first pulse at the right line, light only in the turn-round (from
       `digitizer.start_delay` and `scanner.turn_margin_us`), dark after Stop, after an error and when the program is closed; the
       mean power that the page shows
-- [ ] `mouse_folder` (the lab's folder with the mice on the NAS), in the lab's private settings. It has one folder per user, and in it one per mouse
 - [ ] Lists of Iris: do x, y and z count in the same direction in Iris and in pyRIS? Needed only for reading these lists; until it is entered, none is read.
       Nothing under the objective. In Iris, move one axis by a small step; note which way the stage goes and if its number gets larger. Close Iris (one
       program at a time can use the stage), move it the same way in pyRIS, and enter *same* or *opposite* in Settings, *Mouse folder*.

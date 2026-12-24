@@ -11,6 +11,9 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 
 ## Rules
 
+- **Raw data acquisition and control signals come first, always.** Nothing else may hold, slow down or end a recording that runs, or delay a
+  trigger, light or stimulus: not the display, checks, analysis, compression, a full or slow file server. What can wait for a disk or a network
+  runs in a thread or process of its own, never in the thread that calls `engine.poll()`. If something has to give way, it is never the raw data.
 - The GUI follows the Keller lab GUI guidelines (see `AGENTS.md`). The look comes only from `labstyle/`
   (an unchanged copy, never edited here) and the themes for its colour roles in `gui/themes.yaml`; read colours when something is painted,
   never into a constant; no colour codes, fonts or `setStyleSheet` in `src/pyris/gui/`.
@@ -54,8 +57,8 @@ The open issues and draft pull requests on GitHub are the work plan.
   test it on a Windows PC before (`uv run --locked --extra twophoton pytest`, the whole suite), and mark it ready only when it is meant to be merged.
   A failed, skipped or unfinished run is not a pass: find the cause, or open an issue and ask the user. Never switch a test off to
   get a merge. The pull request says what was run and what was not (hardware, FPGA bitfiles).
-- **Much slower than `master` is not merged without a review by a person.** "Speed against master" (`tools/performance.py`) fails if opening
-  the windows, live view, Find reference, writing files, Playback or memory got worse by more than a quarter. Then tell the user what got
+- **Much slower than `master` is not merged without a review by a person.** "Speed against master" (`tools/performance.py`) fails if the start,
+  opening the windows, live view, Find reference, writing files, Playback or memory got worse by more than a quarter. Then tell the user what got
   slower and why, and change it, or have them decide. Only a person sets the label `performance reviewed`, after the last commit; never Claude or another
   agent, not even when asked to get the merge done. What is not seen by these measurements but costs time gets a measurement of its own there.
 - **Small losses that add up:** each merge is also measured against a fixed older version (`SINCE` in `tools/performance.py`). The table is written

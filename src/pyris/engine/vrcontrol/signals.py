@@ -44,7 +44,7 @@ class Deglitch:
 
 
 class Motion:
-    """Mean size of the sensor's values over WINDOW_S."""
+    """The sensor's values over the last WINDOW_S."""
 
     WINDOW_S = 0.5
 
@@ -52,13 +52,21 @@ class Motion:
         self._values: deque = deque()
 
     def add(self, now: float, *values: float) -> None:
-        self._values.append((now, *map(abs, values)))
+        self._values.append((now, *values))
 
-    def mean(self, now: float) -> tuple:
+    def _forget(self, now: float) -> None:
         while self._values and self._values[0][0] < now - self.WINDOW_S:
             self._values.popleft()
+
+    def mean(self, now: float) -> tuple:
+        self._forget(now)
         n = len(self._values)
-        return tuple(sum(v[i] for v in self._values) / n for i in (1, 2)) if n else (0.0, 0.0)
+        return tuple(sum(abs(v[i]) for v in self._values) / n for i in (1, 2)) if n else (0.0, 0.0)
+
+    def per_s(self, now: float) -> tuple:
+        """Sums per second, with their signs."""
+        self._forget(now)
+        return tuple(sum(v[i] for v in self._values) / self.WINDOW_S for i in (1, 2))
 
 
 class Perturbations:

@@ -1,0 +1,14 @@
+# In the settings file of rig1-wf-optostim (fibre photometry).
+# Its COM port is found by itself, unless laser.com_port names one.
+name: Coherent OBIS 561 nm
+what: "Laser for photoconversion, photometry or optogenetic stimulation, 561 nm; pyRIS sets its power over USB"
+kind: laser
+driver: obis
+match: '561'  # must be in its answer to *IDN?
+automatic: false  # a setup has to name it: it is not one of the lasers for stimulation that are looked for
+settings:
+  laser:
+    name: OBIS 561
+    wavelength_nm: 561
+    max_power_mw: 50.0  # careful start value; the lower one of this and the rig file's value holds
+    min_pulse_us: 20

@@ -97,14 +97,15 @@ class MouseFolders:
         self.keep_days, self.say = float(keep_days), say
         self.open: tuple | None = None  # (user, mouse) in use: nothing of it is deleted
         self.error = ""  # why the files here are not on the server
-        self._index = self.local / "on_server.json"  # file -> [size, time] when it was copied
+        self._index = self.local / "on_server.json"  # the server, and file -> [size, time] when it was copied there
         self._lock = threading.RLock()  # of the index
         self._copying = threading.Lock()
         self._wake, self._end = threading.Event(), threading.Event()
         self._thread = None
         try:
-            self._sent = json.loads(self._index.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            known = json.loads(self._index.read_text(encoding="utf-8"))
+            self._sent = known["files"] if known["server"] == str(self.server) else {}  # another server has none of them yet
+        except (OSError, ValueError, KeyError, TypeError):
             self._sent = {}  # everything is copied once more
 
     # ------------------------------------------------------------------ which user?
@@ -211,7 +212,7 @@ class MouseFolders:
 
     def _write_index(self) -> None:
         self.local.mkdir(parents=True, exist_ok=True)
-        write_text(self._index, json.dumps(self._sent, indent=0), safe=False)
+        write_text(self._index, json.dumps({"server": str(self.server), "files": self._sent}, indent=0), safe=False)
 
     def _files(self) -> list[str]:
         out = []

@@ -1,7 +1,7 @@
 """The settings of the VR controller for the auxiliary recorder, which puts them into the .ach file of each recording.
 
 Both programs run on the same computer. The controller writes this small file again every second and after every
-change; the recorder reads it. No imports from the rest of the engine.
+change; the recorder reads it.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from ..savefile import write_text
+from .calibration import BallCalibration
 
 FRESH_S = 5.0  # an older file: the controller has ended without saying so
 NAMES = ("VR_controller.", "mfb.")  # so begin the names of its lines; others belong to the recorder
@@ -56,9 +57,10 @@ def file_for(file, simulated: bool) -> Path:
     return file.with_name(f"{file.stem}_simulated{file.suffix}") if simulated else file
 
 
-def ach_lines(cfg: dict, mode: str, playback_file: str) -> dict:
-    """The names that VR_controller.vi wrote, as far as pyRIS has the setting, and two new ones with pyris in
-    their names."""
+def ach_lines(cfg: dict, mode: str, playback_file: str, ball: BallCalibration | None = None) -> dict:
+    """The names that VR_controller.vi wrote, as far as pyRIS has the setting, and new ones with pyris in their names.
+
+    ball: with it, the way of the ball is the change of the recorded running signal (which wraps at +-10 V) x cm per volt."""
     p, b, o = cfg["perturbation"], cfg["feedback"], cfg["outputs"]
 
     def number(v):
@@ -91,4 +93,8 @@ def ach_lines(cfg: dict, mode: str, playback_file: str) -> dict:
         vr + "PSdurations[s]": several(p["durations_s"]),
         vr + "pyris_mode": mode,
         vr + "pyris_playback_file": Path(playback_file).name if mode in ("armed", "playback") else "",
+        vr + "pyris_ball_calibrated": ball.date if ball else "",  # empty: running is only known in counts of the sensor
+        vr + "pyris_running_cm_per_V": f"{ball.cm_per_v(float(b['speed_gain'])):.6g}" if ball else "",
+        vr + "pyris_rotation_deg_per_V": f"{ball.deg_per_v(float(b['rotation_gain'])):.6g}" if ball and ball.deg_per_count else "",
+        vr + "pyris_cm_per_count": f"{ball.cm_per_count:.6g}" if ball else "",
     }

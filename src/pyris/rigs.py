@@ -27,9 +27,10 @@ ENGINES = {
     "auxrec": ("pyris.engine.auxrec.engine:AuxRecEngine", "pyris.gui.auxrec.window:AuxRecWindow"),
     "vrcontrol": ("pyris.engine.vrcontrol.engine:VRControlEngine", "pyris.gui.vrcontrol.window:VRControlWindow"),
     "fiber": ("pyris.engine.fiber.engine:FiberEngine", "pyris.gui.fiber.window:FiberWindow"),
+    "photometry": ("pyris.engine.photometry.engine:PhotometryEngine", "pyris.gui.photometry.window:PhotometryWindow"),
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
-                "vrcontrol": "VR controller",
+                "vrcontrol": "VR controller", "photometry": "fibre photometry with a detector",
                 "fiber": "fibre photometry"}
 
 
@@ -124,6 +125,9 @@ def unit_problems(cfgs: dict) -> list[str]:
     notice that two of them mean the same camera or the same board."""
     from .drivers import is_simulated
     from .engine.config import installed_cameras
+    if any("analog_out" in cfg["hardware"] for cfg in cfgs.values()):
+        from .engine.vrcontrol.settings import shared_by_units
+        return shared_by_units(cfgs)
     out, cameras, boards = [], {}, {}
     for name, cfg in cfgs.items():
         if not is_simulated(cfg, "camera"):
@@ -136,6 +140,11 @@ def unit_problems(cfgs: dict) -> list[str]:
     out += [f"{' and '.join(n)} have the same camera (serial {s})." for s, n in cameras.items() if len(n) > 1]
     out += [f"{' and '.join(n)} have the same board ({b})." for b, n in boards.items() if len(n) > 1]
     return out
+
+
+def modules(rig: Rig) -> list[str]:
+    """What load_class and the window of this setup need, to be loaded in advance (loader.py)."""
+    return [name.split(":")[0] for name in ENGINES[rig.engine]] + (["pyris.gui.units_window"] if rig.units else [])
 
 
 def load_class(engine: str, window: bool = False):

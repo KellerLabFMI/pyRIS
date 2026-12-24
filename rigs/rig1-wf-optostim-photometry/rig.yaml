@@ -1,0 +1,48 @@
+# Setup rig1-wf-optostim-photometry: fibre photometry beside the widefield setup rig1-wf-optostim. Two lasers in turn, one detector.
+# It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/photometry/settings.py; what is not said here has its value there.
+# Outputs, names and descriptions of the channels are those of the lab's settings file (GK_RIG01_STM.ini, revision 687). It does not say
+# the board and the inputs of the recorder, nor how fast the lasers are switched: `input` only counts up, and `photometry` has start values.
+rig:
+  title: Fibre photometry of rig 1 (detector)
+  engine: photometry
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  analog_in: ni-inputs
+  modulation: ni-lights
+
+# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
+
+lights:
+  - {name: 405 nm, wavelength_nm: 405, control: true, output: ao0, channel: Laser405, device: "", max_power_mw: 50}
+  - {name: 561 nm, wavelength_nm: 561, control: false, output: ao1, channel: Laser561, device: "", max_power_mw: 50}
+
+modulation:
+  device: Dev4
+  high_v: 5.0
+
+photometry:
+  detector: FiberPhotometry
+  on_ms: 10  # CHECK: not known how the lab has done it
+  gap_ms: 5  # CHECK
+  settle_ms: 2  # CHECK with the detector
+  threshold_v: 2.5
+
+analog_in:
+  device: ""  # CHECK: the board that the cables of the recorder go to
+  sample_rate_hz: 1000
+  range_v: 10
+  terminal: RSE
+
+trigger:
+  channel: Shutter
+  threshold_v: 2.0
+
+channels:  # CHECK every input: these are not known
+  - {name: Shutter, input: ai0, values: "[0 1]", key: "[closed,open]", description: "Digital shutter signal, triggers widefield and aux recording"}
+  - {name: Running, input: ai1, values: "[-10:0.1:10]", key: analog, description: Running speed encoded as a virtual position - diff to get speed}
+  - {name: FiberPhotometry, input: ai2, values: "[-10:0.1:10]", key: analog, description: "Fiber photometry detector output (Newport 2151, DC mode), PinkyCaMP emission ~600 nm; demultiplex with Laser405/Laser561"}
+  - {name: Laser405, input: ai3, values: "[0 5]", key: "[off,on]", description: "405 nm OBIS digital modulation command (quasi-isoemissive control), copy of Dev4/ao0"}
+  - {name: Laser561, input: ai4, values: "[0 5]", key: "[off,on]", description: "561 nm OBIS digital modulation command (PinkyCaMP excitation), copy of Dev4/ao1"}
