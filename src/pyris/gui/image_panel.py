@@ -10,6 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.widfile import MAX_COUNTS
 from . import theme
+from .reset_view import ResetView
 
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
 
@@ -501,13 +502,14 @@ class ImagePanel(QtWidgets.QWidget):
 
     Signals: clicked(x, y) in sensor pixels; roi_drawn(shape, x0, y0, x1, y1) and polygon_drawn(corners)
     after start_drawing();
-    color_chosen(channel, colour).
+    color_chosen(channel, colour); flyback_wanted(on) of the button that offer_flyback() shows.
     """
 
     clicked = QtCore.Signal(float, float)
     roi_drawn = QtCore.Signal(str, float, float, float, float)
     polygon_drawn = QtCore.Signal(object)
     color_chosen = QtCore.Signal(str, str)
+    flyback_wanted = QtCore.Signal(bool)
 
     def __init__(self, title: str, sensor_size=(2048, 2048), parent=None, corner_thumbnail=False,
                  vertical_lut=False, kind="counts"):
@@ -532,6 +534,16 @@ class ImagePanel(QtWidgets.QWidget):
         top.addWidget(self.title)
         top.addWidget(self.flipped)
         top.addWidget(self.info, 1)
+        self.flyback_btn = QtWidgets.QToolButton()  # as small as the copy button of a stack ID: the row stays as high as its text
+        self.flyback_btn.setAutoRaise(True)
+        self.flyback_btn.setCheckable(True)
+        self.flyback_btn.setIcon(theme.own_icon("flyback"))
+        self.flyback_btn.setIconSize(QtCore.QSize(theme.SIZE["icon"], theme.SIZE["icon"]))
+        self.flyback_btn.setFixedSize(theme.SIZE["icon"] + 8, theme.SIZE["icon"] + 8)
+        self.flyback_btn.setAccessibleName("Show the flyback lines")
+        self.flyback_btn.clicked.connect(self.flyback_wanted)
+        self.flyback_btn.hide()
+        top.addWidget(self.flyback_btn)
         self.channel, self.color = "", ""
         self.color_btn = QtWidgets.QPushButton()
         self.color_btn.setAccessibleName("Image colour")
@@ -618,6 +630,7 @@ class ImagePanel(QtWidgets.QWidget):
         self._settle.timeout.connect(self._settled_more)
         self._use_scale()
         self._frame, self._rect, self._step = None, None, 1  # newest frame in full, its place on the sensor
+        self._skip = 0  # its first lines that are not part of the image, see show_frame
         self._levels = (0.0, float(MAX_COUNTS))
         self._dragged = False
         self.hist.region.sigRegionChanged.connect(self._region_changed)
@@ -653,7 +666,16 @@ class ImagePanel(QtWidgets.QWidget):
         self._frame_rect = None  # where the image item is, and its size
         self.vb.sigRangeChanged.connect(self._view_changed)
         self.vb.sigResized.connect(self._view_changed)
+        self.reset = ResetView(self._fit)
+        self.reset.add(self.glw, self.vb)
         self.set_color("grey")
+
+    def offer_flyback(self, lines: int, on: bool = False):
+        """The button that shows the lines in which the galvo flies back, which are otherwise left out. lines 0: no button."""
+        self.flyback_btn.setVisible(lines > 0)
+        self.flyback_btn.setChecked(on)
+        self.flyback_btn.setToolTip(f"Show the {lines} lines at the top of every frame in which the galvo flies back. Off: they are left out of "
+                                    "the image. Display only: the files always have them.")
 
     def set_sensor_size(self, width, height):
         self.sensor_size = (width, height)
@@ -704,8 +726,8 @@ class ImagePanel(QtWidgets.QWidget):
         self.field = tuple(field)
         self.sensor_rect.setRect(*self.field)
 
-    def set_region(self, roi):
-        """Fill the view with the recorded region [x0, y0, width, height] (None: the whole sensor)."""
+    def set_region(self, roi, keep_view: bool = False):
+        """Fill the view with the recorded region [x0, y0, width, height] (None: the whole sensor). keep_view: not after a zoom by the user."""
         region = part_of(roi, self.sensor_size)
         if region != self.region:
             self.region = region
@@ -714,10 +736,12 @@ class ImagePanel(QtWidgets.QWidget):
                 x, y, w, h = region or (fx, fy, fw, fh)
                 self.corner.set_roi((x - fx, y - fy, w, h), (fw, fh), self.aspect)
                 self._place_corner()
-            self._fit()
+            if not (keep_view and self.reset.changed):
+                self._fit()
 
     def _fit(self):
         """The recorded region fills the view; the whole sensor while a new region is being drawn."""
+        self.reset.clear()
         whole = self.region is None or self.draw_roi is not None
         self._show_corner()
         self.vb.setRange(QtCore.QRectF(*((self.field or (0, 0, *self.sensor_size)) if whole else self.region)), padding=0.02)
@@ -851,7 +875,7 @@ class ImagePanel(QtWidgets.QWidget):
             self.full_range()
         elif self._frame is not None:
             self._follower.reset()
-            self._aim_at(self._frame)
+            self._aim_at(self._frame[self._skip:])
             self._place_axis()
             self.draw_thumb()
 
@@ -970,13 +994,14 @@ class ImagePanel(QtWidgets.QWidget):
                 self._step_contrast()
             self.draw_thumb()
 
-    def show_frame(self, frame: np.ndarray, roi, binning: int, info: dict | None = None):
+    def show_frame(self, frame: np.ndarray, roi, binning: int, info: dict | None = None, skip: int = 0):
+        """skip: that many lines at the top are drawn, but are not part of the image (flyback): the contrast does not follow them."""
         kind = {"f": "dff", "i": "int16"}.get(frame.dtype.kind, "bytes" if frame.dtype == np.uint8 else "counts")
         if kind != self.kind:
             self._set_kind(kind)
         if self.auto.isChecked():
-            self._aim_at(frame)
-        self._frame = frame
+            self._aim_at(frame[skip:])
+        self._frame, self._skip = frame, skip
         rect = QtCore.QRectF(roi[0], roi[1], frame.shape[1] * binning, frame.shape[0] * binning)
         self._rect = rect
         self._draw()
@@ -988,6 +1013,8 @@ class ImagePanel(QtWidgets.QWidget):
             txt = f"frame {info.get('frame', 0)}"
             if self.kind == "counts":
                 self.info.setToolTip(f"Camera image counter {info.get('counter', 0)}")
+            if info.get("size"):  # of the raw frames, if the image shows less of them
+                txt += "  {} x {} px".format(*info["size"])
             if sat:
                 txt += f"  {sat} saturated px"
             self.info.setText(txt)
@@ -1008,7 +1035,7 @@ class ImagePanel(QtWidgets.QWidget):
             return
         whole = self._rect == QtCore.QRectF(*(self.field or (0, 0, *self.sensor_size)))
         if whole or self.thumb.roi is not None:
-            self.thumb.set_image(self._frame, self._levels, full=whole and self.thumb.roi is None,
+            self.thumb.set_image(self._frame[self._skip:], self._levels, full=whole and self.thumb.roi is None,
                                  gamma=self.curve.gamma)
 
     def _screen_step(self) -> int:

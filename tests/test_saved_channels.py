@@ -32,10 +32,6 @@ def test_only_the_ticked_channel_gets_files(tmp_path, mode, off, wired):
     try:
         e.wait_ready()
         names = [c["suffix"] for c in e.channel_list(e.plan())]
-        e.unsaved = set(names)
-        with pytest.raises(ValueError, match="No channel is ticked"):
-            e.start_recording(duration_s=2.5)
-        assert e.state == "idle"
         e.unsaved = {names[off]}
         n = e.start_recording(duration_s=2.5)["frames"]
         e.unsaved = set()  # the running recording keeps what it was started with

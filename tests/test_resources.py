@@ -219,8 +219,8 @@ def test_what_has_no_room_is_left_out_whole(app, monkeypatch):
     bar.deleteLater()
 
 
-@pytest.mark.parametrize("rig", ["rig1-wf-2c", "rig2-2p", "rig4-vrcontrol", "rig4-aux", "rig1-wf-optostim-photometry", "rig1-wf-1c-4x",
-                                 "rig1-wf-1c-4x-vrcontrol"])
+@pytest.mark.parametrize("rig", ["rig1-wf-2c", "rig2-2p", "rig4-2p-aux vrcontrol", "rig4-2p-aux vr", "rig4-2p-aux", "rig1-wf-optostim-photometry", "rig4-ephys", "rig2-eeg",
+                                 "rig1-wf-1c-4x", "rig1-wf-1c-4x-aux"])
 def test_every_kind_of_window_has_it_once(app, rig, monkeypatch, tmp_path):
     from pyris import rigs
     from pyris.engine.config import load_config
@@ -261,7 +261,7 @@ def test_every_kind_of_window_has_it_once(app, rig, monkeypatch, tmp_path):
             time.sleep(0.01)
         assert [b for b in w.findChildren(ResourcesBar) if b.isVisible()] == [w.resources]
         assert "%" in w.resources.values["CPU"][0].text() and w.resources.toolTip().startswith("The part of pyRIS")
-        assert (("Disk free", "Disk write") in w.resources._wanted) == (not rig.endswith("vrcontrol"))
+        assert (("Disk free", "Disk write") in w.resources._wanted) == (not rig.endswith((" vrcontrol", " vr", "4x-aux")))
     finally:
         for t in timers:
             t.stop()

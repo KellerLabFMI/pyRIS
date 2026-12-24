@@ -35,6 +35,12 @@ def raw_folder(cfg: dict, source: str = "") -> Path:
     return resolve_path(cfg, own or str(cfg["save_folder"]).strip())
 
 
+def file_minutes(cfg: dict) -> float:
+    """After how many minutes a recording goes on in a new file. 0: never, it is one file (Settings, Storage)."""
+    storage = cfg["storage"]
+    return max(0.0, float(storage.get("max_file_min", 5.0))) if storage.get("limit_file", True) else 0.0
+
+
 def camera_folder(cfg: dict, camera: int) -> Path:
     """Where the movies of this camera go: its own folder, or the common save folder."""
     own = list(cfg.get("camera_folders") or [])
@@ -102,6 +108,7 @@ def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
         out[f"frames{i}"] = about / f"{base}_{suffix}_frames.csv"
     out["json"] = folder / f"{base}_acq.json"
     out["stim"] = about / f"{base}_stim.csv"
+    out["estim"] = about / f"{base}_estim.csv"
     out["opto"] = about / f"{base}_opto.yaml"
     out["calibration"] = about / f"{base}_galvo_calibration.yaml"
     return out
@@ -133,7 +140,7 @@ def _from_details(m: dict, folder: Path) -> dict:
             "frames": min((c.get("written", 0) for c in chans.values()), default=0),
             "frames_planned": m.get("frames_per_channel", 0),
             "mouse": (m.get("session") or {}).get("mouse_id", ""),
-            "status": "Problem" if probs else "Saved", "problems": probs}
+            "status": "Problem" if probs else "Saved" if chans else "No images", "problems": probs}
 
 
 def _from_movies(entry: dict, cfg: dict) -> dict:

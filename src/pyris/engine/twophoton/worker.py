@@ -27,6 +27,7 @@ from ... import drivers
 from ..lostframes import LostFrames
 from ..workers import Preview, _high_priority, _keep_awake, _program_gone, _queue_bytes
 from .binfile import BinWriter, ini_time, write_frames_csv, write_ini
+from .scan import GALVOS
 
 
 class BinPreview(Preview):
@@ -254,10 +255,13 @@ class Display:
 
 
 NO_IMAGE = "no image came for {:g} s. Check the resonant scanner and its line trigger."
+NO_SAMPLES = "no image came for {:g} s. Check the analog inputs of the board."
 
 
 class Run:
     """One live view or recording."""
+
+    MOVES_S = 0.2  # two galvos: from the start until they surely move
 
     def __init__(self, job, scanner, digitizer, previews, tell):
         self.plan, self.job, self.tell = job["plan"], job, tell
@@ -270,9 +274,15 @@ class Run:
         self._t = 0.0
         # the first frames of the card, which do not count
         self.dark = math.ceil(float(scanner.cfg["digitizer"]["dark_ms"]) / 1000 * self.plan.rate_hz) * self.plan.layers
+        self.rests = self.plan.mirrors == GALVOS  # without a resonant mirror the beam stands still until the scan has begun
+        if self.rests:  # these are over once the shutter is open
+            opens_s = float(scanner.cfg["scanner"]["shutter_open_ms"]) / 1000 + self.MOVES_S
+            self.dark = max(self.dark, math.ceil(opens_s * self.plan.rate_hz) * self.plan.layers)
         self.early = None
         self.origin = 0  # the round with which the first segment began
         self.no_frames_s, self._last = float(scanner.cfg["scanner"]["no_frames_s"]), time.monotonic()
+        if self.rests:  # a frame can take longer than that
+            self.no_frames_s += 2 / self.plan.frame_rate_hz
         self.windows = list(job.get("means") or [])  # [first, end) of frames whose mean images are wanted (head.py)
         self._mean = [0, None, 0]  # which window, sum, frames
         self.grab = None  # {"number", "layer", "from", "left", "halves"}
@@ -291,9 +301,25 @@ class Run:
         if not self.dark:
             self.scanner.set_shutter(True)
         self.digitizer.start(self.plan)
-        if self.dark:
+        if self.rests:
+            self._light_when_moving()
+        elif self.dark:
             self._light()
         self._last = time.monotonic()
+
+    def _light_when_moving(self) -> None:
+        """Two galvos: a frame takes long, so the shutter opens during the first one. What has begun before is left out by step()."""
+        begin = time.monotonic()
+        while not self.scanner.moving():
+            if self.scanner.problem:
+                raise RuntimeError(self.scanner.problem)
+            if time.monotonic() - begin > 2:
+                raise RuntimeError("the galvos do not start to move, so the shutter stays closed.")
+            time.sleep(0.005)
+        self.scanner.set_shutter(True)
+        begun = math.ceil((time.monotonic() - begin) * self.plan.frame_rate_hz)
+        if begun > self.dark:
+            self.tell("error", f"The first {begun - self.dark} frames are dark: the shutter opened late (scanner.shutter_open_ms).")
 
     def _light(self) -> None:
         """Opens the shutter once frames come: before, the card gives no line pulse, and the beam would stand on one line of the sample. The frames
@@ -355,6 +381,8 @@ class Run:
     def step(self) -> None:
         got, self.early = self.early or self.digitizer.read(0.2), None
         waiting = self.digitizer.waiting()
+        if got is not None and got[0] < self.dark:  # only with two galvos: the shutter was not open yet
+            got, self._last = None, time.monotonic()
         if got is not None:
             i, frame = got[0] - self.dark, got[1]
             for k in range(self.next, i):
@@ -368,7 +396,7 @@ class Run:
             if self.windows:
                 self._mean_of(i, frame)
         elif time.monotonic() - self._last > self.no_frames_s:
-            raise RuntimeError(NO_IMAGE.format(self.no_frames_s))
+            raise RuntimeError((NO_SAMPLES if self.rests else NO_IMAGE).format(self.no_frames_s))
         if self.writer is not None and self.writer.error:
             raise RuntimeError(self.writer.error)
         now = time.perf_counter()

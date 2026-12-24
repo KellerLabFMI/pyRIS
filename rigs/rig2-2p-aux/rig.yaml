@@ -1,0 +1,35 @@
+# Setup rig2-2p-aux: the VR controller beside the two-photon setup rig2-2p, on its auxiliary computer.
+# An auxiliary recorder is missing: its inputs are not known.
+# It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/vrcontrol/settings.py; what is not said here has its value there.
+# Lines and gains are those of the settings file of the LabVIEW programs for this setup (GK_RIG02.ini, revision 687). Not checked on the setup.
+rig:
+  title: VR controller of rig 2, two-photon
+  engine: vrcontrol
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  ball: visa_mouse
+  analog_out: ni
+
+ball:
+  resource: ""  # VISA name of the sensor. Not in the settings file: chosen in the window of VR_controller.vi
+  forward_byte: 2
+  rotation_byte: 4
+
+outputs:
+  running: Dev1/ao2
+  visual_flow: Dev1/ao1
+  perturbation: Dev1/ao0
+  rotation: Dev2/ao3
+  running_playback: ""  # Dev1/ao3 in the settings file, but so is the rotation of the visual flow: see TODO.md
+  playback_trigger: /Dev1/PFI0
+  gate: Dev1/port0/line4
+
+feedback:
+  speed_gain: 2.5
+  rotation_gain: 3.0
+
+perturbation:
+  mean_interval_s: 15.0

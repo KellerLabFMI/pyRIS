@@ -6,17 +6,25 @@ settings, profiles and calibration made on the setup, in its own folder.
 
 Several setups that share one computer and one program are the units of a setup: folders in its folder, each with a
 rig.yaml that says only what is different (rigs/rig1-wf-1c-4x/A). Each unit has its own engine: own processes, board,
-settings, recordings and stack IDs."""
+settings, recordings and stack IDs.
+
+The computer beside an imaging setup is one setup too, <setup>-aux. What its rig.yaml says is the auxiliary recorder; the VR controller and the virtual
+reality, which run on the same computer, are its parts: folders vrcontrol and vr in its folder, each with settings of its own. They open as a page of
+the recorder, or alone (--rig "rig4-2p-aux vrcontrol"), and the start window does not list them. Where the inputs of the recorder are not known yet,
+the rig.yaml of the setup is that of the VR controller."""
 
 from __future__ import annotations
 
+import os
 import socket
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
-from .engine.config import REPO_ROOT, _merge, private_file, private_missing, read_rig, read_yaml
+from .engine import config
+from .engine.config import PARTS, REPO_ROOT, _merge, around_part, private_file, private_missing, read_rig, read_yaml, setup_id
+from .engine.renamed import carry_files, new_name
 
 RIG_FOLDER = REPO_ROOT / "rigs"
 
@@ -26,12 +34,16 @@ ENGINES = {
     "twophoton": ("pyris.engine.twophoton.engine:TwoPhotonEngine", "pyris.gui.twophoton.window:TwoPhotonWindow"),
     "auxrec": ("pyris.engine.auxrec.engine:AuxRecEngine", "pyris.gui.auxrec.window:AuxRecWindow"),
     "vrcontrol": ("pyris.engine.vrcontrol.engine:VRControlEngine", "pyris.gui.vrcontrol.window:VRControlWindow"),
+    "ephys": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # patch clamp
+    "electrodes": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # EEG, LFP: the same, with headstages
+    "vr": ("pyris.engine.vr.engine:VREngine", "pyris.gui.vr.window:VRWindow"),
     "fiber": ("pyris.engine.fiber.engine:FiberEngine", "pyris.gui.fiber.window:FiberWindow"),
     "photometry": ("pyris.engine.photometry.engine:PhotometryEngine", "pyris.gui.photometry.window:PhotometryWindow"),
     "behaviour": ("pyris.engine.behaviour.engine:BehaviourEngine", "pyris.gui.behaviour.window:BehaviourWindow"),
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
-                "vrcontrol": "VR controller", "photometry": "fibre photometry with a detector",
+                "vrcontrol": "VR controller", "vr": "virtual reality", "photometry": "fibre photometry with a detector",
+                "ephys": "patch clamp", "electrodes": "EEG, LFP and other electrodes",
                 "fiber": "fibre photometry", "behaviour": "behaviour camera (experimental)"}
 
 
@@ -43,13 +55,30 @@ class Rig:
     engine: str
     computers: tuple
     ready: bool  # False: its wiring is not entered yet, so it only runs with simulated devices
+    auxrec: tuple = ()  # the auxiliary recorders that belong to it, (setup, imaging | aux): engine/streams.py
+    vr: tuple = ()  # and the virtual reality and VR controller, the same way
     made: bool = False  # in the start window, where it can be changed (engine/newrig.py)
     missing: str = ""  # its private settings are not on this computer: what to do about it. Then no hardware either
 
     @property
     def units(self) -> dict:
         """Name -> rig file of the units, empty for a usual setup."""
-        return {p.parent.name: p for p in sorted(self.path.parent.glob("*/rig.yaml"))}
+        return {p.parent.name: p for p in sorted(self.path.parent.glob("*/rig.yaml")) if p.parent.name not in PARTS}
+
+    @property
+    def setup(self) -> str:
+        """Its name, for a part that of the setup that it is in."""
+        whole = around_part(self.path)
+        return setup_id(whole or self.path)
+
+    @property
+    def is_part(self) -> bool:
+        return around_part(self.path) is not None
+
+    @property
+    def folder(self) -> str:
+        """In the repository, for messages."""
+        return "rigs/" + self.id.replace(" ", "/")
 
     @property
     def available(self) -> bool:
@@ -57,13 +86,17 @@ class Rig:
 
 
 def read(path: Path) -> Rig:
-    data = _merge(read_yaml(path), read_yaml(private_file(path))).get("rig") or {}
+    whole = _merge(read_yaml(path), read_yaml(private_file(path)))
+    data = whole.get("rig") or {}
     engine = data.get("engine", "widefield")
     if engine not in ENGINES:
         raise ValueError(f"{path}: there is no engine {engine!r}.")
     made = bool(data.get("made_in_pyris"))
-    return Rig(id=path.parent.name, path=path, title=data.get("title", ""), engine=engine,
+    if (whole_path := around_part(path)) and not data.get("computers"):
+        data = {**data, "computers": read(whole_path).computers}
+    return Rig(id=setup_id(path), path=path, title=data.get("title", ""), engine=engine,
                computers=tuple(str(c).lower() for c in data.get("computers") or ()), made=made,
+               auxrec=tuple((whole.get("auxrec") or {}).items()), vr=tuple((whole.get("vr") or {}).items()),
                ready=bool(data.get("ready")) and not (made and _incomplete(path)), missing=private_missing(path))
 
 
@@ -76,14 +109,57 @@ def _incomplete(path: Path) -> bool:
         return True
 
 
+def _folders(folder) -> list:
+    """Those in this one, sorted. Empty if it is not there."""
+    try:
+        with os.scandir(folder) as found:
+            return sorted((d for d in found if d.is_dir()), key=lambda d: d.name)
+    except OSError:
+        return []
+
+
+def _files(folder: Path) -> tuple:
+    """(file, time, size) of every rig.yaml in the folder of all setups, or in its private counterpart. Quick: it is asked for very often."""
+    found = []
+    for setup in _folders(folder):
+        for part in ("", *(d.name for d in _folders(setup))):
+            file = os.path.join(setup, part, "rig.yaml")
+            try:
+                s = os.stat(file)
+            except OSError:  # a folder without one
+                continue
+            found.append((file, s.st_mtime_ns, s.st_size))
+    return tuple(found)
+
+
+_known: dict = {}  # folder -> (what it was read from, the answer of rigs())
+
+
 def rigs(folder: Path | None = None) -> dict:
-    return {p.parent.name: read(p) for p in sorted(Path(folder or RIG_FOLDER).glob("*/rig.yaml"))}
+    """name -> Rig, each followed by its parts. The files are read again only when one of them has changed: a window asks up to 50 times
+    while it opens."""
+    folder = Path(folder or RIG_FOLDER)
+    private = config.private_folder()
+    state = config.REPO_ROOT, private, _files(folder), _files(private / "rigs")
+    if folder not in _known or _known[folder][0] != state:
+        _known[folder] = state, _read_all(folder)
+    return dict(_known[folder][1])
+
+
+def _read_all(folder: Path) -> dict:
+    out = {}
+    for p in sorted(folder.glob("*/rig.yaml")):
+        for file in (p, *(p.parent / part / "rig.yaml" for part in PARTS)):
+            if file.exists():
+                rig = read(file)
+                out[rig.id] = rig
+    return out
 
 
 def for_computer(known: dict, computer: str | None = None) -> list[Rig]:
     """Setups that name this computer."""
     computer = (computer or socket.gethostname()).lower()
-    return [r for r in known.values() if computer in r.computers]
+    return [r for r in known.values() if computer in r.computers and not r.is_part]
 
 
 def last_choice(folder: Path | None = None) -> dict:
@@ -92,7 +168,9 @@ def last_choice(folder: Path | None = None) -> dict:
         data = yaml.safe_load((Path(folder or RIG_FOLDER) / "this_computer.yaml").read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    return {**data, "rig": new_name(str(data.get("rig") or ""))}
 
 
 def remember(rig: str, simulate: bool, folder: Path | None = None) -> None:
@@ -107,8 +185,10 @@ def preselect(known: dict, folder: Path | None = None, computer: str | None = No
     """(setups to offer, the selected one, simulated devices). On a setup's own computer its hardware is used."""
     own = for_computer(known, computer)
     # a setup from the start window can be opened wherever it was made, also if it belongs to another computer
-    offered = own + [r for r in known.values() if r.made and r not in own] if own else list(known.values())
+    offered = own + [r for r in known.values() if r.made and r not in own] if own else [r for r in known.values() if not r.is_part]
     last = last_choice(folder)
+    if last.get("rig") in known:
+        last["rig"] = known[last["rig"]].setup
     ids = [r.id for r in offered]
     rig = last.get("rig") if last.get("rig") in ids else next((r.id for r in offered if r.available), "")
     simulate = bool(last.get("simulate", True)) if rig not in [r.id for r in own] else False
@@ -118,7 +198,7 @@ def preselect(known: dict, folder: Path | None = None, computer: str | None = No
 def why_not(rig: Rig) -> str:
     """Why this setup cannot be started, or an empty text."""
     return "" if rig.available else (f"{rig.id} needs the {ENGINE_NAMES[rig.engine]} engine, which is not written yet. "
-                                     f"What is missing is in rigs/{rig.id}/TODO.md.")
+                                     f"What is missing is in {rig.folder}/TODO.md.")
 
 
 def unit_problems(cfgs: dict) -> list[str]:
@@ -128,6 +208,9 @@ def unit_problems(cfgs: dict) -> list[str]:
     from .engine.config import installed_cameras
     if any("analog_out" in cfg["hardware"] for cfg in cfgs.values()):
         from .engine.vrcontrol.settings import shared_by_units
+        return shared_by_units(cfgs)
+    if any("vr_screen" in cfg["hardware"] for cfg in cfgs.values()):
+        from .engine.vr.settings import shared_by_units
         return shared_by_units(cfgs)
     out, cameras, boards = [], {}, {}
     for name, cfg in cfgs.items():
@@ -153,3 +236,14 @@ def load_class(engine: str, window: bool = False):
     import importlib
     module, name = ENGINES[engine][int(window)].split(":")
     return getattr(importlib.import_module(module), name)
+
+
+def carry_old_settings() -> None:
+    """At the start: what is saved on this computer under old names of setups (engine/renamed.py)."""
+    from .engine import journal
+    try:
+        found = carry_files(RIG_FOLDER)
+    except (OSError, UnicodeDecodeError) as error:
+        return journal.write("WARN", f"Settings under the old name of a setup could not be carried over: {error}")
+    if found:
+        journal.write("INFO", "Settings of renamed setups carried over: " + ", ".join(found))

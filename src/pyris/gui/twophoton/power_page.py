@@ -9,6 +9,7 @@ from labstyle import SIZE, icon
 
 from ...engine.twophoton.powerlog import is_today
 from .. import tables, theme
+from ..borders import SIDE, UP, Borders
 from ..detach import seen
 from .laser_panel import LaserPanel
 from .psf_page import ago
@@ -27,7 +28,8 @@ class PowerPage(QtWidgets.QWidget):
         self._entries = []
         row = QtWidgets.QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SIZE["gap"])
+        columns = Borders(SIDE, "columns")
+        row.addWidget(columns)
         self.laser = LaserPanel(engine)
         left = QtWidgets.QVBoxLayout()
         left.setSpacing(SIZE["gap"])
@@ -35,15 +37,12 @@ class PowerPage(QtWidgets.QWidget):
         left.addWidget(self.laser)
         left.addStretch(1)
         side = QtWidgets.QWidget()
-        side.setFixedWidth(400)
         left.setContentsMargins(0, 0, 0, 0)
         side.setLayout(left)
-        row.addWidget(side)
-        right = QtWidgets.QVBoxLayout()
-        right.setSpacing(SIZE["gap"])
-        right.addWidget(self._build_readings(), 3)
-        right.addWidget(self._build_log(), 2)
-        row.addLayout(right, 1)
+        columns.add(side, 400)
+        rows = columns.add(Borders(UP, "rows"), share=1)
+        rows.add(self._build_readings(), share=3)
+        rows.add(self._build_log(), share=2)
         self.fill_log()
 
     @property

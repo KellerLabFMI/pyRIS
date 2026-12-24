@@ -18,30 +18,38 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
-from ..engine.files import drive_use, recording_folders
+from ..engine.files import drive_use, file_minutes, recording_folders
 from ..engine.optics import wavelength_color
+from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
+from . import computers
+from .auxrec.page import AuxRecPage
 from .base_window import BaseWindow
+from .borders import SIDE, UP, Borders
 from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from ..engine.files import SPACE, FolderWatch
 from .image_panel import ImagePanel, RoiThumbnail
+from .live_view import NoView
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
 from .device_menu import DeviceMenu
-from .settings_page import SettingsPage
+from .settings_page import SettingsPage, default_sections
+from .vr.page import VRPlace
+from .stim_trace import StimStrip, StimSwitch
 from labstyle import SIZE, plot_pen
 
 from . import theme
+from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
                   "multiplexed": "One camera, LEDs multiplexed"}
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
-PAGE_ICONS = ("camera", "play", "lightning", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "Playback", "Opto stimulation", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "play", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Playback", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -94,6 +102,7 @@ class _SettingsColumn(QtWidgets.QScrollArea):
 class MainWindow(BaseWindow):
     """One engine. In a setup with several units it is a page of their window (units_window.py)."""
 
+    HERE = "imaging"
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     LOST_TEXT = "The _frames.csv files in {folder} show where: a blank frame, or a gap in the numbers of the camera counter."
     LIVE_TIP = "Live view with the real timing (board triggers, LEDs); nothing is saved"
@@ -104,24 +113,23 @@ class MainWindow(BaseWindow):
         self._placing = None
         self._sched = None
         self._rec_t0 = None
+        self._ran_s = 0.0  # of a recording without images
         self._last_dropped = None
         self.recording = ""  # name of the recording that the footer is about
         self._rec_base = "Recording"
         self._files_done = 0  # finished files of the running recording
-        self._record_asked = False  # the pending one: everything has been asked
-        self._record_pending = False  # Record was pressed during Live: start once Live has stopped
+        self._record_pending = None  # Record was pressed during Live: with these arguments, once Live has stopped
 
         # ---- Acquire: settings panels on the left, toolbar, images and traces on the right
-        split = QtWidgets.QSplitter()
+        split = Borders(SIDE, "columns")
         self.pages.addWidget(split)
         scroll = _SettingsColumn()
         scroll.setWidgetResizable(True)
         left = QtWidgets.QWidget()
         scroll.setWidget(left)
-        scroll.setMinimumWidth(490)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.left_scroll = scroll
-        split.addWidget(scroll)
+        split.add(scroll, 490)
         self.left = QtWidgets.QVBoxLayout(left)
         self.left.setContentsMargins(0, 0, 4, 0)
         self.left.setSpacing(8)
@@ -131,45 +139,56 @@ class MainWindow(BaseWindow):
         self._build_recording()
         self.left.addStretch(1)
 
-        right = QtWidgets.QWidget()
+        right = split.add(QtWidgets.QWidget(), share=1)
         rl = QtWidgets.QVBoxLayout(right)
-        rl.setContentsMargins(4, 0, 0, 0)
-        rl.setSpacing(8)
-        split.addWidget(right)
-        split.setStretchFactor(1, 3)
-        split.setSizes([490, 1350])
-        cams = QtWidgets.QWidget()
-        cl = QtWidgets.QHBoxLayout(cams)
-        cl.setContentsMargins(0, 0, 0, 0)
-        cl.setSpacing(8)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rows = Borders(UP, "rows")
+        rl.addWidget(rows)
+        images = rows.add(Borders(SIDE, "images"), share=1)
         sensor = (self.engine.sensor.width, self.engine.sensor.height)
         self.panels = [ImagePanel("", sensor) for _ in range(self.engine.n_slots)]  # see _label_panels
         self.ref = self.engine.installed[0]  # the camera on which regions and targets are drawn
         for p in self.panels:
-            cl.addWidget(p)
+            images.add(p, share=1)
             p.color_chosen.connect(self._color_chosen)
-        self._build_beside_images(cl)
+        self._build_beside_images(images)
         self.panels[self.ref].clicked.connect(self._image_clicked)
-        rl.addWidget(cams, 1)
-        strip = QtWidgets.QHBoxLayout()
+        below = QtWidgets.QWidget()
+        strip = QtWidgets.QHBoxLayout(below)
+        strip.setContentsMargins(0, 0, 0, 0)
         strip.setSpacing(8)
-        strip.addWidget(mark(self._build_traces(), "Traces"), 1)
+        traces = QtWidgets.QWidget()
+        col = QtWidgets.QGridLayout(traces)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(2)
+        col.addWidget(self._build_traces(), 0, 0)
+        self.stim_switch = StimSwitch(self.cfg, self)
+        self.stim_strip = StimStrip(self.traces, self.stim_switch)
+        col.addWidget(self.stim_strip, 1, 0)
+        col.addWidget(self.stim_switch.button(), 0, 1, QtCore.Qt.AlignmentFlag.AlignTop)
+        strip.addWidget(mark(traces, "Traces"), 1)
         self.thumb = RoiThumbnail(sensor)  # the recording region is the same for all channels: shown once
         strip.addWidget(mark(self.thumb, "Region on the sensor", stretch=False))
-        rl.addLayout(strip)
+        rows.add(below, 130, least=80)
+        self.live_view.cover = NoView(right, (images, traces, self.thumb))
         self._build_more_pages()
-        self.playback = PlaybackPage(engine)
+        self.playback = PlaybackPage(engine, self.guests)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
         self.playback.opened.connect(self.detach.restore)
-        self.pages.addWidget(self.playback)
-        self.opto = self.calib = None  # only on setups with laser and galvos
-        if engine.has_opto or engine.opto_on_aux:
-            self._build_opto()
+        self.opto = self.calib = None  # only if this computer controls laser and galvos
+        opto = self._opto_view()
+        self.stim = self.ephys.stim_page({"opto": opto})
+        self.stim.parts_made.connect(self.detach.restore)
+        self.auxrec = AuxRecPage(self)
+        self.vr = VRPlace(self)
+        for w in (self.ephys, self.auxrec, self.stim, self.vr, self.playback):
+            self.pages.addWidget(w)
+        if opto is not None:
+            self._build_calibration()
         else:
-            for name in ("Opto stimulation", "Calibration"):  # an empty page keeps the numbers of the others
-                self.pages.addWidget(QtWidgets.QWidget())
-                self.nav.item(self.PAGES.index(name)).setHidden(True)
+            self.pages.addWidget(QtWidgets.QWidget())  # an empty page keeps the numbers of the others
+            self.page_list.item(self.PAGES[self.pages.count() - 1]).setHidden(True)
         self.optics = OpticsTab(engine)
         self.pages.addWidget(self.optics)
         self.session = SessionPage(engine)
@@ -179,7 +198,7 @@ class MainWindow(BaseWindow):
         self.settings = self._settings_page()
         self.pages.addWidget(self.settings)
         self._devices_out = False
-        self.nav.currentRowChanged.connect(self._page_changed)
+        self.page_list.opened.connect(self._page_changed)
         self.detach.changed.connect(self._parts_changed)
         self.outer.addWidget(self._build_footer())
 
@@ -191,20 +210,27 @@ class MainWindow(BaseWindow):
         self._draw_targets()
         self._start()
 
-    def _build_beside_images(self, row) -> None:
-        """For what a subclass has at the right of the images of the Acquire page."""
+    def planned_s(self) -> float:
+        return float(self._duration_s())
+
+    def _build_beside_images(self, images) -> None:
+        """For what a subclass has at the right of the images of the Acquire page (Borders)."""
 
     def _build_more_pages(self) -> None:
-        """For pages that a subclass has between Acquire and Playback in its PAGES."""
+        """For pages that a subclass has between Acquire and ePhys in its PAGES."""
 
-    def _settings_page(self, **more) -> SettingsPage:
-        return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed, **more)
+    def _settings_page(self, sections=None, **more) -> SettingsPage:
+        return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
+                            sections=[*(sections or default_sections(self.cfg)), computers.SECTION],
+                            parts={"Computers": computers.ComputersPart(self.cfg, self.HERE)}, **more)
 
     def _profile_optics(self):
         return self.optics.optics
 
-    def _build_opto(self):
-        from .calib_tab import CalibTab
+    def _opto_view(self) -> QtWidgets.QWidget | None:
+        """What the Stim page shows for the module opto; none if this computer does not control it."""
+        if not self.engine.has_opto:
+            return None
         from .opto_tab import OptoTab
         self.opto = OptoTab(self.engine)
         self.opto.changed.connect(self._draw_targets)
@@ -212,21 +238,22 @@ class MainWindow(BaseWindow):
         self.opto.image.clicked.connect(self._image_clicked)
         self.opto.image.color_chosen.connect(self._color_chosen)
         self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
-        self.pages.addWidget(self.opto)
+        return self.opto
+
+    def _build_calibration(self) -> None:
+        """The page after Stim: where the laser goes. Only if this computer controls it."""
+        from .calib_tab import CalibTab
         self.calib = CalibTab(self.engine)
         page = QtWidgets.QScrollArea()  # taller than a low screen: must not make the whole window that high
         page.setWidgetResizable(True)
         page.setWidget(self.calib)
         self.pages.addWidget(page)
-        if self.engine.opto_on_aux:
-            for w in (self.opto, self.calib):
-                theme.leave_to_aux(w, "The opto line")
 
     # ------------------------------------------------------------------ header, toolbar, footer
     def _build_traces(self):
         """Mean intensity of each channel over the last minute (display only, from the preview frames)."""
         self.traces = pg.PlotWidget()
-        self.traces.setFixedHeight(130)
+        self.traces.setMinimumHeight(80)
         self.traces.hideAxis("bottom")
         self.traces.getPlotItem().getAxis("left").setWidth(48)
         self.traces.setMouseEnabled(x=False, y=False)
@@ -353,6 +380,8 @@ class MainWindow(BaseWindow):
         self.left_scroll.diagram = self.diag
         self.diag.hideAxis("left")
         self.diag.setMouseEnabled(x=True, y=False)
+        self.reset_diag = ResetView(self._whole_diagram)
+        self.reset_diag.add(self.diag)
         v.addWidget(self.diag)
         for w in (self.mode, self.sim_led, self.binning):
             w.currentIndexChanged.connect(self._update_timing)
@@ -411,7 +440,7 @@ class MainWindow(BaseWindow):
         return self.device_menu
 
     def _choose_device(self, path):
-        self.nav.setCurrentRow(self.PAGES.index("Settings"))
+        self.show_page("Settings")
         self.settings.show_field(path)
 
     def _channels_changed(self, *_):
@@ -507,6 +536,7 @@ class MainWindow(BaseWindow):
                                  "the same either way. The live view slows down or pauses by itself while the "
                                  "recording is behind. Can be changed during a recording.")
         self.live_rec.toggled.connect(self.engine.set_live_during_recording)
+        self.live_rec.toggled.connect(lambda _: self.engine.state != "recording" and self._update_timing())
         v.addWidget(self.live_rec)
         self.numbers_note = theme.Status(short=True)
         if self.engine.test_numbers:
@@ -625,16 +655,22 @@ class MainWindow(BaseWindow):
             size, rate = self._loads.get(e["camera"], (0, 0))
             self._loads[e["camera"]] = (size + frame_b * n, rate + frame_b * sched.fps)
         self._disk_t = 0.0
-        minutes = float(self.cfg["storage"].get("max_file_min", 5.0))
+        minutes = file_minutes(self.cfg)
         per_file = int(round(minutes * 60 * sched.fps))
         files = -(-n // per_file) if per_file > 0 else 1
         in_files = f" in {files} files" if files > 1 else ""
         size = (f"{frame_b * n * ncam / 1e9:.1f} GB{in_files}, {n:,} frames per channel, "
                 f"{frame_b * sched.fps * ncam / 1e6:.0f} MB/s")
-        self.size_label.setText(size, detail=f"{size}, {ncam} channel{'s' if ncam != 1 else ''}"
-                                + (f"\nEach file holds up to {minutes:g} min; there is no gap between them."
-                                   if files > 1 else ""))
-        self.rec_btn.setEnabled(sched.ok and self._can_record())
+        if saved:
+            self.size_label.setText(size, detail=f"{size}, {ncam} channel{'s' if ncam != 1 else ''}"
+                                    + (f"\nEach file holds up to {minutes:g} min; there is no gap between them."
+                                       if files > 1 else ""))
+        else:
+            self.size_label.setText(f"No images are saved. Cameras and LEDs {'run for the live view' if self.live_rec.isChecked() else 'stay off'}",
+                                    detail="No channel is ticked. The start trigger, the stack ID, ePhys, the auxiliary recorder and the "
+                                           "stimulation are the same as with images. With the live view the cameras and LEDs run and the "
+                                           "images are shown; without it they stay off.")
+        self._show_record()
         self.live_btn.setEnabled(sched.ok and self.engine.state == "idle")
 
     def _show_timing_fields(self, params, sched) -> None:
@@ -697,6 +733,7 @@ class MainWindow(BaseWindow):
                 cb = QtWidgets.QCheckBox(f"Record {suffix}")
                 cb.setChecked(True)  # at every start and for other channels, so that none is missed by accident
                 cb.setToolTip("Save this channel when you record. Without the tick it is shown but gets no file. "
+                              "Without any tick Record starts everything else: ePhys, auxiliary recorder, stimulation. "
                               "It cannot be changed during a recording.")
                 cb.toggled.connect(self._saving_changed)
                 self.show_row.addWidget(cb)
@@ -792,9 +829,16 @@ class MainWindow(BaseWindow):
             label.setPos(-d["lead_ms"], y)
             self.diag.addItem(label)
             y += 1
-        self.diag.setXRange(-0.5 * d["cycle_ms"], 2 * d["cycle_ms"])
-        self.diag.setYRange(-0.2, y + 0.2)
+        self._diag_range = (-0.5 * d["cycle_ms"], 2 * d["cycle_ms"]), (-0.2, y + 0.2)
         self.diag.invertY(True)
+        self.reset_diag.reset()
+
+    _diag_range = (0, 1), (0, 1)
+
+    def _whole_diagram(self):
+        x, y = self._diag_range
+        self.diag.setXRange(*x)
+        self.diag.setYRange(*y)
 
     # ------------------------------------------------------------------ ROI and targets
     def _toggle_draw(self, on):
@@ -901,9 +945,22 @@ class MainWindow(BaseWindow):
         """From the live view, too: it stops, then the recording starts."""
         return self.engine.state == "idle" or (self.engine.state == "live" and not self._moving and not self._record_pending)
 
-    def _record(self, _checked=False, *, asked=False):
-        """asked: the missing mouse ID was accepted elsewhere (several setups started together)."""
+    def _saves_images(self) -> bool:
+        return any(e["suffix"] not in self.engine.unsaved for e in getattr(self, "_by_slot", {}).values())
+
+    def _show_record(self):
+        saved = self._saves_images()
+        self.starter.show_record("Record" if saved else "Record without images", saved, self._can_record() and bool(self._sched and self._sched.ok))
+
+    def starter_changed(self) -> None:
+        self._show_record()
+
+    def _record(self, _checked=False, *, asked=False, stack=None):
+        """asked: the missing mouse ID was accepted elsewhere (several setups started together). stack: the ePhys on the other computer has started
+        with this stack ID."""
         try:
+            if stack is None and self.starter.record(self._saves_images()):
+                return
             self._update_timing()
             errors = self.opto.check(self.duration.value()) if self.engine.opto_plan.events else []
             if errors:
@@ -911,7 +968,7 @@ class MainWindow(BaseWindow):
             if self.engine.state == "live":
                 # nothing waits in the GUI thread: the recording starts from _tick once Live has stopped
                 self.engine.stop()
-                self._record_pending, self._record_asked = True, asked
+                self._record_pending = {"asked": asked, "stack": stack}
                 return
             if not asked and not self.engine.session.get("mouse_id"):
                 box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
@@ -921,10 +978,10 @@ class MainWindow(BaseWindow):
                 box.addButton("Enter the mouse ID", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
-                    self.nav.setCurrentRow(self.PAGES.index("Acquire"))
+                    self.show_page("Acquire")
                     self.mouse.id.setFocus()
                     return
-            info = self._start_recording()
+            info = self._start_recording(stack)
             self._final = None
             self._files_done = 0
             self._rec_base = info["names"]["base"]
@@ -936,8 +993,8 @@ class MainWindow(BaseWindow):
                 self.session.add_failed(str(error))
             self._error(error)
 
-    def _start_recording(self) -> dict:
-        return self.engine.start_recording(self._params(), self._duration_s(), self.note())
+    def _start_recording(self, stack: int | None) -> dict:
+        return self.engine.start_recording(self._params(), self._duration_s(), self.note(), stack=stack)
 
     def _snapshot(self):
         """Frames on screen as 16-bit PNG, one per visible channel; display only, the recording is not touched."""
@@ -995,10 +1052,12 @@ class MainWindow(BaseWindow):
                 self.opto.set_running(running)
         if running and (not getattr(self, "_trace_running", False) or state != getattr(self, "_trace_kind", "")):
             self._trace = {}  # a new run starts a new trace (start_live / start_recording switch state at once)
-            self._trace_t0 = now
             self._trace_kind = state
+            self._stim_rows_changed()
         self._trace_running = running
         for i, p in enumerate(self.panels):
+            if state == "recording" and not self.live_view.due(i):
+                continue
             got = self.engine.latest_frame(i)
             if got is not None:
                 frame, info = got
@@ -1010,16 +1069,19 @@ class MainWindow(BaseWindow):
                 self._frame_shown(i, frame, roi, binning, info)
                 if state in ("live", "recording"):
                     d = self._trace.setdefault(i, deque())
-                    d.append((now - self._trace_t0, float(frame[::8, ::8].mean())))
+                    d.append(((info["frame"] - 1) * self._frame_s(), float(frame[::8, ::8].mean())))
                     while d and d[-1][0] - d[0][0] > TRACE_WINDOW_S:
                         d.popleft()
         self._clear_unsaved()
         if now - self._trace_t > 0.2:
             self._trace_t = now
-            self._draw_traces()
+            if state != "recording" or self.live_view.due("traces"):
+                self._draw_traces()
+            self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
+            self.stim.update_state()
         busy = state != "idle"
         self.live_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
-        self.rec_btn.setEnabled(self._can_record() and bool(self._sched and self._sched.ok))
+        self._show_record()
         if self.calib:
             self.calib.run.setEnabled(not busy)
         for w in self._fixed_while_recording():
@@ -1027,8 +1089,8 @@ class MainWindow(BaseWindow):
         for cb in self.save_boxes.values():
             cb.setEnabled(state != "recording")
         if self._record_pending and state == "idle":
-            self._record_pending = False
-            QtCore.QTimer.singleShot(300, lambda: self._record(asked=self._record_asked))
+            again, self._record_pending = self._record_pending, None
+            QtCore.QTimer.singleShot(300, lambda: self._record(**again))
         if before == "calibrating" and state == "idle":
             self._calibration_ended()
         if state == "recording":
@@ -1054,6 +1116,13 @@ class MainWindow(BaseWindow):
                 if done != self._files_done:  # a file of this recording is finished: into the day's list
                     self._files_done = done
                     self.session.refresh()
+            elif self.engine.job:  # no images are saved
+                job = self.engine.job
+                self._ran_s = min(job["duration_s"], time.time() - job["running_since"]) if job.get("running_since") else 0.0
+                self.progress.setValue(int(job["n_frames"] * self._ran_s / job["duration_s"]))
+                self.recording = job["names"]["base"]
+                self._show_running("")
+                self.counter.setText(f"{self._ran_s:.1f} of {job['duration_s']:.1f} s, no images")
         elif before == "recording" and state == "idle":
             r = self.engine.last_result or {}
             probs = r.get("problems")
@@ -1068,6 +1137,8 @@ class MainWindow(BaseWindow):
                 planned = int(r.get("frames_planned", min(written)))
                 self.f_frames.setText(f"{min(written):,} / {planned:,}")
                 self.counter.setText(f"{min(written):,} of {planned:,} frames saved")
+            else:
+                self.counter.setText(f"{self._ran_s:.1f} s, no images")
             self.f_dropped.setText(f"{self._last_dropped:,} frames")
             self.f_queue.setText("0 frames")
             self.session.refresh()
@@ -1079,15 +1150,18 @@ class MainWindow(BaseWindow):
             if self._last_dropped:
                 self._final = ("error", f"Saved with {self._last_dropped} frames lost")
             elif probs:
-                self._final = ("error", "Saved with problems")
+                self._final = ("error", "Saved with problems" if written else "Ended with problems")
+            elif not written:
+                self._final = ("ok", "Ended, no images")
             else:
                 self._final = ("ok", "Saved")
             if self.cfg["display"].get("playback_after_recording"):
-                self.nav.setCurrentRow(self.PAGES.index("Playback"))  # opens the newest recording
+                self.show_page("Playback")  # opens the newest recording
         elif before == "live" and state == "idle":
             self._final = None
             self._clear_name()
             self.recording = ""
+        self._look_for_a_start()
         self._update_header(state)
         if self._new_log_entries() and seen(self.devices):
             self.devices.log.refresh()
@@ -1099,6 +1173,20 @@ class MainWindow(BaseWindow):
                 self.devices.update_status()
         if state == "idle" and before == "starting":
             self._update_timing()
+
+    def _frame_s(self) -> float:
+        """Time from one frame of a channel to the next: the traces count from the first frame, as the stimulation does."""
+        return ((self.engine.job or {}).get("schedule") or self._sched).cycle_s
+
+    def _stim_rows(self) -> list:
+        """The stimulation of this run, on the time axis of the traces."""
+        return rows_of_run(self.engine)
+
+    def _stim_rows_changed(self):
+        try:
+            self.stim_strip.set_rows(self._stim_rows())
+        except Exception as error:  # the display must never stop the acquisition loop
+            self._problem(f"Stimulation below the traces: {error}")
 
     def _draw_traces(self):
         by_slot = getattr(self, "_by_slot", {})

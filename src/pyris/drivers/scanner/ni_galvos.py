@@ -1,0 +1,151 @@
+"""Two galvos and a piezo on one NI board.
+
+One analog output task plays x, y and piezo, one sample per pixel (scan.pixel_waveforms), and repeats it from the memory of the computer. It
+waits for the start of the analog inputs of the same board (drivers/digitizer/ni_analog.py). Both divide the same clock of the board, so
+a pixel of the image stays at its place for as long as the scan runs.
+
+Without a resonant mirror the beam stands still on the sample as soon as the task does. So the shutter opens only when samples go out
+(moving), closes before the task ends, and a board that reports a problem ends the scan.
+
+Not tried on hardware. CHECK on the first setup, with the laser off or blocked:
+- with an oscilloscope at the position outputs of both galvos: do they follow, also in the turns (scan.pixel_us, scan.turn_us)?
+- how late they follow (scan.mirror_lag_us, then Line offset in the window)
+- that the shutter is closed whenever they stand still
+"""
+
+import threading
+
+import numpy as np
+
+from ...engine.config import plays_opto
+from ...engine.device import Wire
+from ...engine.twophoton.devices import do_all
+from ...engine.twophoton.scan import GALVOS, waveforms
+from .ni_resonant import NiResonant, PulseOutput
+
+
+class PixelPulseOutput(PulseOutput):
+    """The TTL input of the opto laser, on a hardware timed digital line with one sample per pixel, clocked by the galvos' samples. The light in
+    the turn of every line needs no counters here."""
+
+    def __init__(self, s, pulses, plan):
+        super().__init__({**s, "line_clock_in": f"/{s['device']}/ao/SampleClock"}, pulses)
+        self.per_line, self.pixel_us = plan.roi[2] + plan.turn_px, plan.pixel_us
+
+    def samples(self, first, end):
+        gate = self.pulses.gate(first - 1, end)[:, None]
+        if self.pulses.turn_us is None:
+            return np.repeat(gate[1:], self.per_line)
+        begin, length = self.pulses.turn_us
+        light = np.zeros(2 * self.per_line, bool)  # it can last beyond the end of its line
+        at = int(np.ceil(begin / self.pixel_us - 1e-6))
+        light[at:int((begin + length) / self.pixel_us + 1e-6)] = True
+        return ((gate[1:] & light[:self.per_line]) | (gate[:-1] & light[self.per_line:])).ravel()
+
+    def start(self):
+        """Armed: the first sample goes out with the first one of the galvos."""
+        import nidaqmx
+        from nidaqmx.constants import AcquisitionType, RegenerationMode
+        rate = self.pulses.line_rate_hz
+        t = nidaqmx.Task()
+        self.tasks.append(t)
+        t.do_channels.add_do_chan(self.line)
+        t.timing.cfg_samp_clk_timing(rate * self.per_line, source=self.clock, sample_mode=AcquisitionType.FINITE,
+                                     samps_per_chan=self.total * self.per_line)
+        room = min(self.total, int(self.AHEAD_S * rate))
+        t.out_stream.output_buf_size = room * self.per_line
+        t.out_stream.regen_mode = RegenerationMode.DONT_ALLOW_REGENERATION
+        self.sent = room
+        t.write(self.samples(0, room), auto_start=False)
+        t.start()
+        self._thread = threading.Thread(target=self._feed, args=(t, max(1, int(self.CHUNK_S * rate))), name="opto pulses", daemon=True)
+        self._thread.start()
+
+
+class NiGalvos(NiResonant):
+    """Shutter, piezo, monitor and the way to stop are those of NiResonant."""
+
+    driver, title = "ni_galvos", "Two galvos on an NI board"
+    mirrors = (GALVOS,)
+    wiring = (
+        Wire("scanner.device", "Name in NI MAX", "board"),
+        Wire("scanner.galvo_x", "Galvo x", "ao"),
+        Wire("scanner.galvo_y", "Galvo y", "ao"),
+        Wire("scanner.shutter_line", "Shutter of the imaging laser", "do", hint="Without a shutter the beam would stand still on the sample between scans"),
+        Wire("scan.pixel_us", "Time for a pixel (µs)", "number", start=True),
+        Wire("scan.turn_us", "Time to turn round at the end of a line (µs)", "number", start=True, hint="What these galvos can do: see their manual"),
+        Wire("scan.mirror_lag_us", "The mirrors follow their voltage after (µs)", "number", start=True, hint="Brings the two scan directions in line"),
+        Wire("scanner.piezo", "Piezo", "ao", needed=False, hint="Without it there are no layers"),
+        Wire("scanner.opto_line", "TTL input of the opto laser", "do_timed", applies=plays_opto),
+        Wire("flicker.line", "Monitor on or dark", "do_timed", needed=False),
+        Wire("flicker.inverted_line", "Monitor on or dark, inverted", "do_timed", needed=False, hint="For a projector"),
+    )
+
+    def open(self):
+        self.check_mirrors()
+        self.need(self.s, "scanner", "device", "galvo_x", "galvo_y", "shutter_line")
+        import nidaqmx.system
+        product = nidaqmx.system.Device(self.s["device"]).product_type
+        self.check_identity(product)
+        self.label = f"NI {product} ({self.s['device']}), two galvos"
+        self.connected = True
+        do_all(self._opto_dark, self.stop)
+
+    def start(self, plan, pulses=None):
+        """Armed: everything moves when the analog inputs start."""
+        import nidaqmx
+        from nidaqmx.constants import AcquisitionType, RegenerationMode
+        if pulses is not None:
+            self.need(self.s, "scanner", "opto_line")
+            if pulses.galvo_v is not None:
+                raise RuntimeError("the scan head of the opto laser has no driver yet (hardware.opto_scan_head)")
+        wave = waveforms(plan, self.s, self.cfg["piezo"])
+        if "piezo" in wave or plan.piezo_v[0]:
+            self.need(self.s, "scanner", "piezo")
+        if self.s["piezo"]:
+            self._put_piezo(float(wave["piezo"][0]) if "piezo" in wave else plan.piezo_v[0])
+        self._volts(["galvo_x", "galvo_y"], [wave["galvo_x"][0], wave["galvo_y"][0]])
+        if "piezo" in wave:
+            self.first_layer_v, self.layered, self.piezo_at = plan.piezo_v[0], True, None
+        t = self.task = nidaqmx.Task()
+        for k, row in wave.items():
+            top = max(1.0, float(np.abs(row).max()))
+            t.ao_channels.add_ao_voltage_chan(self._ao(k), min_val=-top, max_val=top)
+        rate = 1e6 / plan.pixel_us
+        t.timing.cfg_samp_clk_timing(rate, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=len(wave["galvo_x"]))
+        same_rate(t, rate)
+        t.triggers.start_trigger.cfg_dig_edge_start_trig(f"/{self.s['device']}/ai/StartTrigger")
+        t.out_stream.regen_mode = RegenerationMode.ALLOW_REGENERATION
+        t.write(np.stack(list(wave.values())), auto_start=False)
+        if pulses is not None:  # before the galvos, whose samples are its clock
+            self.output = PixelPulseOutput(self.s, pulses, plan)
+            self.output.start()
+        t.start()
+
+    def moving(self):
+        return self.task is not None and self.task.out_stream.total_samp_per_chan_generated > 0
+
+    def resonance(self, is_on):
+        """There is no resonant mirror."""
+
+    def set_flicker(self, mode, times=()):
+        if mode == "flicker":
+            raise RuntimeError("the monitor can only flicker with a resonant mirror")
+        self.monitor.steady(mode != "dark")
+
+    def stop(self):
+        try:
+            if self.output is not None:  # the light first
+                output, self.output = self.output, None
+                output.stop()
+        finally:
+            # the beam moves until the blade is closed: it never stands still on the sample
+            park = float(self.s["galvo_park_v"])
+            do_all(lambda: self.set_shutter(False), self._end_task, lambda: self._volts(["galvo_x", "galvo_y"], [park, park]), self._piezo_back)
+
+
+def same_rate(task, rate):
+    """The board divides its clock by a whole number. A rate that it can only come near to would move the image sideways, a little more in every line."""
+    got = float(task.timing.samp_clk_rate)
+    if abs(got / rate - 1) > 1e-9:
+        raise RuntimeError(f"the board cannot do {rate:g} samples per second, only {got:.10g}: choose another time for a pixel (scan.pixel_us)")

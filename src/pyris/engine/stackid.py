@@ -23,6 +23,7 @@ import threading
 import time
 from pathlib import Path
 
+from .config import resolve_path
 from .savefile import write_text
 
 PER_FOLDER = 1000
@@ -60,6 +61,17 @@ def take(folder, first: int, info: dict | None = None) -> int:
         except OSError:
             pass  # the number is ours all the same; only the note about it is missing
         return number
+
+
+def take_next(cfg: dict, test: bool, info: dict | None = None) -> int:
+    """The next number for a program with these settings. test: not one of the lab's, for simulated devices."""
+    if test:
+        folder = resolve_path(cfg, cfg["test_stack_id_folder"])
+        folder.mkdir(parents=True, exist_ok=True)
+        return take(folder, 1, info)
+    if not str(cfg["stack_id_folder"]).strip():
+        raise RuntimeError("The folder with the stack IDs is not set.")
+    return take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info)
 
 
 def in_time(do, seconds: float = ANSWER_S, what: str = "The folder with the stack IDs",

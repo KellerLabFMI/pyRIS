@@ -17,7 +17,7 @@ from . import tables, theme
 # key: (header, is it a number). Playback only knows when a file was written last, which is not when the recording started.
 COLUMNS = {"name": ("Recording", False), "started": ("Started", True), "saved": ("Saved", True), "duration": ("Duration", True),
            "mouse": ("Mouse ID", False), "channels": ("Channels", False), "frames": ("Frames", True), "status": ("Status", False)}
-STATUS = {"Saved": "ok", "Problem": "error", "Failed": "error", "Recording": "active"}
+STATUS = {"Saved": "ok", "No images": "idle", "Problem": "error", "Failed": "error", "Recording": "active"}
 
 
 def time_words(t: str | float) -> str:

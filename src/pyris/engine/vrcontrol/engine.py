@@ -10,7 +10,7 @@ The time of a perturbation is that of this computer, as in LabVIEW, exact to som
 signal.
 
 Script use:
-    eng = VRControlEngine(load_config("rigs/rig4-vrcontrol/rig.yaml")); eng.wait_ready()
+    eng = VRControlEngine(load_config("rigs/rig4-2p-aux/vrcontrol/rig.yaml")); eng.wait_ready()
     eng.start(); ...; eng.start_playback("S1-T123.lvd"); ...; eng.stop(); eng.shutdown()
 """
 

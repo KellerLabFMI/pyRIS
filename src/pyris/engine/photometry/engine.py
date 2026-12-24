@@ -40,7 +40,7 @@ class PhotometryEngine(AuxRecEngine):
     NO_FAULT = (*AuxRecEngine.NO_FAULT, "lights were off", "lights were switched")  # when the program is closed
     check = staticmethod(check)
 
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict, host=None):
         self.lights = Lights(cfg)
         self._demux: Demultiplexer | None = None
         self._seen: list[deque] = [deque() for _ in cfg["lights"]]  # (sample, volts) of each light
@@ -48,7 +48,7 @@ class PhotometryEngine(AuxRecEngine):
         self._lit: dict = {}  # what the lights are set to, empty: off
         self._switched = 0  # how often
         self._clipped_at = -np.inf
-        super().__init__(cfg)
+        super().__init__(cfg, host)
 
     # ------------------------------------------------------------------ devices
     def _open(self):

@@ -14,6 +14,7 @@ from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.scan import MAX_ZOOM
 from ...engine.twophoton.settings import pmt_name
 from .. import tables, theme
+from ..borders import SIDE, UP, Borders
 from ..detach import seen
 from ..image_panel import ImagePanel
 from .laser_panel import LaserPanel
@@ -103,23 +104,20 @@ class PsfPage(QtWidgets.QWidget):
         self._entries = None
         row = QtWidgets.QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SIZE["gap"])
+        columns = Borders(SIDE, "columns")
+        row.addWidget(columns)
         self.laser = LaserPanel(engine)
         self.stage = StagePanel(engine, problem)
-        row.addWidget(self._column(400, self._build_settings(), self.laser))
-        middle = QtWidgets.QVBoxLayout()
-        middle.setSpacing(SIZE["gap"])
-        row.addLayout(middle, 1)
-        top = QtWidgets.QHBoxLayout()
-        top.setSpacing(SIZE["gap"])
-        middle.addLayout(top, 3)
+        columns.add(self._column(self._build_settings(), self.laser), 400)
+        middle = columns.add(Borders(UP, "rows"), share=1)
+        top = middle.add(Borders(SIDE, "image and result"), share=3)
         self.image = ImagePanel("", (engine.sensor.width, engine.sensor.height), kind="int16")
         self.marks = pg.ScatterPlotItem(size=26, pen=pg.mkPen(theme.current().accent, width=2), brush=None, symbol="o")
         self.image.vb.addItem(self.marks)
-        top.addWidget(self.image, 1)
-        top.addWidget(self._build_result(), 1)
-        middle.addWidget(self._build_log(), 2)
-        row.addWidget(self._column(368, self.stage))
+        top.add(self.image, share=1)
+        top.add(self._build_result(), share=1)
+        middle.add(self._build_log(), share=2)
+        columns.add(self._column(self.stage), 368)
         self._set_channel()
         self._changed()
         self.fill_log()
@@ -135,11 +133,10 @@ class PsfPage(QtWidgets.QWidget):
         self.fill_log(select=d["id"] if d else None)
 
     @staticmethod
-    def _column(width, *panels):
+    def _column(*panels):
         scroll, inside = QtWidgets.QScrollArea(), QtWidgets.QWidget()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setFixedWidth(width)
         scroll.setWidget(inside)
         lay = QtWidgets.QVBoxLayout(inside)
         lay.setContentsMargins(0, 0, 4, 0)

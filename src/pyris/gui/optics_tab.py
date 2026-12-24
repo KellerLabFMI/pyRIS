@@ -14,8 +14,10 @@ from ..engine import optics as om
 from ..engine.config import has_opto, installed_cameras, resolve_path
 from ..engine.timing import channels_from_config
 from . import tables, theme
+from .borders import SIDE, UP, Borders
 from .legend import ToggleLegend
 from .lightpath import LightPathView
+from .reset_view import ResetView
 from .spectrum_view import SpectrumExplorer
 
 TYPES = ["bandpass", "multiband", "longpass", "shortpass", "dichroic", "measured"]
@@ -41,17 +43,16 @@ class OpticsTab(QtWidgets.QWidget):
 
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setMaximumWidth(600)
-        scroll.setMinimumWidth(self.LEFT)
         holder = QtWidgets.QWidget()
         scroll.setWidget(holder)
         left = QtWidgets.QVBoxLayout(holder)
         left.setContentsMargins(0, 0, 4, 0)
         left.setSpacing(8)
-        lay.addWidget(scroll)
+        columns.add(scroll, self.LEFT)
 
         # --- microscope
         p = theme.Panel("Microscope")
@@ -113,16 +114,18 @@ class OpticsTab(QtWidgets.QWidget):
         left.addStretch(1)
 
         # --- right: spectra and assessment
-        right = QtWidgets.QWidget()
-        rl = QtWidgets.QVBoxLayout(right)
+        rows = columns.add(Borders(UP, "rows"), share=1)
+        upper = rows.add(QtWidgets.QWidget(), share=3)
+        rl = QtWidgets.QVBoxLayout(upper)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(8)
         self.plot = pg.PlotWidget()
         self.plot.setLabel("bottom", "wavelength (nm)")
         self.plot.setLabel("left", "relative")
-        self.plot.setXRange(*self.PLOT_NM)
-        self.plot.setYRange(0, 1.05)
         self.plot.setMouseEnabled(y=False)
+        self.reset = ResetView(self._whole)
+        self.reset.add(self.plot)
+        self._whole()
         self.legend = ToggleLegend(self.plot)
         self.view_bar = QtWidgets.QTabBar()
         self.view_bar.setDrawBase(False)
@@ -166,7 +169,7 @@ class OpticsTab(QtWidgets.QWidget):
         self.view_bar.currentChanged.connect(self.view_stack.setCurrentIndex)
         self._explorer_seeded = False
         rl.addWidget(self.view_bar)
-        rl.addWidget(self.view_stack, 3)
+        rl.addWidget(self.view_stack, 1)
         p = theme.Panel("Assessment of the current channels")
         av = theme.body_layout(p)
         self.report = theme.StatusList()
@@ -174,8 +177,7 @@ class OpticsTab(QtWidgets.QWidget):
         rs.setWidgetResizable(True)
         rs.setWidget(self.report)
         av.addWidget(rs)
-        rl.addWidget(p, 2)
-        lay.addWidget(right, 1)
+        rows.add(p, share=2)
 
         self._fill_scopes()
 
@@ -648,6 +650,11 @@ class OpticsTab(QtWidgets.QWidget):
 
     def show_view(self, index):
         self.view_bar.setCurrentIndex(index)
+
+    def _whole(self):
+        """All wavelengths of the plot of the channels."""
+        self.plot.setXRange(*self.PLOT_NM)
+        self.plot.setYRange(0, 1.05)
 
     def refresh(self, errors=()):
         """errors: of what was just typed; they are shown above the assessment."""

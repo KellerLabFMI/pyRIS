@@ -22,8 +22,10 @@ from ...engine.vrcontrol.settings import LONGEST_S, check
 from ...engine.vrcontrol.signals import LIMIT_V
 from .. import theme
 from ..base_window import BaseWindow
+from ..borders import SIDE, Borders
 from ..devices_page import _Card
 from ..settings_page import SettingsPage
+from ..vr.page import problem_to_host, tell_host
 from .ball_dialog import BallDialog
 from .settings import sections
 
@@ -114,9 +116,9 @@ class DevicesPage(QtWidgets.QWidget):
         self.engine, cfg = engine, engine.cfg
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(SIZE["gap"])
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
         p = theme.Panel("Devices")
-        p.setFixedWidth(520)
         v = theme.body_layout(p)
         o = cfg["outputs"]
         lines = ", ".join(str(o[k]) for k in (*SHOWN, "running_playback") if o[k])
@@ -131,13 +133,13 @@ class DevicesPage(QtWidgets.QWidget):
         self.connect_btn.clicked.connect(engine.connect)
         v.addWidget(self.connect_btn, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         v.addStretch(1)
-        lay.addWidget(p)
+        columns.add(p, 520)
         p = theme.Panel("Log")
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         set_kind(self.log, "log")
         theme.body_layout(p).addWidget(self.log)
-        lay.addWidget(p, 1)
+        columns.add(p, share=1)
         self._n = 0
 
     def update_status(self):
@@ -156,10 +158,11 @@ class DevicesPage(QtWidgets.QWidget):
 
 
 class VRControlWindow(BaseWindow):
+    IN_WORDS = "Ball"  # in the top bar of the window that this is a page of
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
 
-    def __init__(self, engine):
-        super().__init__(engine)
+    def __init__(self, engine, host=None):
+        super().__init__(engine, host)
         self._t0 = None  # when the outputs began
         self._loaded = None  # of a recording that is being read: {"data": ...} or {"error": ...} once it is done
         self.rec_btn.setText("Feedback")
@@ -173,29 +176,25 @@ class VRControlWindow(BaseWindow):
         self.stop_btn.setToolTip("All outputs go to 0 V")
         self.snap_btn.hide()
 
-        page = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SIZE["gap"])
+        page = Borders(SIDE, "columns")
         self.pages.addWidget(page)
         left = QtWidgets.QWidget()
-        left.setFixedWidth(440)
         self.left = QtWidgets.QVBoxLayout(left)
         self.left.setContentsMargins(0, 0, 0, 0)
         self.left.setSpacing(SIZE["gap"])
-        row.addWidget(left)
+        page.add(left, 440)
         self._build_feedback()
         self._build_perturbation()
         self._build_playback()
         self.left.addStretch(1)
         self.signals = Signals(engine)
-        row.addWidget(self.signals, 1)
+        page.add(self.signals, share=1)
 
         self.devices = DevicesPage(engine)
         self.settings = SettingsPage(engine, sections=sections(self.cfg), check=check)
         self.pages.addWidget(self.devices)
         self.pages.addWidget(self.settings)
-        self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.page_list.opened.connect(self.pages.setCurrentIndex)
         self.outer.addWidget(self._build_footer())
         self._start()
         self._tick()  # the buttons are right from the start
@@ -360,12 +359,17 @@ class VRControlWindow(BaseWindow):
         except (ValueError, RuntimeError) as error:
             self._problem(error)
 
-    def may_close(self, recording_asked=False) -> bool:
-        if self.engine.state == "live" and not recording_asked:
-            if QtWidgets.QMessageBox.question(self, "VR controller", "The controller is running. Stop it and quit? The virtual "
-                                              "reality then stands still.") != QtWidgets.QMessageBox.StandardButton.Yes:
-                return False
-        return super().may_close(recording_asked)
+    def running_words(self):
+        if self.engine.state == "live":
+            return "VR controller", "The controller is running. Stop it? The virtual reality then stands still."
+
+    def _show_state(self, kind: str, words: str) -> None:
+        super()._show_state(kind, words)
+        tell_host(self, kind, words)
+
+    def _problem(self, message):
+        super()._problem(message)
+        problem_to_host(self, message)
 
     # ------------------------------------------------------------------ display
     def _build_footer(self):

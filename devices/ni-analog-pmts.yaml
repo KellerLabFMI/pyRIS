@@ -1,0 +1,6 @@
+name: Analog inputs of the galvos' NI board
+what: Reads the PMTs of a two-photon microscope with two galvos, on the NI board that moves these
+kind: digitizer
+driver: ni_analog
+automatic: false  # used only where a rig file names it
+settings: {}

@@ -1,0 +1,46 @@
+# Setup rig4-ephys: patch clamp in the mouse under the two-photon microscope of rig 4 (rig4-2p), with the virtual reality of rig4-2p-aux in
+# closed loop. It is meant for the auxiliary computer, beside rig4-2p-aux, with an NI board of its own.
+# It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/ephys/settings.py; what is not said here has its value there.
+rig:
+  title: Electrophysiology of rig 4
+  engine: ephys
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  patch: ni
+  amplifier: multiclamp-700b  # tells mode, gains and the sensitivity of the command itself. none: enter them below
+  manipulator: mini-25-sm5
+
+# current_stack_id_file, stack_id_folder: paths in the lab's network, so they are in the lab's private settings, not here.
+
+patch:
+  device: ""  # not known yet. Not the board of rig4-2p-aux: a board has only one clock for its inputs
+  sample_rate_hz: 20000  # as the LabVIEW program
+  terminal: DIFF
+
+manipulator:
+  com_port: ""  # not known yet, nor which number each axis has in the control box and which way it counts
+  goes_in_with: approach
+
+amplifier:
+  primary: ai0  # its outputs, as they are wired to the board
+  secondary: ai1
+  channel: 1
+
+# null: told by the amplifier
+channels:
+  - {name: Vm, input: ai0, units: mV, per_volt: null, gain: 1.0}
+  - {name: Im, input: ai1, units: pA, per_volt: null, gain: 1.0}
+  - {name: Command, input: _ao0_vs_aognd, units: V, per_volt: 1.0, gain: 1.0}
+  - {name: start trigger, input: ai2, units: V, per_volt: 1.0, gain: 1.0}
+  - {name: Running, input: ai3, units: V, per_volt: 1.0, gain: 1.0}  # copies of the signals of the VR controller of rig4-2p-aux
+  - {name: VisualFlow, input: ai4, units: V, per_volt: 1.0, gain: 1.0}
+  - {name: Perturbation, input: ai5, units: V, per_volt: 1.0, gain: 1.0}
+  - {name: Opto, input: ai6, units: V, per_volt: 1.0, gain: 1.0}  # copy of the pulse output below
+
+command:
+  output: ao0
+  pa_per_v: null
+  mv_per_v: null

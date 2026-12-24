@@ -9,6 +9,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine import optics as om
 from . import theme
+from .reset_view import ResetView
 from .legend import ToggleLegend
 
 FLOOR = 1e-7
@@ -69,6 +70,8 @@ class SpectrumExplorer(QtWidgets.QWidget):
         self.plot.setLabel("bottom", "wavelength (nm)")
         self.plot.setXRange(*self.PLOT_NM)
         self.legend = ToggleLegend(self.plot)
+        self.reset = ResetView(self._whole)
+        self.reset.add(self.plot)
         right.addWidget(self.plot, 1)
         self.readout = QtWidgets.QLabel("Move the cursor over the plot to read values.")
         self.readout.setWordWrap(True)
@@ -286,11 +289,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
                 self.plot.plot(om.WL, yy, pen=pen, name=name, **kw)
                 self._visible.append((name, y, color))
         self.plot.getPlotItem().vb.disableAutoRange()
-        self.plot.setXRange(*self.PLOT_NM, padding=0)
-        if log:
-            self.plot.setYRange(np.log10(FLOOR), 0.05, padding=0)
-        else:
-            self.plot.setYRange(0, 1.05, padding=0)
+        self.reset.reset()
         if not self._checked_order:
             self.readout.setText("Tick spectra on the left to overlay them.")
         else:
@@ -298,6 +297,10 @@ class SpectrumExplorer(QtWidgets.QWidget):
                                  "emission solid, opsins dotted, reflection of a dichroic dashed. "
                                  "Click a name in the legend to hide or show its curve. "
                                  "Move the cursor over the plot to read values.")
+
+    def _whole(self):
+        self.plot.setXRange(*self.PLOT_NM, padding=0)
+        self.plot.setYRange(*((np.log10(FLOOR), 0.05) if self.log.isChecked() else (0, 1.05)), padding=0)
 
     def _mouse(self, evt):
         pos = evt[0]

@@ -1,0 +1,453 @@
+"""The Stim page: all stimulation of a setup, in every window that has some.
+
+On the left the modules (engine/stim/modules.py). The button with the name only shows the module; it is lit while the experiment uses it. The button
+beside it uses the module or leaves it out. On the right the shown one: its times, its lines, arming, and below them the pulses of all modules that
+are used. A module that has a page of its own (opto on an
+imaging computer) is shown with that. At the bottom is how exactly the shown module is timed (stim_timing.py). Of a module whose line is on another computer there are no controls here, only where they are.
+"""
+
+from __future__ import annotations
+
+import pyqtgraph as pg
+from PySide6 import QtCore, QtWidgets
+
+from labstyle import SIZE, set_kind
+
+from ..engine.stim.control import PLACES
+from ..engine.stim.modules import MODULES
+from ..engine.stim.rows import Row, line_name, source_nm
+from . import theme
+from .borders import SIDE, Borders
+from .detach import seen
+from .reset_view import ResetView
+from .stim_generator import ArmRow, GeneratorView, number_box
+from .stim_timing import TimingBar
+from .stim_trace import draw
+
+
+class ModuleView(QtWidgets.QWidget):
+    """Times, lines and arming of one module."""
+    changed = QtCore.Signal()
+
+    def __init__(self, stim, key: str):
+        super().__init__()
+        self.stim, self.key, self.module = stim, key, stim.modules[key]
+        m = self.module
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+
+        # ---- what it gives, or where it is controlled
+        panel = theme.Panel(m.name)
+        lay.addWidget(panel, 3)
+        self.elsewhere = theme.Status()
+        panel.body.addWidget(self.elsewhere)
+        self.controls = QtWidgets.QWidget()
+        panel.body.addWidget(self.controls)
+        panel.body.addStretch(1)
+        v = QtWidgets.QVBoxLayout(self.controls)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(SIZE["gap"])
+        v.addWidget(theme.label(m.about, wrap=True))
+        self.fields = grid = QtWidgets.QGridLayout()
+        grid.setSpacing(SIZE["gap"])
+        self.boxes, self.form = {}, {}
+        self._needs = None
+        for f in m.fields:
+            box = self._choice(f) if f.choices else self._text(f) if f.text else number_box(f)
+            if f.key == "pulse_ms":
+                box.setSpecialValueText("Not entered")
+            if not f.choices and not f.text:
+                box.valueChanged.connect(lambda value, k=f.key: self._changed(k, value))
+            if f.key == "cm_per_v":
+                box.setSpecialValueText("Not entered")
+            self.boxes[f.key], self.form[f.key] = box, theme.form_field(f.name, box)
+        for c in range(4):
+            grid.setColumnStretch(c, 1)
+        v.addLayout(grid)
+        self.arm = ArmRow(stim, self._do)
+        self.status, self.arm_btn, self.disarm_btn, self.stop_btn = self.arm.status, self.arm.arm_btn, self.arm.disarm_btn, self.arm.stop_btn
+        v.addWidget(self.arm)
+
+        # ---- where its lines are
+        self.wiring = theme.Panel("Lines")
+        lay.addWidget(self.wiring, 2)
+        b = self.wiring.body
+        self.place = QtWidgets.QComboBox()
+        for where, words in PLACES.items():
+            self.place.addItem(words[4].upper() + words[5:] + (" (this one)" if where == stim.here else ""), where)
+        self.place.setToolTip("The computer whose board has the lines. Only the program on that computer controls this stimulation")
+        self.place_field = theme.form_field("The lines are on", self.place)
+        self.place_field.setVisible(key != "opto")
+        b.addWidget(self.place_field)
+        self.edits = {}
+        self.line_fields = QtWidgets.QWidget()
+        fields = QtWidgets.QVBoxLayout(self.line_fields)
+        fields.setContentsMargins(0, 0, 0, 0)
+        fields.setSpacing(SIZE["gap"])
+        for signal, words in m.signals.items():
+            e = self.edits[signal] = QtWidgets.QLineEdit()
+            e.setPlaceholderText("not set, for example " + ("port0/line8" if stim.here == "imaging" else "Dev4/ao14" if m.board == "sound_out" else "Dev1/port0/line8 or Dev1/ao3"))
+            e.textEdited.connect(lambda _: self._edited())
+            fields.addWidget(theme.form_field(words, e))
+        b.addWidget(self.line_fields)
+        self.wiring_note = theme.Status()
+        self.cancel_btn, self.apply_btn = QtWidgets.QPushButton("Cancel"), QtWidgets.QPushButton("Apply")
+        self.cancel_btn.clicked.connect(self.load)
+        self.apply_btn.clicked.connect(self._apply)
+        b.addLayout(theme.side_by_side((self.wiring_note, 1), (self.cancel_btn, 0), (self.apply_btn, 0)))
+        b.addStretch(1)
+        self.place.activated.connect(lambda _: self._moved())
+        self.load()
+
+    def _choice(self, f):
+        box = QtWidgets.QComboBox()
+        for value, words in f.choices.items():
+            box.addItem(words, value)
+        box.setToolTip(f.tip)
+        box.activated.connect(lambda _: self._changed(f.key, box.currentData()))
+        return box
+
+    def _text(self, f):
+        box = QtWidgets.QLineEdit()
+        box.setToolTip(f.tip)
+        box.setPlaceholderText("Not entered")
+        box.editingFinished.connect(lambda: box.text() != str(self.stim.settings(self.key)[f.key]) and self._changed(f.key, box.text().strip()))
+        return box
+
+    def _show_fields(self, needs) -> None:
+        """Only the settings that count, without gaps."""
+        if needs != self._needs:
+            self._needs = needs
+            shown = [k for k in self.form if k in needs]
+            for w in self.form.values():
+                self.fields.removeWidget(w)
+                w.hide()
+            n = 0
+            for k in shown:
+                wide = 2 if isinstance(self.boxes[k], QtWidgets.QLineEdit) else 1
+                n += n % 4 == 3 and wide == 2  # it does not fit into this row
+                self.fields.addWidget(self.form[k], n // 4, n % 4, 1, wide)
+                self.form[k].show()
+                n += wide
+
+    # ------------------------------------------------------------------ lines
+    def load(self) -> None:
+        """As they are set."""
+        self.place.setCurrentIndex(self.place.findData(self.stim.place(self.key)))
+        lines = self.stim.lines(self.key)
+        for signal, e in self.edits.items():
+            e.setText(lines.get(signal, ""))
+        self.wiring_note.clear()
+        self._edited()
+
+    def _moved(self):
+        """A line of one computer means nothing on the other one."""
+        back = self.place.currentData() == self.stim.place(self.key)
+        lines = self.stim.lines(self.key) if back else {}
+        for signal, e in self.edits.items():
+            e.setText(lines.get(signal, ""))
+        self._edited()
+
+    def _edited(self):
+        place, lines = self.place.currentData(), self.stim.lines(self.key)
+        new = place != self.stim.place(self.key) or any(e.text().strip() != lines.get(s, "") for s, e in self.edits.items())
+        self.line_fields.setVisible(place == self.stim.here)
+        for b in (self.cancel_btn, self.apply_btn):
+            b.setVisible(new)
+
+    def _apply(self):
+        try:
+            self.stim.set_lines(self.key, self.place.currentData(), **{s: e.text() for s, e in self.edits.items()})
+        except Exception as error:
+            self.wiring_note.set("error", str(error))
+            return
+        self.load()
+        self.changed.emit()
+
+    # ------------------------------------------------------------------ times and arming
+    def _changed(self, key, value):
+        self._do(self.stim.change, self.key, **{key: value})
+
+    def _do(self, what, /, *args, **kw):
+        try:
+            what(*args, **kw)
+            self._refused = ""
+        except Exception as error:
+            self._refused = str(error)
+        self.changed.emit()
+
+    _refused = ""
+
+    def refresh(self) -> None:
+        s, key = self.stim, self.key
+        here, armed, busy = s.is_here(key), key in s.armed, s.busy()
+        self.controls.setVisible(here)
+        self.elsewhere.setVisible(not here)
+        if not here:
+            where, lines = PLACES[s.place(key)], s.lines(key)
+            text = f"The {self.module.name} line is on {where}: control it there."
+            if lines and s.here == "imaging":
+                text += " " + ", ".join(f"{self.module.signals[k]} {line}" for k, line in lines.items()) + " of that computer."
+            self.elsewhere.set("idle", text + (" To change this: Settings, General." if key == "opto" else ""))
+        self.wiring.setVisible(here or key != "opto")
+        self._show_fields(self.module.needs(s.settings(key), s.lines(key)))
+        for k, value in s.settings(key).items():
+            box = self.boxes[k]
+            box.blockSignals(True)
+            if isinstance(box, QtWidgets.QComboBox):
+                box.setCurrentIndex(box.findData(value))
+            elif isinstance(box, QtWidgets.QLineEdit):
+                if not box.hasFocus():
+                    box.setText(str(value))
+            else:
+                box.setValue(int(value) if isinstance(box, QtWidgets.QSpinBox) else float(value))
+            box.blockSignals(False)
+            box.setEnabled(not armed and not busy)
+        if self.apply_btn.isHidden():  # nothing half typed
+            self.load()
+        for w in (self.place, *self.edits.values(), self.apply_btn):
+            w.setEnabled(not busy)
+        self.arm.refresh(key, self._refused)
+
+
+class StimPage(QtWidgets.QWidget):
+    """Its contents are made when it is opened for the first time: most windows have this page, and it would make each of them open later."""
+    parts_made = QtCore.Signal()
+
+    def __init__(self, engine, views: dict | None = None, panels=(), stim=None):
+        """views: module -> widget that is shown for it when it is controlled by this program, in place of the common one.
+        panels: (widget, modules): a device that belongs to these modules, such as a micromanipulator. It is on the right while one of them
+        is shown, wherever their lines are, and also while they are not used: an electrode is placed before the experiment.
+        stim: in place of engine.stim (engine/stim/joined.py)."""
+        super().__init__()
+        self.engine, self.stim = engine, stim or engine.stim
+        self.own = {k: w for k, w in (views or {}).items() if w is not None}
+        self.shown = ""
+        self._shown = None
+        self.made = False
+        self.keys = self.stim.keys()
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.columns = Borders(SIDE, "columns")
+        lay.addWidget(self.columns)
+        self.stack = QtWidgets.QStackedWidget()
+        for w in self.own.values():
+            self.stack.addWidget(w)
+        self.right = QtWidgets.QVBoxLayout(self.columns.add(QtWidgets.QWidget(), share=1))
+        self.right.setContentsMargins(0, 0, 0, 0)
+        self.right.setSpacing(SIZE["gap"])
+        self.right.addWidget(self.stack, 1)
+        self.panels = [(w, tuple(modules)) for w, modules in panels if w is not None]
+        for w, modules in self.panels:
+            unknown = set(modules) - set(self.stim.modules)
+            if unknown:
+                raise ValueError(f"There is no module {', '.join(sorted(unknown))}.")
+            self.columns.add(w)
+
+    def setVisible(self, on: bool) -> None:
+        if on:
+            self.make()  # before it is on the screen
+        super().setVisible(on)
+
+    def make(self) -> None:
+        """The list, the modules and the plot, if they are not there yet. Also called by the Detacher (gui/detach.py)."""
+        if self.made:
+            return
+        self.made = True
+        self.list_panel = theme.Panel("Modules")
+        self.about = theme.label("Press a name to look at a module, and Use to add it to this experiment. Used modules are lit.", wrap=True)
+        self.list_panel.body.addWidget(self.about)
+        grid = self.grid = QtWidgets.QGridLayout()
+        grid.setVerticalSpacing(4)
+        self._list_modules()
+        self.list_panel.body.addLayout(grid)
+        self.new_btn = QtWidgets.QPushButton("New module")
+        self.new_btn.setToolTip("Make a module of your own: a name, a digital or analog output, and a function generator for its pulses")
+        self.new_btn.clicked.connect(self.new_module)
+        self.no_new = theme.label("", wrap=True)
+        self.list_panel.body.addWidget(self.new_btn)
+        self.list_panel.body.addWidget(self.no_new)
+        self.list_panel.body.addStretch(1)
+        self.columns.add(self.list_panel, 300, at=0)
+
+        common = QtWidgets.QWidget()
+        right = QtWidgets.QVBoxLayout(common)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(SIZE["gap"])
+        self.views = {k: ModuleView(self.stim, k) for k in self.keys if k not in self.own and k in MODULES}
+        self.common_stack = QtWidgets.QStackedWidget()
+        self.common_stack.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Maximum)
+        for v in self.views.values():
+            v.changed.connect(self.refresh)
+            self.common_stack.addWidget(v)
+        self.generator = GeneratorView(self.stim)  # of all modules that were made here
+        self.generator.changed.connect(self.refresh)
+        self.generator.removed.connect(lambda _: self._modules_changed(self.keys[0]))
+        self.common_stack.addWidget(self.generator)
+        right.addWidget(self.common_stack)
+        self.plan = theme.Panel("Pulses of all used modules")
+        self.plot = pg.PlotWidget()
+        self.plot.setLabel("bottom", "Time from the start of the recording (s)")
+        self.plot.setMouseEnabled(x=True, y=False)
+        self.plot.setMenuEnabled(False)
+        self._end = 1.0
+        self.reset = ResetView(lambda: self.plot.setXRange(0, self._end, padding=0))
+        self.reset.add(self.plot)
+        self.plan.body.addWidget(self.plot, 1)
+        right.addWidget(self.plan, 1)
+        self.space = QtWidgets.QWidget()  # in its place while no module is used
+        right.addWidget(self.space, 1)
+        self.stack.insertWidget(0, common)
+        self.timing = TimingBar(self.stim)
+        self.timing.changed.connect(self.refresh)
+        self.right.addWidget(self.timing)
+        self.select(self.keys[0])
+        self.refresh()
+        self.parts_made.emit()
+
+    def _list_modules(self) -> None:
+        """A button and the state of each module. Anew after a user made or deleted one."""
+        while self.grid.count():
+            w = self.grid.takeAt(0).widget()
+            w.hide()
+            w.deleteLater()
+        self.keys = self.stim.keys()
+        self.buttons, self.use_btns, self.states = {}, {}, {}
+        self.grid.setColumnStretch(0, 1)
+        for r, key in enumerate(self.keys):
+            button, use = QtWidgets.QPushButton(), QtWidgets.QPushButton()
+            button.clicked.connect(lambda _, k=key: self.select(k))
+            use.clicked.connect(lambda _, k=key: self._use(k))
+            self.buttons[key], self.use_btns[key], self.states[key] = button, use, theme.Status(short=True)
+            self.grid.addWidget(button, 3 * r, 0)
+            self.grid.addWidget(use, 3 * r, 1)
+            self.grid.addWidget(self.states[key], 3 * r + 1, 0, 1, 2)
+            self.grid.setRowMinimumHeight(3 * r + 2, SIZE["gap"])
+
+    def _modules_changed(self, show: str) -> None:
+        self._list_modules()
+        self.shown = show
+        self.refresh()
+        self.select(show)
+
+    def new_module(self) -> None:
+        self.make()
+        try:
+            key = self.stim.create()
+        except Exception as error:
+            self.no_new.setText(str(error))
+            return
+        self._modules_changed(key)
+        self.generator.name.setFocus()
+        self.generator.name.selectAll()
+
+    # ------------------------------------------------------------------ choice
+    def select(self, key: str) -> None:
+        """Show this module on the right. Nothing is used, left out or disarmed by looking at it."""
+        self.make()
+        self.shown = key
+        self._mark()
+        for w, modules in self.panels:
+            w.setVisible(key in modules)
+        if key in self.own:
+            self.stack.setCurrentWidget(self.own[key])
+        else:
+            self.stack.setCurrentIndex(0)
+            shown = self.views.get(key, self.generator)
+            if shown is self.generator:
+                self.generator.show_module(key)
+            self.common_stack.setCurrentWidget(shown)
+            for v in (*self.views.values(), self.generator):  # the page is as high as the module that is shown
+                ignored = QtWidgets.QSizePolicy.Policy.Preferred if v is shown else QtWidgets.QSizePolicy.Policy.Ignored
+                v.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, ignored)
+            self._draw()
+        self.timing.refresh(key)
+
+    def _use(self, key: str) -> None:
+        """Use this module, and show it to be set; or leave it out."""
+        on = not self.stim.uses(key)
+        try:
+            self.stim.use(key, on)
+        except Exception as error:
+            self.refresh()
+            self.states[key].set("error", str(error))
+            return
+        if on:
+            self.select(key)
+        self.refresh()
+
+    def _mark(self):
+        """Lit: used. The arrow points to the module that is shown."""
+        s = self.stim
+        for key, b in self.buttons.items():
+            name, used, use = s.modules[key].name, s.uses(key), self.use_btns[key]
+            set_kind(b, "primary" if used else "")
+            b.setText(f"{name}  \u203a" if key == self.shown else name)
+            b.setToolTip(f"Show {name}. This does not change whether the experiment uses it")
+            use.setText("Leave out" if used else "Use")
+            use.setToolTip(f"Leave {name} out of this experiment" if used else f"Use {name} in this experiment")
+            use.setVisible(s.is_here(key))
+            use.setEnabled(not s.busy())
+
+    # ------------------------------------------------------------------ display
+    def update_state(self) -> None:
+        """Called again and again; draws only after a change."""
+        if seen(self):
+            s = self.stim
+            s.look_around()
+            now = repr((s.settings(self.shown) if self.shown else "", self.engine.state, s.rate(), sorted(s.armed), s.busy(),
+                        [(p.cfg["stim"], p.cfg["stim_lines"]) for p in s.parts],
+                        [s.state(k) for k in self.keys if k in s.armed or s.own_page(k)]))
+            if now != self._shown:
+                self.refresh()
+                self._shown = now
+
+    def refresh(self) -> None:
+        if not self.made:
+            return
+        s = self.stim
+        self._mark()
+        for key in self.keys:
+            self.states[key].set(*s.state(key))
+        self.about.setVisible(any(map(s.is_here, self.keys)))
+        for key, w in self.own.items():
+            w.setEnabled(s.uses(key))
+        for v in self.views.values():
+            v.refresh()
+        if self.generator.key:
+            self.generator.refresh()
+        if self.shown in self.keys:
+            self.timing.refresh(self.shown)
+        why = s.own_refused()
+        self.new_btn.setVisible(not why)
+        self.new_btn.setEnabled(not s.busy())
+        self.no_new.setVisible(bool(why))
+        self.no_new.setText(why)
+        self._draw()
+
+    def _pulses(self, key) -> list[Row]:
+        m = self.stim.modules[key]
+        if key in self.own:
+            give = getattr(self.own[key], "pulses", None)
+            return [Row(m.name, *give(), nm=source_nm(self.engine.cfg, key, m.name))] if give else []
+        rate, lines, forms = self.stim.rate(), self.stim.lines(key), m.forms(self.stim.settings(key))
+        return [Row(line_name(m, signal), on / rate, off / rate, forms.get(signal, ()), source_nm(self.engine.cfg, key, m.name))
+                for signal, (on, off) in self.stim.edges(key).items() if signal == "trigger" or signal in lines]
+
+    def _draw(self) -> None:
+        keys = self.stim.chosen()
+        used = list(keys)
+        if self.shown in self.keys and self.shown not in (*used, *self.own) and self.stim.is_here(self.shown):
+            keys.append(self.shown)  # what is set is seen before it is used
+        rows = [row if key in used else row._replace(name=f"{row.name} (not used)") for key in keys for row in self._pulses(key) if len(row.on)]
+        known = any(not self.stim.modules[k].on_events(self.stim.settings(k)) for k in keys)  # light at events is not known before
+        self.plan.setVisible(known)
+        self.space.setVisible(not known)
+        axis = self.plot.getAxis("left")
+        axis.setTicks([[(-k - 0.6, row.name) for k, row in enumerate(rows)]])
+        end = max([1.0, *(float(row.off[-1]) for row in rows)]) * 1.02
+        draw(self.plot, rows, 0.0, end)
+        self._end = end
+        if not self.reset.changed:  # a zoom stays while the pulses are edited
+            self.reset.reset()
