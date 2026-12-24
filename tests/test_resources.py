@@ -261,7 +261,7 @@ def test_every_kind_of_window_has_it_once(app, rig, monkeypatch, tmp_path):
             time.sleep(0.01)
         assert [b for b in w.findChildren(ResourcesBar) if b.isVisible()] == [w.resources]
         assert "%" in w.resources.values["CPU"][0].text() and w.resources.toolTip().startswith("The part of pyRIS")
-        assert (("Disk free", "Disk write") in w.resources._wanted) == (not rig.endswith(("vrcontrol", "vr")))
+        assert (("Disk free", "Disk write") in w.resources._wanted) == (not rig.endswith(("vrcontrol", "-vr")))
     finally:
         for t in timers:
             t.stop()
