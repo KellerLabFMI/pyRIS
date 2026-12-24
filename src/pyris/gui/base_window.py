@@ -17,12 +17,13 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import fixed_settings
 from ..engine import journal, profiles
 from ..engine.config import rig_name
-from ..engine.files import records_folder, stack_id_of
+from ..engine.files import recording_folders, records_folder, stack_id_of
 from ..engine.pace import Pace
 from ..engine.shutdown import Checklist
 from .detach import Detacher
 from .devices_page import StopDialog
 from .profile_dialog import ProfileDialog, ask_name
+from .resources_bar import ResourcesBar
 from .session_page import details_on
 from .shutdown_panel import shut_down
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
@@ -254,6 +255,9 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.counter = theme.label("", "numbers")
         lay.addWidget(self.counter)
         lay.addStretch(1)
+        self.resources = ResourcesBar(lambda: recording_folders(self.cfg) if self.cfg.get("save_folder") else [])
+        lay.addWidget(self.resources)
+        lay.addSpacing(SIZE["padding"])
         lay.addWidget(theme.label("Profile"))
         self.profile_btn = QtWidgets.QPushButton()
         self.profile_btn.setToolTip("Save all settings under a name, or change to the settings of another profile")

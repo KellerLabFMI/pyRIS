@@ -254,6 +254,9 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
 
 - **Top bar**: what the program is doing, in words: "Idle", "Live, not saving", "Recording" with the
   file name and a counter of saved frames that goes up, then "Saved" or "Saved with N frames lost".
+  On the right how busy the computer is: CPU and RAM in %, each for pyRIS and in brackets for the whole computer, how full the swap (page
+  file) is, MB/s written by pyRIS and in brackets in all to the drive of the save folder, and the space left there. Rest the mouse on it
+  for more. CPU is of all cores together, as in the Task Manager under Details.
 - **Problem strip**: every error and every data problem (lost frames, a refused start, a device
   error, settings that could not be saved) appears here in red and stays until you press Acknowledge. Red is used for
   nothing else.
