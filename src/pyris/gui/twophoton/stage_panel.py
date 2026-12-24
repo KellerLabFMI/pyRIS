@@ -341,6 +341,8 @@ class StagePanel(theme.Panel):
 class LocationsPanel(theme.Panel):
     edited = QtCore.Signal()  # a location of this setup is new, renamed or gone
     show_place = QtCore.Signal(object)  # ROIs and reference image of a place of the mouse
+    compare = QtCore.Signal(object)  # only the reference image of a place, to compare it with the live one
+    arrived = QtCore.Signal()  # at the place of a go-to, where the images are to be compared
 
     def __init__(self, engine, problem, images=dict):
         super().__init__("Saved locations")
@@ -391,7 +393,26 @@ class LocationsPanel(theme.Panel):
         self.delete.setAccessibleName("Delete location")
         self.delete.clicked.connect(self._delete)
         v.addLayout(theme.side_by_side((self.save, 1), (self.go, 1), (self.go_z, 1), (self.delete, 0)))
+        self.look = QtWidgets.QPushButton("Compare")
+        self.look.setIcon(theme.own_icon("overlay"))
+        self.look.clicked.connect(lambda: self.compare.emit(self.place()))
+        self.check = QtWidgets.QCheckBox("Check after Go to")
+        self.check.setToolTip("After Go to, compare the live image with the reference image of that location, as Measure shift does, and show how "
+                              "far it is off. The stage moves in fine z during this and returns. Starts Live if it is off.")
+        self.check.setChecked(bool(engine.cfg["display"]["check_after_go_to"]))
+        self.check.toggled.connect(lambda on: engine.cfg["display"].update(check_after_go_to=on))
+        self._going = None  # the place it is on the way to, to be checked there
+        v.addLayout(theme.side_by_side((self.look, 1), (self.check, 2)))
         self.fill()
+
+    def place(self):
+        """The selected one."""
+        i = self.selected()
+        return self.map.locations[i] if i is not None and i < len(self.map.locations) else None
+
+    @staticmethod
+    def has_image(place) -> bool:
+        return bool(place is not None and (place.kept.get("reference") or place.kept.get("file")))
 
     def selected(self):
         rows = self.table.selectionModel().selectedRows()
@@ -428,12 +449,14 @@ class LocationsPanel(theme.Panel):
         return e.map if self.own else StageMap(None, e.map.origin, e.finder.places())
 
     def file_loaded(self):
-        """Another file, or its reference was found."""
+        """Another file or reference, or it was found. The selected location stays selected."""
+        before = self.place()
         self.source.setItemText(0, f"Of {self.engine.mouse.mouse or 'this setup'}")
         there = bool(self.engine.finder.places())
         self.source.setVisible(there)
         self.source.setCurrentIndex(1 if there else 0)
-        self.fill()
+        names = [x.name for x in self._map().locations]
+        self.fill(select=names.index(before.name) if before is not None and before.name in names else None)
 
     def _save(self):
         """In the list of a file: its selected place, or all of them, become locations of this setup."""
@@ -474,6 +497,20 @@ class LocationsPanel(theme.Panel):
                 return self.problem(str(error))
         if self.own and mouse.mouse and not only_z:
             self.show_place.emit(place)
+        self._going = None
+        if self.check.isChecked() and not only_z and not self._held() and self.has_image(place):
+            if not self.own:
+                self.compare.emit(place)
+            self._going = place
+
+    def _look_after_go_to(self):
+        """Has it arrived? If the way ended elsewhere (Stop, another order), nothing is compared."""
+        place, now = self._going, self.engine.position()
+        if place is None or self.engine.on_the_way:
+            return
+        self._going = None
+        if all(abs(place.at[a] - now[a]) < 2 for a in ("x", "y") if a in place.at and a in now) and abs(depth(place.at) - depth(now)) < 2:
+            self.arrived.emit()
 
     def _held(self) -> bool:
         """The positions of the mouse's places are not known yet: only their images can be shown."""
@@ -494,6 +531,7 @@ class LocationsPanel(theme.Panel):
 
     def update_state(self):
         e = self.engine
+        self._look_after_go_to()
         scan = e.cfg["scan"]
         um = e.finder.um_per_px() or scan["um_per_px"]
         field = (round(scan["pixels"] * um[0]), round(scan["lines"] * um[1]))
@@ -515,5 +553,11 @@ class LocationsPanel(theme.Panel):
         self.go.setToolTip("Show the ROIs and the reference image of the selected location, to find it" if held else GO_TIP)
         if held:
             self.go.setEnabled(i is not None and not e.busy_with and e.state != "recording")
-        place = self.map.locations[i] if i is not None and i < len(self.map.locations) else None
+        place = self.place()
+        image = self.has_image(place)
+        self.look.setVisible(not held)  # Show does it
+        self.look.setEnabled(image and not e.busy_with)
+        self.look.setToolTip("Show the reference image of the selected location beside the live image and over it, and measure how far it is from "
+                             "here (Find reference). Neither the stage nor your ROIs change" if image or place is None else
+                             "This location was saved without an image. Locations get one when a mouse is chosen")
         self.delete.setEnabled(known and place is not None and not place.kept.get("origin") and self.own and not e.tour.busy)

@@ -204,16 +204,23 @@ def coarse(ref: Picture, now: Picture, px_per_um=None, angles=(0.0,), size: int 
     return Match(t, angle, sure / np.sqrt(overlap), overlap, sure / max(second, 1e-6))
 
 
-def similarity(ref: Picture, now: Picture, at: Match, px_per_um=None) -> float:
-    """Correlation at a known shift and angle."""
-    fa, fb = ref.prepared, now.prepared
-    c, (h, w) = _centre(ref), fa.shape[-2:]
+def likeness(ref: Picture, a: Picture, b: Picture, at: Match, px_per_um=None) -> tuple[float, float]:
+    """Correlation of two images of the same place (even and odd frames) with the reference, as it would be without their noise.
+    To compare depths: noise makes a correlation smaller, and a plane with fewer or dimmer cells has more of it than the next one, so
+    the plain correlation is highest beside the true depth. How much noise there is, the two images say by how alike they are."""
+    fa, c, (h, w) = ref.prepared, _centre(ref), ref.images.shape[-2:]
     px, py = np.meshgrid(ref.x0 + np.arange(w) - c[0], ref.y0 + np.arange(h) - c[1])
     q = np.tensordot(turned(at.angle, px_per_um), np.stack([px, py]), 1)
-    g, inside = _sample(fb, q[0] + c[0] + at.shift[0] - now.x0, q[1] + c[1] + at.shift[1] - now.y0)
+    ga, inside = _sample(a.prepared, q[0] + c[0] + at.shift[0] - a.x0, q[1] + c[1] + at.shift[1] - a.y0)
+    gb, _ = _sample(b.prepared, q[0] + c[0] + at.shift[0] - b.x0, q[1] + c[1] + at.shift[1] - b.y0)
     if inside.sum() < 500:
-        return 0.0
-    return float(sum(k * np.corrcoef(f[inside], x[inside])[0, 1] for k, f, x in zip(ref.weight, fa, g) if k))
+        return 0.0, 0.0
+    out = np.zeros(2)
+    for k, f, x, y in zip(ref.weight, fa, ga, gb):
+        if k:
+            r = np.corrcoef([f[inside], x[inside], y[inside]])
+            out += k * r[0, 1:] / np.sqrt(max(r[1, 2], 0.1))  # almost only noise: it stays small
+    return float(out[0]), float(out[1])
 
 
 def refine(ref: Picture, now: Picture, start: Match, px_per_um=None, turn: bool = True) -> Match:
@@ -277,7 +284,7 @@ class Comparer:
     def coarse(self, now, angles): return self.pool.submit(_compare, coarse, now, (), (angles,))
     def find(self, now): return self.pool.submit(_compare, find, now, (), ())
     def refine(self, now, start): return self.pool.submit(_compare, refine, now, (start,), ())
-    def similarity(self, now, at): return self.pool.submit(_compare, similarity, now, (at,), ())
+    def likeness(self, halves, at): return self.pool.submit(_compare, likeness, halves[0], (halves[1], at), ())
 
     def close(self) -> None:
         self.pool.shutdown(wait=False, cancel_futures=True)

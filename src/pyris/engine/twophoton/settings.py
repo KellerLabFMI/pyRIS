@@ -238,6 +238,7 @@ TWOPHOTON: dict = {
         "live_during_recording": True,
         "flip_x": False, "flip_y": False,  # left to right, top to bottom: the view only, never the files
         "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour
+        "check_after_go_to": False,  # Saved locations: after a go-to compare the live image with that of the place
         "playback_after_recording": False,
         "page_names": False,
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
@@ -249,6 +250,7 @@ TWOPHOTON: dict = {
         "lose_frames": [],  # frame numbers that the simulated digitizer does not deliver (tests)
         "stops_at_frame": None,  # from this frame on the simulated digitizer gives nothing any more (tests)
         "not_connected": [],  # kinds of devices that cannot be opened (tests)
+        "noise": None,  # a number: the same noise in every scan (tests)
         "stage_um_per_s": 1500.0,
         "line_offset": 0,  # the offset at which the simulated lines are in line (tests)
         "tissue_at": [0.0, 0.0, 0.0, 0.0],  # x, y, z, turn: the mouse is mounted differently (tests, trying it out)

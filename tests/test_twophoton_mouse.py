@@ -17,6 +17,8 @@ from pyris.engine.twophoton.engine import TwoPhotonEngine
 from pyris.engine.twophoton.mouse import between, rescaled
 from pyris.engine.twophoton.rois import load_rois
 from pyris.engine.twophoton.stage import depth
+from pyris.gui.image_panel import view_flip
+from pyris.gui.twophoton.find_panel import direction
 from pyris.gui.twophoton.mouse_panel import MousePanel, OwnerDialog
 from pyris.gui.twophoton.window import TwoPhotonWindow
 
@@ -197,6 +199,113 @@ def test_the_places_of_a_mouse_from_one_day_to_the_next(start, tmp_path):
     assert e.map.locations[1].at == pytest.approx(b.at, abs=0.01)
     e.mouse.leave()
     assert e.map is e.mouse.own and e.session["mouse_id"] == "" and e.go_to  # as before a mouse was chosen
+
+
+def test_any_place_is_checked_and_only_told(start):
+    """The change from the present position to the best match, for every place and in every direction; the saved places stay."""
+    e = start("one")
+    b = first_day(e)
+    origin = e.map.locations[0]
+    before = [dict(x.at) for x in e.map.locations]
+    for place, off in ((b, (12.0, -7.0, 4.0)), (origin, (-9.0, 15.0, -5.0))):
+        here = {"x": place.at["x"] + off[0], "y": place.at["y"] + off[1], "z_fine": place.at["z_fine"] + off[2]}
+        to(e, **here)
+        show(e, place)
+        assert e.finder.to_go() == {} and list(e.finder.away().values()) == pytest.approx([-v for v in off], abs=0.05)
+        r = find(e, 12)
+        until(e, lambda: all(abs(e.position()[a] - v) < 0.05 for a, v in here.items()))  # it goes back
+        assert [r.move[a] for a in ("x", "y")] == pytest.approx([-off[0], -off[1]], abs=0.4) and r.move["z_fine"] == pytest.approx(-off[2], abs=1.5)
+        assert not r.places_moved and [x.at for x in e.map.locations] == before
+        e.finder.move()
+        until(e, lambda: not e.finder.busy)
+        assert e.finder.result.remaining and [x.at for x in e.map.locations] == before
+        assert [e.position()[a] for a in ("x", "y")] == pytest.approx([place.at["x"], place.at["y"]], abs=0.4)
+    # the mouse has slipped: only if the user says so, all places follow
+    to(e, x=origin.at["x"] + 6, y=origin.at["y"], z_fine=origin.at["z_fine"])
+    e.finder.here_it_is()
+    assert [x.at["x"] - v["x"] for x, v in zip(e.map.locations, before)] == pytest.approx([6, 6], abs=0.1)
+
+
+def test_window_compares_and_lays_the_reference_over(start, app):
+    e = start("one")
+    w = TwoPhotonWindow(e)
+    w.resize(1920, 1080)
+    w.show()
+    e.poll()
+
+    def wait(done, seconds=60):
+        end = time.monotonic() + seconds
+        while not done():
+            assert time.monotonic() < end, (e.log, w.problem_text())
+            app.processEvents()
+            time.sleep(0.005)
+    try:
+        wait(lambda: e.state == "idle")
+        first_day(e)
+        e.map.add({**e.position(), "x": 0.0}, "bare")
+        w._mouse_places()
+        origin, b, _ = e.map.locations
+        e.set_regions([Region("mine", "circle", 300, 130, radius=8)])
+        w.locations.table.selectRow(2)
+        w.locations.update_state()
+        assert not w.locations.look.isEnabled() and "without an image" in w.locations.look.toolTip()
+        w.locations.table.selectRow(0)
+        w.locations.update_state()
+        at = e.position()
+        w.locations.look.click()
+        w.find.update_state()
+        assert e.finder.file["place"] is origin and w.find.file.text() == "Origin" and [r.name for r in e.regions] == ["mine"]
+        assert e.position() == at and w.locations.selected() == 0
+        assert "from here" in w.find.status.text()
+        # over the live image
+        wait(lambda: all(p.live is not None for p in w.panels))
+        w.overlay_btn.setChecked(True)
+        colors = [p.color for p in w.panels]
+        w.find.over.click()
+        assert all(p._over is not None and p.color == "green" for p in w.panels) and not w.overlay_btn.isEnabled()
+        assert w.panels[1]._shown_in is w.panels[1].vb
+        shown = w.panels[0]._over.image
+        w.locations.table.selectRow(1)
+        w.locations.look.click()
+        wait(lambda: w.panels[0]._over.image is not shown)  # that of the other place
+        w.rois.ref_btn.click()  # the reference alone, and back
+        assert not w.find.over.isChecked() and all(p._over is None for p in w.panels) and [p.color for p in w.panels] == colors
+        w.rois.ref_btn.click()
+        # the word beside each value is the arrow button that makes it smaller, in every view
+        for flip in ((False, False), (True, False), (False, True)):
+            e.cfg["display"]["flip_x"], e.cfg["display"]["flip_y"] = flip
+            for axis, words in (("x", {"right": 1, "left": -1}), ("y", {"down": 1, "up": -1}), ("z_fine", {"deeper": 1, "higher": -1})):
+                for by in (30.0, -30.0):
+                    before, pressed = e.position()[axis], words[direction(axis, by, view_flip(e.cfg))]
+                    w.stage._step(axis, pressed)
+                    wait(lambda: abs(abs(e.position()[axis] - before) - 10) < 0.1)
+                    assert np.sign(e.position()[axis] - before) == np.sign(by)
+        e.cfg["display"]["flip_x"] = e.cfg["display"]["flip_y"] = False
+        # after a go-to
+        w.find.range.setValue(0)
+        w.locations.check.click()
+        assert e.cfg["display"]["check_after_go_to"]
+        w.locations.table.selectRow(0)
+        w.locations.update_state()
+        w.locations.show_place.disconnect()  # it would ask about the ROIs
+        w.locations.show_place.connect(w.rois.compare)
+        w.locations.go.click()
+        wait(lambda: e.finder.result is not None and not e.finder.busy)
+        r = e.finder.result
+        assert e.finder.file["place"] is origin and r.sure and np.hypot(r.move["x"], r.move["y"]) < 0.5
+        w.find.update_state()
+        assert "similarity" in w.find.status.text()
+        w.locations.go.click()  # stopped on the way: nothing is compared
+        e.finder.result = None
+        to(e, x=60.0)
+        w.locations.table.selectRow(1)
+        w.locations.go.click()
+        e.stop_stage()
+        wait(lambda: not e.on_the_way)
+        w.locations.update_state()
+        assert not e.finder.busy and w.locations._going is None
+    finally:
+        w.close()
 
 
 def test_on_another_setup(start, tmp_path):

@@ -171,6 +171,7 @@ def test_slow_disk_loses_nothing_and_the_screen_waits(tmp_path, monkeypatch):
     monkeypatch.setattr(worker.BinWriter, "write", slow)
     monkeypatch.setattr(worker, "_high_priority", lambda: None)
     cfg, w = make(tmp_path), [0.0] * len(WORLD)
+    cfg["simulation"]["noise"] = 1  # the frames are made once more below
     plan, n = make_plan(cfg), 150  # they come in 0.75 s, writing takes 1.8 s
     commands, status, steps = queue.Queue(), queue.Queue(), queue.Queue()
     part = {"index": 0, "frames": n, "lost_file": str(tmp_path / "lost.txt"), "records": str(tmp_path), "mean_of": (0, n), "bin": [str(tmp_path / f"{c}.bin") for c in "ab"],

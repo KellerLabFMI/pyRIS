@@ -41,6 +41,8 @@ class SimulatedDigitizer(Digitizer):
 
     def start(self, plan):
         self.plan, self.n = plan, 0
+        seed = self.cfg["simulation"]["noise"]
+        self.seed = int(np.random.default_rng().integers(2 ** 31)) if seed is None else seed
         self._seen, self._driven = {}, np.zeros(len(self.cells))
         self.slide = np.ones(plan.shape, np.float32)  # what the opto laser has not bleached of it
         self.speed = float(self.cfg["simulation"]["speed"])
@@ -165,10 +167,13 @@ class SimulatedDigitizer(Digitizer):
                 f = self._out_of_line(f)
             f[:plan.flyback_lines] = f[:plan.flyback_lines][::-1] * 0.6
             h, v = plan.shape
-            k = (7 * i + 3 * c) % 97
-            noise = self.noise[(i + 3 * c) % 6][k:k + h, 2 * k:2 * k + v]
-            if noise.shape != (h, v):
-                noise = np.resize(self.noise[(i + c) % 6], (h, v))
+            chance = np.random.default_rng((self.seed, i, c))  # never the same in two images that are compared: that would make them more alike
+            noise = self.noise[chance.integers(6)]
+            if noise.shape[0] > h and noise.shape[1] > v:
+                y, x = chance.integers(noise.shape[0] - h), chance.integers(noise.shape[1] - v)
+                noise = noise[y:y + h, x:x + v]
+            else:
+                noise = np.resize(noise, (h, v))
             f += noise * np.sqrt(f * np.float32(18 * max(gain, 0.05)) + 25)
             np.clip(f, -32768, 32767, out=f)
             out[c] = f

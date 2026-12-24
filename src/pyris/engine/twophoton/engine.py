@@ -507,6 +507,11 @@ class TwoPhotonEngine(StartsUp):
                                  if "z_fine" in step else str(error)) from None
         return way
 
+    @property
+    def on_the_way(self) -> bool:
+        """A go-to has not ended yet."""
+        return self._way is not None
+
     def _z_now(self) -> float:
         at = self.position()
         if not any(a.startswith("z") for a in at):

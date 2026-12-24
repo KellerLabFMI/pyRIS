@@ -172,6 +172,9 @@ What differs from the widefield window:
   this move and measures again. If no place is clearly the right one it says so. Once the reference is found, all other
   places of that file (its locations, its ROIs, the other recordings of that mouse and day) can be gone to directly.
   *Calibrate* is needed once: it measures how the image moves with the stage.
+- **Compare with any saved location**: select one (the origin too) and press *Compare*. Its image is shown beside the live one; *Lay over live image* puts it
+  over the large images. *Measure shift* says how to move the stage from here to the best match, and which arrow button does it. With *Check after Go to* this
+  is done after every go-to. The saved locations are not changed by it.
 - **Laser power at the sample**: put a power meter under the objective and press *Measure* on the Laser power page, usually once on a day of
   recordings. The power goes up in steps of 5 % (the first step can be 20 % at most, to protect the sensor). A Thorlabs meter (the lab has a PM100D) is read directly, otherwise you type each reading. The log has every
   measurement with date, time, wavelength and meter. From then on the program shows mW, saves them with every recording and refuses more than the limit
