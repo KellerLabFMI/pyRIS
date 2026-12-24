@@ -606,6 +606,14 @@ after a restart because devices are opened at start.
 - The caller only puts a line into a queue. A thread each writes the file and the command line, so that neither a slow disk nor a Windows
   command line in which text is marked holds up the program. The camera and scan processes write no log; their messages come from the engine.
 
+## Speed (tools/performance.py)
+
+- Compares two versions on one computer, in turns, with simulated devices: opening the windows, live images, Find reference, writing files,
+  Playback, and memory. Times of different computers cannot be compared, so no numbers are kept in the repository.
+- A time is the shortest of three rounds. Much slower means by over a quarter and by over 0.15 s, 1 ms or 25 MB; it is measured six
+  more times before it is reported. Smaller losses that add up over many merges are found with `--against` an older commit.
+- GitHub runs it in the merge queue. If something is much slower the merge waits for a person (CLAUDE.md).
+
 ## User profiles
 
 - `engine/profiles.py`, `gui/profile_dialog.py`. One YAML file per profile in `profiles/` of the setup (not in git) with the

@@ -42,12 +42,16 @@ The open issues and draft pull requests on GitHub are the work plan.
 - Before starting: open or claim an issue that says what will change and which files or modules it touches.
 - On the first day: push a branch and open a draft pull request that links the issue. No direct commits to `master`.
 - **No merge to `master` before all tests have passed on Windows**, on the last commit of the branch and with the present `master`
-  merged into it. This holds for everybody: people, Claude and other agents, small changes too. GitHub runs them (check
-  "All tests on Windows") when a pull request is marked ready for review and for each commit after that, not for drafts, because the
-  minutes are limited. So test a draft on a Windows PC (`uv run --locked --extra twophoton pytest`, the whole suite), collect commits
-  before pushing, and mark it ready only when it is meant to be merged; back to draft for longer work.
+  merged into it. This holds for everybody: people, Claude and other agents, small changes too. GitHub runs them once, at the merge:
+  "Merge when ready" puts the pull request into the merge queue, where it is joined with the newest `master`, tested ("All tests on
+  Windows", "Speed against master"), and merged only if both pass. Only on the user's word. Nothing is run for the pull request itself, so
+  test it on a Windows PC before (`uv run --locked --extra twophoton pytest`, the whole suite), and mark it ready only when it is meant to be merged.
   A failed, skipped or unfinished run is not a pass: find the cause, or open an issue and ask the user. Never switch a test off to
   get a merge. The pull request says what was run and what was not (hardware, FPGA bitfiles).
+- **Much slower than `master` is not merged without a review by a person.** "Speed against master" (`tools/performance.py`) fails if opening
+  the windows, live view, Find reference, writing files, Playback or memory got worse by more than a quarter. Then tell the user what got
+  slower and why, and change it, or have them decide. Only a person sets the label `performance reviewed`, after the last commit; never Claude or another
+  agent, not even when asked to get the merge done. What is not seen by these measurements but costs time gets a measurement of its own there.
 - One topic per pull request, merged within a day or two. Update from `master` at least daily while it is open.
 - Large renames, moves, and reformatting go in a pull request of their own, agreed with the others first.
 - Close the issue, or say in it that the work has stopped.
