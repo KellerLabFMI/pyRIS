@@ -105,6 +105,12 @@ def test_time_series_in_several_files(engine):
     assert e.world[WORLD.index("shutter")] == 0
 
 
+def frames_per_depth(e) -> list:
+    """What calliope reads from the .ini of a z series."""
+    ini = read_ini(details(e)["files"]["ch525"].replace(".bin", ".ini"))
+    return [int(ini[f"FPGA.{k}"]) for k in ("framesperzstep", "framesperlayer")]
+
+
 def test_z_series_moves_compensates_and_returns(engine):
     e = engine
     light(e)
@@ -125,6 +131,7 @@ def test_z_series_moves_compensates_and_returns(engine):
     assert e.last_result["problems"] == [] and e.last_result["frames"] == 18
     m = details(e)
     assert [(s["first_frame"], s["frames"], s["z_um"]) for s in m["segments"]] == [(0, 6, 150), (6, 6, 180), (12, 6, 210)]
+    assert frames_per_depth(e) == [6, 6]
     assert np.allclose([s["power_percent"] for s in m["segments"]], [10, 20, 40])
     t = time.time()
     while time.time() - t < 5 and (abs(e.position()["z_fine"] - 150) > 1 or e.links["power"].state["percent"] != 15
@@ -154,6 +161,7 @@ def stacks_with_layers(e):
     m = details(e)
     assert BinReader(m["files"]["ch610"], 2).n == 20 and m["scan"]["layers"] == 2
     assert read_ini(m["files"]["ch525"].replace(".bin", ".ini"))["piezo.nbrlayers"] == "2"
+    assert frames_per_depth(e) == [5, 10] and {s["frames"] for s in m["segments"]} == {5}  # calliope divides the file as if it had 1 layer
     assert len(load_rois(about(e) / f"{m['base']}_rois.json")["images"]["ch525"]) == 2
 
 
@@ -193,6 +201,7 @@ def test_time_series_at_each_depth_and_stop(engine):
     r = e.wait_idle(20)
     assert r["stopped"] and 250 <= r["frames"] < 600 and "stopped" in r["problems"][0]
     m = details(e)
+    assert frames_per_depth(e) == [m["segments"][0]["frames"]] * 2 == [200, 200]  # not zseries.frames
     assert BinReader(m["files"]["ch525"]).total == r["frames"] == sum(s["frames"] for s in m["segments"])
     assert e.world[WORLD.index("shutter")] == 0
 

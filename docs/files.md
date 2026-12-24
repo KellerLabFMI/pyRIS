@@ -59,6 +59,11 @@ One pair of `.bin` and `.ini` per channel, in the format of the present program.
 
 In MATLAB: `ini = readini(file); ini.pyris.scan`
 
+**z series in calliope.** With `FPGA.framesperzstep` above 0 calliope takes a file as a z series and divides it into depths of
+`FPGA.framesperlayer` frames. With piezo layers that number includes the frames of all layers, because calliope then reads the file as if it
+had one layer: its mean images mix the layers. It needs at least 5 depths. Files of pyRIS from before this key was added need the line `FPGA.framesperlayer="..."` with the
+number of `FPGA.framesperzstep` (times `piezo.nbrlayers`) in a copy of their `.ini`.
+
 ## Lost frames
 
 - After a recording, a window warns of lost frames. The `_frames.csv` files above say which ones.
