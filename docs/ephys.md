@@ -191,10 +191,32 @@ A rule says: when this detector finds something, give these pulses, on an output
 - **Control trials:** with a probability below 1, some events are left out by chance. They are written down as `sham`.
 - **Virtual reality:** with the signals of the [VR controller](auxiliary-and-vr.md#vr-controller) on inputs of the board, a perturbation can
   start the light or a current.
-- **Delay:** the pulses run on the clock of the board, but their start waits for the program: the block that is being read (5 ms) and the time to look
-  at it. Measured with the simulated cell on a cloud computer: 376 answers, half of them within 2.5 ms, all within 5.4 ms. The time inside
-  a real board comes on top and has not been measured. The window shows the delay; the recorded pulses tell the true one.
 - It is off whenever the program starts.
+
+### How quickly it answers
+
+The pulses run on the clock of the board, but their start waits for the program, which has to read the samples and look at them first.
+
+- **Acceptable delay** (*Closed loop*, also in the *Settings* of the page) is the longest delay that your experiment accepts, 1 ms at first. The shorter it
+  is, the fewer samples are read at once. **The shortest possible is 0.5 ms:** less is refused, because every sample goes through the computer.
+- **The live view gives way.** From 1 ms on a recording has the full live view, below it is drawn twice per second. If the computer does not reach the
+  delay, pyRIS draws less and less, for the images as well: twice per second, then only a progress bar. A line below the field tells it. If that is not
+  enough either, it says what is reached. All raw data are saved in any case. Switch the closed loop off and on to begin with the full view again.
+- **The values below the field:** *Delay* and *Longest delay* of the answers that were given, *Too late* counts those beyond the acceptable delay, *Reached* is
+  measured all the time, also without events, and *Start of the output* is the part that the board of the output needs.
+- **Measured** on a cloud computer with 4 processors, simulated boards, two cameras (170 MB/s) and 40 channels of EEG at 30 kHz, all recorded: half of the
+  answers within 0.4 ms, 99 of 100 within about 1 ms. Asked for 0.5 ms, that computer said that it does not reach it. **No real board has been measured.**
+  The time that the samples need to come from the board is not in these values. To know it, connect the output to an input of the same board: the recorded
+  pulses tell the true delay.
+
+What a short delay needs:
+
+- The board of the output in a slot of the computer. At a USB port each start takes longer.
+- The EEG board at a USB 3 port of the computer itself, not at a hub.
+- A rule in the list before you press *Listen*: boards for electrodes get told then to send few samples at once. If one was added later, the log says so.
+- A detector that does not wait itself. The panel says how long the chosen one waits: *Has to stay so for* comes before the delay, and the unit of a spike is
+  known only 1.5 ms after it. A rule for unit 0, every spike, answers as soon as a spike begins.
+- Nothing else that needs the computer, and in Windows the power plan for high performance.
 
 ## Around an event
 

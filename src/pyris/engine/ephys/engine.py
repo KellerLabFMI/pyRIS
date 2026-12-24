@@ -28,10 +28,12 @@ Script use:
 from __future__ import annotations
 
 import copy
+import gc
 import json
 import multiprocessing as mp
 import queue
 import socket
+import sys
 import threading
 import time
 from collections import deque
@@ -53,6 +55,7 @@ from ..stim.rows import Row, forms_of, name_of
 from . import amplifier
 from .around import KEPT, PULSES, Around, Came
 from .core import DISK, MAY_GO_ON, Given, run
+from .drawing import Drawing
 from .oefile import endings, repair
 from .protocol import locate, protocol_volts, pulses, seal_volts
 from .settings import COMMAND, board, check, electrodes, kind, reference, uses_lines
@@ -60,6 +63,7 @@ from .host import needs, source_of
 from .stim import EphysStim
 
 SHOWN_S = 60.0  # kept for the display
+SWITCH_S = 1e-4  # so long another thread of the process of the board may go on when the one that reads wants to
 AROUND_S = 0.02  # at most so long at once for the means around an event, which are made beside everything else
 SHOWN_PULSES = 100_000
 SHOWN_BYTES = 200e6
@@ -72,12 +76,28 @@ ARMED = "Stimulation is armed. Disarm it first."
 def _process(cfg, pipe, name, shape) -> None:
     from ..workers import _high_priority, _keep_awake, _program_gone
     _high_priority()
+    first_of_all()
     _keep_awake(True)  # Windows must not put the computer to sleep while a cell is held
     memory = shared_memory.SharedMemory(name=name)
     try:
         run(cfg, pipe, _views(memory, shape), _program_gone)
     finally:
         memory.close()
+
+
+def first_of_all() -> None:
+    """For a process that has nothing but the board: its first thread, which reads and answers, goes before the others, that write and tell."""
+    sys.setswitchinterval(SWITCH_S)
+    gc.disable()  # it stops everything for some ms now and then; core.run() does it whenever listening starts
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            THREAD_PRIORITY_HIGHEST = 2
+            k = ctypes.windll.kernel32
+            k.GetCurrentThread.restype = ctypes.c_void_p
+            k.SetThreadPriority(ctypes.c_void_p(k.GetCurrentThread()), THREAD_PRIORITY_HIGHEST)
+        except Exception:
+            pass
 
 
 def _views(memory, shape) -> tuple[np.ndarray, np.ndarray]:
@@ -148,6 +168,7 @@ class EphysEngine(StartsUp):
         self._looked_for_old = False
         self._heard = self._fewer = 0.0  # when the core has told last that it still writes, and that it has less to write than before
         self._waiting = 0
+        self.drawing = Drawing(cfg, self._msg)  # what the windows may draw while the closed loop is on
         self.manipulator = Manipulator(cfg, self._msg) if has_one(cfg) else None
         self.stim = EphysStim(self)
         self._pipe = self._core = self._memory = None

@@ -22,6 +22,7 @@ from .. import theme
 from ..base_window import BaseWindow
 from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
+from ..live_view import NoView
 from ..playback_page import PlaybackPage
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
@@ -180,6 +181,8 @@ class TwoPhotonWindow(BaseWindow):
         strip.setContentsMargins(0, 0, 0, 0)
         self.strip.setLayout(strip)
         middle.addWidget(self.strip)
+
+        self.live_view.cover = NoView(page, (*self.panels, self.rois, self.strip), above=(self.tour,))
 
         # ---- right: stage
         right = QtWidgets.QWidget()
@@ -662,6 +665,8 @@ class TwoPhotonWindow(BaseWindow):
         state, now = self.engine.state, time.time()
         running = (self.engine.job or {}).get("scan")
         for i, p in enumerate(self.panels):
+            if state == "recording" and not self.live_view.due(i):
+                continue
             got = self.engine.latest_frame(i)
             if got is None or running is None or got[0].shape != running.shape:
                 continue
@@ -673,7 +678,9 @@ class TwoPhotonWindow(BaseWindow):
         self.locations.image_taken()
         if now - self._trace_t > 0.2:
             self._trace_t = now
-            self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
+            if state != "recording" or self.live_view.due("traces"):
+                self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
+            self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
             for w in (self.laser, self.scan_box, self.flicker, self.acq, self.stage, self.locations, self.tour):
                 w.update_state()
             self._update_laid()

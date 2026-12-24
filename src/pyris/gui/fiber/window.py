@@ -440,7 +440,7 @@ class FiberWindow(MainWindow):
     def _tick(self):
         super()._tick()
         e = self.engine
-        self.traces_page.add(*e.new_samples(), e.new_stim_events())
+        self.traces_page.add(*e.new_samples(), e.new_stim_events(), draw=e.state != "recording" or self.live_view.due("fibers"))
         if self._after_live is not None and e.state == "idle":
             what, self._after_live = self._after_live, None
             what()

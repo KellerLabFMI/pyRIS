@@ -10,7 +10,8 @@ Not yet run on a board. CHECK there:
   - the internal channel that reads the output back (`_ao0_vs_aognd`) exists on this board, and how much it takes over from its neighbours
   - finite pulses need two counters on boards of the M series (the other one is then not free), one on the X series
   - a prepared output starts again after stop() without being written anew
-  - the output keeps the last value of a waveform when its task is closed
+  - the output keeps the last value of a waveform when its task is closed, and stays there while the next waveform is prepared (committed)
+  - how long the start of prepared pulses and of a prepared waveform takes: "Start of the output" in the panel Closed loop
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ class NiPatch(NiOutputs, PatchBoard):
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
-        self._ai = self._ao = None
+        self._ai = self._ao = self._next = None  # _next: the waveform that _ao is prepared for
 
     def open(self) -> str:
         if gaps := missing(self.cfg):
@@ -75,22 +76,23 @@ class NiPatch(NiOutputs, PatchBoard):
             task.in_stream.over_write = OverwriteMode.DO_NOT_OVERWRITE_UNREAD_SAMPLES
             self.rate = float(task.timing.samp_clk_rate)
             self._reader = AnalogMultiChannelReader(task.in_stream)
-            self._volts = np.empty((len(self.cfg["channels"]), self.block))
             task.start()
         except Exception:
             self.stop()
             raise
 
     def read(self) -> np.ndarray:
-        n = self._reader.read_many_sample(self._volts, self.block, timeout=10.0 + self.block / self.rate)
-        return np.clip(np.rint(self._volts[:, :n].T / self.step), -32768, 32767).astype(np.int16)
+        n = self.due(self._ai.in_stream.avail_samp_per_chan)
+        volts = np.empty((len(self.cfg["channels"]), n))
+        self._reader.read_many_sample(volts, n, timeout=10.0 + n / self.rate)
+        return np.clip(np.rint(volts.T / self.step), -32768, 32767).astype(np.int16)
 
     def now(self) -> int:
         return int(self._ai.in_stream.total_samp_per_chan_acquired)
 
     # ------------------------------------------------------------------ command
     def _command_task(self):
-        task, self._ao = self._ao, None
+        task, self._ao, self._next = self._ao, None, None
         if task is not None:
             task.close()
         task = self._ni.Task()
@@ -105,18 +107,30 @@ class NiPatch(NiOutputs, PatchBoard):
         with self._command_task() as task:
             task.write(float(volts), auto_start=True)
 
-    def play(self, volts: np.ndarray, again: bool = False) -> int:
+    def _waveform(self, volts: np.ndarray, again: bool, go) -> None:
         from nidaqmx.constants import AcquisitionType
         self._ao = task = self._command_task()
         try:
             task.timing.cfg_samp_clk_timing(self.rate, source=f"/{self.dev}/ai/SampleClock", samps_per_chan=len(volts),
                                             sample_mode=AcquisitionType.CONTINUOUS if again else AcquisitionType.FINITE)
             task.write(np.asarray(volts, dtype=float), auto_start=False)
-            task.start()
+            go(task)
         except Exception:
             self._ao = None
             task.close()
             raise
+
+    def prepare(self, volts: np.ndarray) -> None:
+        from nidaqmx.constants import TaskMode
+        self._waveform(volts, False, lambda task: task.control(TaskMode.TASK_COMMIT))
+        self._next = volts
+
+    def play(self, volts: np.ndarray, again: bool = False) -> int:
+        if self._next is volts and not again:
+            self._next = None  # once: afterwards it is prepared anew
+            self._ao.start()
+        else:
+            self._waveform(volts, again, lambda task: task.start())
         return self.now()
 
     # ------------------------------------------------------------------ end

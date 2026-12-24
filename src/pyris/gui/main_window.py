@@ -27,6 +27,7 @@ from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from ..engine.files import SPACE, FolderWatch
 from .image_panel import ImagePanel, RoiThumbnail
+from .live_view import NoView
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
@@ -168,6 +169,7 @@ class MainWindow(BaseWindow):
         self.thumb = RoiThumbnail(sensor)  # the recording region is the same for all channels: shown once
         strip.addWidget(mark(self.thumb, "Region on the sensor", stretch=False))
         rl.addLayout(strip)
+        self.live_view.cover = NoView(right, (cams, traces, self.thumb))
         self._build_more_pages()
         self.playback = PlaybackPage(engine, self.guests)
         self.playback.problem.connect(self._problem)
@@ -1030,6 +1032,8 @@ class MainWindow(BaseWindow):
             self._stim_rows_changed()
         self._trace_running = running
         for i, p in enumerate(self.panels):
+            if state == "recording" and not self.live_view.due(i):
+                continue
             got = self.engine.latest_frame(i)
             if got is not None:
                 frame, info = got
@@ -1047,7 +1051,9 @@ class MainWindow(BaseWindow):
         self._clear_unsaved()
         if now - self._trace_t > 0.2:
             self._trace_t = now
-            self._draw_traces()
+            if state != "recording" or self.live_view.due("traces"):
+                self._draw_traces()
+            self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
             self.stim.update_state()
         busy = state != "idle"
         self.live_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))

@@ -11,6 +11,11 @@ from . import amplifier
 from ..auxrec.settings import LONGEST_S
 from .around import AROUND
 
+LATENCY_MS, LOWEST_MS = 1.0, 0.5  # acceptable delay of the closed loop: usual, lowest
+BLOCKS = 4  # so many blocks fit into it
+TOO_QUICK = ("An acceptable delay of {:g} ms is not possible. pyRIS does not support less than " + f"{LOWEST_MS:g} ms, because every sample "
+             "goes through the computer first. A quicker answer has to come from the board itself, without the computer.")
+
 EPHYS: dict = {
     "save_folder": "data",
     "save_folders": {},  # of a kind of source (patch, eeg, lfp, tetrode) with a folder of its own, see files.raw_folder
@@ -34,7 +39,7 @@ EPHYS: dict = {
         "sample_rate_hz": 20000.0,  # per channel
         "range_v": 10.0,  # -10 to 10 V
         "terminal": "DIFF",  # DIFF | RSE | NRSE | DEFAULT, for all inputs
-        "block_ms": 5.0,  # read at once: the closed loop is late by at least this
+        "block_ms": 5.0,  # read at once. While the closed loop is on: less, see closed_loop.latency_ms
         "buffer_s": 20.0,  # memory of the driver: the program may stand still that long
         "vm": "Vm",  # name of the channel with the membrane potential
         "im": "Im",  # and of the one with the current
@@ -103,6 +108,8 @@ EPHYS: dict = {
     ],
     # What happens when a detector has found something: loop.py
     "closed_loop": {
+        "latency_ms": LATENCY_MS,  # longest acceptable delay from the event to the start of the answer. What is read at once follows it, and so does
+        # what the window draws during a recording
         "on": False,
         "rules": [
             {"name": "Light at the perturbation", "on": True, "detector": "Perturbation starts", "spike_unit": 0, "output": "Opto",
@@ -142,7 +149,7 @@ ELECTRODES: dict = {
     "file_ending": "LFP",  # S1-T350012_LFP.dat
     "electrodes": {
         "sample_rate_hz": 30000.0,
-        "block_ms": 5.0,  # read at once: the closed loop is late by at least this
+        "block_ms": 5.0,  # read at once. While the closed loop is on: less, see closed_loop.latency_ms
         "low_hz": 0.1,  # band of the amplifiers in the headstage. The board takes the nearest that it can
         "high_hz": 7500.0,
         "dsp_hz": 0.6,  # the headstage takes out what is slower than this, after the numbers are made. 0: nothing is taken out
@@ -177,7 +184,7 @@ ELECTRODES: dict = {
     "stim": {"use": [], "dbs": {"sites": []}, "transcranial": {"sites": []}},  # modules of the page Stim that the experiment uses, their sites
     "stim_lines": {},  # these modules have none
     "event_detectors": [],
-    "closed_loop": {"on": False, "rules": []},
+    "closed_loop": {"on": False, "latency_ms": LATENCY_MS, "rules": []},
 }
 
 INPUT = re.compile(r"(?:(?P<headstage>[A-Za-z]?\d+)-(?P<number>\d+)(?P<dc>dc)?|ADC(?P<adc>[1-8]))", re.IGNORECASE)
@@ -229,6 +236,22 @@ def reference(cfg: dict) -> list[str]:
 STARTED_BY = ("trigger", "here")
 MODES = {"current": ("pA", "pa"), "voltage": ("mV", "mv")}  # units of the command, and the ending of its settings
 SHAPES = ("steps", "ramp", "pulses")
+
+
+def latency_ms(cfg: dict) -> float:
+    return float(cfg["closed_loop"].get("latency_ms", LATENCY_MS))
+
+
+def block_of(cfg: dict, rate: float, quick: bool = False) -> int:
+    """How many samples are read at once. quick: as the closed loop needs it. An event waits for the end of its block, then come the detectors and
+    the start of the answer; both have to fit several times into the acceptable delay, because now and then something else holds them up."""
+    ms = float(board(cfg)["block_ms"])
+    return max(1, round(rate * min(ms, latency_ms(cfg) / BLOCKS) / 1000 if quick else rate * ms / 1000))
+
+
+def at_once(cfg: dict, rate: float) -> int:
+    """How many samples a board is to send at once, where that has to be set before it starts: few if there is a rule, which may be switched on."""
+    return block_of(cfg, rate, bool(cfg["closed_loop"]["rules"]))
 
 
 def number(value, what: str, low: float = -math.inf, high: float = math.inf, above: bool = False) -> float:
@@ -298,6 +321,8 @@ def check(cfg: dict) -> None:
     detectors = _names(cfg["event_detectors"], "A detector")
     for d in cfg["event_detectors"]:
         check_detector(d, names, float(p["sample_rate_hz"]))
+    if number(cfg["closed_loop"].get("latency_ms", LATENCY_MS), "The acceptable delay of the closed loop in ms", 0, 1000) < LOWEST_MS:
+        raise ValueError(TOO_QUICK.format(latency_ms(cfg)))
     _names(cfg["closed_loop"]["rules"], "A rule")
     used = {}
     for rule in cfg["closed_loop"]["rules"]:

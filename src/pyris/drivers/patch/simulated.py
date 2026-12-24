@@ -107,7 +107,7 @@ class SimulatedPatch(PatchBoard):
         return out
 
     def read(self) -> np.ndarray:
-        n = self.block
+        n = self.due(self.now() - self.pos)
         wait = (self.pos + n) / self.rate / float(self.cfg["simulation"]["speed"]) - (time.perf_counter() - self._t0)
         if wait > 0:
             time.sleep(wait)

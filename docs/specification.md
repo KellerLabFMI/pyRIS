@@ -1218,9 +1218,24 @@ choices made for that.
   loop. The window gets the samples through shared memory and everything else as messages. If the process ends unexpectedly, that is told,
   with the warning that the command output may still have its last value, and Connect starts it again. If the program itself is gone,
   the process switches the outputs off and closes the files.
-- **Order in one round** (`patch.block_ms`, 5 ms): read, detect, answer; then display, seal test, cutting and the disk, which has a thread and 1 GB of
-  room. A write that fails is tried again every 0.5 s, from the first byte that is not in the file. If the room is used up, listening ends with a message;
-  nothing is left out silently.
+- **Two speeds** (`Core.step`, `Core.catch_up`; issue #191): read, detect, answer with every block; display, seal test, cutting and the disk for `REST_S` (5 ms)
+  at once, because each of these takes nearly as long for 8 samples as for 150. While the closed loop is on, a block is a quarter of the acceptable delay
+  (`closed_loop.latency_ms`), else `block_ms`. Before each command the rest is done first, so a command always finds everything at the same sample. A program
+  that is late reads all that waits, up to 20 ms (`EphysBoard.due`), so it catches up and loses nothing.
+- **What made it slow before:** 5 ms were read at once, so an event waited 2.5 ms on average. Smaller blocks alone did not help: the splitter copied all samples
+  kept from before the start with every block, and SciPy's `sosfilt` takes 0.1 ms for a few samples. The process also has no garbage collection while it
+  listens (`first_of_all`), a short time before a thread gives way (`SWITCH_S`), and on Windows the highest priority for the thread that reads.
+- **Less live view** (`drawing.py`, `gui/live_view.py`): once per second the core tells within which time 99 of 100 answers would begin (`reached_ms`: age of the
+  oldest sample of a block once it was looked at, plus the median start of the output). Two values in a row above the acceptable delay take the view down one
+  step, never up again in that state, because a try would cost late answers. If the boards alone need longer, nothing is taken away, as it would not help.
+- **Lowest acceptable delay 0.5 ms** (`LOWEST_MS`): its blocks are 0.125 ms long, and with them the process of the board, its simulation included, already
+  needed a whole processor of the computer that was measured. To be looked at again with the measurement on a real board.
+- **Boards that send in blocks** get the size when listening starts (`at_once`, `EphysBoard.sends`). Their `now()` is the clock of the computer, compared with the
+  samples that came quickest within the last one to two seconds (`CountedBoard._compare`), so the wait for a block is in the delays that are told.
+- **Outputs are ready beforehand:** counters are stopped and the waveform of the first rule for the command is prepared again as soon as nothing runs
+  (`Core._prepare`), so an answer has only to start them.
+- **The disk** has a thread and 1 GB of room. A write that fails is tried again every 0.5 s, from the first byte that is not in the file. If the room is
+  used up, listening ends with a message; nothing is left out silently.
 - **Raw data first** (issue #158): events, pulses and details are files of their own (`core._Lines`), and an error in a detector, the seal test or the sync
   pulse switches off that part only. Files that a dead process has left are completed (`oefile.repair`).
 - **Commands** have a time until which the window waits. What starts something (`core.LATE`) is not done later, or ended again if it was on the way, so that
@@ -1255,7 +1270,8 @@ choices made for that.
 - **Detectors** (`detectors.py`) give the same events whatever the size of the blocks (tested). Filters look only at the past. *Phase*: the signal is
   multiplied by the middle frequency of the band and smoothed twice; the delay of the smoothing follows from the measured frequency and is taken
   out. Off by less than 8 degrees for 6.5 to 10 Hz in a band from 5 to 11 Hz (tested without noise). *Spikes*: noise from the median, on
-  pieces of fixed length; dead time 1.5 ms, because the filter makes a small echo of a large spike until then.
+  pieces of fixed length; dead time 1.5 ms, because the filter makes a small echo of a large spike until then. `begun` has the samples at which a spike
+  crosses the threshold, for rules that do not ask for a unit.
 - **Spike sorting** (`sorting.py`): principal components of the first 500 waveforms, a mixture of normal distributions whose number is chosen by the Bayesian
   information criterion, groups without a gap between them joined. Waveforms are moved by parts of a sample first; without that, one cell made
   several units. Learning runs beside the reading, in a thread. Tested with two made-up cells on two electrodes: more than 98 % right.

@@ -22,6 +22,7 @@ from ..engine.pace import Pace
 from ..engine.shutdown import Checklist
 from .detach import Detacher
 from .devices_page import StopDialog
+from .live_view import LiveView
 from .page_list import PageList
 from .profile_dialog import NewUser, ProfileDialog, ask_name
 from .resources_bar import ResourcesBar
@@ -101,6 +102,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.next_profile = None  # set when the program is to start again with another profile
         self.cfg.setdefault("display", {})
         self.detach = Detacher(self)  # parts in windows of their own
+        self.live_view = LiveView(self)  # what may be drawn while the closed loop needs the computer
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -186,6 +188,10 @@ class BaseWindow(QtWidgets.QMainWindow):
             self.detach.context_menu(self, ev)
         else:
             ev.ignore()  # the window around it gets it
+
+    def done_share(self) -> float | None:
+        """How much of the running recording is over, 0 to 1. None: nobody knows."""
+        return self.progress.value() / self.progress.maximum() if self.engine.state == "recording" and self.progress.maximum() > 0 else None
 
     def planned_s(self) -> float:
         """Length of a recording as it is set now, for the space that the page ePhys needs meanwhile."""
