@@ -168,3 +168,22 @@ def test_the_computer_of_a_recorder_is_chosen_in_the_settings(start):
     box.setCurrentIndex(box.findData("aux"))
     box.activated.emit(box.currentIndex())
     assert w.cfg["auxrec"] == {"rig4-aux": "aux"} == load_config(w.cfg["_path"])["auxrec"] and "started again" in part.note.text()
+
+
+def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(tmp_path, copied_ephys_setups):
+    from PySide6 import QtWidgets
+
+    from pyris.engine.auxrec.engine import AuxRecEngine
+    from pyris.gui.auxrec.window import AuxRecWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    cfg = load_config(rigs.rigs()["rig4-aux"].path)
+    cfg.update(_simulate=True, _path=str(tmp_path / "rig.yaml"), save_folder=str(tmp_path / "aux"), test_stack_id_folder=str(tmp_path / "ids"))
+    w = AuxRecWindow(AuxRecEngine(cfg))
+    try:
+        assert set(w.page_list.locked) == {"Acquire"} and w.ephys.names == ["rig4-ephys"]
+        assert "rig4-2p" in w.page_list.item("Acquire").toolTip()
+    finally:
+        w._may_close = True
+        w.close()
+        w.deleteLater()
+        app.processEvents()

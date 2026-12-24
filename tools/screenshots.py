@@ -892,7 +892,8 @@ def auxrec(shots: Path) -> None:
         w.grab().save(str(shots / "auxrec_record.png"))
     finally:
         w._may_close = True
-        w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
+        for k, one in enumerate((w, *w.guests)):
+            one.cfg["_path"] = str(WORK / f"rig{k}.yaml")  # no setting of this PC is touched
         w.close()
         w.deleteLater()
 
@@ -1332,7 +1333,8 @@ def main() -> None:
             if name in WINDOWS:
                 print(name, flush=True)
                 WINDOWS[name](shots)
-                shutil.rmtree(WORK / "rig2-2p", ignore_errors=True)  # each starts without the files of the one before
+                for of_one in ("rig2-2p", "rig2-wf-1c"):
+                    shutil.rmtree(WORK / of_one, ignore_errors=True)  # each starts without the files of the one before
         # only now, when every picture was made
         out.mkdir(parents=True, exist_ok=True)
         new = {f.name for f in shots.glob("*.png")}

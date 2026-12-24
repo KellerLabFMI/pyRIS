@@ -53,7 +53,7 @@ def recording_folders(cfg: dict) -> list[Path]:
 
 
 def records_folder(cfg: dict) -> Path:
-    return resolve_path(cfg, str(cfg["records_folder"] or "").strip() or "data/records")  # never the folder of the program itself
+    return resolve_path(cfg, str(cfg.get("records_folder") or "").strip() or "data/records")  # never the folder of the program itself
 
 
 def stack_id_of(base: str) -> int | None:

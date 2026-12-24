@@ -1131,6 +1131,16 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `rigs/rig4-aux/TODO.md`.
 
+### Pages by device (engine/streams.py, engine/auxrec/host.py, gui/base_window.py)
+
+- **Which page is open** is asked per stream of data (`STREAMS`: imaging, ephys, auxrec). A stream is on this computer if the private settings name it
+  for the setup (`rig.computers`), otherwise if the program for this side (`HERE`) is the one entered in `ephys:` or `auxrec:` of the imaging setup.
+  Simulated devices ignore the names.
+- **A device that did not answer** (`not_found` of the engine) locks its page too, until it answers or the user opens the page without it. A failure
+  after that locks nothing: a running recording keeps its page.
+- **A recorder in the imaging program** has its own engine, settings file and threads; it takes the stack ID straight from the imaging engine.
+  The page is built when it is first opened.
+
 ## VR controller (engine/vrcontrol/, gui/vrcontrol/, drivers/ball/, drivers/analog_out/)
 
 Port of VR_controller (LabVIEW, `VR_controller.vi`, ball version, revision 687), 2026-12-23. The version for the running wheel is not

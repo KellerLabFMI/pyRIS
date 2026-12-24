@@ -9,6 +9,9 @@ the LabVIEW program AuxRec.
 
     uv run pyris --rig rig4-aux --simulate
 
+It is a page beside *Imaging* and *Electrophysiology*, and can be opened only on the computer that has its board: see
+[Pages and computers](setups-and-devices.md#pages-and-computers).
+
 ![Auxiliary recorder](screenshots/auxrec_record.png)
 
 It follows a **leader**, the program that starts the recordings: two-photon or widefield imaging, an EEG or an ephys recorder. The leader can
