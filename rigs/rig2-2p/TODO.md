@@ -12,19 +12,13 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
 - [ ] Opto laser: its answer to `*IDN?` has to contain 637 (`devices/obis-637.yaml`), and its TTL input has to be in use
 - [x] Opto laser: no scan head, it lights the whole field (2026-12-24)
-- [ ] Opto trigger, present wiring: it comes from the auxiliary computer, `Dev2/ao0` of **that computer** (`rms.AO_opto` in its settings file of
-      March 2026; `rms.AO_opto2` is `Dev2/ao1`). Not the Dev2 of this PC, whose ao0 is the y galvo. To see on the setup: which of the two goes to
-      the 637 nm laser? The same file gives `Dev2/ao0` to the gain of the visual flow as well (`vr.velM_scaling`)
-- [ ] Opto trigger, proposed: from the board that runs the scan, because then pulses and images share one clock. `ao1` of this PC's Dev2 is in
-      neither the settings file of Iris nor `rig.yaml`; an analog output is the one that can go together with the monitor flicker (#33). Before the cable is
-      moved: nothing is plugged into ao1, the board has it, and 5 V suit the TTL input of the laser. Then a second cable from ao1 to the input on which
-      the auxiliary recorder has the opto signal now, so that it stays in the `.lvd`. Until then `scanner.opto_line` stays empty
-- [ ] Is opto also started by what the animal does (running, mismatch, virtual reality)? pyRIS only plays pulses at times planned before the
-      recording. Once the cable is moved, the auxiliary computer cannot fire the laser any more; that would need an input of the scanner's board
-      on which it asks for a pulse (not written)
-- [ ] Where does `Dev2/port0/line12` of this PC go? Iris has it as a second output of its flicker (`monitor.flickerer.DO2`), used by the variant
-      `monitor_flickerer_optoctrl.vi`. By that name it may already gate the opto laser to the turn-round; this is a guess. If so, keep that
-      circuit in mind when the cable is moved
+- [x] Opto trigger: stays where it is, on the board of the auxiliary computer (`hardware.opto_from: aux`, 2026-12-24): `Dev2/ao0` of
+      **that computer**, a second one on `Dev2/ao1` (`rms.AO_opto`, `rms.AO_opto2` in its settings file of March 2026). Not the Dev2 of this PC, whose ao0 is the y galvo.
+      The gate that keeps its light out of the pixels is there already, as far as is known. The items about opto pulses from the scanner's board below only
+      matter if the line is moved to it (`imaging`); its `ao1` is in neither the settings file of Iris nor `rig.yaml`
+- [ ] The gate of the opto laser: with an oscilloscope, light only in the turn-round while pyRIS scans instead of Iris. Iris has a second flicker output for it,
+      or so its name says (`monitor.flickerer.DO2`, `Dev2/port0/line12` of this PC); **pyRIS does not play that line**
+- [ ] Power of the opto laser: pyRIS neither sets nor records it now. Which program does?
 - [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
       Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
       525/50 and 607/70: are they in this microscope? 607/70 (572 to 642 nm) would let light of a 637 nm laser through.

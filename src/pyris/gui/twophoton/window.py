@@ -192,12 +192,14 @@ class TwoPhotonWindow(BaseWindow):
         self.playback.color_chosen.connect(self._color_chosen)
         self.playback.opened.connect(self.detach.restore)
         self.opto = None  # only with an opto laser
-        if engine.has_opto:
+        if engine.has_opto or engine.opto_on_aux:
             self.opto = OptoPage(engine, self._problem)
             for p in self.opto.images:
                 p.color_chosen.connect(self._color_chosen)
             self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
             self.opto.settings_changed.connect(self._settings_changed)
+            if engine.opto_on_aux:
+                theme.leave_to_aux(self.opto, "The opto line")
         else:
             self.nav.item(PAGES.index("Opto stimulation")).setHidden(True)
         self.optics = OpticsPage(engine)

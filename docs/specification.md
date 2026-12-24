@@ -260,6 +260,11 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 - `hardware.opto: false`: no laser is opened (`NoLaser`), the stimulation plan is ignored, the pages Opto stimulation
   and Calibration are hidden, and the board uses no analog output: the digital outputs run on their own sample clock
   (`do/SampleClock`), which the exposure counters then use too. A board without analog outputs is enough.
+- `hardware.opto_from`: where the stimulation line of the laser is. `imaging` (preset): on the board that runs the imaging, played by pyRIS. `aux`:
+  on the board of the auxiliary computer. pyRIS then does the same as with `opto: false`, also in the two-photon engine: it opens neither
+  laser nor galvos, drives no line of theirs, and plays no pulses. But the pages stay in view, grey, and say where to control it; the Optics page
+  still counts the laser. `opto_from` is in `_acq.json`; the times of the pulses are only in the file of the auxiliary recorder. The key is
+  `<stim>_from`, so that another stimulation can get the same choice (`config.on_aux`, `theme.leave_to_aux`).
 - `cameras[i].installed: false`: no process is started for that camera and no channel offers it. Camera numbers stay
   as they are. One camera can still record two LEDs multiplexed; there is one display per LED at least.
 - An installed device that does not open is not fatal: it is reported, the rest is usable, Connect all on the Devices

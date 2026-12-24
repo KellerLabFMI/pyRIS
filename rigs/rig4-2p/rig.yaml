@@ -18,6 +18,7 @@ hardware:  # names of files in devices/, or auto, simulated
   power_meter: thorlabs-power-meter  # connected only on the Laser power page
   laser: obis-637
   opto: true
+  opto_from: aux  # as now: the auxiliary computer gives the pulses, pyRIS leaves the laser alone. Or imaging: see TODO.md
   opto_scan_head: false  # the opto laser lights the whole field
 
 scan:
@@ -31,7 +32,6 @@ scanner:
   shutter_line: port0/line0
   line_clock_in: /Dev2/PFI0  # daq_ch.line_galvo_clock of the present program
   resonant_amplitude_v: 4.5
-  opto_line: ""  # the auxiliary computer still gives the opto trigger; proposed: ao1 of this board, see TODO.md
 
 flicker:  # of the monitor in front of the animal, as in the present program
   line: port0/line1

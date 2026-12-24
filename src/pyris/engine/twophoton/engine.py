@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 from .. import stackid
 from ... import drivers
-from ..config import check_save_folder, has_opto, resolve_path, rig_name, save_overrides, save_session
+from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_name, save_overrides, save_session
 from ..calibration import GalvoCalibration
 from ..files import check_disks, recording_folders, write_png16
 from ..opto import OptoPlan
@@ -69,9 +69,9 @@ class TwoPhotonEngine:
         self.layer = 0  # on screen
         self.flicker = {"mode": "off", "times": []}  # of the monitor; off at every start
         self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
-        self.has_opto = has_opto(cfg)
+        self.has_opto, self.opto_on_aux = plays_opto(cfg), on_aux(cfg)  # by pyRIS; by the auxiliary computer
         self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k != "laser" or self.has_opto))
-        for kind in self.kinds:
+        for kind in (*self.kinds, *(["laser"] if self.opto_on_aux else [])):  # its wavelength counts on the Optics page
             drivers.apply(cfg, drivers.expected(cfg, kind))
         folder = Path(cfg["_path"]).parent if cfg.get("_path") else None
         self.map = StageMap()
@@ -260,7 +260,8 @@ class TwoPhotonEngine:
     def opto_pulses(self, scan: ScanPlan, plan: OptoPlan, duration_s: float | None = None) -> tuple[Pulses | None, list, list]:
         """(pulses, errors, warnings) of a plan with the present settings."""
         if not self.has_opto:
-            return None, ["This setup has no opto laser (Settings, General)."], []
+            return None, ["the opto laser is controlled by the auxiliary computer (Settings, General)." if self.opto_on_aux
+                          else "This setup has no opto laser (Settings, General)."], []
         if self.flicker["mode"] == "flicker":
             return None, ["not while the monitor flickers: the NI board has only one timing for digital lines. Switch the flicker off."], []
         if self.calibration_outdated and any(ev.targets for ev in plan.events):
@@ -1031,7 +1032,7 @@ class TwoPhotonEngine:
             "location": job["place"],  # one of several, see tour.py
             "acquisition": plan.kind, "scan": {**scan.to_dict(), "line_offset": cfg["acquisition"]["line_offset"]}, "um_per_px": self.finder.um_per_px() or cfg["scan"]["um_per_px"],
             "files": {s: str(p) for s, p in zip(self.channels, names["bin"])},
-            "segments": segments, "opto": opto, "zseries": cfg["zseries"] if plan.uses_z else None,
+            "segments": segments, "opto_from": cfg["hardware"]["opto_from"] if self.has_opto or self.opto_on_aux else None, "opto": opto, "zseries": cfg["zseries"] if plan.uses_z else None,
             "at_start": job["at_start"], "changes": [{k: v for k, v in c.items() if k != "key"} for c in job["changes"]],
             "laser_power_measured": self.sample_power.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
             "psf": self.psf.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),

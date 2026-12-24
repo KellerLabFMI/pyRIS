@@ -24,6 +24,7 @@ TWOPHOTON: dict = {
         "power_meter": "simulated",  # for the power at the sample; connected only when it is used
         "laser": "simulated",  # the optogenetic laser
         "opto": True,
+        "opto_from": "imaging",  # board with the line of its pulses. aux: that of the auxiliary computer, which then controls the laser
         "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name

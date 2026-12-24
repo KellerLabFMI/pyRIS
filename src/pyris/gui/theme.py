@@ -205,6 +205,28 @@ def set_error(widget: QtWidgets.QWidget, on: bool) -> None:
     set_state(widget, "error" if on else "")
 
 
+ON_AUX = "{} is on the auxiliary board: control it from the auxiliary computer. To change this: Settings, General."
+
+
+class _Reason(QtCore.QObject):
+    """Shows one tooltip in place of those of the widgets, which some of them set anew while the program runs."""
+
+    def eventFilter(self, w, ev):
+        if ev.type() != QtCore.QEvent.Type.ToolTip:
+            return False
+        QtWidgets.QToolTip.showText(ev.globalPos(), self.objectName(), w)
+        return True
+
+
+def leave_to_aux(page: QtWidgets.QWidget, what: str) -> None:
+    """Grey, with the reason wherever the mouse rests: this stimulation is not controlled by pyRIS (hardware.<stim>_from: aux)."""
+    page.setEnabled(False)
+    reason = _Reason(page)
+    reason.setObjectName(ON_AUX.format(what))
+    for w in (page, *page.findChildren(QtWidgets.QWidget)):
+        w.installEventFilter(reason)
+
+
 class StatusList(QtWidgets.QWidget):
     """A column of statuses (dot plus words) and plain heading lines."""
 

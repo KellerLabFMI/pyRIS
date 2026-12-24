@@ -162,6 +162,9 @@ def _sections(cfg):
             _Field(("hardware", "opto"), "Opto stimulation is on this rig (laser and galvos)", "bool",
                    tip="Off: the program works without laser and galvos, hides their pages, and does not use the "
                        "board's analog outputs."),
+            _Field(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
+                   [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
+                   tip="On the auxiliary board: pyRIS leaves the laser alone, and its opto pages are grey."),
         ]),
         ("Cameras", ("cameras", "sensor", "board"), RESTART, cams),
         ("LEDs", ("leds", "led_limits"), RESTART, leds),

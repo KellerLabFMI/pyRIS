@@ -49,6 +49,9 @@ def sections(cfg: dict) -> list[tuple]:
             F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             *(F(("hardware", k), NAMES[k], "choice", choices(k)) for k in kinds(cfg)),
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
+            F(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
+              [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
+              tip="On the auxiliary board: pyRIS leaves the laser alone, and its opto pages are grey."),
             F(("hardware", "opto_scan_head"), "The optogenetic laser has a scan head of its own", "bool",
               tip="Then the Opto stimulation page has targets. Without one the laser lights the whole field.")]),
         ("Scanner", ("scan", "scanner", "piezo"), RESTART, [

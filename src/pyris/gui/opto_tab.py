@@ -164,6 +164,8 @@ class OptoTab(QtWidgets.QWidget):
         el.addWidget(self.plot)
         lay.addWidget(eg, 3)
         self.refresh()
+        if engine.opto_on_aux:
+            self.hint.setText(theme.ON_AUX.format("The opto line"))
 
     # ------------------------------------------------------------ what depends on the engine
     def _make_images(self) -> list[ImagePanel]:
