@@ -65,8 +65,8 @@ Inputs, as they are entered on the page *Channels*:
 | Input | What |
 |---|---|
 | `A1-7` | electrode 7 of the first headstage at port A of the Open Ephys board (`A2-7`: the second one there) |
-| `1-7` | electrode 7 of the headstage at HDMI port 1 of the XDAQ |
-| `1-7dc` | the same, unfiltered, only with a headstage for stimulation |
+| `1-7` | electrode 7 of the headstage at HDMI port 1 of the XDAQ, one for stimulation and recording (RHS2116). Those that only record are not known yet |
+| `1-7dc` | the same, unfiltered |
 | `ADC1` | analog input 1 of the board |
 
 ## Stimulation through electrodes

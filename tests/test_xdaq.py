@@ -1,6 +1,7 @@
 """The driver of the XDAQ, with an imitation of the maker's package pyxdaq."""
 
 import copy
+import dataclasses
 import enum
 import sys
 import threading
@@ -10,7 +11,14 @@ import types
 import numpy as np
 import pytest
 
+from pyris.drivers.stim_sequencer import registers
+from pyris.engine.ephys.electrical import program
 from pyris.engine.ephys.settings import ELECTRODES
+
+
+def site(electrode, back="", **values):
+    return program("dbs", {"electrode": electrode, "back": back, "current_ua": 100.0, "phase_us": 100.0, "start_delay_s": 0.0, **values}, 30000.0,
+                   ELECTRODES["stimulator"])
 
 
 class Rate(enum.Enum):
@@ -22,10 +30,32 @@ class Rate(enum.Enum):
         return self.value
 
 
+Register = enum.Enum("Register", {f"R{k}": k for k in range(14)})  # StimRegister
+
+
+class Step(enum.Enum):  # StimStepSize
+    A = 100
+    B = 1000
+
+    @property
+    def nA(self):
+        return self.value
+
+
 class Chip:
     def __init__(self):
         self.set = {}
         self.controller = types.SimpleNamespace(set=self.set.__setitem__)
+
+    def set_lower_bandwidth_a(self, hz):
+        assert hz == 1000
+
+    def setStimStepSize(self, size):
+        self.set["step"] = size.nA
+
+    def createCommandListRegisterConfig(self, update_stim, readonly):
+        assert update_stim != readonly
+        return Commands(None if readonly else {k: v for k, v in self.set.items() if "Current" in k or k == "step"})
 
     def set_lower_bandwidth_b(self, hz):
         return hz * 0.95
@@ -39,6 +69,12 @@ class Chip:
 
     def upload_commands(self, xdaq, upper_bandwidth, lower_bandwidth):
         xdaq.uploaded.append((upper_bandwidth, lower_bandwidth, dict(self.set)))
+
+
+class Commands(list):
+    def __init__(self, currents):
+        super().__init__([0] * 128)
+        self.currents = currents  # None: they are only read
 
 
 class Port(types.SimpleNamespace):
@@ -55,10 +91,38 @@ class XDAQ:
     lose = failure = None
 
     def __init__(self, ports):
-        self.ports = [Port(portNumber=p, streams=[types.SimpleNamespace(available=k < ports.get(p, 0), id=(p, k)) for k in range(2)]) for p in range(4)]
+        self.ports = [Port(portNumber=p, streams=[types.SimpleNamespace(available=k < ports.get(p, 0), sid=2 * p + k) for k in range(2)]) for p in range(4)]
         self.enabled_streams = [s for p in self.ports for s in p if s.available]
         self.dev = Device(info={"XDAQ Model": "XDAQ Core", "Serial Number": "7"}, closed=False)
         self.uploaded, self.running = [], threading.Event()
+        self.registers, self.currents, self.deaf = {}, {}, set()  # of the stimulator: (chip, electrode): {}, of the chips; chips that take nothing
+        self.triggers, self.to, self.commands, self.ends = {}, "all", None, 0
+        self.stim = types.SimpleNamespace(program_reg=lambda chip, e, r, v: self.registers.setdefault((chip, e), {}).__setitem__(r.value, v),
+                                          trigger=self.triggers.__setitem__, disable=lambda: None)
+
+    def enable_auxcmd_on_stream(self, which):
+        self.to = which
+
+    def upload_auxcmd(self, commands, slot, bank):
+        self.commands = commands
+
+    def set_auxcmd_length(self, slot, first, last):
+        assert (slot, first, last) == (0, 0, 127)
+
+    def acquire_samples(self, n):
+        chips = [s.sid for s in self.enabled_streams]
+        if self.commands.currents is not None:
+            for c in chips if self.to == "all" else [self.to]:
+                if c not in self.deaf:
+                    self.currents[c] = self.commands.currents
+        aux = np.full((n, 3, len(chips), 2), 0x8000, np.uint16)
+        for k, c in enumerate(chips):
+            for at, way in ((85, "negative"), (101, "positive")):
+                aux[at:at + 16, 0, k, 0] += np.array([self.currents.get(c, {}).get(f"{way}CurrentMagnitude{e}", 0) for e in range(16)], np.uint16)
+        return types.SimpleNamespace(aux=aux)
+
+    def resetSequencers(self):
+        self.ends += 1
 
     def set_sample_rate(self, rate):
         self.rate = rate.rate
@@ -83,7 +147,9 @@ class XDAQ:
         amp = np.zeros((n, s, 16, 2), np.uint16)
         amp[..., 1] = 32768 - 5 + 100 * np.arange(s)[:, None] + np.arange(16) + (i % 3)[:, None, None]
         amp[..., 0] = 512 + np.arange(16)
-        return types.SimpleNamespace(n=n, sample_index=(i + 1000).astype(np.uint32), amp=amp, adc=np.full((n, 8), 32768 + 3200, np.uint16),
+        stim, aux = np.zeros((n, 1, s), np.uint16), np.zeros((n, 3, s, 2), np.uint16)
+        stim[:, 0, 0], stim[:, 0, -1], aux[:, 2, -1, 0] = 1 << 2, 1 << 3, 1 << 3  # current at electrode 3 of the first chip and 4 of the last, which is weak
+        return types.SimpleNamespace(stim=stim, aux=aux, n=n, sample_index=(i + 1000).astype(np.uint32), amp=amp, adc=np.full((n, 8), 32768 + 3200, np.uint16),
                                      ttlin=np.full((n, 1), 0x18001, np.uint32))
 
     def start_receiving_samples(self, callbacks, on_error, chunk_size):
@@ -123,7 +189,7 @@ class XDAQ:
 def make(monkeypatch):
     def of(inputs, ports={0: 1, 2: 2}, **electrodes):
         device = XDAQ(ports)
-        modules = {"pyxdaq": {}, "pyxdaq.constants": {"SampleRate": Rate}, "pyxdaq.xdaq": {"get_XDAQ": lambda rhs: device},
+        modules = {"pyxdaq": {}, "pyxdaq.constants": {"SampleRate": Rate, "StimRegister": Register, "StimStepSize": Step}, "pyxdaq.xdaq": {"get_XDAQ": lambda rhs: device},
                    "pyxdaq.impedance": {"Frequency": lambda hz: types.SimpleNamespace(target=hz)}}
         for name, content in modules.items():
             m = types.ModuleType(name)
@@ -172,7 +238,7 @@ def test_the_filter_for_the_offset_can_be_off(make):
 
 
 def test_what_cannot_be_used_is_refused(make):
-    with pytest.raises(RuntimeError, match="no electrode 2-1. Headstages found: port 1 with 16 electrodes, port 3 with 32 electrodes"):
+    with pytest.raises(RuntimeError, match="no electrode 2-1. Headstages for stimulation and recording found: port 1 with 16 electrodes, port 3 with 32 electrodes"):
         make(["2-1"]).open()
     with pytest.raises(RuntimeError, match="cannot take 12345 samples"):
         make(["1-1"], sample_rate_hz=12345).open()
@@ -194,4 +260,42 @@ def test_an_error_of_the_device_ends_the_reading(make, monkeypatch):
     monkeypatch.setattr(xdaq, "NO_DATA_S", 0.05)
     with pytest.raises(RuntimeError, match="sends nothing any more"):
         b.read()
+    b.close()
+
+
+def test_the_currents_and_times_go_to_their_electrodes_and_nowhere_else(make):
+    b = make(["1-1"])
+    b.open()
+    d = b.device
+    one, pair = (dataclasses.replace(p, step_ua=1.0) for p in (site("1-7", current_ua=100.0), site("3-20", "3-4", current_ua=40.0, first="positive")))
+    b.load([one, pair])
+    chips = {"1": 0, "3": 4, "3b": 5}  # their numbers for the registers: two at each port
+    assert d.registers == {(chips["1"], 6): registers(one, 0), (chips["3b"], 3): registers(pair, 1), (chips["3"], 3): registers(pair, 1, True)}
+    assert {(c, k): v for c, all_of in d.currents.items() for k, v in all_of.items() if v} == {
+        (c, k): v for c, e, n in ((0, 6, 100), (5, 3, 40), (4, 3, 40))
+        for k, v in ((f"negativeCurrentMagnitude{e}", n), (f"positiveCurrentMagnitude{e}", n), ("step", 1000))}
+    b.start()
+    b.switch(1, True)
+    b.read()
+    assert d.triggers == {1: True}
+    b.stop()
+    assert d.triggers == {0: False, 1: False} and d.ends == 1
+
+    b.load([dataclasses.replace(one, step_ua=0.1, current_ua=5.0)])  # the pair is not used any more
+    assert d.registers[5, 3][0] == d.registers[4, 3][0] == 0 and d.registers[0, 6] == registers(one, 0)
+    assert d.currents[0]["step"] == 100 and d.currents[0]["negativeCurrentMagnitude6"] == 50 and not any(d.currents[4].values()) and not any(d.currents[5].values())
+    b.load([])
+    assert d.registers[0, 6][0] == 0 and not any(v for c in d.currents.values() for v in c.values())
+    d.deaf = {5}
+    with pytest.raises(RuntimeError, match="has not taken the currents"):
+        b.load([one, pair])
+
+
+def test_which_site_gives_current_comes_with_the_samples(make):
+    b = make(["1-1"])
+    b.open()
+    b.load([dataclasses.replace(p, step_ua=1.0) for p in (site("1-7"), site("1-1", "1-3"), site("3-20"))])
+    b.start()
+    assert b.read().shape == (150, 2)
+    assert set(b.current) == {0b110} and set(b.weak) == {0b100}  # the second one by its other electrode
     b.close()
