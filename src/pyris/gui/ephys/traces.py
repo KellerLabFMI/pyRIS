@@ -6,10 +6,11 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtWidgets
 
-from labstyle import SIZE, plot_pen
+from labstyle import SIZE
 
 from ...engine.ephys.settings import electrodes
 from .. import theme
+from ..downsample import Downsample
 from .views import StimRows, fixed
 
 STEP = {"V": 6.0, "mV": 4000.0}  # from one line to the next, for inputs that are no electrodes
@@ -24,7 +25,7 @@ class _Stack:
         self.columns, self.names = [k for k, _ in channels], [n for _, n in channels]
         self.curves = []
         for k in range(min(len(theme.SET2), len(channels))):
-            curve = pg.PlotCurveItem(pen=plot_pen(k), skipFiniteCheck=True)
+            curve = pg.PlotCurveItem(pen=theme.signal_pen(k), skipFiniteCheck=True)
             curve.setSegmentedLineMode("on")
             plot.addItem(curve, ignoreBounds=True)
             self.curves.append(curve)
@@ -65,6 +66,8 @@ class Traces(theme.Panel):
             box.valueChanged.connect(lambda v, key=key: shown.update({key: v}))
             top.addWidget(theme.label(words))
             top.addWidget(box)
+        self.keep = Downsample(shown)
+        top.addWidget(self.keep)
         self.boxes["spacing_uv"].setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
         self.body.addLayout(top)
         self.graphs = pg.GraphicsLayoutWidget()
@@ -100,7 +103,8 @@ class Traces(theme.Panel):
     def draw(self) -> np.ndarray:
         """Returns what was drawn."""
         seconds, reference = self.boxes["seconds"].value(), str(self.cfg["reference"]).strip()
-        t, v, end = self.engine.latest(seconds, points=max(400, self.graphs.width()))
+        self.keep.name(self.engine.rate)
+        t, v, end = self.engine.latest(seconds, points=self.keep.points(seconds * self.engine.rate, self.graphs.width()))
         others = ", ".join(f"{STEP[u]:g} {u}" for u in self.stacks if u in STEP)
         self.words.setText("Newest at the right" + (f". Other inputs: {others} from one to the next" if others else "")
                            + (". Less the reference" if reference else ""))

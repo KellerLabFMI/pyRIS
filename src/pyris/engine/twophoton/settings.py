@@ -254,6 +254,7 @@ TWOPHOTON: dict = {
         "playback_after_recording": False,
         "stim_trace": True,  # the stimulation in line with the traces
         "event_trace": True,  # Playback: digital inputs, events and spikes in line with the traces
+        "signals_keep_percent": 1,  # Playback: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
         "ephys_traces": {},  # Playback: which signals are shown, and where (gui/ephys_traces.py)
         "page_names": False,
         "page_order": [],  # as the user has put the pages. Empty: the usual order

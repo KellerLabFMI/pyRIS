@@ -22,6 +22,7 @@ from ..engine.recorded import Found, Look, everything
 from ..engine.twophoton.settings import channel_words
 from . import theme
 from .detach import mark
+from .downsample import Downsample
 from .overlay import Overlay, reserve
 from .signal_choice import SignalChoice
 
@@ -76,7 +77,8 @@ class EphysTraces(QtCore.QObject):
         lay = QtWidgets.QHBoxLayout(self.row)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
-        for w in (theme.label("Signals"), self.channel, theme.label("Over it"), self.other, self.back_btn):
+        self.keep = Downsample(self.cfg["display"], self._want)
+        for w in (theme.label("Signals"), self.channel, self.keep, theme.label("Over it"), self.other, self.back_btn):
             lay.addWidget(w)
         lay.addWidget(self.status, 1)
         self.row.hide()
@@ -243,7 +245,9 @@ class EphysTraces(QtCore.QObject):
             if isinstance(what, tuple):
                 wanted.setdefault(what[0], set()).add(what[1])
         for k, channels in wanted.items():
-            self.readers[k].want(sorted(channels), first, last, 2 * width)
+            rate = self.sources[k].rate
+            self.readers[k].want(sorted(channels), first, last, self.keep.points((last - first) * rate, width))
+        self.keep.name(max((self.sources[k].rate for k in wanted), default=0.0))
 
     def tick(self) -> None:
         """Called some times per second."""
@@ -335,7 +339,7 @@ class EphysTraces(QtCore.QObject):
             return
         b = self._b()
         if isinstance(b, tuple):
-            self._overlay(p).show([(*self.data.get(b, empty), plot_pen(1))], self._title(b))
+            self._overlay(p).show([(*self.data.get(b, empty), theme.signal_pen(1))], self._title(b))
         elif b is not None:
             lines = [(*(v if v is not None else np.zeros(0) for v in (c.xData, c.yData)), plot_pen(i))
                      for (k, i, of), c in sorted(self.page.curves.items(), key=lambda x: x[0][:2]) if k == b and of == kind]
@@ -362,7 +366,7 @@ class EphysTraces(QtCore.QObject):
         for row, (line, what) in enumerate(zip(lines, chosen)):
             t, y = self.data.get(what, empty)
             middle, height = self.scales.get(what, (0.0, 1.0))
-            line.setPen(plot_pen(row % len(theme.SET2)))
+            line.setPen(theme.signal_pen(row % len(theme.SET2)))
             line.setData(t, (y - middle) / height - row)
         n = max(1, len(chosen))
         p.setLabel("left", "")

@@ -190,6 +190,7 @@ DEFAULTS: dict = {
         "playback_after_recording": False,  # show the new recording on the Playback page when it has ended
         "stim_trace": True,  # the stimulation in line with the traces (gui/stim_trace.py)
         "event_trace": True,  # Playback: digital inputs, events and spikes in line with the traces
+        "signals_keep_percent": 1,  # Playback: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
         "ephys_traces": {},  # Playback: which signals are shown, and where (gui/ephys_traces.py)
         "page_names": False,  # page list on the left: names next to the icons, or icons only
         "page_order": [],  # as the user has put the pages. Empty: the usual order

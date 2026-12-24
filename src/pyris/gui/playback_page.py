@@ -25,6 +25,7 @@ from labstyle import SIZE, icon, plot_pen
 
 from . import theme
 from .detach import mark, seen
+from .downsample import KEEP_PERCENT
 from .ephys_traces import DEVICES, EphysTraces
 from .files_panel import FilesPanel
 from .image_panel import ImagePanel, RoiThumbnail, view_flip
@@ -36,7 +37,6 @@ SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
 FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd);;All files of a recording (*)"
 BELOW = 100  # row under the plots of all channels
-KEEP_PERCENT = (100, 50, 25, 10, 5, 2, 1)  # of the frames; 1 % is the default
 
 
 class _Elsewhere:

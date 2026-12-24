@@ -1239,6 +1239,9 @@ choices made for that.
   imaging gets the number with `start_recording(stack=…)`.
 - **Outputs:** 0 V before anything else when the board opens, at Stop, after an error and at the end. Holding values and the closed loop are
   never restored at the start of the program. Everything is checked against the limits before the board sees it, and refused, not cut off.
+- **Drawing the signals** (`gui/downsample.py`, `theme.signal_pen`; issue #199): *Downsample to* gives the share of the samples, 1 % at first, but never fewer than
+  one point for two pixels nor more than two for one; each point pair is the lowest and the highest value of its stretch. The lines are one pixel wide, because
+  Qt has a quicker way for these: 40 traces take 20 ms for a picture instead of 400 ms, during which the window stood still.
 - **Numbers in the file:** 32000 for the input range, so that the little more that a board measures still fits. A gain cannot be changed during a
   recording: a file has one `bit_volts` for each channel.
 - **An amplifier that tells its settings** (`amplifier.py`, `drivers/amplifier/`): asked every 50 ms in a thread of the engine. What it tells takes the place of

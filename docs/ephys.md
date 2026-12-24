@@ -174,6 +174,9 @@ A detector looks at one channel while the samples come in. There can be any numb
 
 Detectors that need to know what is usual learn it during the first seconds of listening.
 
+**Downsample to**, above the signals here and in *Playback*, says how many of the samples are drawn; 1 % at first, which is the least work for the
+computer. The lowest and the highest value of each stretch are kept, so no spike is left out. Files, events and the closed loop have every sample.
+
 ## Spike sorting
 
 The units are found by the program from the first spikes (500, *Learns from*); the user only says how many there may be at most. Each spike after

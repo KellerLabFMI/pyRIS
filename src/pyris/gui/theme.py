@@ -575,6 +575,14 @@ def add_trace(plot, pen):
     return line
 
 
+def signal_pen(index: int) -> QtGui.QPen:
+    """plot_pen for signals of many thousand points, as those of the electrodes: one pixel wide. Qt has a way of its own for such lines, and draws
+    40 of them in 20 ms instead of 400 ms. The window stood still that long for each picture, and a processor had nothing else to do."""
+    pen = labstyle.apply.plot_pen(index)
+    pen.setWidthF(1.0)
+    return pen
+
+
 def page_icon(name: str) -> QtGui.QIcon:
     """An icon of the page list: from labstyle, or one of gui/icons that labstyle does not have (drawn for
     this program in the same line style). Secondary colour, normal text colour while its page is open."""

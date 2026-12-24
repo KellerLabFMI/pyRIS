@@ -113,6 +113,7 @@ EPHYS: dict = {
     "manipulator": manipulator.MANIPULATOR,
     "session_info": {},
     "display": {"page_names": False, "page_order": [], "seconds": 5.0, "windows": [],
+                "signals_keep_percent": 1,  # share of the samples that is drawn: lowest and highest value of each stretch
                 "stim_trace": True,  # the pulses below the signals
                 "over_on": False, "over_signal": "",  # another signal, for example the injected current, over the potential of the cell
                 "around": AROUND},  # mean of a signal around an event
