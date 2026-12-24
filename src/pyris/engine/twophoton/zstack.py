@@ -49,7 +49,8 @@ class Layout:
         """With what the user has entered. A step that is not that of the file gives new depths."""
         out = replace(self, um_per_px=tuple(float(v) for v in um_per_px))
         if not self.known and frames != self.frames:
-            out = replace(out, frames=frames, z_um=tuple(float(k) for k in range(max(1, n // frames))))
+            way = -self.step_um if self.z_um[-1] < self.z_um[0] else self.step_um or 1.0
+            out = replace(out, frames=frames, z_um=tuple(way * k for k in range(max(1, n // frames))))
         if abs(step_um - out.step_um) > 1e-6:
             way = -1.0 if out.z_um[-1] < out.z_um[0] else 1.0
             out = replace(out, z_um=tuple(out.z_um[0] + way * step_um * k for k in range(len(out.z_um))))
@@ -81,26 +82,37 @@ def layout_of(movie) -> Layout | None:
         if kind == "time" or len(z) < 2 or frames < 1:
             return None
         return Layout(frames, tuple(z), max(1, int(one("pyris.scan.z_stacks", 1))), int(one("pyris.first_frame_in_recording")), um)
+    # framesperzstep > 0 says that it is a z series; the frames of a depth are framesperlayer (so does calliope, and the images agree)
     frames, step = int(one("FPGA.framesperzstep")), one("FPGA.zstep")
+    if frames > 0:
+        frames = int(one("FPGA.framesperlayer")) or frames
     if frames < 1 or step == 0 or movie.n // frames < 2:
         return None
     return Layout(frames, tuple(step * k for k in range(movie.n // frames)), um_per_px=um, known=False)
 
 
 # ---------------------------------------------------------------------- images in line
-def shift_between(a: np.ndarray, b: np.ndarray, most: int) -> tuple[int, int]:
-    """(lines, pixels) by which b has to be moved to lie on a: the highest phase correlation of up to `most` pixels each way. 0, 0 if it does not
-    stand out: images of nothing but noise give peaks of 6 to 8 times the spread, at any place."""
-    size = [fft.next_fast_len(n, real=True) for n in a.shape]
-    window = np.outer(np.hanning(a.shape[0]), np.hanning(a.shape[1])).astype(np.float32)
-    fa, fb = (fft.rfft2((x - x.mean()) * window, size) for x in (a, b))
-    cross = fa * fb.conj()
-    c = fft.irfft2(cross / np.sqrt(np.abs(cross) + 1e-6), size)  # between correlation and phase correlation: noise counts less
-    c = ndimage.gaussian_filter(c, 1.0, mode="wrap")
-    ys, xs = (np.arange(-min(most, n // 2), min(most, n // 2) + 1) for n in a.shape)
-    part = c[np.ix_(ys, xs)]
-    i, j = np.unravel_index(part.argmax(), part.shape)
-    return (int(ys[i]), int(xs[j])) if part[i, j] - np.median(c) > CLEAR * c.std() else (0, 0)
+class Aligner:
+    """Finds by how much images are moved against one image, `most` pixels each way."""
+
+    def __init__(self, target: np.ndarray, most: int):
+        self.size = [fft.next_fast_len(n, real=True) for n in target.shape]
+        self.window = np.outer(*(np.hanning(n) for n in target.shape)).astype(np.float32)
+        self.ys, self.xs = (np.arange(-min(most, n // 2), min(most, n // 2) + 1) for n in target.shape)
+        self.target = self._waves(target)
+
+    def _waves(self, a):
+        return fft.rfft2((a - a.mean()) * self.window, self.size)
+
+    def __call__(self, image: np.ndarray) -> tuple[int, int]:
+        """(lines, pixels) by which it has to be moved to lie on the target: the highest phase correlation. 0, 0 if that does not stand out:
+        images of nothing but noise give peaks of 6 to 8 times the spread, at any place."""
+        cross = self.target * self._waves(image).conj()
+        c = fft.irfft2(cross / np.sqrt(np.abs(cross) + 1e-6), self.size)  # between correlation and phase correlation: noise counts less
+        c = ndimage.gaussian_filter(c, 1.0, mode="wrap")
+        part = c[np.ix_(self.ys, self.xs)]
+        i, j = np.unravel_index(part.argmax(), part.shape)
+        return (int(self.ys[i]), int(self.xs[j])) if part[i, j] - np.median(c) > CLEAR * c.std() else (0, 0)
 
 
 def moved(image: np.ndarray, by: tuple[int, int]) -> np.ndarray:
@@ -118,7 +130,8 @@ def _mean(images: list, still: bool, most: int) -> np.ndarray:
         return first
     target = np.mean(images[len(images) // 2 - 1:len(images) // 2 + 2], axis=0, dtype=np.float32)
     for _ in range(2):
-        by = np.array([shift_between(target, image, most) for image in images])
+        find = Aligner(target, most)
+        by = np.array([find(image) for image in images])
         by -= np.round(by.mean(0)).astype(int)  # to the middle of the movement, which is the same place at every depth
         total, count = np.zeros(first.shape, np.float32), np.zeros(first.shape, np.float32)
         for image, way in zip(images, by):
@@ -128,6 +141,16 @@ def _mean(images: list, still: bool, most: int) -> np.ndarray:
             count += there
         target = np.where(count > 0, total / np.maximum(count, 1), first)
     return target
+
+
+def _depth_shifts(images: np.ndarray, most: int) -> np.ndarray:
+    """(lines, pixels) by which each depth has to be moved. From one to the next, added up. What goes on evenly through the whole stack is left:
+    dendrites that run obliquely look like that, and would be made upright. calliope does the same."""
+    at = np.cumsum([(0, 0), *(Aligner(a, most)(b) for a, b in zip(images, images[1:]))], axis=0).astype(float)
+    k = np.arange(len(at))
+    if len(at) > 4:
+        at -= np.stack([np.polyval(np.polyfit(k, v, 1), k) for v in at.T], 1)
+    return np.round(at).astype(int)
 
 
 @dataclass
@@ -174,9 +197,6 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
         images = np.stack([images[int(a)] * (1 - a % 1) + images[min(int(a) + 1, len(images) - 1)] * (a % 1) for a in at]).astype(np.float32)
         z = even
     if depths_in_line:
-        at = np.zeros(2, int)
-        for k in range(1, len(images)):
-            raw = images[k].copy()
-            at = at + shift_between(images[k - 1], np.nan_to_num(moved(raw, tuple(at)), nan=float(raw.mean())), most)
-            images[k] = np.nan_to_num(moved(raw, tuple(at)), nan=float(np.median(raw)))
+        for k, by in enumerate(_depth_shifts(images, most)):
+            images[k] = np.nan_to_num(moved(images[k], tuple(by)), nan=float(np.median(images[k])))
     return Stack(images, z, (float(layout.step_um), float(layout.um_per_px[1]), float(layout.um_per_px[0])), lost)

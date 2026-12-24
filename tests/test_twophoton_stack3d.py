@@ -78,6 +78,8 @@ def test_the_frames_of_each_depth():
     assert lay.changed(16, 9, 5.0, (1, 1)).z_um == (30.0, 25.0, 20.0)  # the frames are known, the step is corrected
     iris = zstack.Layout(4, (0.0, 2.0, 4.0, 6.0), known=False).changed(16, 8, 3.0, (1, 1))
     assert iris.frames == 8 and iris.z_um == (0.0, 3.0)
+    down = zstack.Layout(4, (0.0, -2.0, -4.0, -6.0), known=False)
+    assert down.changed(16, 8, 2.0, (1, 1)).z_um == (0.0, -2.0) and down.changed(16, 8, 3.0, (1, 1)).z_um == (0.0, -3.0)
 
 
 def test_only_z_series_have_a_layout(tmp_path):
@@ -87,7 +89,9 @@ def test_only_z_series_have_a_layout(tmp_path):
     assert zstack.layout_of(SimpleNamespace(info={}, path=Path("a.wid"), n=9)) is None
     lay = of(**{"FPGA.framesperzstep": "20", "FPGA.zstep": "5"})  # a file of Iris
     assert not lay.known and lay.z_um == (0.0, 5.0, 10.0) and lay.um_per_px == (0.0, 0.0)
-    assert of(**{"FPGA.framesperzstep": "0", "FPGA.zstep": "5"}) is None
+    assert of(**{"FPGA.framesperzstep": "0", "FPGA.zstep": "5"}) is None and of(**{"FPGA.framesperlayer": "20", "FPGA.zstep": "5"}) is None
+    lay = of(5000, **{"FPGA.framesperzstep": "2.0E+1", "FPGA.framesperlayer": "2.0E+2", "FPGA.zstep": "-2.0E+0"})  # as recorded with Iris
+    assert lay.frames == 200 and lay.z_um[:2] == (0.0, -2.0) and len(lay.z_um) == 25
 
 
 @pytest.mark.parametrize("up", (False, True))
@@ -118,17 +122,20 @@ def test_lost_frames_are_left_out_and_a_lost_depth_is_filled(tmp_path):
     assert np.allclose(s.images[2], movie.frame(5)) and np.allclose(s.images[5], (s.images[4] + s.images[6]) / 2, atol=0.01)
 
 
-def test_drift_between_the_depths(tmp_path):
+def test_jumps_between_the_depths_are_taken_out_and_an_even_shift_stays(tmp_path):
     rng = np.random.default_rng(1)
-    cells = ndimage.gaussian_filter(rng.random((6, 160, 200)), (1.5, 2, 2)) * 5000
+    cells = ndimage.gaussian_filter(rng.random((12, 160, 200)), (1.5, 2, 2)) * 5000
+    jumps = np.array([(0, 0), (4, -3), (-3, 5), (2, 2), (-4, -4), (1, 0), (5, 3), (-2, -5), (0, 4), (3, -1), (-5, 2), (0, 0)])
     w = BinWriter(tmp_path / "S1-T8_ch525.bin", (160, 200))
-    for k in range(6):
-        w.write((np.roll(cells[k], (2 * k, -k), (0, 1))).astype(np.int16))
+    for a, by in zip(cells, jumps):
+        w.write(np.roll(a, tuple(by), (0, 1)).astype(np.int16))
     w.close()
     movie = open_movie(tmp_path / "S1-T8_ch525.bin")
-    s = zstack.read_stack(movie, zstack.Layout(1, tuple(range(6)), um_per_px=(0.5, 0.5)), depths_in_line=True)
-    for k in range(6):
-        assert np.corrcoef(s.images[k, 20:-20, 20:-20].ravel(), cells[k, 20:-20, 20:-20].ravel())[0, 1] > 0.99
+    s = zstack.read_stack(movie, zstack.Layout(1, tuple(range(12)), um_per_px=(0.5, 0.5)), depths_in_line=True)
+    left = np.array([zstack.Aligner(a, 10)(b) for a, b in zip(cells, s.images)])
+    assert np.abs(np.diff(left, axis=0)).max() <= 1 and np.abs(left).max() <= 3, left
+    oblique = np.stack([np.roll(cells[0], (2 * k, -k), (0, 1)) for k in range(8)])
+    assert np.abs(zstack._depth_shifts(oblique, 10)).max() == 0
 
 
 # ---------------------------------------------------------------------- dendrites and spines

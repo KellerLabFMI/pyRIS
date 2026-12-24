@@ -200,7 +200,7 @@ lies.
 Playback shows the button **3D (experimental)** above the images when the open recording is a z series. It opens a window of its own.
 
 1. **Images:** the frames of each depth are averaged, after they were moved into line with each other, and shown in 3D. Drag to turn, right button to
-   move, wheel to zoom. This needs nothing else. Files of Iris do not say the size of a pixel: enter it, and check the frames per depth and the step.
+   move, wheel to zoom. This needs nothing else. Files of Iris do not say the size of a pixel: enter it, and check the frames per depth (`FPGA.framesperlayer`) and the step.
 2. **Region:** to look for spines choose a small region: draw an ROI in Playback, then choose it here. A whole field at the fine pixels that the
    network needs is too much.
 3. **Dendrites and spines:** choose a network that was trained in DeepD3 (see below) and press *Find dendrites and spines*. Click a spine, or its

@@ -283,7 +283,7 @@ class StackWindow(QtWidgets.QWidget):
         self.frames_line = self._tick_box("Move the frames of a depth into line", "frames_in_line",
                                           "Takes out the movement of the animal in the plane before the frames are averaged")
         self.depths_line = self._tick_box("Move the depths into line", "depths_in_line",
-                                          "Takes out a drift during the stack. It can also straighten a dendrite that is really oblique")
+                                          "Takes out jumps between the depths. An even shift through the whole stack stays, because oblique dendrites look like that")
         form.addRow(self.frames_line)
         form.addRow(self.depths_line)
         self.show_btn = QtWidgets.QPushButton("Show in 3D")
