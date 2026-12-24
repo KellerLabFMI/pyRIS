@@ -644,7 +644,7 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
         assert list(images) == ["ch610"] and np.abs(np.clip(mean, 0, None) - images["ch610"][0]).max() <= 1
         w.nav.setCurrentRow(PAGES.index("Playback"))
         until(lambda: w.playback._rec is not None and w.playback._frames)
-        assert [p.title.text() for p in w.playback.panels if not p.isHidden()] == ["ch610"] and not w.playback._rec.problems
+        assert [p.title.text() for p in w.playback.panels if not p.isHidden()] == ["PMT 2 (ch610)"] and not w.playback._rec.problems
         w.save_boxes["ch610"].click()
         assert w.panels[1].live is None and w.panels[1].img.image is None  # at once
         w.nav.setCurrentRow(0)
