@@ -1,0 +1,66 @@
+# The themes a user can choose, beside the look of the lab (labstyle/tokens.py). From "Lab GUI style options", styles A to C.
+# A theme gives other values to the colour roles of labstyle and nothing else: sizes, fonts, plot lines, image colours and what a
+# colour means (guidelines, 04-colour-meaning) are the same in all of them. A role that is not here keeps the value of the lab.
+graphite:
+  title: Graphite
+  about: Deep graphite with a bright cyan accent
+  colors:
+    window: "#131518"
+    panel: "#1E2126"
+    control: "#2A2E35"
+    border: "#3C424B"
+    text: "#E8EAED"
+    text_secondary: "#A3ABB6"
+    text_disabled: "#666D77"
+    control_disabled: "#23262B"
+    accent: "#3DD6F5"
+    accent_hover: "#7BE4F9"
+    accent_pressed: "#1FB6D6"
+    on_accent: "#04222A"
+    ok: "#7BD88F"
+    warning: "#F0B429"
+    error: "#FF7A7A"
+    idle: "#666D77"
+    active: "#3DD6F5"
+carbon:
+  title: Carbon
+  about: Near-black with soft grey text and a muted violet accent
+  colors:
+    window: "#0B0B0C"
+    panel: "#141415"
+    control: "#1D1D1F"
+    border: "#303033"
+    text: "#B4B4B8"
+    text_secondary: "#8E8E94"
+    text_disabled: "#58585C"
+    control_disabled: "#161617"
+    accent: "#9A86E0"
+    accent_hover: "#B3A3EC"
+    accent_pressed: "#806BCB"
+    on_accent: "#120A2A"
+    ok: "#5FB887"
+    warning: "#D9B54A"
+    error: "#E57373"
+    idle: "#58585C"
+    active: "#9A86E0"
+chalk:
+  title: Chalk
+  about: Warm charcoal with a dusty blue accent
+  colors:
+    window: "#1F1D1B"
+    panel: "#292624"
+    control: "#34302D"
+    border: "#4D4844"
+    text: "#EDE9E3"
+    text_secondary: "#B5AEA5"
+    text_disabled: "#746E67"
+    control_disabled: "#2D2A27"
+    accent: "#8FB4E3"
+    accent_hover: "#AFCBEE"
+    accent_pressed: "#7399CC"
+    on_accent: "#0E1B2B"
+    ok: "#86D9A0"
+    warning: "#F2C94C"
+    error: "#FF8A80"
+    idle: "#746E67"
+    active: "#8FB4E3"

@@ -405,7 +405,8 @@ def files_and_profiles(p: Program) -> None:
     rig_max = p.cfg["led_limits"]["max_rate_hz"]
     p.cfg["led_limits"]["max_rate_hz"] = 500  # differs from the rig, which the dialog says
     w._store_profile("Anna")
-    dialog = ProfileDialog(p.cfg["_path"], "Anna", w)
+    w._store_profile("Anna/opto")
+    dialog = ProfileDialog(p.cfg["_path"], "Anna/opto", w)
     dialog.show()
     p.shot("profile_choose", dialog)
     dialog.close()
@@ -415,7 +416,7 @@ def files_and_profiles(p: Program) -> None:
     w._update_timing()
     w._show_profile()
     p.shot("profile_button")
-    if set(profiles.names(p.cfg["_path"])) != {"Anna", "Bruno"}:
+    if set(profiles.names(p.cfg["_path"])) != {"Anna", "Anna/opto", "Bruno"}:
         raise RuntimeError("the profiles did not go to the temporary folder")
 
 
@@ -426,7 +427,7 @@ def small_rig(p: Program) -> None:
     from pyris.gui.profile_dialog import ProfileDialog
     known = {n: replace(r, missing="") for n, r in rigs.rigs().items()}  # as on a computer with the lab's private settings
     start = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=True)
-    start.list.setCurrentRow(0)
+    start._next()
     start.show()
     p.shot("start", start)
     start.close()

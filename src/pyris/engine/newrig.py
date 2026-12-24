@@ -19,7 +19,7 @@ from pathlib import Path
 import yaml
 
 from ..drivers import SIMULATED, catalogue
-from . import profiles
+from . import profiles, users
 from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, load_config, private_file, read_yaml
 from .savefile import write_text
 
@@ -38,8 +38,8 @@ def check_name(name: str, folder: Path) -> str:
         return "Enter a name, for example rig5-wf-1c."
     if not _NAME.fullmatch(name) or len(name) > 40:
         return "Use small letters, digits and single hyphens (at most 40), for example rig5-wf-1c."
-    if name in profiles._RESERVED:
-        return f"Windows does not allow the name {name}."
+    if users.check_name(name):  # it is a folder in users/ too, and Windows does not allow every name
+        return users.check_name(name)
     if (Path(folder) / name).exists():
         return f"There is already a setup {name}."
     return check_public(name)

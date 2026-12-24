@@ -1,4 +1,7 @@
-"""Choose a user profile: at every start, and from the profile button while the program runs."""
+"""Who works, and on which setup: at every start, and from the profile button while the program runs.
+
+First the user, then the setup with the profiles that this user has on it. The user brings the theme along; everything else is of
+the user on that setup (engine/profiles.py)."""
 
 from __future__ import annotations
 
@@ -6,81 +9,278 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
-from ..engine import optics as om
-from ..engine import profiles
 from .. import rigs as rigs_mod
+from ..engine import optics as om
+from ..engine import profiles, users
 from ..engine.config import load_config
 from labstyle import SIZE, icon, set_kind
 
 from . import theme
 
-NO_PROFILE = "No profile (settings of this rig)"
+NO_USER = "No user (settings of the setup)"
 SHOWN = 6  # differences listed before "and N more"
+ROLE = QtCore.Qt.ItemDataRole.UserRole
 
 
-def ask_name(parent, title: str, cfg_path, text: str = "") -> str:
-    """A valid name that is not taken yet, or an empty text when cancelled."""
-    d = QtWidgets.QDialog(parent)
-    d.setWindowTitle(title)
-    lay = QtWidgets.QVBoxLayout(d)
-    lay.setSpacing(SIZE["gap"])
-    edit = QtWidgets.QLineEdit(text)
-    edit.setPlaceholderText("e.g. your name")
-    edit.setMinimumWidth(380)
-    problem = theme.Status()
-    lay.addWidget(theme.form_field("Profile name", edit))
-    lay.addWidget(problem)
+def _buttons(d: QtWidgets.QDialog, words: str):
     row = QtWidgets.QHBoxLayout()
     row.addStretch(1)
-    cancel, ok = QtWidgets.QPushButton("Cancel"), QtWidgets.QPushButton("Save profile")
+    cancel, ok = QtWidgets.QPushButton("Cancel"), QtWidgets.QPushButton(words)
     set_kind(cancel, "quiet")
     set_kind(ok, "primary")
     ok.setDefault(True)
     row.addWidget(cancel)
     row.addWidget(ok)
-    lay.addLayout(row)
-
-    def check():
-        name = edit.text().strip()
-        error = profiles.check_name(name)
-        if not error and profiles.exists(name, cfg_path):
-            error = f"There is already a profile {name}."
-        ok.setEnabled(not error)
-        problem.set("error", error) if error and name else problem.clear()
-
-    edit.textChanged.connect(check)
     cancel.clicked.connect(d.reject)
     ok.clicked.connect(d.accept)
+    return row, ok
+
+
+def _name_field(edit, problem, ok, wrong):
+    """ok only with a usable name. wrong(name): why it cannot be used, or an empty text."""
+    def check():
+        name = edit.text().strip()
+        error = wrong(name)
+        ok.setEnabled(not error)
+        problem.set("error", error) if error and name else problem.clear()
+    edit.textChanged.connect(check)
     check()
-    return edit.text().strip() if d.exec() == QtWidgets.QDialog.DialogCode.Accepted else ""
+
+
+def ask_name(parent, title: str, cfg_path, user: str) -> str:
+    """The full name of a new profile of this user, or an empty text when cancelled."""
+    d = QtWidgets.QDialog(parent)
+    d.setWindowTitle(title)
+    lay = QtWidgets.QVBoxLayout(d)
+    lay.setSpacing(SIZE["gap"])
+    edit = QtWidgets.QLineEdit()
+    edit.setPlaceholderText("what it is for, e.g. opto")
+    edit.setMinimumWidth(380)
+    problem = theme.Status()
+    lay.addWidget(theme.form_field(f"Another profile of {user} on this setup", edit))
+    lay.addWidget(problem)
+    row, ok = _buttons(d, "Save profile")
+    lay.addLayout(row)
+    _name_field(edit, problem, ok, lambda name: profiles.check_name(name) or (
+        f"{user} already has a profile {name} here." if profiles.exists(f"{user}/{name}", cfg_path) else ""))
+    return profiles.full_name(user, edit.text().strip()) if d.exec() == QtWidgets.QDialog.DialogCode.Accepted else ""
+
+
+class NewUser(QtWidgets.QDialog):
+    """Name and theme of a new user. The program shows the chosen theme at once, if preview is on."""
+
+    def __init__(self, parent, cfg_path, preview: bool = True):
+        super().__init__(parent)
+        self.root, self.preview, self.before = users.folder(cfg_path), preview, theme.worn()
+        self.theme = theme.known("graphite")
+        self.setWindowTitle("New user")
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setSpacing(SIZE["gap"])
+        self.edit = QtWidgets.QLineEdit()
+        self.edit.setPlaceholderText("e.g. your name")
+        self.edit.setMinimumWidth(460)
+        problem = theme.Status()
+        lay.addWidget(theme.form_field("Name", self.edit))
+        lay.addWidget(problem)
+        lay.addWidget(theme.label("Theme, the same on every setup. It can be changed later with the profile button.", wrap=True))
+        self.choices = {}
+        for name, t in theme.THEMES.items():
+            b = QtWidgets.QRadioButton(f"{t['title']}: {t['about']}")
+            b.setIcon(theme.theme_icon(name))
+            b.setIconSize(QtCore.QSize(64, 40))
+            b.toggled.connect(lambda on, n=name: on and self._choose(n))
+            self.choices[name] = b
+            lay.addWidget(b)
+        row, self.ok = _buttons(self, "Create user")
+        lay.addLayout(row)
+        _name_field(self.edit, problem, self.ok, lambda name: users.check_name(name) or (
+            f"There is already a user {name}." if users.exists(name, self.root) else ""))
+        self.choices[self.theme].setChecked(True)
+        self.edit.setFocus()
+
+    def _choose(self, name: str) -> None:
+        self.theme = name
+        if self.preview:
+            theme.wear(QtWidgets.QApplication.instance(), name)
+
+    def ask(self) -> str:
+        """The name of the user, who exists then, or an empty text."""
+        if self.exec() == QtWidgets.QDialog.DialogCode.Accepted:
+            users.save(self.edit.text().strip(), self.theme, self.root)
+            return self.edit.text().strip()
+        if self.preview:
+            theme.wear(QtWidgets.QApplication.instance(), self.before)
+        return ""
 
 
 class ProfileDialog(QtWidgets.QDialog):
-    """List of profiles. After accept(), chosen is the name, or "" for the rig's own settings.
+    """After accept(), chosen is the full name of the profile, or "" for the rig's own settings.
     At the start of the program also the setup (rigs: those to offer) and whether its devices are simulated:
-    cfg_path and simulate have the choice."""
+    cfg_path and simulate have the choice. While the program runs (current: the open profile) it begins with the second step."""
 
     def __init__(self, cfg_path=None, current: str | None = None, parent=None, rigs=(), simulate: bool = False):
         super().__init__(parent)
         self.cfg_path = cfg_path
         self.open_now = current  # the profile in use ("": none); None at the start of the program
         self.chosen = ""
-        starting = current is None
+        self.starting = current is None
         self.rigs, self.simulate = {r.id: r for r in rigs}, simulate
-        self.setWindowTitle("pyRIS: choose a setup and a profile" if rigs else "pyRIS: choose a profile")
-        self.setMinimumSize(620, 480)
+        self.setWindowTitle("pyRIS: choose user and setup" if self.starting else "pyRIS: choose a profile")
+        self.setMinimumSize(620, 520)
         gap = SIZE["gap"]
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(2 * gap, 2 * gap, 2 * gap, 2 * gap)
-        lay.setSpacing(gap)
+        self.steps = QtWidgets.QStackedWidget()
+        lay.addWidget(self.steps)
+        self.steps.addWidget(self._build_user_step())
+        self.steps.addWidget(self._build_setup_step())
+        self.user = profiles.last_user(cfg_path) if self.starting else profiles.split(current)[0]
+        self._fill_users(self.user)
+        if self.rigs:
+            self._rig_chosen()
+        else:
+            self._fill(self._usual() if self.starting else current)
+        self._go(0 if self.starting else 1)
+        self._rounds = users.rounds()
+        self._timer = QtCore.QTimer(self)
+        self._timer.timeout.connect(self._look_at_nas)
+        self._timer.start(500)
+
+    # ------------------------------------------------------------------ first step: the user
+    def _build_user_step(self):
+        w, lay = self._page()
+        lay.addWidget(QtWidgets.QLabel("Who are you?"))
+        lay.addWidget(theme.label("Your theme is the same on every setup. All other settings are yours on each setup.", wrap=True))
+        self.user_list = QtWidgets.QListWidget()
+        set_kind(self.user_list, "sidelist")
+        self.user_list.currentItemChanged.connect(self._show_user)
+        self.user_list.itemDoubleClicked.connect(lambda _: self._next())
+        lay.addWidget(self.user_list, 1)
+        self.user_info = theme.Status()
+        lay.addWidget(self.user_info)
+        self.nas = theme.Status()
+        lay.addWidget(self.nas)
+        row = QtWidgets.QHBoxLayout()
+        self.new_user_btn = QtWidgets.QPushButton("New user")
+        self.new_user_btn.clicked.connect(self._new_user)
+        self.delete_user_btn = QtWidgets.QPushButton("Delete")
+        self.delete_user_btn.setIcon(icon("trash"))
+        self.delete_user_btn.clicked.connect(self._delete_user)
+        self.next_btn = QtWidgets.QPushButton("Next")
+        set_kind(self.next_btn, "primary")
+        self.next_btn.clicked.connect(self._next)
+        row.addWidget(self.new_user_btn)
+        row.addWidget(self.delete_user_btn)
+        row.addStretch(1)
+        row.addWidget(self._cancel_button())
+        row.addWidget(self.next_btn)
+        lay.addLayout(row)
+        return w
+
+    def _page(self):
+        w = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        return w, lay
+
+    def _cancel_button(self):
+        b = QtWidgets.QPushButton("Quit" if self.starting else "Cancel")
+        set_kind(b, "quiet")
+        b.clicked.connect(self.reject)
+        return b
+
+    @property
+    def root(self) -> Path:
+        return users.folder(self.cfg_path)
+
+    def _fill_users(self, select: str) -> None:
+        self.user_list.clear()
+        for name in ["", *users.names(self.root)]:
+            self._add(self.user_list, name or NO_USER, name, name == select)
+        if self.user_list.currentItem() is None:
+            self.user_list.setCurrentRow(0)
+        self._show_nas()
+
+    @staticmethod
+    def _add(where, words: str, value: str, select: bool) -> None:
+        item = QtWidgets.QListWidgetItem(words)
+        item.setData(ROLE, value)
+        where.addItem(item)
+        if select:
+            where.setCurrentItem(item)
+
+    @staticmethod
+    def _value(where) -> str:
+        item = where.currentItem()
+        return item.data(ROLE) if item else ""
+
+    def _show_user(self, *_):
+        name = self._value(self.user_list)
+        self.delete_user_btn.setEnabled(bool(name) and name != profiles.split(self.open_now or "")[0])
+        if not name:
+            text = "Settings from the rig file and the last use without a user, in the look of the lab."
+            if self.user_list.count() == 1:
+                text += " There are no users yet: New user makes one."
+            self.user_info.set("idle", text)
+            return
+        here = sorted({p.parent.name for p in (self.root / name).glob("*/*.yaml")}, key=str.lower)
+        self.user_info.set("idle", f"Theme {theme.THEMES[theme.known(users.theme(name, self.root))]['title']}. "
+                           + (f"Profiles on {', '.join(here)}." if here else "No profile on any setup yet."))
+
+    def _show_nas(self) -> None:
+        self.nas.setVisible(self.root == users.LOCAL)
+        self.nas.set(*users.state())
+
+    def _look_at_nas(self) -> None:
+        """The NAS may answer only now and have newer files."""
+        if self._rounds != users.rounds():
+            self._rounds = users.rounds()
+            if self.steps.currentIndex() == 0:
+                self._fill_users(self._value(self.user_list))
+
+    def _new_user(self) -> None:
+        d = NewUser(self, self.cfg_path, preview=self.starting)
+        try:
+            name = d.ask()
+        except OSError as error:
+            self.user_info.set("error", f"Could not make the user: {error}")
+            return
+        finally:
+            d.deleteLater()
+        if name:
+            self._fill_users(name)
+            self._next()
+
+    def _next(self) -> None:
+        self.user = self._value(self.user_list)
+        if self.starting:
+            theme.wear(QtWidgets.QApplication.instance(), users.theme(self.user, self.root))
+        self._fill(self._usual())
+        self._go(1)
+
+    def _back(self) -> None:
+        self._fill_users(self.user)
+        self._go(0)
+
+    def _go(self, step: int) -> None:
+        self.steps.setCurrentIndex(step)
+        (self.open_btn if step else self.next_btn).setDefault(True)
+        (self.list if step else self.user_list).setFocus()
+
+    # ------------------------------------------------------------------ second step: the setup and the profile on it
+    def _build_setup_step(self):
+        w, lay = self._page()
+        self.heading = QtWidgets.QLabel()
+        lay.addWidget(self.heading)
         if self.rigs:
             self.rig_box = QtWidgets.QComboBox()
             for r in self.rigs.values():
                 self.rig_box.addItem(f"{r.id}: {r.title}", r.id)
-            now = self.rig_box.findData(Path(cfg_path).parent.name) if cfg_path else 0
+            now = self.rig_box.findData(Path(self.cfg_path).parent.name) if self.cfg_path else 0
             self.rig_box.setCurrentIndex(max(0, now))
             self.sim_box = QtWidgets.QCheckBox("Simulated devices (no hardware is used)")
-            self.sim_box.setChecked(simulate)
+            self.sim_box.setChecked(self.simulate)
             self.new_rig_btn = QtWidgets.QPushButton("New setup")
             self.new_rig_btn.setToolTip("Put a setup together from the devices that pyRIS supports")
             self.new_rig_btn.clicked.connect(lambda: self._rig_window())
@@ -92,10 +292,8 @@ class ProfileDialog(QtWidgets.QDialog):
             lay.addWidget(self.private)
             self.rig_box.currentIndexChanged.connect(self._rig_chosen)
             self.sim_box.clicked.connect(self._rig_chosen)
-        lay.addWidget(QtWidgets.QLabel("Which settings do you want to use?"))
-        lay.addWidget(theme.label("A profile holds all settings: imaging, channels, folders, colours, devices, optics "
-                                  "and experimenter. Mouse ID, notes and stimulation plan are not part of it.",
-                                  wrap=True))
+        lay.addWidget(theme.label("A profile holds all settings on this setup: imaging, channels, folders, colours, devices and optics. "
+                                  "Mouse ID, notes and stimulation plan are not part of it.", wrap=True))
         self.list = QtWidgets.QListWidget()
         set_kind(self.list, "sidelist")
         self.list.currentItemChanged.connect(self._show)
@@ -104,29 +302,26 @@ class ProfileDialog(QtWidgets.QDialog):
         self.info = theme.Status()
         lay.addWidget(self.info)
         row = QtWidgets.QHBoxLayout()
+        self.back_btn = QtWidgets.QPushButton("Back")
+        self.back_btn.setToolTip("Choose another user")
+        self.back_btn.clicked.connect(self._back)
         self.new_btn = QtWidgets.QPushButton("New profile")
-        self.new_btn.setToolTip("A new profile that starts as a copy of the selected settings")
+        self.new_btn.setToolTip("Another profile of this user on this setup. It starts as a copy of the selected one.")
         self.new_btn.clicked.connect(self._new)
         self.delete_btn = QtWidgets.QPushButton("Delete")
         self.delete_btn.setIcon(icon("trash"))
         self.delete_btn.clicked.connect(self._delete)
-        self.cancel_btn = QtWidgets.QPushButton("Quit" if starting else "Cancel")
-        set_kind(self.cancel_btn, "quiet")
-        self.cancel_btn.clicked.connect(self.reject)
         self.open_btn = QtWidgets.QPushButton("Open")
         set_kind(self.open_btn, "primary")
-        self.open_btn.setDefault(True)
         self.open_btn.clicked.connect(self._open)
+        row.addWidget(self.back_btn)
         row.addWidget(self.new_btn)
         row.addWidget(self.delete_btn)
         row.addStretch(1)
-        row.addWidget(self.cancel_btn)
+        row.addWidget(self._cancel_button())
         row.addWidget(self.open_btn)
         lay.addLayout(row)
-        if self.rigs:
-            self._rig_chosen()
-        else:
-            self._fill(profiles.last_used(cfg_path) if starting else current)
+        return w
 
     def _rig_window(self, path=None):
         """Make a setup, or change one that was made here."""
@@ -163,35 +358,40 @@ class ProfileDialog(QtWidgets.QDialog):
         self.private.setVisible(bool(rig.missing))
         if rig.missing:
             self.private.set("warning" if self.simulate else "error", rig.missing)
-        self._fill(profiles.last_used(rig.path))
+        self._fill(self._usual())
+
+    def _usual(self) -> str:
+        return "" if self._units() else profiles.last_of(self.user, self.cfg_path)
 
     def _fill(self, select: str):
+        self.heading.setText(f"{self.user or 'No user'}: which setup?" if self.rigs else f"{self.user or 'No user'}: which profile?")
         self.list.clear()
-        for name in ["", *([] if self._units() else profiles.names(self.cfg_path))]:
-            item = QtWidgets.QListWidgetItem(name or NO_PROFILE)
-            item.setData(QtCore.Qt.ItemDataRole.UserRole, name)
-            self.list.addItem(item)
-            if name == select:
-                self.list.setCurrentItem(item)
+        have = [] if self._units() or not self.user else profiles.of_user(self.user, self.cfg_path)
+        for name in have:
+            self._add(self.list, profiles.split(name)[1], name, name == select)
+        if not have:
+            self._add(self.list, "Settings of the setup" if not self.user else "The profile of each setup" if self._units() else
+                      "New on this setup", self.user, True)
         if self.list.currentItem() is None:
             self.list.setCurrentRow(0)
         self.list.setFocus()
 
-    def _units(self) -> list:
-        """Names of the units, if the chosen setup consists of several."""
-        return list(self.rigs[self.rig_box.currentData()].units) if self.rigs else []
+    def _units(self) -> dict:
+        """The units, if the chosen setup consists of several."""
+        return self.rigs[self.rig_box.currentData()].units if self.rigs else {}
 
-    def _name(self) -> str:
-        item = self.list.currentItem()
-        return item.data(QtCore.Qt.ItemDataRole.UserRole) if item else ""
+    def _is_new(self) -> bool:
+        """The user has no profile on this setup yet."""
+        return bool(self.user) and not self._units() and not profiles.of_user(self.user, self.cfg_path)
 
     def _show(self, *_):
         """What is known about the selected line; device settings that differ from the rig's are named."""
-        name = self._name()
-        self.delete_btn.setEnabled(bool(name) and name != self.open_now)
+        name = self._value(self.list)
+        new = self._is_new()
+        self.delete_btn.setEnabled(bool(name) and not new and not self._units() and name != self.open_now)
         self.open_btn.setEnabled(True)
         rig = self.rigs[self.rig_box.currentData()] if self.rigs else None
-        self.new_btn.setEnabled(rig is None or rig.available)
+        self.new_btn.setEnabled(bool(name) and not new and (rig is None or rig.available))
         if rig is not None and not rig.available:
             self.info.set("warning", rigs_mod.why_not(rig))
             self.open_btn.setEnabled(False)
@@ -202,14 +402,17 @@ class ProfileDialog(QtWidgets.QDialog):
             return
         if self._units():
             self.new_btn.setEnabled(False)
-            self.info.set("idle", f"Setups {', '.join(self._units())} open in one window, each with the profile it had "
-                                  "last. Profiles are made and changed on the page of each setup.")
+            whose = "your profile there; where you have none yet, one is made from the settings of the setup" if self.user \
+                else "its own settings"
+            self.info.set("idle", f"Setups {', '.join(self._units())} open in one window, each with {whose}. "
+                                  "Profiles are changed on the page of each setup.")
             return
         if not name:
-            text = "Settings from the rig file and the last use without a profile."
-            if self.list.count() == 1:
-                text += " There are no profiles yet: New profile makes one from these."
-            self.info.set("idle", text)
+            self.info.set("idle", "Settings from the rig file and the last use without a user.")
+            return
+        if new:
+            self.info.set("idle", f"{self.user} has not used this setup yet. Open makes a profile that starts with the settings of the "
+                                  "setup. Only the theme is brought along.")
             return
         try:
             saved = profiles.read(name, self.cfg_path).get("saved")
@@ -227,29 +430,42 @@ class ProfileDialog(QtWidgets.QDialog):
         self.info.set("warning", f"Saved {saved}. Device settings that differ from this rig's:\n" + "\n".join(lines))
 
     def _new(self):
-        source = self._name()
-        name = ask_name(self, "New profile", self.cfg_path)
+        source = self._value(self.list)
+        name = ask_name(self, "New profile", self.cfg_path, self.user)
         if not name:
             return
         try:
-            cfg = profiles.load(source, self.cfg_path) if source else load_config(self.cfg_path)
+            cfg = profiles.load(source, self.cfg_path)
             profiles.save(name, cfg, om.load_optics(cfg) if "cameras" in cfg or "detectors" in cfg else None)
         except Exception as error:
             self.info.set("error", f"Could not make the profile: {error}")
             return
         self._fill(name)
 
-    def _delete(self):
-        name = self._name()
-        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Delete profile",
-                                    f"Delete the profile {name}?", parent=self)
-        box.setInformativeText("Recordings are not touched. The file is moved to the folder profiles/deleted of this setup.")
-        go = box.addButton("Delete profile", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
+    def _sure(self, what: str, detail: str) -> bool:
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Delete", f"Delete {what}?", parent=self)
+        box.setInformativeText(detail + " Recordings are not touched. The files are moved to the folder users/.deleted.")
+        go = box.addButton("Delete", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
         set_kind(go, "danger")
         keep = box.addButton("Keep", QtWidgets.QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(keep)
         box.exec()
-        if box.clickedButton() is not go:
+        return box.clickedButton() is go
+
+    def _delete_user(self):
+        name = self._value(self.user_list)
+        if not self._sure(f"the user {name}", "All profiles of this user go, on every setup."):
+            return
+        try:
+            users.delete_user(name, self.root)
+        except OSError as error:
+            self.user_info.set("error", f"Could not delete it: {error}")
+            return
+        self._fill_users("")
+
+    def _delete(self):
+        name = self._value(self.list)
+        if not self._sure(f"the profile {profiles.title(name)}", "Only this profile on this setup goes."):
             return
         try:
             profiles.delete(name, self.cfg_path)
@@ -259,6 +475,14 @@ class ProfileDialog(QtWidgets.QDialog):
         self._fill("")
 
     def _open(self):
-        if self.open_btn.isEnabled():
-            self.chosen = self._name()
-            self.accept()
+        if not self.open_btn.isEnabled():
+            return
+        name = self._value(self.list)
+        if self._is_new():
+            try:
+                name = profiles.create(self.user, self.cfg_path)
+            except Exception as error:
+                self.info.set("error", f"Could not make the profile: {error}")
+                return
+        self.chosen = name
+        self.accept()

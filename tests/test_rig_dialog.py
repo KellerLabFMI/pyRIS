@@ -6,7 +6,7 @@ from PySide6 import QtWidgets
 
 from pyris import rigs
 from pyris.drivers import found
-from pyris.engine import config, newrig
+from pyris.engine import config, newrig, profiles
 from pyris.engine.config import load_config
 from pyris.gui.profile_dialog import ProfileDialog
 from pyris.gui.rig_dialog import NOT_SET, RigDialog
@@ -162,7 +162,9 @@ def test_start_window_shows_the_new_setup(folder, app, monkeypatch):
     (folder / "byhand" / "rig.yaml").write_text("rig: {title: By hand, engine: widefield}\n", encoding="utf-8")
     known = rigs.rigs()
     d = ProfileDialog(known["byhand"].path, rigs=known.values(), simulate=True)
-    assert not d.change_rig_btn.isEnabled()
+    d._add(d.user_list, "Anna", "Anna", True)
+    d.next_btn.click()
+    assert d.steps.currentIndex() == 1 and not d.change_rig_btn.isEnabled()
 
     def use(self):
         self.name_edit.setText("second")
@@ -174,6 +176,8 @@ def test_start_window_shows_the_new_setup(folder, app, monkeypatch):
     d.new_rig_btn.click()
     assert d.rig_box.currentText() == "second: Second" and d.cfg_path == folder / "second" / "rig.yaml"
     assert d.change_rig_btn.isEnabled() and d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()
+    d.open_btn.click()  # the user is new there and gets a profile
+    assert d.chosen == "Anna" and profiles.names(d.cfg_path) == ["Anna"]
 
 
 def test_made_setup_is_offered_beside_those_of_this_computer(folder, app):

@@ -368,16 +368,17 @@ def rig_name(cfg: dict) -> str:
     return p.parent.name if p.name == "rig.yaml" else ""
 
 
-def load_config(path: str | Path | None = None) -> dict:
+def load_config(path: str | Path | None = None, session: bool = True) -> dict:
+    """The settings of a setup. session: with those that were used last without a profile."""
     path = Path(path) if path else DEFAULT_CONFIG_PATH
     cfg = read_rig(path)
     overrides = path.with_name("settings.yaml")  # written by the Settings page
     if overrides.exists():
         with open(overrides, "r", encoding="utf-8") as f:
             cfg = _merge(cfg, yaml.safe_load(f) or {})
-    session = path.with_name("session.yaml")  # last values used in the app (written on close)
-    if session.exists():
-        with open(session, "r", encoding="utf-8") as f:
+    last = path.with_name("session.yaml")  # last values used in the app (written on close)
+    if session and last.exists():
+        with open(last, "r", encoding="utf-8") as f:
             cfg = _merge(cfg, yaml.safe_load(f) or {})
     cfg["_path"] = str(path)
     return complete(apply_lab(cfg, path))

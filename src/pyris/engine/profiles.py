@@ -1,4 +1,7 @@
-"""User profiles: every setting of the program under one name, in profiles/<name>.yaml of the setup.
+"""User profiles: every setting of the program for one user on one setup, in users/<user>/<setup>/<profile>.yaml (users.py).
+
+A user has one profile on a setup, or several for different uses. The first is called Standard and is named by the user alone
+("Anna"); the others have a name of their own ("Anna/opto"). A user who is new to a setup starts with the settings of the setup.
 
 A profile holds the whole configuration and the microscope set-up of the Optics page. It never holds
 what belongs to one animal or one experiment: mouse ID, session notes and the stimulation plan (which
@@ -11,61 +14,74 @@ are not changed: Apply in Settings, Save session and changes of the optics go to
 from __future__ import annotations
 
 import copy
-import re
-import time
 from pathlib import Path
 
 import yaml
 
-from .config import DEFAULT_CONFIG_PATH, _merge, apply_lab, complete, defaults, load_config, read_rig
-from .savefile import replace, write_text
+from . import journal, users
+from .config import DEFAULT_CONFIG_PATH, REPO_ROOT, _merge, apply_lab, complete, defaults, load_config, read_rig
+from .users import check_name  # noqa: F401  of one part of the name
 
 # what describes the rig, not the user: differences are shown before a profile is opened
 DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "laser", "galvo", "shutters",
                "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "detectors", "detector",
                "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
-_NAME = re.compile(r"^\w[\w .\-]{0,39}$")
-_RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{i}" for d in ("com", "lpt") for i in range(1, 10))}
+MAIN = "Standard"
 
 
-def folder(cfg_path=None) -> Path:
-    return Path(cfg_path or DEFAULT_CONFIG_PATH).with_name("profiles")
+# ------------------------------------------------------------------ names
+def split(name: str) -> tuple[str, str]:
+    """(user, profile) of a full name."""
+    user, _, own = name.partition("/")
+    return user, own or MAIN
+
+
+def full_name(user: str, own: str = MAIN) -> str:
+    return user if own.lower() == MAIN.lower() else f"{user}/{own}"
+
+
+def title(name: str) -> str:
+    """As it is shown."""
+    return name.replace("/", ": ")
+
+
+def folder(user: str, cfg_path=None) -> Path:
+    """The profiles of a user on this setup."""
+    return users.folder(cfg_path) / user / users.setup_name(cfg_path)
 
 
 def _file(name: str, cfg_path=None) -> Path:
-    problem = check_name(name)
+    user, own = split(name)
+    problem = check_name(user) or check_name(own)
     if problem:
         raise ValueError(problem)
-    return folder(cfg_path) / f"{name}.yaml"
+    return folder(user, cfg_path) / f"{own}.yaml"
 
 
-def check_name(name: str) -> str:
-    """What is wrong with a profile name, or an empty text."""
-    if not name.strip():
-        return "Enter a name."
-    if not _NAME.match(name) or name[-1] in " .":
-        return "Use letters, digits, spaces, - _ and . (at most 40, no space or dot at the end)."
-    if name.split(".")[0].strip().lower() in _RESERVED:
-        return f"Windows does not allow the name {name}."
-    return ""
+def of_user(user: str, cfg_path=None) -> list[str]:
+    """Full names of the profiles of a user on this setup, Standard first."""
+    own = sorted((p.stem for p in folder(user, cfg_path).glob("*.yaml")), key=lambda n: (n.lower() != MAIN.lower(), n.lower()))
+    return [full_name(user, n) for n in own]
 
 
 def names(cfg_path=None) -> list[str]:
-    return sorted((p.stem for p in folder(cfg_path).glob("*.yaml")), key=str.lower)
+    carry_over(cfg_path)
+    return [n for user in users.names(users.folder(cfg_path)) for n in of_user(user, cfg_path)]
 
 
 def exists(name: str, cfg_path=None) -> bool:
-    return name.lower() in (n.lower() for n in names(cfg_path))
+    return full_name(*split(name)).lower() in (n.lower() for n in names(cfg_path))
 
 
 def read(name: str, cfg_path=None) -> dict:
     """The file: name, saved, config, optics. ValueError when it cannot be used."""
+    carry_over(cfg_path)
     p = _file(name, cfg_path)
     try:
         data = yaml.safe_load(p.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        raise ValueError(f"There is no profile {name}.") from None
+        raise ValueError(f"There is no profile {title(name)}.") from None
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
         raise ValueError(f"{p.name} cannot be read: {error}") from None
     if not isinstance(data, dict) or not isinstance(data.get("config"), dict):
@@ -79,11 +95,12 @@ def read(name: str, cfg_path=None) -> dict:
 
 
 def _write(name: str, data: dict, cfg_path=None) -> Path:
-    p = _file(name, cfg_path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    data = {"name": name, "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "config": data["config"],
-            "optics": data.get("optics")}
-    return write_text(p, yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+    return users.write(_file(name, cfg_path), {"name": name, "saved": users.now(), "config": data["config"], "optics": data.get("optics")})
+
+
+def rewrite(name: str, data: dict, cfg_path=None) -> Path:
+    """Replace what read() gave, for changes of the setup that its profiles have to follow."""
+    return _write(name, data, cfg_path)
 
 
 # ------------------------------------------------------------------ settings <-> profile
@@ -131,9 +148,14 @@ def save(name: str, cfg: dict, optics: dict) -> Path:
     return _write(name, {"config": snapshot(cfg), "optics": optics}, cfg.get("_path"))
 
 
-def rewrite(name: str, data: dict, cfg_path=None) -> Path:
-    """Write a profile again, as read() gave it, with changes."""
-    return _write(name, data, cfg_path)
+def create(user: str, cfg_path=None) -> str:
+    """The first profile of a user on this setup: the settings of the setup, without what others used last. Full name."""
+    from .optics import load_optics
+    cfg = load_config(cfg_path, session=False)
+    if "session_info" in cfg:
+        cfg["session_info"]["experimenter"] = user
+    save(user, cfg, load_optics(cfg) if "cameras" in cfg or "detectors" in cfg else None)
+    return user
 
 
 def update(cfg: dict, sections: dict | None = None, optics: dict | None = None) -> Path:
@@ -151,13 +173,8 @@ def update(cfg: dict, sections: dict | None = None, optics: dict | None = None) 
 
 
 def delete(name: str, cfg_path=None) -> Path:
-    """Move the profile to profiles/deleted, from where it can be put back by hand."""
-    p = _file(name, cfg_path)
-    bin_ = p.parent / "deleted"
-    bin_.mkdir(exist_ok=True)
-    to = bin_ / f"{name} {time.strftime('%Y-%m-%d %H%M%S')}.yaml"
-    replace(p, to)
-    return to
+    """Move the profile to users/.deleted, from where it can be put back by hand."""
+    return users.delete(_file(name, cfg_path), users.folder(cfg_path))
 
 
 def _differences(a, b, path=()):
@@ -180,16 +197,85 @@ def device_differences(name: str, cfg_path=None) -> list[tuple]:
 # ------------------------------------------------------------------ last choice
 def last_used(cfg_path=None) -> str:
     """Name chosen at the last start; empty: none, or the rig's own settings."""
-    try:
-        name = (folder(cfg_path) / "last.txt").read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeDecodeError):
-        return ""
-    return name if name in names(cfg_path) else ""
+    have = names(cfg_path)
+    name = users.last(users.folder(cfg_path))["open"].get(users.setup_name(cfg_path), "")
+    return name if name in have else ""
+
+
+def last_of(user: str, cfg_path=None) -> str:
+    """The profile this user had last on this setup; empty: the user has none here yet."""
+    carry_over(cfg_path)
+    have = of_user(user, cfg_path) if user else []
+    name = (users.last(users.folder(cfg_path))["profiles"].get(users.setup_name(cfg_path)) or {}).get(user)
+    return name if name in have else have[0] if have else ""
+
+
+def last_user(cfg_path=None) -> str:
+    carry_over(cfg_path)
+    root = users.folder(cfg_path)
+    user = users.last(root)["user"]
+    return user if user in users.names(root) else ""
 
 
 def remember(name: str, cfg_path=None) -> None:
-    try:
-        folder(cfg_path).mkdir(parents=True, exist_ok=True)
-        (folder(cfg_path) / "last.txt").write_text(name, encoding="utf-8")
-    except OSError:
-        pass  # only the preselected line of the next start
+    root, setup = users.folder(cfg_path), users.setup_name(cfg_path)
+    data = users.last(root)
+    data["user"] = split(name)[0]
+    data["open"][setup] = name
+    if name:
+        data["profiles"].setdefault(setup, {})[data["user"]] = name
+    users.remember(root, data)
+
+
+# ------------------------------------------------------------------ profiles from before there were users
+_looked: set[Path] = set()  # old folders, once in every run of the program
+
+
+def _use(rest: str) -> bool:
+    """What follows the name of a user is a use and not a surname."""
+    return rest[:1].isdigit() or rest[:1].islower()
+
+
+def carry_over(cfg_path=None) -> None:
+    """Profiles were in profiles/<name>.yaml of each setup. Copy them to users/; the old files stay as they are.
+    The name was mostly that of the user. "Anna opto" and "Anna 2" become profiles of Anna if there is an Anna, too, on any setup;
+    "Anna Meier" is somebody else."""
+    own = Path(cfg_path or DEFAULT_CONFIG_PATH)
+    paths = [own]
+    if users.folder(own) == users.LOCAL:
+        paths = [*(REPO_ROOT / "rigs").glob("*/rig.yaml"), *(REPO_ROOT / "rigs").glob("*/*/rig.yaml")]
+    paths = [p for p in paths if (old := p.with_name("profiles")) not in _looked and old.is_dir()]
+    if not paths:
+        return
+    old = {p: {f.stem: f for f in sorted(p.with_name("profiles").glob("*.yaml"))} for p in paths}
+    root = users.folder(own)
+    known = {*users.names(root), *(n for files in old.values() for n in files)}
+    data = users.last(root)
+    for path, files in old.items():
+        _looked.add(path.with_name("profiles"))
+        setup, new = users.setup_name(path), {}
+        done = data["carried"].setdefault(setup, [])
+        for name, file in files.items():
+            if name in done:
+                continue
+            user = min((k for k in known if name.startswith(k + " ") and _use(name[len(k) + 1:])), key=len, default=name)
+            full = full_name(user, name[len(user) + 1:] or MAIN)
+            try:
+                to = _file(full, path)
+                if not to.exists():
+                    users.write_text_file(to, file.read_text(encoding="utf-8"))
+                new[name] = full
+            except (OSError, ValueError) as error:
+                journal.write("WARN", f"The old profile {file} could not be carried over: {error}")
+        if not new:
+            continue
+        try:
+            last = (path.with_name("profiles") / "last.txt").read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            last = ""
+        if last in new:
+            data["open"].setdefault(setup, new[last])
+            data["profiles"].setdefault(setup, {}).setdefault(split(new[last])[0], new[last])
+        done += new
+        journal.write("INFO", f"Profiles of {setup} carried over: " + ", ".join(f"{a} -> {title(b)}" for a, b in new.items()))
+    users.remember(root, data)
