@@ -55,6 +55,9 @@ The open issues and draft pull requests on GitHub are the work plan.
   the windows, live view, Find reference, writing files, Playback or memory got worse by more than a quarter. Then tell the user what got
   slower and why, and change it, or have them decide. Only a person sets the label `performance reviewed`, after the last commit; never Claude or another
   agent, not even when asked to get the merge done. What is not seen by these measurements but costs time gets a measurement of its own there.
+- **Small losses that add up:** each merge is also measured against a fixed older version (`SINCE` in `tools/performance.py`). The table is written
+  as a comment on the merged pull request, and all merges are listed on the branch `speed-history`. If it says "much more since the fixed
+  version", tell the user and open an issue; the merge itself is not stopped. `SINCE` is moved only on the user's word, because that hides the loss.
 - One topic per pull request, merged within a day or two. Update from `master` at least daily while it is open.
 - Large renames, moves, and reformatting go in a pull request of their own, agreed with the others first.
 - Close the issue, or say in it that the work has stopped.
