@@ -77,7 +77,7 @@ class Finder(StageJob):
         self.cancel()
         self.file = {**found, "path": Path(path)}
         self.result, self.error = None, ""
-        if self.anchor is not None and self.anchor.key != self._key(found):
+        if self.anchor is not None and (self.anchor.key != self._key(found) or found.get("place") is not None):
             self.anchor = None  # another mouse or day
         self._others = self._other_files()
 
@@ -114,6 +114,8 @@ class Finder(StageJob):
     # ------------------------------------------------------------------ places of the file
     def _other_files(self) -> list:
         """Other recordings of the same mouse and day, in the same folder or in records_folder. (name, position)"""
+        if self.file.get("place") is not None:
+            return []
         path, out = self.file["path"], []
         found = set(records_of_day(records_folder(self.e.cfg), datetime.date.fromisoformat(self.file["saved"][:10]), "*_rois.json"))
         if not path.is_relative_to(records_folder(self.e.cfg)):  # from before, beside its recording
@@ -132,8 +134,8 @@ class Finder(StageJob):
     def places(self) -> list[Location]:
         """Everything that was saved with the loaded file. Where it is now, once the reference was found; as saved before."""
         f = self.file
-        if f is None or not f["stage"].get("position"):
-            return []
+        if f is None or not f["stage"].get("position") or f.get("place") is not None:
+            return []  # the places of a mouse are the saved locations themselves
         at = f["stage"]["position"]
         out = [Location(f["path"].name.removesuffix("_rois.json"), at, f["saved"][:16])]
         out += [Location(d["name"], d["at"], d.get("saved", ""), d.get("mouse", ""), None, d.get("record") or {}) for d in f["stage"].get("locations") or []]
@@ -156,10 +158,17 @@ class Finder(StageJob):
 
     def here_it_is(self) -> None:
         """Found by eye: the present location is that of the reference."""
-        self._set_anchor(self.e.position(), 0.0)
+        self._set_anchor(self.e.position(), None)
 
     def _set_anchor(self, now, angle) -> None:
+        """angle None: not measured."""
         saved = (self.file or {}).get("stage", {}).get("position")
+        if saved and now and self.file.get("place") is not None:  # of a mouse: all its places move with this one
+            self.e.mouse.found(self.file["place"], now, angle)
+            self.file["stage"]["position"] = dict(now)
+            self.anchor = Anchor(dict(now), dict(now), 0.0, self._key(self.file))
+            return
+        angle = angle or 0.0
         if saved and now:
             self.anchor = Anchor(dict(saved), dict(now), float(angle), self._key(self.file))
 

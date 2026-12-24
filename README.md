@@ -73,9 +73,9 @@ pyRIS holds nothing that could not be public. What belongs to the lab is in its 
 
 | Goes into the private repository | Stays here |
 |---|---|
-| network folders (`stack_id_folder`, `current_stack_id_file`), Windows names of the PCs (`rig.computers`), save folders | devices, wiring, ports, limits, `ready` |
+| network folders (`stack_id_folder`, `current_stack_id_file`, `mouse_folder`), Windows names of the PCs (`rig.computers`), save folders | devices, wiring, ports, limits, `ready` |
 
-- `stack_id_folder` and `current_stack_id_file` cannot be changed on the Settings page, and no profile keeps them, once
+- `stack_id_folder`, `current_stack_id_file` and `mouse_folder` cannot be changed on the Settings page, and no profile keeps them, once
   the private settings have them. So a new address there reaches every user.
 - If the file of a setup is missing, its hardware is not used: the start dialog says what to do. `--simulate` works without it,
   and so does `--config`, which reads only the file it names.
@@ -162,6 +162,9 @@ What differs from the widefield window:
   says that it is above or below the present plane. **z is fine + coarse z.** Every *go to* moves x, y and fine z only, never the rotation; coarse z is
   only shown here and is moved at the microscope. To put the objective back after adding water: *keep this z*, lift with coarse z, lower it roughly,
   then *go to* the kept z. The distance that fine z may go by itself has a limit (500 µm).
+- **Mouse**: with a mouse ID the origin, the saved locations, their drawn ROIs and their reference images come from the folder of the mouse on the
+  file server and are saved there, for all setups. pyRIS finds the user's folder; for a new mouse it asks first and then makes one. After the mouse
+  was mounted again, find one location with its reference image: all others are then known too. If the mouse was not moved, press *Not moved*.
 - **ROIs and reference images** are saved with every recording (`_rois.json` and `_ref_*.png`) and can be loaded again.
 - **Find reference**: after loading, *Measure shift* compares the live image with the reference at depths around the present
   one and says how far x, y and z are off, how much the tissue is turned, and how similar the images are. *Move there* makes

@@ -563,6 +563,8 @@ def four_setups(shots: Path) -> None:
 class TwoPhoton:
     """One start of a two-photon setup with simulated tissue. The mouse may lie a little differently at the next start."""
 
+    MOUSE = "AB_261224_001"
+
     def __init__(self, shots: Path, tissue=(0, 0, 0, 0), change=lambda rig: None):
         from pyris.engine.config import load_config
         from pyris.engine.twophoton.engine import TwoPhotonEngine
@@ -572,7 +574,8 @@ class TwoPhoton:
         work.mkdir(exist_ok=True)
         rig = yaml.safe_load((ROOT / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
         rig.update(save_folder=f"{folder}/data", test_stack_id_folder=f"{folder}/ids", records_folder=f"{folder}/records", min_free_disk_gb=1,
-                   current_stack_id_file=f"{folder}/current.json", optics_file=f"{folder}/optics.yaml")
+                   current_stack_id_file=f"{folder}/current.json", optics_file=f"{folder}/optics.yaml",
+                   test_mouse_folder=f"{folder}/mice")
         rig.setdefault("simulation", {})["tissue_at"] = list(tissue)
         rig.setdefault("psf", {})["folder"] = f"{folder}/psf"
         rig.setdefault("power_meter", {})["folder"] = f"{folder}/power"
@@ -586,10 +589,13 @@ class TwoPhoton:
         w.resize(1920, 1080)
         w.show()
         until(lambda: self.engine.state == "idle", "the devices")
-        w.session.mouse.setText("M-0412")
         w.session.experimenter.setCurrentText("Tester")
         w.session.project.setText("Test project")
         w.session.save()
+        (work / "mice" / "server" / "annab" / self.MOUSE).mkdir(parents=True, exist_ok=True)  # it has a folder: nothing is asked
+        w.mouse.id.setText(self.MOUSE)
+        w.mouse.enter()
+        until(lambda: w.mouse._work is None and self.engine.mouse.mouse, "the folder of the mouse")
         w.laser.shutter.click()
         w.laser.power._box.setValue(15)
         for on, _gain in w.laser.pmts:
@@ -717,9 +723,12 @@ def twophoton_locations(shots: Path) -> None:
     p = TwoPhoton(shots)
     try:
         w, e = p.w, p.engine
+        p.live(1)  # a place of a mouse is saved with its image
         for x, y, z in ((60, -40, 150), (-50, 45, 185), (0, 0, 150)):
             p.go(x=float(x), y=float(y), z_fine=float(z))
             w.locations._save()
+        w._stop()
+        p.idle()
         w.acq.across.click()
         pump(0.3)
         t = w.tour.table

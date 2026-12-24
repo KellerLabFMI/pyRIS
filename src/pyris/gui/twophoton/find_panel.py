@@ -123,16 +123,17 @@ class FindPanel(theme.Panel):
         self.update_state()
 
     def _here(self):
-        self.finder.here_it_is()
+        self._try(self.finder.here_it_is)
         self.finder.result = None
         self.update_state()
 
     def update_state(self):
         f, ref = self.finder, self.engine.reference
-        self.setVisible(bool(ref and ref["images"]))
+        self.setVisible(bool(ref and (ref["images"] or ref.get("place"))))
         if self.isHidden():
             return
-        self.file.setText(ref["name"])
+        self.file.setText(ref["name"] if ref["images"] else f"{ref['name']}, saved without an image")
+        self.overlay.setVisible(bool(ref["images"]))
         r, e = f.result, self.engine
         free = not f.busy and e.state in ("idle", "live") and e.links["stage"].connected
         calibrated = f.px_per_um is not None

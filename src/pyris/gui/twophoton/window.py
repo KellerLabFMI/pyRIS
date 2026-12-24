@@ -28,6 +28,7 @@ from .devices_page import DevicesPage
 from .find_panel import FindPanel
 from .flicker_panel import FlickerPanel
 from .laser_panel import LaserPanel
+from .mouse_panel import MousePanel
 from .optics_page import OpticsPage
 from .opto_page import OptoPage
 from .piezo_panel import PiezoPanel
@@ -163,8 +164,9 @@ class TwoPhotonWindow(BaseWindow):
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 4, 0)
         rl.setSpacing(SIZE["gap"])
-        self.stage = StagePanel(engine, self._problem)
-        self.locations = LocationsPanel(engine, self._problem)
+        self.mouse = MousePanel(engine, self._problem)
+        self.stage = StagePanel(engine, self._problem, self.rois.on_screen)
+        self.locations = LocationsPanel(engine, self._problem, self.rois.on_screen)
         self.find = FindPanel(engine, self.panels, self._problem)
         self.rois.loaded.connect(self.locations.file_loaded)
         self.find.found.connect(self.locations.file_loaded)
@@ -172,6 +174,11 @@ class TwoPhotonWindow(BaseWindow):
         self.stage.origin_changed.connect(self.acq.show_places)
         self.locations.edited.connect(self._locations_edited)
         self.stage.origin_changed.connect(self._locations_edited)
+        self.find.found.connect(self._locations_edited)
+        self.locations.show_place.connect(self.rois.show_place)
+        self.rois.placed.connect(self._mouse_places)
+        self.mouse.changed.connect(self._mouse_changed)
+        rl.addWidget(self.mouse)
         rl.addWidget(self.stage)
         rl.addWidget(self.find)
         rl.addWidget(self.locations, 1)
@@ -219,7 +226,7 @@ class TwoPhotonWindow(BaseWindow):
         self.psf = PsfPage(engine, self._problem)
         self.psf.image.color_chosen.connect(self._color_chosen)
         self.psf.stage.origin_changed.connect(self.stage.origin_changed)
-        self.session = SessionPage(engine)
+        self.session = SessionPage(engine, mouse_field=False)
         self.devices = DevicesPage(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=sections(self.cfg), check=check_channels)
@@ -348,6 +355,18 @@ class TwoPhotonWindow(BaseWindow):
         if on and not self.engine.tour.busy:
             self.tour.fill()
         self._settings_changed()
+
+    def _mouse_places(self):
+        self.locations.fill()
+        self._locations_edited()
+
+    def _mouse_changed(self):
+        """Its origin is shown first: with it the places are found again."""
+        mouse = self.engine.mouse
+        self.rois.show_place((mouse.origin or next(iter(self.engine.map.locations), None)) if mouse.mouse else None)
+        self.acq.show_places()
+        self.session.refresh()
+        self._mouse_places()
 
     def _locations_edited(self):
         if self.acq.across.isChecked():
@@ -509,14 +528,14 @@ class TwoPhotonWindow(BaseWindow):
                 self._record_pending = True
                 return
             if not self.engine.session.get("mouse_id"):
-                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No session",
-                                            "No session is saved, so this recording will have no animal ID. Record anyway?",
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
+                                            "No mouse is chosen, so this recording will have no animal ID. Record anyway?",
                                             parent=self)
                 go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-                box.addButton("Open Session", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+                box.addButton("Choose a mouse", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
-                    self.nav.setCurrentRow(PAGES.index("Session"))
+                    self.mouse.id.setFocus()
                     return
             if self.acq.across.isChecked():
                 self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.notes.text())  # _tick sees each recording begin
@@ -566,7 +585,7 @@ class TwoPhotonWindow(BaseWindow):
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
-            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.stage, self.find, self.locations, self.rois, self.tour):
+            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.mouse, self.stage, self.find, self.locations, self.rois, self.tour):
                 w.update_state()
             if self.opto:
                 self.opto.update_state()

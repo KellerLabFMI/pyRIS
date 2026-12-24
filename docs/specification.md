@@ -808,8 +808,50 @@ always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um`: 
 
 The other places of the file are turned by the angle around the reference and shifted with it. An angle that is wrong by 0.1
 degree is 1.7 µm at 1 mm, and a tilt of the tissue is not corrected: measure again at the new place with its own reference.
-On simulated tissue x and y are right to about 0.2 µm and z to about 0.6 µm (`tests/test_twophoton_*.py`). In a mouse it depends
-on movement, brightness and how much the cells have changed; this has not been tested.
+On simulated tissue x and y are right to about 0.2 µm. z depends on the place: within 0.6 µm at one, and always 0.5 to 3.3 µm too deep at
+another, although the tooltip says 0.1 µm or less (it knows only the noise). The reason is not known yet. All places of the file move by the same error.
+In a mouse it also depends on movement, brightness and how much the cells have changed; this has not been tested.
+
+**Places of a mouse** (`engine/mousefolder.py`, `mouse.py`, `irislist.py`, `gui/twophoton/mouse_panel.py`). Origin, saved locations, drawn ROIs and
+reference images belong to the mouse, not to the setup. With a mouse ID in the *Mouse* field of the Acquire page they come from the folder of
+the mouse and are saved there. Without one everything is as before: the locations are those of the setup, in its `stage.yaml`. The field is empty
+at every start, so that no mouse is taken over from the last user.
+
+```
+<mouse_folder>/<user>/<mouse>/pyRIS/          what is beside pyRIS/ belongs to other programs and is never changed
+    20261224_101500_rig2-2p_rois.json         all places, the origin is the first. One file per session, the newest one counts
+    stage_rig2-2p.yaml                        of this setup: position of the origin as its controller counts, calibration, kept z
+    images/20261224_101502_rig2-2p_V1_ch525.png   16 bit, never written over
+```
+
+- *One file per session*: the first change after the mouse was opened makes a new file, later changes of that session rewrite it. Nothing
+  of an earlier session changes, so each of these files says how it was then.
+- *A place* is so many µm from the origin (z: fine + coarse, one number), with its drawn ROIs, its images of all channels, its settings for a
+  recording, the angle of its images (`turned`) and `site_id`, the first stack ID recorded there. It has no positions of a controller: these are only in
+  `stage_<setup>.yaml`, which is why every setup has its own.
+- *Mounted again*: all positions are off by the same shift and turn. Go to, kept z, new places and recording at several locations are refused until one
+  place was found, with *Measure shift*, *Here it is*, or *Not moved* if the mouse was not taken out. Then all places move with it (`MousePlaces.found`).
+  *Set origin* asks in this state whether this is the old origin (all places move with it) or a new one (the list begins again).
+- *Another setup*: ways are converted with the calibrations of both (`between`), ROIs and images are scaled to its pixels (`rescaled`). So it has to be
+  calibrated first. This assumes that no setup shows the tissue as a mirror image of the other. Power and gain are not taken over.
+- *Images*: a place is saved with the image on screen (its average), so Live has to run. *Save* beside the ROIs changes the place at which the stage is
+  (within 5 µm), or makes a new one.
+
+*Whose mouse?* The folder says it: the user in whose folder there is one with this ID. Only for a new mouse pyRIS asks before it makes the folder,
+which also catches typing errors. The ID begins with the first and the fifth letter of the user name. One user with these initials: suggested. Several:
+nobody is preselected, and the last mouse of each is shown to tell them apart. None: the name of a new user can be typed; its letters have to fit. If
+two users have a folder of the same mouse, it asks which one is meant.
+
+*Server and this computer.* Every save goes to `mouse_folder_local` first; a thread copies it to `mouse_folder`, the images before the file that names
+them. Nothing waits for the server, and a recording never does. If it does not answer, the panel says so and the files are copied later, also after a
+restart. Files that were not used for `mouse_folder_keep_days` (30) are deleted on this computer, but only if the server has them with the same content,
+and never those of the mouse that is open. `mouse_folder` itself is never made: a wrong path would look like an empty lab. Simulated devices use
+`test_mouse_folder`. If another setup saves the same mouse meanwhile, the panel says so; both files stay.
+
+*Lists of Iris.* A mouse without places of pyRIS, but with lists of the POI navigator in its folder, can start with the newest one. Only the absolute
+positions are used: the relative ones of a row count from an origin that may have been set later. Its images have one channel, so *Measure shift* cannot use them:
+find the first place by eye, then *Here it is*. Whether x, y and z count in the same direction in both programs is a setting (`iris`), empty until somebody
+compared them; until then no list is read.
 
 **Several locations** (`tour.py`, `gui/twophoton/tour_panel.py`). Each saved location has a `record` in `stage.yaml`: whether it is ticked, the
 kind of recording, duration or depths, laser power and gains. A new location gets the settings of the Acquire page; if its depth lies outside
