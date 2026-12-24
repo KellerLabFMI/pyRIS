@@ -952,7 +952,10 @@ two users have a folder of the same mouse, it asks which one is meant.
 *Server and this computer.* Every save goes to `mouse_folder_local` first; a thread copies it to `mouse_folder`, the images before the file that names
 them. Nothing waits for the server, and a recording never does. If it does not answer, a line under the mouse ID says so and the files are copied later, also after a
 restart. Files that were not used for `mouse_folder_keep_days` (30) are deleted on this computer, but only if the server has them with the same content,
-and never those of the mouse that is open. `mouse_folder` itself is never made: a wrong path would look like an empty lab. Simulated devices use
+and never those of the mouse that is open. `mouse_folder` itself is never made: a wrong path would look like an empty lab. Until the folder on the server is
+known, rig2-2p and rig4-2p have a dummy: a relative path (`data/mice_dummy_server`), so a folder of pyRIS on this computer. That one is made, nothing is
+deleted from `mouse_folder_local` meanwhile, and a line under the mouse ID warns of it. With another `mouse_folder` everything in
+`mouse_folder_local` is copied again, to the new one. Simulated devices use
 `test_mouse_folder`. If another setup saves the same mouse meanwhile, that line says so; both files stay.
 
 *Lists of Iris.* A mouse without places of pyRIS, but with lists of the POI navigator in its folder, can start with the newest one. Only the absolute

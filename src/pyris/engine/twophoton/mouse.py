@@ -107,8 +107,11 @@ class MousePlaces:
         else:
             server = resolve_path(cfg, cfg["mouse_folder"]) if str(cfg["mouse_folder"]).strip() else None
             local = resolve_path(cfg, str(cfg["mouse_folder_local"]).strip() or "data/mice")
-        self.test, self.folders = test, MouseFolders(server, local, cfg["mouse_folder_keep_days"], engine._msg)
-        if not test:
+        # a relative path is a folder of pyRIS: a dummy until the one of the server is known. The files here are all there is: none is deleted
+        self.dummy = not test and server is not None and not Path(str(cfg["mouse_folder"]).strip()).is_absolute()
+        keep = float("inf") if self.dummy else cfg["mouse_folder_keep_days"]
+        self.test, self.folders = test, MouseFolders(server, local, keep, engine._msg)
+        if not test and (not self.dummy or server.is_dir()):
             self.folders.start()  # what could not be copied last time
 
     @property
@@ -121,7 +124,7 @@ class MousePlaces:
 
     # ------------------------------------------------------------------ choosing a mouse. look and read can take seconds
     def look(self, text: str) -> Found:
-        if self.test:
+        if self.test or self.dummy:
             self.folders.server.mkdir(parents=True, exist_ok=True)
             self.folders.start()
         return self.folders.look(text)
