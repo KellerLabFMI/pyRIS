@@ -42,6 +42,12 @@ def test_slow_running_is_not_lost_and_noise_does_not_move():
     assert {p(float(v), P) for v in rng.uniform(-0.04, 0.04, 1000)} == {0.0}
 
 
+def test_noise_of_the_input_is_measured_over_the_last_seconds():
+    p = Position()
+    p.spread(0.0, 3.0)
+    assert p.spread(1.0, 1.0) == 2.0 and p.spread(5.5, 1.1) == pytest.approx(0.1)
+
+
 # ------------------------------------------------------------------ sequence
 def sequence(kind="gratings", **changes):
     return Sequence(kind, {**copy.deepcopy(VR[kind]), **changes}, np.random.default_rng(3))

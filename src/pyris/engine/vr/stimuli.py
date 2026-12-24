@@ -6,6 +6,7 @@ Everything here is computed, nothing is drawn. picture() gives the values that t
 from __future__ import annotations
 
 import math
+from collections import deque
 
 import numpy as np
 
@@ -18,9 +19,21 @@ GREY, TUNNEL, GRATINGS, PATCH = 0, 1, 2, 3  # scene of the shader
 class Position:
     """The way along the tunnel, from the visual flow signal of the VR controller."""
 
+    NOISE_S = 5.0
+
     def __init__(self):
         self.last = None
         self.units = 0.0
+        self._recent: deque = deque()  # (time, volts) of the last NOISE_S
+
+    def spread(self, now: float, volts: float) -> float:
+        """Highest minus lowest voltage of the last seconds: the noise of the input while the animal stands still."""
+        r = self._recent
+        r.append((now, volts))
+        while r[0][0] < now - self.NOISE_S:
+            r.popleft()
+        values = [v for _, v in r]
+        return max(values) - min(values)
 
     def __call__(self, volts: float, cfg: dict) -> float:
         """A change below the dead band is kept until it has become larger, so that slow running is not lost."""

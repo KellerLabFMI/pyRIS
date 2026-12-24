@@ -372,7 +372,9 @@ class VRWindow(BaseWindow):
                           ("Late", "Since the stimulus was started: the picture before stayed on the screen instead"),
                           ("Longest delay", "From reading the position until the projector took the picture, since the start. The time in the "
                                             "projector itself is not in it."),
-                          ("Position", "Of the animal in the tunnel, since the start"), ("Shown", "Gratings since the start")):
+                          ("Position", "Of the animal in the tunnel, since the start"), ("Input", "Voltage of the visual flow, and how much it varied in the last 5 s. While the ball stands still that is "
+                                    "the noise: compare it with the noise on the Settings page, Tunnel."),
+                          ("Shown", "Gratings since the start")):
             lay.addWidget(theme.label(name))
             self.f[name] = theme.label("–", "numbers")
             self.f[name].setToolTip(tip)
@@ -401,5 +403,6 @@ class VRWindow(BaseWindow):
         self.f["Late"].setText(f"{n['late']:.0f}" if showing else "–")
         self.f["Longest delay"].setText(f"{n['slowest_ms']:.1f} ms" if showing else "–")
         self.f["Position"].setText(f"{n['units']:.1f} units" if showing == "tunnel" else "–")
+        self.f["Input"].setText(f"{n['volts']:.3f} V, varied by {n['spread_v']:.3f} V" if showing == "tunnel" else "–")
         self.f["Shown"].setText(f"{n['shown']:.0f}" if showing and showing != "tunnel" else "–")
         self._show_profile()

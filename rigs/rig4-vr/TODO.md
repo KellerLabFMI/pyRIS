@@ -14,6 +14,8 @@ The virtual reality (`engine: vr`) has only run with simulated devices. The pres
 
 - [ ] The same tunnel and the same grating side by side with the present programs, on the toroidal screen
 - [ ] Running forward moves the tunnel towards the animal, as far as with the present program (`position.units_per_volt`)
+- [ ] Noise of the visual flow input: show the tunnel, hold the ball still, wait 5 s, note "varied by" in the footer. `position.dead_band_v`
+      has to be above it. Then turn the ball very slowly: the tunnel has to move, and stand still when the ball does
 - [ ] The auxiliary recorder, the VR controller and this program use the boards at the same time without an error
 - [ ] The marker voltage in the recording is that of the grating that is shown
 - [ ] No late pictures in the footer over half an hour, with all programs of this PC running; otherwise a larger `screen.margin_ms`

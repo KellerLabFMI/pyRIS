@@ -20,7 +20,7 @@ from .device import PREVIEW
 from .stimuli import GREY, Position, Sequence, ring_picture, tunnel_picture
 
 KINDS = ("vr_screen", "vr_position", "vr_marker")
-NUMBERS = ("pictures", "late", "rate_hz", "units", "volts", "shown", "on", "condition", "showing", "slowest_ms")
+NUMBERS = ("pictures", "late", "rate_hz", "units", "volts", "shown", "on", "condition", "showing", "slowest_ms", "spread_v")
 
 
 class Shared:
@@ -178,7 +178,7 @@ class Display:
         if self.showing == "tunnel":
             volts = self.devices["vr_position"].read()
             units = self.position(volts, self.cfg["position"])
-            self.shared.put(units=units, volts=volts)
+            self.shared.put(units=units, volts=volts, spread_v=self.position.spread(now, volts))
             return tunnel_picture(self.cfg["tunnel"], units), None
         if self.sequence is not None:
             s = self.sequence
