@@ -33,6 +33,7 @@ from ..journal import commands
 from ..shutdown import Checklist, NotUsed
 from ..startup import StartsUp
 from ..vrcontrol import status
+from .device import input_problem
 from .follower import Follower
 from .lvdfile import LvdWriter, write_ach
 from .settings import check, saves
@@ -64,7 +65,7 @@ class _File:
         self.started = datetime.datetime.now()
 
 
-@commands(but=("wait_ready", "leader_state", "folder", "latest", "current_name", "current_stack_id"))
+@commands(but=("wait_ready", "leader_state", "folder", "latest", "input_problem", "current_name", "current_stack_id"))
 class AuxRecEngine(StartsUp):
     QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
     # what closing in the middle of a recording, or a start shortly before, does to a file
@@ -221,6 +222,9 @@ class AuxRecEngine(StartsUp):
             return
         if self._recording:
             raise RuntimeError("Not during a recording. Only Show can be changed now.")
+        for c in channels:
+            if problem := self.input_problem(str(c["input"])):
+                raise ValueError(f"{c['name']}: {problem}")
         listened = self.listening
         self.stop()
         for t in self._threads:
@@ -239,6 +243,10 @@ class AuxRecEngine(StartsUp):
             except Exception as again:
                 raise RuntimeError(f"Not listening any more: {again} The channels are as before.") from error
             raise RuntimeError(f"These channels cannot be used: {error} The channels are as before.") from error
+
+    def input_problem(self, name: str) -> str:
+        """Why the board has no such input, or an empty text. Without a board only the form of the name is looked at."""
+        return self.device.input_problem(name) if self.device is not None else input_problem(name)
 
     def _sample(self, sections: dict) -> None:
         self.cfg.update(sections)

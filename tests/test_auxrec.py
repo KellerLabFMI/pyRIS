@@ -484,3 +484,12 @@ def test_the_board_is_asked_for_the_new_channels(run):
     e.use_channels(four({"channels": copy.deepcopy(e.cfg["channels"])})["channels"], {**e.cfg["trigger"], "channel": "a"})
     assert [c["input"] for c in e.device.cfg["channels"]] == ["ai0", "ai1", "ai2", "ai3"] and not e.listening
     assert e.device.cfg["trigger"]["channel"] == "a"
+
+
+def test_inputs_depend_on_the_board_and_its_wiring():
+    from pyris.engine.auxrec.device import input_problem
+    differential = [f"ai{k}" for k in range(32) if k % 16 < 8]
+    assert not input_problem("ai17", differential, "NI board", "DIFF")
+    assert input_problem("ai8", differential, "NI board", "DIFF") == \
+        "NI board has no input ai8 with differential wiring. It has ai0 to ai7, ai16 to ai23."
+    assert not input_problem("ai40") and input_problem("ai05") and input_problem("ao1")  # without a board: only the form
