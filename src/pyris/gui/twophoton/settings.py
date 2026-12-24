@@ -63,7 +63,11 @@ def sections(cfg: dict) -> list[tuple]:
             F(("scanner", "resonant_amplitude_v"), "Resonant amplitude", "float", lo=0, hi=5, suffix=" V"),
             F(("scanner", "galvo_v"), "Y galvo at the first and last line (V)", "pair"),
             F(("scanner", "line_clock_in"), "Line pulses from the FPGA", tip="Terminal of the board; it clocks galvo and piezo"),
-            F(("scanner", "opto_line"), "Opto laser: digital line of the pulses"),
+            F(("scanner", "opto_line"), "Opto laser: output of the pulses",
+              tip="To its TTL input. An analog output of the board, for example ao1, or a digital line, for example port0/line1. Together with the "
+                  "monitor flicker only an analog one is possible."),
+            F(("scanner", "opto_counters", 0), "Opto laser: first counter", tip="Two free ones, for light in the turn-round only"),
+            F(("scanner", "opto_counters", 1), "Opto laser: second counter"),
             F(("scanner", "shutter_line"), "Shutter line"),
             F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
             F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),

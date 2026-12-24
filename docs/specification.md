@@ -690,7 +690,11 @@ while the resonant scanner turns round.
   starts; therefore it turns the resonant scanner on. The monitor is lit when the program closes. If it fails during a recording, the
   recording goes on, with a message.
 - *Dark* keeps the monitor dark all the time. Mode and times are in `at_start.monitor_flicker` of `_acq.json`, later changes in `changes`.
-- Not together with opto pulses: an X series board has one timing engine for digital outputs, and `PulseOutput` uses it.
+- **Together with opto pulses:** an X series board has one timing engine for digital outputs, and the flicker uses it. So the opto laser has to be on
+  an analog output (`scanner.opto_line: ao1`, 0 or `opto_high_v`). It is played in one task with galvo and piezo (`ScanPulseOutput`), because
+  the analog outputs share one engine, too: the samples are sent 8 s ahead during the whole scan, two per line with light in the turn-round only. If
+  the computer cannot keep up, the scan ends and the shutter closes. On Stop the shutter closes first, then the opto line goes low, so
+  that the beam never stands still on the sample. With the opto laser on a digital line pyRIS refuses the combination.
 
 **A scan head for the opto laser** (`hardware.opto_scan_head`, none now). Without it the laser lights the whole field and an event with
 targets is refused. With it the page has the targets of the widefield setups, on the two-photon image or made from the ROIs, in pixels

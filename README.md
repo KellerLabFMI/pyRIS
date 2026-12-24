@@ -145,7 +145,8 @@ What differs from the widefield window:
   two scan directions in line, by hand or with *Measure*, also during live view.
 - **Monitor flicker**: the monitor in front of the animal is dark while pixels are recorded and lit while the scanner turns round, so that its
   light stays out of the images. *Flicker* runs until you switch it off, also between scans; *Dark* turns the monitor dark. The four times
-  (lit, dark, lit, dark) are set as in Iris, or with *Calculate*. Not together with opto pulses yet. Not yet tried with a monitor.
+  (lit, dark, lit, dark) are set as in Iris, or with *Calculate*. It goes together with opto pulses when the opto laser
+  is on an analog output of the board (Settings, *Scanner*). Not yet tried with a monitor.
 - **Proportions**: the scanned field of 750 x 400 pixels is shown as a square, less the lines of the flyback: the image is 3.5 %
   lower than wide. The files keep their pixels.
 - **Overlay** (above the images): both channels on top of each other in one image, each in its own colour and with its own contrast, in live view

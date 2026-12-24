@@ -30,7 +30,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] `digitizer.dark_ms` in `devices/ni5772-7965r.yaml`: when does its first frame come? Until then the beam must not stand on one line; rig4 has 100
 - [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and
       the lines it needs to fly back (`scan.flyback_lines`)
-- [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
+- [ ] Opto pulses: an output of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`). To go together with the monitor
+      flicker it has to be an analog one: ao1 is not used by the scanner; is it free? And two
       free counters (`scanner.opto_counters`) for light in the turn-round only. Present flicker unit: Dev2,
       counter 2, lines 10 to 12; the present auxiliary program gives its opto signal on Dev2/ao0
 - [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Is the amplitude of the present
@@ -78,10 +79,11 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] NI board: a digital line set by software (shutter) works while another line of the same port is clocked (opto pulses)
 - [ ] MCM5000: a new target while an axis still moves is accepted
 
+- [ ] Monitor flicker together with opto pulses on an analog output: with an oscilloscope, both in time, 5 V reach the laser, images as without
+      pulses, and no message that the galvo stopped over a long recording
+
 **Not in the program yet**
 
-- [ ] Monitor flicker together with opto pulses: the NI board has only one timing for digital outputs, so pyRIS refuses it. Iris has a variant
-      for it (`monitor_flickerer_optoctrl.vi`, a second line `monitor.flickerer.DO2`), whose code was not readable
 - [ ] Monitor flicker: the monitor turned dark by an external signal, with a probability and for a set time (`monitor.flickerer.dark.trigger`)
 - [ ] A scan head for the opto laser (none now). The page, the plan, the files and the simulated scanner know it
       (`hardware.opto_scan_head: true`); its driver is not written. The calibration to the two-photon field is, but was only tried in the

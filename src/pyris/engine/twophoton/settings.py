@@ -53,7 +53,10 @@ TWOPHOTON: dict = {
         "shutter_open_ms": 20,  # waited after opening it, and after closing it before the beam stops moving
         "resonant_start_ms": 500,  # until the resonant scanner swings fully, when it is turned on; it then stays on until the program closes
         "no_frames_s": 3.0,  # without a frame for so long the scan is ended and the shutter closed
-        "opto_line": "",  # digital line to the TTL input of the opto laser; hardware timed, for example port0/line1
+        # to the TTL input of the opto laser, hardware timed: an analog output, for example ao1, or a digital line, for example port0/line1.
+        # Only the analog one goes together with the monitor flicker: the board has one timing for all digital lines
+        "opto_line": "",
+        "opto_high_v": 5.0,  # of an analog output: laser on
         "opto_counters": ["", ""],  # two free counters of the board: they place the light in the turn-round of every line
         "turn_margin_us": 1.0,  # dark between the last pixel and the light, and between the light and the next pixel
     },
