@@ -155,4 +155,4 @@ def test_acquire_page_of_the_two_photon(twophoton):  # noqa: F811
 
 def test_auxiliary_recorder_says_who_decides(auxrec):  # noqa: F811
     from pyris.gui import theme
-    assert any("leader" in s.text() for s in auxrec.pages.widget(3).findChildren(theme.Status))
+    assert any("leader" in s.text() for s in auxrec.settings.findChildren(theme.Status))
