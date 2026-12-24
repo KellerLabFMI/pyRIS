@@ -79,6 +79,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
   - Widefield: cameras and LEDs run for the live view. Untick *Live view during recording* too, and they stay off.
   - Two-photon: the scanner runs, because its shutter line is the start trigger. Laser and PMTs are as you set them.
   - *Recordings* lists it as "No images".
+  - If the [ePhys starts the recordings](ephys.md#who-starts-a-recording), the button says *Record EEG only*: the imaging does nothing then, and *Live* can go on.
 
 ## Recording
 

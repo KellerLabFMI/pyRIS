@@ -110,8 +110,7 @@ class MainWindow(BaseWindow):
         self.recording = ""  # name of the recording that the footer is about
         self._rec_base = "Recording"
         self._files_done = 0  # finished files of the running recording
-        self._record_asked = False  # the pending one: everything has been asked
-        self._record_pending = False  # Record was pressed during Live: start once Live has stopped
+        self._record_pending = None  # Record was pressed during Live: with these arguments, once Live has stopped
 
         # ---- Acquire: settings panels on the left, toolbar, images and traces on the right
         split = QtWidgets.QSplitter()
@@ -661,8 +660,7 @@ class MainWindow(BaseWindow):
                                     detail="No channel is ticked. The start trigger, the stack ID, ePhys, the auxiliary recorder and the "
                                            "stimulation are the same as with images. With the live view the cameras and LEDs run and the "
                                            "images are shown; without it they stay off.")
-        self.rec_btn.setText("Record" if saved else "Record without images")
-        self.rec_btn.setEnabled(sched.ok and self._can_record())
+        self._show_record()
         self.live_btn.setEnabled(sched.ok and self.engine.state == "idle")
 
     def _faster_with_one_channel(self, params, sched) -> list:
@@ -899,9 +897,22 @@ class MainWindow(BaseWindow):
         """From the live view, too: it stops, then the recording starts."""
         return self.engine.state == "idle" or (self.engine.state == "live" and not self._moving and not self._record_pending)
 
-    def _record(self, _checked=False, *, asked=False):
-        """asked: the missing mouse ID was accepted elsewhere (several setups started together)."""
+    def _saves_images(self) -> bool:
+        return any(e["suffix"] not in self.engine.unsaved for e in getattr(self, "_by_slot", {}).values())
+
+    def _show_record(self):
+        saved = self._saves_images()
+        self.starter.show_record("Record" if saved else "Record without images", saved, self._can_record() and bool(self._sched and self._sched.ok))
+
+    def starter_changed(self) -> None:
+        self._show_record()
+
+    def _record(self, _checked=False, *, asked=False, stack=None):
+        """asked: the missing mouse ID was accepted elsewhere (several setups started together). stack: the ePhys on the other computer has started
+        with this stack ID."""
         try:
+            if stack is None and self.starter.record(self._saves_images()):
+                return
             self._update_timing()
             errors = self.opto.check(self.duration.value()) if self.engine.opto_plan.events else []
             if errors:
@@ -909,7 +920,7 @@ class MainWindow(BaseWindow):
             if self.engine.state == "live":
                 # nothing waits in the GUI thread: the recording starts from _tick once Live has stopped
                 self.engine.stop()
-                self._record_pending, self._record_asked = True, asked
+                self._record_pending = {"asked": asked, "stack": stack}
                 return
             if not asked and not self.engine.session.get("mouse_id"):
                 box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
@@ -922,7 +933,7 @@ class MainWindow(BaseWindow):
                     self.show_page("Acquire")
                     self.mouse.id.setFocus()
                     return
-            info = self.engine.start_recording(self._params(), self.duration.value(), self.note())
+            info = self.engine.start_recording(self._params(), self.duration.value(), self.note(), stack=stack)
             self._final = None
             self._files_done = 0
             self._rec_base = info["names"]["base"]
@@ -1001,7 +1012,7 @@ class MainWindow(BaseWindow):
             self.stim.update_state()
         busy = state != "idle"
         self.live_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
-        self.rec_btn.setEnabled(self._can_record() and bool(self._sched and self._sched.ok))
+        self._show_record()
         if self.calib:
             self.calib.run.setEnabled(not busy)
         for w in (self.mode, self.binning, self.draw_btn, self.duration):
@@ -1009,8 +1020,8 @@ class MainWindow(BaseWindow):
         for cb in self.save_boxes.values():
             cb.setEnabled(state != "recording")
         if self._record_pending and state == "idle":
-            self._record_pending = False
-            QtCore.QTimer.singleShot(300, lambda: self._record(asked=self._record_asked))
+            again, self._record_pending = self._record_pending, None
+            QtCore.QTimer.singleShot(300, lambda: self._record(**again))
         if before == "calibrating" and state == "idle":
             self.calib.calibration_finished(self.engine.last_result)
             self._draw_targets()
@@ -1082,6 +1093,7 @@ class MainWindow(BaseWindow):
             self._final = None
             self._clear_name()
             self.recording = ""
+        self._look_for_a_start()
         self._update_header(state)
         if self._new_log_entries() and seen(self.devices):
             self.devices.log.refresh()

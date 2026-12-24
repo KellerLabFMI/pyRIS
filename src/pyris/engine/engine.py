@@ -84,6 +84,7 @@ class Engine(StartsUp):
         self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
                              folders=lambda: recording_folders(self.cfg), records=lambda: records_folder(self.cfg))
         self.other_needs = lambda: []  # (folder, bytes) that recordings of other engines will still write
+        self.before_start = lambda: None  # what has to run before the first image, with the stack ID that read_leader gives
         self.meanwhile = None  # called while a slow file server is asked: looks after the recordings of other engines
         self.opto_plan = opto_mod.OptoPlan()
         self.stim = ImagingStim(self)  # the modules of the Stim page; opto_plan is that of the module opto
@@ -577,7 +578,8 @@ class Engine(StartsUp):
         return sched
 
     def start_recording(self, params: AcqParams | None = None, duration_s: float | None = None,
-                        notes: str = "") -> dict:
+                        notes: str = "", stack: int | None = None) -> dict:
+        """stack: the stack ID that the program which leads this recording has taken."""
         self._require_idle()
         params = params or self.params()
         duration_s = float(duration_s if duration_s is not None else self.cfg["acquisition"]["duration_s"])
@@ -628,7 +630,7 @@ class Engine(StartsUp):
             self._check_leds(chans)
         per_file = int(round(float(self.cfg["storage"].get("max_file_min", 5.0)) * 60 * sched.fps)) if saved else 0
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
-        stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans), meanwhile=self.meanwhile)
+        stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans, stack), meanwhile=self.meanwhile)
         self._tell_auxiliary(self.cfg, names["base"], [stack], self.meanwhile)
         gen = self._generator(sched, n_cycles, table, dark=dark,
                               blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
@@ -639,6 +641,7 @@ class Engine(StartsUp):
         wired = exposure_inputs(self.cfg)
         gen.exposure_log = tuple(c for c in by_cam if wired[c])
         gen.stim = tuple((line_bit(p.line), p.on, p.off) for p in stim)
+        self.before_start()  # nothing is left that could be refused
         self.tests_off()
         if len(table.laser_on):  # every check has passed: only now the laser may emit
             self._laser_on(table.powers_used[0] if table.powers_used and self._power_analog() is None else None)
@@ -697,24 +700,21 @@ class Engine(StartsUp):
     READING_MAX_WAITING = 4  # frames waiting in a camera or for the disk: playback pauses
     READING_HOLD_S = 10.0
 
-    def _new_files(self, cfg, chans) -> tuple[int, dict]:
+    def _new_files(self, cfg, chans, given: int | None = None) -> tuple[int, dict]:
         """The next stack ID and the file names for it. A number whose files already exist (test numbers in a
-        folder that has some) is passed over: recorded data is never written over."""
+        folder that has some) is passed over: recorded data is never written over. given: the one that another program has taken."""
         info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
         while True:
-            if self.test_numbers:
-                folder = resolve_path(cfg, cfg["test_stack_id_folder"])
-                folder.mkdir(parents=True, exist_ok=True)
-                stack = stackid.take(folder, 1, info)
-            else:
-                stack = stackid.take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info)
+            stack = given if given is not None else stackid.take_next(cfg, self.test_numbers, info)
             names = recording_names(cfg, stack, [e["suffix"] for e in chans], [e["camera"] for e in chans])
             movies = [names[f"wid{i}"] for i in range(len(chans))]
             if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"))) and not names["json"].exists() \
-                    and not any(names["records"].glob(f"{names['base']}_*")):
+                    and (given is not None or not any(names["records"].glob(f"{names['base']}_*"))):  # those of the other program are there
                 names["folder"].mkdir(parents=True, exist_ok=True)
                 names["records"].mkdir(parents=True, exist_ok=True)
                 return stack, names
+            if given is not None:
+                raise RuntimeError(f"There are files of {names['base']} already.")
             self._msg(f"{names['base']} already exists: this stack ID is not used again.", "WARN")
 
     @property

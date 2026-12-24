@@ -71,9 +71,10 @@ def test_an_amplifier_that_tells_its_settings(make):
 
 def test_it_listens_by_itself_and_follows_the_start_trigger(make):
     w = make()
-    assert w.PAGES[0] == "ePhys" and w.rec_btn.isHidden()
+    assert w.PAGES[0] == "ePhys" and w.rec_btn.text() == "Record alone"
     w.until(lambda: w.state_shown() == ("idle", "Listening, not saving"))
     w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
+    assert not w.rec_btn.isEnabled()  # it ends with the start trigger
     w.until(lambda: not w.source.gains.isEnabled())
     w.until(lambda: w.table.rowCount() == 1)
     assert w.table.text(0, "name") == "S1-T1" and w.table.text(0, "status") == "Saved" and w.problem_text() == ""

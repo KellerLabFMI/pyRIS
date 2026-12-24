@@ -1,7 +1,7 @@
 """The window of a setup for electrophysiology: patch clamp, or electrodes (EEG, LFP). Its page ePhys has what is given to the cell or what is at
 the electrodes, and what is looked for, on the left; the signals on the right.
 
-It listens as soon as the board is there. Recordings are started by the start trigger of another program, or with Record, as the settings say.
+It listens as soon as the board is there. Recordings are started by the start trigger of another program, or with Record, as chosen below the tabs.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from labstyle import SIZE, icon, set_kind
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN
 from ...engine.config import START_OUT
+from ...engine.ephys.engine import ARMED
 from ...engine.ephys.settings import check, kind
 from ...engine.files import SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
@@ -34,6 +35,7 @@ from .fields import Fields, Item
 from .lists import DetectorList, RuleList
 from .protocol_view import ProtocolView
 from .sites_view import SitesView
+from .starter import ask_to_end, called
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
@@ -44,9 +46,7 @@ BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
 def sections(cfg: dict) -> list[tuple]:
     return [
-        ("General", ("started_by", "file_prefix", "records_folder", "current_stack_id_file", "stack_id_folder", "min_free_disk_gb"), RESTART, [
-            F(("started_by",), "Recordings are started by", "choice",
-              [("trigger", f"Another program ({START_IN})"), ("here", "The Record button of this program")]),
+        ("General", ("file_prefix", "records_folder", "current_stack_id_file", "stack_id_folder", "min_free_disk_gb"), RESTART, [
             F(("current_stack_id_file",), "File with the stack ID of the running recording",
               tip="Written by the program that starts the recordings, read by the others. Usually on the NAS"),
             F(("stack_id_folder",), "Folder with the stack IDs", tip="Only needed if this program starts the recordings"),
@@ -160,7 +160,7 @@ class EphysWindow(BaseWindow):
         self._listed = 0
         self._tried = None  # save folder that was tried last while it listened
         self._alone_since = self._alone_told = None  # the recording of the window around it that this one misses
-        self.here = self.cfg["started_by"] == "here"
+        self._followed = False  # it has recorded something while the window around it recorded
         self.main_page = page = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
@@ -223,17 +223,10 @@ class EphysWindow(BaseWindow):
         lay = QtWidgets.QHBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
-        here = self.cfg["started_by"] == "here"
         self.rec_btn = QtWidgets.QPushButton("Record")
-        self.rec_btn.setIcon(icon("record", "on_accent"))
-        self.rec_btn.setToolTip(f"Take a stack ID, give {START_OUT} and save all channels")
         self.rec_btn.clicked.connect(self._record)
-        self.rec_btn.setVisible(here)
         self.listen_btn = QtWidgets.QPushButton("Listen")
-        self.listen_btn.setIcon(icon("play", "text" if here else "on_accent"))
-        self.listen_btn.setToolTip("Read the board, without saving" if here else f"Watch {START_IN} and record whenever it is high")
         self.listen_btn.clicked.connect(self._listen)
-        set_kind(self.rec_btn if here else self.listen_btn, "primary")
         self.stop_btn = QtWidgets.QPushButton("Stop")
         self.stop_btn.setIcon(icon("stop"))
         self.stop_btn.setToolTip("Stop reading the board. " + ("The command goes to 0 V and the light off" if self.engine.cell else "All outputs go off"))
@@ -244,17 +237,65 @@ class EphysWindow(BaseWindow):
         lay.addWidget(self.state_label, 1)
         return w
 
+    @property
+    def here(self) -> bool:
+        """The recordings are started with the button of this window."""
+        return self.cfg["started_by"] == "here"
+
+    def _show_who(self) -> None:
+        """The buttons, for who starts the recordings."""
+        here = self.here
+        self.rec_btn.setIcon(icon("record", "on_accent" if here else "text"))
+        self.rec_btn.setToolTip(f"Take a stack ID, give {START_OUT} and save all channels" if here else
+                                f"Only {called(self.cfg)}, with a stack ID of its own, until End recording is pressed or a recording of the imaging "
+                                "starts. No images, and nobody else records along" + (". Live can go on" if self.host else ""))
+        self.listen_btn.setIcon(icon("play", "text" if here else "on_accent"))
+        self.listen_btn.setToolTip("Read the board, without saving" if here else f"Watch {START_IN} and record whenever it is high")
+        set_kind(self.rec_btn, "primary" if here else "")
+        set_kind(self.listen_btn, "" if here else "primary")
+        self.trigger_state.setVisible(not here)
+
+    def _who_changed(self, _) -> None:
+        """Whoever starts, the board has to be opened anew for it."""
+        by, again = self.who.currentData(), self.engine.listening
+        if by == self.cfg["started_by"]:
+            return
+        if self.engine.stim.armed:
+            self._problem(ARMED)
+        else:
+            if again:
+                self._do(self.engine.stop)
+            if self._change({"started_by": by}):
+                self._auto = again
+        self.who.setCurrentIndex(self.who.findData(self.cfg["started_by"]))
+        self._show_who()
+
+    def show_starter(self, box) -> None:
+        """In place of the choice of this window: that of the imaging program around it."""
+        self.who.hide()
+        self.who_place.addWidget(box)
+        self.who = box
+
     def _build_recording(self):
         """Below the tabs, so that the save folder is seen whatever is set above."""
         g = self._group("Recording")
+        self.who = QtWidgets.QComboBox()
+        self.who.setAccessibleName("Who starts a recording")
+        self.who.setToolTip("If it is set on two computers, both have to say the same")
+        self.who.addItem(f"Imaging starts, {called(self.cfg)} listens", "trigger")
+        self.who.addItem(f"{called(self.cfg)} starts, imaging listens", "here")
+        self.who.setCurrentIndex(self.who.findData(self.cfg["started_by"]))
+        self.who.activated.connect(self._who_changed)
+        self.who_place = QtWidgets.QVBoxLayout()
+        self.who_place.addWidget(self.who)
+        g.body.addLayout(self.who_place)
         self.trigger_state = theme.Status("idle", "")
-        self.trigger_state.setVisible(not self.here)
         self.leader_state = theme.Status("idle", "")
         g.body.addWidget(self.trigger_state)
         g.body.addWidget(self.leader_state)
         r = self.cfg["recorder"]
         times = Fields([Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s"), Item("post_s", "After the end", high=LONGEST_S, suffix=" s"),
-                        *([Item("longest_s", "Ends by itself after", high=86400, suffix=" s", tip="0: with End recording only")] if self.here else [])])
+                        Item("longest_s", "Ends by itself after", high=86400, suffix=" s", tip="If it was started in this window. 0: with End recording only")])
         times.show_values(r)
         times.changed.connect(lambda key, value: self._change({"recorder": {**self.cfg["recorder"], key: value}}))
         g.body.addWidget(times)
@@ -263,6 +304,7 @@ class EphysWindow(BaseWindow):
         g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
         self.folder_watch, self.folder_free = FolderWatch(), theme.Status(short=True)
         g.body.addWidget(self.folder_free)
+        self._show_who()
 
     def _build_stim_views(self):
         m = self.engine.manipulator
@@ -388,7 +430,7 @@ class EphysWindow(BaseWindow):
         self._do(self.engine.listen)
 
     def _record(self):
-        self._do(self.engine.end_recording if self.engine.state == "recording" else self.engine.record)
+        self._do(self.engine.end_recording if self.engine.alone else self.engine.record)
 
     def _do(self, what):
         try:
@@ -399,16 +441,8 @@ class EphysWindow(BaseWindow):
     def _stop(self):
         self._auto = False
         if self.engine.state == "recording":
-            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Stop", "A recording is running. End it now?", parent=self)
-            box.setInformativeText("What was recorded so far is kept. " + ("The holding value and the light are switched off." if self.engine.cell else
-                                                                        "All outputs are switched off."))
-            end = box.addButton("End recording", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
-            set_kind(end, "danger")
-            go_on = box.addButton("Go on recording", QtWidgets.QMessageBox.ButtonRole.RejectRole)
-            box.setDefaultButton(go_on)
-            box.setEscapeButton(go_on)
-            box.exec()
-            if box.clickedButton() is not end:
+            if not ask_to_end(self, "A recording is running.", "The holding value and the light are switched off." if self.engine.cell else
+                              "All outputs are switched off."):
                 return
         self._do(self.engine.stop)
 
@@ -426,8 +460,10 @@ class EphysWindow(BaseWindow):
         busy = state in ("live", "recording")
         self.listen_btn.setEnabled(state == "idle" and not e.measuring)
         self.listen_btn.setText("Connect" if e.device_error else "Listen")
-        self.rec_btn.setEnabled(busy)
-        self.rec_btn.setText("End recording" if state == "recording" else "Record")
+        self.rec_btn.setEnabled(state == "live" or e.alone)
+        self.rec_btn.setText("End recording" if e.alone else "Record" if self.here else "Record alone")
+        if self.host is None or self.host.starter is None:
+            self.who.setEnabled(state != "recording" and not e.starting and not e.measuring)
         self.stop_btn.setEnabled(busy)
         for w in (self.folder_edit, self.folder_edit.browse):
             w.setEnabled(state != "recording")
@@ -465,7 +501,9 @@ class EphysWindow(BaseWindow):
 
     def _watch_host(self, state: str, now: float) -> None:
         """The window around this one records and the board does not: told while that recording can still be started again."""
-        if self.host is None or self.here or state == "recording" or not self.engine.host.running():
+        runs = self.host is not None and self.engine.host.running()
+        self._followed = runs and (self._followed or state == "recording")
+        if not runs or state == "recording" or self.here and self._followed:  # its recording may be the shorter one if it was started here
             self._alone_since = None
             return
         self._alone_since = self._alone_since or now
@@ -474,7 +512,8 @@ class EphysWindow(BaseWindow):
             self.host_state.set_status("error", f"{what}: not recorded")
             if self._alone_since != self._alone_told:
                 self._alone_told = self._alone_since
-                self.host._problem(f"{what} is not recorded: " + (f"no start trigger came on {START_IN}." if state == "live" else "it is not listening."))
+                self.host._problem(f"{what} is not recorded: " + ("it is not listening." if state != "live" else f"it is set to start the recordings, but the "
+                                   "imaging has started." if self.here else f"no start trigger came on {START_IN}."))
 
     def _draw(self, busy):
         for w in (self.source, self.detectors, self.rules):

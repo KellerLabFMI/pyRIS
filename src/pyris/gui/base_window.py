@@ -132,9 +132,14 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.outer.addWidget(body, 1)
         self._flash_timer = QtCore.QTimer(self, singleShot=True)  # goes with the window when a profile is changed
         self._flash_timer.timeout.connect(self.state_label.clear)
+        self.starter = None  # of an imaging program: does it start the recordings, or a board of the page ePhys?
         if self.HERE:
             from .ephys.page import EphysPage
+            from .ephys.starter import Starter
             self.ephys = EphysPage(self)
+            if self.HERE == "imaging":
+                self.starter = Starter(self.ephys)
+                self.toolbar.layout().insertWidget(self.toolbar.layout().indexOf(self.snap_btn) + 1, self.starter)
 
     @property
     def windows(self) -> list["BaseWindow"]:
@@ -190,7 +195,18 @@ class BaseWindow(QtWidgets.QMainWindow):
         """The light path that is saved in a profile, None where a setup has none."""
         return None
 
+    def starter_changed(self) -> None:
+        """Somebody else is to start the recordings: another word on the Record button."""
+
+    def _look_for_a_start(self) -> None:
+        """Called again and again: the other computer has started a recording, and this one listens."""
+        self.starter.update_state()
+        if (stack := self.starter.started()) is not None:
+            self._record(asked=True, stack=stack)
+
     def _show_state(self, kind: str, words: str) -> None:
+        if self.starter is not None:
+            kind, words = self.starter.state() or (kind, words)
         if (kind, words) != getattr(self, "_state_shown", None):
             self._state_shown = (kind, words)
             self.state_dot.set_status(kind, words)
@@ -361,6 +377,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         return g
 
     def _stop(self):
+        if self.starter is not None and self.starter.stop():
+            return
         if self.engine.state == "recording" and self.engine.job:
             if StopDialog(self.frames_saved(), self).exec() != QtWidgets.QDialog.DialogCode.Accepted:
                 return
