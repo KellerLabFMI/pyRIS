@@ -869,7 +869,7 @@ def auxrec(shots: Path) -> None:
     """rig4-aux: the auxiliary recorder during its third recording."""
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
-    from pyris.gui.auxrec.window import AuxRecWindow
+    from pyris.gui.auxrec.window import PAGES, AuxRecWindow
     cfg = load_config(ROOT / "rigs" / "rig4-aux" / "rig.yaml")
     # not "aux": Windows reserves that name
     cfg.update(_simulate=True, save_folder=str(WORK / "auxrec"), test_stack_id_folder=str(WORK / "aux_ids"))
@@ -881,7 +881,7 @@ def auxrec(shots: Path) -> None:
         w.folder_edit.setText("D:/RawData")  # shown only
         pump(0.3)
         w.grab().save(str(shots / "auxrec_record.png"))
-        w.nav.setCurrentRow(1)
+        w.nav.setCurrentRow(PAGES.index("Channels"))
         pump(0.5)
         w.grab().save(str(shots / "auxrec_channels.png"))
     finally:
