@@ -1,0 +1,6 @@
+name: NI board, analog outputs
+what: Any NI board with analog outputs, for running speed, visual flow and perturbations of the VR controller
+kind: analog_out
+driver: ni
+automatic: false
+settings: {}

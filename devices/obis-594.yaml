@@ -1,10 +1,12 @@
 # Opto laser. Its COM port is found by itself, unless laser.com_port names one.
 name: Coherent OBIS 594 nm
+what: "Laser for optogenetic stimulation, 594 nm; pyRIS sets its power over USB"
 kind: laser
 driver: obis
 match: '594'  # must be in its answer to *IDN?
 settings:
   laser:
     name: OBIS 594
+    wavelength_nm: 594
     max_power_mw: 50.0  # the lower one of this and the rig file's value holds
     min_pulse_us: 20

@@ -15,11 +15,21 @@ Not yet run on a rig. CHECK there with small moves, first of all the direction o
 
 import re
 
+from ...engine.device import Wire
 from ...engine.twophoton.devices import Stage, do_all
 
 
 class Mcm5000(Stage):
     driver, title = "mcm5000", "Thorlabs MCM5000"
+    wiring = (
+        Wire("stage.com_port", "COM port of the stage", "com"),
+        Wire("stage.shared_line", "Does the control box send on the same serial line?", "choice",
+             options=((True, "yes: pyRIS leaves the stage alone"), (False, "no: only one can send at a time"))),
+        Wire("stage.axes.*.motor", "Motor number", "number", needed=False, hint="An axis without it is not used"),
+        Wire("stage.axes.*.counts", "Counts per µm, or per degree", "number", needed=False),
+        Wire("stage.axes.*.min", "Lowest position allowed", "number", needed=False),
+        Wire("stage.axes.*.max", "Highest position allowed", "number", needed=False),
+    )
     port = None
 
     def open(self):

@@ -398,6 +398,9 @@ Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
   outputs with the next chunk written to the board (within `board.buffer_s` on the NI board).
   A normal Stop keeps manual shutters as set; a board error and closing the program close them.
   The simulated board blocks the covered light, so closed shutters give dark simulated frames.
+- A laser can also be **switched by a shutter** (`laser.switched_by: shutter`, Cobolt 561): the laser line moves it, so the light comes `shutter_open_ms` after
+  the TTL and goes `shutter_close_ms` after it. Both are measured at the setup; without them no opto plan runs. A pulse is at least as long as the opening, the
+  mirrors wait for the closing before they move, and several points in one event are refused.
 - Spectrum explorer: tick any fluorophore, opsin, LED (bare or as delivered at the sample), filter,
   dichroic (T and R), camera detection path or the laser; linear or log scale (blocking), with a
   readout of every ticked curve at the cursor (values below 1 % also as OD).
@@ -1144,11 +1147,16 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
 ## VR controller (engine/vrcontrol/, gui/vrcontrol/, drivers/ball/, drivers/analog_out/)
 
 Port of VR_controller (LabVIEW, `VR_controller.vi`, ball version, revision 687), 2026-12-23. The version for the running wheel is not
-ported.
+ported; its sensor is (`drivers/ball/rotary_encoder.py`).
 
 - **Signals** (`signals.py`), as in LabVIEW: each report of the sensor has signed counts, forward and rotation. A count above 1.4 times the one
   before and above 3 counts half. A signal is a position: it moves by counts / 256 x gain and wraps at ±10 V. Outputs: running, visual flow,
   rotation, and the number of the perturbation in volts. Number 1 holds visual flow and rotation, others only give their voltage.
+- **Rotary encoder**: one count is 1 mV for 1 s, in reports of 4 ms, so everything behind the driver is the same for both sensors. Its values are not halved.
+- **Calibration** (`calibration.py`): turns of the ball by hand x circumference / raw counts, because this needs no knowledge about the sensor's
+  resolution, distance and angle. The outputs stay in volts as in LabVIEW; new is cm per volt in the `.ach` file (-256 x cm per count / gain). It is kept in
+  the setup's folder with the sensor it was made with, and not used with another. A simulated ball has its own file. The speed in the window comes from
+  the raw counts of the last half second.
 - **Perturbations**: the interval is drawn between mean - range and mean + range, from the end of one to the start of the next. If the gate
   is low when one is due, it is left out. They are timed by the computer, to some milliseconds; what counts is the recorded signal.
 - **Playback**: perturbation, visual flow and running of an `.lvd` file from the sample before its shutter opens, clocked by the board and
@@ -1163,7 +1171,12 @@ ported.
 - **One board, two programs**: each has its own tasks and closes only those. The device is never reset.
 - **Delay**: one thread reads the sensor and sets the outputs, in the program of the window. Measured on a cloud computer with a simulated
   sensor at 1 kHz: with the window open 99 % of the rounds took less than 5 ms, single ones 12 to 29 ms. If this shows on the setup, the
-  loop needs a process of its own.
+  loop needs a process of its own, which `process.py` gives.
+- **Several setups on one computer** (`rig1-wf-1c-4x-vrcontrol`, `gui/vrcontrol/units_window.py`): each engine runs in a process of its own
+  (`process.py`), and the window has a stand-in for it with the same commands and values. Commands and changed settings go through a pipe, the
+  values for the display come back 30 times a second. A process that has ended is told with an error on its page and is started again with
+  Connect all; the others do not notice. If the program of the window is gone, each process sets its outputs to 0 V and ends.
+  `settings.shared_by_units` refuses two setups with the same board, sensor or file.
 - Not run with a real sensor or board: `rigs/rig4-vrcontrol/TODO.md`.
 
 ## ePhys (engine/ephys/, gui/ephys/, drivers/patch/, drivers/electrodes/, drivers/lines/)
@@ -1301,3 +1314,45 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 - **Driver** (`drivers/manipulator/sm5.py`): from the maker's description of the interface V1.8. The messages are compared in a test with those that
   LandNSM5 (Michael Graupner) and holypipette (Romain Brette) send to real boxes.
 - Not run with a real box.
+
+## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
+
+In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches.
+
+- **One shader** (`scene.frag`): for each pixel the place on the ring, the direction seen by the animal, and the grey value there. The old
+  programs drew 12 views of 256 x 256 pixels, put them on a 3D model of the ring and looked at that with a 13th camera.
+- **Mapping as before**, so that stimuli look the same. There is no model of the mirror in the old programs either: the ring has 12 tiles of
+  30°, each a flat view of 30° x 70°, bottom at the inner edge. Inner and outer radius are 0.245 and 0.98 of half the picture's height.
+  The edges of the tiles show as slight waves in horizontal lines. `tests/data/vr_present_programs.npz` has pictures of the old programs, and
+  a test compares the shader with them.
+- **Different on purpose**: the tunnel has no end, where the old one had a grey opening behind the animal that came back every 320 units.
+  A slow change of the voltage adds up, where the old program dropped changes below 0.05 V per picture. Stripes finer than a pixel fade to their
+  mean. Not taken over because no settings use them: standing gratings mixed in at random, and grey mixed with standing gratings between two.
+- **Units**: as in the old programs. Tunnel 12 wide, 12 high, eye at 4. Gratings on a cylinder of radius 20 over 270°, open behind the
+  animal. The old speed in radians per second is now a frequency (14 rad/s are 2.23 Hz). In `patches` the radius is the old `diskScale`.
+- **Own process for drawing** (`display.py`): wait until `margin_ms` before the projector takes the next picture, read the position, draw,
+  show, set the marker outputs. It returns from showing only when the picture was taken, so none wait in a queue. At the start 40 pictures
+  are timed; if they do not come at the projector's rate, the projector is not used and the program says why.
+- **Late pictures** are counted, shown in the footer and told in the log.
+- **Replica** (`replica.py`): a process of its own with low priority draws what the animal sees (`view: 1` of the shader, the inverse of the mapping) and the
+  small copy of the projector's picture. The process that draws for the animal only writes the numbers of the shader into shared memory with each
+  picture, without a lock; it never reads a picture back. The replica starts at the first look and rests while no page shows it.
+- **Turned and flipped** (`screen.rotate_deg`, `screen.mirrored`): the shader turns the place of each pixel, about the middle of the ring or of each flat
+  display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
+- **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
+- **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
+- Not run with a real projector or board: `rigs/rig4-vr/TODO.md`. Not there yet: patches on the walls, sparse noise, other tunnels.
+- **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x-vr`): the shader takes the place of each pixel in
+  cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
+  together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.
+- **Drawn on the glass**: `stripes` and `screen_gratings`, for flat displays only, take the place of the two stimuli of the lab's program for
+  rig1-wf-1c-4x (VR_HAS, revision 608). That code has no licence, so nothing of it was copied: its pictures were measured (4 stripes over a display, 0.754 cm
+  outwards for one volt; gratings 3.73 Hz, 0° is down, 90° left) and `tests/test_vr_flat.py` compares the shader with these numbers. Only the places that a
+  stimulus needs have to be entered (`measures_for`).
+- **Defaults of rig1-wf-1c-4x as in the present program** (decided 2026-12-24): changes below the noise are dropped (`position.keep_small_changes: false`),
+  and gratings are the same in all four. For that the window gives every process the same seed and start time; the sequence then depends on the clock only,
+  so that none has to wait for another one, and one that is started later joins. The settings are mirrored between the pages. While some still show
+  the settings from before a change, Show is refused. `own_gratings` switches all of this off.
+- **Several on one computer**: `gui/vr/units_window.py`. Two with the same screen, input or marker output are refused. A board gives its inputs to one task
+  only, so one process of its own reads the inputs of all (`engine/vr/inputs.py`) about every ms and passes the newest voltage on through shared memory. A
+  value older than 0.3 s is an error, never shown as rest. The process is started again if it ends.

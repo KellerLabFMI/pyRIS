@@ -4,13 +4,36 @@ emission, and reads the state.
 
 Every laser driver (drivers/laser/) follows this interface.
 
+The TTL line of some lasers moves a shutter in the beam (laser.switched_by: shutter). Then the light comes and goes some ms after its line:
+shutter_open_ms and shutter_close_ms, from the edge of the TTL until the light is full, or gone. They are measured at the setup.
+
 Safety: power above laser.max_power_mw (config) is refused, never clipped.
 Emission is switched off when the program closes.
 """
 
 from __future__ import annotations
 
-from .device import Driver
+from .config import has_opto
+from .device import Driver, Wire
+
+OPTO_FROM = Wire("hardware.opto_from", "Its pulses come from", "choice", start=True, applies=has_opto,
+                 options=(("imaging", "the board of this computer"), ("aux", "the auxiliary computer: pyRIS leaves this laser alone")))
+
+
+def shutter_ms(laser_cfg: dict) -> tuple[float, float]:
+    """(opening, closing) time, (0, 0) for a laser that is switched directly. ValueError if a shutter was not measured yet."""
+    if laser_cfg.get("switched_by", "modulation") != "shutter":
+        return 0.0, 0.0
+    times = tuple(float(laser_cfg.get(f"shutter_{k}_ms") or 0) for k in ("open", "close"))
+    if not all(t > 0 for t in times):  # nor what is not a number
+        raise ValueError(f"{laser_cfg.get('name') or 'This laser'} is switched by a shutter: measure and enter its opening and closing time "
+                         "(laser.shutter_open_ms, shutter_close_ms).")
+    return times
+
+
+def shortest_pulse_us(laser_cfg: dict) -> float:
+    """Of the TTL line. A shutter has to be fully open before it closes again."""
+    return max(float(laser_cfg.get("min_pulse_us", 20)), 1000 * shutter_ms(laser_cfg)[0])
 
 
 class Laser(Driver):

@@ -11,6 +11,7 @@ import math
 import os
 from ctypes import byref, c_double, c_int16, c_int32, c_uint16, c_uint32, create_string_buffer
 
+from ...engine.device import Wire
 from ...engine.twophoton.devices import PowerMeter
 
 HIGHEST = 2  # which value of a setting is asked for (TLPM_ATTR_MAX_VAL)
@@ -18,6 +19,8 @@ HIGHEST = 2  # which value of a setting is asked for (TLPM_ATTR_MAX_VAL)
 
 class ThorlabsMeter(PowerMeter):
     driver, title = "thorlabs", "Thorlabs power meter"
+    wiring = (Wire("power_meter.sensor_max_mw", "Most that its sensor takes (mW)", "number", needed=False),
+              Wire("power_meter.serial", "Serial number of the power meter", "serial", needed=False, hint="Only if there are several"))
     match = ""  # part of the serial number or model, if there are several
     dll, session = None, None
 

@@ -1,0 +1,10 @@
+name: "Pulse for the EEG recorder"
+what: "Lines up the EEG with the imaging"
+kind: signal
+entry:
+  channels:
+    name: "EEGsync"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0 5]"
+    key: "[off,on]"
+    description: "Stimulus to sync EEG and widefield"

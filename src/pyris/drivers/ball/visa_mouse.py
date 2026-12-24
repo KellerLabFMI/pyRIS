@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import ctypes
 
+from ...engine.device import Wire
 from ...engine.vrcontrol.device import Ball
 
 
 class VisaMouse(Ball):
     driver, title = "visa_mouse", "USB mouse (NI-VISA)"
+    wiring = (Wire("ball.resource", "VISA name of the sensor", "visa", hint="As in NI MAX"),)
     manager = sensor = None
 
     def open(self) -> str:

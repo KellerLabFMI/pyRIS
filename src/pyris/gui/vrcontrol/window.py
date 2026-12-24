@@ -24,13 +24,18 @@ from .. import theme
 from ..base_window import BaseWindow
 from ..devices_page import _Card
 from ..settings_page import SettingsPage
+from .ball_dialog import BallDialog
 from .settings import sections
 
 PAGES, PAGE_ICONS = ("Control", "Devices", "Settings"), ("time-series", "plug", "gear")
 NAMES = {"running": "Running", "visual_flow": "Visual flow", "rotation": "Rotation", "perturbation": "Perturbation"}
 STATES = {"": ("idle", "Idle, outputs at 0 V"), "feedback": ("active", "Feedback, not saving"),
           "armed": ("active", "Playback waits for the trigger, not saving"),
-          "playback": ("active", "Playback, not saving")}
+          "playback": ("active", "Playback, not saving"),
+          "calibration": ("active", "Calibration of the ball, outputs at 0 V")}
+
+
+THRESHOLD = {True: "running_threshold_cm_s", False: "running_threshold"}  # with a calibrated ball, without
 
 
 def _spin(low, high, value, suffix, step, decimals, tip):
@@ -73,14 +78,14 @@ class NumberList(QtWidgets.QLineEdit):
 class Signals(QtWidgets.QWidget):
     """One plot below the other for each signal, over the last seconds."""
 
-    def __init__(self, engine):
+    def __init__(self, engine, names=SHOWN):
         super().__init__()
-        self.engine = engine
+        self.engine, self.rows = engine, [SHOWN.index(n) for n in names]
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
         self.plots, self.lines = [], []
-        for k, name in enumerate(SHOWN):
+        for k, name in zip(self.rows, names):
             p = pg.PlotWidget()
             p.setLabel("left", f"{NAMES[name]} (V)")
             p.getPlotItem().getAxis("left").setWidth(62)
@@ -96,7 +101,7 @@ class Signals(QtWidgets.QWidget):
     def draw(self):
         seconds = float(self.engine.cfg["display"]["seconds"])
         t, volts = self.engine.latest(seconds)
-        for k, (plot, line) in enumerate(zip(self.plots, self.lines)):
+        for k, plot, line in zip(self.rows, self.plots, self.lines):
             v = volts[:, k].copy()
             v[1:][np.abs(np.diff(v)) > LIMIT_V] = np.nan  # from one end of the range to the other: no line across
             line.setData(t, v)
@@ -116,7 +121,7 @@ class DevicesPage(QtWidgets.QWidget):
         o = cfg["outputs"]
         lines = ", ".join(str(o[k]) for k in (*SHOWN, "running_playback") if o[k])
         self.cards = {}
-        for name, kind, title, address in (("ball", "ball", "Sensor at the ball", cfg["ball"]["resource"]),
+        for name, kind, title, address in (("ball", "ball", "Sensor at the ball", cfg["ball"]["resource"] or cfg["ball"]["input"]),
                                            ("outputs", "analog_out", "Board", lines)):
             c = self.cards[name] = _Card(title, "simulated" if is_simulated(cfg, kind) else address or "address not entered")
             v.addWidget(c)
@@ -210,12 +215,35 @@ class VRControlWindow(BaseWindow):
         self.no_turn.setChecked(bool(b["restrict_rotation"]))
         self.no_turn.toggled.connect(lambda on: self._set("feedback", restrict_rotation=on))
         v.addWidget(self.no_turn)
-        self.threshold = _spin(0, 127, float(b["running_threshold"]), " counts", 0.5, 1,
-                               "Mean counts per report of the sensor, over half a second. For the display only.")
-        self.threshold.valueChanged.connect(lambda x: self._set("feedback", running_threshold=x))
+        self.threshold = _spin(0, 1000, 0, "", 0.5, 1, "")
+        self._in_cm = None  # unit of the threshold: cm/s with a calibrated ball, otherwise counts
+        self.threshold.valueChanged.connect(lambda x: self._set("feedback", **{THRESHOLD[self._in_cm]: x}))
         self.animal = theme.Status()
         v.addLayout(theme.side_by_side(theme.form_field("Counts as running above", self.threshold),
                                        theme.form_field("The animal", self.animal)))
+        self.ball_words = theme.ElidedLabel()
+        self.ball_btn = QtWidgets.QPushButton("Calibrate the ball")
+        self.ball_btn.setIcon(icon("crosshair"))
+        self.ball_btn.clicked.connect(self._calibrate)
+        v.addLayout(theme.side_by_side((self.ball_words, 1), (self.ball_btn, 0)))
+
+    def _show_ball(self):
+        """What is known about the ball, and the threshold in the unit that goes with it."""
+        c = self.engine.calibration
+        if (in_cm := c is not None) != self._in_cm:
+            self._in_cm = in_cm
+            with QtCore.QSignalBlocker(self.threshold):
+                self.threshold.setMaximum(1000 if in_cm else 127)
+                self.threshold.setSuffix(" cm/s" if in_cm else " counts")
+                self.threshold.setValue(float(self.cfg["feedback"][THRESHOLD[in_cm]]))
+            self.threshold.setToolTip(("Speed of the ball" if in_cm else "Mean counts per report of the sensor") +
+                                      ", over half a second. For the display only.")
+        self.ball_words.setText(f"Ball calibrated on {c.date[:10]}" if c else "Ball not calibrated: speeds in counts",
+                                f"{abs(1000 * c.cm_per_count):.4g} cm per 1000 counts, measured {c.measurements} times, at most "
+                                f"{c.spread_percent:g} % from the mean" if c else "")
+
+    def _calibrate(self):
+        BallDialog(self.engine, self).exec()
 
     def _build_perturbation(self):
         p, v = self.cfg["perturbation"], self._group("Perturbations").body
@@ -365,6 +393,10 @@ class VRControlWindow(BaseWindow):
         lay.addWidget(self.f["Playback"])
         return f
 
+    def animal_shown(self) -> tuple[str, str]:
+        """(status kind, words)"""
+        return ("idle", "Not measured") if not self.engine.mode else ("active", "Runs") if self.engine.runs else ("idle", "Stands")
+
     def _tick(self):
         self._take_loaded()
         e, mode = self.engine, self.engine.mode
@@ -384,10 +416,15 @@ class VRControlWindow(BaseWindow):
             self.signals.draw()
         self.devices.update_status()
 
-        now = e.motion
-        self.animal.set(*(("idle", "Not measured") if not mode else ("active", "Runs") if e.runs else ("idle", "Stands")))
-        self.f["Forward"].setText(f"{now[0]:.1f} counts per report" if mode else "–")
-        self.f["Rotation"].setText(f"{now[1]:.1f} counts per report" if mode else "–")
+        self._show_ball()
+        self.ball_btn.setEnabled(ready and not mode and not reading)
+        self.ball_btn.setToolTip("Turn it by hand a known number of times: speeds are then in cm/s, also in the files of the recorder"
+                                 if ready and not mode else "Stop first" if ready else "The sensor is not connected")
+        now, c = e.motion, e.calibration
+        self.animal.set(*self.animal_shown())
+        self.f["Forward"].setText("–" if not mode else f"{e.speed[0]:.1f} cm/s" if c else f"{now[0]:.1f} counts per report")
+        self.f["Rotation"].setText("–" if not mode else f"{e.speed[1]:.0f} °/s" if c and c.deg_per_count else
+                                   f"{now[1]:.1f} counts per report")
         self.f["Perturbations"].setText(str(e.perturbations))
         self.f["Longest delay"].setText(f"{e.slowest_ms:.1f} ms" if e.slowest_ms else "–")
         at, length = e.progress

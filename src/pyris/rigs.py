@@ -28,10 +28,11 @@ ENGINES = {
     "vrcontrol": ("pyris.engine.vrcontrol.engine:VRControlEngine", "pyris.gui.vrcontrol.window:VRControlWindow"),
     "ephys": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # patch clamp
     "electrodes": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # EEG, LFP: the same, with headstages
+    "vr": ("pyris.engine.vr.engine:VREngine", "pyris.gui.vr.window:VRWindow"),
     "fiber": None,
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
-                "vrcontrol": "VR controller", "ephys": "electrophysiology", "electrodes": "electrophysiology",
+                "vrcontrol": "VR controller", "vr": "virtual reality", "ephys": "electrophysiology", "electrodes": "electrophysiology",
                 "fiber": "fibre photometry"}
 
 
@@ -117,6 +118,12 @@ def unit_problems(cfgs: dict) -> list[str]:
     notice that two of them mean the same camera or the same board."""
     from .drivers import is_simulated
     from .engine.config import installed_cameras
+    if any("analog_out" in cfg["hardware"] for cfg in cfgs.values()):
+        from .engine.vrcontrol.settings import shared_by_units
+        return shared_by_units(cfgs)
+    if any("vr_screen" in cfg["hardware"] for cfg in cfgs.values()):
+        from .engine.vr.settings import shared_by_units
+        return shared_by_units(cfgs)
     out, cameras, boards = [], {}, {}
     for name, cfg in cfgs.items():
         if not is_simulated(cfg, "camera"):

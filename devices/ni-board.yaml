@@ -2,6 +2,7 @@
 # One file per board model, with its model name as 'match', is better: then the board is also found when NI MAX gave
 # it another name than board.device, and a wrong board is refused.
 name: NI board
+what: "Any NI board that plays port0 from a hardware clock (X or M series), for camera triggers, lights, opto laser and galvos"
 kind: board
 driver: ni
 settings: {}

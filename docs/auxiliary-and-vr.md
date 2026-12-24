@@ -1,6 +1,7 @@
-# Auxiliary recorder and VR controller
+# Auxiliary recorder, VR controller and virtual reality
 
-Two programs that run beside the imaging, usually on the same auxiliary computer. Neither has run with a real board or sensor yet.
+Three programs that run beside the imaging, on the auxiliary computer or, for the virtual reality, on one of its own. None has run with a real
+board, sensor or projector yet.
 
 ## Auxiliary recorder
 
@@ -43,3 +44,98 @@ the auxiliary recorder. It takes the place of the LabVIEW program VR_controller,
 - **Arm playback:** the trigger of the next recording starts the visual flow of an earlier recording. Feedback follows.
 - **Nothing is saved here.** Its settings go into the `.ach` file of each recording, through a small file that both programs name
   (`vr_controller_file`).
+- **Sensor:** an optical USB mouse that looks at the ball, or a rotary encoder at its axis that gives the speed as a voltage (Settings, General).
+
+### Several controllers on one computer
+
+rig1-wf-1c-4x has four setups, each with a mouse, a ball and a virtual reality of its own. Their controllers open in one window:
+
+    uv run pyris --rig rig1-wf-1c-4x-vrcontrol --simulate
+
+- **All setups** shows the state and the signals of each. *Feedback*, *Arm playback* and *Stop* work for the ticked ones.
+- **Each setup has its own page,** the usual window with its own settings, profile and calibration of the ball.
+- **They are independent.** Each runs in a process of its own, with its own boards. If one stops or crashes, the others go on; *Connect all* on its
+  Devices page starts it again. A setup that shares a board, a sensor or a file with another one is refused at the start.
+
+### Calibrating the ball
+
+Without a calibration, speeds are only known in counts of the sensor. With it the window shows cm/s, and each recording says how many cm of running one volt is.
+
+1. Take the animal off. Measure the diameter of the ball and put a mark on it.
+2. Press **Calibrate the ball** on the Control page (feedback has to be stopped), and enter the diameter and the number of turns, for example 5.
+3. Press **Start**, turn the ball forward by hand, slowly and evenly, exactly this number of turns, and press **Turned**.
+4. Do this three times. The window shows how far the measurements are apart; repeat them if it is more than 3 %.
+5. If rotation matters, choose *Rotation* and turn the ball about its vertical axis in the same way.
+6. Press **Use this calibration**.
+
+It refuses a measurement in which the ball was turned so fast that the sensor's report overflowed, or in the wrong direction. It also shows up to which
+speed the sensor is right at least: a report of the mouse holds no more than 127 counts.
+
+- **It belongs to the setup, not to a user,** and is kept in `ball_calibration.yaml` in the folder of the setup. With another sensor, or another byte of
+  its report, it is not used. **Repeat it** after a change of the ball, the sensor or its place: pyRIS cannot see that.
+- **The voltages stay as they were,** so the virtual reality and older analysis see no difference.
+- **In the `.ach` file:** `VR_controller.pyris_running_cm_per_V`, for the gain of that recording. The running signal is a position that wraps at ±10 V, so
+  in an analysis:
+
+      step  = diff(running);                    % volts
+      step  = step - 20*round(step/20);         % it wraps
+      speed = step * cm_per_V * sample_rate;    % cm/s, forward is positive
+
+  The same goes for `pyris_rotation_deg_per_V`. Both are empty without a calibration. The recorded signal counts sudden values of the mouse half, as in
+  LabVIEW, so it can show a little less than the ball moved at the very start of a run.
+
+## Virtual reality
+
+It draws the picture for the projector, which a spherical mirror throws onto the toroidal screen. It takes the place of the Panda3D programs
+`infinite_tunnel.py`, `movgrating_VR.py` and `localGratings_VR.py`.
+
+    uv run pyris --rig rig4-vr --simulate
+
+![Virtual reality](screenshots/vr.png)
+
+- **Tunnel:** has no end. It moves with the visual flow signal of the VR controller.
+- **Gratings all around** and **grating patches:** one of the conditions in the table is shown at a time, with grey or the next grating
+  standing still in between. Each condition has a voltage on the marker outputs, so that the recording says what was shown.
+- **Own settings:** save them as a profile. That replaces the sections with initials in the settings files of the present programs.
+- **Ring on the projector:** place and size of the ring, changed on the projector at once.
+- **Late pictures** are counted in the footer. More than a few: see `margin_ms` on the Settings page.
+- **What the mouse sees:** a replica of the picture from the place of the mouse, straightened, and beside it a small copy of what goes to the projector.
+  Both also run while the picture is in full screen on the projector. They show what pyRIS computes, not what a camera would see: if the mirror or the
+  projector stands wrong, the replica does not show it.
+- **Projector:** choose the screen of the computer that the picture fills. *Rotate left*, *Rotate right*, *Flip horizontal* and *Flip vertical* change the
+  picture on the projector as it is at that moment, also while a stimulus is shown. What the mouse should see stays the same, so the replica of it
+  does not turn. With flat displays each display is turned by itself: left stays left.
+
+### Two flat displays instead of the toroidal screen
+
+rig1-wf-1c-4x has two flat displays in front of each mouse, which meet in a V. The four virtual realities open in one window, each drawn in a process of
+its own:
+
+    uv run pyris --rig rig1-wf-1c-4x-vr --simulate
+
+The displays are like two windows to the tunnel or the gratings: each pixel shows what the mouse would see in its direction. For that pyRIS has to know where
+the displays are, so measure at each setup, and enter on the page Stimulus:
+
+- width and height of the visible part of one display,
+- the angle between the two,
+- the distance from the eye straight ahead to the edge where they meet,
+- the height of the eye above the lower edge of the visible part,
+- the gap: what is not visible where they meet, both frames together.
+
+Nothing is shown on real displays before what the chosen stimulus needs is entered. The tunnel, the gratings all around and the patches are the same as on the
+toroidal screen, in the same units, and need all of it.
+
+Two more stimuli are there for flat displays. They take the place of `infinite_tunnels_main.py` and `movgratings_main.py` (VR_HAS), and are drawn evenly on
+the glass, not for the eye, so they do not need the angle, the distance and the height of the eye:
+
+- **Stripes on the displays:** upright, over the whole height. They move outwards when the mouse runs forward.
+- **Gratings on the displays:** one grating over both, in eight directions, with the voltages of the present program on the marker output.
+
+**The same in all four.** Gratings and patches have the same settings on all pages, and all setups show the same one at the same time, also one that is
+started later. Tick *Own gratings for each setup* on the overview to give each its own settings and order.
+
+**Slow running.** On rig1-wf-1c-4x small changes of the visual flow are dropped as noise, as in the present program. Tick *Slow running moves the picture
+too* on the page Stimulus to keep them until they have added up.
+
+**One board for the inputs of all four.** A board gives its inputs to one program only, so one process reads them and passes them on. If the board is
+unplugged, the stimuli that move stop with a message; pyRIS opens it again by itself, and *Show* goes on.

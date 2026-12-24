@@ -13,6 +13,7 @@ import os
 from ctypes import byref, c_char_p, c_double, c_int16, c_int32, c_uint16, c_uint32
 from pathlib import Path
 
+from ...engine.device import Wire
 from ...engine.led import LedSource
 
 TTL = 1  # TLDC_LED_MODE_TTL
@@ -31,6 +32,7 @@ def _library():
 
 class Dc22(LedSource):
     driver, title = "dc22", "Thorlabs DC22"
+    wiring = (Wire("leds.*.driver_serial", "Serial number of the LED driver", "serial", needed=False, hint="Only if there are several"),)
     label = "Thorlabs DC22"
 
     def __init__(self, led: dict):

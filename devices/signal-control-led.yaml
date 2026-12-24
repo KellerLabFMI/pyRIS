@@ -1,0 +1,10 @@
+name: "Control LED"
+what: "When the light without effect was on, for control experiments"
+kind: signal
+entry:
+  channels:
+    name: "ctrlLED"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0 5]"
+    key: "[0 1]"
+    description: "ctrlLED digital out control signal"

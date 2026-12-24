@@ -12,6 +12,8 @@ import time
 import numpy as np
 
 from ...engine.camera import Camera
+from ...engine.config import installed_cameras
+from ...engine.device import Wire
 from ...engine.timing import SensorModel
 
 # pl_fan_speeds etc. are not touched: cooling stays as the camera has it
@@ -28,6 +30,8 @@ class PhotometricsCamera(Camera):
     """
 
     driver, title = "photometrics", "Photometrics camera"
+    wiring = (Wire("cameras.*.serial", "Serial number", "serial", needed=lambda cfg: len(installed_cameras(cfg)) > 1,
+                   hint="With two cameras it tells which one sees which channel"),)
     name = "Photometrics"
 
     def __init__(self, cfg: dict, index: int, **_):

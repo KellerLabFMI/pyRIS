@@ -16,7 +16,10 @@ def sections(cfg: dict) -> list[tuple]:
         ("Sensor", ("ball",), RESTART, [
             F(("ball", "resource"), "VISA name", tip="USB::...::RAW, as NI MAX shows it"),
             F(("ball", "forward_byte"), "Byte of the report: forward", "int", lo=0, hi=63),
-            F(("ball", "rotation_byte"), "Byte of the report: rotation", "int", lo=0, hi=63)]),
+            F(("ball", "rotation_byte"), "Byte of the report: rotation", "int", lo=0, hi=63),
+            F(("ball", "input"), "Encoder: analog input", tip="Only for a rotary encoder, for example Dev3/ai0"),
+            F(("ball", "dead_band_v"), "Encoder: at rest up to", "float", lo=0, hi=10, decimals=3, suffix=" V",
+              tip="The encoder's voltage at rest is not exactly 0")]),
         ("Board", ("outputs",), RESTART, [
             F(("outputs", "running"), "Running (empty: not wired)"),
             F(("outputs", "visual_flow"), "Visual flow (empty: not wired)"),
