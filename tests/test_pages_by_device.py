@@ -113,7 +113,7 @@ def test_a_locked_page_does_not_open_and_says_why(start):
 def test_a_recorder_on_the_imaging_computer_is_a_page_and_records_along(start, tmp_path, monkeypatch):
     from pyris.engine.auxrec import host
     settings = host.own_settings
-    monkeypatch.setattr(host, "own_settings", lambda *a: {**settings(*a), "save_folder": str(tmp_path / "aux"),
+    monkeypatch.setattr(host, "own_settings", lambda *a: {**settings(*a), "save_folder": str(tmp_path / "aux_data"),
                                                              "_path": str(tmp_path / "rig1-wf-2c-aux" / "rig.yaml")})
     (tmp_path / "rig1-wf-2c-aux").mkdir()  # its last settings are kept there, not beside the real ones
     w = start(auxrec={"rig1-wf-2c-aux": "imaging"})
@@ -130,7 +130,7 @@ def test_a_recorder_on_the_imaging_computer_is_a_page_and_records_along(start, t
     done, = guest.engine.recordings
     assert done["problems"] == [], done
     assert done["base"] == "S1-T1" and done["seconds"] > 1.4 and w.problem_text() == ""  # the stack ID of the images
-    assert {p.name for p in (tmp_path / "aux").iterdir()} == {"S1-T1.lvd", "S1-T1.ach"}
+    assert {p.name for p in (tmp_path / "aux_data").iterdir()} == {"S1-T1.lvd", "S1-T1.ach"}
     assert (tmp_path / "raw" / "S1-T1_ch525.wid").exists()
 
 
@@ -138,7 +138,7 @@ def test_electrophysiology_and_recorder_on_the_imaging_computer_record_together(
     from pyris.engine.auxrec import host
     from pyris.gui.photometry.window import PhotometryWindow
     settings = host.own_settings
-    monkeypatch.setattr(host, "own_settings", lambda *a: {**settings(*a), "save_folder": str(tmp_path / "aux"),
+    monkeypatch.setattr(host, "own_settings", lambda *a: {**settings(*a), "save_folder": str(tmp_path / "aux_data"),
                                                              "_path": str(tmp_path / "photometry" / "rig.yaml")})
     (tmp_path / "photometry").mkdir()
     w = start(ephys={"rig2-eeg": "imaging"}, auxrec={"rig1-wf-optostim-photometry": "imaging"})
@@ -199,7 +199,7 @@ def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(t
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     cfg = load_config(rigs.rigs()["rig4-2p-aux"].path)
     (tmp_path / "rig4-2p-aux").mkdir()  # the setup is called as its folder
-    cfg.update(_simulate=True, _path=str(tmp_path / "rig4-2p-aux" / "rig.yaml"), save_folder=str(tmp_path / "aux"), test_stack_id_folder=str(tmp_path / "ids"))
+    cfg.update(_simulate=True, _path=str(tmp_path / "rig4-2p-aux" / "rig.yaml"), save_folder=str(tmp_path / "aux_data"), test_stack_id_folder=str(tmp_path / "ids"))
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:
         assert set(w.page_list.locked) == {"Acquire"} and w.ephys.names == ["rig4-ephys"]

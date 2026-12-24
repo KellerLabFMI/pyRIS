@@ -459,7 +459,7 @@ def test_ni_driver_asks_for_every_channel_and_never_for_overwriting(monkeypatch)
 
 
 def test_settings_of_the_vr_controller_are_in_the_ach_file(run, tmp_path):
-    cfg, file = config(tmp_path), tmp_path / "vr_simulated.json"
+    cfg, file = config(tmp_path, high_s=20.0, period_s=26.0), tmp_path / "vr_simulated.json"  # 1 s: time for the change also on a busy computer
     cfg["vr_controller_file"] = str(tmp_path / "vr.json")
     gain, stop = ["2.0"], threading.Event()
 
