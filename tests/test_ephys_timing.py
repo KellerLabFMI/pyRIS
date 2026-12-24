@@ -11,6 +11,7 @@ from test_ephys import make, until  # noqa: F401
 from test_ephys_window import make as make_window  # noqa: F401
 from test_quick_loop import core  # noqa: F401
 
+from pyris.drivers import simulated_clock
 from pyris.drivers.electrodes import simulated as electrodes
 from pyris.drivers.patch import simulated as patch
 from pyris.engine import resources
@@ -40,8 +41,9 @@ class Time:
 
 @pytest.fixture
 def still(monkeypatch):
-    for module in (electrodes, patch):
-        monkeypatch.setattr(module, "time", Time())
+    clock = Time()
+    for module in (electrodes, patch, simulated_clock):
+        monkeypatch.setattr(module, "time", clock)
 
 
 def run(c, seconds) -> dict:
