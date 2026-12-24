@@ -101,8 +101,8 @@ def test_seal_test_and_mode(make):
     w.until(lambda: abs(w.engine.latest(0.01)[1][-1:, 0].sum() + 70) < 1)
     w.source.seal_btn.click()
     w.until(lambda: "MΩ" in w.source.values["series"].text())
-    assert float(w.source.values["series"].text().split()[0]) == pytest.approx(20, rel=0.2)
-    assert float(w.source.values["resistance"].text().split()[0]) == pytest.approx(140, rel=0.2)
+    for name, right in (("series", 20), ("resistance", 140)):  # the first value can still hold the change of the voltage before it
+        w.until(lambda: float(w.source.values[name].text().split()[0]) == pytest.approx(right, rel=0.2))
 
 
 def test_record_a_protocol_from_here(make):

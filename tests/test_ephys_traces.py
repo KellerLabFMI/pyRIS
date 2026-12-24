@@ -1,6 +1,7 @@
 """The ePhys recording in line with the images: reading and lining up its files, the list of all pulses, and the plots on the Playback page and in the
 ePhys window."""
 
+import os
 import copy
 import csv
 import datetime
@@ -260,7 +261,9 @@ def test_playback_without_an_ephys_recording(window, tmp_path):  # noqa: F811
     w, page, e = window, window.playback, window.playback.ephys
     ephys(tmp_path)  # of another one
     images(tmp_path, "S1-T6")
-    shown(w, page)
+    later = time.time() + 5
+    os.utime(tmp_path / "S1-T6_ch525.wid", (later, later))  # Playback opens the newest recording, and the ePhys one alone can be opened, too
+    shown(w, page, lambda: page._rec.base == "S1-T6")
     assert not e.row.isVisible() and not e.plots["dff"].isVisible() and page.plots[0, "dff"].getPlotItem().getAxis("bottom").isVisible()
     e.over_btn.click()
     assert e.row.isVisible() and e.status.text().startswith("No signals of S1-T6 in ") and "Folders with ePhys and auxiliary recordings" in e.status.text()
@@ -325,12 +328,12 @@ def test_digital_inputs_events_and_spikes(tmp_path):
 
 def test_a_recording_without_images_is_played(window, tmp_path):  # noqa: F811
     w, page, e = window, window.playback, window.playback.ephys
-    (tmp_path / "aux").mkdir()
+    (tmp_path / "aux_data").mkdir()
     eeg(tmp_path)
-    aux(tmp_path / "aux")
-    (tmp_path / "aux" / "S1-T5_estim.csv").write_text("module,signal,on_s,off_s,shape,volts,current_ua\ntms,trigger,2.0,2.5,ttl,,\n")
-    aux(tmp_path / "aux", "S1-T4")
-    w.cfg["ephys_folders"] = str(tmp_path / "aux")
+    aux(tmp_path / "aux_data")
+    (tmp_path / "aux_data" / "S1-T5_estim.csv").write_text("module,signal,on_s,off_s,shape,volts,current_ua\ntms,trigger,2.0,2.5,ttl,,\n")
+    aux(tmp_path / "aux_data", "S1-T4")
+    w.cfg["ephys_folders"] = str(tmp_path / "aux_data")
     shown(w, page, lambda: len(e.data) == 10 and page.files.paths and page.table.rowCount() == 2)
     assert [page.table.text(k, "channels") for k in range(2)] in (["EEG, Auxiliary recorder", "Auxiliary recorder"], ["Auxiliary recorder", "EEG, Auxiliary recorder"])
     assert page.status.text() == "No images, 21.0 s" and page.name.text().startswith("S1-T5")
