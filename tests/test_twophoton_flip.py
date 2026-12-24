@@ -154,3 +154,33 @@ def test_arrows_and_map_of_the_stage_follow_the_view(window, app, monkeypatch, f
     m.grab()
     assert m.flip == flip
     assert (m._places[0].x() > m.width() / 2) == (not flip[0]) and (m._places[0].y() > m.height() / 2) == (not flip[1])
+
+
+def test_kept_z_is_shown_below_z_with_its_buttons_beside(window, app):
+    p, e = window.stage, window.engine
+    p.update_state()
+    assert p.kept.text() == "–" and p.depth.text() == "Kept z" and not p.back.isEnabled()
+    p.keep.click()
+    p.update_state()
+    app.processEvents()
+    assert p.kept.text() == p.values["z"].text() and p.depth.text() == "Kept z, here" and p.back.isEnabled()
+    e.map.kept_z += 312.4
+    p.update_state()
+    assert p.depth.text() == "Kept z, 312 µm deeper" and p.depth.sizeHint().width() <= p.depth.width()  # not cut off
+
+    def middle(w):
+        return w.mapTo(p, w.rect().center())
+    z, kept, keep, back = (middle(w) for w in (p.values["z"], p.kept, p.keep, p.back))
+    assert abs(keep.y() - z.y()) < 20 and abs(back.y() - kept.y()) < 20 and z.y() < kept.y() and min(keep.x(), back.x()) > z.x()
+
+
+def test_relative_z_has_its_unit_and_its_button_close(window, app):
+    p = window.stage
+    p.update_state()
+    assert p.relative.text() == "– µm"
+    p.zero.click()
+    p.update_state()
+    app.processEvents()
+    assert p.relative.text() == "0.0 µm"
+    right = p.relative.mapTo(p, p.relative.rect().topRight()).x()
+    assert 0 < p.zero.mapTo(p, p.zero.rect().topLeft()).x() - right < 20

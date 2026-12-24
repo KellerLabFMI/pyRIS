@@ -471,7 +471,7 @@ def test_window(tmp_path, rig):
         assert all(abs(e.position()[a] - v) < 0.02 for a, v in start.items())
         # the relative z has a zero of its own
         w.stage.update_state()
-        assert w.stage.relative.text() == "–"
+        assert w.stage.relative.text() == "– µm"
         origin = dict(e.map.origin)
         w.stage.zero.click()
         w.stage._step("z_fine", 1)
