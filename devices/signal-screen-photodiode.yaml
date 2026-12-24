@@ -1,0 +1,10 @@
+name: "Photodiode at the screen"
+what: "Light of the virtual reality, for the true time of a stimulus"
+kind: signal
+entry:
+  channels:
+    name: "ScreenPhotodiode"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0:0.01:5]"
+    key: "analog"
+    description: "Reports ambient and VR intensity from a photodiode placed at the VR dome"

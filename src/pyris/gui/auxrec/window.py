@@ -5,7 +5,7 @@ It listens as soon as the board is there. A recording starts and ends with the s
 
 from __future__ import annotations
 
-import shutil
+import copy
 import time
 
 import pyqtgraph as pg
@@ -13,8 +13,9 @@ from PySide6 import QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
+from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
-from ...engine.auxrec.settings import LONGEST_S, START_IN, check
+from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, what_to_know
 from .. import theme
 from ..base_window import BaseWindow
@@ -102,18 +103,21 @@ class AuxRecWindow(BaseWindow):
         self.log = LogPanel(engine)
         self.stim = StimPage(engine)
         self.stim.parts_made.connect(self.detach.restore)
-        parts = sections(self.cfg)
+        parts = self._sections()
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
-        self.settings = SettingsPage(engine, sections=parts, check=check, parts={"Board": self.rate_tip})
+        self.settings = SettingsPage(engine, sections=parts, check=engine.check, parts={"Board": self.rate_tip})
         for changed in (self.settings.nav.currentRowChanged, self.nav.currentRowChanged):
             changed.connect(self.rate_tip.work_out)
-        for w in (page, self.stim, ChannelsPage(engine), self.log, self.settings):
+        for w in (page, self.stim, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
 
     # ------------------------------------------------------------------ parts of the window
+    def _sections(self) -> list[tuple]:
+        return sections(self.cfg)
+
     def _build_toolbar(self):
         w = QtWidgets.QWidget()
         lay = QtWidgets.QHBoxLayout(w)
@@ -154,6 +158,9 @@ class AuxRecWindow(BaseWindow):
         self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
         self.folder_edit.editingFinished.connect(self._folder_changed)
         g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
+        self.folder_watch = FolderWatch()
+        self.folder_free = theme.Status(short=True)
+        g.body.addWidget(self.folder_free)
 
     def _build_list(self):
         g = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first",
@@ -176,25 +183,45 @@ class AuxRecWindow(BaseWindow):
         top.addWidget(self.seconds)
         g.body.addLayout(top)
         self.graphs = pg.GraphicsLayoutWidget()
+        self.none_shown = theme.label("No channel is ticked to be shown. Tick Show on the Channels page.")
+        g.body.addWidget(self.none_shown)
+        g.body.addWidget(self.graphs, 1)
+        self._make_plots()
+        return g
+
+    def _make_plots(self):
+        """One for each channel that is ticked to be shown."""
+        self.graphs.clear()
         self.lines = []
-        for k, c in enumerate(self.cfg["channels"]):
-            p = self.graphs.addPlot(row=2 * k + 1, col=0)
+        self.shown = [k for k, c in enumerate(self.cfg["channels"]) if c.get("show", True)]  # the channel of each plot
+        self.none_shown.setVisible(not self.shown)
+        self.graphs.setVisible(bool(self.shown))
+        for row, k in enumerate(self.shown):
+            c = self.cfg["channels"][k]
+            p = self.graphs.addPlot(row=2 * row + 1, col=0)
             words = f"{START_IN} ({c['name']})" if c["name"] == self.cfg["trigger"]["channel"] else c["name"]
-            self.graphs.addLabel(words, row=2 * k, col=0, justify="left")
+            if not saves(self.cfg, c):
+                words += ", not saved"
+            self.graphs.addLabel(words, row=2 * row, col=0, justify="left")
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()
             p.getAxis("left").setWidth(48)
             p.getAxis("left").setStyle(maxTickLevel=0)
-            if k < len(self.cfg["channels"]) - 1:
+            if k != self.shown[-1]:
                 p.hideAxis("bottom")
             else:
                 p.setLabel("bottom", "Time (s)")
             line = p.plot(pen=plot_pen(k), skipFiniteCheck=True)
             line.setDownsampling(auto=True, method="peak")
             self.lines.append((p, line))
-        g.body.addWidget(self.graphs, 1)
-        return g
+
+    def _channels_changed(self, sections: dict | None):
+        """The engine uses other channels now. sections: what was saved of them, None if that failed."""
+        self._make_plots()
+        if sections and self.cfg.get("_profile"):  # they are in the profile already
+            self._kept.update(copy.deepcopy(sections))
+        self._show_profile()
 
     def _build_footer(self):
         f = QtWidgets.QFrame()
@@ -213,8 +240,13 @@ class AuxRecWindow(BaseWindow):
         """Every input writes its setting at once."""
 
     def _folder_changed(self):
-        self.cfg["save_folder"] = self.folder_edit.text().strip()
+        folder = self.folder_edit.text().strip()
+        if folder == self.cfg["save_folder"]:
+            return
+        self.cfg["save_folder"] = folder
         self._disk_t = 0.0
+        if self.engine.listening:
+            self._flash("The new save folder counts from the next Listen on.")
 
     def _choose_folder(self):
         path = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", str(self.engine.folder()))
@@ -297,12 +329,15 @@ class AuxRecWindow(BaseWindow):
         self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
         if not seen(self.record_page):
             return
-        for c, (plot, line) in enumerate(self.lines):
+        for c, (plot, line) in zip(self.shown, self.lines):
             line.setData(t, v[:, c])
-            low, top = float(v[:, c].min()), float(v[:, c].max())
-            room = max(0.05 * (top - low), 0.05)  # noise of a signal that stands still is not blown up
-            plot.setXRange(-self.seconds.value(), 0, padding=0)
-            plot.setYRange(low - room, top + room, padding=0)
+            self._fit(plot, float(v[:, c].min()), float(v[:, c].max()))
+
+    def _fit(self, plot, low: float, top: float, least: float = 0.05):
+        """least: noise of a signal that stands still is not blown up."""
+        room = max(0.05 * (top - low), least)
+        plot.setXRange(-self.seconds.value(), 0, padding=0)
+        plot.setYRange(low - room, top + room, padding=0)
 
     def _show_list(self):
         done = self.engine.recordings
@@ -315,11 +350,10 @@ class AuxRecWindow(BaseWindow):
         self.leader_state.set(*e.leader_state())
         self.f_board.setText(e.label or "–")
         self.f_rate.setText(f"{e.rate:,.0f} Hz")
-        folder = e.folder()
-        while not folder.exists() and folder != folder.parent:
-            folder = folder.parent
-        try:
-            self.f_disk.setText(f"{shutil.disk_usage(folder).free / 1e9:,.0f} GB")
-        except OSError:
-            self.f_disk.setText("–")
+        free = SPACE.of(e.folder())[1]
+        self.f_disk.setText("–" if free is None else f"{free / 1e9:,.0f} GB")
+        if self.cfg["save_folder"]:
+            self.folder_free.set(*self.folder_watch.state(e.folder(), float(self.cfg["min_free_disk_gb"])))
+        else:
+            self.folder_free.set("error", "Enter a save folder.")
         self._show_profile()

@@ -65,3 +65,19 @@ def test_acquisition_active_line():
     live = Generator(s, lines, None, park_v=CFG["galvo"]["park_v"])  # off in Live unless configured
     d, _ = live.chunk(0, 10000)
     assert not np.any((d >> lines.active) & 1)
+
+
+def test_a_laser_behind_a_shutter_gets_the_time_of_its_shutter():
+    laser = {**CFG["laser"], "switched_by": "shutter", "name": "Cobolt 561"}
+
+    def errors_of(ms=30.0, hz=10.0, points=None, **times):
+        target = points or OptoTarget("A", "point", 1000, 1000)
+        plan = OptoPlan(targets=[target], events=[StimEvent(0.5, [target.name], pulse_ms=ms, freq_hz=hz, n_pulses=3, power_mw=1)])
+        return expand(plan, _cal(), 1e5, CFG["galvo"], {**laser, **times}, duration_s=2)
+    assert "measure and enter" in errors_of()[1][0]
+    times = {"shutter_open_ms": 12.0, "shutter_close_ms": 20.0}
+    table, errors = errors_of(**times)
+    assert not errors and table.galvo_t[-1] == table.laser_off[-1] + 2000 + 1  # the mirrors wait until the light is gone
+    assert "shorter than the laser" in errors_of(ms=11, **times)[1][0]
+    assert "closing of the shutter" in errors_of(ms=85, **times)[1][0]
+    assert "too slow" in errors_of(points=OptoTarget("B", "circle", 1000, 1000, radius=50, fill="spiral"), **times)[1][0]

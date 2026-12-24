@@ -32,7 +32,7 @@ def main(argv=None) -> int:
     from labstyle import apply_plot_style, apply_style
 
     from . import rigs
-    from .engine import journal, profiles, users
+    from .engine import journal, newrig, profiles, users
     from .engine.config import load_config, private_missing
 
     try:
@@ -113,7 +113,14 @@ def main(argv=None) -> int:
     while True:
         cfg = profiles.load(name, path) if name else load_config(path)
         cfg["_simulate"] = simulate
+        if newrig.refusal(cfg):
+            journal.write("ERROR", newrig.refusal(cfg))
+            QtWidgets.QMessageBox.critical(None, f"pyRIS {Path(path).parent.name}", newrig.refusal(cfg))
+            users.finish()
+            return 1
         engine = Engine(cfg)
+        for what in newrig.not_checked(cfg):
+            engine._msg(f"{what}: not the device that was checked at this setup.", "WARN")
         steps("settings read, processes of the devices started")
         profiles.remember(name, path)
         win = Window(engine)

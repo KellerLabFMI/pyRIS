@@ -275,6 +275,7 @@ def test_drive_use_adds_up_cameras_on_one_drive(tmp_path, monkeypatch):
     assert not (tmp_path / "a").exists() and use[0]["free"] > 0
     (tmp_path / "a").mkdir(), (tmp_path / "b").mkdir()
     real = os.stat
+    monkeypatch.setattr(files, "SPACE", files.DriveSpace())  # nothing is known from before
     monkeypatch.setattr(files, "os", SimpleNamespace(stat=lambda p: SimpleNamespace(st_dev=str(p)[-1])))
     use = files.drive_use(cfg, loads)
     assert [(use[c]["need"], use[c]["shared"]) for c in (0, 1)] == [(10, []), (20, [])] and os.stat is real

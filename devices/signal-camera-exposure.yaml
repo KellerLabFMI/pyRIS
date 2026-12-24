@@ -1,0 +1,10 @@
+name: "Exposure of the camera"
+what: "Exposure output of the widefield camera, for the time of each frame"
+kind: signal
+entry:
+  channels:
+    name: "CamExp"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0 5]"
+    key: "[off, on]"
+    description: "Output from pco4.2 edge camera reporting the exposure of a single image frame"

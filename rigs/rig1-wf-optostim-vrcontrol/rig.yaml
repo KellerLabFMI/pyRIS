@@ -1,0 +1,29 @@
+# Setup rig1-wf-optostim-vrcontrol: the VR controller beside the widefield setup rig1-wf-optostim, on its auxiliary computer.
+# It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/vrcontrol/settings.py; what is not said here has its value there.
+# Lines and gains are those of the settings file of the LabVIEW programs for this setup (GK_RIG01_STM.ini, revision 687). Not checked on the setup.
+rig:
+  title: VR controller of rig 1, opto stimulation
+  engine: vrcontrol
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  ball: rotary_encoder
+  analog_out: ni
+
+ball:
+  input: Dev2/ai0
+
+outputs:
+  running: Dev6/ao1
+  visual_flow: Dev6/ao0
+  perturbation: Dev6/ao3
+  playback_trigger: /Dev6/PFI0
+
+feedback:
+  speed_gain: 1.5
+  rotation_gain: 0.0
+
+perturbation:
+  mean_interval_s: 12.0

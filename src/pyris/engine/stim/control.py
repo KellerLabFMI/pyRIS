@@ -49,7 +49,7 @@ def place_of(cfg: dict, key: str) -> str:
 
 
 @commands(but=("keys", "chosen", "uses", "place", "is_here", "lines", "settings", "rate", "cannot", "own_page", "line_problem", "problems", "edges",
-               "state", "plays", "busy", "own_refused", "precision"), name="stim")
+               "state", "plays", "busy", "own_refused", "precision", "look_around"), name="stim")
 class StimControl:
     here = "imaging"
 
@@ -85,6 +85,9 @@ class StimControl:
 
     def settings(self, key: str) -> dict:
         return {**self.modules[key].defaults(), **(self.cfg["stim"].get(key) or {})}
+
+    def look_around(self, at_once: bool = False) -> None:
+        """Asked now and then while the page is seen: what other programs say that counts for the settings here."""
 
     def rate(self) -> float:
         """Samples per second of the board that plays the pulses."""

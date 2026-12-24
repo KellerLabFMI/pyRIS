@@ -117,7 +117,7 @@ class FiberWindow(MainWindow):
         self.binning.setCurrentIndex([1, 2, 4].index(int(a["binning"])))
         self.binning.currentIndexChanged.connect(self._timing_changed)
         v.addLayout(theme.side_by_side(theme.form_field("Exposure", self.exp), theme.form_field("Frame rate", self.fps),
-                                       theme.form_field("Binning", self.binning)))
+                                       theme.form_field("Binning", self.binning), (self._device_menu(), 0)))
         self.timing_text = theme.ElidedLabel()
         v.addWidget(self.timing_text)
         self.pulse_text = theme.ElidedLabel()
@@ -135,6 +135,7 @@ class FiberWindow(MainWindow):
         """There is one camera and one light: here is the laser instead."""
         self.laser_panel = LaserPanel(self.engine)
         self.laser_panel.problem.connect(self._problem)
+        self.laser_panel.choice_wanted.connect(lambda: self._choose_device(("hardware", "laser")))
         self.left.addWidget(self.laser_panel)
         self.laser_panel.setVisible(self.engine.has_opto)
 
@@ -244,7 +245,7 @@ class FiberWindow(MainWindow):
             self.pulse_text.setText("")
         else:
             wrong = stimulation.problems(sched, self.cfg)
-            self.pulse_text.setText(wrong[0] if wrong else stimulation.budget(sched, self.cfg["fiber"]))
+            self.pulse_text.setText(wrong[0] if wrong else stimulation.budget(sched, self.cfg))
         self.pulse_text.setVisible(bool(self.pulse_text.text()))
         self.timing_text.setVisible(self.pulse_text.isHidden())  # one line, so that the column stays in view
 

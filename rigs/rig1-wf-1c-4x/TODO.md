@@ -19,6 +19,8 @@ until March 2026 its name was GK_RIG02_WID.ini). Boards and LED lines are entere
 
 To do:
 
+- [ ] **VR controllers of the four setups:** [rig1-wf-1c-4x-vrcontrol](../rig1-wf-1c-4x-vrcontrol/TODO.md), one window with four independent controllers.
+      Until its list is done LabVIEW does it
 - [ ] **The camera runs without a trigger input** (told on 24 December 2026), so it runs at its own rate (`board.frames_started_by: camera`). The
       LED stays on during a recording, so nothing has to come back from the camera. Then only the computer's clock says when a frame was made. If
       the frames must be aligned to other signals: exposure output of the camera to a PFI input, entered as `board.camera_exposure_in`.

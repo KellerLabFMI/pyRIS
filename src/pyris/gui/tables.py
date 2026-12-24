@@ -26,13 +26,14 @@ class _Cells(QtWidgets.QStyledItemDelegate):
     def sizeHint(self, option, index):
         return super().sizeHint(option, index) + QtCore.QSize(2 * self.SPACE, 0)
 
-    def paint(self, painter, option, index):
+    def paint(self, painter, option, index, room: int = 0):
+        """room: kept free at the right end, for a button of the cell."""
         whole = QtWidgets.QStyleOptionViewItem(option)
         self.initStyleOption(whole, index)
         whole.text = ""
         whole.widget.style().drawControl(QtWidgets.QStyle.ControlElement.CE_ItemViewItem, whole, painter, whole.widget)
         text = QtWidgets.QStyleOptionViewItem(option)
-        text.rect = option.rect.adjusted(self.SPACE, 0, -self.SPACE, 0)
+        text.rect = option.rect.adjusted(self.SPACE, 0, -self.SPACE - room, 0)
         super().paint(painter, text, index)
 
 

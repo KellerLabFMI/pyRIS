@@ -1,0 +1,10 @@
+name: "Frame galvo"
+what: "Control voltage of the y galvo, which gives the time of each two-photon frame"
+kind: signal
+entry:
+  channels:
+    name: "FrameGalvo"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[-10:0.1:10]"
+    key: "analog"
+    description: "Control signal for the position of the frame galvo"

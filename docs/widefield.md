@@ -139,6 +139,9 @@ With a fluorescent slide it finds which galvo volts belong to which camera pixel
 
 All of these need a restart.
 
+- **Another camera, light source or laser:** the gear button on the Acquire page names them and opens the choice in Settings. A light source
+  fills in its wavelength, width and name; its line stays. What was entered for the old camera or laser is cleared, and pyRIS says what
+  the new one still needs. It is used after a restart. The choice belongs to your profile: for everybody, change it in the setup.
 - **No opto stimulation:** Settings, General, *Opto stimulation is on this rig*. The module Opto and the Calibration page disappear.
 - **One camera:** Settings, Cameras, *Camera 1 is on this rig*. The choices that need it disappear.
 - **Opto line on the imaging or the auxiliary board:** Settings, General, *The opto stimulation line is on*. On the auxiliary board

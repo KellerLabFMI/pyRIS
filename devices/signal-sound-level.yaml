@@ -1,0 +1,10 @@
+name: "Sound level"
+what: "Loudness of a tone"
+kind: signal
+entry:
+  channels:
+    name: "SoundLevel"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[-10:0.1:10]"
+    key: "analog"
+    description: "Representation of tone amplitude is SPL in dB divided by 10 (70 dB, is 7.0 V)"

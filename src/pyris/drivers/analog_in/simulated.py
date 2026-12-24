@@ -19,11 +19,13 @@ from ...engine.sampling import InputLimits
 class SimulatedAnalogIn(AnalogIn):
     driver, title, simulated = "simulated", "Simulated board", True
 
-    def __init__(self, cfg: dict, **_):
+    def __init__(self, cfg: dict, wires=lambda name, t: None, **_):
+        """wires(channel, times in s): volts that another simulated device puts on it, or None."""
         super().__init__(cfg)
+        self._wires = wires
         self.told = None
-        names = [c["name"] for c in cfg["channels"]]
-        self._trigger = names.index(cfg["trigger"]["channel"])
+        pairs = cfg["analog_in"]["terminal"] == "DIFF"  # as on an NI board: the second one of a pair is 8 further on
+        self.inputs = tuple(f"ai{k}" for k in range(32) if not pairs or k % 16 < 8)
 
     def open(self) -> str:
         self.limits = InputLimits(self.label, 2e6, 1e6)  # as a fast board that reads its inputs in turn
@@ -43,7 +45,9 @@ class SimulatedAnalogIn(AnalogIn):
         i = np.arange(start, start + n)
         out = np.empty((n, len(self.cfg["channels"])))
         for c, channel in enumerate(self.cfg["channels"]):
-            if "analog" in str(channel.get("key", "")):
+            if (volts := self._wires(channel["name"], i / self.rate)) is not None:
+                out[:, c] = volts
+            elif "analog" in str(channel.get("key", "")):
                 period = 0.7 + 0.45 * c
                 out[:, c] = 20 * ((i / self.rate / period) % 1) - 10
             else:
@@ -54,7 +58,7 @@ class SimulatedAnalogIn(AnalogIn):
             out[:, names.index(e["running"]["channel"])] = (way + 10) % 20 - 10 if e["running"]["gives"] == "position" else 1.0 * (t % 8 >= 5)
         if e["mismatch"]["channel"] in names:  # 1 s of halted visual flow, now and then while it runs
             out[:, names.index(e["mismatch"]["channel"])] = 1.0 * ((t % 8 >= 6.5) & (t % 8 < 7.5))
-        out[:, self._trigger] = 5.0 * self.high(i)
+        out[:, names.index(self.cfg["trigger"]["channel"])] = 5.0 * self.high(i)
         return out
 
     def read(self) -> np.ndarray:
