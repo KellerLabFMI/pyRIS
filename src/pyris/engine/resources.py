@@ -274,6 +274,13 @@ def _read_linux() -> Sample:
             except (OSError, IndexError):
                 continue  # it has just ended
             processes[int(folder.name)] = Process(int(stat[1]), int(stat[19]) / tick, (int(stat[11]) + int(stat[12])) / tick,
-                                                  (in_ram - shared) * page, shared * page, (in_ram - shared) * page)
+                                                  (in_ram - shared) * page, shared * page, (in_ram - shared) * page, _written(folder))
     return Sample(at, sum(cpu) - cpu[3] - cpu[4], os.cpu_count() or 1, (mem["MemTotal"] - mem["MemAvailable"], mem["MemTotal"]),
                   (mem["SwapTotal"] - mem["SwapFree"], mem["SwapTotal"]), (mem["Committed_AS"], mem["CommitLimit"]), processes)
+
+
+def _written(process: Path) -> int:
+    try:
+        return int((process / "io").read_text().split("wchar:", 1)[1].split()[0])
+    except (OSError, IndexError):
+        return 0  # of another user
