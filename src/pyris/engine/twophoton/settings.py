@@ -47,6 +47,7 @@ TWOPHOTON: dict = {
         "resonant_amplitude_v": 4.5,
         "resonant_limit_v": 5.0,
         "galvo_v": [-1.75, 1.75],  # at the first and the last line of the full field
+        "galvo_delay_lines": 0,  # by so many lines the y galvo follows its voltage late; the voltage is given that much earlier
         "galvo_park_v": 0.0,
         "galvo_limit_v": 5.0,
         "shutter_open_ms": 20,  # waited after opening it, and after closing it before the beam stops moving
@@ -79,7 +80,9 @@ TWOPHOTON: dict = {
         "start_delay": 2512,  # samples from the line trigger to the first pixel; brings the two directions in line
         "samples_per_pixel": 4,
         "sample_rate_mhz": 200.0,
-        "shutter_after_ms": 0,  # from the start of the card to the opening of the shutter: without line pulses the y galvo stands still
+        # The shutter opens when the first frame has come, because without line pulses the y galvo stands still. Frames of so many ms from
+        # the start of the first one are left out meanwhile. 0: the shutter opens before the card starts
+        "dark_ms": 0,
         "startup_delay": None,  # register StartupDelay; None: left as the bitfile has it
         "data_scaling": None,  # the numbers of the FIFO are divided by this before they become 16 bit pixels
         "packing": "",  # interleaved | two_int16: how the FPGA puts its two channels into its 32 bit FIFO

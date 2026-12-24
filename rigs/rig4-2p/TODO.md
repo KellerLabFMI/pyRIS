@@ -35,10 +35,15 @@ refuses to guess: the device then stays "not found", with the missing setting in
       channels, in channel 2 about twice that of channel 1
 - [ ] The first frame came 1.79 s after the start of the FPGA card. It is as long in Iris (Georg). Shorten it later: a smaller `digitizer.startup_delay`, or
       a card that runs on between scans. Do line pulses come before the first frame? If not, the y galvo stands still so long
-- [ ] First image: `tools/image_test.py` on a fluorescent slide, compared with Iris
+- [x] First image (brain slice, 600 frames, 2026-12-23): cells and vessels are sharp, the scan directions are 0.5 pixels apart (`acquisition.line_offset`
+      1 would take it away). Channel 1 shows the green label, channel 2 only noise; the slice has no red label. In the dark, PMT 2 gives
+      single pulses once it is on (2026-12-23, new bitfile), so it works; not yet seen with red light
+- [ ] The same place of a sample with pyRIS and with Iris, at the same power and PMT %: orientation, brightness, size of the field
+- [ ] Channel 2 has noise that is alike in neighbouring pixels, and a short pulse at pixels 7 to 20 of every line, scanned from its start: electrical
 - [x] Line pulses (`scanner.line_clock_in`): /Dev2/PFI0 has one per line (24038 per second). PFI1 and PFI2 have one per period (12018 each); Iris
       connects them inside the board, for the flicker
-- [ ] Lines that the y galvo needs to fly back (`scan.flyback_lines`). Iris goes from -1.75 V up to 1.72 V, and back within the last 4 lines of a frame
+- [ ] Look at the first lines of an image taken with `scanner.galvo_delay_lines` 4: is line 15 now the first good one? Without it, lines 15 to 18 were wrong
+- [x] Lines that the y galvo needs to fly back (`scan.flyback_lines`). Iris goes from -1.75 V up to 1.72 V, and back within the last 4 lines of a frame
       (`AO_LineFrame.vi`); pyRIS goes from -1.75 to 1.75 V and takes the first 14 lines for the way back
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two
       free counters (`scanner.opto_counters`) for light in the turn-round only. The present

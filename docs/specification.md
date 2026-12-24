@@ -601,13 +601,15 @@ setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz
 **The resonant scanner stays on.** The first scan turns it on; it goes off when the program closes, not between scans. So the animal does not
 hear when a scan starts, and the scanner is warm. A control of its own in the window is still to come.
 
-**Start of a scan.** The first frame comes 1.8 s after the start of the FPGA card (rig4, 2026-12-23), and until then the y galvo most likely gets
-no line pulse. The shutter therefore opens `digitizer.shutter_after_ms` (1500, as in Iris) after that start: the beam must not stand on one line of
-the sample. How to shorten the 1.8 s is open: a smaller `startup_delay`, or a card that runs on between scans.
+**Start of a scan.** The first frame has come 1.94 s after the start of the FPGA card (rig4, 2026-12-23, two bitfiles), and until then the y galvo most likely gets
+no line pulse. The beam must not stand on one line of the sample, so the shutter opens when the first frame has come. The
+frames of the first `digitizer.dark_ms` (rig4: 100 ms, in whole rounds of layers) are neither shown nor saved nor counted; the opto pulses are
+moved by as many lines, so that their times count from the first frame of the file. (Iris opens the shutter 1.5 s after the start.) How to shorten the 1.9 s is open: a smaller `startup_delay`, or a card that runs on between scans.
 
 **Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
 program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
-`pyris.flyback_lines` are shown whole.
+`pyris.flyback_lines` are shown whole. The galvo follows its voltage late (rig4: 4 lines), so the voltage of every line is given `scanner.galvo_delay_lines`
+earlier; otherwise the first lines after the flyback still show the way back.
 
 **Proportions of the image.** The scanned field (750 x 400 pixels) is taken as a square. The lines of the flyback are not shown, so the
 full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 lines. This holds in live view, playback, thumbnails and

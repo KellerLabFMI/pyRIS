@@ -76,9 +76,11 @@ def bitfile(signature):
 
 
 @pytest.mark.parametrize("channels", [1, 2])
-@pytest.mark.parametrize("rig", CARDS)
-def test_driver_fits_the_real_bitfile(rig, channels, monkeypatch):
+@pytest.mark.parametrize("rig, device", [*((rig, None) for rig in CARDS), ("rig4-2p", "ni5772-7975r-phase")])
+def test_driver_fits_the_real_bitfile(rig, device, channels, monkeypatch):
     cfg = config(rig)
+    if device:
+        drivers.apply(cfg, device)
     cfg["channels"] = cfg["channels"][:channels]
     path = bitfile(cfg["digitizer"]["signature"])
     import nifpga.session
