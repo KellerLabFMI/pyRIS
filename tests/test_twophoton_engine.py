@@ -557,15 +557,20 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
         app.processEvents()
         a, b = (p.vb.sceneBoundingRect() for p in w.panels)
         assert a.top() >= w.panels[0].mark.sceneBoundingRect().bottom() and (a.top(), a.height()) == (b.top(), b.height())  # above the image, both as high
+
+        def traced():
+            return [any(x.xData is not None and len(x.xData) for x in curves) for curves in w.traces.curves]
         until(w.rec_btn.isEnabled)
         w.rec_btn.click()
         until(lambda: w.panels[0].live is not None)  # shown all the same while frames come
+        until(lambda: traced() == [True, True])
         assert not any(b.isEnabled() for b in w.save_boxes.values())
         until(lambda: e.last_result is not None and e.state == "idle")
         until(lambda: w.save_boxes["ch525"].isEnabled())
         # its last frame does not stay, that of the other one does
         assert w.panels[0].live is None and w.panels[0].img.image is None and w.panels[0].isVisible()
         assert w.panels[1].live is not None and w.panels[1].img.image is not None and w.thumb is w.panels[1].thumb
+        until(lambda: traced() == [False, True])  # no image, no trace
         m = details(e)
         base = m["base"]
         assert not list(e_folder(e).glob(f"{base}*ch525*"))
@@ -583,6 +588,8 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
         assert [p.title.text() for p in w.playback.panels if not p.isHidden()] == ["ch610"] and not w.playback._rec.problems
         w.save_boxes["ch610"].click()
         assert w.panels[1].live is None and w.panels[1].img.image is None  # at once
+        w.nav.setCurrentRow(0)
+        until(lambda: traced() == [False, False])
         with pytest.raises(ValueError, match="No channel is ticked"):
             e.start_recording()
         assert e.state == "idle"

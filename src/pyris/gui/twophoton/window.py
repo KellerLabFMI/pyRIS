@@ -560,7 +560,7 @@ class TwoPhotonWindow(BaseWindow):
                     self.opto.add_frame(*p.live, 1, got[1], True, k=i)
         if now - self._trace_t > 0.2:
             self._trace_t = now
-            self.traces.draw(self.rois.kind.currentData())
+            self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
             for w in (self.laser, self.scan_box, self.flicker, self.acq, self.stage, self.find, self.locations, self.rois, self.tour):
                 w.update_state()
             if self.opto:
