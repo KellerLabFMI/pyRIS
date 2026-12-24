@@ -1,0 +1,6 @@
+# Prizmatix UHP-T-595 in the lab's papers, also used as light without effect for controls. The current is set by hand on its driver.
+name: LED 595 nm
+what: "Amber light, for red sensors or as control light; switched by TTL"
+kind: led
+entry:
+  leds: {name: LED 595, do_line: '', suffix: ch610, center_nm: 595, fwhm_nm: 15}  # width: CHECK against its data sheet

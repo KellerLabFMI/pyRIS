@@ -22,6 +22,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from ..calibration import GalvoCalibration
+from ..laser import shortest_pulse_us, shutter_ms
 from ..opto import OptoPlan, expand
 
 MIN_TURN_US = 1.0  # less light per line than this is no stimulation
@@ -138,7 +139,10 @@ def _wrong(plan: OptoPlan, cfg: dict, line_rate_hz: float, head: bool) -> list[s
     """What is wrong with the events themselves."""
     out = []
     limit, line_ms = float(cfg["laser"]["max_power_mw"]), 1000 / line_rate_hz
-    shortest = max(line_ms, float(cfg["laser"].get("min_pulse_us", 0)) / 1000)
+    try:
+        shortest, fading = max(line_ms, shortest_pulse_us(cfg["laser"]) / 1000), shutter_ms(cfg["laser"])[1]
+    except ValueError as error:
+        return [str(error)]
     for k, ev in enumerate(plan.sorted_events()):
         name = _name(ev, k)
         if not all(math.isfinite(v) for v in (ev.start_s, ev.pulse_ms, ev.freq_hz, ev.power_mw, ev.repeat_interval_s, ev.dwell_us)):
@@ -152,8 +156,9 @@ def _wrong(plan: OptoPlan, cfg: dict, line_rate_hz: float, head: bool) -> list[s
         elif ev.start_s < 0:
             out.append(f"{name}: it starts before the recording.")
         elif ev.pulse_ms < shortest:
-            out.append(f"{name}: a pulse has to be at least {shortest:.3f} ms, one line of the scanner.")
-        elif ev.n_pulses > 1 and ev.pulse_ms >= 1000 / ev.freq_hz:
+            out.append(f"{name}: a pulse has to be at least {shortest:.3f} ms, " + ("one line of the scanner." if shortest == line_ms
+                       else "the shortest one of this laser."))
+        elif ev.n_pulses > 1 and ev.pulse_ms + fading >= 1000 / ev.freq_hz:
             out.append(f"{name}: pulses of {ev.pulse_ms:g} ms do not fit {ev.freq_hz:g} Hz ({1000 / ev.freq_hz:g} ms from one to the next).")
         elif ev.repeats > 1 and ev.repeat_interval_s <= ev.train_s():
             out.append(f"{name}: it is repeated every {ev.repeat_interval_s:g} s, but takes {ev.train_s():g} s.")

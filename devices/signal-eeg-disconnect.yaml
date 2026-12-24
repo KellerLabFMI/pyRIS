@@ -1,0 +1,10 @@
+name: "EEG disconnected"
+what: "High while the EEG is disconnected for an ECT stimulus"
+kind: signal
+entry:
+  channels:
+    name: "EEGdisconnect"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0 5]"
+    key: "[off,on]"
+    description: "Disconnects the EEG, synced to start 200 ms before ECT stim and end 200 ms afterwards"

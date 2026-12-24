@@ -1,0 +1,10 @@
+name: "Visual stimulus"
+what: "Direction of the grating on the screen, under the name that the widefield setups use"
+kind: signal
+entry:
+  channels:
+    name: "StimulusID"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0:0.5:4]"
+    key: "[0,45,90,135,180,225,270,315]"
+    description: "Drifting sinusoidal grating - direction in key, 0 is up, clockwise"

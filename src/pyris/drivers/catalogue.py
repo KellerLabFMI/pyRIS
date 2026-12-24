@@ -12,7 +12,7 @@ from functools import lru_cache
 
 from ..engine.config import defaults, has_opto
 from ..engine.device import Wire
-from . import KIND_NAMES, KINDS, SIMULATED, Device, _candidates, devices, drivers, kinds, load
+from . import KIND_NAMES, KINDS, SIMULATED, Device, _candidates, devices, drivers, expected, kinds, load
 
 
 @dataclass(frozen=True)
@@ -150,7 +150,7 @@ def missing(cfg: dict) -> list[str]:
 def problems(cfg: dict) -> list[str]:
     """What was entered and cannot be right: a value of the wrong form, or one output for two signals."""
     out, used = [], {}
-    board = {"board": "board.device", "scanner": "scanner.device"}  # to tell Dev1/ao0 from Dev2/ao0
+    board = {"board": "board.device", "scanner": "scanner.device", "modulation": "modulation.device"}  # to tell Dev1/ao0 from Dev2/ao0
     for p in places(cfg):
         value = p.value(cfg)
         if value is None:
@@ -196,3 +196,16 @@ def entry(device: Device) -> tuple[str, dict]:
     """(list of the rig file, a new entry for it)."""
     (name, values), = device.entry.items()
     return name, copy.deepcopy(values)
+
+
+def light(led: dict) -> str:
+    """The device in devices/ that an LED of the rig file is: the one with its wavelength and driver, else the one for any wavelength."""
+    known = {i: entry(d)[1] for i, d in devices("led").items()}
+    nm, driver = float(led.get("center_nm") or 0), led.get("driver") or ""
+    same = [i for i, e in known.items() if e["center_nm"] == nm and (e.get("driver") or "") == driver]
+    return next(iter(same or [i for i, e in known.items() if e["center_nm"] is None]), "")
+
+
+def in_use(cfg: dict, kind: str) -> str:
+    """The device of this kind that has answered, or else the one that is expected. Empty: not known."""
+    return (cfg.get("_devices") or {}).get("camera 0" if kind == "camera" else kind) or expected(cfg, kind)

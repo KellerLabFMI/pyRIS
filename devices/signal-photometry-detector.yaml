@@ -1,0 +1,10 @@
+name: "Fibre photometry detector"
+what: "Light on the Newport 2151 detector"
+kind: signal
+entry:
+  channels:
+    name: "FiberPhotometry"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[-10:0.1:10]"
+    key: "analog"
+    description: "Fiber photometry detector output (Newport 2151, DC mode), PinkyCaMP emission ~600 nm; demultiplex with Laser405/Laser561"

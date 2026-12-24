@@ -445,7 +445,7 @@ class LightPathView(QtWidgets.QGraphicsView):
                 lstat = "fires during planned stimulation"
             Lz = P("laser", AX + 360, Y_LASER)
             G = P("galvo", AX + 165, Y_LASER)
-            node = _Node(self, *Lz, cfg["laser"].get("name", "Opto laser"), f"{lnm:.0f} nm, {lstat}",
+            node = _Node(self, *Lz, cfg["laser"].get("name") or "Opto laser", f"{lnm:.0f} nm, {lstat}",
                          key="laser", w=150, h=44, tooltip="Opto-stimulation laser", drag="laser")
             if live and state["laser"]["status"] != "off":
                 node.setPen(QtGui.QPen(QtGui.QColor(lcol), 2))
