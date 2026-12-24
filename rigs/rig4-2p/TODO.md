@@ -19,6 +19,9 @@ refuses to guess: the device then stays "not found", with the missing setting in
       in neither the settings file of Iris nor `rig.yaml`; an analog output is the one that can go together with the monitor flicker (#33). Before the cable
       is moved: nothing is plugged into ao1, and 5 V suit the TTL input of the laser. Then a second cable from ao1 to the input on which the
       auxiliary recorder has the opto signal now (channel `Opto` of rig4-aux), so that it stays in the `.lvd`. Until then `scanner.opto_line` stays empty
+- [ ] Is opto also started by what the animal does (running, mismatch, virtual reality)? pyRIS only plays pulses at times planned before the
+      recording. Once the cable is moved, the auxiliary computer cannot fire the laser any more; that would need an input of the scanner's board
+      on which it asks for a pulse (not written)
 - [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
       Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
       525/50 and 607/70: are they in this microscope? 607/70 (572 to 642 nm) would let light of a 637 nm laser through.

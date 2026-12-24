@@ -19,6 +19,9 @@ refuses to guess: the device then stays "not found", with the missing setting in
       neither the settings file of Iris nor `rig.yaml`; an analog output is the one that can go together with the monitor flicker (#33). Before the cable is
       moved: nothing is plugged into ao1, the board has it, and 5 V suit the TTL input of the laser. Then a second cable from ao1 to the input on which
       the auxiliary recorder has the opto signal now, so that it stays in the `.lvd`. Until then `scanner.opto_line` stays empty
+- [ ] Is opto also started by what the animal does (running, mismatch, virtual reality)? pyRIS only plays pulses at times planned before the
+      recording. Once the cable is moved, the auxiliary computer cannot fire the laser any more; that would need an input of the scanner's board
+      on which it asks for a pulse (not written)
 - [ ] Where does `Dev2/port0/line12` of this PC go? Iris has it as a second output of its flicker (`monitor.flickerer.DO2`), used by the variant
       `monitor_flickerer_optoctrl.vi`. By that name it may already gate the opto laser to the turn-round; this is a guess. If so, keep that
       circuit in mind when the cable is moved
