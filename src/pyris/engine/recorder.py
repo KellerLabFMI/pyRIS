@@ -78,7 +78,8 @@ class Recorder:
             self._more.notify_all()
 
     def put(self, k: int, frame, row: dict, while_full=None) -> None:
-        """Waits only if ~4 GB are waiting (the driver FIFO keeps buffering meanwhile). If writing has
+        """k: number of the output, None for a frame of a channel that is not saved (only its counter is looked at).
+        Waits only if ~4 GB are waiting (the driver FIFO keeps buffering meanwhile). If writing has
         failed (disk full, folder gone) nothing drains the queue: raise, so that the run stops."""
         while True:
             if self.error:
@@ -142,24 +143,32 @@ class Recorder:
                 if item is None:
                     return
                 k, frame, row = item
-                index = row["frame"] // self.per_file
-                part = self._open.get(index) or self._begin(index)
-                before = self._open.get(index - 1)
-                if before is not None and k not in before.left:
-                    before.left.add(k)
-                    if len(before.left) == len(before.outputs):
-                        self._finish.put(self._open.pop(index - 1))
-                part.writers[k].write(frame)
-                part.rows[k].append(row)
-                self._blank += row["status"] == BLANK
+                if k is None:  # it neither opens nor ends a file
+                    part = self._open[max(self._open)]
+                else:
+                    part = self._save(k, frame, row)
                 if row["counter"] != "":
                     before, self._last_counter = self._last_counter, int(row["counter"])
                     if before is not None:
                         self._missing += max(0, self._last_counter - before - 1)
                     part.counters.append(self._last_counter)
-                self.written[k] += 1
+                if k is not None:
+                    self.written[k] += 1
         except Exception as error:
             self.error = str(error) or type(error).__name__
+
+    def _save(self, k, frame, row) -> _Part:
+        index = row["frame"] // self.per_file
+        part = self._open.get(index) or self._begin(index)
+        before = self._open.get(index - 1)
+        if before is not None and k not in before.left:
+            before.left.add(k)
+            if len(before.left) == len(before.outputs):
+                self._finish.put(self._open.pop(index - 1))
+        part.writers[k].write(frame)
+        part.rows[k].append(row)
+        self._blank += row["status"] == BLANK
+        return part
 
     # ---------------- finishing thread
     def _finish_loop(self):

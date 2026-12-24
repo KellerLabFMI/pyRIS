@@ -504,6 +504,7 @@ class ImagePanel(QtWidgets.QWidget):
         self.img = pg.ImageItem()
         self.vb.addItem(self.img)
         self.mark = None  # set_mark
+        self._mark_words = None
         self.flip = (False, False)
         self._shown_in = self.vb  # another panel's after lay_over
         # contrast: a low strip under the image, so that the image keeps the whole width, or a column beside it
@@ -635,6 +636,9 @@ class ImagePanel(QtWidgets.QWidget):
     def set_mark(self, words: str | None = None):
         """Grey words in the middle of a strip of their own above the image, which they never cover, in the font of the title.
         "": the empty strip, so that images side by side stay equally large; None: no strip."""
+        if words == self._mark_words:
+            return
+        self._mark_words = words
         if self.mark is not None:
             self.glw.removeItem(self.mark)
             self.mark = None
