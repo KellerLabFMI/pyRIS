@@ -23,8 +23,11 @@ from pathlib import Path
 import numpy as np
 
 from ... import drivers
+from .. import journal
 from ..config import resolve_path, save_session
+from ..journal import commands
 from ..shutdown import Checklist, NotUsed
+from ..startup import StartsUp
 from . import status
 from .device import Outputs
 from .settings import check
@@ -34,7 +37,8 @@ FEEDBACK = ("running", "visual_flow", "rotation", "perturbation")
 SHOWN = FEEDBACK
 
 
-class VRControlEngine:
+@commands(but=("wait_ready", "latest"))
+class VRControlEngine(StartsUp):
     WAIT_S = 0.004  # for the ball; a perturbation starts and ends at most this late while the ball is at rest
     SHOW_HZ = 100
     SHOWN_S = 60.0
@@ -80,6 +84,7 @@ class VRControlEngine:
 
     def _msg(self, text: str, level: str = "INFO") -> None:
         self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
+        journal.message(self, text, level)
 
     def wait_ready(self, timeout: float = 30) -> None:
         self._opener.join(timeout)
@@ -167,10 +172,28 @@ class VRControlEngine:
     def save_settings(self) -> None:
         save_session(self.cfg)
 
+    def _startup_steps(self) -> list:
+        return [("Sensor", self._start_ball), ("Board", self._start_outputs)]
+
+    def _start_ball(self, item) -> str:
+        return f"{self._opened('ball', 'The sensor does not answer.')}: connected"
+
+    def _start_outputs(self, item) -> str:
+        """Its driver sets all outputs to 0 V when it opens, and does not open if that fails."""
+        return f"{self._opened('outputs', 'The board does not answer. Check that the virtual reality stands still.')}: outputs at 0 V"
+
+    def _opened(self, name: str, late: str) -> str:
+        """Its label, once it is there."""
+        self._await(lambda: not self.starting, self.READY_S, late)
+        if getattr(self, name) is None:
+            raise RuntimeError(f"Not connected. {self.device_error}")
+        return getattr(self, f"{name}_label")
+
     def shutdown(self, checklist: Checklist | None = None) -> Checklist:
         """The outputs are at 0 V and the devices closed when this returns. Step by step, see ../shutdown.py."""
         c = checklist if checklist is not None else Checklist()
         if not self._end.is_set():
+            self._end_startup()
             c.work(("Outputs", self._end_outputs), ("Settings for the recorder", self._end_teller),
                    ("Sensor", lambda item: self._end_device("ball")), ("Board", lambda item: self._end_device("outputs")))
             for item in c.failed:

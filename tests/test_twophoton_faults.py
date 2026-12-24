@@ -94,7 +94,9 @@ def test_acquisition_process_dies(start):
     r = e.wait_idle(15)
     m = details(e)
     n = m["result"]["channels"]["ch525"]["written"]
-    assert n > 30 and r["frames"] == n == BinReader(m["files"]["ch525"]).total and any("process ended" in p for p in r["problems"])
+    on_disk = [BinReader(m["files"][k]).total for k in m["result"]["channels"]]
+    # it may end between the two files of a frame: only frames that all channels have count
+    assert n > 30 and r["frames"] == n == min(on_disk) and max(on_disk) <= n + 1 and any("process ended" in p for p in r["problems"])
     until(lambda: not world(e, "shutter") and not world(e, "beam"), e)
     with pytest.raises(RuntimeError, match="not connected"):
         e.start_live()

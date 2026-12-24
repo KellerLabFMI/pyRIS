@@ -1058,6 +1058,7 @@ ported.
   auxiliary recorder reads it when a recording starts and when it has ended. The later values have the names of LabVIEW, those that were
   different at the start are in `pyris.at_start.` lines. A file older than 5 s is not used, with a warning in the log. Simulated programs
   use a file of their own.
+- **Starting** works through the checklist (`engine/startup.py`): the sensor is there, the board is there and its outputs are at 0 V.
 - **Closing** works through the checklist (`engine/shutdown.py`): outputs, settings for the recorder, sensor, board. It says so if the outputs
   could not be set to 0 V.
 - **One board, two programs**: each has its own tasks and closes only those. The device is never reset.

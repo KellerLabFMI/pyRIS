@@ -31,6 +31,11 @@ WORDS = {
     "laser_pulse": "Opto laser: test pulse of {seconds:g} s, {power_mw:g} mW",
     "run_calibration": "Opto scan head: calibration",
     "set_target_mode": None,
+    # VR controller: it says itself what runs
+    "start": None,
+    "start_playback": None,
+    "load_playback": None,
+    "play": None,
     # two-photon
     "set_wavelength": "Imaging laser: to {nm:g} nm",
     "set_laser_shutter": "Imaging laser: shutter {is_open:open|closed}",
