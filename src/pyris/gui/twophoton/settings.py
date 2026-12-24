@@ -47,7 +47,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("current_stack_id_file",), "File with the running stack ID",
               tip="Written before each recording starts, for an auxiliary program that records along."),
             F(("records_folder",), "Folder for the details of recordings",
-              tip="_acq.json, frame lists, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
+              tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                   "Recordings made before a change are then found only without these."),
             F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             *(F(("hardware", k), NAMES[k], "choice", choices(k)) for k in kinds(cfg)),
@@ -126,7 +126,11 @@ def sections(cfg: dict) -> list[tuple]:
             F(("storage", "max_file_min"), "Longest file (longer recordings continue in a new file and stack ID)", "float",
               lo=0.1, hi=1440, decimals=1, suffix=" min"),
             F(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost", "float", lo=0,
-              hi=100, suffix=" %")]),
+              hi=100, suffix=" %"),
+            F(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",
+              tip="A text file with everything pyRIS knows about a recording. Only in this file: session details and notes, devices, "
+                  "changes made during the recording, which frames are of which depth, and the result of the frame check.\n"
+                  "Off: only the movies and their .ini files are saved.")]),
         ("Display", ("display",), LIVE, [
             F(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
             F(("display", "live_during_recording"), "Update the images while recording (display copies only)", "bool"),

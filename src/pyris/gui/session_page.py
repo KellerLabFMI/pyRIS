@@ -110,6 +110,7 @@ class SessionPage(QtWidgets.QWidget):
             w.currentTextChanged.connect(self._dirty)
         self.notes.textChanged.connect(self._dirty)
         self.awake.toggled.connect(self._dirty)
+        self._today: list[dict] = []  # from the files
         self._extra = []  # failed starts, shown with the saved recordings
         self.load()
         self.refresh()
@@ -205,7 +206,9 @@ class SessionPage(QtWidgets.QWidget):
         self.refresh()
 
     def refresh(self, running: dict | None = None):
-        rows = {r["base"]: r for r in recordings_today(self.cfg)}
+        if self.engine.state != "recording":  # while recording no folder is searched
+            self._today = recordings_today(self.cfg)
+        rows = {r["base"]: r for r in self._today}
         for r in self.engine.recordings:
             rows[r["base"]] = r
         items = sorted(rows.values(), key=lambda r: r.get("started", "")) + self._extra

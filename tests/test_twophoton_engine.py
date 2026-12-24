@@ -30,6 +30,7 @@ def make(tmp_path, rig="rig2-2p", **simulation):
                lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0)
     cfg["power_meter"].update(folder=str(tmp_path / "power"), sensor_max_mw=500, settle_s=0.05, readings=2)
     cfg["simulation"].update(simulation)
+    cfg["storage"]["save_details"] = True  # most tests look into it
     cfg["acquisition"].update(roi=[200, 100, 128, 80], duration_s=0.5)
     cfg["hardware"]["opto_from"] = "imaging"  # the setup itself has it on the auxiliary board: test_twophoton_opto.py
     cfg["scan"]["resonance_hz"] = 8000  # 200 Hz with 80 lines
@@ -65,7 +66,7 @@ def light(e):
 
 
 def details(e, k=-1):
-    return json.loads(sorted(about(e).glob("*_acq.json"), key=lambda p: p.stat().st_mtime)[k].read_text(encoding="utf-8"))
+    return json.loads(sorted(e_folder(e).glob("*_acq.json"), key=lambda p: p.stat().st_mtime)[k].read_text(encoding="utf-8"))
 
 
 def about(e):
@@ -87,7 +88,7 @@ def test_time_series_in_several_files(engine):
     info = e.start_recording("a note")
     r = e.wait_idle(30)
     assert info["frames"] == 100 and r["problems"] == [] and r["frames"] == 100 and len(r["files"]) == 3
-    metas = sorted((json.loads(p.read_text(encoding="utf-8")) for p in about(e).glob("*_acq.json")), key=lambda m: m["stack_id"])
+    metas = sorted((json.loads(p.read_text(encoding="utf-8")) for p in e_folder(e).glob("*_acq.json")), key=lambda m: m["stack_id"])
     assert [m["frames_per_channel"] for m in metas] == [40, 40, 20]
     assert [m["recording"]["first_frame"] for m in metas] == [0, 40, 80] and metas[0]["notes"] == "a note"
     for m in metas:
@@ -219,7 +220,7 @@ def test_without_lost_frames_nothing_is_left(engine, tmp_path):
     assert engine.state == "recording"  # it is there while the recording runs
     r = engine.wait_idle(30)
     assert r["lost"] == 0 and r["lost_in"] == {}
-    assert {p.suffix for p in e_folder(engine).iterdir()} == {".bin", ".ini"}  # nothing else at the save path
+    assert {p.suffix for p in e_folder(engine).iterdir()} == {".bin", ".ini", ".json"}  # nothing else at the save path
     assert not list((tmp_path / "lost").iterdir()) and not list(about(engine).glob("*_frames.csv"))
 
 
@@ -667,3 +668,21 @@ def test_every_file_of_a_recording_has_the_ticked_channels(engine):
     assert r["problems"] == []
     names = sorted(p.name for p in e_folder(e).glob("*.bin"))
     assert len(names) == 2 and all(n.endswith("_ch610.bin") for n in names)
+
+
+def test_only_the_movies_and_their_settings_are_saved_by_default(engine, tmp_path):
+    from pyris.engine.files import recordings_today
+    from pyris.engine.twophoton.settings import TWOPHOTON
+    assert TWOPHOTON["storage"]["save_details"] is False
+    e = engine
+    e.cfg["storage"]["save_details"] = False
+    e.session = {**e.session, "mouse_id": "M7"}
+    e.start_recording()
+    until = time.time() + 30
+    while e.state != "idle" and time.time() < until:
+        e.poll()
+        time.sleep(0.02)
+    assert {p.suffix for p in e_folder(e).iterdir()} == {".bin", ".ini"}
+    (a,), b = recordings_today(e.cfg), e.recordings[-1]
+    assert {k: a[k] for k in ("base", "frames", "frames_planned", "status", "mouse")} == {
+        k: b[k] for k in ("base", "frames", "frames_planned", "status", "mouse")} and a["mouse"] == "M7"

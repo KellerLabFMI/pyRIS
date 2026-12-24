@@ -15,7 +15,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from ..engine.config import resolve_path
-from ..engine.files import recording_folders, records_folder
+from ..engine.files import recording_folders
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
 from ..engine.twophoton.rois import load_rois, moved, save_rois
 from labstyle import SIZE, icon, plot_pen
@@ -273,7 +273,7 @@ class PlaybackPage(QtWidgets.QWidget):
         folders = recording_folders(self.engine.cfg)
         recording = self.engine.state == "recording"
         # while recording only its own finished files are offered, and no folder is searched
-        self._entries = self.engine.finished_files() if recording else find_recordings(folders, records=records_folder(self.engine.cfg))
+        self._entries = self.engine.finished_files() if recording else find_recordings(folders)
         shown = (str(self._rec.folder), self._rec.base) if self._rec else None
         self.table.blockSignals(True)
         self.table.setRowCount(len(self._entries))
@@ -339,8 +339,8 @@ class PlaybackPage(QtWidgets.QWidget):
         if two_photon and rec.n / self._step < 200:  # a short one is shown with more of its frames
             fits = [i for i in range(self.keep.count()) if rec.n / self.keep.itemData(i) >= 200]
             self.keep.setCurrentIndex(max(fits, default=0))
-        own = rec.records / f"{rec.base}_rois.json"
-        if two_photon and not same and not self.regions and own.exists():  # drawn before it was recorded
+        own = rec.own_rois
+        if two_photon and not same and not self.regions and own is not None:  # drawn before it was recorded
             self._load_rois(own)
 
     def _opened(self, rec):
@@ -398,9 +398,8 @@ class PlaybackPage(QtWidgets.QWidget):
             plot.setXRange(0, rec.n / rec.fps, padding=0.01)
         rate = f"{rec.fps:.5g} Hz" if rec.rate_known else "frame rate unknown, times are frame numbers"
         text = f"{rec.base}: {rec.n:,} frames, {rec.n / rec.fps:.1f} s, {rate}, {w} x {h} px"
-        mouse = (rec.meta.get("session") or {}).get("mouse_id")
-        if mouse:
-            text += f", mouse {mouse}"
+        if rec.mouse:
+            text += f", mouse {rec.mouse}"
         if rec.problems:
             self.status.set("error", text + ". Problems in this recording: " + "; ".join(rec.problems))
         else:

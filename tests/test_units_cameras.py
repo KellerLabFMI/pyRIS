@@ -223,6 +223,7 @@ def four(tmp_path):
                     ignore=shutil.ignore_patterns("session.yaml", "settings.yaml", "profiles", "optics.yaml"))
     shared = yaml.safe_load((folder / "rig.yaml").read_text(encoding="utf-8"))
     shared.update(test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0, simulation={"prerendered": True})
+    shared.setdefault("storage", {})["save_details"] = True
     shared["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0, duration_s=1.0)
     (folder / "rig.yaml").write_text(yaml.safe_dump(shared), encoding="utf-8")
     for n in "ABCD":
@@ -264,8 +265,7 @@ def test_chosen_units_record_together_each_with_its_own_stack_id(four):
     w.until(lambda: set(states(w)) == {"idle"})
     stacks = {}
     for n in "ABCD":
-        (movie,) = (folder / n).glob("*.wid")
-        acq = folder / "records" / "0" / f"{movie.stem.rpartition('_')[0]}_acq.json"
+        (acq,) = (folder / n).glob("*_acq.json")
         meta = json.loads(acq.read_text(encoding="utf-8"))
         assert [r["base"] for r in recordings_today(w.wins[n].cfg)] == [meta["base"]]  # only its own
         assert meta["rig"] == f"rig1-wf-1c-4x {n}" and meta["session"]["mouse_id"] == f"M-{n}"
