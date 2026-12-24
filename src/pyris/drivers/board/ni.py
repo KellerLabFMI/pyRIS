@@ -22,15 +22,37 @@ import time
 import numpy as np
 
 from ...engine.board import Board, exposure_inputs
-from ...engine.config import plays_opto
+from ...engine.config import START_OUT, camera_timed, plays_opto
+from ...engine.device import Wire
 from ...engine.exposure_log import edge_ticks
 from ...engine.waveforms import Generator
+
+
+def _exposure_needed(cfg: dict) -> bool:
+    """One light can stay on during the whole recording: then nothing has to follow the camera."""
+    return camera_timed(cfg) and cfg["acquisition"]["channel_mode"] == "multiplexed"
 
 
 class NiBoard(Board):
     """Not yet run on the rig. Points to check there are marked CHECK."""
 
     driver, title = "ni", "NI board"
+    wiring = (
+        Wire("board.device", "Name in NI MAX", "board"),
+        Wire("board.frames_started_by", "Each frame is started by", "choice", start=True,
+             options=(("board", "the board, on the camera's trigger input"), ("camera", "the camera itself, at its own rate"))),
+        Wire("board.camera_trigger_lines.*", "Trigger input of the camera", "do_timed", applies=lambda cfg: not camera_timed(cfg)),
+        Wire("board.camera_exposure_in.*", "Exposure output of the camera", "terminal", needed=_exposure_needed,
+             hint="A PFI input of this board. It switches the LEDs of a camera that runs at its own rate, and finds lost frames"),
+        Wire("leds.*.do_line", "TTL input of the light", "do_timed"),
+        Wire("shutters.*.line", "TTL input of the shutter", "do_timed"),
+        Wire("board.laser_line", "TTL input of the opto laser", "do_timed", applies=plays_opto),
+        Wire("board.galvo_x", "Galvo x", "ao", applies=plays_opto),
+        Wire("board.galvo_y", "Galvo y", "ao", applies=plays_opto),
+        Wire("board.recording_trigger_line", START_OUT, "do_timed", needed=False, hint="High during a recording: the auxiliary recorder follows it"),
+        Wire("board.acquisition_active_line", "Acquisition active", "do_timed", needed=False, hint="High while frames are taken in a recording"),
+        Wire("board.frame_marker_line", "Any camera exposing", "do_timed", needed=False),
+    )
     label = "NI board"
 
     def __init__(self, cfg: dict, exposure_queues=None, **_):

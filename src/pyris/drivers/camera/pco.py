@@ -7,6 +7,8 @@ import time
 import numpy as np
 
 from ...engine.camera import Camera
+from ...engine.config import installed_cameras
+from ...engine.device import Wire
 from ...engine.widfile import decode_pco_timestamp
 
 
@@ -17,6 +19,8 @@ class PcoCamera(Camera):
     """
 
     driver, title = "pco", "pco camera"
+    wiring = (Wire("cameras.*.serial", "Serial number", "serial", needed=lambda cfg: len(installed_cameras(cfg)) > 1,
+                   hint="With two cameras it tells which one sees which channel"),)
     name = "pco"
 
     def __init__(self, cfg: dict, index: int, **_):

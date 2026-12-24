@@ -1,10 +1,12 @@
 """PMTs whose gain is a control voltage and which are switched by a TTL line, both from an NI board (Hamamatsu H7422)."""
 
+from ...engine.device import Wire
 from ...engine.twophoton.devices import Detector
 
 
 class NiPmt(Detector):
     driver, title = "ni_pmt", "PMTs on an NI board"
+    wiring = (Wire("detectors.*.gain_line", "Gain", "ao", full=True), Wire("detectors.*.on_line", "On and off", "do", full=True))
 
     def open(self):
         import nidaqmx.system

@@ -101,7 +101,13 @@ the devices in `devices/` one after the other at the start, takes the first that
 - **New maker:**
   1. Write one file in `src/pyris/drivers/<kind>/`, with a class that has its own `driver` name and the methods of `engine/camera.py`,
      `engine/board.py` or `engine/laser.py`.
-  2. Add its file in `devices/`. Nothing else has to be changed.
+  2. List in its `wiring` what only the person at the setup can know: lines, ports, serial numbers (`Wire` in `engine/device.py`). A line that
+     nobody has entered is an empty text, and the driver must not use it.
+  3. Add its file in `devices/`. Nothing else has to be changed.
+- **Only a line, without a program of its own** (an LED, a sensor on an analog input): a file in `devices/` with `kind: led` or `kind: signal` and
+  an `entry`, which a setup gets in this list of its `rig.yaml`.
+
+In each file, `what` says in one sentence what the device is for, and `tried: true` that pyRIS has been used with a real one.
 
 ## Adding a setup
 

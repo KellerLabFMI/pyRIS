@@ -1,4 +1,5 @@
 name: Hamamatsu H7422 PMTs
+what: "Two PMTs, with gain and on/off on an NI board"
 kind: detector
 driver: ni_pmt
 automatic: false

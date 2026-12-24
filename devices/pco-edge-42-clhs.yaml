@@ -1,5 +1,6 @@
 # pco.edge 4.2 CLHS: Camera Link HS over a fibre optic cable with LC connectors. Values from the user manual, 1.2 and 7.3.
 name: pco.edge 4.2 CLHS
+what: "sCMOS camera, 2048 x 2048, about 100 Hz at full frame, Camera Link HS (fibre optic)"
 kind: camera
 driver: pco
 match: edge 4.2  # the interface tells it from the Camera Link version. CHECK on the rig

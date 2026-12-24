@@ -21,11 +21,17 @@ from pathlib import Path, PureWindowsPath
 
 import numpy as np
 
+from ...engine.device import Wire
 from ...engine.twophoton.devices import Digitizer, turn_lines
 
 
 class IrisFpga(Digitizer):
     driver, title = "iris_fpga", "NI 5772 with the FPGA program of the lab"
+    wiring = (
+        Wire("digitizer.resource", "Name of the card in NI MAX", "text", hint="For example PXI1Slot4"),
+        Wire("digitizer.bitfile", "FPGA program", "file", hint="The .lvbitx file on this computer that belongs to this card"),
+        Wire("digitizer.start_delay", "Start delay (samples)", "number", start=True, hint="Brings the two scan directions in line"),
+    )
     FIFO = "FIFO 5772"
     CHANNELS = 2  # in the FIFO, whatever is recorded
 
