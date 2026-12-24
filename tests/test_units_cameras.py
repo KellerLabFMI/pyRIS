@@ -200,7 +200,7 @@ def test_units_that_mean_the_same_device_are_refused():
         c["cameras"][0]["serial"] = 100 + i
     assert rigs.unit_problems(cfgs) == []
     cfgs["B"]["cameras"][0]["serial"] = 100
-    cfgs["D"]["board"]["device"] = "dev3"
+    cfgs["D"]["board"]["device"] = cfgs["C"]["board"]["device"].lower()
     assert [p.split(" have")[0] for p in rigs.unit_problems(cfgs)] == ["A and B", "C and D"]
     for c in cfgs.values():
         c["_simulate"] = True
