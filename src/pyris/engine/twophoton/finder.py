@@ -193,8 +193,8 @@ class Finder(StageJob):
             self.anchor = Anchor(dict(saved), dict(now), float(angle), self._key(self.file))
 
     # ------------------------------------------------------------------ jobs
-    def _begin(self, words, do, *args) -> None:
-        self._possible()
+    def _begin(self, words, do, *args, moves: bool = True) -> None:
+        self._possible(moves)
         e = self.e
         if not {"x", "y"} <= set(e.position()):
             raise RuntimeError("The stage has no x and y axis.")
@@ -229,7 +229,7 @@ class Finder(StageJob):
         if range_um:
             self.e.links["stage"].driver.check({"z_fine": z - range_um})
             self.e.links["stage"].driver.check({"z_fine": z + range_um})
-        self._begin("Comparing with the reference", self._measure, float(range_um))
+        self._begin("Comparing with the reference", self._measure, float(range_um), moves=bool(range_um))
 
     def _measure(self, range_um: float, remaining: bool = False) -> None:
         ref, m = self.reference, self.px_per_um

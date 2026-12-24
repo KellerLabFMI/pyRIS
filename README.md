@@ -156,12 +156,15 @@ What differs from the widefield window:
 - **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
   The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
   not in the reference images; `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
-- **Stage**: position of every axis; arrows as on a keyboard for x and y with the rotation beside them, and a pair for fine z
-  (at the start 10 µm and 0.2 degrees a step); *Set origin*, *Stop stage*; a relative z that *Zero* sets to 0
-  anywhere without changing the origin; and saved locations on a map. A small arrow beside a location
+- **Stage**: position of every axis; a relative z that the button beside it sets to 0 anywhere without changing the origin; *Set origin*;
+  and saved locations on a map. *Move with pyRIS* opens arrows as on a keyboard for x and y with the rotation beside them, and a pair for fine z
+  (at the start 10 µm and 0.2 degrees a step). A small arrow beside a location
   says that it is above or below the present plane. **z is fine + coarse z.** Every *go to* moves x, y and fine z only, never the rotation; coarse z is
   only shown here and is moved at the microscope. To put the objective back after adding water: *keep this z*, lift with coarse z, lower it roughly,
   then *go to* the kept z. The distance that fine z may go by itself has a limit (500 µm).
+  **Moving the stage with pyRIS is locked at first** (padlock): use only the physical controller, because both send on the same RS232 line and could garble
+  each other's commands. This holds for the arrows, *Go to*, *Move there*, *Calibrate*, z series and recordings at several locations, and a real stage is then not
+  connected at all, so its position is not shown. Settings, Stage, *Move the stage with pyRIS* allows it from the next start, once only one of the two can send.
   If the stage moves without an order from pyRIS (control box), it is stopped, and pyRIS moves it again only after *Take control*.
 - **Mouse**: with a mouse ID the origin, the saved locations, their drawn ROIs and their reference images come from the folder of the mouse on the
   file server and are saved there, for all setups. pyRIS finds the user's folder; for a new mouse it asks first and then makes one. After the mouse

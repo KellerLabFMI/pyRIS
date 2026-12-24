@@ -9,6 +9,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.stage import depth
 from ...engine.twophoton.tour import MOVE_S, present_settings
 from .. import theme
@@ -334,6 +335,7 @@ class TourPanel(theme.Panel):
         rows = self._rows()
         self.rounds.setEnabled(not busy)
         self.go.setEnabled(not busy and len(rows) == 1 and self.engine.links["stage"].connected)
+        theme.lock([self.go], LOCKED if self.engine.stage_locked else "")
         self.take.setEnabled(not busy and bool(rows))
         self.same.setEnabled(not busy and len(rows) == 1 and len(self.places) > 1)
         if t.busy != self._t:

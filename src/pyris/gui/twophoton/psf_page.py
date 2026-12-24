@@ -10,6 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon
 
+from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.scan import MAX_ZOOM
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
@@ -363,6 +364,7 @@ class PsfPage(QtWidgets.QWidget):
             w.setEnabled(free)
         self.laser.setEnabled(not psf.busy)
         self.measure.setEnabled(free and self._ready and e.links["stage"].connected)
+        theme.lock([self.measure], LOCKED if e.stage_locked else "")
         self.live.setChecked(psf.shown)
         self.live.setText("Stop live view" if psf.shown else "Show beads")
         done, of = psf.progress

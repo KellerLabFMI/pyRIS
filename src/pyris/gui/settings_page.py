@@ -33,11 +33,12 @@ def _set(cfg, path, value):
 class _Field:
     """One input bound to a config path."""
 
-    def __init__(self, path, label, kind="text", options=None, lo=None, hi=None, decimals=2, suffix="", tip=""):
+    def __init__(self, path, label, kind="text", options=None, lo=None, hi=None, decimals=2, suffix="", tip="", warning=""):
+        """kind "not": a tick box for a setting that is off with the tick, and on while nothing was entered. warning: a line below a tick box."""
         self.path, self.label, self.kind = path, label, kind
         self.options = options or []
-        self.tip = tip
-        if kind == "bool":
+        self.tip, self.warning = tip, warning
+        if kind in ("bool", "not"):
             w = QtWidgets.QCheckBox(label)
         elif kind == "choice":
             w = QtWidgets.QComboBox()
@@ -71,6 +72,8 @@ class _Field:
         w = self.widget
         if self.kind == "bool":
             w.setChecked(bool(v))
+        elif self.kind == "not":
+            w.setChecked(v is False)
         elif self.kind == "choice":
             i = w.findData(v)
             w.setCurrentIndex(max(0, i))
@@ -87,6 +90,8 @@ class _Field:
         w = self.widget
         if self.kind == "bool":
             return w.isChecked()
+        if self.kind == "not":
+            return not w.isChecked()
         if self.kind == "choice":
             return w.currentData()
         if self.kind in ("int", "float"):
@@ -106,7 +111,14 @@ class _Field:
         return w.text().strip()
 
     def cell(self):
-        if self.kind == "bool":
+        if self.warning:
+            box = QtWidgets.QWidget()
+            lay = QtWidgets.QVBoxLayout(box)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.addWidget(self.widget)
+            lay.addWidget(theme.Status("warning", self.warning))
+            return box
+        if self.kind in ("bool", "not"):
             return self.widget
         return theme.form_field(self.label, self.widget)
 
@@ -247,10 +259,10 @@ def _sections(cfg):
 
 
 class SettingsPage(QtWidgets.QWidget):
-    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None, check=None):
-        """check(cfg): raises ValueError with the reason when the settings cannot be used."""
+    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None, check=None, before_save=None):
+        """check(cfg): raises ValueError with the reason when the settings cannot be used. before_save(old, new): False if they are not to be saved."""
         super().__init__(parent)
-        self.check = check
+        self.check, self.before_save = check, before_save
         self.engine = engine
         self.cfg = engine.cfg
         self.on_display = on_display
@@ -298,9 +310,11 @@ class SettingsPage(QtWidgets.QWidget):
                 grid.setContentsMargins(0, 0, 0, 0)
                 grid.setHorizontalSpacing(10)
                 grid.setVerticalSpacing(10)
+                for k in (0, 1):
+                    grid.setColumnStretch(k, 1)
                 r = c = 0
                 for f in spec:
-                    if f.kind == "bool":
+                    if f.kind in ("bool", "not"):
                         if c == 1:
                             r, c = r + 1, 0
                         grid.addWidget(f.cell(), r, 0, 1, 2)
@@ -451,6 +465,10 @@ class SettingsPage(QtWidgets.QWidget):
             return
         if self.engine.state in ("recording", "calibrating") and note == RESTART:
             self.msg.set("error", "Not during a recording or calibration.")
+            return
+        if self.before_save is not None and not self.before_save(old, new):
+            self.load()
+            self.msg.setText("Not changed.")
             return
         try:
             path = save_overrides(self.cfg, changed)

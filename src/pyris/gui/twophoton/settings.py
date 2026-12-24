@@ -23,7 +23,12 @@ def sections(cfg: dict) -> list[tuple]:
                     for k, d in enumerate(cfg["detectors"])),
                   F(("detector", "max_percent"), "Highest gain (refused above)", "float", lo=0, hi=100, suffix=" %"),
                   F(("detector", "volts_at_100"), "Control voltage at 100 %", "float", lo=0, hi=10, suffix=" V")]
-    stage = [F(("stage", "com_port"), "Serial port"), F(("stage", "baud"), "Baud rate", "int"),
+    stage = [F(("stage", "shared_line"), "Move the stage with pyRIS", "not",
+               tip="Arrows, Go to, Move there, Calibrate, z series and recordings at several locations. Without the tick only the physical controller "
+                   "moves the stage, and pyRIS does not open a real one at all.",
+               warning="The physical controller sends on the same RS232 line. Two that send at once garble each other's commands, and a garbled command "
+                       "can move the stage anywhere. Tick this only if one of them is unplugged or a switch lets only one send."),
+             F(("stage", "com_port"), "Serial port"), F(("stage", "baud"), "Baud rate", "int"),
              F(("stage", "tolerance"), "Has arrived within", "float", lo=0.01, hi=100, suffix=" µm"),
              F(("stage", "plane_um"), "Counts as the present plane within", "float", lo=0, hi=1000, suffix=" µm"),
              F(("stage", "max_goto_um"), "Go-to with fine z, at most", "float", lo=0, hi=100000, suffix=" µm",

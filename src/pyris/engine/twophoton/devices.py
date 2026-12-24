@@ -257,12 +257,24 @@ class Power(Device):
             super().close()
 
 
+LOCKED = ("Moving the stage with pyRIS is locked: use only the physical controller. Both send on the same RS232 line. "
+          "To allow it: Settings, Stage.")
+
+
+def locked(cfg: dict) -> bool:
+    """Only if somebody has said that nothing else can send to the stage at the same time, it is moved from here."""
+    return cfg["stage"]["shared_line"] is not False
+
+
 class Stage(Device):
     """Positions in µm (rotation: degrees) as the controller counts them. z is depth: larger is deeper.
 
     The control box beside the microscope moves the same stage. So each reading is compared with what was ordered here: an axis
     has to stay where it rests, or on its way to the target. If it does not, the stage is stopped and `released` says why; from then on
     nothing is moved from here until take(). A program cannot rule out a wrong movement, only notice it and stop.
+
+    While something else may send on the same serial line (stage.shared_line is not false), the stage is locked: `released` from the start,
+    and take() is refused. A driver of a real stage then does not open it at all.
 
     Drivers implement _move, position and _stop. All methods but check() are called in the thread of the device."""
 
@@ -272,7 +284,7 @@ class Stage(Device):
         super().__init__(cfg, world)
         self.d = cfg["stage"]
         self.axes = tuple(a for a in AXES if a in self.d["axes"])
-        self.released = ""  # why the control box has the stage; empty: it is moved from here
+        self.released = LOCKED if locked(cfg) else ""  # why the control box has the stage; empty: it is moved from here
         self._ways = {}  # axis: (low, high, target), where it may be now
         self._settling = None  # since when it is coming to rest: where that is, is not known yet
         self._last = None  # reading before this one, while settling
@@ -320,6 +332,8 @@ class Stage(Device):
         self._ways, self._settling, self._last = {a: (v, v, v) for a, v in at.items()}, None, None
 
     def _mine(self) -> None:
+        if self.released == LOCKED:
+            raise RuntimeError(LOCKED)
         if self.released:
             raise RuntimeError(f"The control box has the stage. {self.released} Look at the microscope, then press Take control.")
 
@@ -333,7 +347,9 @@ class Stage(Device):
             self.released = f"{why} And {error}."
 
     def take(self) -> None:
-        """Moved from here again. Refused while the stage moves."""
+        """Moved from here again. Refused while the stage moves, or is locked."""
+        if self.released == LOCKED:
+            raise RuntimeError(LOCKED)
         first = self.position()
         time.sleep(0.15)
         at = self.position()

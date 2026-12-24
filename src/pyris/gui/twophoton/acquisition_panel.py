@@ -7,6 +7,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
+from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.settings import pmt_name
 from ...engine.twophoton.stage import depth
 from .. import theme
@@ -300,6 +301,7 @@ class AcquisitionPanel(theme.Panel):
             known = self._absolute(key) is not None
             self.set_btns[key].setEnabled(free and there and (key != "middle" or known))
             self.go_btns[key].setEnabled(free and there and known)
+        theme.lock(self.go_btns.values(), LOCKED if self.engine.stage_locked else "")
         for w in (*self.types.values(), self.across, self.duration, self.max_file, *self.at.values(),
                   self.step, self.frames, self.depth_s, self.order, self.repeats, self.interval,
                   self.comp_power, self.comp_gain, self.go_back, self.comp_box):
