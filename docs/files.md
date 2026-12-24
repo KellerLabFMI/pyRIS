@@ -86,7 +86,7 @@ every reading (date and time, wavelength, percent, mW).
 Compress widefield movies afterwards, or restore a `.wid`:
 
 ```
-uv run pyris-compress D:\RawData\<user>\SM_260818_001 --codec zstd
+uv run pyris-compress D:\RawData\<user>\AB_260101_001 --codec zstd
 uv run pyris-compress --to-wid file.h5
 uv run pyris-compress --plugin-path     # folder for MATLAB's HDF5_PLUGIN_PATH (zstd codec)
 ```

@@ -10,7 +10,7 @@ The raw .wid is always written first, so compression can never cost frames:
 
 Output: <name>.h5 with dataset 'frames' (n, n_lines, line_length) uint16, one chunk per
 frame, plus the .wii settings as attributes. Codecs:
-  zstd   Blosc2 + zstd + bit shuffle (hdf5plugin); fast. On SM_260818_001 (ch525) every level
+  zstd   Blosc2 + zstd + bit shuffle (hdf5plugin); fast. On a session of 2026 (ch525) every level
          gave 60-62 % of the .wid size (about 1.6x); level 1 is the sensible default.
          MATLAB needs the HDF5 plugin folder: setenv('HDF5_PLUGIN_PATH', <hdf5plugin.PLUGIN_PATH>)
          before h5read (print it with `pyris-compress --plugin-path`).

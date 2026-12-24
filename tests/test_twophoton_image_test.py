@@ -59,7 +59,8 @@ def test_dark_with_a_settings_file(tool, tmp_path):
     """The bitfile comes from the file, its folder names the results, and the shutter stays closed."""
     file = tmp_path / "bitfile-x" / "rig.yaml"
     file.parent.mkdir()
-    file.write_text((rigs.RIG_FOLDER / "rig4-2p" / "no-stage.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    text = (rigs.RIG_FOLDER / "rig4-2p" / "no-stage.yaml").read_text(encoding="utf-8")
+    file.write_text(text.replace('bitfile: ""', "bitfile: the_v0.lvbitx"), encoding="utf-8")
     assert tool.main([str(file), "--gain", "50", "--frames", "10", "--dark", "--raw", "--folder", str(tmp_path)]) == 0
     saved, raw = np.load(next(tmp_path.glob("bitfile-x_*.npz"))), np.load(next(tmp_path.glob("bitfile-x_*.npy")))
     assert str(saved["bitfile"]).endswith("v0.lvbitx") and str(saved["signature"]).startswith("B4053CBF")

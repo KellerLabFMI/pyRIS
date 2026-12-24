@@ -69,8 +69,9 @@ def test_no_port_is_opened_from_start_to_close(ports, tmp_path):
         assert saved["fpga"] == {"bitfile": "simulated", "signature": ""}
         e.cfg["hardware"]["digitizer"] = "ni5772-7975r"
         drivers.apply(e.cfg, "ni5772-7975r")
+        e.cfg["digitizer"]["bitfile"] = r"C:\path\to\Iris_v0.lvbitx"
         real = e._fpga(e.cfg)
-        assert real["bitfile"].endswith("_1bZOHz2KPv0.lvbitx") and "\\" not in real["bitfile"] and real["signature"].startswith("B4053CBF")
+        assert real["bitfile"] == "Iris_v0.lvbitx" and real["signature"].startswith("B4053CBF")
     finally:
         e.shutdown()
     assert ports == []

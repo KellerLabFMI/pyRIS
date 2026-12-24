@@ -51,7 +51,7 @@ acquisition:
 
 digitizer:
   resource: PXI1Slot4  # as in the present program (D_FPGA_5772_2ch.vi for the 7975R). CHECK in NI MAX
-  bitfile: C:\Code\IrisOLD\FPGA Bitfiles\Iris-Rig4_FPGATarget_5772DFT2chnew_1bZOHz2KPv0.lvbitx  # path on this PC
+  bitfile: ""  # path of Iris-Rig4_FPGATarget_5772DFT2chnew_1bZOHz2KPv0.lvbitx on this PC: in the lab's private settings
   start_delay: 2538
   buffer_s: 13.5  # memory of the PC that the card fills by DMA, 1.9 GB. Iris asks for 500 million numbers there, 13.9 s
 

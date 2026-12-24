@@ -34,8 +34,10 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 **To find out or measure**
 
-- [ ] FPGA (PXIe-7975R with NI 5772): whether the licence of the bitfile (CC BY-SA 3.0) and its authors allow its use here. The bitfile is on the PC in
-      `C:\Code\IrisOLD\FPGA Bitfiles`; the one ending in v0 is the one in use (signature in `devices/`)
+- [ ] `digitizer.bitfile` in the lab's private settings (`pyris/rigs/rig4-2p/rig.yaml`): enter the path. Without it the FPGA card is not opened, and
+      the Devices page says so. Copies of `no-stage.yaml` have the path in themselves
+- [ ] FPGA (PXIe-7975R with NI 5772): whether the licence of the bitfile (CC BY-SA 3.0) and its authors allow its use here. The bitfile
+      ending in v0 is the one in use (signature in `devices/`)
 - [ ] FPGA: packing, samples per pixel, start-up delay, filter and `digitizer.data_scaling` (1000) were read from the source of Iris. Compare an
       image, and its brightness, with one of Iris. In the dark they agree: largest value 63 and 264 in pyRIS, 64 and 271 as
       the upper ends of Iris' automatic contrast (channel 1, 2; 2026-12-23)

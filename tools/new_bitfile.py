@@ -67,6 +67,8 @@ def main(args=None) -> int:
             raise SystemExit(f"There is no {file}.")
     cfg = load_config(a.present)
     drivers.apply(cfg, cfg["hardware"]["digitizer"])
+    if not cfg["digitizer"]["bitfile"]:
+        raise SystemExit(f"Nothing was changed: enter the path of the present bitfile in {a.present} (digitizer.bitfile).")
     old, new = contents(Path(cfg["digitizer"]["bitfile"])), contents(a.bitfile)
     if old["signature"] != cfg["digitizer"]["signature"]:
         raise SystemExit(f"Nothing was changed: {cfg['digitizer']['bitfile']} is not the bitfile that {a.present} is meant for.")
