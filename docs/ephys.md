@@ -161,6 +161,9 @@ The choice is beside *Record* in the imaging programs and at the left of the ePh
 
 - **Record alone**, on the ePhys page: only this board, at any time and whoever starts the others, for example to try something on the auxiliary computer.
   If a recording of the imaging starts meanwhile, that one gets files of its own, and no sample between the two is lost.
+- *Record* of an imaging program waits while a board on the same computer is still connecting, so that no recording begins without it, but not longer than 20 s.
+  The programs on the auxiliary computer have to listen before *Record* is pressed: they save a recording that runs already from then on, without its stack ID, and
+  say so.
 - If the two computers do not say the same, the page of the auxiliary computer tells within 2 s that the images record without the board.
 - If the imaging is still busy when the next recording is started at the other computer, it says so: there are no images of that one.
 - For the start from the auxiliary computer, both need the same `current_stack_id_file`, and the ePhys setup the `stack_id_folder`. The imaging begins some

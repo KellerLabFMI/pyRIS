@@ -15,12 +15,15 @@ the rig.yaml of the setup is that of the VR controller."""
 
 from __future__ import annotations
 
+import glob
+import os
 import socket
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
+from .engine import config
 from .engine.config import PARTS, REPO_ROOT, _merge, around_part, private_file, private_missing, read_rig, read_yaml, setup_id
 from .engine.renamed import carry_files, new_name
 
@@ -106,10 +109,33 @@ def _incomplete(path: Path) -> bool:
         return True
 
 
+def _files(folder: Path) -> tuple:
+    """(file, time, size) of every rig.yaml in the folder of all setups, or in its private counterpart. Quick: it is asked for very often."""
+    found = []
+    for depth in ("*/rig.yaml", "*/*/rig.yaml"):
+        for p in glob.glob(depth, root_dir=folder):
+            s = os.stat(os.path.join(folder, p))
+            found.append((p, s.st_mtime_ns, s.st_size))
+    return tuple(found)
+
+
+_known: dict = {}  # folder -> (what it was read from, the answer of rigs())
+
+
 def rigs(folder: Path | None = None) -> dict:
-    """name -> Rig, each followed by its parts."""
+    """name -> Rig, each followed by its parts. The files are read again only when one of them has changed: a window asks up to 50 times
+    while it opens."""
+    folder = Path(folder or RIG_FOLDER)
+    private = config.private_folder()
+    state = config.REPO_ROOT, private, _files(folder), _files(private / "rigs")
+    if folder not in _known or _known[folder][0] != state:
+        _known[folder] = state, _read_all(folder)
+    return dict(_known[folder][1])
+
+
+def _read_all(folder: Path) -> dict:
     out = {}
-    for p in sorted(Path(folder or RIG_FOLDER).glob("*/rig.yaml")):
+    for p in sorted(folder.glob("*/rig.yaml")):
         for file in (p, *(p.parent / part / "rig.yaml" for part in PARTS)):
             if file.exists():
                 rig = read(file)
