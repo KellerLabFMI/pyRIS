@@ -33,7 +33,7 @@ class Photoconversion(Module):
         Field("start_delay_s", "First stimulus after", " s", start=10.0, tip="Counted from the start of the recording. Events before it get no light"),
         Field("gap_s", "Time between stimuli", " s", lo=0.001, start=5.0, tip="From the start of one to the start of the next. With events: at least this"),
         Field("cm_per_v", "Running signal", " cm/V", start=0.0, tip="Way of the ball for one volt of the running channel (of a speed signal: cm/s for one "
-              "volt). It comes from the calibration of the ball. 0: not entered yet"),
+              "volt). 0: taken from the VR controller, if its ball is calibrated"),
         Field("rise_cm_s", "Speed rises by", " cm/s", lo=0.01, start=1.4, tip="Within 500 ms"),
         Field("rest_cm_s", "After rest below", " cm/s", start=1.0, tip="Speed from 1500 to 500 ms before"),
         Field("below_cm_s", "Only when slower than", " cm/s", start=0.5, tip="Speed of the mouse when the visual stimulus begins"),
@@ -82,7 +82,7 @@ class Photoconversion(Module):
             if float(s["start_delay_s"]) < LEAD_S and not self.on_events(s):
                 out.append(f"The mirrors move {1000 * LEAD_S:g} ms before the light: start later than that.")
         if self.on_events(s) and not float(s["cm_per_v"]) > 0:
-            out.append("Enter the running signal in cm for one volt (calibration of the ball).")
+            out.append("Enter the running signal in cm for one volt, or calibrate the ball in the VR controller.")
         return out
 
     # ------------------------------------------------------------------ pulses

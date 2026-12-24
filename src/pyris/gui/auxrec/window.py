@@ -5,6 +5,7 @@ It listens as soon as the board is there. A recording starts and ends with the s
 
 from __future__ import annotations
 
+import copy
 import time
 
 import pyqtgraph as pg
@@ -14,10 +15,12 @@ from labstyle import SIZE, icon, plot_pen, set_kind
 
 from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
-from ...engine.auxrec.settings import LONGEST_S, START_IN, check
+from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
+from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen
+from ..limit_tip import LimitTip
 from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
@@ -25,6 +28,25 @@ from .channels_page import ChannelsPage
 
 PAGES = ("Record", "ePhys", "Stim", "Channels", "Log", "Settings")
 PAGE_ICONS = ("time-series", "ephys", "lightning", "channels", "log", "gear")
+
+
+RATE = ("analog_in", "sample_rate_hz")
+
+
+class RateTip(LimitTip):
+    """In the settings of the recorder: the highest rate, in the words above the field of the rate, and below the fields what to know above
+    10,000 Hz. Both are worked out for the connected board and the channels that are read."""
+
+    def __init__(self, engine, field):
+        super().__init__()
+        self.engine, self.field, self.rate = engine, field, field.widget
+        self.rate.valueChanged.connect(self.work_out)
+
+    def work_out(self, *_) -> None:
+        """Again whenever the page is opened: the board may have been connected since."""
+        hz, limits, n = self.rate.value(), self.engine.limits, len(self.engine.cfg["channels"])
+        self.field.say(self.field.label + (f" (up to {whole(limits.fastest(n))} with {n_channels(n)})" if limits else ""))
+        self.set(what_to_know(n, hz, limits) if hz > 1e6 / SHORT_US or self.engine.rate_problem(n, hz) else ())
 
 
 def sections(cfg: dict) -> list[tuple]:
@@ -40,8 +62,6 @@ def sections(cfg: dict) -> list[tuple]:
             F(("hardware", "pulse_out"), "Board with the stimulation lines", "choice", choices("pulse_out")),
             F(("pulse_out", "start_in"), "Input of the start trigger",
               tip=f"The same signal as {START_IN}, on a PFI input of the board with the stimulation lines, for example /Dev1/PFI0."),
-            F(("pulse_out", "sample_rate_hz"), "Samples per second", "float", lo=1000, hi=100000, decimals=0, suffix=" Hz",
-              tip="Pulses are timed in steps of one sample."),
             F(("hardware", "sound_out"), "Sound card", "choice", choices("sound_out")),
             F(("sound_out", "start_in"), "Input of the start trigger at the sound card", tip="A PFI input of the sound card, for example /Dev4/PFI0."),
             F(("sound_out", "highest_v"), "Highest voltage of a sound", "float", lo=0, hi=10, suffix=" V",
@@ -50,7 +70,7 @@ def sections(cfg: dict) -> list[tuple]:
         ("Board", ("hardware", "analog_in"), RESTART, [
             F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),
             F(("analog_in", "device"), "Name in NI MAX"),
-            F(("analog_in", "sample_rate_hz"), "Sampling rate per channel", "float", lo=1, hi=1e6, suffix=" Hz"),
+            F(RATE, "Sampling rate per channel", "float", lo=1, hi=1e6, suffix=" Hz"),
             F(("analog_in", "range_v"), "Input range (plus and minus)", "float", lo=0.1, hi=10, suffix=" V"),
             F(("analog_in", "terminal"), "Wiring of the inputs", "choice",
               [("RSE", "Against ground (RSE)"), ("NRSE", "Against AI SENSE (NRSE)"), ("DIFF", "Differential"),
@@ -85,13 +105,21 @@ class AuxRecWindow(BaseWindow):
         self.log = LogPanel(engine)
         self.stim = self.ephys.stim_page()
         self.stim.parts_made.connect(self.detach.restore)
-        for w in (page, self.ephys, self.stim, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+        parts = self._sections()
+        self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
+        self.settings = SettingsPage(engine, sections=parts, check=self._check, parts={"Board": self.rate_tip})
+        for changed in (self.settings.nav.currentRowChanged, self.page_list.opened):
+            changed.connect(self.rate_tip.work_out)
+        for w in (page, self.ephys, self.stim, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
 
     # ------------------------------------------------------------------ parts of the window
+    def _sections(self) -> list[tuple]:
+        return sections(self.cfg)
+
     def _build_toolbar(self):
         w = QtWidgets.QWidget()
         lay = QtWidgets.QHBoxLayout(w)
@@ -157,25 +185,52 @@ class AuxRecWindow(BaseWindow):
         top.addWidget(self.seconds)
         g.body.addLayout(top)
         self.graphs = pg.GraphicsLayoutWidget()
+        self.none_shown = theme.label("No channel is ticked to be shown. Tick Show on the Channels page.")
+        g.body.addWidget(self.none_shown)
+        g.body.addWidget(self.graphs, 1)
+        self._make_plots()
+        return g
+
+    def _make_plots(self):
+        """One for each channel that is ticked to be shown."""
+        self.graphs.clear()
         self.lines = []
-        for k, c in enumerate(self.cfg["channels"]):
-            p = self.graphs.addPlot(row=2 * k + 1, col=0)
+        self.shown = [k for k, c in enumerate(self.cfg["channels"]) if c.get("show", True)]  # the channel of each plot
+        self.none_shown.setVisible(not self.shown)
+        self.graphs.setVisible(bool(self.shown))
+        for row, k in enumerate(self.shown):
+            c = self.cfg["channels"][k]
+            p = self.graphs.addPlot(row=2 * row + 1, col=0)
             words = f"{START_IN} ({c['name']})" if c["name"] == self.cfg["trigger"]["channel"] else c["name"]
-            self.graphs.addLabel(words, row=2 * k, col=0, justify="left")
+            if not saves(self.cfg, c):
+                words += ", not saved"
+            self.graphs.addLabel(words, row=2 * row, col=0, justify="left")
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()
             p.getAxis("left").setWidth(48)
             p.getAxis("left").setStyle(maxTickLevel=0)
-            if k < len(self.cfg["channels"]) - 1:
+            if k != self.shown[-1]:
                 p.hideAxis("bottom")
             else:
                 p.setLabel("bottom", "Time (s)")
             line = p.plot(pen=plot_pen(k), skipFiniteCheck=True)
             line.setDownsampling(auto=True, method="peak")
             self.lines.append((p, line))
-        g.body.addWidget(self.graphs, 1)
-        return g
+
+    def _check(self, cfg: dict) -> None:
+        """Of the settings, before they are saved. What another board can do is only known once it is connected."""
+        self.engine.check(cfg)
+        same = all(cfg[a].get(b) == self.cfg[a].get(b) for a, b in (("hardware", "analog_in"), ("analog_in", "device")))
+        if same and (problem := self.engine.rate_problem(len(self.cfg["channels"]), float(cfg["analog_in"]["sample_rate_hz"]))):
+            raise ValueError(problem)
+
+    def _channels_changed(self, sections: dict | None):
+        """The engine uses other channels now. sections: what was saved of them, None if that failed."""
+        self._make_plots()
+        if sections and self.cfg.get("_profile"):  # they are in the profile already
+            self._kept.update(copy.deepcopy(sections))
+        self._show_profile()
 
     def _build_footer(self):
         f = QtWidgets.QFrame()
@@ -283,12 +338,15 @@ class AuxRecWindow(BaseWindow):
         self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
         if not seen(self.record_page):
             return
-        for c, (plot, line) in enumerate(self.lines):
+        for c, (plot, line) in zip(self.shown, self.lines):
             line.setData(t, v[:, c])
-            low, top = float(v[:, c].min()), float(v[:, c].max())
-            room = max(0.05 * (top - low), 0.05)  # noise of a signal that stands still is not blown up
-            plot.setXRange(-self.seconds.value(), 0, padding=0)
-            plot.setYRange(low - room, top + room, padding=0)
+            self._fit(plot, float(v[:, c].min()), float(v[:, c].max()))
+
+    def _fit(self, plot, low: float, top: float, least: float = 0.05):
+        """least: noise of a signal that stands still is not blown up."""
+        room = max(0.05 * (top - low), least)
+        plot.setXRange(-self.seconds.value(), 0, padding=0)
+        plot.setYRange(low - room, top + room, padding=0)
 
     def _show_list(self):
         done = self.engine.recordings

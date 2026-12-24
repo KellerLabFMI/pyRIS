@@ -8,6 +8,8 @@ rig:
   computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # true once everything is checked; until then only simulated devices
 
+mouse_folder: data/mice_dummy_server  # a DUMMY on this PC. The folder on the NAS comes into the lab's private settings: see TODO.md
+
 hardware:  # names of files in devices/, or auto, simulated
   scanner: ni_resonant
   digitizer: ni5772-7965r

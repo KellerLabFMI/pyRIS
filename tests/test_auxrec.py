@@ -417,3 +417,97 @@ def test_settings_of_a_vr_controller_that_has_crashed_are_left_out_with_a_warnin
     until(lambda: e.recordings)
     assert "mfb.PSduration" not in ach(tmp_path / "data" / "S1-T1.ach") and not e.recordings[0]["problems"]
     assert any(level == "WARN" and "may be missing" in text for _, level, text in e.log)
+
+
+def four(cfg):
+    cfg["channels"] += [{"name": n, "input": i, "key": "analog"} for n, i in (("a", "ai2"), ("b", "ai3"))]
+    return cfg
+
+
+def test_only_the_channels_to_save_are_in_the_files(run, tmp_path):
+    cfg = four(config(tmp_path))
+    cfg["channels"][0]["save"] = cfg["channels"][2]["save"] = False  # the trigger is saved all the same
+    cfg["channels"][1]["show"] = False
+    e = run(cfg)
+    until(lambda: e.recordings)
+    head, data = read_lvd(tmp_path / "data" / "S1-T1.lvd")
+    assert head[1] == 3 and np.array_equal(data, e.device.signal(1000, 5000)[:, [0, 1, 3]])
+    a = ach(tmp_path / "data" / "S1-T1.ach")
+    assert [a[f"auxrec.channel{n}"] for n in range(3)] == ['"shutter"', '"Running"', '"b"'] and "auxrec.channel3" not in a
+    assert a["auxrec.channel2.physical_channel"] == '"Dev1/ai3"' and a["pyris.channels_not_saved"] == '"a"'
+
+
+def test_other_channels_without_a_restart(run, tmp_path):
+    e = run()
+    until(lambda: e.recordings)
+    assert "pyris.channels_not_saved" not in ach(tmp_path / "data" / "S1-T1.ach")
+    until(lambda: e.state == "live")
+    more = four({"channels": copy.deepcopy(e.cfg["channels"])})["channels"]
+    e.use_channels(more, dict(e.cfg["trigger"]))
+    assert e.listening
+    until(lambda: len(e.recordings) >= 2)
+    assert e.recordings[1]["problems"] == [] and read_lvd(tmp_path / "data" / "S1-T2.lvd")[1].shape == (5000, 4)
+    assert e.latest(1)[1].shape[1] == 4
+
+
+def test_a_file_that_is_not_complete_yet_keeps_the_channels_it_was_made_with(run, tmp_path):
+    e = run()
+    wait, complete = threading.Event(), e._complete
+    e._complete = lambda f: (wait.wait(10), complete(f))
+    until(lambda: e.state == "recording")
+    until(lambda: e.state == "live")
+    e.use_channels(four({"channels": copy.deepcopy(e.cfg["channels"])})["channels"][2:] + [e.cfg["channels"][0]], dict(e.cfg["trigger"]))
+    wait.set()
+    until(lambda: e.recordings)
+    a = ach(tmp_path / "data" / "S1-T1.ach")
+    assert a["auxrec.channel0"] == '"shutter"' and a["auxrec.channel1"] == '"Running"' and "auxrec.channel2" not in a
+
+
+def test_channels_that_the_board_refuses_leave_everything_as_it_was(run):
+    e = run()
+    before, start = copy.deepcopy(e.cfg["channels"]), e.device.start
+
+    def refuse():
+        if len(e.device.cfg["channels"]) > 2:
+            raise OSError("There is no input ai99.")
+        start()
+    e.device.start = refuse
+    with pytest.raises(RuntimeError, match="no input ai99.*as before"):
+        e.use_channels(four({"channels": copy.deepcopy(before)})["channels"], dict(e.cfg["trigger"]))
+    assert e.cfg["channels"] == before and e.listening
+    with pytest.raises(ValueError, match="same input"):
+        e.use_channels([before[0], {**before[1], "input": "ai0"}], dict(e.cfg["trigger"]))
+    until(lambda: e.recordings)
+    assert e.recordings[0]["problems"] == []
+
+
+def test_the_board_is_asked_for_the_new_channels(run):
+    """A driver has a copy of the settings: with the old channels it would go on giving their samples."""
+    e = run(listen=False)
+    e.use_channels(four({"channels": copy.deepcopy(e.cfg["channels"])})["channels"], {**e.cfg["trigger"], "channel": "a"})
+    assert [c["input"] for c in e.device.cfg["channels"]] == ["ai0", "ai1", "ai2", "ai3"] and not e.listening
+    assert e.device.cfg["trigger"]["channel"] == "a"
+
+
+def test_inputs_depend_on_the_board_and_its_wiring():
+    from pyris.engine.auxrec.device import input_problem
+    differential = [f"ai{k}" for k in range(32) if k % 16 < 8]
+    assert not input_problem("ai17", differential, "NI board", "DIFF")
+    assert input_problem("ai8", differential, "NI board", "DIFF") == \
+        "NI board has no input ai8 with differential wiring. It has ai0 to ai7, ai16 to ai23."
+    assert not input_problem("ai40") and input_problem("ai05") and input_problem("ao1")  # without a board: only the form
+
+
+def test_a_pulse_of_one_sample_is_shown_at_a_high_rate():
+    import threading
+    import types
+
+    from pyris.engine.auxrec import engine as m
+    e = types.SimpleNamespace(_lock=threading.RLock(), _bin=100, _shown_rate=2000.0, _rest=np.zeros((0, 2)), _ring=np.full((120000, 2), np.nan), _at=0, cfg={"channels": [1, 2]})
+    v = np.zeros((100000, 2))
+    v[43210, 1], v[70001, 1] = 5.0, -3.0
+    for i in range(0, len(v), 777):  # blocks that do not fit the bins
+        m.AuxRecEngine._show(e, v[i:i + 777])
+    t, shown = m.AuxRecEngine.latest(e, 10)
+    assert len(t) == 2000 and t[-1] == 0 and shown[:, 0].max() == 0
+    assert t[shown[:, 1] == 5.0] == pytest.approx(0.4321 - 1, abs=0.002) and t[shown[:, 1] == -3.0] == pytest.approx(0.70001 - 1, abs=0.002)

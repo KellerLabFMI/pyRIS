@@ -48,7 +48,7 @@ class LvdWriter:
 
 def write_ach(path, cfg: dict, rate: float, stack_id: int | None, computer: str, extra: dict,
               vr: dict | None = None) -> None:
-    """extra: new lines, their names begin with pyris. vr: lines of the VR controller, with their names."""
+    """cfg: "channels" are those in the .lvd file, in its order. extra: new lines, their names begin with pyris. vr: lines of the VR controller, with their names."""
     a = cfg["analog_in"]
     lines = ["[main]"]
 

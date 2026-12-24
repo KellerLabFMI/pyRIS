@@ -73,7 +73,8 @@ def sections(cfg: dict) -> list[tuple]:
         ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days", "iris"), RESTART, [
             F(("mouse_folder",), "Folder of the mice on the server",
               tip="It has a folder for each user, and in it one for each mouse. The same for all setups. Empty: the places, ROIs and reference "
-                  "images of the mice stay on this computer."),
+                  "images of the mice stay on this computer. A path without drive or server, like data/mice_dummy_server, is a dummy on this "
+                  "computer."),
             F(("mouse_folder_local",), "Folder on this computer",
               tip="Everything is written here first and then copied to the server"),
             F(("mouse_folder_keep_days",), "Delete on this computer when not used for", "int", lo=1, hi=3650, suffix=" days",
@@ -136,6 +137,10 @@ def sections(cfg: dict) -> list[tuple]:
         ("Laser", ("laser",), RESTART, [
             F(("laser", "name"), "Name"), F(("laser", "com_port"), "Serial port"),
             F(("laser", "wavelength_nm"), "Wavelength", "float", lo=0, hi=2000, decimals=0, suffix=" nm"),
+            F(("laser", "shutter_open_ms"), "Shutter: opening time", "float", lo=0, hi=1000, suffix=" ms",
+              tip="Only for a laser whose TTL line moves a shutter: from the edge of the TTL until the light is full"),
+            F(("laser", "shutter_close_ms"), "Shutter: closing time", "float", lo=0, hi=1000, suffix=" ms",
+              tip="From the edge of the TTL until the light is gone"),
             F(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW")]),
         ("Z series", ("zseries",), LIVE, [
             F(("zseries", "settle_frames"), "Frames left out after each move", "int", lo=1, hi=1000)]),

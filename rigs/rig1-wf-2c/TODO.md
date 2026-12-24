@@ -7,6 +7,9 @@ Two pco.edge 4.2 CL, LED 470 and LED 565, NI board. The software was built for t
 Decided on 24 December 2026: the LEDs leave the Arduino for the NI board, and LED 565 (Solis 565D) takes the line of the 561 nm laser
 shutter. The lines of LED 470 and of the camera triggers are a proposal.
 
+The 561 nm laser is in `devices/cobolt-561.yaml`, in case it comes back: its power goes over a COM port, and its physical shutter needs a
+TTL line of its own. Measure the opening and closing time of the shutter and enter them (`laser.shutter_open_ms`, `shutter_close_ms`).
+
 | Line | Now | Planned (`rig.yaml`) |
 |---|---|---|
 | Dev1/port0/line0 | output, start signal of a recording (`loSt.trigger_line`) | pyRIS start trigger out: the same signal, sent by pyRIS |

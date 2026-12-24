@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from .laser import shortest_pulse_us, shutter_ms
 from .savefile import write_text
 
 SHAPES = ("point", "circle", "rect")
@@ -199,7 +200,11 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
     limit = float(galvo_cfg["limit_v"])
     park = tuple(float(v) for v in galvo_cfg["park_v"])
     max_mw = float(laser_cfg["max_power_mw"])
-    min_pulse = max(1, int(round(float(laser_cfg.get("min_pulse_us", 20)) * 1e-6 * rate_hz)))
+    try:
+        min_pulse = max(1, int(round(shortest_pulse_us(laser_cfg) * 1e-6 * rate_hz)))
+        fading = int(np.ceil(shutter_ms(laser_cfg)[1] * 1e-3 * rate_hz))  # light after the TTL has fallen: the mirrors wait
+    except ValueError as error:
+        return PulseTable.empty(), [str(error)]
     analog = laser_cfg.get("power_control", "usb") == "analog"
 
     on, off, gt, gv, pt, pp, log = [], [], [], [], [], [], []
@@ -234,10 +239,14 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
         if plen < min_pulse:
             errors.append(f"{tag}: pulse {ev.pulse_ms} ms is shorter than the laser allows.")
             continue
-        if ev.n_pulses > 1 and plen + settle > period:
-            errors.append(f"{tag}: pulse {ev.pulse_ms} ms does not fit a {ev.freq_hz} Hz train with galvo settle time.")
+        if ev.n_pulses > 1 and plen + fading + settle > period:
+            errors.append(f"{tag}: pulse {ev.pulse_ms} ms does not fit a {ev.freq_hz} Hz train with galvo settle time"
+                          f"{' and the closing of the shutter' if fading else ''}.")
             continue
         n = len(pts_px)
+        if n > 1 and fading:
+            errors.append(f"{tag}: the shutter of this laser is too slow to go dark between {n} points. Use one point for each event.")
+            continue
         if n == 1:
             dwell = plen
         elif ev.dwell_us > 0:
@@ -287,6 +296,7 @@ def expand(plan: OptoPlan, calibration, rate_hz: float, galvo_cfg: dict, laser_c
                         t = seg_off
                         i += 1
                 last_end = pe
+            last_end += fading
             gt.append(last_end + 1)
             gv.append(park)
             spans.append((first - settle, last_end + 1, tag))

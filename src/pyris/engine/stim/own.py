@@ -19,20 +19,20 @@ BOARD_V = 10.0  # no analog output of the boards gives more
 OUTPUTS = {"digital": "Digital (TTL)", "analog": "Analog (volts)"}
 
 
-def _biphasic(n):
+def _biphasic(i, n):
     half = n // 2  # both phases are equally long, whatever the number of samples
-    return np.concatenate([np.ones(half), np.zeros(n - 2 * half), -np.ones(half)])
+    return np.where(i < half, 1.0, np.where(i >= n - half, -1.0, 0.0))
 
 
-# name for the page, wave of n samples from -1 to 1. 0 V is before and after each pulse
+# name for the page, samples i of a wave of n samples from -1 to 1. 0 V is before and after each pulse
 SHAPES = {
-    "square": ("Square", lambda n: np.ones(n)),
+    "square": ("Square", lambda i, n: np.ones(len(i))),
     "biphasic": ("Biphasic", _biphasic),
-    "sine": ("Sine", lambda n: np.sin(2 * np.pi * np.arange(n) / n)),
-    "raised_sine": ("Sine, one side", lambda n: (1 - np.cos(2 * np.pi * np.arange(n) / n)) / 2),
-    "triangle": ("Triangle", lambda n: 1 - np.abs(2 * (np.arange(n) + 0.5) / n - 1)),
-    "ramp_up": ("Ramp up", lambda n: (np.arange(n) + 1) / n),
-    "ramp_down": ("Ramp down", lambda n: 1 - np.arange(n) / n)}
+    "sine": ("Sine", lambda i, n: np.sin(2 * np.pi * i / n)),
+    "raised_sine": ("Sine, one side", lambda i, n: (1 - np.cos(2 * np.pi * i / n)) / 2),
+    "triangle": ("Triangle", lambda i, n: 1 - np.abs(2 * (i + 0.5) / n - 1)),
+    "ramp_up": ("Ramp up", lambda i, n: (i + 1) / n),
+    "ramp_down": ("Ramp down", lambda i, n: 1 - i / n)}
 BOTH_SIDES = ("biphasic", "sine")
 SMOOTH = {"sine": 20, "raised_sine": 20, "triangle": 20, "ramp_up": 10, "ramp_down": 10, "biphasic": 2}  # samples that such a pulse needs
 
@@ -42,9 +42,9 @@ FIELDS = (Field("start_delay_s", "Pause before", " s", tip="From the end of the 
           *PULSES[1:])
 
 
-def wave(shape: str, volts: float, n: int) -> np.ndarray:
-    """The volts of one pulse, sample by sample."""
-    return volts * SHAPES[shape][1](n)
+def wave(shape: str, volts: float, n: int, first: int = 0, last: int | None = None) -> np.ndarray:
+    """The volts of one pulse of n samples, sample by sample, or of a part of it (without `last`)."""
+    return volts * SHAPES[shape][1](np.arange(first, n if last is None else last), n)
 
 
 class OwnModule(Module):

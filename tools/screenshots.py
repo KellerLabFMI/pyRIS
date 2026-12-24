@@ -896,6 +896,9 @@ def auxrec(shots: Path) -> None:
         w.folder_edit.setText("D:/RawData")  # shown only
         pump(0.3)
         w.grab().save(str(shots / "auxrec_record.png"))
+        w.nav.setCurrentRow(1)
+        pump(0.5)
+        w.grab().save(str(shots / "auxrec_channels.png"))
     finally:
         w._may_close = True
         w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
@@ -1126,6 +1129,12 @@ def stim(shots: Path) -> None:
         w.stim.select("tms")
         pump(6)  # the top bar has its first numbers after a few seconds
         w.grab().save(str(shots / "stim.png"))
+        from pyris.gui.stim_timing import Requirements
+        box = Requirements(s, "tms", 10.0, True, w)
+        box.show()
+        pump(0.5)
+        box.grab().save(str(shots / "stim_timing.png"))
+        box.close()
         for key in ("ect", "tms"):
             s.use(key, False)
         s.use("photoconversion", True)

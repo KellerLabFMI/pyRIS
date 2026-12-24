@@ -19,12 +19,17 @@ this list is done.
 - [ ] The same shutter signal recorded by AuxRec and by pyRIS: same channels, same values in volts, 1 s before and after
 - [ ] The stack ID is that of the leader, for several recordings in a row, and for one with several files
 - [ ] Leader not reachable (network cable out): the recording is kept as `aux_...`, with a message
+- [ ] Channels page: is the highest sampling rate that of the board's data sheet, divided by the number of channels?
 - [ ] callioPY and calliope read the files (`load_lvd`, `parse_ach`, `load_exp`)
 
 **Stimulation (Stim page)**
 
 The pulses are played by Dev2 and started by the start trigger. The driver (`drivers/pulse_out/ni.py`) has not run on a board.
 
+- [ ] Which NI board is Dev2? For pulses on port0 it needs a clock of its own for digital lines (X Series, 63xx). *Requirements and limits…* on the Stim page asks the board. Without
+      it only the analog outputs can give pulses
+- [ ] Steps of 10 µs, with an oscilloscope: a pulse of 10 µs, the delay from the start trigger to the first pulse, and a pattern longer than 20 s (it is loaded in pieces): no gap, nothing twice
+- [ ] The same while the recorder saves all channels: neither the recording nor the pulses may suffer
 - [ ] Photoconversion: `Dev2/port0/line7` (`ccls.trigger_line` in GK_RIG04.ini). Is it free, and is a laser connected to it?
 - [ ] Photoconversion: which laser is on this line, is it 405 nm, does its TTL input switch it, and how many mW reach the brain? In the lab's paper
       (O'Toole, Oyibo and Keller 2023): 405 nm, 100 mW, spot of 3 mm, 1 s of light. pyRIS does not set the power

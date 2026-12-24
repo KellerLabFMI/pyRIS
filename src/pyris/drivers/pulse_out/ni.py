@@ -1,31 +1,55 @@
 """Stimulation lines of an NI board (nidaqmx), started by its trigger input and timed by its clock.
 
-Digital lines of port0 and analog outputs (0 or 5 V, or the waves of the function generator) of the same board are two parts of it, which start with the same edge. The auxiliary
-recorder samples its inputs on the board at the same time, so nothing here may reset the device.
+Digital lines of port0 and analog outputs (0 or 5 V, or the waves of the function generator) of the same board are two parts of it, which start with
+the same edge. The auxiliary recorder samples its inputs on the board at the same time, so nothing here may reset the device.
 
-Not yet run on a board. CHECK there with an oscilloscope: first pulse after the start trigger, all lines low after the last pulse, after
-Stop and when the program is closed. The VR controller plays with the clock of the analog outputs as well: an ao line of the same
+The board plays from a buffer of BUFFER_S, which is full before the start trigger. A thread refills it if the pattern is longer. Nothing is ever played
+twice: a board that runs dry stops and holds its last sample. The pieces end between two pulses wherever that is possible, so its lines are low then; the
+thread sees it, sets them low in any case, and problem() says so.
+
+The digital lines need a clock of their own that a trigger input can start. NI X Series boards (63xx) have one; M Series (62xx) and older ones do not,
+https://www.ni.com/en/support/documentation/supplemental/16/major-differences-between-e-series--m-series--and-x-series-ni-da.html; their analog outputs do.
+
+Not yet run on a board. CHECK there with an oscilloscope: first pulse after the start trigger, a pattern longer than BUFFER_S, all lines low after the
+last pulse, after Stop and when the program is closed. The VR controller plays with the clock of the analog outputs as well: an ao line of the same
 board cannot be used while it does.
 """
 
 from __future__ import annotations
 
+import threading
+from dataclasses import dataclass
+
 import numpy as np
 
-from ...engine.auxrec.pulse_out import PulseOut, split_line
+from ...engine.auxrec.pulse_out import PulseOut, is_digital, split_line
 from ...engine.device import Wire
 from ...engine.stim.own import BOARD_V
+from ...engine.stim.precision import BoardLimits
+
+
+@dataclass
+class Supply:
+    """What one part of the board still gets."""
+    task: object
+    plays: list
+    digital: bool
+    total: int
+    sent: int = 0
 
 
 class NiPulseOut(PulseOut):
     driver, title = "ni", "NI board"
     wiring = (Wire("pulse_out.start_in", "Input of the start trigger", "terminal", full=True),)
-    note = "The lines of the stimulation are entered on the Stim page, each with its module. They are on the board that gets the start trigger."
+    note = "The lines of the stimulation are entered on the Stimulation page, each with its module. They are on the board that gets the start trigger."
+    BUFFER_S, PIECE_S = 20.0, 1.0
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
-        self._tasks: list = []
+        self._supplies: list[Supply] = []
         self._lines: tuple = ([], [])  # digital, analog: those that were used
+        self._thread, self._halt = None, threading.Event()
+        self._problem, self._given = "", 0
 
     def open(self) -> str:
         import nidaqmx
@@ -38,6 +62,23 @@ class NiPulseOut(PulseOut):
         self.check_identity(product)
         self.label = f"NI {product} ({dev})"
         return self.label
+
+    def limits(self) -> BoardLimits:
+        from nidaqmx.constants import TriggerUsage
+        from nidaqmx.system import Device, PhysicalChannel
+        name = self.start_in.strip("/").split("/")[0]
+        board, port = Device(name), PhysicalChannel(f"{name}/port0")
+
+        def ask(what, otherwise):
+            try:
+                return what()
+            except Exception:  # the driver has no such property for a board that cannot do it
+                return otherwise
+        start = TriggerUsage.START
+        digital = ask(lambda: port.do_samp_clk_supported and start in board.do_trig_usage, False)
+        analog = ask(lambda: board.ao_samp_clk_supported and start in board.ao_trig_usage, False)
+        return BoardLimits(self.label, float(ask(lambda: board.do_max_rate, 0.0)) if digital else 0.0, float(ask(lambda: board.ao_max_rate, 0.0)) if analog else 0.0,
+                           int(ask(lambda: port.do_port_width, 0)), int(ask(lambda: len(board.ao_physical_chans), 0)))
 
     def _digital(self, lines):
         from nidaqmx.constants import LineGrouping
@@ -61,51 +102,105 @@ class NiPulseOut(PulseOut):
         return task
 
     def load(self, plays, at_once=False) -> None:
-        from nidaqmx.constants import AcquisitionType, Edge
+        from nidaqmx.constants import AcquisitionType, Edge, RegenerationMode
         self.end()
-        digital = [i for i, p in enumerate(plays) if split_line(p.line)[1].startswith("port")]
-        analog = [i for i in range(len(plays)) if i not in digital]
-        used = [plays[i].line for i in digital], [plays[i].line for i in analog]
-        self._lines = tuple(list(dict.fromkeys([*old, *new])) for old, new in zip(self._lines, used))
+        parts = {True: [p for p in plays if is_digital(p.line)], False: [p for p in plays if not is_digital(p.line)]}
+        self._lines = tuple(list(dict.fromkeys([*old, *(p.line for p in parts[d])])) for old, d in zip(self._lines, (True, False)))
         self._low()
-        data = self.samples(plays)
+        total = self.length(plays)
+        buffer = total if at_once else min(total, round(self.BUFFER_S * self.rate))  # fire() plays the same buffer again and again
         try:
-            for rows, make in ((digital, self._digital), (analog, self._analog)):
-                if rows:
-                    task = make([plays[i].line for i in rows])
-                    self._tasks.append(task)
-                    task.timing.cfg_samp_clk_timing(self.rate, sample_mode=AcquisitionType.FINITE, samps_per_chan=data.shape[1])
-                    if not at_once:
-                        task.triggers.start_trigger.cfg_dig_edge_start_trig(self.start_in, Edge.RISING)
-                    elif rows is digital and analog:  # started by software, the digital lines together with the analog ones
-                        device = split_line(plays[rows[0]].line)[0]
-                        task.triggers.start_trigger.cfg_dig_edge_start_trig(f"/{device}/ao/StartTrigger", Edge.RISING)
-                    values = data[rows] if rows is digital else np.stack([self.volts(plays[i], data.shape[1]) for i in rows])
-                    task.write(values if len(rows) > 1 else values[0], auto_start=False)
-            if any(abs(float(t.timing.samp_clk_rate) - self.rate) > 1e-6 * self.rate for t in self._tasks):
-                raise RuntimeError(f"the board cannot give {self.rate:g} samples per second.")
+            for digital, make in ((True, self._digital), (False, self._analog)):
+                its = parts[digital]
+                if not its:
+                    continue
+                task = make([p.line for p in its])
+                self._supplies.append(Supply(task, its, digital, total))
+                task.timing.cfg_samp_clk_timing(self.rate, sample_mode=AcquisitionType.FINITE, samps_per_chan=total)
+                if abs(float(task.timing.samp_clk_rate) - self.rate) > 1e-6 * self.rate:
+                    raise RuntimeError(f"the board cannot give {self.rate:g} samples per second.")
+                task.out_stream.output_buf_size = buffer
+                if buffer < total:
+                    task.out_stream.regen_mode = RegenerationMode.DONT_ALLOW_REGENERATION
+                if not at_once:
+                    task.triggers.start_trigger.cfg_dig_edge_start_trig(self.start_in, Edge.RISING)
+                elif digital and parts[False]:  # started by software, the digital lines together with the analog ones
+                    task.triggers.start_trigger.cfg_dig_edge_start_trig(f"/{split_line(its[0].line)[0]}/ao/StartTrigger", Edge.RISING)
+            for s in self._supplies:
+                while self._send(s, buffer - s.sent):
+                    pass
             if not at_once:
-                for task in self._tasks:
-                    task.start()
+                for s in self._supplies:
+                    s.task.start()
         except Exception:
             self.end()
             raise
+        if not at_once:
+            self._halt = threading.Event()
+            self._thread = threading.Thread(target=self._keep_supplied, args=(self._halt,), name="pulses", daemon=True)
+            self._thread.start()
+
+    def _send(self, s: Supply, room: int) -> bool:
+        """Give the board the next piece. False: all is given, or there is no room for a piece."""
+        left = s.total - s.sent
+        n = min(left, max(2, round(self.PIECE_S * self.rate)))
+        if n == 0 or room < n:
+            return False
+        high = self.samples(s.plays, s.sent, n)
+        if n < left:
+            n = self.whole(high)
+        values = high[:, :n] if s.digital else np.stack([self.volts(p, n, s.sent) for p in s.plays])
+        s.task.write(values if len(s.plays) > 1 else values[0], auto_start=False, timeout=10.0)
+        s.sent += n
+        return True
+
+    def _keep_supplied(self, halt) -> None:
+        """In a thread of its own, until the pulses are over or something fails."""
+        supplies = self._supplies
+        try:
+            while not halt.wait(self.PIECE_S / 4):
+                for s in supplies:
+                    while not halt.is_set() and self._send(s, int(s.task.out_stream.space_avail)):
+                        pass
+                if all([s.task.is_task_done() for s in supplies]):  # raises if the board has stopped with an error
+                    return
+        except Exception as error:
+            if halt.is_set():
+                return
+            self._given = min(s.sent for s in supplies)  # at most
+            problem = f"the board has stopped before the pulses were over: {error}"
+            try:
+                self._stop()
+            except Exception as again:
+                problem += f" Its lines may be high: {again}. Switch the stimulator off."
+            self._problem = problem
 
     def fire(self) -> None:
-        for task in self._tasks:
-            task.stop()  # over since the last call; the samples stay in the board's buffer
-        for task in self._tasks:  # digital first: it waits for the analog one
-            task.start()
+        for s in self._supplies:
+            s.task.stop()  # over since the last call; the samples stay in the board's buffer
+        for s in self._supplies:  # digital first: it waits for the analog one
+            s.task.start()
+
+    def problem(self) -> str:
+        return self._problem
 
     def played(self) -> int:
-        return max((int(t.out_stream.total_samp_per_chan_generated) for t in self._tasks), default=0)
+        return max((int(s.task.out_stream.total_samp_per_chan_generated) for s in list(self._supplies)), default=self._given)
 
     def end(self) -> None:
-        tasks, self._tasks = self._tasks, []
+        self._halt.set()
+        thread, self._thread = self._thread, None
+        if thread is not None:
+            thread.join(timeout=15)
+        self._problem, self._given = "", 0
+        self._stop()
+
+    def _stop(self) -> None:
+        supplies, self._supplies = self._supplies, []
         failed = []
-        for task in tasks:
+        for s in supplies:
             try:
-                task.close()
+                s.task.close()
             except Exception as error:
                 failed.append(error)
         self._low()

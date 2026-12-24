@@ -20,10 +20,11 @@ WORDS = {
     "connect_devices": "Devices: connecting those that are missing",
     "connect": "Board: connecting",
     "listen": "Acquisition: listening for the shutter signal",
+    "lights_on": None,  # photometry: it says itself what is lit
+    "lights_off": None,
     "record": "Recording: start",
     "end_recording": "Recording: end",
     "set_seal": "Seal test: {on:on|off}",
-    "start_protocol": "Protocol: start",
     "stop_protocol": "Protocol: stop",
     "give": "By hand: {rule}",
     "learn": "Spike sorting: units of {detector} are learned again",

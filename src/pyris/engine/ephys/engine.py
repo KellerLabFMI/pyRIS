@@ -935,6 +935,7 @@ class EphysEngine(StartsUp):
                            "sweep": (len(volts) - 1) // sweeps}
             wait = float(p["start_after_s"]) if p["start"] == "recording" else None
             self._ask("protocol", volts, f"{p['shape']}, {sweeps} sweeps", wait, pulses(p, self.rate))
+            self._msg(f"Protocol {'started' if wait is None else 'starts with the next recording'}: {p['shape']}, {sweeps} sweeps.")
 
     def stop_protocol(self) -> None:
         if self.listening:

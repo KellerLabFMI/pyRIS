@@ -1,0 +1,10 @@
+name: "Lick detector"
+what: "High while the tongue touches the spout"
+kind: signal
+entry:
+  channels:
+    name: "Lick"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0 5]"
+    key: "[zero,lick]"
+    description: "Output of the lick detector, high is closed circuit, low open"

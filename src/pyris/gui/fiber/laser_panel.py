@@ -16,9 +16,11 @@ STEPS = 200  # of the slider
 
 class LaserPanel(theme.Panel):
     problem = QtCore.Signal(str)
+    choice_wanted = QtCore.Signal()
 
     def __init__(self, engine):
-        super().__init__(f"Laser · {laser_label(engine.cfg)}")
+        name = laser_label(engine.cfg)
+        super().__init__(f"Laser · {name}" if name != "Laser" else name)
         self.engine = engine
         self.state = theme.Status(short=True)
         self.body.addWidget(self.state)
@@ -30,7 +32,8 @@ class LaserPanel(theme.Panel):
         self.park_btn.setIcon(theme.own_icon("letter-circle-p"))
         self.park_btn.setToolTip("Send the mirrors to the park position")
         self.park_btn.clicked.connect(lambda _=False: self._do(self.engine.park))
-        self.body.addLayout(theme.side_by_side(self.light_btn, self.park_btn))
+        self.choose_btn = theme.icon_button("gear", "Choose another laser. Opens Settings", self.choice_wanted.emit, own=False)
+        self.body.addLayout(theme.side_by_side(self.light_btn, self.park_btn, (self.choose_btn, 0)))
         self.slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self.slider.setRange(0, STEPS)
         self.slider.setAccessibleName("Laser power")

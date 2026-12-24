@@ -139,6 +139,9 @@ DEFAULTS: dict = {
         "com_port": "",
         "max_power_mw": 50.0,
         "min_pulse_us": 20,
+        "switched_by": "modulation",  # what its TTL line does: modulation | shutter (in the beam, see engine/laser.py)
+        "shutter_open_ms": 0.0,  # from the edge of the TTL until the light is full; 0: not measured
+        "shutter_close_ms": 0.0,  # until it is gone
     },
     "acquisition": {
         # separate: one channel per camera | single: one camera + one LED |
@@ -287,6 +290,9 @@ def defaults(engine: str) -> dict:
     if engine == "fiber":
         from .fiber.settings import FIBER
         return FIBER
+    if engine == "photometry":
+        from .photometry.settings import PHOTOMETRY
+        return PHOTOMETRY
     return DEFAULTS
 
 
@@ -373,6 +379,8 @@ def read_rig(path: Path) -> dict:
             cfg["optics_file"] = _short(path.with_name("optics.yaml"))
         if "calibration" in cfg and "file" not in (data.get("calibration") or {}):
             cfg["calibration"]["file"] = _short(path.with_name("galvo_calibration.yaml"))
+        if "calibration_file" in cfg.get("ball", {}) and "calibration_file" not in (data.get("ball") or {}):
+            cfg["ball"]["calibration_file"] = _short(path.with_name("ball_calibration.yaml"))
     return cfg
 
 
@@ -407,7 +415,7 @@ def load_config(path: str | Path | None = None, session: bool = True) -> dict:
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
                 "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop",
-                "fiber")
+                "fiber", "photometry")
 
 
 SESSION_KEYS += ("save_folders",)  # of the sources with a folder of their own, see files.raw_folder

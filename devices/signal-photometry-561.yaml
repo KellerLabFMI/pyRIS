@@ -1,0 +1,10 @@
+name: "Copy of the 561 nm photometry laser"
+what: "When the 561 nm laser of the fibre photometry was on"
+kind: signal
+entry:
+  channels:
+    name: "Laser561"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0 5]"
+    key: "[off,on]"
+    description: "561 nm OBIS digital modulation command (PinkyCaMP excitation)"

@@ -21,11 +21,19 @@ POINTS = 60  # of one pulse in a plot
 HEADERS = ("Step", "Begin", "Shape", "Volts", "Pulses", "End")
 
 
+class ShortNumber(QtWidgets.QDoubleSpinBox):
+    """Takes 10 µs of a time in seconds, but shows a third zero at most: 2.000 s, 2.00015 s."""
+
+    def textFromValue(self, value: float) -> str:
+        text = super().textFromValue(value)
+        return text[:len(text) - max(0, self.decimals() - 3)] + text[len(text) - max(0, self.decimals() - 3):].rstrip("0")
+
+
 def number_box(f):
     """The box for a Field of engine/stim/base.py that is a number."""
-    box = QtWidgets.QSpinBox() if f.decimals == 0 else QtWidgets.QDoubleSpinBox()
+    box = QtWidgets.QSpinBox() if f.decimals == 0 else ShortNumber()
     if f.decimals:
-        box.setDecimals(f.decimals)
+        box.setDecimals(5 if f.suffix == " s" else f.decimals)
     box.setRange(int(f.lo) if f.decimals == 0 else f.lo, int(f.hi) if f.decimals == 0 else f.hi)
     box.setSuffix(f.suffix)
     box.setToolTip(f.tip)

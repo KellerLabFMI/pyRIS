@@ -55,7 +55,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         *(_patch_sections() if kind(cfg) == "patch" else _electrode_sections(cfg)),
-        ("Closed loop", ("closed_loop",), "The same field is on the page ePhys, beside the rules.", [
+        ("Closed loop", ("closed_loop",), "The same field is on the page Electrophysiology, beside the rules.", [
             F(("closed_loop", "latency_ms"), "Acceptable delay", "float", lo=0.01, hi=1000, decimals=2, suffix=" ms",
               tip=f"{ACCEPTABLE}. The shortest possible is {LOWEST_MS:g} ms")]),
         _manipulator_section(),

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 from pyris.engine.config import REPO_ROOT, load_config
 from pyris.engine.fiber import fiberfile
@@ -15,7 +16,7 @@ from pyris.engine.playback import Movie, Recording, find_recordings
 
 @pytest.fixture
 def window(tmp_path, monkeypatch, request):
-    """param: settings of the board that are different."""
+    """param: settings of the board that are different, or the name of another laser."""
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6 import QtWidgets
 
@@ -35,7 +36,11 @@ def window(tmp_path, monkeypatch, request):
     cfg["fiber"].update(sets_folder=str(tmp_path / "sets"), protocols_folder=str(tmp_path / "protocols"))
     cfg["fiber"]["scan"].update(points=12, half_width_v=0.6, fine_points=0)
     cfg["fiber"]["aligned"].update(frames_before=10, frames_after=20)
-    cfg["board"].update(getattr(request, "param", {}))
+    param = getattr(request, "param", {})
+    if isinstance(param, str):
+        cfg["hardware"]["laser"] = param
+    else:
+        cfg["board"].update(param)
     w = FiberWindow(FiberEngine(cfg))
     w.resize(1920, 1010)  # a maximised window on 1920 x 1080, less title and task bar
     w.show()
@@ -142,7 +147,7 @@ def test_opto_is_left_out_on_the_stim_page(window):
     w.stim.use_btns["opto"].click()
     w.pump(0.3)
     assert not w.protocol_page.isEnabled() and not w.duration.isHidden() and "left out" in w.protocol_words.text()
-    with pytest.raises(RuntimeError, match="Stim page"):
+    with pytest.raises(RuntimeError, match="Stimulation page"):
         e.start_protocol(w.protocol_page.read())
     w.duration.setValue(0.4)
     w._record()
@@ -221,3 +226,23 @@ def test_the_laser_panel_says_which_laser_it_is(window):
     titles = [t.text() for t in window.laser_panel.findChildren(QtWidgets.QLabel) if t.property("kind") == "panel-title"]
     assert titles == ["Laser · Coherent OBIS 473 nm"]
     assert window.optics.laser_nm.value() == 473  # also in the example that is shown until the filters are entered
+
+
+def test_another_laser_is_chosen_from_its_panel(window, tmp_path):
+    w = window
+    w.laser_panel.choose_btn.click()
+    assert w.PAGES[w.nav.currentRow()] == "Settings" and w.settings._current()[0] == "General"
+    laser = next(f.widget for f in w.settings._current()[3] if f.path == ("hardware", "laser"))
+    assert laser.currentData() == "obis-473" and laser.isEnabled()
+    laser.setCurrentIndex(laser.findData("obis-637"))
+    w.settings.apply()
+    saved = yaml.safe_load((tmp_path / "settings.yaml").read_text())
+    assert saved["hardware"]["laser"] == "obis-637"
+    assert saved["laser"]["name"] == "" and saved["laser"]["wavelength_nm"] is None  # nothing of the 473 nm laser
+    assert w.engine.cfg["laser"]["wavelength_nm"] == 473  # the running program keeps its laser
+
+
+@pytest.mark.parametrize("window, title", [("obis-637", "Laser · OBIS 637 nm"), ("ttl-laser", "Laser")], indirect=["window"])
+def test_the_chosen_laser_is_the_one_that_is_named(window, title):
+    from PySide6 import QtWidgets
+    assert title in [t.text() for t in window.laser_panel.findChildren(QtWidgets.QLabel) if t.property("kind") == "panel-title"]

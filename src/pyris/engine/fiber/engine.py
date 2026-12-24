@@ -255,7 +255,7 @@ class FiberEngine(Engine):
         """Recording with the stimulation of this protocol, for as long as it takes."""
         self._require_idle()
         if not self.stim.uses("opto"):
-            raise RuntimeError("Opto is left out of this experiment on the Stim page. Use it there, or choose no protocol.")
+            raise RuntimeError("Opto is left out of this experiment on the Stimulation page. Use it there, or choose no protocol.")
         problems = [x.text for x in self.protocol_problems(p) if x.is_error]
         if problems:
             raise ValueError("The protocol cannot run.\n" + "\n".join(problems))
@@ -371,7 +371,7 @@ class FiberEngine(Engine):
                     "experiment_recipe": {"frame_rate_hz": sched.fps, "exposure_ms": 1000 * sched.exposure_s, "rows": roi.height,
                                           "columns": roi.width, "pulse_ms": float(cfg["fiber"]["pulse_ms"]),
                                           "margin_ms": float(cfg["fiber"]["margin_ms"]),
-                                          "pulse_delay_ms": 1000 * stimulation.gap(sched, cfg["fiber"])[0] / sched.sample_rate_hz},
+                                          "pulse_delay_ms": 1000 * stimulation.gap(sched, cfg)[0] / sched.sample_rate_hz},
                     "settings": {k: v for k, v in cfg.items() if not k.startswith("_")},
                     "devices": {k: str(v) for k, v in (cfg.get("_devices") or {}).items()}}
         if "protocol" in job:
