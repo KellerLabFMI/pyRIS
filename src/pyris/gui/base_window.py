@@ -22,6 +22,7 @@ from ..engine.shutdown import Checklist
 from .detach import Detacher
 from .devices_page import StopDialog
 from .profile_dialog import ProfileDialog, ask_name
+from .session_page import details_on
 from .shutdown_panel import shut_down
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
 
@@ -389,6 +390,8 @@ class BaseWindow(QtWidgets.QMainWindow):
             self._problem(f"Profile {name} could not be saved: {error}")
             return False
         self.cfg["_profile"] = name
+        if hasattr(self, "session"):
+            self.session.use()  # the experimenter is that of the profile
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))
         self._show_profile()
         return True
@@ -434,6 +437,15 @@ class BaseWindow(QtWidgets.QMainWindow):
             return self._store_profile(name)
         self._profile_told = "Left as it was, as chosen"
         return box.clickedButton() is leave
+
+    # ------------------------------------------------------------------ session details, notes (Settings, Display)
+    def _show_details(self) -> None:
+        self.note_field.setVisible(details_on(self.cfg))
+        self.session.show_details()
+
+    def note(self) -> str:
+        """For the next recording. A note that is not shown is not saved."""
+        return self.notes.text() if details_on(self.cfg) else ""
 
     def may_close(self, recording_asked=False) -> bool:
         """Ask what has to be asked before closing. False: stay open."""

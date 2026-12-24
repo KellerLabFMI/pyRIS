@@ -406,7 +406,7 @@ do not apply to the mode are hidden. Long texts end in an ellipsis with the whol
 The timing diagram gives way first when height is short (`_SettingsColumn`, 130 down to 72 px) and is
 hidden while the schedule is refused. Below about 940 px window height the column can still scroll.
 
-Pages (gui/main_window.py): Acquire, Opto stimulation, Calibration, Optics, Session
+Pages (gui/main_window.py): Acquire, Opto stimulation, Calibration, Optics, Recordings
 (gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The
 intensity strip and Snapshot on Acquire use only the preview frames the
 display already gets; they never touch the camera queues or the files.
@@ -414,8 +414,12 @@ The channel ticks set `Engine.unsaved` (suffixes), which `start_recording` reads
 ticked. A camera of which nothing is saved (`job["shown"]`) runs as in the live view until the recording ends, and an error of it does
 not end the recording. A multiplexed camera with one unsaved channel writes the frames of the others (`record["saved"]`); the counters of
 all its frames are still checked for losses. `_acq.json` names what was not saved in `channels_not_recorded`. No channel ticked: refused. Engine messages carry a
-level (INFO, WARN, ERROR) for the Devices log. Session details (`session_info`) go into
-`_acq.json` under `session`. Settings writes changed sections to `settings.yaml` of the setup, merged
+level (INFO, WARN, ERROR) for the Devices log. The mouse ID of the Acquire page goes into
+`_acq.json` under `session`; it is empty at every start. Experimenter, project, experiment, state and notes (`session_info`) go there
+too when `display.session_details` is on; off (the default), the form and the note field are hidden, what was entered stays in the
+settings but is not saved with recordings, and the experimenter is the name of the open user profile (also in the stack ID files and
+the logs of PSF and laser power). A `_rois.json` whose mouse is missing or not the chosen one is loaded only after a warning; without a
+mouse ID it never offers the other recordings of its day, because they could be of another animal. Settings writes changed sections to `settings.yaml` of the setup, merged
 after `rig.yaml` and before `session.yaml` in `load_config`; device sections take effect
 after a restart because devices are opened at start.
 

@@ -1,7 +1,7 @@
 """The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
 
 Acquire: laser, detectors, acquisition, region and recording on the left; images, ROIs and traces in the middle; stage and
-saved locations on the right. Then Playback, Opto stimulation, Optics, PSF, Session, Devices and Settings.
+saved locations on the right. Then Playback, Opto stimulation, Optics, PSF, Recordings, Devices and Settings.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from ..base_window import BaseWindow
 from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..playback_page import PlaybackPage
-from ..session_page import SessionPage
+from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
@@ -39,7 +39,7 @@ from .settings import sections
 from .stage_panel import LocationsPanel, StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Laser power", "PSF", "Session", "Devices", "Settings")
+PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
 PAGE_ICONS = ("camera", "play", "lightning", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
@@ -226,7 +226,7 @@ class TwoPhotonWindow(BaseWindow):
         self.psf = PsfPage(engine, self._problem)
         self.psf.image.color_chosen.connect(self._color_chosen)
         self.psf.stage.origin_changed.connect(self.stage.origin_changed)
-        self.session = SessionPage(engine, mouse_field=False)
+        self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=sections(self.cfg), check=check_channels)
@@ -288,7 +288,9 @@ class TwoPhotonWindow(BaseWindow):
                                  "either way, and the images wait while the recording is behind. Can be changed during a "
                                  "recording.")
         self.live_rec.toggled.connect(self.engine.set_live_during_recording)
-        v.addLayout(theme.side_by_side((theme.form_field("Note", self.notes), 1), (self.live_rec, 0)))
+        self.note_field = theme.form_field("Note", self.notes)
+        self.note_field.setVisible(details_on(self.cfg))
+        v.addLayout(theme.side_by_side((self.note_field, 1), (self.live_rec, 0)))
         self.size_label = theme.ElidedLabel()
         v.addWidget(self.size_label)
         self.power_note = theme.Status(short=True)
@@ -416,6 +418,7 @@ class TwoPhotonWindow(BaseWindow):
         self._update_colors()
         self._update_flip()
         self.live_rec.setChecked(bool(self.cfg["display"]["live_during_recording"]))
+        self._show_details()
 
     def _update_flip(self):
         """All images of the PMTs mirrored alike, or none; no file changes."""
@@ -500,7 +503,7 @@ class TwoPhotonWindow(BaseWindow):
             self.sample_power.refresh()
         elif PAGES[i] == "PSF":
             self.psf.refresh()
-        elif PAGES[i] == "Session":
+        elif PAGES[i] == "Recordings":
             self.session.refresh()
         elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
             self.playback.look()
@@ -538,10 +541,10 @@ class TwoPhotonWindow(BaseWindow):
                     self.mouse.id.setFocus()
                     return
             if self.acq.across.isChecked():
-                self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.notes.text())  # _tick sees each recording begin
+                self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.note())  # _tick sees each recording begin
                 self._final = None
             else:
-                self._recording_started(self.engine.start_recording(self.notes.text()))
+                self._recording_started(self.engine.start_recording(self.note()))
         except Exception as error:
             if self.engine.state == "idle":
                 self.session.add_failed(str(error))

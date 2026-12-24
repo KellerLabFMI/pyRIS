@@ -172,7 +172,7 @@ DEFAULTS: dict = {
         "min_snr": 8.0,
         "model": "poly2",  # affine | poly2
     },
-    # Session page: saved into every recording's _acq.json
+    # Recordings page, if display.session_details is on: saved into every recording's _acq.json
     "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
     "display": {
@@ -180,6 +180,7 @@ DEFAULTS: dict = {
         "live_during_recording": True,  # update the images while recording (display copies only)
         "playback_after_recording": False,  # show the new recording on the Playback page when it has ended
         "page_names": False,  # page list on the left: names next to the icons, or icons only
+        "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "live_rate_hz": 10,  # at most, per channel while recording; lowered when the recording is behind
     },

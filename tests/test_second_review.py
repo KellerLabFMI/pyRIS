@@ -250,9 +250,11 @@ def test_no_nan_and_no_wrong_file_in_the_stimulation_plan(window, tmp_path, monk
 def test_a_session_that_cannot_be_kept_is_told(window, monkeypatch):  # noqa: F811
     s = window.session
     monkeypatch.setattr(window.engine, "save_settings", lambda: (_ for _ in ()).throw(OSError("disk full")))
-    s.mouse.setText("M-7")
+    window.cfg["display"]["session_details"] = True
+    window.mouse.id.setText("M-7")
+    s.project.setText("a project")
     s.save()
-    assert window.engine.session["mouse_id"] == "M-7" and "disk full" in s.current.text()
+    assert window.engine.session["mouse_id"] == "M-7" and window.engine.session["project"] == "a project" and "disk full" in s.current.text()
     monkeypatch.undo()
 
 

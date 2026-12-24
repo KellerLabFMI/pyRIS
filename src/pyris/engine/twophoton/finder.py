@@ -77,8 +77,8 @@ class Finder(StageJob):
         self.cancel()
         self.file = {**found, "path": Path(path)}
         self.result, self.error = None, ""
-        if self.anchor is not None and (self.anchor.key != self._key(found) or found.get("place") is not None):
-            self.anchor = None  # another mouse or day
+        if self.anchor is not None and (not self._key(found)[0] or self.anchor.key != self._key(found) or found.get("place") is not None):
+            self.anchor = None  # another mouse or day, or nobody knows which mouse
         self._others = self._other_files()
 
     @staticmethod
@@ -114,8 +114,8 @@ class Finder(StageJob):
     # ------------------------------------------------------------------ places of the file
     def _other_files(self) -> list:
         """Other recordings of the same mouse and day, in the same folder or in records_folder. (name, position)"""
-        if self.file.get("place") is not None:
-            return []
+        if self.file.get("place") is not None or not self._key(self.file)[0]:
+            return []  # without a mouse ID they could be of any mouse
         path, out = self.file["path"], []
         found = set(records_of_day(records_folder(self.e.cfg), datetime.date.fromisoformat(self.file["saved"][:10]), "*_rois.json"))
         if not path.is_relative_to(records_folder(self.e.cfg)):  # from before, beside its recording

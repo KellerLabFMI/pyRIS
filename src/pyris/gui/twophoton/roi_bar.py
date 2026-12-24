@@ -13,9 +13,9 @@ from labstyle import SIZE, icon, plot_pen
 
 from ...engine.files import records_folder
 from ...engine.playback import Region
-from ...engine.twophoton.rois import WINDOW_S, load_rois, region_dict
+from ...engine.twophoton.rois import WINDOW_S, load_rois, mouse_doubt, region_dict
 from .. import theme
-from ..regions import dragged, next_name, reshaped, shape_buttons
+from ..regions import dragged, go_on, next_name, reshaped, shape_buttons
 
 
 class RoiBar(QtWidgets.QWidget):
@@ -198,6 +198,10 @@ class RoiBar(QtWidgets.QWidget):
                                  f"{full[0]} x {full[1]}. The ROIs were not loaded.")
         except ValueError as error:
             return self.problem(str(error))
+        doubt = mouse_doubt(Path(path).name, found["stage"].get("mouse", ""), self.engine.session.get("mouse_id", ""))
+        if doubt and not go_on(self, "Mouse of the ROIs", f"{doubt}\n\nIts ROIs, reference image and stage positions may be of another animal. "
+                               "Load them anyway?", "Load anyway"):
+            return
         self._use(found, path)
         self.stage_at = (found["stage"].get("position") or None)
         self.flash(f"{len(found['regions'])} ROIs loaded from {Path(path).name}.")
@@ -261,6 +265,9 @@ class RoiBar(QtWidgets.QWidget):
     def _save(self):
         if self.engine.mouse.mouse:
             return self._save_place()
+        if not self.engine.session.get("mouse_id") and not go_on(
+                self, "No mouse", "No mouse is chosen, so the file will not say of which mouse these ROIs are. Save them anyway?", "Save anyway"):
+            return
         images = {}
         for p in self.panels:
             if p.live is not None:

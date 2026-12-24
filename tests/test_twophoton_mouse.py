@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import yaml
 from test_mousefolder import iris_list
-from test_twophoton_engine import e_folder, light, make
+from test_twophoton_engine import about, e_folder, light, make
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -134,7 +134,7 @@ def test_the_places_of_a_mouse_from_one_day_to_the_next(start, tmp_path):
     e.start_recording()
     e.wait_idle(20)
     assert b.kept["site_id"] == 1  # the first stack ID that was recorded here
-    assert load_rois(next(e_folder(e).glob("*_rois.json")))["stage"]["mouse"] == MOUSE
+    assert load_rois(next(about(e).glob("*_rois.json")))["stage"]["mouse"] == MOUSE
     e.shutdown()
     [first] = files(tmp_path)  # all on the server, in one file for the session
     d = json.loads(first.read_text(encoding="utf-8"))
@@ -295,7 +295,7 @@ def test_places_saved_before_the_mouse_and_lists_of_iris(start, tmp_path):
     assert e.mouse.hold and origin.kept["origin"] and origin.kept["reference"].keys() == {"ch525"} and a.kept["from_iris"] == "261113"
     to(e, x=70.0, y=0.0)
     show(e, origin)
-    assert e.finder.reference is None  # only one channel: by eye
+    assert len(e.finder.reference.images) == 1  # a list of Iris has only one channel
     e.finder.here_it_is()
     assert not e.mouse.hold and a.at["x"] == pytest.approx(29.5) and origin.at["x"] == pytest.approx(70)
     e.mouse.folders.send()
@@ -345,7 +345,7 @@ def test_window(start, app, monkeypatch, tmp_path):
         wait(lambda: w.mouse._work is None)
     try:
         wait(lambda: e.state == "idle")
-        assert e.session["mouse_id"] == "" and w.mouse.id.text() == "" and not w.session.mouse.isVisibleTo(w)
+        assert e.session["mouse_id"] == "" and w.mouse.id.text() == ""
         w.locations.save.click()
         enter("me_261224_020")
         assert len(asked) == len(said) == 1 and e.session["mouse_id"] == MOUSE == w.mouse.id.text() and e.mouse.user == USER

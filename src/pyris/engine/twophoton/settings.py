@@ -232,6 +232,7 @@ TWOPHOTON: dict = {
         "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour
         "playback_after_recording": False,
         "page_names": False,
+        "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "live_rate_hz": 10,
         "trace": "dff",  # dff | mean

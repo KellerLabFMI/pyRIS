@@ -27,7 +27,7 @@ from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
-from .session_page import SessionPage
+from .session_page import MouseField, SessionPage, details_on
 from .settings_page import SettingsPage
 from labstyle import SIZE, icon, plot_pen
 
@@ -40,7 +40,7 @@ MODE_LABELS = {"simultaneous": "Simultaneous",
                "sequential": "Sequential (LED from before the first row to after the last)"}
 LED_COLORS = theme.SET2
 PAGE_ICONS = ("camera", "play", "lightning", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "Playback", "Opto stimulation", "Calibration", "Optics", "Session", "Devices", "Settings")
+PAGES = ("Acquire", "Playback", "Opto stimulation", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -228,6 +228,7 @@ class MainWindow(BaseWindow):
     def _display_settings_changed(self):
         self._update_colors()
         self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
+        self._show_details()
 
     def _storage_settings_changed(self):
         self._show_compression()
@@ -260,7 +261,7 @@ class MainWindow(BaseWindow):
         if PAGES[i] == "Devices":
             self.devices.update_status()
             self.devices.update_log()
-        elif PAGES[i] == "Session":
+        elif PAGES[i] == "Recordings":
             self.session.refresh()
         elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
             self.playback.look()
@@ -469,7 +470,15 @@ class MainWindow(BaseWindow):
         self.notes = QtWidgets.QLineEdit()
         self.notes.setPlaceholderText("saved with it")
         self.notes.setToolTip("A note that is saved with this recording")
-        v.addLayout(theme.side_by_side(theme.form_field("Duration", self.duration), theme.form_field("Note", self.notes)))
+        self.mouse = MouseField(self.engine)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        for w in (theme.form_field("Duration", self.duration), self.mouse):
+            row.addWidget(w, 1, QtCore.Qt.AlignmentFlag.AlignTop)  # a message under the mouse ID leaves the inputs in line
+        v.addLayout(row)
+        self.note_field = theme.form_field("Note", self.notes)
+        self.note_field.setVisible(details_on(self.cfg))
+        v.addWidget(self.note_field)
         self.size_label = theme.ElidedLabel()
         v.addWidget(self.size_label)
         self.compression_note = theme.Status(short=True)
@@ -867,7 +876,7 @@ class MainWindow(BaseWindow):
         return self.engine.state == "idle" or (self.engine.state == "live" and not self._moving and not self._record_pending)
 
     def _record(self, _checked=False, *, asked=False):
-        """asked: the missing session was accepted elsewhere (several setups started together)."""
+        """asked: the missing mouse ID was accepted elsewhere (several setups started together)."""
         try:
             self._update_timing()
             errors = self.opto.check(self.duration.value()) if self.engine.opto_plan.events else []
@@ -879,16 +888,17 @@ class MainWindow(BaseWindow):
                 self._record_pending, self._record_asked = True, asked
                 return
             if not asked and not self.engine.session.get("mouse_id"):
-                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No session",
-                                            "No session is saved, so this recording will have no animal ID. "
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
+                                            "No mouse ID is entered, so this recording will have no animal ID. "
                                             "Record anyway?", parent=self)
                 go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-                box.addButton("Open Session", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+                box.addButton("Enter the mouse ID", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
-                    self.nav.setCurrentRow(PAGES.index("Session"))
+                    self.nav.setCurrentRow(PAGES.index("Acquire"))
+                    self.mouse.id.setFocus()
                     return
-            info = self.engine.start_recording(self._params(), self.duration.value(), self.notes.text())
+            info = self.engine.start_recording(self._params(), self.duration.value(), self.note())
             self._final = None
             self._files_done = 0
             self._rec_base = info["names"]["base"]

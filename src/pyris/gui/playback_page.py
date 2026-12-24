@@ -17,13 +17,13 @@ from PySide6 import QtCore, QtWidgets
 from ..engine.config import resolve_path
 from ..engine.files import recording_folders, records_folder
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
-from ..engine.twophoton.rois import load_rois, moved, save_rois
+from ..engine.twophoton.rois import load_rois, mouse_doubt, moved, save_rois
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
 from .detach import mark, seen
 from .image_panel import ImagePanel, RoiThumbnail, view_flip
-from .regions import SHAPES, dragged, next_name, reshaped, shape_buttons
+from .regions import SHAPES, dragged, go_on, next_name, reshaped, shape_buttons
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
@@ -570,13 +570,17 @@ class PlaybackPage(QtWidgets.QWidget):
         QtCore.QTimer.singleShot(0, lambda: self._regions_changed(select=i))
 
     # ---- files with ROIs (two-photon): in pixels of the full field, here in those of the frame
+    def _mouse(self) -> str:
+        """Of the open recording."""
+        return (self._rec.meta.get("session") or {}).get("mouse_id") or ""
+
     def _choose_rois(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load ROIs", str(self._rec.records), "ROIs (*_rois.json)")
         if path:
-            self._load_rois(path)
+            self._load_rois(path, ask=True)
             self._regions_changed()
 
-    def _load_rois(self, path):
+    def _load_rois(self, path, ask=False):
         try:
             found = load_rois(path)
         except ValueError as error:
@@ -587,6 +591,9 @@ class PlaybackPage(QtWidgets.QWidget):
         if tuple(found["full"]) != full:
             self.problem.emit(f"{Path(path).name}: its field has {found['full'][0]} x {found['full'][1]} pixels, this "
                               f"recording {full[0]} x {full[1]}. The ROIs were not loaded.")
+            return
+        doubt = mouse_doubt(Path(path).name, found["stage"].get("mouse", ""), self._mouse()) if ask else ""
+        if doubt and not go_on(self, "Mouse of the ROIs", f"{doubt}\n\nIts ROIs may be of another animal. Load them anyway?", "Load anyway"):
             return
         here = [moved(r, -x0, -y0) for r in found["regions"]]
         inside = [r for r in here if 0 <= r.x < w and 0 <= r.y < h]
@@ -599,6 +606,9 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _save_rois(self):
         rec = self._rec
+        if not self._mouse() and not go_on(self, "No mouse", f"{rec.base} was recorded without a mouse ID, so the file will not say of which "
+                                           "mouse these ROIs are. Save them anyway?", "Save anyway"):
+            return
         name = time.strftime(f"{rec.base}_%Y%m%d_%H%M%S_rois.json")
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save ROIs", str(rec.records / name), "ROIs (*_rois.json)")
         if not path:
@@ -612,7 +622,7 @@ class PlaybackPage(QtWidgets.QWidget):
         images = {rec.movies[k].suffix: [f] for k, f in self._frames.items() if f.dtype.kind == "i"}
         try:
             save_rois(path, regions, (x0, y0, *size), m.full_field() or size, images,
-                      (rec.meta.get("at_start") or {}).get("stage"), f"Drawn on {rec.base}, layer {rec.layer + 1}.")
+                      {**((rec.meta.get("at_start") or {}).get("stage") or {}), "mouse": self._mouse()}, f"Drawn on {rec.base}, layer {rec.layer + 1}.")
             self.hint.setText(f"Saved as {path.name}.")
         except OSError as error:
             self.problem.emit(f"The ROIs could not be saved: {error}")

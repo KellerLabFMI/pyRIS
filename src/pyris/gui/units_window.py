@@ -107,7 +107,7 @@ class _Tile(QtWidgets.QFrame):
         self._show_progress(win)
         sched, e = win._sched, win.engine
         mouse = e.session.get("mouse_id")
-        facts = [f"Mouse {mouse}" if mouse else "No session saved"]
+        facts = [f"Mouse {mouse}" if mouse else "No mouse ID"]
         if self.moving is not None:
             r = self.moving
             facts.append(f"Region {r.width} x {r.height} at {r.x0}, {r.y0}: drag the box")
@@ -213,7 +213,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.stop_btn.setToolTip("Stop every ticked setup")
         self.copy_btn = QtWidgets.QPushButton("Copy settings")
         self.copy_btn.setToolTip("Copy the Acquire page of one setup to the other ticked setups: timing, channels, region "
-                                 "and duration.\nSave folder, note, session and everything on the other pages "
+                                 "and duration.\nSave folder, mouse ID, note and everything on the other pages "
                                  "stay as they are.")
         menu = QtWidgets.QMenu(self.copy_btn)
         for name in self.rig.units:
@@ -371,8 +371,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
             return
         unnamed = [n for n, w in wins.items() if not w.engine.session.get("mouse_id")]
         if unnamed:
-            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No session",
-                                        f"No session is saved for setup {', '.join(unnamed)}, so these recordings will "
+            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
+                                        f"No mouse ID is entered for setup {', '.join(unnamed)}, so these recordings will "
                                         "have no animal ID. Record anyway?", parent=self)
             go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
             box.addButton("Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole)

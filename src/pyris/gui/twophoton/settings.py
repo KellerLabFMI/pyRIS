@@ -139,6 +139,9 @@ def sections(cfg: dict) -> list[tuple]:
             F(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost", "float", lo=0,
               hi=100, suffix=" %")]),
         ("Display", ("display",), LIVE, [
+            F(("display", "session_details"), "Session details and notes", "bool",
+              tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
+                  "Acquire page. Off: the user profile is saved as the experimenter. What was entered before is kept."),
             F(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
             F(("display", "live_during_recording"), "Update the images while recording (display copies only)", "bool"),
             F(("display", "live_rate_hz"), "Live images while recording, at most", "int", lo=1, hi=30, suffix=" per second")]),

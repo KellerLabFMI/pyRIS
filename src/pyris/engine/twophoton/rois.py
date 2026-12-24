@@ -25,6 +25,17 @@ def moved(region: Region, dx: float, dy: float) -> Region:
     return replace(region, x=region.x + dx, y=region.y + dy, corners=tuple((x + dx, y + dy) for x, y in region.corners))
 
 
+def mouse_doubt(name: str, saved: str, chosen: str) -> str:
+    """Why it is not certain that a file with ROIs is of the chosen mouse; empty: it is."""
+    if saved and saved == chosen:
+        return ""
+    if saved and chosen:
+        return f"{name} was saved for mouse {saved}, but the mouse is {chosen}."
+    if saved:
+        return f"{name} was saved for mouse {saved}, but there is no mouse ID here to compare it with."
+    return f"{name} does not say of which mouse it is" + (f". The mouse here is {chosen}." if chosen else ", and there is no mouse ID here.")
+
+
 def region_dict(r: Region) -> dict:
     return {"name": r.name, "shape": r.shape, "layer": r.layer + 1, "x": r.x, "y": r.y, "radius": r.radius, "aspect": r.aspect,
             "width": r.width, "height": r.height, "corners": [list(c) for c in r.corners]}

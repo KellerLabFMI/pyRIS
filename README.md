@@ -103,7 +103,7 @@ For rig2-2p and rig4-2p: a resonant scanner, two PMTs read by an NI FPGA card, a
 637 nm opto laser. 750 x 400 pixels, 2 channels at 60 Hz (that needs the 12 kHz scanner).
 
 `uv run pyris --rig rig2-2p --simulate` shows it with simulated tissue. The window is laid out like the widefield one: same
-images with LUTs and pseudocolours, ROIs, ΔF/F or mean traces, live view during a recording, playback and session pages.
+images with LUTs and pseudocolours, ROIs, ΔF/F or mean traces, live view during a recording, playback and the list of recordings.
 What both windows share (top bar, problem strip, profiles, contrast) is described [below](#look).
 
 **Not yet run on a microscope.** The drivers were written from the published version (2020) of the present LabVIEW
@@ -227,7 +227,7 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   nothing else.
 - **Main buttons**: Record (the only highlighted button; also during Live, which it ends first), Live, Stop, Snapshot.
 - **Pages**, chosen with the icons on the left (rest the mouse on one for its name; the button above them
-  or Ctrl+B shows the names): Acquire, Playback, Opto stimulation, Calibration, Optics, Session, Devices,
+  or Ctrl+B shows the names): Acquire, Playback, Opto stimulation, Calibration, Optics, Recordings, Devices,
   Settings.
 - **Footer**: frames, rate, write queue, dropped frames (counted while recording) and free disk.
 
@@ -240,10 +240,12 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   empty. Its camera and LED run as before, so the frame rate stays the same; for more speed choose a single channel under
   Channels. The ticks cannot be changed during a recording, and all are set again when the program starts. Snapshot saves the frames on screen as 16-bit PNG in
   `snapshots` in the folder for the details of recordings.
-- **Session**: mouse ID (required, checked), experimenter (remembered list), project, experiment,
-  awake or anesthetized, notes. Saved with every recording under `session` in its `_acq.json` (the
-  `.wid` / `.wii` files are unchanged), and remembered in `session.yaml` of the setup. Recording without a
-  saved session asks first. The table lists today's recordings in the save folder with their status.
+- **Mouse ID** on the Acquire page, one for every setup, empty at every start. Saved under `session` in the `_acq.json` of every
+  recording, with the open user profile as experimenter. Recording without a mouse ID asks first.
+- **Recordings**: today's recordings with their status. *Settings, Display, Session details and notes* (off by default) adds a form with
+  experimenter, project, experiment, awake or anesthetized and notes, and a note for every recording on the Acquire page.
+- **ROI files of another mouse**: loading a `_rois.json` warns when its mouse is not the chosen one or either is missing, and saving
+  one warns when there is no mouse ID (two-photon).
 - **Devices**: a card per camera, the board, galvos, laser, LEDs and shutters with address and
   status; Rescan and Connect all; the log with INFO, WARN and ERROR. **Test outputs** switches every light
   source, shutter and trigger line by hand to check the wiring, and moves galvo X and galvo Y on a sine
@@ -293,7 +295,7 @@ never edit `labstyle/` here. Images are shown in the colour of their channel (ch
 ![Playback with regions and traces](docs/screenshots/playback.png)
 ![Playback as ΔF/F images](docs/screenshots/playback_dff.png)
 ![A problem stays until acknowledged](docs/screenshots/problem.png)
-![Session](docs/screenshots/session.png)
+![Recordings](docs/screenshots/recordings.png)
 ![Devices](docs/screenshots/devices.png)
 ![Settings](docs/screenshots/settings_1_cameras.png)
 
@@ -309,7 +311,7 @@ one runs. Each setup also has its own page, the usual window, with its own setti
 be started and stopped there while the others run.
 
 "Copy settings" gives the Acquire page of one setup (timing, channels, region, duration) to the other ticked
-setups. Save folder, note, session and the other pages stay as they are, and the last copy can be undone.
+setups. Save folder, mouse ID, note and the other pages stay as they are, and the last copy can be undone.
 
 If a region was copied, a box of its size appears on the image of every ticked setup: drag it to its place, then press "Use
 these regions" (or Record). Live shows the whole sensor meanwhile. "Move regions" does the same at any time. The size of a
@@ -354,7 +356,7 @@ Each setup has its own board, so they start within about a second of each other 
 | The light path follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters open or closed (optional automatic or manual shutters on board lines), cameras live or recording | "Light path", `shutters:` in `rig.yaml` |
 | Lab GUI style (`labstyle/`), state in words in the top bar, problem strip | whole window |
 | Pseudocolour for each channel (default ch525 green, ch610 red), the same in live, recording, playback and opto; the recording ROI fills the view, with one grey full-frame thumbnail for all channels at the bottom right | colour button beside the histogram |
-| Session details saved with every recording; today's recordings | Session page |
+| Mouse ID saved with every recording; today's recordings | Acquire page; Recordings page |
 | Every frame matched to the trigger that started it, from the cameras' exposure outputs counted by the board: an ignored trigger or a lost frame gets a marked blank frame, so frames keep their time and multiplexed channels never swap | `board.camera_exposure_in` |
 | Cameras without a trigger input: the camera runs at its own rate, and its exposure output switches the LEDs through the board, frame by frame. Not with sequential mode or opto stimulation | Settings, Cameras: Frames are started by (`board.frames_started_by`) |
 | Device status and the log | Devices page |
