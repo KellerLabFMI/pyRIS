@@ -27,7 +27,7 @@ def make(tmp_path, rig="rig2-2p", **simulation):
     (folder / "rig.yaml").write_text((rigs.RIG_FOLDER / rig / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     cfg = load_config(folder / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"),
-               min_free_disk_gb=0)
+               lost_frames_folder=str(tmp_path / "lost"), min_free_disk_gb=0)
     cfg["power_meter"].update(folder=str(tmp_path / "power"), sensor_max_mw=500, settle_s=0.05, readings=2)
     cfg["simulation"].update(simulation)
     cfg["acquisition"].update(roi=[200, 100, 128, 80], duration_s=0.5)
@@ -186,8 +186,44 @@ def test_lost_frames_keep_the_others_at_their_time(tmp_path):
         assert b.total == 100 and not b.frame(10).any() and not b.frame(50).any() and b.frame(12).any()
         rows = (e_folder(e) / f"{m['base']}_ch525_frames.csv").read_text().splitlines()[1:]
         assert [i for i, row in enumerate(rows) if row.endswith("blank")] == [10, 11, 50]
+        assert r["lost_in"] == {m["base"]: 3} and not list((tmp_path / "lost").iterdir())  # the temporary file is gone
     finally:
         e.shutdown()
+
+
+def test_without_lost_frames_nothing_is_left(engine, tmp_path):
+    engine.start_recording()
+    until = time.time() + 10
+    while not list((tmp_path / "lost").glob("S1-T*.txt")) and time.time() < until:
+        engine.poll()
+    assert engine.state == "recording"  # it is there while the recording runs
+    r = engine.wait_idle(30)
+    assert r["lost"] == 0 and r["lost_in"] == {}
+    assert not list((tmp_path / "lost").iterdir()) and not list(e_folder(engine).glob("*_frames.csv"))
+
+
+def test_scan_settings_are_a_block_at_the_end_of_the_ini(engine):
+    e = engine
+    light(e)
+    e.cfg["acquisition"]["type"] = "time_z"
+    e.cfg["zseries"].update(start_um=150.0, stop_um=190.0, step_um=20.0, frames=4, repeats=2, interval_s=0.0, power_on=True,
+                            power_percent=[10, 40], gain_on=True, gain_percent=[[50, 50], [70, 60]])
+    e.start_recording()
+    assert e.wait_idle(40)["problems"] == []
+    m = details(e)
+    file = m["files"]["ch525"].replace(".bin", ".ini")
+    with open(file, encoding="latin-1") as f:
+        lines = f.read().splitlines()
+    # readini.m stops at a line without "=" and drops a name that is also the beginning of another
+    assert all(line.count("=") == 1 and line[0] not in "=[" for line in lines)
+    names = [line.split("=")[0] for line in lines]
+    assert len(set(names)) == len(names) and not any(b.startswith(a + ".") for a in names for b in names)
+    first = next(i for i, n in enumerate(names) if n.startswith("pyris.scan."))
+    assert names[0] == "name" and names[first - 1] == "pyris.pmt_gain_percent" and all(n.startswith("pyris.scan.") for n in names[first:])
+    ini = read_ini(file)
+    assert ini["pyris.scan.z_depths_um"] == "150 170 190" and ini["pyris.scan.z_stacks"] == "2"
+    assert ini["pyris.scan.z_laser_power_percent"] == "10 20 40" and ini["pyris.scan.z_pmt_gain_percent_ch610"] == "50 55 60"
+    assert ini["pyris.scan.region_px"] == "200 100 128 80" and ini["pyris.scan.laser_power_percent"] == "10"
 
 
 def test_missing_devices_say_so_and_limits_hold(tmp_path):

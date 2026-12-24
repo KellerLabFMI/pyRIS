@@ -4,7 +4,10 @@
   int16 number of lines, int16 pixels per line, then the frames: int16 pixels, line after line. With piezo layers the
   frames of the layers follow each other (layer 1, 2, ... n, 1, 2, ...).
 .ini, as readini reads it: lines `key = "value"` with the names of the present program (CRS.*, FPGA.*, piezo.*). What is
-  new has names that begin with pyris.; load_bin only needs piezo.nbrlayers.
+  new has names that begin with pyris.; load_bin only needs piezo.nbrlayers. The settings of the scan are a block of their own
+  at the end, pyris.scan.* (`ini.pyris.scan` after readini). readini stops at every line without "=", so there is no
+  [section] line, no empty line and no comment; and it drops a name that is also the beginning of another (a and a.b).
+_frames.csv: only beside a recording that lost frames. While it runs they are noted in a temporary file, see LostFrames.
 """
 
 from __future__ import annotations
@@ -138,3 +141,109 @@ def ini_values(cfg: dict, scan, suffix: str, started: float, extra: dict | None 
         "pyris.um_per_px_x": float(um[0]), "pyris.um_per_px_y": float(um[1]),
         **{f"pyris.{k}": v for k, v in (extra or {}).items()},
     }
+
+
+def scan_block(cfg: dict, scan, plan, now: dict, um_per_px) -> dict:
+    """The settings of the scan as they are in _acq.json, for the end of the .ini. now: engine._settings_now()."""
+    a, z, flicker, first = cfg["acquisition"], cfg["zseries"], now["monitor_flicker"], plan.segments[0]
+    gains = first.gains or now["detector"].get("gain") or []
+    out = {
+        "acquisition": plan.kind,  # time | z | time_z
+        "frames_per_layer": plan.rounds,  # of the whole recording, all its files
+        "files": len(plan.files),
+        "full_field_px": scan.full,  # width, height
+        "region_px": scan.roi,  # x0, y0, width, height
+        "flyback_lines": scan.flyback_lines,
+        "um_per_px": [float(v) for v in um_per_px],  # x, y
+        "resonance_hz": float(cfg["scan"]["resonance_hz"]),
+        "line_rate_hz": float(scan.line_rate_hz),
+        "frame_rate_hz": float(scan.frame_rate_hz),
+        "frame_rate_per_layer_hz": float(scan.rate_hz),
+        "line_offset": int(a["line_offset"]),
+        "layers": scan.layers,
+        "layer_piezo_v": [float(v) for v in scan.piezo_v],
+        "layer_distance_um": scan.layer_um if scan.layer_um or scan.layers == 1 else "not measured",
+        "channels": [c["suffix"] for c in cfg["channels"]],
+        "pmt_gain_percent": [float(v) for v in gains],  # in the order of the channels; z series: at its first depth, like the power
+        "pmt_on": [bool(v) for v in now["detector"].get("on") or []],
+        "wavelength_nm": now["imaging_laser"].get("wavelength_nm", 0),
+        "laser_power_percent": float(now["power"].get("percent", 0) if first.power is None else first.power),
+        "monitor_flicker": flicker["mode"],
+        "monitor_flicker_us": flicker["lit_dark_lit_dark_us"],
+    }
+    if not plan.uses_z:
+        out["duration_s"] = plan.rounds / scan.rate_hz
+    else:
+        stack = [s for s in plan.segments if s.stack == 0]  # the others are the same
+        out.update({
+            "z_order": z["order"] if plan.kind == "time_z" else "stacks",
+            "z_step_um": float(z["step_um"]),
+            "z_depths_um": [float(s.z_um) for s in stack],  # fine + coarse
+            "z_frames_per_depth": stack[0].rounds,  # and layer
+            "z_settle_frames": int(z["settle_frames"]),
+            "z_stacks": plan.segments[-1].stack + 1,
+            "z_interval_s": float(z["interval_s"]) if plan.segments[-1].stack else 0.0,
+        })
+        if stack[0].power is not None:
+            out["z_laser_power_percent"] = [float(s.power) for s in stack]
+        if stack[0].gains is not None:
+            for k, c in enumerate(cfg["channels"]):
+                out[f"z_pmt_gain_percent_{c['suffix'].replace('-', '_')}"] = [float(s.gains[k]) for s in stack]
+    out["opto_pulses"] = 0
+    if plan.pulses is not None:
+        p = plan.pulses
+        out.update({"opto_pulses": len(p.on), "opto_power_mw": float(p.power_mw), "opto_wavelength_nm": cfg["laser"]["wavelength_nm"],
+                    "opto_only_in_turn_round": p.turn_us is not None})
+    return {f"pyris.scan.{k}": v for k, v in out.items()}
+
+
+class LostFrames:
+    """The numbers of the frames that one file of a recording lost, in a temporary file: each is on the disk at once, so
+    they are known even if the process ends. A recording never fails because of this file."""
+
+    def __init__(self, path):
+        self.path, self.numbers, self._f = Path(path), [], None
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._f = open(self.path, "w", encoding="utf-8", newline="")
+        except OSError:
+            pass
+
+    def add(self, number: int) -> None:
+        self.numbers.append(number)
+        try:
+            if self._f is not None:
+                self._f.write(f"{number}\n")
+                self._f.flush()
+        except OSError:
+            self._f = None
+
+    def finish(self, movies, frames: int) -> None:
+        """Lists them beside the movies, if there are any. If that fails, the temporary file stays."""
+        if self._f is not None:
+            self._f.close()
+        write_frames_csv(movies, self.numbers, frames)
+        remove(self.path)
+
+    @staticmethod
+    def read(path) -> list[int]:
+        try:
+            lines = Path(path).read_text(encoding="utf-8").split("\n")[:-1]  # what follows the last end of line is not complete
+        except OSError:
+            return []
+        return [int(x) for x in lines if x.isdecimal()]
+
+
+def remove(path) -> None:
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        pass  # only a leftover
+
+
+def write_frames_csv(movies, lost: list[int], frames: int) -> None:
+    """<movie>_frames.csv with every frame of the file. Nothing is written if none was lost."""
+    lost = {k for k in lost if k < frames}
+    for movie in map(Path, movies) if lost else ():
+        with open(movie.with_name(movie.stem + "_frames.csv"), "x", encoding="utf-8", newline="") as csv:
+            csv.write("frame,status\n" + "".join(f"{k},{'blank' if k in lost else 'ok'}\n" for k in range(frames)))
