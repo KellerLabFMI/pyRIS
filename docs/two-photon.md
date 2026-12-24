@@ -28,7 +28,8 @@ described in [Files](files.md#two-photon).
 | Both | whole stacks repeated, or a time series at each depth |
 
 - **Depths:** start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the depth.
-- **Long recordings** continue in a new file after 5 minutes, or after the time you enter.
+- **Long recordings** continue in a new file after 5 minutes, or after the time you enter. To record into one file however long it
+  takes, switch the limit off in Settings, Storage.
 - **Which channels are saved:** the ticks above the images. A channel without its tick stays on screen with "Not saving" above it,
   and gets no `.bin`, `.ini` or reference image. This does not depend on the on/off button of the PMT. More in
   [The window](window.md#which-channels-are-saved).

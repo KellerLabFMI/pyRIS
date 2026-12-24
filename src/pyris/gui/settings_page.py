@@ -16,6 +16,9 @@ from . import tables, theme
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
 LIVE = "Takes effect when applied."
+NO_LIMIT = ("No limit: a recording is one file, however long it is. A file that is larger than the memory of the analysis PC may not open "
+            "there: the lab's MATLAB reader for .wid files refuses it. Lost frames are then only judged at the end of the recording. "
+            "The free disk space is checked as before.")
 NO_LASER = {"name": "", "wavelength_nm": None, "com_port": ""}  # of one laser only
 NO_CAMERA = {"serial": 0, "interface": "", "fan_speed": "", "temperature_c": ""}  # of one camera only
 _FROM_NM = re.compile(r"LED \d+( \d+)?|led\d+(-\d+)?")  # a name that is only the wavelength, with a number if another LED has it too
@@ -126,10 +129,19 @@ class _Field:
             lay = QtWidgets.QVBoxLayout(box)
             lay.setContentsMargins(0, 0, 0, 0)
             lay.addWidget(self.widget)
-            lay.addWidget(theme.Status("warning", self.warning))
+            self.status = theme.Status("warning", self.warning)
+            lay.addWidget(self.status)
             return box
         self.box = self.widget if self.kind in ("bool", "not") else theme.form_field(self.label, self.widget)
         return self.box
+
+
+def file_limit() -> list[_Field]:
+    """The two fields of the longest file, the same for every kind of recording. SettingsPage says below the tick box what they do."""
+    return [_Field(("storage", "limit_file"), "Limit the length of a file", "bool", warning=" ",
+                   tip="On: a long recording is divided into several files. Off: it is one file, however long it is."),
+            _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min",
+                   tip="Then the recording goes on in a new file with its own stack ID, without a gap")]
 
 
 def _sections(cfg):
@@ -241,8 +253,7 @@ def _sections(cfg):
         ]),
         ("Shutters", ("shutters",), RESTART, "shutters"),
         ("Storage", ("storage",), LIVE, [
-            _Field(("storage", "max_file_min"), "Longest file (longer recordings continue in a new file and stack ID)",
-                   "float", lo=0.1, hi=1440, decimals=1, suffix=" min"),
+            *file_limit(),
             _Field(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost",
                    "float", lo=0, hi=100, decimals=2, suffix=" %"),
             _Field(("storage", "disk_mb_per_s"), "Speed of one drive", "int", lo=10, hi=100000, suffix=" MB/s",
@@ -356,11 +367,37 @@ class SettingsPage(QtWidgets.QWidget):
                 self.fields[name] = spec
             self.stack.addWidget(page)
         self._link_leds()
+        self._link_file_limit()
         self.nav.currentRowChanged.connect(self._show)
         self.apply_btn.clicked.connect(self.apply)
         self.cancel_btn.clicked.connect(self.load)
         self.defaults_btn.clicked.connect(self.restore_defaults)
         self.nav.setCurrentRow(0)
+
+    # ------------------------------------------------------------------ longest file
+    def _link_file_limit(self):
+        fields = {f.path[-1]: f for f in self.fields.get("Storage", ()) if f.path[0] == "storage"}
+        self._limit = (fields["limit_file"], fields["max_file_min"]) if "limit_file" in fields else None
+        if self._limit:
+            self._limit[0].widget.toggled.connect(self._show_file_limit)
+            self._limit[1].widget.valueChanged.connect(self._show_file_limit)
+
+    def _show_file_limit(self, *_):
+        """What the limit is, or what follows without one."""
+        if not self._limit or self._loading:
+            return
+        on, minutes = (f.widget for f in self._limit)
+        minutes.setEnabled(on.isEnabled() and on.isChecked())
+        if not on.isChecked():
+            self._limit[0].status.set("warning", NO_LIMIT)
+            return
+        try:
+            size = self.engine.file_bytes_per_s * 60 * minutes.value()
+        except (ValueError, ArithmeticError):  # the timing on Acquire cannot be used at the moment
+            size = 0
+        about = f" With the present settings, a file of {minutes.value():g} min has {size / 1e9:.2g} GB." if size else ""
+        self._limit[0].status.set("idle", f"The limit is {minutes.value():g} min. A longer recording goes on in a new file with its own "
+                                          f"stack ID, without a gap.{about}")
 
     # ------------------------------------------------------------------ light sources
     def _link_leds(self):
@@ -509,6 +546,8 @@ class SettingsPage(QtWidgets.QWidget):
                 except (KeyError, IndexError, TypeError):
                     pass
             self._loading = False
+            if name == "Storage":
+                self._show_file_limit()
         self.msg.clear()
 
     def restore_defaults(self):

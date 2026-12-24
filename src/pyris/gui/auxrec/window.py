@@ -24,6 +24,8 @@ from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
 from .channels_page import ChannelsPage
 
+FILES_FOLLOW = ("No limit of its own for the length of a file: a new one begins with each file of the leader. The limit is set there "
+                "(Settings, Storage, Limit the length of a file).")
 PAGES = ("Record", "Channels", "Log", "Settings")
 PAGE_ICONS = ("time-series", "channels", "log", "gear")
 
@@ -73,7 +75,8 @@ class AuxRecWindow(BaseWindow):
         row.addWidget(self._build_signals(), 1)
         self.log = LogPanel(engine)
         for w in (page, ChannelsPage(engine, self._channels_changed), self.log,
-                  SettingsPage(engine, sections=self._sections(), check=engine.check)):
+                  SettingsPage(engine, sections=self._sections(), check=engine.check,
+                               parts={"General": theme.Status("idle", FILES_FOLLOW)})):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())

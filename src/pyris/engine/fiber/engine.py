@@ -24,6 +24,7 @@ import numpy as np
 
 from . import fiber_sets, protocol as protocols, stimulation
 from .. import journal
+from ..config import DEFAULTS
 from ..engine import Engine
 from ..files import recording_names
 from ..journal import commands
@@ -44,7 +45,9 @@ class FiberEngine(Engine):
     EMISSION_S = 20.0  # an OBIS can take several seconds from the command to the light
 
     def __init__(self, cfg: dict):
-        cfg["storage"].update(online_compression=False, max_file_min=0)  # one movie, and its formats are not those of .wid
+        cfg["storage"]["online_compression"] = False  # its formats are not those of .wid
+        if not cfg["storage"]["max_file_min"]:  # saved by a pyRIS that had no limit here
+            cfg["storage"]["max_file_min"] = DEFAULTS["storage"]["max_file_min"]
         self.fibers: list = []  # traces.Roi in sensor pixels
         self.fiber_set = ""  # the name that recordings get; it says if the set was changed
         self.rois_version = 0
@@ -376,13 +379,20 @@ class FiberEngine(Engine):
             p, schedule = job["protocol"]
             sections["protocol"] = {"name": p.name, "seed": int(schedule.seed), "n_trials": len(schedule.trials),
                                     "planned_frames": int(schedule.total_frames), "frame_ms": float(schedule.frame_ms),
-                                    "protocol_yaml": protocols.to_yaml(p), "tables": {"trials": protocols.schedule_table(schedule)}}
+                                    "protocol_yaml": protocols.to_yaml(p),
+                                    "tables": {"trials": protocols.schedule_table(schedule, part["first"], part["frames"])}}
+        if job["n_files"] > 1:
+            sections["recording"] = {"file": part["index"] + 1, "files": job["n_files"], "first_stack_id": job["parts"][0]["stack"],
+                                     "first_frame": part["first"], "frames": job["n_frames"],
+                                     "description": "This movie is one of several of the same recording, without a gap between them. "
+                                                    "first_frame: how many frames of the recording are in the movies before. The trials "
+                                                    "are those whose stimulation starts in this movie, and their frames count from its start."}
         camera = {"exposure_ms": 1000 * sched.exposure_s, "frame_rate_hz": sched.fps, "binning": params.binning, "roi_x": roi.x0,
                   "roi_y": roi.y0, "roi_width": roi.width, "roi_height": roi.height, "bit_depth": 16,
                   "readout_ms": 1000 * sched.readout_s, "offset_counts": self.offset_counts, "fan_speed": cam["fan_speed"],
                   "temperature_setpoint_c": cam["temperature_c"], "sensor_temperature_c": "",
                   "serial": info.get("serial", "")}
-        return {"stack_name": part["names"]["base"], "fps": sched.fps, "acquisition_start": now_text(), "camera_settings": camera,
+        return {"stack_name": part["names"]["base"], "fps": sched.fps, "acquisition_start": "" if part["index"] else now_text(), "camera_settings": camera,
                 "camera_model": info.get("model", ""), "trigger_mode": "internal" if self.camera_timed else "external", "fiber_set": self.fiber_set,
                 "rois": self.in_image(params), "sections": sections}
 

@@ -95,6 +95,10 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - *Stop* during a recording asks first: Keep recording, or Stop recording.
 - **Long recordings** are split into files of 5 min, each with its own stack ID, without a gap between them. If a finished file has an
   error or more than 1 % lost frames, the recording ends.
+- **The limit** is in Settings, Storage, *Limit the length of a file*, for widefield, two-photon and fiber photometry. It is on unless you
+  switch it off, and the page says how long and how large such a file is. Off: a recording is one file. The formats have no largest size, but
+  the lab's MATLAB reader for `.wid` refuses a file that is larger than the memory of the PC less 5 GB, and lost frames are then only judged
+  at the end. The auxiliary recorder has no limit of its own: it begins a new file with each file of the leader.
 - **Playback while recording:** finished files can be played while the next ones are recorded. Playback pauses whenever the recording needs
   the time.
 - **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in Playback): copies the

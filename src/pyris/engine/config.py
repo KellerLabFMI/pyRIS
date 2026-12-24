@@ -163,6 +163,7 @@ DEFAULTS: dict = {
         "codec": "zstd",  # zstd (Blosc2) | gzip (readable by plain MATLAB h5read)
         "level": 1,  # higher levels gained 0-3 % on real recordings and are much slower
         "delete_raw_after_verify": False,
+        "limit_file": True,  # off: a recording is one file, however long it is
         "max_file_min": 5.0,  # longer recordings continue in a new file with a new stack ID, without a gap
         "disk_mb_per_s": 1000,  # what one drive can write for minutes on end; a faster recording is warned about
         "max_lost_percent": 1.0,  # a finished file with more lost frames, or any error, ends the recording

@@ -5,7 +5,7 @@ from __future__ import annotations
 from ...drivers import choices, kinds
 from ...engine.twophoton.engine import NAMES
 from ..image_panel import FLIP_NOTE
-from ..settings_page import LIVE, RESTART, _Field as F
+from ..settings_page import LIVE, RESTART, _Field as F, file_limit
 
 AXES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
 
@@ -150,8 +150,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("psf", "middle"), "Measure beads only in this middle part of the lines", "float", lo=0.1, hi=1, decimals=2,
               tip="A resonant scanner is slower near the ends of the lines, so the pixels are narrower there")]),
         ("Storage", ("storage",), LIVE, [
-            F(("storage", "max_file_min"), "Longest file (longer recordings continue in a new file and stack ID)", "float",
-              lo=0.1, hi=1440, decimals=1, suffix=" min"),
+            *file_limit(),
             F(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost", "float", lo=0,
               hi=100, suffix=" %"),
             F(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",

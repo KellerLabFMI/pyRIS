@@ -448,7 +448,7 @@ class TwoPhotonWindow(BaseWindow):
             thumb.set_flip(*flip)
 
     def _storage_settings_changed(self):
-        self.acq.max_file.setValue(float(self.cfg["storage"]["max_file_min"]))
+        self.acq.show_file_limit()
         self._settings_changed()
 
     # ------------------------------------------------------------------ display

@@ -7,10 +7,12 @@ A `round` is one frame of every piezo layer (without layers: one frame).
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 
 import numpy as np
 
+from ..files import file_minutes
 from .devices import check_power
 from .opto import Pulses
 from .scan import ScanPlan
@@ -90,7 +92,8 @@ def plan_acquisition(cfg: dict, scan: ScanPlan, wavelength_nm: float = 0.0) -> A
     a, z, rate = cfg["acquisition"], cfg["zseries"], scan.rate_hz
     kind = a["type"]
     out = Acquisition(kind)
-    most = max(1, int(round(float(cfg["storage"]["max_file_min"]) * 60 * rate)))
+    minutes = file_minutes(cfg)
+    most = max(1, int(round(minutes * 60 * rate))) if minutes else sys.maxsize
     if kind == "time":
         n = int(round(float(a["duration_s"]) * rate))
         if n < 1:
