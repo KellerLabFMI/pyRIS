@@ -167,20 +167,65 @@ def _try_writing(folder: Path) -> None:
     probe.unlink()
 
 
-def check_folders(folders, seconds: float | None = None) -> str | None:
+def check_folders(folders, seconds: float | None = None, meanwhile=None) -> str | None:
     """What is wrong with the first of these folders that a recording cannot use: it is made if it is not there, and a file is written
-    and deleted. A file server that does not answer in time counts as wrong too."""
+    and deleted. A file server that does not answer in time counts as wrong too. meanwhile: see in_time."""
     for folder in dict.fromkeys(map(Path, folders)):
         def use(folder=folder):
             folder.mkdir(parents=True, exist_ok=True)
             _try_writing(folder)
         try:
-            in_time(use, *(() if seconds is None else (seconds,)), what=f"The folder {folder}")
+            in_time(use, *(() if seconds is None else (seconds,)), what=f"The folder {folder}", meanwhile=meanwhile)
         except OSError as error:
             return f"The folder {folder} cannot be written: {error}"
         except RuntimeError as error:
             return str(error)
     return None
+
+
+class DriveSpace:
+    """Free space for the windows, asked in threads. The thread of a window also looks after the recording (engine.poll), so a file server
+    that hangs must not hold it: what was known last is given at once."""
+    FRESH_S = 1.0
+    FIRST_S = 0.2  # only for a folder that nobody has asked for yet: a drive of this computer has answered by then
+    LATE_S = 5.0  # without an answer for that long it counts as not reachable
+
+    def __init__(self):
+        self._known: dict = {}  # folder: (there, free bytes or None, device), when
+        self._asked: dict = {}  # folder: since when
+        self._lock = threading.Lock()
+
+    def of(self, folder) -> tuple[Path, int | None, object]:
+        """(the folder, or the nearest one above it that is there; free bytes, None: cannot be reached; its device)"""
+        folder, now, new = Path(folder), time.monotonic(), None
+        with self._lock:
+            known, asked = self._known.get(folder), self._asked.get(folder)
+            if asked is None and (known is None or now - known[1] > self.FRESH_S):
+                asked = self._asked[folder] = now
+                new = threading.Thread(target=self._ask, args=(folder,), name="free space", daemon=True)
+        if new:
+            new.start()
+            if known is None:
+                new.join(self.FIRST_S)
+                known = self._known.get(folder)
+        if known is None or asked is not None and now - asked > self.LATE_S:
+            return folder, None, str(folder)
+        return known[0]
+
+    def _ask(self, folder):
+        there = folder
+        try:
+            while not there.exists() and there != there.parent:
+                there = there.parent  # the folder is made when the recording starts
+            found = there, shutil.disk_usage(there).free, os.stat(there).st_dev
+        except OSError:
+            found = there, None, str(there)
+        with self._lock:
+            self._known[folder] = found, time.monotonic()
+            self._asked.pop(folder, None)
+
+
+SPACE = DriveSpace()
 
 
 class FolderWatch:
@@ -203,15 +248,12 @@ class FolderWatch:
 
     def state(self, folder, reserve_gb: float) -> tuple[str, str]:
         """(status kind, words) for the line under the save folder of a program that does not know how long it will record."""
-        there = Path(folder)
-        if problem := self.problem(there):
+        if problem := self.problem(folder):
             return "error", problem
-        while not there.exists() and there != there.parent:
-            there = there.parent
-        try:
-            free = shutil.disk_usage(there).free / 1e9
-        except OSError:
+        free = SPACE.of(folder)[1]
+        if free is None:
             return "error", f"{folder} cannot be reached."
+        free /= 1e9
         if free < reserve_gb:
             return "error", f"{free:,.1f} GB free, less than the reserve of {reserve_gb:g} GB."
         return "ok", f"{free:,.0f} GB free"
@@ -233,12 +275,19 @@ class FolderWatch:
         self._asked.discard(folder)
 
 
-def check_disks(needs: list[tuple], min_free_gb: float, also=()) -> str | None:
+def check_disks(needs: list[tuple], min_free_gb: float, also=(), meanwhile=None) -> str | None:
     """needs: (folder, bytes) per channel. Folders on the same drive share its free space.
-    also: folders that only have to be writable, for the small files."""
-    problem = check_folders([*(f for f, _ in needs), *also])
+    also: folders that only have to be writable, for the small files. meanwhile: see in_time."""
+    problem = check_folders([*(f for f, _ in needs), *also], meanwhile=meanwhile)
     if problem:
         return problem
+    try:
+        return in_time(lambda: _full(needs, min_free_gb), what="The save folder", meanwhile=meanwhile)
+    except RuntimeError as error:
+        return str(error)
+
+
+def _full(needs, min_free_gb) -> str | None:
     drives: dict = {}
     for folder, need in needs:
         folder = Path(folder)
@@ -270,13 +319,7 @@ def shared_drives(writers: dict, disk_mb_per_s: float) -> dict:
     loads = {c: w[1:] for c, w in writers.items()}
     out = {}
     for c, (folder, *_) in writers.items():
-        there = folder
-        while not there.exists() and there != there.parent:
-            there = there.parent  # the folder is made when the recording starts
-        try:
-            free, dev = shutil.disk_usage(there).free, os.stat(there).st_dev
-        except OSError:
-            free, dev = None, str(there)
+        there, free, dev = SPACE.of(folder)
         out[c] = {"folder": folder, "drive": there.drive or str(there), "free": free, "dev": dev}
     for c, d in out.items():
         same = [k for k, o in out.items() if o["dev"] == d["dev"]]

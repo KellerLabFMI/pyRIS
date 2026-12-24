@@ -268,6 +268,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         cfg["_simulate"] = self.simulate
         profiles.remember(profile, path)
         engine = Engine(cfg)
+        engine.meanwhile = lambda: self._look_after(name)
         engine.other_needs = lambda: [n for k, w in self.wins.items() if k != name for n in w.engine.still_needs()]
         win = MainWindow(engine)
         win.setWindowFlags(QtCore.Qt.WindowType.Widget)
@@ -381,7 +382,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         except (RuntimeError, OSError) as error:
             problems.append(str(error))
         full = check_disks(needs, max(float(w.cfg["min_free_disk_gb"]) for w in wins.values()),
-                           also=[records_folder(w.cfg) for w in wins.values()])
+                           also=[records_folder(w.cfg) for w in wins.values()], meanwhile=self._look_after)
         if full:
             problems.append(full)
         if problems:
@@ -466,6 +467,12 @@ class UnitsWindow(QtWidgets.QMainWindow):
             for p in [self.tiles[name].panel, *w.panels]:
                 if p.auto.isChecked() != on:
                     p.auto.click()
+
+    def _look_after(self, but: str = "") -> None:
+        """The recordings of the setups go on while a file server is asked for another one."""
+        for name, w in self.wins.items():
+            if name != but and w.engine.state == "recording":
+                w.engine.poll()
 
     def _show_disk(self, *_) -> None:
         """Free space: above for the ticked setups together, below each image for the drive of that setup.
