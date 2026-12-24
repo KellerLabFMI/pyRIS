@@ -1055,6 +1055,7 @@ class MainWindow(BaseWindow):
             self._trace_kind = state
             self._stim_rows_changed()
         self._trace_running = running
+        self.live_view.limit_images()
         for i, p in enumerate(self.panels):
             if state == "recording" and not self.live_view.due(i):
                 continue

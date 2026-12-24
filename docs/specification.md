@@ -1341,6 +1341,13 @@ choices made for that.
 - **Less live view** (`drawing.py`, `gui/live_view.py`): once per second the core tells within which time 99 of 100 answers would begin (`reached_ms`: age of the
   oldest sample of a block once it was looked at, plus the median start of the output). Two values in a row above the acceptable delay take the view down one
   step, never up again in that state, because a try would cost late answers. If the boards alone need longer, nothing is taken away, as it would not help.
+  What is not drawn is not copied either: the window tells the program of the images how many the screen needs (`LiveView.limit_images`, `limit_live`), and the
+  camera processes copy no more than that, with the progress bar only the last image. Measured in five rounds with 419 MB/s: 0.82 instead of 0.92 ms.
+- **Detectors without a rule** (`Core._look_in_turn`) are fed after the answers, so many of them with each block that each has had all samples after `REST_S`. All of
+  them with each block, eight tetrodes that are sorted beside a rule for something else, made half of the answers come after 0.9 instead of 0.4 ms: one tetrode
+  needs 28 µs for 8 samples, but only 55 µs for 150. When a file ends, all of them look first, so that what they find is written into the file it belongs to.
+- **Each *Listen* begins the detectors anew** (`Core._build(anew=True)`), because it counts the samples from 0 again. Kept from before, they found nothing for as long
+  as the last listening had lasted. Only the units of the spikes stay (`sorter`).
 - **Lowest acceptable delay 0.5 ms** (`LOWEST_MS`): its blocks are 0.125 ms long, and with them the process of the board, its simulation included, needs nearly
   a whole processor of the computer that was measured. To be looked at again with the measurement on a real board.
 - **What is left of the delay,** measured with a board that costs nothing and 1 ms asked for: 0.27 ms in which a block fills up, 0.10 ms until the operating system

@@ -78,6 +78,7 @@ class Engine(StartsUp):
         self.job: dict | None = None
         self.channels: list[dict] = []  # channels of the last live view or recording (for the display)
         self.unsaved: set[str] = set()  # suffixes of the channels that the next recording shows but does not save
+        self.live_limit: float | None = None  # see limit_live
         self.last_result: dict | None = None
         # reads finished recordings. While one runs only its own finished files, slowly, and only while the
         # cameras and the disk keep up
@@ -681,6 +682,7 @@ class Engine(StartsUp):
             job["preview_names"] = [self.previews[e["slot"]].name for e in es]
             job["preview"] = bool(self.cfg["display"].get("live_during_recording", True))
             job["preview_hz"] = float(np.clip(float(self.cfg["display"].get("live_rate_hz", 10)), 0.5, 30))
+            job["preview_limit"] = self.live_limit
             if c in by_cam:  # otherwise only shown, as in the live view, until the recording ends
                 job["exposure_log"] = bool(wired[c])
                 # ExpTime in the .wii is the LED light every row integrates (the exposure setting)
@@ -1451,9 +1453,17 @@ class Engine(StartsUp):
     def set_live_during_recording(self, on: bool) -> None:
         """Show new images while recording, or not. The files are the same either way."""
         self.cfg["display"]["live_during_recording"] = bool(on)
+        self._tell_cameras("preview", bool(on))
+
+    def limit_live(self, hz: float | None) -> None:
+        """The closed loop needs the computer (gui/live_view.py): at most so many images per second for the screen while recording, 0: none."""
+        self.live_limit = hz
+        self._tell_cameras("preview_limit", hz)
+
+    def _tell_cameras(self, *what) -> None:
         if self.state == "recording" and self.job:
             for c in [*self.job["cams"], *self.job["shown"]]:
-                self.cam_cmd[c].put(("preview", bool(on)))
+                self.cam_cmd[c].put(what)
 
     def aim_known(self) -> tuple[bool, str]:
         """Can the laser be aimed at a place in the image? With words for the Devices page."""

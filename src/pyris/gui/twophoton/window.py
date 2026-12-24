@@ -696,6 +696,7 @@ class TwoPhotonWindow(BaseWindow):
         self.engine.poll()
         state, now = self.engine.state, time.time()
         running = (self.engine.job or {}).get("scan")
+        self.live_view.limit_images()
         for i, p in enumerate(self.panels):
             if state == "recording" and not self.live_view.due(i):
                 continue

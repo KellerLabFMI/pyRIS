@@ -231,7 +231,7 @@ A detector looks at one channel while the samples come in. There can be any numb
 | Phase of an oscillation | any phase, for example the trough of theta, only while the oscillation is strong enough |
 | Spikes | of extracellular electrodes, sorted into units |
 
-Detectors that need to know what is usual learn it during the first seconds of listening.
+Detectors that need to know what is usual learn it during the first seconds of listening, anew with each *Listen*. The units of the spikes stay.
 
 **Downsample to**, above the signals here and in *Playback*, says how many of the samples are drawn; 1 % at first, which is the least work for the
 computer. The lowest and the highest value of each stretch are kept, so no spike is left out. Files, events and the closed loop have every sample.
@@ -275,10 +275,14 @@ The pulses run on the clock of the board, but their start waits for the program,
 - **The live view gives way.** From 1 ms on a recording has the full live view, below it is drawn twice per second. If the computer does not reach the
   delay, pyRIS draws less and less, for the images as well: twice per second, then only a progress bar. A line below the field tells it. If that is not
   enough either, it says what is reached. All raw data are saved in any case. Switch the closed loop off and on to begin with the full view again.
+- **Detectors without a rule** get the samples after the answers, one after the other, within 5 ms. So you can sort the spikes of eight tetrodes beside a
+  quick answer to something else.
 - **The values below the field:** *Delay* and *Longest delay* of the answers that were given, *Too late* counts those beyond the acceptable delay, *Reached* is
   measured all the time, also without events, and *Start of the output* is the part that the board of the output needs.
 - **Measured** on a cloud computer with 4 processors, simulated boards, two cameras (170 MB/s) and 40 channels of EEG at 30 kHz, all recorded: half of the
   answers within 0.4 ms, all of them within 0.7 ms, *Reached* 0.85 ms. Asked for 0.5 ms, that computer reaches 0.6 ms and says so. **No real board has been measured.**
+  Large images need more: with two cameras at their full size (419 MB/s) *Reached* is 1.45 ms with the full live view, 1.1 ms with two images per second, 0.8 ms
+  with the progress bar and 0.7 ms without cameras. There the live view goes down to the progress bar by itself. No image and no sample was lost in any of these cases.
   Current through an electrode, 76 events, simulated headstage: half of the first pulses within 0.47 ms of the event, the slowest 1.07 ms. With a delay of 3 ms
   at the rule they came within 0.2 ms of their time, because the program is then ready before.
   The time that the samples need to come from the board is not in these values. To know it, connect the output to an input of the same board: the recorded
