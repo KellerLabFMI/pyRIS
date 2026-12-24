@@ -372,7 +372,7 @@ calls `apply_style(app)` and `apply_plot_style()` once, before any window exists
 colour codes, font names or `setStyleSheet` calls (tested in `tests/test_gui_guidelines.py`); painted
 items (plots, the light path) read colours and sizes from labstyle's tokens. `gui/theme.py` only adds
 small helpers on top: forms with the label above the field, `Status` (the lab status dot plus words
-that wrap) and `StatusList`. There are no themes.
+that wrap) and `StatusList`. A user can choose a theme for the colours (`gui/themes.yaml`, section on users).
 
 Two habits of PySide6 (it replaced PyQt6 on 2026-12-23):
 
