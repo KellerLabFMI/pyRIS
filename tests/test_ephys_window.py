@@ -1,0 +1,338 @@
+"""The window of a setup for electrophysiology, with the simulated cell and with simulated electrodes."""
+
+import copy
+import time
+
+import numpy as np
+import pytest
+
+from pyris.engine.ephys.engine import EphysEngine
+from pyris.engine.ephys.settings import ELECTRODES, EPHYS
+
+
+@pytest.fixture
+def make(tmp_path, monkeypatch):
+    from PySide6 import QtWidgets
+
+    from pyris.gui.ephys.window import EphysWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    monkeypatch.setattr(EphysEngine, "PROCESS", False)
+    windows = []
+
+    def of(defaults=EPHYS, **changes):
+        cfg = copy.deepcopy(defaults)
+        cfg.update(save_folder=str(tmp_path / "raw"), records_folder=str(tmp_path / "records"), test_stack_id_folder=str(tmp_path / "ids"),
+                   min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"), **changes)
+        cfg["simulation"].update(first_s=1.0, high_s=2.0, period_s=30.0)
+        w = EphysWindow(EphysEngine(cfg))
+        windows.append(w)
+        w.show()
+
+        def until(done, seconds=15):
+            end = time.monotonic() + seconds
+            while not done():
+                assert time.monotonic() < end, "took too long"
+                app.processEvents()
+                time.sleep(0.003)
+        w.until = until
+        w.until(lambda: w.engine.listening)
+        return w
+    yield of
+    for w in windows:
+        w._may_close = True
+        w.close()
+        w.deleteLater()
+    app.processEvents()
+
+
+def choose(fields, key, value):
+    box = fields.inputs[key]
+    box.setCurrentIndex(box.findData(value))
+    box.activated.emit(box.currentIndex())
+
+
+def choose_text(box, text):
+    box.setCurrentIndex(box.findText(text))
+    box.activated.emit(box.currentIndex())
+
+
+def test_an_amplifier_that_tells_its_settings(make):
+    w = make(started_by="here", hardware={"patch": "simulated", "amplifier": "simulated", "manipulator": "none"})
+    cell = w.source
+    w.until(lambda: "Current clamp, Membrane Potential x1" in cell.told.text())
+    assert not cell.gains.isEnabled() and cell.holding["current"].isVisibleTo(cell) and not cell.holding["voltage"].isVisibleTo(cell)
+    choose(cell.mode, "mode", "voltage")  # with a simulated one the window takes the place of the hand
+    w.until(lambda: "Voltage clamp, Membrane Current x1" in cell.told.text() and cell.holding["voltage"].isVisibleTo(cell))
+    w.engine.amplifier.device.turn(gain=5.0)
+    w.until(lambda: cell.gains.inputs["Im"].value() == 5.0)
+    w.engine.amplifier.simulated = False
+    w.until(lambda: not cell.mode.isEnabled())
+
+
+def test_it_listens_by_itself_and_follows_the_start_trigger(make):
+    w = make()
+    assert w.PAGES[0] == "ePhys" and w.rec_btn.text() == "Record alone"
+    w.until(lambda: w.state_shown() == ("idle", "Listening, not saving"))
+    w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
+    assert not w.rec_btn.isEnabled()  # it ends with the start trigger
+    w.until(lambda: not w.source.gains.isEnabled())
+    w.until(lambda: w.table.rowCount() == 1)
+    assert w.table.text(0, "name") == "S1-T1" and w.table.text(0, "status") == "Saved" and w.problem_text() == ""
+    w._stop()
+    w.until(lambda: w.state_shown() == ("idle", "Not listening"))
+
+
+def test_seal_test_and_mode(make):
+    w = make(started_by="here")
+    w.source.seal_btn.click()
+    w.until(lambda: "MΩ" in w.source.values["resistance"].text())
+    assert w.source.seal_btn.text() == "Seal test on" and w.source.values["series"].text() == "–"
+    choose(w.source.mode, "mode", "voltage")
+    assert "End the seal test" in w.problem_text() and w.cfg["command"]["mode"] == "current"
+    assert w.source.mode.inputs["mode"].currentData() == "current"  # the window shows what is in use
+    w.source.seal_btn.click()
+    w.until(lambda: not w.engine.now.get("sealing"))
+    choose(w.source.mode, "mode", "voltage")
+    assert w.cfg["command"]["mode"] == "voltage"
+    w.nav.setCurrentRow(1)
+    w.until(lambda: w.stim_views["patch"].shape.inputs["first"].suffix() == " mV")
+    w.nav.setCurrentRow(0)
+    w.source.holding["voltage"].inputs["holding_mv"].setValue(-70)
+    w.until(lambda: abs(w.engine.latest(0.01)[1][-1:, 0].sum() + 70) < 1)
+    w.source.seal_btn.click()
+    w.until(lambda: "MΩ" in w.source.values["series"].text())
+    assert float(w.source.values["series"].text().split()[0]) == pytest.approx(20, rel=0.2)
+    assert float(w.source.values["resistance"].text().split()[0]) == pytest.approx(140, rel=0.2)
+
+
+def test_record_a_protocol_from_here(make):
+    w = make(started_by="here")
+    assert not w.rec_btn.isHidden() and w.rec_btn.text() == "Record"
+    view = w.stim_views["patch"]
+    view.shape.inputs["increment"].setValue(20)
+    view.shape.inputs["sweeps"].setValue(2)
+    choose(view.when, "start", "recording")
+    view.when.inputs["start_after_s"].setValue(0.2)
+    w.answers.tabs.setCurrentIndex(1)
+    w.source.run.button.click()
+    w.until(lambda: w.source.run.words.text() == "Waits for the next recording")
+    w.until(lambda: w.engine.latest(2)[0][:1].sum() < -1.2)  # the time before the start is there, too
+    w.rec_btn.click()
+    w.until(lambda: w.rec_btn.text() == "End recording")
+    w.until(lambda: w.answers.words.text() == "Sweep 2 of 2")
+    w.rec_btn.click()
+    w.until(lambda: w.table.rowCount() == 1)
+    assert w.table.text(0, "status") == "Saved" and w.rec_btn.text() == "Record" and w.problem_text() == ""
+
+
+def test_a_value_beyond_the_limit_is_refused_and_told(make):
+    w = make(started_by="here")
+    w.stim_views["patch"].shape.inputs["first"].setValue(1500)
+    assert "the limit is 1000 pA" in w.stim_views["patch"].words.text()
+    w.source.run.button.click()
+    assert "the limit is 1000 pA" in w.problem_text() and not w.engine.now.get("protocol")
+
+
+def test_detectors_and_rules_can_be_edited(make):
+    w = make(started_by="here")
+    d, r = w.detectors, w.rules
+    d.add_btn.click()
+    assert d.table.rowCount() == 3 and d.at == 2
+    choose(d.fields, "kind", "phase")
+    w.until(lambda: "phase_deg" in d.fields.inputs)
+    assert w.cfg["event_detectors"][2]["kind"] == "phase" and "direction" not in w.cfg["event_detectors"][2]
+    name = d.fields.inputs["name"]
+    name.setText("Theta")
+    name.editingFinished.emit()
+    w.until(lambda: d.table.item(2, 0).text() == "Theta")
+    r.add_btn.click()
+    choose(r.fields, "detector", "Theta")
+    w.until(lambda: r.fields.inputs["detector"].currentData() == "Theta")
+    assert w.cfg["closed_loop"]["rules"][1]["detector"] == "Theta"
+    d.table.selectRow(2)
+    d.remove_btn.click()
+    assert "there is no detector 'Theta'" in w.problem_text() and d.table.rowCount() == 3  # a rule needs it
+    d.fields.inputs["name"].setText("Slow theta")
+    d.fields.inputs["name"].editingFinished.emit()
+    w.until(lambda: w.cfg["closed_loop"]["rules"][1]["detector"] == "Slow theta")  # the rule goes along
+    r.fill(1)
+    r.fields.inputs["on"].click()
+    assert "both use the output Opto" in w.problem_text() and not w.cfg["closed_loop"]["rules"][1]["on"]
+    r.on_btn.click()
+    w.until(lambda: r.on_btn.text() == "Closed loop on")
+
+
+def test_the_gain_is_kept_for_the_next_start(make, tmp_path):
+    import yaml
+    w = make(started_by="here")
+    w.source.gains.inputs["Vm"].setValue(10)
+    kept = yaml.safe_load((tmp_path / "settings.yaml").read_text(encoding="utf-8"))["channels"]
+    assert kept[0]["name"] == "Vm" and kept[0]["gain"] == 10 and w.cfg["channels"][0]["gain"] == 10
+
+
+def test_channels_page(make, tmp_path):
+    w = make(started_by="here")
+    page = w.pages.widget(2)
+    page.table.item(0, 3).setText("abc")
+    page.apply()
+    assert "abc is not a number" in page.msg.text()
+    page.table.item(0, 3).setText("")
+    page._add()
+    page.table.item(8, 0).setText("Rotation")
+    page.table.item(8, 1).setText("ai7")
+    page.apply()
+    assert "Restart the program" in page.msg.text()
+    pending = w.cfg["_pending"]["channels"]
+    assert pending[0]["per_volt"] is None and pending[8] == {"name": "Rotation", "input": "ai7", "units": "V", "per_volt": 1.0, "gain": 1.0}
+
+
+def test_spikes_are_shown(make):
+    w = make(started_by="here")
+    w.engine.apply({"event_detectors": [{"name": "Cells", "kind": "spikes", "channel": "Vm", "on": True, "threshold": 5.0, "learn_s": 0.5,
+                                         "learn_spikes": 30}], "closed_loop": {"on": False, "rules": []},
+                    "command": {**w.cfg["command"], "holding_pa": 400.0}})
+    w.answers.tabs.setCurrentIndex(2)
+    w.until(lambda: "unit" in w.answers.words.text() and "learning" not in w.answers.words.text())
+    assert w.answers.sorter.currentText() == "Cells"
+    w.until(lambda: w.answers.left.getPlotItem().listDataItems())
+    w.answers.learn_btn.click()
+    w.until(lambda: "learning" in w.answers.words.text())
+
+
+def test_what_comes_around_an_event(make):
+    w = make(started_by="here")
+    a, what = w.answers, w.answers.what
+    a.tabs.setCurrentIndex(3)
+    assert what.isVisibleTo(a) and not a.sorter.isVisibleTo(a)
+    w.until(lambda: a.words.text() == "Waits for the event")
+    assert [what.boxes[k].currentText() for k in ("event", "signal", "spikes")] == ["Perturbation starts", "Vm", "Action potential"]
+    w.source.run.button.click()  # a protocol gives pulses, which are an event from now on
+    w.until(lambda: what.boxes["event"].findText("Pulses: Patch clamp") >= 0)
+    what.boxes["before_s"].setValue(0.05)
+    what.boxes["after_s"].setValue(0.1)
+    choose_text(what.boxes["event"], "Pulses: Patch clamp")
+    choose_text(what.boxes["signal"], "Im")
+    w.until(lambda: "time" in a.words.text())
+    assert a.left.getPlotItem().getAxis("left").labelText == "Im (pA)" and w.cfg["display"]["around"]["event"] == "Pulses: Patch clamp"
+    t, mean, _ = w.engine.around.mean()
+    assert abs(mean[t > 0.01].mean() - mean[t < -0.01].mean()) > 10
+    w.engine.stop()
+    a.tabs.setCurrentIndex(0)
+    assert what.isHidden()
+
+
+# ------------------------------------------------------------------ electrodes
+def test_electrodes_are_listened_to_and_recorded(make):
+    w = make(ELECTRODES, hardware={**ELECTRODES["hardware"], "lines": "simulated"}, lines={**ELECTRODES["lines"], "sync": "Dev2/port0/line0"})
+    assert [w.parts.tabText(k) for k in range(4)] == ["Electrodes", "Events", "Closed loop", "Recordings"]
+    w.until(lambda: w.source.found.text() == "A1: 32 electrodes" and w.source.sync.text() == "Sync pulse on Dev2/port0/line0")
+    assert w.source.values["high_hz"].text() == "7,500 Hz"
+    w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
+    w.until(lambda: not w.source.measure_btn.isEnabled() and w.trigger_state.text() == "pyRIS start trigger in: high")
+    w.until(lambda: w.answers.words.text().startswith("Of the last"))
+    assert [len(s.columns) for s in w.signals.stacks.values()] == [32, 8]
+    x, y = w.signals.stacks["uV"].curves[1].getData()  # CH2, CH7, CH12 and so on
+    assert len(x) % 7 == 0 and np.median(y[:len(x) // 7]) == pytest.approx(-400, abs=200)
+    w.until(lambda: w.table.rowCount() == 1)
+    assert w.table.text(0, "status") == "Saved" and w.problem_text() == ""
+
+
+def test_reference_and_impedances(make):
+    w = make(ELECTRODES, started_by="here")
+    choose(w.source.kind, "kind", "all")
+    assert w.cfg["reference"] == "all" and w.source.some.isHidden()
+    choose(w.source.kind, "kind", "some")
+    names = w.source.some.inputs["names"]
+    assert w.cfg["reference"] == "CH1, CH2, CH3" or w.cfg["reference"] == "CH1"
+    names.setText("CH3, CH4")
+    names.editingFinished.emit()
+    assert w.cfg["reference"] == "CH3, CH4"
+    names.setText("CH99")
+    names.editingFinished.emit()
+    assert "CH99 is not one of the electrodes" in w.problem_text() and w.cfg["reference"] == names.text() == "CH3, CH4"
+    w.until(lambda: "Less the reference" in w.signals.words.text())
+    w.until(lambda: w.source.measure_btn.isEnabled())
+    w.source.measure_btn.click()
+    w.until(lambda: w.source.table.item(5, 2).text() == "6.00 MΩ" and w.engine.listening)  # and it listens again
+
+
+def test_without_an_output_there_are_no_rules(make):
+    w = make(ELECTRODES, started_by="here")
+    w.until(lambda: w.rules.state.text() == "This setup has no output for pulses")
+    assert not w.rules.add_btn.isEnabled()
+    w.detectors.add_btn.click()
+    assert w.cfg["event_detectors"][0]["channel"] == "CH1"
+
+
+def test_channels_page_of_electrodes(make):
+    w = make(ELECTRODES, started_by="here")
+    page = w.pages.widget(w.PAGES.index("Channels"))
+    assert page.table.columnCount() == 3 and page.boxes["trigger"].currentText() == "TTL1"
+    page.table.item(0, 1).setText("ai0")
+    page.apply()
+    assert "'ai0' is no input" in page.msg.text()
+    page.table.item(0, 1).setText("A1-1")
+    page._remove()
+    page.boxes["trigger"].setCurrentText("ADC2")
+    page.apply()
+    assert w.cfg["_pending"]["trigger"]["channel"] == "ADC2" and w.cfg["_pending"]["channels"][0] == {"name": "CH1", "input": "A1-1", "units": "uV"}
+
+
+def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
+    w = make(started_by="here", hardware={"patch": "simulated", "manipulator": "simulated"})
+    assert w.PAGES == ("ePhys", "Stim", "Channels", "Log", "Settings")
+    w.nav.setCurrentRow(1)
+    view = w.stim_views["patch"]
+    w.until(lambda: view.run.button.isEnabled() and w.tip.state.text() == "Moved by the hand control")
+    assert w.tip.isVisible() and len(view.plot.getPlotItem().listDataItems()) == 9
+    view.run.button.click()
+    w.until(lambda: view.run.words.text() == "Running" and w.stim.states["patch"].text() == "Runs")
+    assert w.source.protocol.text() in view.words.text()
+    view.run.button.click()
+    w.until(lambda: w.stim.states["patch"].text() == "Used")
+    w.stim.use_btns["patch"].click()  # not used any more
+    w.until(lambda: not view.isEnabled())
+    assert w.tip.isEnabled() and w.problem_text() == ""  # a pipette is placed before the experiment
+
+
+def test_the_stim_page_has_dbs_and_transcranial_for_electrodes(make):
+    w = make(ELECTRODES, started_by="here", hardware={"electrodes": "simulated", "lines": "simulated", "manipulator": "simulated"},
+             recorder={"pre_s": 0.0, "post_s": 0.1, "longest_s": 0.0})
+    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    s, view = w.engine.stim, w.stim_views["dbs"]
+    assert list(w.stim.buttons) == ["dbs", "transcranial"] and w.tip.isVisible() and not view.isEnabled()
+    w.stim.use_btns["dbs"].click()
+    w.until(lambda: view.isEnabled() and view.arm.status.text() == "Add an electrode or a pair.")
+    assert view.where.isHidden() and not view.remove_btn.isEnabled()
+    view.add_btn.click()
+    w.until(lambda: view.table.rowCount() == 1 and view.words.text() == "Enter the current.")
+    view.numbers.inputs["current_ua"].setValue(100)
+    w.until(lambda: "10 nC in each phase" in view.words.text())
+    assert view.words.text().startswith("130 pulses, 129.9 Hz. 100 µA") and len(view.shape.getPlotItem().listDataItems()) == 1
+    view.add_btn.click()  # with the numbers of the one before
+    w.until(lambda: view.table.rowCount() == 2 and view.at == 1)
+    choose(view.where, "back", "A1-3")
+    w.until(lambda: view.table.item(1, 1).text() == "A1-3")
+    assert [view.table.item(1, c).text() for c in range(3)] == ["A1-2", "A1-3", "100 µA"] and len(view.shape.getPlotItem().listDataItems()) == 2
+    view.numbers.inputs["pulses_per_burst"].setValue(3)
+    view.numbers.inputs["inter_hz"].setValue(4)
+    w.until(lambda: view.table.item(1, 3).text() == "3 at 50 Hz, 4 per s")
+    assert "50 Hz in a burst, 4 bursts per second" in view.words.text() and view.numbers.inputs["intra_hz"].isEnabled()
+    assert [r.name for r in view.rows] == ["DBS A1-1", "DBS A1-2"] and [len(r.on) for r in view.rows] == [130, 12]
+    view.numbers.inputs["phase_us"].setValue(90)
+    w.until(lambda: "only 66.7 or 100.0 µs" in view.words.text())
+    view.arm.arm_btn.click()
+    assert "DBS cannot be armed" in view.arm.status.text() and not s.armed
+    view.numbers.inputs["phase_us"].setValue(100)
+    w.until(lambda: view.arm.status.text().startswith("Not armed"))
+    view.arm.arm_btn.click()
+    w.until(lambda: w.stim.states["dbs"].text() == "Armed" and view.arm.status.text() == "Armed" and w.engine.listening)
+    w.engine.record()
+    w.until(lambda: view.table.item(0, 4).text() == "130 of 130" and view.table.item(1, 4).text() == "12 of 12")
+    assert not view.form.isEnabled() and view.arm.stop_btn.isVisible()
+    w.engine.end_recording()
+    w.until(lambda: w.table.rowCount() == 1)
+    w.until(lambda: view.form.isEnabled())
+    view.remove_btn.click()
+    w.until(lambda: view.table.rowCount() == 1)
+    assert not s.armed and w.problem_text() == ""  # a new list has to be armed again

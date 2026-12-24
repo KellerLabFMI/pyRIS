@@ -16,6 +16,8 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from ..engine import opto as opto_mod
+from ..engine.optics import wavelength_color
+from ..engine.stim.rows import source_nm
 from .detach import seen
 from .image_panel import TARGET_COLORS, ImagePanel
 from . import tables, theme
@@ -72,7 +74,7 @@ class OptoTab(QtWidgets.QWidget):
         self.image_bar = bar
         self.live_btn = QtWidgets.QPushButton("Live")
         self.live_btn.setCheckable(True)
-        self.live_btn.setToolTip("Start or stop Live view (the same as Live on the Acquire page)")
+        self.live_btn.setToolTip("Start or stop Live view (the same as Live on the Imaging page)")
         self.live_btn.clicked.connect(lambda on: self.live_requested.emit(on))
         self.view_mode = QtWidgets.QComboBox()
         self.view_mode.addItem("Live frame", "live")
@@ -187,8 +189,6 @@ class OptoTab(QtWidgets.QWidget):
         el.addWidget(self.plot)
         lay.addWidget(eg, 3)
         self.refresh()
-        if engine.opto_on_aux:
-            self.hint.setText(theme.ON_AUX.format("The opto line"))
 
     # ------------------------------------------------------------ what depends on the engine
     def _make_images(self) -> list[ImagePanel]:
@@ -208,6 +208,11 @@ class OptoTab(QtWidgets.QWidget):
                  f"{(table.laser_off.max() / rate if len(table.laser_off) else 0):.2f} s "
                  f"(recording {duration_s:.1f} s at {sched.fps:.2f} Hz)")
         return [(row[0], row[1], row[5]) for row in table.log], rate, errors, words
+
+    def pulses(self) -> tuple[list, list]:
+        """(on, off) of all pulses in s, for the Stim page."""
+        rows, rate, _, _ = self._expand(None)
+        return [r[0] / rate for r in rows], [r[1] / rate for r in rows]
 
     # ------------------------------------------------------------ image
     def add_frame(self, frame, roi, binning, info, running: bool, k: int = 0):
@@ -476,7 +481,9 @@ class OptoTab(QtWidgets.QWidget):
         self.plot.getAxis("left").setTicks([[(k + 0.4, n) for k, n in enumerate(names)]])
         if not self.reset.changed:  # a zoom stays while the events are edited
             self._whole()
+        nm = None if self.with_targets else source_nm(self.engine.cfg, "opto")  # with targets the colours say which one it is, as in the image
         for k, name in enumerate(names):
+            color = wavelength_color(nm) if nm else TARGET_COLORS[k % len(TARGET_COLORS)]
             segs = [(a, b) for a, b, target in rows if target == name]
             if not segs:
                 continue
@@ -484,7 +491,7 @@ class OptoTab(QtWidgets.QWidget):
             for a, b in segs:
                 xs += [a / rate, a / rate, b / rate, b / rate, np.nan]
                 ys += [k, k + 0.8, k + 0.8, k, np.nan]
-            self.plot.plot(xs, ys, pen=pg.mkPen(TARGET_COLORS[k % len(TARGET_COLORS)], width=1.5), connect="finite")
+            self.plot.plot(xs, ys, pen=pg.mkPen(color, width=1.5), connect="finite")
         if errors:
             self.result.set("error", "<br>".join(errors))
         elif self.plan.events:

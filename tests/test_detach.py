@@ -137,9 +137,10 @@ def _slot(w, part):
 
 def test_every_part_goes_out_and_comes_back_to_its_place(start):
     w = start()
+    w.stim.make()
     w.detach.find()
     parts = [p for p in w.detach.keys.values() if p.isVisibleTo(p.part_page)]
-    assert len(parts) > 12 and w.devices.tests not in parts
+    assert len(parts) > 12 and w.devices.tests not in parts and w.stim.list_panel in parts
     for part in parts:
         before, limits = _slot(w, part), (part.minimumSize(), part.maximumSize())
         w.detach.take_out(part)
@@ -156,7 +157,7 @@ def test_detached_image_is_live_on_every_page_and_says_what_the_program_does(sta
     a, b = w.panels
     w.detach.take_out(a)
     w.detach.take_out(b)
-    w.nav.setCurrentRow(5)
+    w.nav.setCurrentRow(w.PAGES.index("Recordings"))
     w._live()
     until = time.time() + 20
     while a._frame is None or b._frame is None:
@@ -209,10 +210,10 @@ def test_right_click_offers_to_detach(start):
         group = group.parentWidget()
     at = QtCore.QPoint(5, group.height() - 3)
     app.sendEvent(group, QtGui.QContextMenuEvent(QtGui.QContextMenuEvent.Reason.Mouse, at, group.mapToGlobal(at)))
-    assert words() == ["Detach Imaging timing", "Detach page Acquire"]
+    assert words() == ["Detach Imaging timing", "Detach page Imaging"]
     right = QtCore.Qt.MouseButton.RightButton
     QtTest.QTest.mouseClick(w.traces.viewport(), right, pos=QtCore.QPoint(300, 60))
-    assert words() == ["Detach Traces", "Detach page Acquire"]
+    assert words() == ["Detach Traces", "Detach page Imaging"]
     p = w.panels[0]
     QtTest.QTest.mouseClick(p.glw.viewport(), right, pos=QtCore.QPoint(200, 200))
     texts = words()
@@ -235,20 +236,25 @@ def _click_page(w, name, button):
 @pytest.mark.parametrize("two_photon", [False, True])
 def test_every_page_goes_into_its_own_window_from_the_list(start, two_photon):
     from PySide6 import QtCore, QtWidgets
+
+    from pyris.gui.page_list import page_title
     w = start(two_photon=two_photon)
+    w.elsewhere.clear()  # as if the devices of all pages were on this computer
+    for page in w.PAGES:
+        w.page_list.lock(page, "")
     names = [n for i, n in enumerate(w.PAGES) if not w.nav.item(i).isHidden()]
     pages = {n: w.pages.widget(w.PAGES.index(n)) for n in names}
     for name in names:
         _click_page(w, name, QtCore.Qt.MouseButton.RightButton)
         menu = QtWidgets.QApplication.activePopupWidget()
-        assert menu.actions()[0].text() == f"Detach page {name}"
+        assert menu.actions()[0].text() == f"Detach page {page_title(name)}"
         assert w.nav.currentRow() == 0  # a right click opens no page
         menu.actions()[0].trigger()
         menu.close()
         w.pump(0.1)
         page = pages[name]
         assert page.window() is not w and page.window().isVisible() and page.isVisible(), name
-        assert page.window().windowTitle().startswith(name)
+        assert page.window().windowTitle().startswith(page_title(name))
         assert w.pages.count() == len(w.PAGES) and w.pages.indexOf(page) < 0
     for name in names:  # the list goes on working: it shows the note and brings the window to the front
         _click_page(w, name, QtCore.Qt.MouseButton.LeftButton)
@@ -288,13 +294,13 @@ def test_light_tests_go_off_when_their_window_closes(start):
     calls = []
     w.devices.tests.all_off = lambda: calls.append(1)
     w.detach.take_out(w.devices)
-    w.nav.setCurrentRow(5)
-    w.nav.setCurrentRow(6)
+    w.nav.setCurrentRow(w.PAGES.index("Recordings"))
+    w.nav.setCurrentRow(w.PAGES.index("Devices"))
     w.nav.setCurrentRow(0)
     assert not calls and w.devices.isVisible()  # still on the screen
     w.devices.window().close()
     assert len(calls) == 1
-    w.nav.setCurrentRow(6)
+    w.nav.setCurrentRow(w.PAGES.index("Devices"))
     w.detach.take_out(w.devices)
     w.detach.put_back(w.devices)
     assert len(calls) == 1  # the page is open here
@@ -324,7 +330,7 @@ def test_profile_keeps_the_windows_and_opens_them_again(start):
     w._store_profile("Bert")  # another user, with nothing taken out
     w.detach.all_back()
     w._store_profile("Bert")
-    w.detach.take_out(w.traces)
+    w.detach.take_out(w.traces.parentWidget())  # with the stimulation below them
     outside = w.traces.window()
     w._may_close = True
     w.close()
@@ -345,6 +351,30 @@ def test_profile_keeps_the_windows_and_opens_them_again(start):
     assert not w.detach.out and not w._profile_changed()
 
 
+def test_the_stim_page_is_made_when_it_is_needed(start):
+    """It costs time in each window. A part of it that is kept in its own window comes back without the page being opened."""
+    w = start()
+    w.pump()
+    assert not w.stim.made and "Stim, Modules 1" not in w.detach.keys
+    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    assert w.stim.made and w.stim.list_panel.isVisible() and w.stim.shown == w.stim.keys[0]
+    w.detach.take_out(w.stim.list_panel)
+    assert w._store_profile("Anna")
+    w._may_close = True
+    w.close()
+    w = start("Anna")
+    w.pump()
+    assert w.pages.currentWidget() is not w.stim and w.stim.list_panel.isVisible() and w.stim.list_panel.window() is not w
+    assert not w._profile_changed()
+    w.detach.all_back()
+    w._may_close = True
+    w.close()
+    w = start()
+    assert not w.stim.made
+    w.detach.take_out(w.stim)  # the page, from the menu of the list of pages
+    assert w.stim.made and w.stim.list_panel.isVisible()
+
+
 def test_old_profile_and_spoiled_places(start):
     w = start()
     w.cfg["display"]["windows"] = [{"part": "Acquire, Image 1", "x": "left"}, 7, {"part": "No such part", "x": 1, "y": 1, "width": 9, "height": 9}]
@@ -363,7 +393,7 @@ def test_playback_goes_on_in_its_own_window(start):
     while not (w.engine.last_result and w.engine.state == "idle"):
         assert time.time() < until
         w.pump(0.05)
-    w.nav.setCurrentRow(1)
+    w.show_page("Playback")
     while not w.playback.panels or w.playback.panels[0]._frame is None:
         assert time.time() < until
         w.pump(0.05)

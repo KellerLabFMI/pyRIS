@@ -17,6 +17,7 @@ file_prefix: S1-T
 min_free_disk_gb: 20
 hardware:  # auto: the first device of devices/ that answers. Or the name of a file there, or simulated
   camera: auto
+  usual_camera: pco-edge-42-cl
   board: auto
   laser: auto
   # Laser and galvos are not on this rig for now: their pages are hidden and their lines and analog outputs are not used.
@@ -156,3 +157,14 @@ simulation:
     - 175.0
     - 1024.0
   spot_sigma_px: 6.0
+
+# The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
+stim_lines:  # lines of the auxiliary computer in the LabVIEW settings (GK_RIG01_2CX.ini)
+  ect: {from: aux, trigger: Dev1/port0/line7}  # ECT_trig.DOout; no line for the EEG relay is named
+  tms: {from: aux, trigger: Dev1/port0/line0}  # the default of TMS_stim.vi, not in the settings file
+
+# The auxiliary recorder that records along, and on which computer its board is (imaging or aux). Settings, Computers
+auxrec: {rig1-wf-2cx: aux}
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig1-wf-2c-vrcontrol: aux}

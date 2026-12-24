@@ -5,7 +5,10 @@ None and empty texts stand for what is not known: a driver refuses to start with
 
 import re
 
+from ..stim.settings import stim_defaults
+
 TWOPHOTON: dict = {
+    **stim_defaults(),  # stim_lines, stim: the modules of the Stim page
     "save_folder": "data",
     "stack_id_folder": "",
     "test_stack_id_folder": "data/stackid_test",
@@ -13,6 +16,12 @@ TWOPHOTON: dict = {
     "current_stack_id_file": "data/current_stackid.json",
     # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
+    # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
+    "ephys": {},
+    "auxrec": {},  # the same for the setup of the auxiliary recorder: {rig4-aux: aux}. See streams.py
+    "vr": {},  # and for the virtual reality and the VR controller: {rig4-vr: aux, rig4-vrcontrol: aux}
+    "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
+    "ephys_folders": "",  # for Playback: where the ePhys program and the auxiliary recorder of other computers save, with ; between the folders
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     # Origin, places, ROIs and reference images of every mouse: see mouse.py. A folder with one folder per user, and in it one per
     # mouse; the same for all setups. Empty: they stay on this computer. A relative path, below the folder of pyRIS: a dummy
@@ -40,6 +49,11 @@ TWOPHOTON: dict = {
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name
     "scan": {
+        "mirrors": "resonant_galvo",  # resonant_galvo | galvo_galvo | resonant_resonant (not possible yet): see scan.py. The scanner in devices/ says it
+        "mirror_types": ["resonant_galvo", "galvo_galvo", "resonant_resonant"],  # what the scan head of this setup can be; others are refused
+        "pixel_us": 2.0,  # two galvos: time for a pixel
+        "turn_us": 200.0,  # two galvos: to turn round at the end of each line, where nothing is recorded
+        "mirror_lag_us": 100.0,  # two galvos: by so much they follow their voltage late; brings the two directions in line
         "resonance_hz": 12000,  # 12000 or 8000: lines are recorded in both directions, so twice as many per second
         "pixels": 750,  # of the full field
         "lines": 400,  # of the full field, with the flyback of the y galvo
@@ -52,6 +66,7 @@ TWOPHOTON: dict = {
     },
     "scanner": {  # NI board of the scanner
         "device": "Dev2",
+        "galvo_x": "",  # only with two galvos
         "galvo_y": "ao0",
         "resonant_amplitude": "ao2",
         "piezo": "ao3",
@@ -60,6 +75,7 @@ TWOPHOTON: dict = {
         "resonant_amplitude_v": 4.5,
         "resonant_limit_v": 5.0,
         "galvo_v": [-1.75, 1.75],  # at the first and the last line of the full field
+        "galvo_x_v": [-1.75, 1.75],  # two galvos: at the first and the last pixel of the full field
         "galvo_delay_lines": 0,  # by so many lines the y galvo follows its voltage late; the voltage is given that much earlier
         "galvo_park_v": 0.0,
         "galvo_limit_v": 5.0,
@@ -102,6 +118,12 @@ TWOPHOTON: dict = {
         "packing": "",  # interleaved | two_int16: how the FPGA puts its two channels into its 32 bit FIFO
         "cosine": [],  # coefficients of the 80 MHz filter
         "sine": [],
+        # Detectors on analog inputs of the scanner's board, for two galvos. samples_per_pixel, sample_rate_mhz and start_delay follow from
+        # scan.pixel_us, input_rate_mhz and scan.mirror_lag_us (scan.set_timing)
+        "inputs": ["", ""],  # one per detector, for example ai0
+        "input_range_v": 10.0,  # + and -
+        "input_rate_mhz": 1.0,  # samples of each input; those of a pixel are averaged
+        "polarity": None,  # 1: more light gives a higher voltage. -1: a lower one
         "buffer_s": 2.0,
     },
     "detectors": [  # one per channel
@@ -235,6 +257,7 @@ TWOPHOTON: dict = {
         "middle": 0.5,  # only beads in this middle part of the lines count: near the ends a resonant scanner is slower
     },
     "storage": {
+        "limit_file": True,  # off: a recording is one file, however long it is
         "max_file_min": 5.0,
         "disk_mb_per_s": 1000,
         "max_lost_percent": 1.0,
@@ -249,7 +272,12 @@ TWOPHOTON: dict = {
         "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour
         "check_after_go_to": False,  # Saved locations: after a go-to compare the live image with that of the place
         "playback_after_recording": False,
+        "stim_trace": True,  # the stimulation in line with the traces
+        "event_trace": True,  # Playback: digital inputs, events and spikes in line with the traces
+        "signals_keep_percent": 1,  # Playback: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
+        "ephys_traces": {},  # Playback: which signals are shown, and where (gui/ephys_traces.py)
         "page_names": False,
+        "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "live_rate_hz": 10,

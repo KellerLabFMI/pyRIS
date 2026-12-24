@@ -3,4 +3,5 @@ what: Resonant x and galvo y scanner, shutter, piezo and monitor flicker of a tw
 kind: scanner
 driver: ni_resonant
 automatic: false
-settings: {}
+settings:
+  scan: {mirrors: resonant_galvo}

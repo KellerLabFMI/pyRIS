@@ -42,3 +42,23 @@ To do:
 - [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now
+
+**Virtual reality (page VR controller)**
+
+- [ ] Which computer draws the eight displays, and which one has the boards of the four controllers? `vr` in `rig.yaml` says the imaging computer for both. That is
+      not confirmed; if it is another one, write `aux` there (or Settings, Computers), and the page is locked here
+- [ ] Can one computer record four cameras and draw eight displays at the same time? Record all four with the pictures on, and compare lost frames and late pictures
+
+**Stimulation (Stim page)**
+
+Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is
+enough, started by the start trigger of the recording; then the times are exact to a sample of that board.
+
+- [ ] ECT and TMS: no line in the LabVIEW settings of this setup, so both are **placeholders** ("line not set", never driven). They can be brought here:
+      ECT to an auxiliary computer with the start trigger; TMS as well, or to the imaging board if its pulses have to fall between frames
+- [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
+      computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line
+- [ ] On the imaging board these modules are not possible yet, because the camera runs at its own rate (issue #52). Until then: auxiliary computer
+- [ ] The four setups start one by one or together: an auxiliary computer that stimulates needs the start trigger of the setup with that animal
+      (line0 of Dev1, Dev3, Dev5 or Dev7) on a PFI input of its board, or one board for each
+- [ ] The auxiliary computer has no setup in pyRIS yet (like `rig4-aux`): it is needed before its Stim page can be used

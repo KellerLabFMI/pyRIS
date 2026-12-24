@@ -1,0 +1,28 @@
+# Setup rig1-wf-1c-4x-vr: the virtual reality of the four setups A to D of rig1-wf-1c-4x. In front of each mouse stand two flat LCD displays that
+# meet in a V, not a dome (told on 24 December 2026). One window for the four; each is drawn in a process of its own.
+# The inputs, outputs and the stimuli are those of the present program, VR_HAS (state of September 2025).
+# It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/vr/settings.py; what is not said here has its value there.
+# This file holds what the four share; <A to D>/rig.yaml what differs.
+rig:
+  title: "Virtual reality of rig 1, four setups A to D, two flat displays each"
+  engine: vr
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  vr_screen: vr-flat-displays
+  vr_position: ni
+  vr_marker: ni
+
+screen:
+  shape: flat
+  flat: {width_cm: 21.6, height_cm: null, angle_deg: null, distance_cm: null, eye_height_cm: null, gap_cm: null}  # the width is that in VR_HAS; the
+  # rest is to be measured. What is the same in all four can stay here, what differs goes into <A to D>/rig.yaml
+
+stimulus: stripes  # as infinite_tunnels_main.py; screen_gratings is movgratings_main.py
+
+position:
+  terminal: RSE
+  dead_band_v: 0.013  # a smaller change from picture to picture is noise of the input, as in VR_HAS
+  keep_small_changes: false  # it is dropped, as in VR_HAS; to be changed on the page Stimulus (Slow running moves the picture too)

@@ -19,6 +19,7 @@ from pyris.gui.image_panel import ImagePanel
 from pyris.gui.reset_view import ResetView
 from pyris.gui.twophoton.window import TwoPhotonWindow
 from test_acquire_layout import window as widefield_window  # noqa: F401  (a fixture)
+from test_ephys_window import ELECTRODES, make as ephys_windows  # noqa: F401  (a fixture)
 from test_fiber_window import window as fiber_window  # noqa: F401  (a fixture)
 from test_twophoton_engine import light, make
 
@@ -83,16 +84,34 @@ def without_a_way_back(window):
             if box not in [b for _, _, b in getattr(getattr(view, "reset_view", None), "_places", [])]]
 
 
+def open_all(w):
+    """Some pages are made when they are opened for the first time."""
+    for i in range(w.pages.count()):
+        w.pages.setCurrentIndex(i)
+        QtWidgets.QApplication.processEvents()
+    w.pages.setCurrentIndex(0)
+
+
 def test_every_graph_of_the_two_photon_window_has_the_way_back(two_photon):
+    open_all(two_photon)
     assert len(list(zoomable(two_photon))) >= 6 and not without_a_way_back(two_photon)
 
 
 def test_every_graph_of_the_widefield_window_has_the_way_back(widefield_window):  # noqa: F811
+    open_all(widefield_window)
     assert len(list(zoomable(widefield_window))) >= 4 and not without_a_way_back(widefield_window)
 
 
 def test_every_graph_of_the_fiber_window_has_the_way_back(fiber_window):  # noqa: F811
+    open_all(fiber_window)
     assert len(list(zoomable(fiber_window))) >= 4 and not without_a_way_back(fiber_window)
+
+
+@pytest.mark.parametrize("electrodes", [False, True])
+def test_every_graph_of_the_ephys_window_has_the_way_back(ephys_windows, electrodes):  # noqa: F811
+    w = ephys_windows(ELECTRODES, hardware={"electrodes": "simulated", "lines": "simulated"}) if electrodes else ephys_windows()
+    open_all(w)
+    assert len(list(zoomable(w))) >= 2 and not without_a_way_back(w)
 
 
 def test_an_image_comes_back_after_zoom_and_the_button_goes(app):
@@ -189,7 +208,7 @@ def test_playback_shows_the_flyback_and_the_files_stay(app, two_photon):
     info = e.start_recording("")
     w._recording_started(info)
     until(app, lambda: e.state == "idle" and e.last_result, 60)
-    w.nav.setCurrentRow(w.PAGES.index("Playback"))
+    w.show_page("Playback")
     page = w.playback
     until(app, lambda: page._rec is not None and page._frames, 60)
     rec, m, p = page._rec, page._rec.movies[0], page.panels[0]

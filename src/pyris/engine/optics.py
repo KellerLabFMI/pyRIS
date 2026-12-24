@@ -332,8 +332,9 @@ def example_optics(cfg: dict) -> dict:
     out = copy.deepcopy(DEFAULT_OPTICS)
     m, sample = out["microscopes"][0], out["sample"]
     cams, leds = installed_cameras(cfg), cfg["leds"]
+    m["laser_nm"] = None  # that of its own laser, see laser_nm()
     if not has_opto(cfg):
-        m["laser_nm"] = sample["opsin"] = None
+        sample["opsin"] = None
     filters = {c["name"]: c for c in m["components"]}
 
     def for_led(j, led):

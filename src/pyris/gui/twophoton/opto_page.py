@@ -106,13 +106,13 @@ class OptoPage(OptoTab):
         self.channel.setToolTip("Both channels on top of each other, each in its own colour, or one of them")
         self.channel.currentIndexChanged.connect(self._other_channel)
         self.image_bar.insertWidget(1, self.channel)
-        self.live_btn.setToolTip("Start or stop Live view (the same as Live on the Acquire page). Nothing is saved.")
+        self.live_btn.setToolTip("Start or stop Live view (the same as Live on the Imaging page). Nothing is saved.")
 
         # ---- targets: what needs the galvos right now is not possible while the scanner is parked
         for b in (self.aim_btn, self.test_btn):
             b.hide()
         self.from_rois = QtWidgets.QPushButton("From ROIs")
-        self.from_rois.setToolTip("Make a target of every ROI on the Acquire page")
+        self.from_rois.setToolTip("Make a target of every ROI on the Imaging page")
         self.from_rois.clicked.connect(self._from_rois)
         self.target_row.insertWidget(3, self.from_rois)
         self.calib_btn = QtWidgets.QPushButton("Calibrate…")
@@ -148,8 +148,6 @@ class OptoPage(OptoTab):
         self.plot.setLabel("bottom", "time from the first frame (s)")
         self.changed.connect(self._changed)
         self._changed()
-        if engine.opto_on_aux:
-            self.laser.set("idle", f"{self.laser_name}: controlled by the auxiliary computer")
 
     def _make_images(self):
         """One image view; below it colour and contrast of each channel."""
@@ -220,7 +218,7 @@ class OptoPage(OptoTab):
 
     def _from_rois(self):
         if not self.engine.regions:
-            self.problem("There are no ROIs. Draw them on the Acquire page first.")
+            self.problem("There are no ROIs. Draw them on the Imaging page first.")
             return
         self.plan.targets += targets_from(self.engine.regions, self.aspect, [t.name for t in self.plan.targets])
         self.refresh()
@@ -279,8 +277,6 @@ class OptoPage(OptoTab):
             self.problem(str(error))
 
     def update_state(self):
-        if self.engine.opto_on_aux:
-            return
         state, link = self.engine.state, self.engine.links["laser"]
         free = state != "recording" and not self.engine.tour.busy
         for w in (self.target_panel, self.et, self.turn, self.live_btn):

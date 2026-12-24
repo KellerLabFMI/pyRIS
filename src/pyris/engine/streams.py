@@ -1,0 +1,137 @@
+"""Which computer records which kind of data. No Qt in here.
+
+A setup can be spread over two computers: the cameras or the scanner on the imaging computer, the auxiliary inputs and the boards for
+electrophysiology on that one or on the auxiliary computer. The rig file of the imaging setup says which setups belong to it and where the device
+of each one is:
+
+    ephys: {rig4-ephys: aux}
+    auxrec: {rig4-aux: aux}
+    vr: {rig4-vr: aux, rig4-vrcontrol: aux}
+
+The setup of an auxiliary recorder needs no such line about the images: it is found from the other side, in the rig files. If the private settings name the computers
+of a setup (`rig.computers`), these count and not the word imaging or aux. The window locks the page of a stream whose device is not here, and shows
+the reason (page_list.py)."""
+
+from __future__ import annotations
+
+import socket
+from dataclasses import dataclass
+
+from .. import drivers, rigs
+from .config import load_config, rig_name
+from .stim.control import PLACES
+
+
+@dataclass(frozen=True)
+class Stream:
+    """One kind of data. page: its page in the windows (PAGES); engines: of the setups that record it."""
+    page: str
+    engines: tuple
+    words: str
+    missing_locks: bool = True  # a device that does not answer locks the page. False: the devices are opened with the page, which says so itself
+
+
+STREAMS = {
+    "imaging": Stream("Acquire", ("widefield", "twophoton", "fiber"), "images"),
+    "ephys": Stream("ePhys", ("ephys", "electrodes"), "electrophysiology"),
+    "auxrec": Stream("Record", ("auxrec", "photometry"), "auxiliary inputs"),
+    "vr": Stream("VR", ("vr", "vrcontrol"), "virtual reality", False),
+}
+# engine -> (kind of device that takes the data, section with its name in NI MAX)
+DEVICE = {"widefield": ("camera", ""), "fiber": ("camera", ""), "twophoton": ("scanner", "scanner"), "auxrec": ("analog_in", "analog_in"),
+          "photometry": ("analog_in", "analog_in"),
+          "ephys": ("patch", "patch"), "electrodes": ("electrodes", ""), "vr": ("vr_screen", ""), "vrcontrol": ("analog_out", "")}
+KIND_WORDS = {"camera": "a camera", "scanner": "a scanner", "analog_in": "a board with analog inputs", "patch": "a board for patch clamp",
+              "electrodes": "a board for electrodes", "vr_screen": "a projector or displays for the mouse", "analog_out": "a board with analog outputs"}
+
+
+def this_computer() -> str:
+    return socket.gethostname()
+
+
+def places(cfg: dict, stream: str) -> dict:
+    """name of the setup -> imaging | aux. ValueError if the settings are wrong."""
+    out = {}
+    for name, place in (cfg.get(stream) or {}).items():
+        if place is None:  # taken out again
+            continue
+        if place not in PLACES:
+            raise ValueError(f"{stream}.{name}: {place!r} is not one of {', '.join(PLACES)}.")
+        out[name] = place
+    return out
+
+
+def setups(stream: str) -> dict:
+    """name -> Rig of all setups that record this."""
+    return {name: r for name, r in rigs.rigs().items() if r.engine in STREAMS[stream].engines}
+
+
+def device_words(cfg: dict) -> str:
+    """The device that takes the data of this setup, as far as its settings say: NI board Dev2, pco.edge 4.2 CL."""
+    kind, section = DEVICE[cfg["rig"].get("engine", "widefield")]
+    choice, known = drivers.expected(cfg, kind), drivers.devices(kind)
+    if choice in known:
+        words = known[choice].name
+    elif choice in drivers.drivers(kind) and choice != drivers.SIMULATED:
+        words = drivers.title(kind, choice)
+    else:
+        words = KIND_WORDS[kind]
+    name = str((cfg.get(section) or {}).get("device") or "") if section else ""
+    return f"{words} {name}".strip()
+
+
+def is_here(rig, place: str, here: str, simulate: bool, computer: str = "") -> bool:
+    """Is the device of this setup on this computer? here: imaging | aux, what the program is for."""
+    if rig is not None and rig.computers and not simulate:
+        return (computer or this_computer()).lower() in rig.computers
+    return place == here
+
+
+def _computer(place: str, names=()) -> str:
+    return PLACES[place] + (f" {' or '.join(n.upper() for n in names)}" if names else "")
+
+
+def elsewhere(rig, place: str, here: str) -> str:
+    """What the locked page says: which device it expects, and where the user is."""
+    try:
+        device = device_words(load_config(rig.path))
+    except (OSError, ValueError, KeyError):  # a page must not fail because the file of another setup is wrong
+        device = "the device"
+    if place == here:  # the names of the computers say something else than the place
+        there = f"the computer {' or '.join(n.upper() for n in rig.computers)}"
+    else:
+        there = _computer(place, rig.computers)
+    return f"Expects {device} of {rig.id}, on {there}. You are on {_computer(here, (this_computer(),))}."
+
+
+def lock_reasons(cfg: dict, here: str) -> dict:
+    """page -> why the program for this computer (here: imaging | aux) cannot show it, or an empty text. Only from the settings; if the device answers
+    is another question."""
+    known = rigs.rigs()
+    return {s.page: _lock_reason(cfg, stream, here, known) for stream, s in STREAMS.items()}
+
+
+def _lock_reason(cfg: dict, stream: str, here: str, known: dict) -> str:
+    s, own = STREAMS[stream], rig_name(cfg) or "these settings"
+    you = f"You are on {_computer(here, (this_computer(),))}."
+    if stream == {"imaging": "imaging", "aux": "auxrec"}[here]:
+        return ""  # what the program is for
+    if stream == "imaging":
+        found = {r.id: dict(r.auxrec)[own] for r in known.values() if dict(r.auxrec).get(own)}
+        if not found:
+            return f"Expects a camera or a scanner. No imaging setup names {own} as its auxiliary recorder (auxrec in its rig.yaml). {you}"
+        if "imaging" in found.values():
+            return f"The images are recorded by the program of {', '.join(found)}, on this computer too. Open that setup: this recorder is a page there."
+        return " ".join(elsewhere(known[name], "imaging", here) for name in found)
+    try:
+        wanted = places(cfg, stream)
+    except ValueError as error:
+        return str(error)
+    if not wanted:
+        return f"No setup for {s.words} belongs to {own} yet. Choose it in Settings, Computers. {you}"
+    if missing := [name for name in wanted if name not in known]:
+        return f"There is no setup {', '.join(missing)} for {s.words}."
+    simulate = bool(cfg.get("_simulate"))
+    if any(is_here(known[name], place, here, simulate) for name, place in wanted.items()):
+        return ""
+    return " ".join(elsewhere(known[name], place, here) for name, place in wanted.items())
