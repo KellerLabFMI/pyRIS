@@ -28,8 +28,8 @@ import numpy as np
 
 from ... import drivers
 from .. import journal, savefile, stackid
-from ..config import resolve_path, save_session
-from ..files import check_folders, raw_folder
+from ..config import check_save_folder, resolve_path, save_session
+from ..files import check_folders
 from ..journal import commands
 from ..shutdown import Checklist, NotUsed
 from ..startup import StartsUp
@@ -57,6 +57,17 @@ class _File:
         self.vr: dict | str = {}  # lines of the VR controller at the start, or why there are none
         self.vr_look: threading.Thread | None = None
         self.started = datetime.datetime.now()
+
+
+def _claim(file: Path) -> bool:
+    """Make the file if it is new. A second recorder that saves in the same folder may finish at the same moment."""
+    try:
+        file.open("x").close()
+    except FileExistsError:
+        return False
+    except OSError:
+        pass  # renaming then says what is wrong
+    return True
 
 
 @commands(but=("wait_ready", "leader_state", "folder", "latest", "current_name", "current_stack_id"))
@@ -171,7 +182,8 @@ class AuxRecEngine(StartsUp):
         for t in self._threads:
             t.join(timeout=5)
         check(self.cfg)
-        folder = raw_folder(self.cfg)
+        check_save_folder(self.cfg)
+        folder = self.folder()
         if problem := check_folders([folder]):
             raise RuntimeError(problem)
         self._saves_to = folder
@@ -465,22 +477,15 @@ class AuxRecEngine(StartsUp):
             f.problems.append(f"no stack ID: {f.look.why or 'the leader did not answer in time'}")
         elif f.writer is not None:
             name = f"{self.cfg['file_prefix']}{number}"
-            taken = f"there are files of {name} already, they were not touched"
-            claim = folder / f"{name}.ach"
-            try:  # made first and only if it is new: a second recorder that saves here may finish at the same moment
-                if (folder / f"{name}.lvd").exists():
-                    raise FileExistsError
-                claim.open("x").close()
+            if (folder / f"{name}.lvd").exists() or not _claim(folder / f"{name}.ach"):
+                f.problems.append(f"there are files of {name} already, they were not touched")
+            else:
                 try:
                     savefile.replace(f.writer.path, folder / f"{name}.lvd")
                     f.base = name
-                except OSError:
-                    claim.unlink(missing_ok=True)
-                    raise
-            except FileExistsError:
-                f.problems.append(taken)
-            except OSError as error:
-                f.problems.append(f"could not be renamed to {name}: {error}")
+                except OSError as error:
+                    (folder / f"{name}.ach").unlink(missing_ok=True)
+                    f.problems.append(f"could not be renamed to {name}: {error}")
         trigger = self.cfg["trigger"]
         if f.writer is not None:
             try:
@@ -492,8 +497,6 @@ class AuxRecEngine(StartsUp):
                     "problems": "; ".join(f.problems), **vr_start}, vr)
             except OSError as error:
                 f.problems.append(f"the .ach file could not be written: {error}")
-                if (claim := folder / f"{f.base}.ach").exists() and not claim.stat().st_size:
-                    claim.unlink(missing_ok=True)  # better none than an empty one
         self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": samples / f.rate,
                                 "stack_id": number, "status": "Problem" if f.problems else "Saved",
                                 "problems": list(f.problems), "folder": str(folder)})

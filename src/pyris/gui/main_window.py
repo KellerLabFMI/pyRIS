@@ -19,11 +19,12 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
-from ..engine.files import FolderWatch, drive_use, recording_folders
+from ..engine.files import drive_use, recording_folders
 from ..engine.timing import MODES, Roi, diagram, full_roi
 from .base_window import BaseWindow
 from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
+from ..engine.files import FolderWatch
 from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage

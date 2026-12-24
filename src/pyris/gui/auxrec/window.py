@@ -13,9 +13,9 @@ from PySide6 import QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
+from ...engine.files import FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check
-from ...engine.files import FolderWatch
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen

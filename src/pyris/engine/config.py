@@ -363,8 +363,11 @@ def load_config(path: str | Path | None = None) -> dict:
     return complete(apply_lab(cfg, path))
 
 
-SESSION_KEYS = ("save_folder", "save_folders", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
+SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
                 "feedback", "perturbation", "playback")
+
+
+SESSION_KEYS += ("save_folders",)  # of the sources with a folder of their own, see files.raw_folder
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:
