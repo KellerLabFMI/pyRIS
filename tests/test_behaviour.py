@@ -1,0 +1,449 @@
+"""The behaviour camera: no image is lost whatever the tracking does, the files, and the places of the points. With simulated devices."""
+
+import copy
+import csv
+import json
+import os
+import queue
+import signal
+import threading
+import time
+
+import numpy as np
+import pytest
+
+from pyris.drivers.behaviour_camera.imaqdx import ImaqdxCamera
+from pyris.drivers.behaviour_camera.simulated import SimulatedBehaviourCamera
+from pyris.engine.auxrec.follower import Follower
+from pyris.engine.behaviour import offline, trackers
+from pyris.engine.behaviour.camera import Recorder
+from pyris.engine.behaviour.engine import BehaviourEngine
+from pyris.engine.behaviour.eyefile import EyeWriter, PointsWriter, read_eye
+from pyris.engine.behaviour.frames import PLACES, Frames
+from pyris.engine.behaviour.settings import BEHAVIOUR, check
+from pyris.engine.behaviour.small import in_the_image, part_of, small
+
+SAVE = BEHAVIOUR["save"]
+
+
+def settings(**tracking):
+    cfg = copy.deepcopy(BEHAVIOUR)
+    cfg["tracking"].update(model="example", **tracking)
+    return cfg
+
+
+def until(done, seconds=20, why="took too long"):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, why
+        time.sleep(0.005)
+
+
+def lines(path):
+    with open(path, newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def spot(x, y, d=24, size=(200, 300)):
+    yy, xx = np.mgrid[:size[0], :size[1]]
+    return (40 + 150 * np.clip(d / 2 - np.hypot(xx - x, yy - y) + 0.5, 0, 1)).round().astype(np.uint8)
+
+
+# ------------------------------------------------------------------ small images
+@pytest.mark.parametrize("binning", [1, 2, 3, 4, 7, 16])
+@pytest.mark.parametrize("region", [None, [13, 5, 170, 120], [250, 150, 400, 400]])
+def test_a_small_image_holds_the_means_of_the_pixels(binning, region):
+    image = np.random.default_rng(0).integers(0, 256, (200, 300), np.uint8)
+    x, y, w, h = part_of(region, 300, 200, binning)
+    assert w % binning == h % binning == 0 and x + w <= 300 and y + h <= 200
+    want = image[y:y + h, x:x + w].reshape(h // binning, binning, w // binning, binning).mean((1, 3))
+    got = small(image, region, binning)
+    assert got.dtype == np.uint8 and got.shape == want.shape and np.abs(got - want).max() <= 0.5
+
+
+@pytest.mark.parametrize("binning, region", [(1, None), (2, None), (3, [40, 20, 200, 150]), (4, [41, 23, 201, 151])])
+def test_a_point_is_given_at_its_place_in_the_camera_image(binning, region):
+    tracker = trackers.load(settings(binning=binning, region=region)["tracking"], 300, 200)
+    points, others = tracker.find(spot(131.4, 88.7))
+    assert points.shape == (1, 3) and np.abs(points[0, :2] - (131.4, 88.7)).max() < 0.15 and points[0, 2] == 1 and not others
+
+
+@pytest.mark.parametrize("binning", [1, 2, 3])
+def test_the_tracker_without_a_network_gives_the_same_values_at_every_binning(binning):
+    cfg = settings(method="pupil", binning=binning, region=[60, 30, 200, 150])
+    cfg["tracking"]["pupil"]["pad"] = [0, 100, 100, 99]
+    check(cfg)
+    tracker = trackers.load(cfg["tracking"], 300, 200)
+    points, others = tracker.find(spot(150.3, 98.6, 40))
+    assert tracker.parts == ["pupil", "whisker_pad"] and np.abs(points[0, :2] - (150.3, 98.6)).max() < 0.4 and points[0, 2] > 0.9
+    assert abs(dict(zip(tracker.others, others))["pupil_diameter"] - 40) < 1
+    points, others = tracker.find(np.full((200, 300), 40, np.uint8))
+    assert np.isnan(points[0, :2]).all() and points[0, 2] == 0 and np.isnan(others[0])
+
+
+def test_what_cannot_be_used_is_said(tmp_path, monkeypatch):
+    for change in ({"binning": 0}, {"threads": 0}, {"method": "magic"}, {"region": [0, 0, 20, 20]}, {"region": [-1, 0, 200, 200]}, {"min_likelihood": 2}):
+        with pytest.raises(ValueError):
+            check(settings(**change))
+    cfg = settings()
+    cfg["save"]["ending"] = "../x"
+    with pytest.raises(ValueError):
+        check(cfg)
+    with pytest.raises(RuntimeError, match="There is no file"):
+        trackers.load(settings()["tracking"] | {"model": str(tmp_path / "none.onnx")}, 300, 200)
+    (tmp_path / "wrong.onnx").write_bytes(b"wrong")
+    with pytest.raises(RuntimeError, match="export_model"):
+        trackers.load(settings()["tracking"] | {"model": str(tmp_path / "wrong.onnx")}, 300, 200)
+    monkeypatch.setitem(__import__("sys").modules, "onnxruntime", None)
+    with pytest.raises(RuntimeError, match="uv sync --extra behaviour"):
+        trackers.load(settings()["tracking"], 300, 200)
+    assert trackers.load(settings(on=False)["tracking"], 300, 200) is None
+
+
+# ------------------------------------------------------------------ files and shared memory
+def test_the_eye_file_has_the_format_of_the_labview_program(tmp_path):
+    image = np.arange(12, dtype=np.uint8).reshape(3, 4)
+    w = EyeWriter(tmp_path / "a.eye")
+    w.write(image, 1.5, 1001.5)
+    w.write(image + 1, 34.5, 1034.5)
+    w.close()
+    raw = (tmp_path / "a.eye").read_bytes()
+    assert len(raw) == 2 * (72 + 12) and list(raw[72:84]) == list(range(12))  # along x first
+    assert np.frombuffer(raw[:72], "<f8").tolist() == [1.5, 1001.5, -1, -1, 4, 3, -1, -1, -1]
+    meta, images = read_eye(tmp_path / "a.eye")
+    assert meta[1, 1] == 1034.5 and (images[1] == image + 1).all()
+    with pytest.raises(FileExistsError):
+        EyeWriter(tmp_path / "a.eye")
+    (tmp_path / "b.eye").write_bytes(b"\0" * 500)
+    with pytest.raises(ValueError):
+        read_eye(tmp_path / "b.eye")
+
+
+def test_a_point_that_was_not_found_is_empty_in_the_file(tmp_path):
+    w = PointsWriter(tmp_path / "p.csv", ["nose", "a, b"], ["size"])
+    w.write(3, -1, 100, 1100, 12.34, np.array([[1.234, 2, 0.5], [np.nan, np.nan, 0]]), [np.nan])
+    w.close()
+    assert lines(tmp_path / "p.csv") == [{"image": "3", "saved": "", "ms": "100.000", "clock_ms": "1100.000", "delay_ms": "12.3", "nose_x": "1.23",
+                                          "nose_y": "2.00", "nose_likelihood": "0.5", "a  b_x": "", "a  b_y": "", "a  b_likelihood": "0", "size": ""}]
+
+
+def test_the_newest_image_is_taken_and_never_a_torn_one():
+    frames = Frames(20000)
+    other = Frames(20000, frames.name)
+    try:
+        assert other.newest() is None
+        stop = threading.Event()
+
+        def write():
+            n = 0
+            while not stop.is_set():
+                frames.put(np.full((100, 200), n % 251, np.uint8), n, n / 10, 1, n, n, np.full((2, 3), n), [n])
+                n += 1
+        t = threading.Thread(target=write)
+        t.start()
+        after, got = -1, 0
+        end = time.monotonic() + 1
+        while time.monotonic() < end:
+            f = other.newest(after)
+            if f is not None:
+                assert f.count > after and f.image.min() == f.image.max() == f.number % 251 and (f.points == f.number).all() and f.others == [f.number]
+                after, got = f.count, got + 1
+        stop.set()
+        t.join()
+        assert got > PLACES and other.newest(int(frames._count[0])) is None
+    finally:
+        other.close()
+        frames.close()
+
+
+# ------------------------------------------------------------------ recording: which images are in which file
+class Clock:
+    """Camera and signal that follow a plan: at which image the signal is high. Images come every 5 ms."""
+    width, height, label = 8, 4, "test"
+
+    def __init__(self, high, count=60, lose=(), fail=None):
+        self.high, self.count, self.lose, self.fail = high, count, set(lose), fail
+
+    def start(self):
+        if not hasattr(self, "t0"):
+            self.t0, self.n = time.perf_counter(), 0
+
+    def at(self):
+        return (time.perf_counter() - self.t0) / 0.005
+
+    def stop(self):
+        pass
+
+
+class Camera(Clock):
+    def read(self):
+        n, self.n = self.n, self.n + 1
+        while n in self.lose:
+            n, self.n = self.n, self.n + 1
+        if n == self.fail:
+            raise RuntimeError("cable out")
+        if n >= self.count:
+            time.sleep(0.02)
+            return None
+        time.sleep(max(0, self.t0 + (n + 1) * 0.005 - time.perf_counter()))
+        return np.full((4, 8), n, np.uint8), n, time.perf_counter()
+
+
+class Signal(Clock):
+    def read(self):
+        at = self.at()
+        return any(a <= at < b for a, b in self.high)
+
+
+def record(tmp_path, high, by_hand=(), save=None, stop_at=None, **camera):
+    told, given = queue.Queue(), []
+    c, s = Camera(high, **camera), Signal(high)
+    r = Recorder(c, s, told.put, lambda *a: given.append(a[1:]))
+    r.SILENT_S = 0.1
+    r.listen(tmp_path, {**SAVE, **(save or {})})
+    c.t0 = s.t0
+    for a, b in by_hand:
+        until(lambda: s.at() >= a)
+        r.by_hand = True
+        until(lambda: s.at() >= b)
+        r.by_hand = False
+    if stop_at:
+        until(lambda: s.at() >= stop_at)
+        r.stop()
+    r.join()
+    told = [told.get() for _ in range(told.qsize())]
+    return [m[1] for m in told if m[0] == "began"], [m[1] for m in told if m[0] == "ended"], given, told
+
+
+def test_an_image_belongs_to_the_recording_while_the_signal_was_high(tmp_path):
+    began, ended, given, told = record(tmp_path, [(10.5, 30.5), (33.5, 50.5)])
+    for b, e, first, last in zip(began, ended, (10, 33), (30, 50)):
+        meta, images = read_eye(tmp_path / f"{b['base']}.eye")
+        assert list(images[:, 0, 0]) == list(range(first, last)) and e["images"] == e["saved"] == len(images) and not e["lost"]
+        assert (meta[:, 0] >= 0).all() and meta[-1, 0] < 5 * (last - first + 1) and (np.diff(meta[:, 1]) > 0).all()
+    assert len(began) == 2 and began[0]["seen"] and not began[0]["follows"] and began[1]["follows"] and began[0]["base"] != began[1]["base"]
+    # what the tracking gets: every image that was saved says where it is in its file
+    assert [(n, saved) for n, _, file, _, saved in given if file == 1] == [(n, n - 10) for n in range(10, 30)]
+    assert all(saved == -1 for _, _, file, _, saved in given if not file)
+
+
+def test_lost_images_are_counted_and_the_camera_that_fails_ends_it(tmp_path):
+    began, ended, _, told = record(tmp_path, [(5.5, 100)], lose=[20, 21], fail=40)
+    images = read_eye(tmp_path / f"{began[0]['base']}.eye")[1]
+    assert ended[0]["lost"] == 2 and list(images[:, 0, 0]) == [n for n in range(5, 40) if n not in (20, 21)]
+    assert "cable out" in ended[0]["problems"][0] and ("error", "Not listening any more, the camera: cable out") in told and told[-1][0] == "stopped"
+
+
+def test_a_recording_by_hand_ends_when_the_signal_rises(tmp_path):
+    began, ended, _, _ = record(tmp_path, [(30.5, 40.5)], by_hand=[(10, 60)])
+    assert [b["by_hand"] for b in began] == [True, False]
+    a, b = (list(read_eye(tmp_path / f"{x['base']}.eye")[1][:, 0, 0]) for x in began)
+    assert a[-1] == 29 and b == list(range(30, 40)) and not ended[1]["problems"]
+
+
+def test_only_some_images_and_a_region_are_saved_if_that_is_chosen(tmp_path):
+    began, ended, given, _ = record(tmp_path, [(5.5, 45.5)], save={"images": "some", "some_every_s": 0.05, "region": [2, 1, 4, 2], "ending": "body"})
+    meta, images = read_eye(tmp_path / f"{began[0]['base']}.body")
+    assert images.shape[1:] == (2, 4) and ended[0]["images"] == 40 and 3 <= len(images) == ended[0]["saved"] <= 4
+    assert [saved for *_, saved in given if saved >= 0] == list(range(len(images)))
+    assert max(index for _, _, _, index, _ in given) == 39
+
+
+def test_a_disk_that_fails_is_told_and_the_rest_goes_on(tmp_path, monkeypatch):
+    write = EyeWriter.write
+
+    def full(self, image, *times):
+        if image[0, 0] >= 20:
+            raise OSError("no space left")
+        write(self, image, *times)
+    monkeypatch.setattr(EyeWriter, "write", full)
+    began, ended, given, told = record(tmp_path, [(5.5, 40.5)])
+    assert ended[0]["unsaved"] == 20 and ended[0]["saved"] == 15 and "no space left" in ended[0]["problems"][0]
+    assert sum(m[0] == "error" for m in told if "images are being lost" in str(m[1])) == 1 and len(given) > 50
+
+
+# ------------------------------------------------------------------ the engine with its processes
+@pytest.fixture
+def make(tmp_path):
+    made = []
+
+    def make(first_s=0.4, high_s=1.0, period_s=2.5, tracking=None, save=None, listen=True, **simulation):
+        cfg = settings(**(tracking or {}))
+        cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
+        cfg["simulation"].update(first_s=first_s, high_s=high_s, period_s=period_s, **simulation)
+        cfg["save"].update(save or {})
+        e = BehaviourEngine(cfg)
+        made.append(e)
+        e.wait_ready()
+        until(lambda: e.tracking_status != "loading")
+        if listen:
+            e.listen()
+        return e
+    yield make
+    for e in made:
+        e.shutdown()
+
+
+def test_one_recording_per_signal_with_its_points(make, tmp_path):
+    e = make()
+    assert not e.startup().failed
+    until(lambda: e.state == "recording" and e.latest() is not None and e.latest().points is not None)
+    with pytest.raises(RuntimeError, match="during a recording"):
+        e.set_tracking(binning=3)
+    until(lambda: len(e.recordings) == 2)
+    assert e.shutdown().failed == []
+    assert [r["base"] for r in e.recordings] == ["S1-T1", "S1-T2"] and not any(r["problems"] for r in e.recordings)
+    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [f"S1-T{n}{end}" for n in (1, 2) for end in (".eye", "_eye.json", "_eye_points.csv")]
+    meta, images = read_eye(tmp_path / "data" / "S1-T1.eye")
+    rows, about = lines(tmp_path / "data" / "S1-T1_eye_points.csv"), json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())
+    assert images.shape[1:] == (480, 744) and 28 <= len(images) == about["images"] == about["images_in_file"] <= 31 and about["images_lost"] == 0
+    assert len(rows) == about["tracking"]["images"] >= 0.6 * len(images) and about["stack_id"] == 1 and about["started_by"] == "signal"
+    assert all(float(r["clock_ms"]) == pytest.approx(meta[int(r["saved"]), 1], abs=0.001) for r in rows)  # each point belongs to its image
+    cfg = settings()
+    lamp = 0.5 * 744 + 0.05 * 480, 0.42 * 480  # the brightest spot in the simulated image
+    assert abs(float(rows[5]["brightest_spot_x"]) - lamp[0]) < 1 and abs(float(rows[5]["brightest_spot_y"]) - lamp[1]) < 1
+    again = offline.track(tmp_path / "data" / "S1-T1.eye", cfg["tracking"])["points"]
+    assert all(np.allclose(again[int(r["saved"]), 0, :2], [float(r["brightest_spot_x"]), float(r["brightest_spot_y"])], atol=0.006) for r in rows)
+
+
+def test_nothing_is_lost_while_the_tracking_is_much_too_slow(make, tmp_path):
+    """The rule of the lab: raw data first. 200 images per second, and a tracking that takes far longer for one: it searches all of each image."""
+    film = EyeWriter(tmp_path / "film.eye")
+    for n in range(12):
+        film.write(np.random.default_rng(n).integers(0, 255, (480, 640), np.uint8), n, n)
+    film.close()
+    e = make(tracking={"method": "pupil", "binning": 1, "max_rate_hz": 1000}, fps=200.0, file=str(tmp_path / "film.eye"), high_s=1.5, period_s=60)
+    until(lambda: e.recordings)
+    e.shutdown()
+    about = json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())
+    assert not e.recordings[0]["problems"] and about["images"] >= 285 and about["images_lost"] == 0
+    assert 0 < about["tracking"]["images"] < 0.8 * about["images"]
+    images = read_eye(tmp_path / "data" / "S1-T1.eye")[1]
+    first = next(k for k in range(12) if (images[0] == read_eye(tmp_path / "film.eye")[1][k]).all())
+    assert all((images[k] == read_eye(tmp_path / "film.eye")[1][(first + k) % 12]).all() for k in range(0, len(images), 17))
+
+
+def test_the_recording_goes_on_when_the_tracking_process_dies(make, tmp_path):
+    e = make(high_s=2.0, period_s=60)
+    until(lambda: (e.current() or {"images": 0})["images"] > 5)
+    os.kill(e._tracking_process.pid, signal.SIGTERM)
+    until(lambda: e.tracking_status == "failed")
+    assert e.state == "recording" and "not touched" in e.tracking_error
+    e.set_tracking(on=True)  # again, without stopping
+    until(lambda: e.tracking_status == "ready")
+    until(lambda: e.recordings)
+    meta, images = read_eye(tmp_path / "data" / "S1-T1.eye")
+    assert 57 <= len(images) <= 61 and np.diff(meta[:, 1]).max() < 100
+    assert int(lines(tmp_path / "data" / "S1-T1_eye_points.csv")[-1]["image"]) > len(images) - 15
+
+
+def test_what_was_saved_is_kept_when_the_camera_process_dies(make, tmp_path):
+    e = make(high_s=30, period_s=60)
+    until(lambda: (e.current() or {"images": 0})["images"] > 10)
+    os.kill(e._camera_process.pid, signal.SIGTERM)
+    until(lambda: e.recordings)
+    assert e.recordings[0]["base"] == "S1-T1" and "unexpectedly" in e.recordings[0]["problems"][0] and not e.listening and e.state == "idle"
+    assert len(read_eye(tmp_path / "data" / "S1-T1.eye")[1]) > 10
+    e.connect()
+    until(lambda: e.ready)
+
+
+def test_by_hand_without_a_signal_and_stopped_in_the_middle(make, tmp_path):
+    e = make(first_s=60, listen=False)
+    e.record_by_hand(True)
+    until(lambda: (e.current() or {"images": 0})["images"] > 5)
+    e.stop()
+    until(lambda: e.recordings and e.state == "idle")
+    r = e.recordings[0]
+    assert r["base"].startswith("behaviour_") and r["stack_id"] is None and [p for p in r["problems"] if "stopped" not in p] == []
+    assert json.loads((tmp_path / "data" / f"{r['base']}_eye.json").read_text())["started_by"] == "hand"
+
+
+def test_an_older_file_is_never_written_over(make, tmp_path):
+    (tmp_path / "data").mkdir()
+    old = tmp_path / "data" / "S1-T1_eye.json"
+    old.write_text("old")
+    e = make()
+    until(lambda: e.recordings)
+    r = e.recordings[0]
+    assert old.read_text() == "old" and r["base"].startswith("behaviour_") and "already" in r["problems"][0]
+    assert (tmp_path / "data" / f"{r['base']}.eye").exists()
+
+
+def test_without_a_network_it_records_only(make, tmp_path):
+    e = make(tracking={"on": False})
+    until(lambda: e.recordings)
+    assert e.tracking_state() == ("idle", "Off") and not e.recordings[0]["problems"] and e.latest().points is None
+    assert not (tmp_path / "data" / "S1-T1_eye_points.csv").exists()
+
+
+def test_a_signal_that_was_not_watched_for_a_moment_gives_no_second_number():
+    told = {"now": None}
+    f = Follower(lambda: told["now"])
+    f.restart()
+    f.look_before()
+    told["now"] = {"stack_ids": [5, 6, 7], "recording": "S1-T5", "written": "x"}
+    first = f.rise(False, True)
+    assert first.done.wait(10) and first.number == 5
+    first.fell.set()
+    f.may_have_missed("the computer was busy")
+    second = f.rise(True, True)
+    second.fell.set()
+    assert second.done.wait(10) and second.number is None and "busy" in second.why
+
+
+# ------------------------------------------------------------------ recorded files, cameras
+def test_recorded_files_are_followed_again_and_can_be_played(tmp_path, capsys):
+    w = EyeWriter(tmp_path / "S1-T9.eye")
+    for n in range(12):
+        w.write(spot(150 + n, 120, 40), 33.0 * n, 1000 + 33.0 * n)
+    w.close()
+    before = (tmp_path / "S1-T9.eye").read_bytes()
+    for how in (["--model", "example"], ["--pupil"]):
+        offline.main([str(tmp_path / "S1-T9.eye"), "--binning", "2", *how, "--out", str(tmp_path / how[0][2:])])
+        rows = lines(tmp_path / how[0][2:] / "S1-T9_eye_tracked.csv")
+        assert [float(next(v for k, v in r.items() if k.endswith("_x"))) for r in rows] == pytest.approx(np.arange(150, 162), abs=0.3)
+    assert "12 images" in capsys.readouterr().out and (tmp_path / "S1-T9.eye").read_bytes() == before
+    cfg = settings()
+    cfg["simulation"].update(file=str(tmp_path / "S1-T9.eye"), fps=500.0)
+    camera = SimulatedBehaviourCamera(cfg)
+    camera.open()
+    camera.start()
+    got = [camera.read() for _ in range(13)]
+    assert (camera.width, camera.height) == (300, 200) and (got[12][0] == got[0][0]).all() and [n for _, n, _ in got] == list(range(13))
+
+
+def test_the_simulated_eye_is_followed():
+    cfg = settings(method="pupil", binning=2)
+    cfg["simulation"].update(width=372, height=240)
+    camera = SimulatedBehaviourCamera(cfg)
+    camera.open()
+    tracker, off = trackers.load(cfg["tracking"], 372, 240), []
+    for n in range(0, 600, 5):
+        points, others = tracker.find(camera.draw(n))
+        truth = camera.truth(n)
+        off.append((points[0, 0] - truth["x"], points[0, 1] - truth["y"], others[0] - truth["diameter"]))
+    assert np.isfinite(off).all(1).mean() > 0.95 and np.abs(np.nanmedian(off, axis=0)).max() < 0.7
+
+
+def test_the_real_camera_without_its_name_is_an_error():
+    with pytest.raises(RuntimeError, match="No camera is named"):
+        ImaqdxCamera(settings()).open()
+
+
+def test_kinds_of_images_of_the_real_camera():
+    c = ImaqdxCamera(settings())
+    c.width, c.height = 4, 2
+    gray = np.arange(8, dtype=np.uint8)
+    pairs = np.stack([gray, np.full(8, 128, np.uint8)], axis=1)
+    for name, data in (("Mono 8", gray), ("YUY2", pairs.ravel()), ("UYVY", pairs[:, ::-1].ravel())):
+        c._format = name
+        assert (c._gray(data) == gray.reshape(2, 4)).all()
+    c._format = "Mono 16"
+    with pytest.raises(RuntimeError, match="cannot be used"):
+        c._gray(np.zeros(16, np.uint8))
+
+
+def test_points_in_the_image():
+    assert in_the_image(np.array([[0, 0, 1.0]]), None, 100, 100, 1).tolist() == [[0, 0, 1]]
+    assert in_the_image(np.array([[0, 0, 1.0]]), [10, 20, 64, 64], 100, 100, 4).tolist() == [[11.5, 21.5, 1]]
