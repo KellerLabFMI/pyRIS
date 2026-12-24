@@ -13,8 +13,10 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from test_twophoton_engine import details, e_folder, light, make  # noqa: E402
+from test_twophoton_engine import about, details, e_folder, grey_with_reason, light, make  # noqa: E402
 
+from pyris import rigs  # noqa: E402
+from pyris.engine.config import load_config, on_aux, plays_opto  # noqa: E402
 from pyris.engine.opto import OptoPlan, OptoTarget, StimEvent, make_sequence  # noqa: E402
 from pyris.engine.playback import Region  # noqa: E402
 from pyris.engine.twophoton.binfile import BinReader  # noqa: E402
@@ -76,6 +78,15 @@ def test_sequence_at_given_times():
     assert [e.start_s for e in make_sequence([], 2, 3, 3, **pulse)] == [2, 5, 8]
     assert [(e.start_s, e.targets) for e in make_sequence(["A", "B"], 0, 1, times=[1, 2, 7], **pulse)] == \
         [(1, ["A"]), (2, ["B"]), (7, ["A"])]
+
+
+@pytest.mark.parametrize("rig", ["rig2-2p", "rig4-2p"])
+def test_opto_laser_of_the_setups_lights_the_whole_field(rig):
+    c = load_config(rigs.RIG_FOLDER / rig / "rig.yaml")
+    assert c["hardware"]["opto"] and c["hardware"]["opto_scan_head"] is False
+    assert on_aux(c) and not plays_opto(c) and not c["scanner"]["opto_line"]
+    assert not make_pulses(OptoPlan(events=[event()]), c, RATE)[1]
+    assert "no scan head" in make_pulses(OptoPlan(events=[event(targets=["T1"])]), c, RATE)[1][0]
 
 
 def test_scan_head_aims_at_targets(cfg):
@@ -297,9 +308,9 @@ def test_recording_with_pulses(engine):
     pulses = 0
     for path in e_folder(e).glob("*_acq.json"):
         m = json.loads(path.read_text(encoding="utf-8"))
-        rows = list(csv.DictReader(open(e_folder(e) / f"{m['base']}_stim.csv", encoding="utf-8")))
+        rows = list(csv.DictReader(open(about(e) / f"{m['base']}_stim.csv", encoding="utf-8")))
         assert len(rows) == m["opto"]["pulses_in_this_file"] and m["opto"]["wavelength_nm"] == 637
-        assert OptoPlan.load(e_folder(e) / f"{m['base']}_opto.yaml").events == e.opto_plan.events
+        assert OptoPlan.load(about(e) / f"{m['base']}_opto.yaml").events == e.opto_plan.events
         pulses += len(rows)
         movie = BinReader(m["files"]["ch610"])
         level = np.concatenate([movie.frame(i).mean(axis=1) for i in range(movie.total)])  # of every line
@@ -333,7 +344,7 @@ def test_pulses_only_in_a_time_series_and_test_event(engine):
     end = time.time() + 3
     while e.links["laser"].state["emission"] and time.time() < end:
         time.sleep(0.02)
-    assert not e.links["laser"].state["emission"] and not list(e_folder(e).glob("*_stim.csv"))
+    assert not e.links["laser"].state["emission"] and not list(about(e).glob("*_stim.csv"))
 
 
 def test_scan_head_is_calibrated_with_marks_and_then_hits(tmp_path):
@@ -385,6 +396,60 @@ def test_scan_head_is_calibrated_with_marks_and_then_hits(tmp_path):
         assert run(lambda: None) is None and e.head.error == "Stopped." and e.calibration is not None
     finally:
         e.shutdown()
+
+
+def test_line_on_the_auxiliary_board(tmp_path):
+    """pyRIS records without the opto laser, never opens it, and its page is grey."""
+    from PySide6 import QtWidgets
+
+    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    cfg = make(tmp_path)
+    cfg["hardware"]["opto_from"] = "aux"
+    e = TwoPhotonEngine(cfg)
+    w = TwoPhotonWindow(e)
+    try:
+        w.show()
+        e.wait_ready()
+        assert "laser" not in e.links and e.opto_on_aux and not e.has_opto and cfg["laser"]["wavelength_nm"] == 637
+        i = PAGES.index("Opto stimulation")
+        assert not w.nav.item(i).isHidden()
+        w.nav.setCurrentRow(i)
+        for _ in range(20):
+            app.processEvents()
+            time.sleep(0.02)
+        w._tick()
+        assert grey_with_reason(w.opto) and "auxiliary computer" in w.opto.hint.text()
+        w.nav.setCurrentRow(PAGES.index("Acquire"))
+        app.processEvents()
+        assert grey_with_reason(w.laser.opto) and grey_with_reason(w.laser.opto_mw)
+        e.opto_plan.events = [event(0.1, n_pulses=1)]
+        assert e.plan()[1].pulses is None
+        assert "auxiliary computer" in e.opto_pulses(e.plan()[0], e.opto_plan)[1][0]
+        light(e)
+        e.session = {"mouse_id": "M1"}
+        e.start_recording()
+        end = time.time() + 20
+        while (e.last_result is None or e.state != "idle") and time.time() < end:
+            app.processEvents()
+            time.sleep(0.01)
+        meta = json.loads(next((tmp_path / "data").rglob("*_acq.json")).read_text(encoding="utf-8"))
+        assert meta["opto_from"] == "aux" and meta["opto"] is None
+    finally:
+        w.close()
+        e.shutdown()
+
+
+def test_where_the_line_is():
+    c = {"hardware": {"opto": True}}
+    assert plays_opto(c) and not on_aux(c)
+    c["hardware"]["opto_from"] = "aux"
+    assert on_aux(c) and not plays_opto(c)
+    c["hardware"]["opto"] = False
+    assert not on_aux(c) and not plays_opto(c)
+    c["hardware"]["opto_from"] = "Dev2"
+    with pytest.raises(ValueError, match="opto_from"):
+        on_aux(c)
 
 
 @pytest.mark.parametrize("head", [False, True])
@@ -449,7 +514,7 @@ def test_the_page(tmp_path, head):
         assert e.last_result["problems"] == []
         m = details(e)
         assert m["opto"]["scan_head"] == head and m["opto"]["only_in_turn_round"] and m["opto"]["pulses"] >= 3
-        rows = list(csv.DictReader(open(e_folder(e) / f"{m['base']}_stim.csv", encoding="utf-8")))
+        rows = list(csv.DictReader(open(about(e) / f"{m['base']}_stim.csv", encoding="utf-8")))
         assert ({r["target"] for r in rows} == {"R1"}) if head else "target" not in rows[0]
         until(lambda: o.try_btn.isEnabled())
         o.try_btn.click()

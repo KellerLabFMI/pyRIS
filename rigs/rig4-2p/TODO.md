@@ -12,6 +12,14 @@ refuses to guess: the device then stays "not found", with the missing setting in
       of this PC. Then pyRIS cannot set it here (`imaging_laser.com_port`); to be decided
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
 - [ ] Opto laser: its answer to `*IDN?` has to contain 637 (`devices/obis-637.yaml`), and its TTL input has to be in use
+- [x] Opto laser: no scan head, it lights the whole field (2026-12-24)
+- [x] Opto trigger: stays where it is, on the board of the auxiliary computer (`hardware.opto_from: aux`, 2026-12-24): `Dev2/ao3` of
+      **that computer** (`rms.AO_opto` in its settings file of March 2026). Not the Dev2 of this PC, whose ao3 is the piezo.
+      The gate that keeps its light out of the pixels is there already, as far as is known. The items about opto pulses from the scanner's board below only
+      matter if the line is moved to it (`imaging`); its `ao1` is in neither the settings file of Iris nor `rig.yaml`
+- [ ] The gate of the opto laser: what drives it on this setup? The settings file of Iris has no second flicker output (`monitor.flickerer.DO2`), as rig2-2p has.
+      If it is a line of this PC's board, enter it as `flicker.second_line`. With an oscilloscope: light only in the turn-round
+- [ ] Power of the opto laser: pyRIS neither sets nor records it now. Which program does?
 - [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
       Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
       525/50 and 607/70: are they in this microscope? 607/70 (572 to 642 nm) would let light of a 637 nm laser through.
@@ -51,6 +59,10 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Iris does not make steps: it moves the
       piezo steadily through all layers and back within the last 150 lines (`AO_LineFrame.vi`), so its images are tilted in z. pyRIS stands still at each
       layer. To be decided which one is wanted
+- [ ] **MCM5000: the control box sends on the same serial line as this PC** (confirmed 2026-12-24). Two that send at once garble each other's
+      commands, which have no checksum. pyRIS therefore does not open the stage (`stage.shared_line: true`), and the lab's present program
+      must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
+      which pins the box uses and whether it needs the controller's answers. Then `shared_line: false`
 - [ ] MCM5000: motors 1, 2, 3 are x, y and z with 25.6 counts per µm (from Iris, entered in `stage.axes`). To be measured: direction and
       allowed travel (`min`, `max`; without them the stage is not opened). Iris has `stage.z.invert` True. Try the direction of z first,
       with small steps and nothing under the objective. Iris also knows motor 4 (rotation) and 5 (coarse z): are they on this rig?
@@ -79,6 +91,15 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Opto pulses with an oscilloscope and a power meter: first pulse at the right line, light only in the turn-round (from
       `digitizer.start_delay` and `scanner.turn_margin_us`), dark after Stop, after an error and when the program is closed; the
       mean power that the page shows
+- [ ] `mouse_folder` (the lab's folder with the mice on the NAS), in the lab's private settings. It has one folder per user, and in it one per mouse
+- [ ] Lists of Iris: do x, y and z count in the same direction in Iris and in pyRIS? Needed only for reading these lists; until it is entered, none is read.
+      Nothing under the objective. In Iris, move one axis by a small step; note which way the stage goes and if its number gets larger. Close Iris (one
+      program at a time can use the stage), move it the same way in pyRIS, and enter *same* or *opposite* in Settings, *Mouse folder*.
+      z may well be opposite: the settings of Iris have `stage.z.invert` True on this setup.
+  - [ ] x
+  - [ ] y
+  - [ ] z (fine)
+- [ ] A mouse on two setups: do both show the tissue the same way round, not mirrored? Places are converted from one to the other assuming this
 - [ ] *Find reference* in real tissue: move the stage by a known way and compare. It was only tested on simulated tissue
 - [ ] Zoom for the PSF: does the field get smaller in proportion to `scanner.resonant_amplitude_v` (8 x zoom is 0.56 V)? Compare the measured size of
       a pixel on the PSF page with that of the full field divided by the zoom, at zoom 4 and 8
@@ -101,6 +122,9 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] `scanner.shutter_open_ms` (20, a guess): how long the blade needs to open and to close
 - [ ] NI board: a digital line set by software (shutter) works while another line of the same port is clocked (opto pulses)
 - [ ] MCM5000: a new target while an axis still moves is accepted
+- [ ] MCM5000: does it still count from the same zero after it was off? If not, saved places and `min`/`max` are wrong by as much
+- [ ] MCM5000: movement that pyRIS did not order stops the stage (`stage.unexpected_um`, 10 µm). By how much does it overshoot, and how much
+      do readings vary? Try it with the control box, with the objective off
 
 **Not in the program yet**
 

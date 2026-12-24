@@ -18,10 +18,10 @@ rig so far.
 
 | Setup | What | Engine | State | To do |
 |---|---|---|---|---|
-| rig1-wf-2c | widefield, two pco.edge 4.2, two LEDs (opto laser and galvos taken out for now) | widefield | wiring entered, not yet run on the rig | [list](rigs/rig1-wf-2c/TODO.md) |
-| rig1-wf-optostim | widefield, one pco.edge 4.2 CLHS, 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring not entered | [list](rigs/rig1-wf-optostim/TODO.md) |
-| rig1-wf-1c-4x | four widefield setups A to D on one computer, each with a pco.panda, its own USB NI board and a 470 nm LED | widefield, four times | simulated only, wiring not entered | [list](rigs/rig1-wf-1c-4x/TODO.md) |
-| rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, wiring not entered | [list](rigs/rig2-wf-1c/TODO.md) |
+| rig1-wf-2c | widefield, two pco.edge 4.2, two LEDs (opto laser and galvos taken out for now) | widefield | simulated only until it is rewired: still wired for LabVIEW | [list](rigs/rig1-wf-2c/TODO.md) |
+| rig1-wf-optostim | widefield, one pco.edge 4.2 CLHS, 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring entered in part | [list](rigs/rig1-wf-optostim/TODO.md) |
+| rig1-wf-1c-4x | four widefield setups A to D on one computer, each with a pco.panda, its own USB NI board and a 470 nm LED | widefield, four times | simulated only, wiring entered in part | [list](rigs/rig1-wf-1c-4x/TODO.md) |
+| rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, planned wiring entered | [list](rigs/rig2-wf-1c/TODO.md) |
 | rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](rigs/rig2-2p/TODO.md) |
 | rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](rigs/rig4-2p/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](rigs/rig8-wf-2c/TODO.md) |
@@ -37,8 +37,13 @@ uv sync --extra hardware   # rig PC: adds the pco package
 uv sync --extra twophoton  # two-photon PC: adds nifpga
 uv run pyris               # the program
 uv run pyris --rig rig2-wf-1c --simulate   # a certain setup, without hardware
+uv run pyris --debug       # every action and command also on the command line
 uv run pytest              # tests
 ```
+
+The command line shows in short what is done (`Stage: moving to a location`); with `--debug` it shows everything that goes into the log file.
+Each start of the program writes one in `logs/` of the pyRIS folder: what was pressed, each command with its result or error, what was sent to
+the devices, and all messages. Send it along when something went wrong. Old files are deleted.
 
 Python packages come from PyPI through uv (no conda). On a pco setup you also need the pco.sdk with the Silicon Software
 (Basler) ME4 Camera Link runtime, and on every setup the NI-DAQmx driver. A setup with a Photometrics camera needs
@@ -74,9 +79,9 @@ pyRIS holds nothing that could not be public. What belongs to the lab is in its 
 
 | Goes into the private repository | Stays here |
 |---|---|
-| network folders (`stack_id_folder`, `current_stack_id_file`), Windows names of the PCs (`rig.computers`), save folders | devices, wiring, ports, limits, `ready` |
+| network folders (`stack_id_folder`, `current_stack_id_file`, `mouse_folder`), Windows names of the PCs (`rig.computers`), save folders | devices, wiring, ports, limits, `ready` |
 
-- `stack_id_folder` and `current_stack_id_file` cannot be changed on the Settings page, and no profile keeps them, once
+- `stack_id_folder`, `current_stack_id_file` and `mouse_folder` cannot be changed on the Settings page, and no profile keeps them, once
   the private settings have them. So a new address there reaches every user.
 - If the file of a setup is missing, its hardware is not used: the start dialog says what to do. `--simulate` works without it,
   and so does `--config`, which reads only the file it names.
@@ -104,7 +109,7 @@ For rig2-2p and rig4-2p: a resonant scanner, two PMTs read by an NI FPGA card, a
 637 nm opto laser. 750 x 400 pixels, 2 channels at 60 Hz (that needs the 12 kHz scanner).
 
 `uv run pyris --rig rig2-2p --simulate` shows it with simulated tissue. The window is laid out like the widefield one: same
-images with LUTs and pseudocolours, ROIs, ΔF/F or mean traces, live view during a recording, playback and session pages.
+images with LUTs and pseudocolours, ROIs, ΔF/F or mean traces, live view during a recording, playback and the list of recordings.
 What both windows share (top bar, problem strip, profiles, contrast) is described [below](#look).
 
 **Not yet run on a microscope.** The drivers were written from the published version (2020) of the present LabVIEW
@@ -117,7 +122,7 @@ What differs from the widefield window:
 
 - **Laser and detectors**: PMT 1 (ch525) and PMT 2 (ch610). The channel in brackets also ends the file names; both names are in
   Settings, *Detectors*, and change after a restart. Wavelength and shutter of the tuneable laser, laser power (half-wave plate on a rotation stage, or
-  a Pockels cell), gain and on/off of each PMT (its button is green while it is on), power of the opto laser. Too much power or gain is refused, not reduced.
+  a Pockels cell), gain and on/off of each PMT (its button is green while it is on, like those of the laser shutter and the opto laser), power of the opto laser. Too much power or gain is refused, not reduced.
 - **Flip** (Settings, *Image view*): shows the images of both PMTs mirrored, left to right or top to bottom. **Only the view changes, never
   the saved files.** ROIs, thumbnail, playback, the map of the locations and the arrows of the stage follow the view, and "View flipped"
   stands above each image.
@@ -139,7 +144,7 @@ What differs from the widefield window:
   recording (time series, z series, repeated stacks, or a time series at each depth) with its duration or z start and stop, laser power and
   PMT gain; `15 to 25` follows the depth. z start and z stop are buttons: *Go to* the location, move to the depth, press the button. If the stage
   is not at that location, the program says so and asks first. *Record* sends the stage to one after the other, for as many rounds as you like. Each place gets
-  its own stack ID and files, and its `.ini` and `_acq.json` say which location it is and where it lies.
+  its own stack ID and files, and its `.ini` (and `_acq.json`, if it is on) say which location it is and where it lies.
 - **Piezo and lines**: number of piezo layers, amplitude (volts from the first to the last layer) and offset (volts of the first
   layer; with one layer the piezo is off and stands there). Volts outside the limits of the setup are refused. *Line offset* brings the
   two scan directions in line, by hand or with *Measure*, also during live view.
@@ -149,22 +154,37 @@ What differs from the widefield window:
 - **Proportions**: the scanned field of 750 x 400 pixels is shown as a square, less the lines of the flyback: the image is 3.5 %
   lower than wide. The files keep their pixels.
 - **Overlay** (above the images): both channels on top of each other in one image, each in its own colour and with its own contrast, in live view
-  and while recording. Again: side by side.
-- **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
-  The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
+  and while recording. Again: side by side. Off while fewer than two channels are ticked for the recording.
+- **Record ticks** (above the images): only the ticked channels are saved. A channel without the tick stays on screen, with
+  "Not saving" in grey above its image, and gets no `.bin`, `.ini` or reference image. It shows only what the scanner
+  gives now; without live view or recording its image, histogram and traces are empty. The ticks cannot be changed during a
+  recording, and all are set again when the program starts. Independent of the on/off button of the PMT.
+- **Imaging region**: switched off on rig2-2p and rig4-2p, which always image and record the full field. With `scan.regions: true` in the
+  `rig.yaml` it is drawn on the image, and a thumbnail shows it in the full field. Fewer lines are faster.
+- **Flyback**: the lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
   not in the reference images; `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
-- **Stage**: position of every axis; arrows as on a keyboard for x and y with the rotation beside them, and a pair for fine z
-  (at the start 10 µm and 0.2 degrees a step); *Set origin*, *Stop stage*; a relative z that *Zero* sets to 0
-  anywhere without changing the origin; and saved locations on a map. A small arrow beside a location
+- **Stage**: position of every axis; a relative z that the button beside it sets to 0 anywhere without changing the origin; *Set origin*;
+  and saved locations on a map. *Move with pyRIS* opens arrows as on a keyboard for x and y with the rotation beside them, and a pair for fine z
+  (at the start 10 µm and 0.2 degrees a step). A small arrow beside a location
   says that it is above or below the present plane. **z is fine + coarse z.** Every *go to* moves x, y and fine z only, never the rotation; coarse z is
   only shown here and is moved at the microscope. To put the objective back after adding water: *keep this z*, lift with coarse z, lower it roughly,
   then *go to* the kept z. The distance that fine z may go by itself has a limit (500 µm).
+  **Moving the stage with pyRIS is locked at first** (padlock): use only the physical controller, because both send on the same RS232 line and could garble
+  each other's commands. This holds for the arrows, *Go to*, *Move there*, *Calibrate*, z series and recordings at several locations, and a real stage is then not
+  connected at all, so its position is not shown. Settings, Stage, *Move the stage with pyRIS* allows it from the next start, once only one of the two can send.
+  If the stage moves without an order from pyRIS (control box), it is stopped, and pyRIS moves it again only after *Take control*.
+- **Mouse**: with a mouse ID the origin, the saved locations, their drawn ROIs and their reference images come from the folder of the mouse on the
+  file server and are saved there, for all setups. pyRIS finds the user's folder; for a new mouse it asks first and then makes one. After the mouse
+  was mounted again, find one location with its reference image: all others are then known too. If the mouse was not moved, press *Not moved*.
 - **ROIs and reference images** are saved with every recording (`_rois.json` and `_ref_*.png`) and can be loaded again.
 - **Find reference**: after loading, *Measure shift* compares the live image with the reference at depths around the present
   one and says how far x, y and z are off, how much the tissue is turned, and how similar the images are. *Move there* makes
   this move and measures again. If no place is clearly the right one it says so. Once the reference is found, all other
   places of that file (its locations, its ROIs, the other recordings of that mouse and day) can be gone to directly.
   *Calibrate* is needed once: it measures how the image moves with the stage.
+- **Compare with any saved location**: select one (the origin too) and press *Compare*. Its image is shown beside the live one; *Lay over live image* puts it
+  over the large images, in the colour opposite to that of each channel, so that it is white where they agree. *Measure shift* says how to move the stage from here to the best match, and which arrow button does it. With *Check after Go to* this
+  is done after every go-to. The saved locations are not changed by it.
 - **Laser power at the sample**: put a power meter under the objective and press *Measure* on the Laser power page, usually once on a day of
   recordings. The power goes up in steps of 5 % (the first step can be 20 % at most, to protect the sensor). A Thorlabs meter (the lab has a PM100D) is read directly, otherwise you type each reading. The log has every
   measurement with date, time, wavelength and meter. From then on the program shows mW, saves them with every recording and refuses more than the limit
@@ -172,7 +192,7 @@ What differs from the widefield window:
 - **PSF** (point spread function): with fluorescent beads of a known size, for a later deconvolution. *Show beads* scans a field that is 8 times
   smaller, *Measure PSF* takes a stack in fine z, finds the beads that lie alone and fits their width in x, y and z, with the size
   of the bead taken out. Each measurement is stored at once with its images, an averaged PSF as TIFF (opens in ImageJ with its size in µm) and as `.bin`, and all
-  settings. The page has a log of all measurements and says when the last one was made; every recording names the PSF that was
+  settings. The page lists all measurements and says when the last one was made; every recording names the PSF that was
   valid for it in its `_acq.json`.
 - **Recording comes first**: live images and traces pause when frames wait to be saved; only the display skips frames. In the
   simulation 40 s at 60 Hz with all processor cores busy lost no frame.
@@ -193,8 +213,9 @@ or ephys recorder), on the same computer or on another one. Not yet run on a rea
 
 ![Auxiliary recorder](docs/screenshots/auxrec_record.png)
 
-- It listens to all channels all the time. When the shutter signal rises it records, from 1 s before that moment until 1 s after the
+- It listens to all channels all the time. When "pyRIS start trigger in" rises it records, from 1 s before that moment until 1 s after the
   signal has fallen. Both times are set in the window. The channels are on the Channels page.
+  In the `.ach` file the trigger channel keeps its name (`shutter`), because the analysis programs look for it.
 - Files: `S1-T<stack ID>.lvd` and `.ach`, as AuxRec wrote them.
 - The stack ID is the one of the leader, read from its file (`current_stack_id_file`, see [Stack IDs](#stack-ids)). If there is no
   new number, the recording is kept as `aux_<date>_<time>`, with a message that stays until it is acknowledged.
@@ -235,27 +256,37 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   nothing else.
 - **Main buttons**: Record (the only highlighted button; also during Live, which it ends first), Live, Stop, Snapshot.
 - **Pages**, chosen with the icons on the left (rest the mouse on one for its name; the button above them
-  or Ctrl+B shows the names): Acquire, Playback, Opto stimulation, Calibration, Optics, Session, Devices,
+  or Ctrl+B shows the names): Acquire, Playback, Opto stimulation, Calibration, Optics, Recordings, Devices,
   Settings.
 - **Footer**: frames, rate, write queue, dropped frames (counted while recording) and free disk.
 
 - **Acquire**: settings panels on the left (Imaging timing, Channels, Recording region, Recording), all in
   view on a 1080p screen; a text that ends in "…" is shown in full when the mouse rests on it;
-  Record, Live, Stop and Snapshot; a checkbox per channel to show or hide it (display only); the
+  Record, Live, Stop and Snapshot; a tick per channel that decides whether a recording saves it; the
   images; and a strip with the mean intensity of each channel over the last minute (display only,
-  from the preview frames). Snapshot saves the frames on screen as 16-bit PNG in
-  `<save folder>/snapshots`.
-- **Session**: mouse ID (required, checked), experimenter (remembered list), project, experiment,
-  awake or anesthetized, notes. Saved with every recording under `session` in its `_acq.json` (the
-  `.wid` / `.wii` files are unchanged), and remembered in `session.yaml` of the setup. Recording without a
-  saved session asks first. The table lists today's recordings in the save folder with their status.
+  from the preview frames). A channel without its tick stays on screen, with "Not saving" in grey above its image, and
+  gets no file. It shows only what its camera gives now; without live view or recording its image, histogram and trace are
+  empty. Its camera and LED run as before, so the frame rate stays the same; for more speed choose a single channel under
+  Channels. The ticks cannot be changed during a recording, and all are set again when the program starts. Snapshot saves the frames on screen as 16-bit PNG in
+  `snapshots` in the folder for the details of recordings.
+- **Mouse ID** on the Acquire page, one for every setup, empty at every start. Saved, with the open user profile as
+  experimenter, under `session` in the `_acq.json` of a recording, if that is switched on in Settings, *Storage*;
+  two-photon recordings have the mouse in their `_rois.json` too. Recording without a mouse ID asks first.
+- **Recordings**: today's recordings with their status. *Settings, Display, Session details and notes* (off by default) adds a form with
+  experimenter, project, experiment, awake or anesthetized and notes, and a note for every recording on the Acquire page.
+- **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in Playback): copies the
+  number alone, for your notes. For a recording in several files the top bar copies the IDs of all of them, "350012, 350013".
+- **ROI files of another mouse**: loading a `_rois.json` warns when its mouse is not the chosen one or either is missing, and saving
+  one warns when there is no mouse ID (two-photon).
 - **Devices**: a card per camera, the board, galvos, laser, LEDs and shutters with address and
-  status; Rescan and Connect all; the log with INFO, WARN and ERROR. **Test outputs** switches every light
+  status; Connect all; the log with INFO, WARN and ERROR. **Test outputs** switches every light
   source, shutter and trigger line by hand to check the wiring, and moves galvo X and galvo Y on a sine
   (amplitude and frequency beside them). All of them go off when you leave the page or start
   Live or a recording.
 - **Rigs without opto stimulation or with one camera**: Settings, General ("Opto stimulation is on this rig") and
   Settings, Cameras ("Camera 1 is on this rig"), then restart. The pages and choices that need them disappear.
+- **Opto line on the imaging board or on the auxiliary board**: Settings, General ("The opto stimulation line is on"), for all setups with
+  opto stimulation, then restart. On the auxiliary board pyRIS leaves the laser alone, and its opto pages are grey and say so.
 - **Settings**: a side list (General, Cameras, LEDs, Laser, Galvo, Board, Shutters, Storage,
   Display) with Restore defaults, Cancel and Apply. Applied sections are kept in
   `settings.yaml` in the setup's folder, which is read over `rig.yaml` at start (so the comments in
@@ -265,6 +296,10 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   The profile button in the top bar updates it, saves the present settings under a new name, or changes to
   another profile (the devices are then opened again). Closing asks when settings were changed. Mouse ID,
   notes and the stimulation plan are never part of a profile. `uv run pyris --profile NAME` skips the question.
+- **Logo**: at the start the iris of the logo turns open for about a second, at the end it turns closed. A click skips it.
+- **Starting**: once setup and profile are chosen, a checklist shows that every device has answered and every output is in its
+  start state: lights and lasers off, shutters closed, LED drivers in TTL mode. It moves no stage and opens no shutter. If all is
+  well it closes by itself after 2 s; if a step failed it stays, with what to check, and the main window can be used beside it.
 - **Closing**: a checklist shows every step of the shutdown: settings kept, files closed, lights and lasers off, shutters
   closed, every device released. Green: done and confirmed. Red: failed, with what to check. If all is well it closes by
   itself after 2 s; if a step failed it stays until you close it.
@@ -281,7 +316,9 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   short recordings, but memory fills up in long ones, so Acquire warns. The 1200 x 1108 region at 100 Hz
   (530 MB/s) and both alternating modes are well below the limit. Settings, Storage, "Speed of one drive".
 - **Contrast**: drag the two edges on the histogram for black and white, and the handle on the curve between them for the
-  gamma (up brightens dark parts, double click for a straight curve). Display only.
+  gamma (up brightens dark parts, double click for a straight curve). The histogram always shows all possible values; the
+  magnifier beside "Full range" zooms it to the limits, which also makes room for the handle if they are close together. With "Auto contrast" (on at the start) the image follows its
+  brightness all the time; the limits drawn in the histogram move only when they are off by more than 8 % of its axis. Dragging a limit switches it off. Display only.
 - **ΔF/F images**: Playback, Images, "ΔF/F" shows every pixel divided by its median over the recording (baseline 1).
 - Settings, Display: show playback when a recording has ended (off by default).
 - Stop during a recording asks "Stop recording?" first (Keep recording, or Stop recording).
@@ -294,7 +331,7 @@ never edit `labstyle/` here. Images are shown in the colour of their channel (ch
 ![Playback with regions and traces](docs/screenshots/playback.png)
 ![Playback as ΔF/F images](docs/screenshots/playback_dff.png)
 ![A problem stays until acknowledged](docs/screenshots/problem.png)
-![Session](docs/screenshots/session.png)
+![Recordings](docs/screenshots/recordings.png)
 ![Devices](docs/screenshots/devices.png)
 ![Settings](docs/screenshots/settings_1_cameras.png)
 
@@ -309,8 +346,8 @@ acts on all of them. Record starts all ticked setups or none, so a missing camer
 one runs. Each setup also has its own page, the usual window, with its own settings, mouse, profile and playback, and can
 be started and stopped there while the others run.
 
-"Copy settings" gives the Acquire page of one setup (timing, channels, region, duration, compression) to the other ticked
-setups. Save folder, note, session and the other pages stay as they are, and the last copy can be undone.
+"Copy settings" gives the Acquire page of one setup (timing, channels, region, duration) to the other ticked
+setups. Save folder, mouse ID, note and the other pages stay as they are, and the last copy can be undone.
 
 If a region was copied, a box of its size appears on the image of every ticked setup: drag it to its place, then press "Use
 these regions" (or Record). Live shows the whole sensor meanwhile. "Move regions" does the same at any time. The size of a
@@ -341,11 +378,11 @@ Each setup has its own board, so they start within about a second of each other 
 | Images keep updating while recording, or not | Acquire, Recording, "Live view" |
 | Play a finished recording, plot the mean of drawn ROIs (rectangle, circle, polygon) | Playback (also opens older .wid files with Open file) |
 | Recording to the lab `.wid` / `.wii` format, no frame drops, checked by the camera frame counter | Record |
-| Online compression in the background (never slows acquisition), or afterwards | "Recording" |
+| Compressed copy in the background (never slows acquisition; off unless chosen), or afterwards | Settings, Storage |
 | Opto targets (point, circle, rectangle) drawn on the camera image on the Opto page: live frame, or a max / mean projection of the last seconds (Hold keeps it while placing) | "Opto stimulation" page |
 | Stimulation sequence planned before the start: times, targets, pulses, power, repeats; sequence generator (sequential or random blocks) | "Opto stimulation" page |
 | Digital output high while a recording acquires, low once it is complete (or stopped) | `board.acquisition_active_line` |
-| Recording trigger for an auxiliary program: high during a recording, with a 10 ms drop before each new file | `board.recording_trigger_line` (port0/line6) |
+| pyRIS start trigger out, for the auxiliary computer: high during a recording, with a 10 ms drop before each new file | `board.recording_trigger_line` (port0/line6) |
 | Every output switched by hand to test wiring and light sources | Devices page, "Test outputs" |
 | Galvo calibration with a fluorescent slide: galvo volts ↔ camera pixels, plus camera-to-camera registration | "Calibration" page |
 | Click on the image to aim the galvos; test pulse on a target | both pages |
@@ -355,8 +392,9 @@ Each setup has its own board, so they start within about a second of each other 
 | The light path follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters open or closed (optional automatic or manual shutters on board lines), cameras live or recording | "Light path", `shutters:` in `rig.yaml` |
 | Lab GUI style (`labstyle/`), state in words in the top bar, problem strip | whole window |
 | Pseudocolour for each channel (default ch525 green, ch610 red), the same in live, recording, playback and opto; the recording ROI fills the view, with one grey full-frame thumbnail for all channels at the bottom right | colour button beside the histogram |
-| Session details saved with every recording; today's recordings | Session page |
+| Mouse ID saved with every recording; today's recordings | Acquire page; Recordings page |
 | Every frame matched to the trigger that started it, from the cameras' exposure outputs counted by the board: an ignored trigger or a lost frame gets a marked blank frame, so frames keep their time and multiplexed channels never swap | `board.camera_exposure_in` |
+| Cameras without a trigger input: the camera runs at its own rate, and its exposure output switches the LEDs through the board, frame by frame. Not with sequential mode or opto stimulation | Settings, Cameras: Frames are started by (`board.frames_started_by`) |
 | Device status and the log | Devices page |
 
 ## Imaging modes
@@ -420,36 +458,45 @@ setup): the stack IDs of the running recording, one for each of its files so far
 {"stack_ids": [350000, 350001], "recording": "S1-T350000", "setup": "rig1-wf-2c", "written": "2026-12-22T22:31:04.512+01:00"}
 ```
 
-The first number is there before the recording trigger rises for the first time, each next one before it rises again. So
+The first number is there before the start trigger rises for the first time, each next one before it rises again. So
 the n-th rise belongs to the n-th number. `written` tells a new file from that of an earlier recording. An auxiliary
 program should open the file only briefly. If it cannot be written, the recording goes on with a warning.
 
 ## Output files
 
-All files of one recording share the name `S1-T<stackID>`.
+All files of one recording share the name `S1-T<stackID>`. The save folder of the Acquire page gets only the movies with their settings
+(`.wid` and `.wii`, or `.bin` and `.ini`), and what is switched on in Settings, *Storage*: a file with all details (`_acq.json`, off by default) and
+the compressed copy. Everything else is in the folder for the details of recordings (`records_folder`; Settings, *General*),
+by default `data/records` in the pyRIS folder, in subfolders of 1000 stack IDs: `data/records/350/S1-T350012_rois.json`. Playback finds it from
+the name of the movie. Recordings from before keep these files beside the movies and are read as they are. The folder is on this
+computer only: include it in the backup, or enter one on the file server.
 
 Widefield:
 
 | File | Content |
 |---|---|
-| `_ch525.wid`, `_ch610.wid` | movies, byte-for-byte the existing lab format (`load_wid_data` reads them); pco BCD time stamp in the first 14 pixels (pco cameras only; a Prime 95B has none, its frame numbers are in `_frames.csv`) |
+| `_ch525.wid`, `_ch610.wid` | movies, byte-for-byte the existing lab format (`load_wid_data` reads them); pco BCD time stamp in the first 14 pixels (pco cameras only; a Prime 95B has none) |
 | `_ch525.wii`, `_ch610.wii` | settings, existing keys first, then mode, binning, LED, readout, trigger offset, frames saved |
-| `_chXXX_frames.csv` | per frame: camera counter (gaps = lost frames) and arrival time |
-| `_acq.json` | everything: schedule, ROI, board clock, devices, result of the frame checks |
+| `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps = lost frames), arrival time, and whether it is a blank one in the place of a lost frame. A window warns of lost frames after the recording |
+| `_acq.json` | only if switched on in Settings, *Storage*; beside the movies. Everything: schedule, ROI, board clock, devices, result of the frame checks |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
 | `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and calibration used |
-| `.h5` | lossless compressed copy (if chosen), verified against the `.wid` |
+| `.h5` | lossless compressed copy beside the `.wid`, verified against it. Only if it is switched on in Settings, *Storage*; the Acquire page then says so |
 
 Two-photon (one pair of `.bin` and `.ini` per channel, the format of the present program):
 
 | File | Content |
 |---|---|
 | `_ch525.bin`, `_ch610.bin` | movies, with the lines of the flyback |
-| `_ch525.ini`, `_ch610.ini` | settings, existing keys as before; those of pyRIS start with `pyris.`: also the stage position, the location if it was one of several, and whether the view was flipped (the pixels in the file never are) |
-| `_acq.json` | everything: plan, depths, laser power and gain, stage positions, devices, result of the frame checks |
-| `_frames.csv` of each movie | only when frames were lost: which ones. A blank frame is in the place of each, so the times stay right |
+| `_ch525.ini`, `_ch610.ini` | settings, existing keys as before; those of pyRIS start with `pyris.`: also the stage position, the location if it was one of several, and whether the view was flipped (the pixels in the file never are). At the end a block with all settings of the scan, `pyris.scan.*`: region, rates, layers, gains, laser power, and for a z series its depths with the power and gain at each. In MATLAB: `ini = readini(file); ini.pyris.scan` |
+| `_acq.json` | only if switched on in Settings, *Storage*; beside the movies. Everything: plan, changes during the recording, depths, laser power and gain, stage positions, devices, result of the frame checks |
+| `_frames.csv` of each movie | only when frames were lost: which ones. A blank frame is in the place of each, so the times stay right. A window warns of it after the recording |
 | `_rois.json`, `_ref_ch525.png`, `_ref_ch610.png` | ROIs, saved locations and stage position; the mean image of each channel (and piezo layer) as 16-bit PNG |
 | `_stim.csv`, `_opto.yaml` | only with opto stimulation: every pulse with its time, frame and line; the plan |
+
+While a recording runs, two-photon or widefield, the numbers of lost frames are also in a temporary file, `data/lost_frames/S1-T<stackID>.txt` in the pyRIS
+folder (widefield: one per camera, `..._camera0.txt`). It is deleted once the recording is complete. One that is still there is from a recording during which the program or the computer
+was cut off; if it is empty, no frame had been lost until then.
 
 A PSF measurement has a folder of its own, `data/psf/<date>_<time>` (Settings, *PSF*): `psf_measured.tif` (average of the beads, still with the
 size of the bead in it), `psf_fitted.tif` (the fitted Gaussian, without it), `stack_<channel>.tif` (the raw images) and `psf.json`.

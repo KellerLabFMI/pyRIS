@@ -9,8 +9,8 @@ import copy
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import choices, drivers, fixed_settings
-from ..engine.config import LAB_REPO, complete, defaults, has_opto, installed_cameras, save_overrides
-from . import theme
+from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, save_overrides
+from . import tables, theme
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
 LIVE = "Takes effect when applied."
@@ -33,11 +33,12 @@ def _set(cfg, path, value):
 class _Field:
     """One input bound to a config path."""
 
-    def __init__(self, path, label, kind="text", options=None, lo=None, hi=None, decimals=2, suffix="", tip=""):
+    def __init__(self, path, label, kind="text", options=None, lo=None, hi=None, decimals=2, suffix="", tip="", warning=""):
+        """kind "not": a tick box for a setting that is off with the tick, and on while nothing was entered. warning: a line below a tick box."""
         self.path, self.label, self.kind = path, label, kind
         self.options = options or []
-        self.tip = tip
-        if kind == "bool":
+        self.tip, self.warning = tip, warning
+        if kind in ("bool", "not"):
             w = QtWidgets.QCheckBox(label)
         elif kind == "choice":
             w = QtWidgets.QComboBox()
@@ -71,6 +72,8 @@ class _Field:
         w = self.widget
         if self.kind == "bool":
             w.setChecked(bool(v))
+        elif self.kind == "not":
+            w.setChecked(v is False)
         elif self.kind == "choice":
             i = w.findData(v)
             w.setCurrentIndex(max(0, i))
@@ -87,6 +90,8 @@ class _Field:
         w = self.widget
         if self.kind == "bool":
             return w.isChecked()
+        if self.kind == "not":
+            return not w.isChecked()
         if self.kind == "choice":
             return w.currentData()
         if self.kind in ("int", "float"):
@@ -106,7 +111,14 @@ class _Field:
         return w.text().strip()
 
     def cell(self):
-        if self.kind == "bool":
+        if self.warning:
+            box = QtWidgets.QWidget()
+            lay = QtWidgets.QVBoxLayout(box)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.addWidget(self.widget)
+            lay.addWidget(theme.Status("warning", self.warning))
+            return box
+        if self.kind in ("bool", "not"):
             return self.widget
         return theme.form_field(self.label, self.widget)
 
@@ -122,6 +134,10 @@ def _sections(cfg):
                  _Field(("board", "camera_trigger_lines"), "Trigger lines (board → cameras, in camera order)", "list")
                  if i == 0 else None]
     cams = [f for f in cams if f is not None]
+    cams.insert(0, _Field(("board", "frames_started_by"), "Frames are started by", "choice",
+                          [("board", "The board, with a trigger for every frame"), ("camera", "The camera, at its own rate")],
+                          tip="The camera: for a camera without a trigger cable. Its exposure output, wired to the board, then "
+                              "switches the LEDs."))
     cams += [_Field(("sensor", "line_time_us"), "Line time (if not read from the camera)", "float", lo=1, hi=100,
                     decimals=3, suffix=" µs"),
              _Field(("sensor", "trigger_delay_us"), "Measured trigger delay", "float", lo=0, hi=10000, suffix=" µs"),
@@ -149,12 +165,15 @@ def _sections(cfg):
              _Field(("led_limits", "min_off_us"), "Shortest off time", "float", lo=0, hi=100000, decimals=0,
                     suffix=" µs")]
     sections = [
-        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "records_folder", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
                    tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             _Field(("current_stack_id_file",), "File with the running stack ID",
                    tip="Written before each recording starts, for an auxiliary program that records along."),
+            _Field(("records_folder",), "Folder for the details of recordings",
+                   tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
+                       "Recordings made before a change are then found only without these."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             _Field(("hardware", "camera"), "Cameras", "choice", choices("camera")),
             _Field(("hardware", "board"), "Board", "choice", choices("board")),
@@ -162,6 +181,9 @@ def _sections(cfg):
             _Field(("hardware", "opto"), "Opto stimulation is on this rig (laser and galvos)", "bool",
                    tip="Off: the program works without laser and galvos, hides their pages, and does not use the "
                        "board's analog outputs."),
+            _Field(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
+                   [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
+                   tip="On the auxiliary board: pyRIS leaves the laser alone, and its opto pages are grey."),
         ]),
         ("Cameras", ("cameras", "sensor", "board"), RESTART, cams),
         ("LEDs", ("leds", "led_limits"), RESTART, leds),
@@ -188,16 +210,16 @@ def _sections(cfg):
                    suffix=" µs"),
             _Field(("board", "acquisition_active_line"), "Acquisition-active output (empty: none)"),
             _Field(("board", "acquisition_active_in_live"), "Acquisition-active also during live view", "bool"),
-            _Field(("board", "recording_trigger_line"), "Recording trigger output (empty: none)",
-                   tip="For an auxiliary program that records along: high from the first camera trigger of a "
+            _Field(("board", "recording_trigger_line"), f"{START_OUT} (empty: none)",
+                   tip="To the auxiliary computer, which records along: high from the first camera trigger of a "
                        "recording to its end, with a short drop before each new file. Not during live view."),
-            _Field(("board", "recording_trigger_gap_ms"), "Recording trigger: low before a new file", "float",
+            _Field(("board", "recording_trigger_gap_ms"), f"{START_OUT}: low before a new file", "float",
                    lo=0.01, hi=1000, suffix=" ms"),
             _Field(("board", "frame_marker_line"), "Frame marker output (empty: none)"),
             _Field(("board", "camera_exposure_in"), "Camera exposure outputs in (counter inputs, e.g. PFI0, PFI1)",
                    "list", tip="Each camera's 'Status Expos' output, wired to the board. Frames are then "
                    "matched to their triggers; empty: frames are placed in arrival order."),
-            _Field(("board", "exposure_counters"), "Counters for them", "list"),
+            _Field(("board", "exposure_counters"), "Counters for them (two if the camera runs at its own rate)", "list"),
             _Field(("board", "buffer_s"), "Output buffer", "float", lo=0.1, hi=60, suffix=" s"),
             _Field(("board", "chunk_s"), "Write chunk", "float", lo=0.01, hi=10, decimals=3, suffix=" s"),
         ]),
@@ -210,14 +232,22 @@ def _sections(cfg):
             _Field(("storage", "disk_mb_per_s"), "Speed of one drive", "int", lo=10, hi=100000, suffix=" MB/s",
                    tip="What the drive writes for minutes on end. A recording that is faster gets a warning, because "
                        "the difference waits in memory."),
-            _Field(("storage", "online_compression"), "Compress online (lossless, from the raw file)", "bool"),
-            _Field(("storage", "codec"), "Codec", "choice",
+            _Field(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",
+                   tip="A text file with everything pyRIS knows about a recording. Only in this file: session details and notes, devices, "
+                       "start time, timing of cameras and LEDs, calibration, and the full result of the frame check.\n"
+                       "Off: only the movies and their .wii files are saved."),
+            _Field(("storage", "online_compression"), "Make a compressed copy while recording (lossless .h5 beside the .wid)", "bool"),
+            _Field(("storage", "codec"), "Codec of the compressed copy", "choice",
                    [("zstd", "zstd (fast, needs the HDF5 plugin in MATLAB)"), ("gzip", "gzip (plain MATLAB h5read)")]),
             _Field(("storage", "level"), "Compression level", "int", lo=1, hi=9),
             _Field(("storage", "delete_raw_after_verify"), "Delete raw .wid after a byte-for-byte verified copy",
                    "bool"),
         ]),
         ("Display", ("display",), LIVE, [
+            _Field(("display", "session_details"), "Session details and notes", "bool",
+              tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
+                  "Acquire page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
+                  "They are saved in the _acq.json of a recording, which is switched on in Storage."),
             _Field(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
             _Field(("display", "live_during_recording"), "Update the images while recording (display copies only)",
                    "bool"),
@@ -229,10 +259,10 @@ def _sections(cfg):
 
 
 class SettingsPage(QtWidgets.QWidget):
-    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None, check=None):
-        """check(cfg): raises ValueError with the reason when the settings cannot be used."""
+    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None, check=None, before_save=None):
+        """check(cfg): raises ValueError with the reason when the settings cannot be used. before_save(old, new): False if they are not to be saved."""
         super().__init__(parent)
-        self.check = check
+        self.check, self.before_save = check, before_save
         self.engine = engine
         self.cfg = engine.cfg
         self.on_display = on_display
@@ -280,9 +310,11 @@ class SettingsPage(QtWidgets.QWidget):
                 grid.setContentsMargins(0, 0, 0, 0)
                 grid.setHorizontalSpacing(10)
                 grid.setVerticalSpacing(10)
+                for k in (0, 1):
+                    grid.setColumnStretch(k, 1)
                 r = c = 0
                 for f in spec:
-                    if f.kind == "bool":
+                    if f.kind in ("bool", "not"):
                         if c == 1:
                             r, c = r + 1, 0
                         grid.addWidget(f.cell(), r, 0, 1, 2)
@@ -311,9 +343,8 @@ class SettingsPage(QtWidgets.QWidget):
         hint.setWordWrap(True)
         hint.setProperty("kind", "secondary")
         v.addWidget(hint)
-        self.sh_table = QtWidgets.QTableWidget(0, 5)
-        self.sh_table.setHorizontalHeaderLabels(["Name", "Line", "Mode", "Covers", "Opening time (ms)"])
-        self.sh_table.verticalHeader().setVisible(False)
+        self.sh_table = QtWidgets.QTableWidget()
+        tables.set_up(self.sh_table, ("Name", "Line", "Mode", "Covers", "Opening time (ms)"), ("Opening time (ms)",))
         self.sh_table.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.sh_table.setMinimumHeight(180)
         v.addWidget(self.sh_table)
@@ -433,6 +464,10 @@ class SettingsPage(QtWidgets.QWidget):
             return
         if self.engine.state in ("recording", "calibrating") and note == RESTART:
             self.msg.set("error", "Not during a recording or calibration.")
+            return
+        if self.before_save is not None and not self.before_save(old, new):
+            self.load()
+            self.msg.setText("Not changed.")
             return
         try:
             path = save_overrides(self.cfg, changed)

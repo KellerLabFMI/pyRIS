@@ -11,6 +11,16 @@ TWOPHOTON: dict = {
     "test_stack_id_folder": "data/stackid_test",
     "stack_id_first": 350000,
     "current_stack_id_file": "data/current_stackid.json",
+    # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
+    "records_folder": "data/records",
+    "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
+    # Origin, places, ROIs and reference images of every mouse: see mouse.py. A folder with one folder per user, and in it one per
+    # mouse; the same for all setups. Empty: they stay on this computer. Simulated devices always use the test folder.
+    "mouse_folder": "",
+    "mouse_folder_local": "data/mice",  # written first, then copied to mouse_folder
+    "mouse_folder_keep_days": 30,  # what was not used for so long is deleted here, if it is in mouse_folder
+    "test_mouse_folder": "data/mice_test",
+    "iris": {"x": "", "y": "", "z": ""},  # does the axis count like that of the program Iris? same | opposite; empty: not known
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
     "rig": {},
@@ -24,6 +34,7 @@ TWOPHOTON: dict = {
         "power_meter": "simulated",  # for the power at the sample; connected only when it is used
         "laser": "simulated",  # the optogenetic laser
         "opto": True,
+        "opto_from": "imaging",  # board with the line of its pulses. aux: that of the auxiliary computer, which then controls the laser
         "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name
@@ -32,6 +43,7 @@ TWOPHOTON: dict = {
         "pixels": 750,  # of the full field
         "lines": 400,  # of the full field, with the flyback of the y galvo
         "flyback_lines": 14,  # first lines of every frame, in which the y galvo returns
+        "regions": True,  # may a part of the field be imaged? False: always the full field, and no controls for it
         "min_lines": 64,  # smallest imaging region
         "min_pixels": 64,
         "roi_step": 2,
@@ -60,6 +72,7 @@ TWOPHOTON: dict = {
     "flicker": {  # of the monitor in front of the animal: dark while pixels are recorded (flicker.py). Lines of scanner.device
         "line": "",  # hardware timed digital line, high = lit
         "inverted_line": "",  # the opposite of it, for a projector; may stay empty
+        "second_line": "",  # flickers with the monitor, and goes on when the monitor is dark: for a gate of the opto laser; may stay empty
         "clock_in": "",  # terminal with one pulse per period of the resonant scanner, also between scans
         "counter": "",  # a free counter of the board: starts the times anew with every pulse
         "timing_us": None,  # lit, dark, lit, dark after the pulse, then lit until the next one; None: calculated from the start delay
@@ -124,6 +137,10 @@ TWOPHOTON: dict = {
         "name": "Stage",
         "com_port": "",
         "baud": 9600,
+        # Does something else (the control box) send to the controller on the serial line of this PC? While this is true, or nobody has said
+        # it, pyRIS moves nothing and does not even open a real stage: two senders garble each other's commands. false: only one can
+        # ever send. Settings, Stage: "Move the stage with pyRIS"
+        "shared_line": None,
         # counts_per_um (rotation: per degree), and the travel that is allowed. z is depth: larger is deeper.
         "axes": {a: {"motor": None, "counts": None, "invert": False, "min": None, "max": None}
                  for a in ("x", "y", "z_fine", "z_coarse", "rotation")},
@@ -133,6 +150,9 @@ TWOPHOTON: dict = {
         "timeout_s": 30.0,
         "backlash_um": 10.0,  # play: every go-to ends with a move of this length from above (searching: also in x and y)
         "max_goto_um": 500.0,  # a go-to moves only fine z; a depth farther away is refused: bring coarse z nearer first
+        "max_goto_xy_um": 5000.0,  # the same for x and y
+        "unexpected_um": 10.0,  # farther than this from its place or its way: moved by something else, the stage is stopped
+        "unexpected_deg": 0.5,
         "calibration_um": 30.0,  # moved in x and y to measure how the image moves with the stage
         "steps_um": [1, 5, 10, 50, 100, 500],
         "step_um": 10,  # chosen at the start: of the arrows for x, y and z
@@ -162,7 +182,7 @@ TWOPHOTON: dict = {
     "acquisition": {
         "type": "time",  # time | z | time_z
         "duration_s": 300.0,
-        "roi": None,  # [x0, y0, width, height] in pixels of the full field
+        "roi": None,  # [x0, y0, width, height] in pixels of the full field; ignored without scan.regions
         "layers": 1,  # planes that the piezo visits in turn, frame by frame
         "piezo_amplitude_v": 4.0,  # from the first to the last layer
         "piezo_offset_v": 0.0,  # first layer; without layers the piezo stands there
@@ -214,6 +234,7 @@ TWOPHOTON: dict = {
         "max_file_min": 5.0,
         "disk_mb_per_s": 1000,
         "max_lost_percent": 1.0,
+        "save_details": False,  # an _acq.json with all details beside each recording
     },
     "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
@@ -222,8 +243,10 @@ TWOPHOTON: dict = {
         "live_during_recording": True,
         "flip_x": False, "flip_y": False,  # left to right, top to bottom: the view only, never the files
         "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour
+        "check_after_go_to": False,  # Saved locations: after a go-to compare the live image with that of the place
         "playback_after_recording": False,
         "page_names": False,
+        "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "live_rate_hz": 10,
         "trace": "dff",  # dff | mean
@@ -232,6 +255,7 @@ TWOPHOTON: dict = {
         "lose_frames": [],  # frame numbers that the simulated digitizer does not deliver (tests)
         "stops_at_frame": None,  # from this frame on the simulated digitizer gives nothing any more (tests)
         "not_connected": [],  # kinds of devices that cannot be opened (tests)
+        "noise": None,  # a number: the same noise in every scan (tests)
         "stage_um_per_s": 1500.0,
         "line_offset": 0,  # the offset at which the simulated lines are in line (tests)
         "tissue_at": [0.0, 0.0, 0.0, 0.0],  # x, y, z, turn: the mouse is mounted differently (tests, trying it out)
@@ -249,6 +273,13 @@ KINDS = ("scanner", "digitizer", "detector", "imaging_laser", "power", "stage", 
 def pmt_name(cfg: dict, k: int) -> str:
     """PMT 1 (ch525): the detector and, in brackets, the channel that its files are named after."""
     return f"{cfg['detectors'][k]['name']} ({cfg['channels'][k]['suffix']})"
+
+
+def channel_words(cfg: dict, suffix: str) -> str:
+    """The channel of a recording as on the Acquire page: with its PMT, if this setup has one for it."""
+    names = [c["suffix"] for c in cfg.get("channels") or [] if isinstance(c, dict) and "suffix" in c]
+    k = names.index(suffix) if cfg.get("detectors") and suffix in names else None
+    return suffix if k is None or k >= len(cfg["detectors"]) else pmt_name(cfg, k)
 
 
 def check_channels(cfg: dict) -> None:

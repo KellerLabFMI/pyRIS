@@ -1,6 +1,6 @@
 """The window of the auxiliary recorder: the signals of all channels, and whether they are being saved.
 
-It listens as soon as the board is there. A recording starts and ends with the shutter signal, never with a button.
+It listens as soon as the board is there. A recording starts and ends with the start trigger, never with a button.
 """
 
 from __future__ import annotations
@@ -9,29 +9,31 @@ import shutil
 import time
 
 import pyqtgraph as pg
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
 from ...drivers import choices
-from ...engine.auxrec.settings import LONGEST_S, check
+from ...engine.auxrec.settings import LONGEST_S, START_IN, check
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen
+from ..log_panel import LogPanel
+from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
 from .channels_page import ChannelsPage
 
 PAGES = ("Record", "Channels", "Log", "Settings")
-PAGE_ICONS = ("time-series", "plug", "clipboard", "gear")
+PAGE_ICONS = ("time-series", "channels", "log", "gear")
 
 
 def sections(cfg: dict) -> list[tuple]:
     return [
         ("General", ("file_prefix", "current_stack_id_file", "vr_controller_file", "min_free_disk_gb"), RESTART, [
             F(("current_stack_id_file",), "File with the stack ID, written by the leader",
-              tip="The computer that starts the recordings writes it before the shutter signal rises. Usually on the NAS."),
-            F(("vr_controller_file",), "File with the settings of the VR controller",
-              tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
+              tip=f"The computer that starts the recordings writes it before {START_IN} rises. Usually on the NAS."),
+             F(("vr_controller_file",), "File with the settings of the VR controller",
+               tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Board", ("hardware", "analog_in"), RESTART, [
@@ -68,9 +70,8 @@ class AuxRecWindow(BaseWindow):
         self._build_list()
         row.addWidget(side)
         row.addWidget(self._build_signals(), 1)
-        self.log_view = QtWidgets.QPlainTextEdit(readOnly=True)
-        set_kind(self.log_view, "log")
-        for w in (page, ChannelsPage(engine), self.log_view, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+        self.log = LogPanel(engine)
+        for w in (page, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -85,7 +86,7 @@ class AuxRecWindow(BaseWindow):
         self.listen_btn = QtWidgets.QPushButton("Listen")
         set_kind(self.listen_btn, "primary")
         self.listen_btn.setIcon(icon("play", "on_accent"))
-        self.listen_btn.setToolTip("Watch the shutter signal and record whenever it is high")
+        self.listen_btn.setToolTip(f"Watch {START_IN} and record whenever it is high")
         self.listen_btn.clicked.connect(self._listen)
         self.stop_btn = QtWidgets.QPushButton("Stop listening")
         self.stop_btn.setIcon(icon("stop"))
@@ -116,25 +117,12 @@ class AuxRecWindow(BaseWindow):
         g.body.addLayout(theme.side_by_side(*cells))
         self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
         self.folder_edit.editingFinished.connect(self._folder_changed)
-        self.browse = QtWidgets.QPushButton("Choose")
-        self.browse.setIcon(icon("folder-open"))
-        self.browse.clicked.connect(self._choose_folder)
-        line = QtWidgets.QHBoxLayout()
-        line.setSpacing(SIZE["gap"])
-        line.addWidget(self.folder_edit, 1)
-        line.addWidget(self.browse)
-        g.body.addWidget(theme.form_field("Save folder", line))
+        g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
 
     def _build_list(self):
-        g = theme.Panel("Recordings since the start")
-        self.table = QtWidgets.QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Time", "File", "Length (s)", "Status"])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        for c, width in ((0, 72), (2, 78), (3, 82)):
-            self.table.setColumnWidth(c, width)
-        g.body.addWidget(self.table)
+        g = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first",
+                            kind="Recordings since the start")
+        self.table = g.table
         self.left.addWidget(g, 1)
 
     def _build_signals(self):
@@ -155,7 +143,8 @@ class AuxRecWindow(BaseWindow):
         self.lines = []
         for k, c in enumerate(self.cfg["channels"]):
             p = self.graphs.addPlot(row=2 * k + 1, col=0)
-            self.graphs.addLabel(c["name"], row=2 * k, col=0, justify="left")
+            words = f"{START_IN} ({c['name']})" if c["name"] == self.cfg["trigger"]["channel"] else c["name"]
+            self.graphs.addLabel(words, row=2 * k, col=0, justify="left")
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()
@@ -235,18 +224,23 @@ class AuxRecWindow(BaseWindow):
         self.listen_btn.setEnabled(state == "idle")
         self.listen_btn.setText("Listen" if e.device is not None or e.starting else "Connect")
         self.stop_btn.setEnabled(busy)
-        for w in (self.folder_edit, self.browse):
+        for w in (self.folder_edit, self.folder_edit.browse):
             w.setEnabled(state != "recording")
         if self._new_log_entries():
-            self.log_view.setPlainText("\n".join(f"{t}  {text}" for t, _, text in e.log))
-            self.log_view.verticalScrollBar().setValue(self.log_view.verticalScrollBar().maximum())
+            self.log.refresh()
         self._show_list()
         words = {"starting": ("idle", "Connecting"), "live": ("idle", "Listening, not saving"),
                  "recording": ("active", "Recording")}
         self._show_state(*words.get(state, ("error", "Board not connected") if e.device is None else ("idle", "Not listening")))
         last = e.recordings[-1] if e.recordings else None
-        self.counter.setText(f"{e.current_name()}   {e.saved_s:.1f} s saved" if state == "recording" else
-                             f"Last: {last['base']}, {last['seconds']:.1f} s" if last else "")
+        if state == "recording":
+            number, name, saved = e.current_stack_id(), e.current_name(), f"{e.saved_s:.1f} s saved"
+        elif last:
+            number, name, saved = last["stack_id"], f"Last: {last['base']}", f"{last['seconds']:.1f} s"
+        else:
+            number, name, saved = None, "", ""
+        self.rec_name.set(name, () if number is None else (number,))
+        self.counter.setText(saved)
         self._show_clock(e.saved_s if state == "recording" else 0)
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
@@ -259,11 +253,11 @@ class AuxRecWindow(BaseWindow):
         name, limit = self.cfg["trigger"]["channel"], float(self.cfg["trigger"]["threshold_v"])
         t, v = self.engine.latest(self.seconds.value()) if busy else ((), ())
         if not len(t):
-            self.trigger_state.set("idle", f"{name}: not watched")
+            self.trigger_state.set("idle", f"{START_IN}: not watched")
             return
         k = [c["name"] for c in self.cfg["channels"]].index(name)
         high = v[-1, k] > limit
-        self.trigger_state.set("active" if high else "idle", f"{name}: {'high' if high else 'low'}")
+        self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
         if not seen(self.record_page):
             return
         for c, (plot, line) in enumerate(self.lines):
@@ -274,17 +268,10 @@ class AuxRecWindow(BaseWindow):
             plot.setYRange(low - room, top + room, padding=0)
 
     def _show_list(self):
-        for r in self.engine.recordings[self._listed:]:
-            self._listed += 1
-            self.table.insertRow(0)
-            status = theme.StatusDot(*(("error", "Problem") if r["problems"] else ("ok", "Saved")))
-            for c, text in enumerate((r["started"], r["base"], f"{r['seconds']:.1f}")):
-                item = QtWidgets.QTableWidgetItem(text)
-                item.setToolTip("\n".join([text, *r["problems"]]))
-                if c == 2:
-                    item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
-                self.table.setItem(0, c, item)
-            self.table.setCellWidget(0, 3, status)
+        done = self.engine.recordings
+        if len(done) != self._listed:
+            self._listed = len(done)
+            self.table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
 
     def _show_slow(self):
         e = self.engine

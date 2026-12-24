@@ -1,4 +1,5 @@
-"""Origin and saved locations of the stage. They are kept in stage.yaml in the folder of the setup (not in git).
+"""Origin and saved locations of the stage. They are kept in stage.yaml in the folder of the setup (not in git), or, once
+a mouse is chosen, in the folder of the mouse (mouse.py).
 
 Everything is stored as the controller counts it, so a new origin does not move any saved location. z is depth: larger is
 deeper. The depth of a location is z_fine + z_coarse, whichever of the two moved.
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import yaml
 
+from ..journal import commands
 from ..savefile import write_text
 
 ABOVE, IN_PLANE, BELOW = -1, 0, 1
@@ -25,12 +27,14 @@ class Location:
     mouse: str = ""
     roi: list | None = None  # imaging region
     record: dict = field(default_factory=dict)  # what is recorded here when several locations are, see tour.py
+    kept: dict = field(default_factory=dict)  # of a mouse: drawn ROIs and reference images of this place, see mouse.py
 
 
 def depth(at: dict) -> float:
     return float(at.get("z_fine", 0.0)) + float(at.get("z_coarse", 0.0))
 
 
+@commands(name="map", but=("relative", "absolute", "to_dict"))
 @dataclass
 class StageMap:
     path: Path | None = None
@@ -60,7 +64,8 @@ class StageMap:
         write_text(self.path, yaml.safe_dump(self.to_dict(), sort_keys=False, allow_unicode=True))
 
     def to_dict(self) -> dict:
-        return {"origin": dict(self.origin), "locations": [asdict(x) for x in self.locations],
+        locations = [{k: v for k, v in asdict(x).items() if k != "kept"} for x in self.locations]
+        return {"origin": dict(self.origin), "locations": locations,
                 "kept_z": self.kept_z, "zero_z": self.zero_z, "calibration": dict(self.calibration)}
 
     def relative(self, at: dict) -> dict:

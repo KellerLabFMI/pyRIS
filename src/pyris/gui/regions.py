@@ -6,9 +6,20 @@ import numpy as np
 from PySide6 import QtWidgets
 
 from ..engine.playback import Region
+from labstyle import icon
+
 from . import theme
 
 SHAPES = {"rect": "Rectangle", "circle": "Circle", "polygon": "Polygon"}
+
+
+def go_on(parent, title: str, words: str, yes: str) -> bool:
+    """A warning that the user can pass over. Cancel is the default."""
+    box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, title, words, parent=parent)
+    go = box.addButton(yes, QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+    box.setDefaultButton(box.addButton(QtWidgets.QMessageBox.StandardButton.Cancel))
+    box.exec()
+    return box.clickedButton() is go
 
 
 def dragged(name: str, shape: str, x0, y0, x1, y1, layer: int = 0, aspect: float = 1.0) -> Region:
@@ -46,3 +57,15 @@ def shape_buttons(chosen) -> dict:
         b.setToolTip(f"Draw {words.lower()} ROIs. Stays on for several; click again to stop drawing.")
         b.clicked.connect(lambda on, s=shape: chosen(s if on else None))
     return out
+
+
+def delete_button(one, all_) -> tuple:
+    """The button with the two ways to delete ROIs, and the entry for the selected one."""
+    b = QtWidgets.QPushButton()
+    b.setIcon(icon("trash"))
+    b.setAccessibleName("Delete ROI")
+    menu = QtWidgets.QMenu(b)
+    first = menu.addAction("Delete the selected ROI", one)
+    menu.addAction("Delete all ROIs", all_)
+    b.setMenu(menu)
+    return b, first

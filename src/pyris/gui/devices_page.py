@@ -8,8 +8,9 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import StatusDot, icon, set_kind
 
 from ..drivers import is_simulated, kinds
-from ..engine.board import SINE_MAX_HZ
+from ..engine.board import SINE_MAX_HZ, exposure_inputs
 from . import theme
+from .log_panel import LogPanel
 
 
 class _Card(QtWidgets.QWidget):
@@ -221,13 +222,10 @@ class DevicesPage(QtWidgets.QWidget):
         for sh in self.cfg.get("shutters") or []:
             card(f"sh:{sh['name']}", sh["name"], f"{sh.get('line', '')} · {sh.get('mode', 'auto')}")
         row = QtWidgets.QHBoxLayout()
-        self.rescan = QtWidgets.QPushButton("Rescan")
-        self.rescan.setToolTip("Read every device's status again")
         self.connect_btn = QtWidgets.QPushButton("Connect all")
         self.connect_btn.setToolTip("Try again to connect cameras, board and laser that are not connected, for "
                                     "example after switching one on. Changed settings need a restart.")
         self.connect_btn.setIcon(icon("plug"))
-        row.addWidget(self.rescan)
         row.addWidget(self.connect_btn)
         row.addStretch(1)
         v.addLayout(row)
@@ -245,15 +243,8 @@ class DevicesPage(QtWidgets.QWidget):
         self.tests.setFixedWidth(500)
         lay.addWidget(self.tests)
 
-        p2 = theme.Panel("Log")
-        v2 = theme.body_layout(p2)
-        self.log = QtWidgets.QPlainTextEdit()
-        self.log.setReadOnly(True)
-        set_kind(self.log, "log")
-        v2.addWidget(self.log)
-        lay.addWidget(p2, 1)
-        self._n = 0
-        self.rescan.clicked.connect(self.update_status)
+        self.log = LogPanel(engine)
+        lay.addWidget(self.log, 1)
         self.connect_btn.clicked.connect(self._connect_all)
 
     def _connect_all(self):
@@ -264,18 +255,26 @@ class DevicesPage(QtWidgets.QWidget):
         self.update_status()
 
     # ------------------------------------------------------------------ status
+    def _timing(self, i: int) -> str:
+        """What starts the frames of a camera, for its card."""
+        b = self.cfg["board"]
+        if self.engine.camera_timed:
+            wired = exposure_inputs(self.cfg)[i]
+            return ", runs at its own rate" + (f", exposure output on {wired}" if wired else "")
+        return f", external trigger from {b['camera_trigger_lines'][i]}" if i < len(b["camera_trigger_lines"]) else ""
+
     def update_status(self):
         e = self.engine
         for i, info in enumerate(e.cam_info):
             c = self.cards.get(f"cam{i}")
             if c is None:
                 continue
-            busy = e.job is not None and i in e.job.get("cams", [])
+            shown = e.job is not None and i in e.job.get("shown", [])  # during a recording that does not save it
+            busy = shown or e.job is not None and i in e.job.get("cams", [])
             if info:
                 c.set("active" if busy else "ok", {"live": "Live", "record": "Recording", "calibration": "Calibrating"}
-                      .get(e.job["kind"], "Busy") if busy else "Connected",
-                      f"{info.get('model', '')}, external trigger from {self.cfg['board']['camera_trigger_lines'][i]}"
-                      if i < len(self.cfg['board']['camera_trigger_lines']) else info.get("model", ""))
+                      .get("live" if shown else e.job["kind"], "Busy") if busy else "Connected",
+                      info.get("model", "") + self._timing(i))
             elif e.state == "starting":
                 c.set("idle", "Starting")
             else:
@@ -326,16 +325,6 @@ class DevicesPage(QtWidgets.QWidget):
             if c is not None:
                 c.set("ok" if sh["open"] else "idle", "Open" if sh["open"] else "Closed",
                       "covers " + ", ".join(sh["covers"]))
-
-    def update_log(self):
-        log = self.engine.log
-        if len(log) == self._n:
-            return
-        for when, level, text in log[self._n:]:
-            self.log.appendPlainText(f"{when}  {level:<5}  {text}")
-        self._n = len(log)
-        sb = self.log.verticalScrollBar()
-        sb.setValue(sb.maximum())
 
 
 class StopDialog(QtWidgets.QDialog):

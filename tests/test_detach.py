@@ -102,7 +102,7 @@ def start(tmp_path):
         if two_photon and not path.exists():
             path.write_text("rig: {engine: twophoton}\n", encoding="utf-8")
         cfg = profiles.load(profile, path) if profile else load_config(str(path))
-        cfg.update(save_folder=str(tmp_path / "rec"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
+        cfg.update(save_folder=str(tmp_path / "rec"), test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0,
                    _path=str(path), _simulate=True, optics_file=str(tmp_path / "optics.yaml"))
         if two_photon:
             from pyris.engine.twophoton.engine import TwoPhotonEngine as Engine
@@ -171,11 +171,12 @@ def test_detached_image_is_live_on_every_page_and_says_what_the_program_does(sta
     w.pump(0.4)
     assert a.window().problem.text() == "Something is wrong" and a.window().problem.isVisible()
     win = a.window()
-    w.show_boxes[0].setChecked(False)  # a channel that is not shown takes its window along
-    assert not win.isVisible() and b.window().isVisible()
-    w.show_boxes[0].setChecked(True)
-    assert win.isVisible()
     w.engine.stop()
+    w.ch_mode.setCurrentIndex(w.ch_mode.findData("single"))  # a channel that is not used takes its window along
+    w.ch_cam.setCurrentIndex(w.ch_cam.findData(1))
+    assert not win.isVisible() and b.window().isVisible()
+    w.ch_mode.setCurrentIndex(w.ch_mode.findData("separate"))
+    assert win.isVisible()
 
 
 def test_full_screen_and_back(start):

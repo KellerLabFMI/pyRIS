@@ -39,7 +39,7 @@ class LaserPanel(theme.Panel):
         self.nm.setAccessibleName("Wavelength")
         self.nm.editingFinished.connect(self._wavelength)
         self.shutter = self._toggle("Shutter", "The shutter of the laser itself. The one of the microscope opens and closes "
-                                    "with Live and Record.", self.engine.set_laser_shutter)
+                                    "with Live and Record.", self.engine.set_laser_shutter, theme.LitButton())
         self.laser_state = StatusDot("idle", "Not connected")
         v.addWidget(theme.label(cfg["imaging_laser"]["name"]))
         v.addLayout(theme.side_by_side((self.nm, 2), (self.shutter, 2), (self.laser_state, 3)))
@@ -64,11 +64,12 @@ class LaserPanel(theme.Panel):
 
         # ---- opto laser
         self.opto = None
-        if engine.has_opto:
+        if engine.has_opto or engine.opto_on_aux:
             nm = float(cfg["laser"].get("wavelength_nm") or 0)
             self.opto = self._toggle("Opto laser", "Emission of the optogenetic laser. Its light comes only with the pulses that are planned on the "
                                      "Opto stimulation page; a recording with pulses switches it on by itself. Off after Stop and "
-                                     "when the program is closed.", lambda on: self.engine.set_opto(on, self.opto_mw.value()))
+                                     "when the program is closed.", lambda on: self.engine.set_opto(on, self.opto_mw.value()),
+                                     theme.LitButton())
             self.opto.setFixedWidth(150)
             self.opto_mw = QtWidgets.QDoubleSpinBox()
             self.opto_mw.setRange(0, float(cfg["laser"]["max_power_mw"]))
@@ -78,6 +79,10 @@ class LaserPanel(theme.Panel):
             self.opto_state = theme.ElidedLabel()
             self.opto_name = f"{cfg['laser']['name']}" + (f", {nm:g} nm" if nm else "")
             v.addLayout(theme.side_by_side((self.opto, 0), (self.opto_mw, 1), (self.opto_state, 2)))
+            if engine.opto_on_aux:
+                self.opto_state.setText("On the auxiliary computer")
+                for w in (self.opto, self.opto_mw, self.opto_state):
+                    theme.leave_to_aux(w, "The opto line")
         self.status = theme.Status()
         self.status.hide()
         v.addWidget(self.status)
@@ -132,6 +137,7 @@ class LaserPanel(theme.Panel):
                 self.nm.blockSignals(True)
                 self.nm.setValue(round(s.get("wavelength_nm") or 0))
                 self.nm.blockSignals(False)
+            self.shutter.set_lit(bool(s.get("shutter")))
             self.shutter.setChecked(bool(s.get("shutter")))
             self.shutter.setText("Shutter open" if s.get("shutter") else "Shutter closed")
             watts = f", {s['output_w']:.2f} W" if s.get("output_w") is not None else ""
@@ -155,11 +161,12 @@ class LaserPanel(theme.Panel):
             if pmt.connected:
                 if not in_use(gain):
                     show_value(gain, pmt.state["gain"][k])
-        if self.opto is not None:
+        if self.opto is not None and self.engine.has_opto:
             link = links["laser"]
             for w in (self.opto, self.opto_mw):
                 w.setEnabled(link.connected)
             on = bool(link.state.get("emission"))
+            self.opto.set_lit(link.connected and on)
             self.opto.setChecked(on)
             self.opto.setText("Opto on" if on else "Opto off")
             if on and not self.opto_mw.hasFocus():  # a recording with pulses sets it, too

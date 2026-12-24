@@ -78,6 +78,11 @@ def snap_roi(roi, scan: dict) -> tuple[int, int, int, int]:
     return out[0][0], out[1][0], out[0][1], out[1][1]
 
 
+def chosen_roi(cfg: dict):
+    """The region of the settings; None for the full field, also if this setup images nothing else (scan.regions)."""
+    return (cfg["acquisition"].get("roi") or None) if cfg["scan"]["regions"] else None
+
+
 def zoomed_plan(cfg: dict, zoom: float) -> ScanPlan:
     """The full field with one layer, zoomed: for beads (psf.py)."""
     if not 1 < zoom <= MAX_ZOOM:
@@ -89,7 +94,8 @@ def make_plan(cfg: dict) -> ScanPlan:
     check_channels(cfg)
     scan, a, piezo = cfg["scan"], cfg["acquisition"], cfg["piezo"]
     full = (int(scan["pixels"]), int(scan["lines"]))
-    roi = snap_roi(a["roi"], scan) if a.get("roi") else (0, 0, *full)
+    roi = chosen_roi(cfg)
+    roi = snap_roi(roi, scan) if roi else (0, 0, *full)
     layers = int(a["layers"])
     if not 1 <= layers <= int(piezo["max_layers"]):
         raise ValueError(f"{layers} piezo layers: 1 to {piezo['max_layers']} are possible.")

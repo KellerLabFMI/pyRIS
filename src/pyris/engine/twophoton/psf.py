@@ -28,6 +28,7 @@ import tifffile
 from ... import drivers
 from ..config import resolve_path, rig_name
 from ..files import check_disks
+from ..journal import commands
 from ..savefile import replace as replace_file, write_text
 from . import beads
 from .binfile import BinWriter, write_ini
@@ -64,6 +65,7 @@ def write_bin(path, stack: np.ndarray, um_zyx) -> None:
               "pyris.z_step_um": float(dz), "pyris.um_per_px_y": float(dy), "pyris.um_per_px_x": float(dx)})
 
 
+@commands(name="psf.log", but=("read", "new_folder", "last", "for_recording"))
 class PsfLog:
     """All stored measurements of one setup, the newest first."""
 
@@ -134,6 +136,7 @@ class PsfLog:
                 "simulated": d["simulated"]}
 
 
+@commands(name="psf", but=("depths", "pixel_size", "problems", "warnings"))
 class PsfMeasurement(StageJob):
     TITLE = "Measuring the PSF"
 

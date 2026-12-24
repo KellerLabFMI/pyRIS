@@ -24,6 +24,7 @@ from .devices_page import StopDialog
 from .image_panel import ImagePanel
 from .main_window import MainWindow
 from .shutdown_panel import shut_down
+from .startup_panel import start_up
 
 
 class _Tile(QtWidgets.QFrame):
@@ -42,7 +43,7 @@ class _Tile(QtWidgets.QFrame):
         self.box.setChecked(True)
         self.box.setToolTip("Included when Record, Live or Stop is pressed here")
         self.dot = StatusDot("idle", "Starting")
-        self.name_label = theme.label("", "numbers")
+        self.name_label = theme.RecordingName()
         self.facts = theme.ElidedLabel(kind="secondary")
         self.facts.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(self.box)
@@ -103,11 +104,11 @@ class _Tile(QtWidgets.QFrame):
 
     def update_from(self, win: MainWindow) -> None:
         self.dot.set_status(*win.state_shown())
-        self.name_label.setText(win.recording)
+        self.name_label.set(win.recording, win.rec_name.ids() if win.recording else ())
         self._show_progress(win)
         sched, e = win._sched, win.engine
         mouse = e.session.get("mouse_id")
-        facts = [f"Mouse {mouse}" if mouse else "No session saved"]
+        facts = [f"Mouse {mouse}" if mouse else "No mouse ID"]
         if self.moving is not None:
             r = self.moving
             facts.append(f"Region {r.width} x {r.height} at {r.x0}, {r.y0}: drag the box")
@@ -128,7 +129,12 @@ class _Tile(QtWidgets.QFrame):
             self.panel.set_sensor_size(*size)
         a = win.cfg["acquisition"]
         self.panel.set_region(a.get("roi"))
-        frame = win._last_frames.get(min(win._by_slot, default=0))
+        slot = min(win._by_slot, default=0)
+        self.panel.set_mark(win.mark_of(slot))
+        frame = win._last_frames.get(slot)
+        if frame is None and self._shown is not None:  # not saved, and no new images come
+            self._shown = None
+            self.panel.clear_frame()
         roi, b = a.get("roi") or (0, 0, *size), a["binning"]
         if frame is None or frame is self._shown or frame.shape != (roi[3] // b, roi[2] // b):
             return
@@ -207,8 +213,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.stop_btn.setIcon(icon("stop"))
         self.stop_btn.setToolTip("Stop every ticked setup")
         self.copy_btn = QtWidgets.QPushButton("Copy settings")
-        self.copy_btn.setToolTip("Copy the Acquire page of one setup to the other ticked setups: timing, channels, region, "
-                                 "duration and compression.\nSave folder, note, session and everything on the other pages "
+        self.copy_btn.setToolTip("Copy the Acquire page of one setup to the other ticked setups: timing, channels, region "
+                                 "and duration.\nSave folder, mouse ID, note and everything on the other pages "
                                  "stay as they are.")
         menu = QtWidgets.QMenu(self.copy_btn)
         for name in self.rig.units:
@@ -279,6 +285,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         old.deleteLater()
         profile = old.next_profile if old.next_profile is not None else old.cfg.get("_profile", "")
         self._open_or_plain(name, profile)
+        start_up([self.wins[name]], self)
 
     def _open_or_plain(self, name: str, profile: str) -> None:
         try:
@@ -347,6 +354,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
                 continue
             w._update_timing()
             problems += [f"Setup {name}: {e}" for e in w._sched.errors]
+            if w._sched.ok and not w._loads:
+                problems.append(f"Setup {name}: no channel is ticked, so nothing would be recorded.")
             try:
                 w.engine._require_devices({c["camera"] for c in w._sched.cameras})
             except (RuntimeError, ValueError) as error:
@@ -364,8 +373,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
             return
         unnamed = [n for n, w in wins.items() if not w.engine.session.get("mouse_id")]
         if unnamed:
-            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No session",
-                                        f"No session is saved for setup {', '.join(unnamed)}, so these recordings will "
+            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
+                                        f"No mouse ID is entered for setup {', '.join(unnamed)}, so these recordings will "
                                         "have no animal ID. Record anyway?", parent=self)
             go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
             box.addButton("Cancel", QtWidgets.QMessageBox.ButtonRole.RejectRole)
@@ -555,4 +564,5 @@ def start(app, rig, simulate: bool) -> int:
             return 1
     win = UnitsWindow(rig, simulate)
     win.show()
+    start_up(win.wins.values(), win)
     return app.exec()

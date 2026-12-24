@@ -20,6 +20,8 @@ class SimulatedCamera(Camera):
     In external mode it waits for trigger events from the simulated board: one dict per
     frame with the light this camera saw: {'led': [fraction per LED], 'laser': fraction,
     'galvo': (x_v, y_v), 'tick': board tick}.
+    In internal mode it times itself. If its exposure output is entered (board.camera_exposure_in), it tells the simulated
+    board when its first exposure starts and its period, and gets such an event for each frame too.
     """
 
     driver, title, simulated = "simulated", "Simulated camera", True
@@ -28,7 +30,9 @@ class SimulatedCamera(Camera):
     def __init__(self, cfg: dict, index: int, trigger_queue=None, static_state=None):
         super().__init__(cfg, index)
         self.triggers = trigger_queue
-        self.static = static_state  # shared array [led0, led1, laser, gx, gy] for internal mode
+        # shared array [led0, led1, laser, gx, gy, then per camera: start of its first exposure, frame period]
+        self.static = static_state
+        self._late = None  # a light that came for a later frame
         self.counter = 0
         self.running = False
         self._next = 0.0
@@ -98,6 +102,32 @@ class SimulatedCamera(Camera):
                        for _ in range(4)]
         self._xs = self._sx[0]
         self._ys = self._sy[:, 0]
+        self._expose(0.0)
+        wired = [i for i, term in enumerate(self.cfg["board"].get("camera_exposure_in") or []) if term]
+        self._followed = mode == "internal" and self.index in wired and self.triggers is not None
+        # simulation.camera_rate: how much faster than planned this camera runs, as no two clocks are the same (tests)
+        self.period_s = 1.0 / (self.fps * float(self.cfg["simulation"].get("camera_rate", 1.0)))
+
+    def _expose(self, first: float) -> None:
+        """Tell the board when the first exposure starts; 0: the camera is not running."""
+        if self.static is not None and len(self.static) > 6 + 2 * self.index:
+            self.static[6 + 2 * self.index] = self.period_s or 0.0
+            self.static[5 + 2 * self.index] = first
+
+    def _light_of(self, exposure: int) -> dict:
+        """Light of one exposure of the free-running camera; dark if the board does not play (any more)."""
+        end = time.perf_counter() + 0.5
+        while True:
+            light, self._late = self._late, None
+            try:
+                light = light or self.triggers.get(timeout=max(0.0, end - time.perf_counter()))
+            except queue.Empty:
+                return {}
+            if light["exposure"] >= exposure:
+                if light["exposure"] > exposure:
+                    self._late = light
+                    return {}
+                return light
 
     def start(self) -> None:
         self.running = True
@@ -117,6 +147,10 @@ class SimulatedCamera(Camera):
                     self.triggers.get_nowait()
             except queue.Empty:
                 pass
+        self._late = None
+        if self._followed:
+            self._next = time.perf_counter() + 0.005
+            self._expose(self._next)
 
     def backlog(self) -> int:
         try:
@@ -174,15 +208,20 @@ class SimulatedCamera(Camera):
                 return None
         else:
             now = time.perf_counter()
-            wait = self._next - now
+            # followed by the board: a frame is there when its exposure has ended
+            wait = self._next - now + (self.period_s if self._followed else 0.0)
             if wait > timeout_s:
                 time.sleep(timeout_s)
                 return None
             if wait > 0:
                 time.sleep(wait)
-            self._next = max(self._next + 1.0 / self.fps, time.perf_counter() - 0.5)
-            st = list(self.static) if self.static is not None else [1, 1, 0, 0, 0]
-            light = {"led": [st[0], st[1]], "laser": st[2], "galvo": (st[3], st[4])}
+            if self._followed:  # the exposures go on, however slow this program is
+                self._next += self.period_s
+                light = self._light_of(self.counter)
+            else:
+                self._next = max(self._next + self.period_s, time.perf_counter() - 0.5)
+                st = list(self.static) if self.static is not None else [1, 1, 0, 0, 0]
+                light = {"led": [st[0], st[1]], "laser": st[2], "galvo": (st[3], st[4])}
         if self._ready_frames:
             frame = self._ready_frames[self.counter % len(self._ready_frames)].copy()
             encode_pco_timestamp(frame, self.counter + 1, _dt.datetime.now())
@@ -195,6 +234,7 @@ class SimulatedCamera(Camera):
 
     def stop(self) -> None:
         self.running = False
+        self._expose(0.0)
 
     def close(self) -> None:
         self.running = False

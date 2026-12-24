@@ -25,6 +25,8 @@ def config(tmp_path, **hardware):
     cfg = load_config(str(tmp_path / "none.yaml"))
     cfg["save_folder"] = str(tmp_path)
     cfg["test_stack_id_folder"] = str(tmp_path / "ids")
+    cfg["lost_frames_folder"] = str(tmp_path / "lost")
+    cfg["records_folder"] = str(tmp_path / "records")
     cfg["min_free_disk_gb"] = 0
     cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
     cfg["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0)
@@ -55,6 +57,35 @@ def settle(e, s=0.6):
 
 
 # ------------------------------------------------------------------ rigs
+def test_opto_line_on_the_auxiliary_board(tmp_path, start):
+    """Laser, galvos and the board's analog outputs are left alone; the pages are there, but grey."""
+    from PySide6 import QtWidgets
+
+    from pyris.gui.main_window import PAGES, MainWindow
+    from test_twophoton_engine import grey_with_reason
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    cfg = config(tmp_path, opto_from="aux")
+    assert OutputLines.from_config(cfg).laser is None and not NiBoard(cfg)._ao_names()
+    e = start(cfg)
+    with pytest.raises(RuntimeError, match="auxiliary computer"):
+        e.set_static(laser=True)
+    w = MainWindow(e)
+    try:
+        w.show()
+        for name, page in (("Opto stimulation", w.opto), ("Calibration", w.calib)):
+            assert not w.nav.item(PAGES.index(name)).isHidden()
+            w.nav.setCurrentRow(PAGES.index(name))
+            for _ in range(10):
+                app.processEvents()
+                time.sleep(0.02)
+            assert grey_with_reason(page), name
+        assert "auxiliary computer" in w.opto.hint.text()
+        e.start_recording(duration_s=0.5)
+        assert e.wait_idle(30)["problems"] == []
+    finally:
+        w.close()
+
+
 @pytest.mark.parametrize("missing", [0, 1])
 def test_one_camera_without_opto(tmp_path, start, missing):
     cfg = config(tmp_path, opto=False)
@@ -144,6 +175,7 @@ def test_every_output_can_be_switched_and_a_run_switches_them_off(tmp_path, star
     keys = [o["key"] for o in e.outputs()]
     assert keys == ["led:0", "led:1", "laser", "shutter:Laser shutter", "camera:0", "camera:1", "recording", "active",
                     "galvo:x", "galvo:y"]
+    assert next(o["name"] for o in e.outputs() if o["key"] == "recording") == "pyRIS start trigger out"
     for k in keys:
         e.set_output(k, True, 2.0)
     settle(e)

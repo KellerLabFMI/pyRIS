@@ -7,6 +7,8 @@ import time
 from collections import OrderedDict
 from concurrent.futures import Future
 
+from ..journal import device
+
 
 class Link:
     """connect() gives an open driver. read(driver) gives its state as a dict, asked for every period_s.
@@ -38,8 +40,8 @@ class Link:
     def connected(self) -> bool:
         return self.driver is not None
 
-    def do(self, f, key=None, quiet: bool = False) -> Future:
-        """quiet: the caller looks at the Future itself."""
+    def do(self, f, key=None, quiet: bool = False, first: bool = False) -> Future:
+        """quiet: the caller looks at the Future itself. first: before everything that waits."""
         done = Future()
         with self._wake:
             if key is None:
@@ -49,6 +51,8 @@ class Link:
             if old is not None:
                 old[1].cancel()
             self._todo[key] = (f, done, quiet)
+            if first:
+                self._todo.move_to_end(key, last=False)
             self._wake.notify()
         return done
 
@@ -96,7 +100,7 @@ class Link:
                 try:
                     if self.driver is None:
                         raise RuntimeError(f"{self.name} is not connected{': ' + self.error if self.error else ''}.")
-                    done.set_result(f(self.driver))
+                    done.set_result(f(device(self.name, self.driver)))
                 except Exception as error:
                     done.set_exception(error)
                     if not quiet:

@@ -11,6 +11,7 @@ import types
 import numpy as np
 import pytest
 
+from pyris import drivers
 from pyris.drivers.analog_out.simulated import SimulatedOutputs
 from pyris.drivers.ball.simulated import SimulatedBall
 from pyris.engine.auxrec.lvdfile import LvdWriter, write_ach
@@ -402,6 +403,33 @@ def test_every_setting_of_the_settings_page_can_be_applied(window):
         page.nav.setCurrentRow(i)
         page.apply()
         assert page.msg.text() == "Nothing changed.", page.nav.item(i).text()
+
+
+def test_the_start_finds_sensor_and_board(make, monkeypatch):
+    e = make()
+    items = {i.name: i for i in e.startup().items}
+    assert [i.state for i in items.values()] == ["done", "done"] and "0 V" in items["Board"].text
+    e.shutdown()
+    connect = drivers.connect
+
+    def no_ball(cfg, kind):
+        if kind == "ball":
+            raise RuntimeError("no mouse")
+        return connect(cfg, kind)
+    monkeypatch.setattr(drivers, "connect", no_ball)
+    e = VRControlEngine({**copy.deepcopy(VRCONTROL), "vr_controller_file": e.cfg["vr_controller_file"]})
+    try:
+        items = {i.name: i for i in e.startup().items}
+        assert items["Sensor"].state == "failed" and "no mouse" in items["Sensor"].text and items["Board"].state == "done"
+    finally:
+        e.shutdown()
+
+
+def test_the_startup_panel_opens_for_the_vr_controller(window):
+    from pyris.gui.startup_panel import start_up
+    w, _, pumped = window()
+    panel = start_up([w])
+    pumped(lambda: all(i.state == "done" for r in panel.lists for i in r.checklist.items) and panel.lists[0].checklist.items)
 
 
 def test_closing_the_window_works_through_the_checklist(window):

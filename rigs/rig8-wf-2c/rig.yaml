@@ -14,6 +14,9 @@ hardware:
 cameras:
 - {suffix: ch525, serial: 0, led: 0, installed: true}
 - {suffix: ch610, serial: 0, led: 1, installed: false}  # this setup has one camera
+board:
+  frames_started_by: camera  # it runs at its own rate, and its exposure output switches the LEDs
+  camera_exposure_in: [PFI0, '']  # planned, nothing is wired yet (TODO.md)
 acquisition:
   channel_mode: multiplexed  # one camera, the two LEDs alternate frame by frame, one file for each
   mode: minimal_crosstalk

@@ -4,11 +4,12 @@
 # What belongs to a device itself (sensor, line time, highest power) is in devices/. Here is only what belongs to the
 # setup: which devices it has, how they are wired, and what it starts with.
 # Points marked CHECK in the code still have to be confirmed on the rig, see TODO.md beside this file.
+# The lines below are the plan of 24 December 2026, not yet plugged in: rewire first (TODO.md).
 rig:
   title: Widefield, two cameras
   engine: widefield
   computers: []  # Windows name of the setup's PC: in the lab's private settings
-  ready: true  # the wiring below is entered; false: simulated devices only
+  ready: false  # the lines below are NOT yet plugged in like this: TODO.md. true once rewired; until then only simulated devices
 save_folder: data
 stack_id_folder: ''  # the lab's folder on the NAS: in the lab's private settings; empty: test numbers of this computer
 current_stack_id_file: data/current_stackid.json  # the running stack ID, for an auxiliary program that records along
@@ -42,7 +43,7 @@ leds:  # suffix: file name of this LED's channel when multiplexed on one camera;
   center_nm: 470
   fwhm_nm: 25
 - name: LED 565
-  do_line: port0/line3
+  do_line: port0/line1  # takes the place of the 561 nm laser shutter
   suffix: ch610
   center_nm: 565
   fwhm_nm: 30
@@ -55,17 +56,17 @@ led_limits:
 board:
   device: Dev1
   sample_rate_hz: 100000
-  camera_trigger_lines:
-  - port0/line0
-  - port0/line1
+  camera_trigger_lines:  # not named in the LabVIEW settings; line0 is pyRIS start trigger out
+  - port0/line3
+  - port0/line4
   trigger_pulse_us: 100
-  laser_line: port0/line4
+  laser_line: port0/line4  # not used now. Camera 2 has this line: the program refuses both, so choose another if the laser comes back
   frame_marker_line: ''
   acquisition_active_line: port0/line5  # high while a recording acquires, low when done
   acquisition_active_in_live: false
   # For an auxiliary program that records along: up with the first camera trigger of a recording, down at its end.
   # In a recording of several files it drops this long before each new file and rises with the file's first trigger.
-  recording_trigger_line: port0/line6  # '' = none; never up during live view
+  recording_trigger_line: port0/line0  # pyRIS start trigger out, to the auxiliary recorder; '' = none; never up during live view
   recording_trigger_gap_ms: 10
   galvo_x: ao0
   galvo_y: ao1

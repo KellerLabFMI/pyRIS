@@ -97,7 +97,7 @@ class Program:
         work.mkdir(parents=True)
         self.folder = work.relative_to(ROOT).as_posix()  # seen in the pictures, so without the path to it
         rig = yaml.safe_load((ROOT / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
-        rig.update(save_folder=self.folder, test_stack_id_folder=f"{self.folder}/ids",
+        rig.update(save_folder=self.folder, test_stack_id_folder=f"{self.folder}/ids", records_folder=f"{self.folder}/records",
                    optics_file=f"{self.folder}/optics.yaml", min_free_disk_gb=1)
         rig.setdefault("calibration", {})["file"] = f"{self.folder}/calibration.yaml"
         rig["acquisition"]["roi"] = list(REGION)
@@ -110,10 +110,7 @@ class Program:
         self.w.resize(*SIZE)
         self.w.show()
         until(lambda: self.engine.state != "starting", "the devices")
-        self.w.session.mouse.setText("M-0412")
-        self.w.session.experimenter.setCurrentText("Tester")
-        self.w.session.project.setText("Test project")
-        self.w.session.save()
+        self.w.mouse.id.setText("M-0412")
         self.auto_contrast(self.w.panels + ([self.w.opto.image] if self.w.opto else []))
         self.w.nav.setFocus()
         pump(0.5)
@@ -256,15 +253,15 @@ def playback(p: Program) -> None:
     page.keep.setCurrentIndex(0)  # every frame
     traces(1)
     page._go(130)
-    page.region_table.selectRow(1)
+    page.names.setCurrentIndex(1)
     p.shot("playback")
     page.show_images.setCurrentIndex(page.show_images.findText("ΔF/F"))
     until(lambda: page.panels[0].kind == "dff" and page.player.median_progress() is None, "the median image")
     p.shot("playback_dff")
     page.show_images.setCurrentIndex(0)
     while page.regions:
-        page.region_table.selectRow(0)
-        page.delete_btn.click()
+        page.names.setCurrentIndex(0)
+        page.delete_one.trigger()
         pump(0.2)
 
     page.shape_btns["polygon"].click()
@@ -281,7 +278,7 @@ def playback(p: Program) -> None:
     a.drag((150, 800), (300, 950))
     page.shape_btns["rect"].click()
     traces(1)
-    page.region_table.selectRow(0)
+    page.names.setCurrentIndex(0)
     p.shot("playback_polygon")
 
 
@@ -314,9 +311,9 @@ def other_pages(p: Program) -> None:
         w.optics.show_view(i)
         p.shot(name)
     fpbase(p)
-    p.page("Session")
+    p.page("Recordings")
     w.session.refresh()
-    p.shot("session")
+    p.shot("recordings")
 
     p.page("Devices", 1.5)
     rows = w.devices.tests.rows
@@ -480,7 +477,7 @@ def four_setups(shots: Path) -> None:
     source = rigs.rigs()[name]
     shared = yaml.safe_load(source.path.read_text(encoding="utf-8"))
     at = folder.relative_to(ROOT).as_posix()
-    shared.update(test_stack_id_folder=f"{at}/ids", min_free_disk_gb=1)
+    shared.update(test_stack_id_folder=f"{at}/ids", records_folder=f"{at}/records", min_free_disk_gb=1)
     shared["acquisition"].update(duration_s=6, binning=2)
     folder.mkdir()
     (folder / "rig.yaml").write_text(yaml.safe_dump(shared), encoding="utf-8")
@@ -501,10 +498,7 @@ def four_setups(shots: Path) -> None:
         w.show()
         until(lambda: all(x.engine.state == "idle" for x in w.wins.values()), "the devices")
         for i, x in enumerate(w.wins.values()):
-            x.session.mouse.setText(f"M-04{12 + i}")
-            x.session.experimenter.setCurrentText("Tester")
-            x.session.project.setText("Test project")
-            x.session.save()
+            x.mouse.id.setText(f"M-04{12 + i}")
         w.auto.setChecked(True)
         w.tiles["C"].box.setChecked(False)
         w._record()
@@ -563,6 +557,8 @@ def four_setups(shots: Path) -> None:
 class TwoPhoton:
     """One start of a two-photon setup with simulated tissue. The mouse may lie a little differently at the next start."""
 
+    MOUSE = "AB_261224_001"
+
     def __init__(self, shots: Path, tissue=(0, 0, 0, 0), change=lambda rig: None):
         from pyris.engine.config import load_config
         from pyris.engine.twophoton.engine import TwoPhotonEngine
@@ -571,11 +567,14 @@ class TwoPhoton:
         folder = work.relative_to(ROOT).as_posix()
         work.mkdir(exist_ok=True)
         rig = yaml.safe_load((ROOT / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
-        rig.update(save_folder=f"{folder}/data", test_stack_id_folder=f"{folder}/ids", min_free_disk_gb=1,
-                   current_stack_id_file=f"{folder}/current.json", optics_file=f"{folder}/optics.yaml")
+        rig.update(save_folder=f"{folder}/data", test_stack_id_folder=f"{folder}/ids", records_folder=f"{folder}/records", min_free_disk_gb=1,
+                   current_stack_id_file=f"{folder}/current.json", optics_file=f"{folder}/optics.yaml",
+                   test_mouse_folder=f"{folder}/mice")
         rig.setdefault("simulation", {})["tissue_at"] = list(tissue)
         rig.setdefault("psf", {})["folder"] = f"{folder}/psf"
         rig.setdefault("power_meter", {})["folder"] = f"{folder}/power"
+        rig["stage"]["shared_line"] = False  # as after it was allowed in the settings: many pictures need another place
+        rig["hardware"]["opto_from"] = "imaging"  # the pictures show what pyRIS can do; the setup itself has it on the auxiliary board
         change(rig)
         (work / "rig.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
         cfg = load_config(work / "rig.yaml")
@@ -585,10 +584,10 @@ class TwoPhoton:
         w.resize(1920, 1080)
         w.show()
         until(lambda: self.engine.state == "idle", "the devices")
-        w.session.mouse.setText("M-0412")
-        w.session.experimenter.setCurrentText("Tester")
-        w.session.project.setText("Test project")
-        w.session.save()
+        (work / "mice" / "server" / "annab" / self.MOUSE).mkdir(parents=True, exist_ok=True)  # it has a folder: nothing is asked
+        w.mouse.id.setText(self.MOUSE)
+        w.mouse.enter()
+        until(lambda: w.mouse._work is None and self.engine.mouse.mouse, "the folder of the mouse")
         w.laser.shutter.click()
         w.laser.power._box.setValue(15)
         for on, _gain in w.laser.pmts:
@@ -662,10 +661,10 @@ def twophoton_images(shots: Path) -> None:
         pump(2)
         p.shot("twophoton_live_overlay")
         w.overlay_btn.click()
-        w.show_boxes["ch610"].click()
+        w.save_boxes["ch610"].click()
         pump(1)
-        p.shot("twophoton_live_one_channel")
-        w.show_boxes["ch610"].click()
+        p.shot("twophoton_live_one_not_recorded")
+        w.save_boxes["ch610"].click()
         p.shot("twophoton_stage_panel", w.stage)
         e.cfg["display"]["flip_x"] = True  # as with Apply in the settings, but kept nowhere
         w._update_flip()
@@ -695,8 +694,8 @@ def twophoton_images(shots: Path) -> None:
             if name:
                 w.optics.show_view(i)
                 p.shot(name)
-        p.page("Session")
-        p.shot("twophoton_session")
+        p.page("Recordings")
+        p.shot("twophoton_recordings")
         p.page("Devices")
         pump(1)
         p.shot("twophoton_devices")
@@ -716,9 +715,12 @@ def twophoton_locations(shots: Path) -> None:
     p = TwoPhoton(shots)
     try:
         w, e = p.w, p.engine
+        p.live(1)  # a place of a mouse is saved with its image
         for x, y, z in ((60, -40, 150), (-50, 45, 185), (0, 0, 150)):
             p.go(x=float(x), y=float(y), z_fine=float(z))
             w.locations._save()
+        w._stop()
+        p.idle()
         w.acq.across.click()
         pump(0.3)
         t = w.tour.table
@@ -919,7 +921,7 @@ def twophoton(shots: Path) -> None:
         p.record(13)
         p.shot("twophoton_acquire")
         p.idle()
-        reference = max((WORK / "rig2-2p" / "data").glob("*_rois.json"))
+        reference = max((WORK / "rig2-2p" / "records" / "0").glob("*_rois.json"))
         p.page("Playback")
         until(lambda: w.playback._rec is not None and w.playback._rec.movies[0].n > 300, "the recording", 20)
         w.playback._go(400)
@@ -995,8 +997,13 @@ def shutter(rig: dict) -> None:
     rig["shutters"] = [{"name": "LED shutter", "line": "port0/line7", "mode": "auto", "covers": ["led:0", "led:1"]}]
 
 
+def triggered(rig: dict) -> None:
+    """Opto stimulation is only possible with cameras that the board triggers (#52)."""
+    rig["board"].update(frames_started_by="board", camera_exposure_in=["", ""], recording_trigger_line="")  # its line is that of the trigger
+
+
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
-            "opto": ("rig1-wf-optostim", lambda rig: None, (opto_pages,)),
+            "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
 WINDOWS = {f.__name__: f for f in (auxrec, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
                                    twophoton_scan_head, vrcontrol)}

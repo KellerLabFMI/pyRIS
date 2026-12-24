@@ -27,10 +27,12 @@ from pathlib import Path
 import numpy as np
 
 from ... import drivers
-from .. import savefile, stackid
-from ..vrcontrol import status
+from .. import journal, savefile, stackid
 from ..config import check_save_folder, resolve_path, save_session
+from ..journal import commands
 from ..shutdown import Checklist, NotUsed
+from ..startup import StartsUp
+from ..vrcontrol import status
 from .follower import Follower
 from .lvdfile import LvdWriter, write_ach
 from .settings import check
@@ -56,7 +58,8 @@ class _File:
         self.started = datetime.datetime.now()
 
 
-class AuxRecEngine:
+@commands(but=("wait_ready", "leader_state", "folder", "latest", "current_name"))
+class AuxRecEngine(StartsUp):
     QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
     # what closing in the middle of a recording, or a start shortly before, does to a file
     NO_FAULT = ("listening was stopped", "listening started", "listening had only just started")
@@ -103,6 +106,7 @@ class AuxRecEngine:
 
     def _msg(self, text: str, level: str = "INFO") -> None:
         self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
+        journal.message(self, text, level)
 
     def wait_ready(self, timeout: float = 30) -> None:
         self._opener.join(timeout)
@@ -215,11 +219,21 @@ class AuxRecEngine:
     def save_settings(self) -> None:
         save_session(self.cfg)
 
+    def _startup_steps(self) -> list:
+        return [("Board", self._start_board)]
+
+    def _start_board(self, item) -> str:
+        self._await(lambda: not self.starting, self.READY_S, "The board does not answer.")
+        if self.device is None:
+            raise RuntimeError(f"Not connected: {self.device_error}")
+        return f"{self.label}: connected, it has no outputs to set"
+
     def shutdown(self, checklist: Checklist | None = None) -> Checklist:
         """Every file is closed and named when this returns. Step by step, see ../shutdown.py."""
         c = checklist if checklist is not None else Checklist()
         if not self._ending:
             self._ending = True
+            self._end_startup()
             c.work(("Recording", self._end_recording), ("Files", self._end_files), ("Board", self._end_board))
             for item in c.failed:
                 self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
@@ -384,10 +398,14 @@ class AuxRecEngine:
         elif f.base == self.current:
             self.saved_s = f.writer.samples / f.rate
 
-    def current_name(self) -> str:
-        """Of the running recording: its stack ID as soon as that is known."""
+    def current_stack_id(self) -> int | None:
+        """Of the running recording, as soon as it is known."""
         f = next((f for f in list(self._files.values()) if f.base == self.current), None)
-        number = f.look.number if f is not None and f.look is not None else None
+        return f.look.number if f is not None and f.look is not None else None
+
+    def current_name(self) -> str:
+        """Of the running recording: with its stack ID as soon as that is known."""
+        number = self.current_stack_id()
         return self.current if number is None else f"{self.cfg['file_prefix']}{number}"
 
     def _end(self, part):
@@ -468,7 +486,8 @@ class AuxRecEngine:
                     "problems": "; ".join(f.problems), **vr_start}, vr)
             except OSError as error:
                 f.problems.append(f"the .ach file could not be written: {error}")
-        self.recordings.append({"base": f.base, "started": f.started.strftime("%H:%M:%S"), "seconds": samples / f.rate,
-                                "stack_id": number, "problems": list(f.problems), "folder": str(folder)})
+        self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": samples / f.rate,
+                                "stack_id": number, "status": "Problem" if f.problems else "Saved",
+                                "problems": list(f.problems), "folder": str(folder)})
         self._msg(f"{f.base}: {samples / f.rate:.1f} s saved" + "".join(f"; {p}" for p in f.problems) + ".",
                   "ERROR" if f.problems else "INFO")

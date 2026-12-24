@@ -1,0 +1,146 @@
+"""The pyRIS logo as an iris that opens when the program starts, and closes when it ends.
+
+It works as the iris of a camera, and its blades are the lines of the logo. Each line is straight and stiff and turns about a pin;
+the pins are fixed on a ring. Closed, all lines point to the middle and meet there; to open they swing aside, all by the same angle.
+What they have outside the pins is the recorded trace. The ring turns meanwhile: counter-clockwise to open, clockwise to close, as
+a lid or a valve. Nothing changes its length or shape. Open it is the logo. Closing is the same film backwards.
+"""
+
+from __future__ import annotations
+
+import math
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from labstyle import COLOR
+
+# The logo (docs/logo/pyris-icon.svg), in units of its 256 x 256 tile
+TILE, CORNER = 256, 54
+LINES, WIDTH = 40, 7
+PINS = 50  # radius of the ring with the pins, and length of each line from its pin inwards: so it just reaches the middle
+REACH = 58  # length of the longest line from its pin outwards
+POINT = 10  # length of the point at the inner end
+SLANT = 44  # degrees between each line and the direction to the middle, in the logo
+FIRST = -66  # degrees, clockwise from the right: the pin of the first line, in the logo
+EDGE = 0.6  # dark line around each line, by which one sees that they lie over each other
+TRANSIENTS = ((0.02, 1), (0.27, 0.62), (0.42, 0.95), (0.68, 0.75), (0.84, 0.45))  # of the trace around the pupil: place, height
+
+TURN = 45  # degrees that the ring turns
+SIDE = 320  # px on the screen
+FADE, SHUT, OPENING, OPEN = 120, 100, 700, 300  # ms: comes up closed, stays so, opens, stays open, goes
+
+
+def lines() -> list[tuple[float, float, bool]]:
+    """(place of the pin on the ring in degrees, length from the pin outwards, bright) of each line, in the logo."""
+    out = []
+    for i in range(LINES):
+        height = min(1.05, 0.2 + sum(a * math.exp(-((i / LINES - t) % 1) / 0.075) for t, a in TRANSIENTS))
+        out.append((FIRST + 360 * i / LINES, REACH * height / 1.05, height > 0.62))
+    return out
+
+
+def _line(outwards: float) -> QtGui.QPainterPath:
+    """A line that lies along x with its pin at 0: pointed at the inner end, so that all of them can meet in the middle."""
+    path, half = QtGui.QPainterPath(QtCore.QPointF(-PINS, 0)), WIDTH / 2
+    path.lineTo(POINT - PINS, -half)
+    path.lineTo(outwards, -half)
+    path.arcTo(QtCore.QRectF(outwards - half, -half, WIDTH, WIDTH), 90, -180)
+    path.lineTo(POINT - PINS, half)
+    path.closeSubpath()
+    return path
+
+
+def paint_logo(p: QtGui.QPainter, opening: float) -> None:
+    """The logo on its tile, in units of the tile. opening: 0 closed, 1 the logo."""
+    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    p.setPen(QtCore.Qt.PenStyle.NoPen)
+    p.setBrush(QtGui.QColor(COLOR["window"]))
+    p.drawRoundedRect(QtCore.QRectF(0, 0, TILE, TILE), CORNER, CORNER)
+    p.translate(TILE / 2, TILE / 2)
+    slant, turned = SLANT * opening, TURN * (1 - opening)
+    p.setPen(QtGui.QPen(QtGui.QColor(COLOR["window"]), EDGE))
+    # Each line lies over the one before it, all the way round. No order of painting does that, so each quarter is painted by itself,
+    # beginning with the lines on the opposite side.
+    for quarter in range(4):
+        middle = 90 * quarter + 45
+        p.save()
+        p.setClipRect(QtCore.QRectF(0 if quarter in (0, 3) else -TILE, 0 if quarter < 2 else -TILE, TILE, TILE))
+        for pin, outwards, bright in sorted(lines(), key=lambda line: (line[0] + turned - slant / 2 - middle + 180) % 360):
+            p.save()
+            p.rotate(pin + turned)
+            p.translate(PINS, 0)
+            p.rotate(-slant)
+            p.setBrush(QtGui.QColor(COLOR["accent" if bright else "accent_pressed"]))
+            p.drawPath(_line(outwards))
+            p.restore()
+        p.restore()
+
+
+class Iris(QtWidgets.QWidget):
+    """The film, in a small window without a frame. A click ends it."""
+
+    LASTS = FADE + SHUT + OPENING + OPEN + FADE
+
+    finished = QtCore.Signal()
+
+    def __init__(self, closing: bool = False):
+        super().__init__(None, QtCore.Qt.WindowType.SplashScreen | QtCore.Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_QuitOnClose, False)  # the program goes on after it
+        self.setWindowTitle("pyRIS")
+        self.closing, self.opening = closing, 0.0
+        # From one picture to the next, at 60 per second, never more than half the distance between two lines (4.5 degrees):
+        # otherwise it seems to turn the other way.
+        self.curve = QtCore.QEasingCurve(QtCore.QEasingCurve.Type.InOutSine)
+        self.resize(SIDE, SIDE)
+        screen = QtGui.QGuiApplication.screenAt(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
+        self.move(screen.availableGeometry().center() - self.rect().center())
+        self.clock = QtCore.QElapsedTimer()
+        self.timer = QtCore.QTimer(self)
+        self.timer.setTimerType(QtCore.Qt.TimerType.PreciseTimer)
+        self.timer.timeout.connect(self._next)
+        self.show_at(0)
+
+    def show_at(self, ms: float) -> None:
+        """The picture at this time of the film."""
+        ms = min(max(ms, 0), self.LASTS)
+        if self.closing:
+            ms = self.LASTS - ms
+        progress = min(max((ms - FADE - SHUT) / OPENING, 0.0), 1.0)
+        self.opening = self.curve.valueForProgress(progress)
+        self.setWindowOpacity(min(1.0, ms / FADE, (self.LASTS - ms) / FADE))
+        self.update()
+
+    def play(self) -> None:
+        self.show()
+        self.raise_()
+        self.clock.start()
+        self.timer.start(16)
+
+    def _next(self) -> None:
+        self.show_at(self.clock.elapsed())  # by the clock: a slow computer shows fewer pictures, not a longer film
+        if self.clock.elapsed() >= self.LASTS:
+            self._end()
+
+    def _end(self) -> None:
+        if self.timer.isActive():
+            self.timer.stop()
+            self.hide()
+            self.finished.emit()
+
+    def mousePressEvent(self, ev) -> None:
+        self._end()
+
+    def paintEvent(self, _ev) -> None:
+        p = QtGui.QPainter(self)
+        p.scale(self.width() / TILE, self.height() / TILE)
+        paint_logo(p, self.opening)
+
+
+def play(closing: bool = False) -> None:
+    """Show the film and return when it is over."""
+    iris, loop = Iris(closing), QtCore.QEventLoop()
+    iris.finished.connect(loop.quit)
+    iris.play()
+    loop.exec()
+    iris.deleteLater()

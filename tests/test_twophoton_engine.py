@@ -27,11 +27,15 @@ def make(tmp_path, rig="rig2-2p", **simulation):
     (folder / "rig.yaml").write_text((rigs.RIG_FOLDER / rig / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     cfg = load_config(folder / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"),
-               min_free_disk_gb=0)
+               lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0)
     cfg["power_meter"].update(folder=str(tmp_path / "power"), sensor_max_mw=500, settle_s=0.05, readings=2)
     cfg["simulation"].update(simulation)
+    cfg["storage"]["save_details"] = True  # most tests look into it
     cfg["acquisition"].update(roi=[200, 100, 128, 80], duration_s=0.5)
+    cfg["scan"]["regions"] = True  # the setups themselves image the full field only: test_twophoton_full_field.py
+    cfg["hardware"]["opto_from"] = "imaging"  # the setup itself has it on the auxiliary board: test_twophoton_opto.py
     cfg["scan"]["resonance_hz"] = 8000  # 200 Hz with 80 lines
+    cfg["stage"]["shared_line"] = False  # moved by pyRIS; it is locked at first: test_twophoton_stage_lock.py
     return cfg
 
 
@@ -43,6 +47,19 @@ def engine(tmp_path):
     e.shutdown()
 
 
+def grey_with_reason(page):
+    """Nothing in it can be used, and the mouse finds the reason everywhere."""
+    from PySide6 import QtCore, QtGui, QtWidgets
+    widgets = [page, *page.findChildren(QtWidgets.QWidget)]
+    for w in widgets:
+        QtWidgets.QToolTip.hideText()
+        ev = QtGui.QHelpEvent(QtCore.QEvent.Type.ToolTip, QtCore.QPoint(1, 1), w.mapToGlobal(QtCore.QPoint(1, 1)))
+        QtWidgets.QApplication.sendEvent(w, ev)
+        if w.isEnabled() or (w.isVisible() and "auxiliary computer" not in QtWidgets.QToolTip.text()):
+            return False
+    return True
+
+
 def light(e):
     e.set_laser_shutter(True)
     e.set_power(15)
@@ -52,6 +69,12 @@ def light(e):
 
 def details(e, k=-1):
     return json.loads(sorted(e_folder(e).glob("*_acq.json"), key=lambda p: p.stat().st_mtime)[k].read_text(encoding="utf-8"))
+
+
+def about(e):
+    """What is known about the recordings with the test numbers from 1 on."""
+    from pathlib import Path
+    return Path(e.cfg["records_folder"]) / "0"
 
 
 def e_folder(e):
@@ -75,7 +98,7 @@ def test_time_series_in_several_files(engine):
             b = BinReader(p)
             assert b.shape == (80, 128) and b.total == m["frames_per_channel"] and not b.left_over
             assert float(read_ini(p.replace(".bin", ".ini"))["pyris.framerate_hz"]) == 200
-        back = load_rois(e_folder(e) / f"{m['base']}_rois.json")
+        back = load_rois(about(e) / f"{m['base']}_rois.json")
         mean = np.mean([BinReader(m["files"]["ch525"]).frame(i) for i in range(m["frames_per_channel"])], axis=0)
         assert back["regions"] == e.regions and back["roi"] == (200, 114, 128, 66)  # without the flyback
         assert np.abs(back["images"]["ch525"][0].astype(float) - np.clip(mean[14:], 0, None)).max() < 1  # the reference
@@ -131,7 +154,7 @@ def stacks_with_layers(e):
     m = details(e)
     assert BinReader(m["files"]["ch610"], 2).n == 20 and m["scan"]["layers"] == 2
     assert read_ini(m["files"]["ch525"].replace(".bin", ".ini"))["piezo.nbrlayers"] == "2"
-    assert len(load_rois(e_folder(e) / f"{m['base']}_rois.json")["images"]["ch525"]) == 2
+    assert len(load_rois(about(e) / f"{m['base']}_rois.json")["images"]["ch525"]) == 2
 
 
 def test_line_offset_in_live_view_and_in_the_files(tmp_path):
@@ -184,10 +207,47 @@ def test_lost_frames_keep_the_others_at_their_time(tmp_path):
         m = details(e)
         b = BinReader(m["files"]["ch525"])
         assert b.total == 100 and not b.frame(10).any() and not b.frame(50).any() and b.frame(12).any()
-        rows = (e_folder(e) / f"{m['base']}_ch525_frames.csv").read_text().splitlines()[1:]
+        rows = (about(e) / f"{m['base']}_ch525_frames.csv").read_text().splitlines()[1:]
         assert [i for i, row in enumerate(rows) if row.endswith("blank")] == [10, 11, 50]
+        assert r["lost_in"] == {m["base"]: 3} and not list((tmp_path / "lost").iterdir())  # the temporary file is gone
     finally:
         e.shutdown()
+
+
+def test_without_lost_frames_nothing_is_left(engine, tmp_path):
+    engine.start_recording()
+    until = time.time() + 10
+    while not list((tmp_path / "lost").glob("S1-T*.txt")) and time.time() < until:
+        engine.poll()
+    assert engine.state == "recording"  # it is there while the recording runs
+    r = engine.wait_idle(30)
+    assert r["lost"] == 0 and r["lost_in"] == {}
+    assert {p.suffix for p in e_folder(engine).iterdir()} == {".bin", ".ini", ".json"}  # nothing else at the save path
+    assert not list((tmp_path / "lost").iterdir()) and not list(about(engine).glob("*_frames.csv"))
+
+
+def test_scan_settings_are_a_block_at_the_end_of_the_ini(engine):
+    e = engine
+    light(e)
+    e.cfg["acquisition"]["type"] = "time_z"
+    e.cfg["zseries"].update(start_um=150.0, stop_um=190.0, step_um=20.0, frames=4, repeats=2, interval_s=0.0, power_on=True,
+                            power_percent=[10, 40], gain_on=True, gain_percent=[[50, 50], [70, 60]])
+    e.start_recording()
+    assert e.wait_idle(40)["problems"] == []
+    m = details(e)
+    file = m["files"]["ch525"].replace(".bin", ".ini")
+    with open(file, encoding="latin-1") as f:
+        lines = f.read().splitlines()
+    # readini.m stops at a line without "=" and drops a name that is also the beginning of another
+    assert all(line.count("=") == 1 and line[0] not in "=[" for line in lines)
+    names = [line.split("=")[0] for line in lines]
+    assert len(set(names)) == len(names) and not any(b.startswith(a + ".") for a in names for b in names)
+    first = next(i for i, n in enumerate(names) if n.startswith("pyris.scan."))
+    assert names[0] == "name" and names[first - 1] == "pyris.pmt_gain_percent" and all(n.startswith("pyris.scan.") for n in names[first:])
+    ini = read_ini(file)
+    assert ini["pyris.scan.z_depths_um"] == "150 170 190" and ini["pyris.scan.z_stacks"] == "2"
+    assert ini["pyris.scan.z_laser_power_percent"] == "10 20 40" and ini["pyris.scan.z_pmt_gain_percent_ch610"] == "50 55 60"
+    assert ini["pyris.scan.region_px"] == "200 100 128 80" and ini["pyris.scan.laser_power_percent"] == "10"
 
 
 def test_missing_devices_say_so_and_limits_hold(tmp_path):
@@ -292,7 +352,7 @@ def test_reference_is_found_again_and_the_other_places_with_it(tmp_path):
         assert e.wait_idle(30)["problems"] == []
     finally:
         e.shutdown()
-    path = next((tmp_path / "data").glob("*_rois.json"))
+    path = next((tmp_path / "records" / "0").glob("*_rois.json"))
     (tmp_path / "later").mkdir()
     cfg = make(tmp_path / "later", tissue_at=[21.4, -12.6, 5.3, 2.0])  # the mouse is mounted a little differently
     cfg["acquisition"]["roi"] = None
@@ -328,6 +388,10 @@ def test_reference_is_found_again_and_the_other_places_with_it(tmp_path):
         f.move()
         until(e, lambda: not f.busy)
         assert f.result.remaining and max(abs(v) for v in f.result.move.values()) < 0.3
+        f.file["images"].pop("ch610")  # as in a recording without this channel
+        f.measure(0)
+        until(e, lambda: not f.busy)
+        assert not f.error and f.result.clear and max(abs(v) for v in f.result.move.values()) < 0.5
         # far away it says that this is not the place
         e.go({"x": 700.0, "y": 500.0})
         until(e, stands_at(e, x=700, y=500))
@@ -390,9 +454,10 @@ def test_window(tmp_path, rig):
         # both channels in one image, and back
         w.overlay_btn.click()
         assert e.cfg["display"]["overlay"] and not w.panels[1].glw.isVisible()
-        w.show_boxes["ch610"].click()
-        assert not w.overlay_btn.isEnabled() and w.panels[1]._shown_in is w.panels[1].vb
-        w.show_boxes["ch610"].click()
+        w.save_boxes["ch610"].click()  # one channel is left: no overlay, until there are two again
+        assert not w.overlay_btn.isEnabled() and w.panels[1]._shown_in is w.panels[1].vb and "PMT 2 (ch610)" in w.panels[1].mark.text
+        w.save_boxes["ch610"].click()
+        assert w.panels[1]._shown_in is w.panels[0].vb and w.panels[1].mark is None and e.saved_channels == ["ch525", "ch610"]
         w.overlay_btn.click()
         assert w.panels[1].glw.isVisible() and not e.cfg["display"]["overlay"]
         # every arrow of the stage moves its axis by one step
@@ -450,7 +515,7 @@ def test_window(tmp_path, rig):
         assert (r.x, r.y) == (20, 6)  # from the corner of the image, 14 lines below that of the region
         w.nav.setCurrentRow(0)
         w.rois.set_regions([])
-        w.rois.load(next(e_folder(e).glob("*_rois.json")))
+        w.rois.load(next(about(e).glob("*_rois.json")))
         assert e.regions[0].x == 220 and e.reference["images"]
         w.rois.update_state()
         w.rois.ref_btn.click()
@@ -482,6 +547,16 @@ def test_window(tmp_path, rig):
         (on, _), (off, _) = w.laser.pmts
         until(lambda: on.lit)
         assert fill(on) == COLOR["ok"] and fill(off) == COLOR["control"] and off.text() == "PMT 2 (ch610) off"
+        assert w.laser.shutter.lit and fill(w.laser.shutter) == COLOR["ok"] and not w.laser.opto.lit
+        w.laser.opto.click()
+        until(lambda: w.laser.opto.lit)
+        assert fill(w.laser.opto) == COLOR["ok"]
+        w.laser.opto.click()
+        until(lambda: not w.laser.opto.lit)
+        w.laser.shutter.click()
+        until(lambda: not w.laser.shutter.lit)
+        assert fill(w.laser.shutter) == COLOR["control"]
+
         class Unplugged:  # the engine as the panel sees it without the PMTs; the real one keeps its device
             links = {**e.links, "detector": SimpleNamespace(connected=False, state={})}
 
@@ -509,3 +584,107 @@ def test_window(tmp_path, rig):
     finally:
         w.close()
         app.processEvents()
+
+
+def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
+    from PySide6 import QtWidgets
+
+    from labstyle import apply_style
+    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    e = TwoPhotonEngine(make(tmp_path))
+    w = TwoPhotonWindow(e)
+    w.show()
+
+    def until(done, seconds=30):
+        t = time.time()
+        while not done():
+            assert time.time() - t < seconds, e.log
+            app.processEvents()
+            time.sleep(0.005)
+    try:
+        until(lambda: e.state == "idle")
+        e.session = {"mouse_id": "M1", "state": "awake"}  # else it asks
+        light(e)
+        e.set_gain(0, 40)
+        e.set_gain(1, 60)
+        until(lambda: e.links["detector"].state["gain"] == [40, 60])
+        both = w._load
+        w.save_boxes["ch525"].click()
+        assert w._load == tuple(x / 2 for x in both)
+        assert "Not saving: PMT 1 (ch525)" == w.panels[0].mark.text and w.panels[1].mark.text == "&nbsp;"
+        app.processEvents()
+        a, b = (p.vb.sceneBoundingRect() for p in w.panels)
+        assert a.top() >= w.panels[0].mark.sceneBoundingRect().bottom() and (a.top(), a.height()) == (b.top(), b.height())  # above the image, both as high
+
+        def traced():
+            return [any(x.xData is not None and len(x.xData) for x in curves) for curves in w.traces.curves]
+        until(w.rec_btn.isEnabled)
+        w.rec_btn.click()
+        until(lambda: w.panels[0].live is not None)  # shown all the same while frames come
+        until(lambda: traced() == [True, True])
+        assert not any(b.isEnabled() for b in w.save_boxes.values())
+        until(lambda: e.last_result is not None and e.state == "idle")
+        until(lambda: w.save_boxes["ch525"].isEnabled())
+        # its last frame does not stay, that of the other one does
+        assert w.panels[0].live is None and w.panels[0].img.image is None and w.panels[0].isVisible()
+        assert w.panels[1].live is not None and w.panels[1].img.image is not None and w.thumb is w.panels[1].thumb
+        until(lambda: traced() == [False, True])  # no image, no trace
+        m = details(e)
+        base = m["base"]
+        assert not list(e_folder(e).glob(f"{base}*ch525*"))
+        assert list(m["files"]) == list(m["result"]["channels"]) == ["ch610"] and m["channels_not_recorded"] == ["ch525"]
+        assert m["result"]["problems"] == [] and BinReader(m["files"]["ch610"]).n == m["frames_per_channel"]
+        ini = read_ini(m["files"]["ch610"].replace(".bin", ".ini"))
+        assert float(next(v for k, v in ini.items() if k.endswith("pmt_gain_percent"))) == 60  # its own, not that of PMT 1
+        # the file holds PMT 2: its mean is the reference image of PMT 2
+        images = load_rois(about(e) / f"{base}_rois.json")["images"]
+        frames = BinReader(m["files"]["ch610"])
+        mean = np.mean([frames.frame(i) for i in range(frames.n)], axis=0)[-images["ch610"][0].shape[0]:]
+        assert list(images) == ["ch610"] and np.abs(np.clip(mean, 0, None) - images["ch610"][0]).max() <= 1
+        w.nav.setCurrentRow(PAGES.index("Playback"))
+        until(lambda: w.playback._rec is not None and w.playback._frames)
+        assert [p.title.text() for p in w.playback.panels if not p.isHidden()] == ["PMT 2 (ch610)"] and not w.playback._rec.problems
+        w.save_boxes["ch610"].click()
+        assert w.panels[1].live is None and w.panels[1].img.image is None  # at once
+        w.nav.setCurrentRow(0)
+        until(lambda: traced() == [False, False])
+        assert not len(w.panels[1].hist.plot.getData()[0])
+        with pytest.raises(ValueError, match="No channel is ticked"):
+            e.start_recording()
+        assert e.state == "idle"
+    finally:
+        w.close()
+        app.processEvents()
+
+
+def test_every_file_of_a_recording_has_the_ticked_channels(engine):
+    e = engine
+    light(e)
+    e.saved_channels = ["ch610"]
+    e.cfg["storage"]["max_file_min"] = 0.25 / 60  # 0.5 s in two files
+    e.start_recording()
+    e.saved_channels = ["ch525"]  # too late for this one
+    r = e.wait_idle(30)
+    assert r["problems"] == []
+    names = sorted(p.name for p in e_folder(e).glob("*.bin"))
+    assert len(names) == 2 and all(n.endswith("_ch610.bin") for n in names)
+
+
+def test_only_the_movies_and_their_settings_are_saved_by_default(engine, tmp_path):
+    from pyris.engine.files import recordings_today
+    from pyris.engine.twophoton.settings import TWOPHOTON
+    assert TWOPHOTON["storage"]["save_details"] is False
+    e = engine
+    e.cfg["storage"]["save_details"] = False
+    e.session = {**e.session, "mouse_id": "M7"}
+    e.start_recording()
+    until = time.time() + 30
+    while e.state != "idle" and time.time() < until:
+        e.poll()
+        time.sleep(0.02)
+    assert {p.suffix for p in e_folder(e).iterdir()} == {".bin", ".ini"}
+    (a,), b = recordings_today(e.cfg), e.recordings[-1]
+    assert {k: a[k] for k in ("base", "frames", "frames_planned", "status", "mouse")} == {
+        k: b[k] for k in ("base", "frames", "frames_planned", "status", "mouse")} and a["mouse"] == "M7"

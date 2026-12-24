@@ -14,6 +14,7 @@ from collections import deque
 
 import numpy as np
 
+from ..journal import commands
 from .register import Picture, find
 
 _ids = itertools.count(1)  # of all jobs: an answer that comes late is not taken for that of the next one
@@ -23,8 +24,10 @@ class Cancelled(Exception):
     pass
 
 
+@commands(name="job", but=("join",))
 class StageJob:
     TITLE = ""  # in the log
+    _compared = slice(None)  # channels of the images that _grab gives
 
     def __init__(self, engine):
         self.e = engine
@@ -42,13 +45,16 @@ class StageJob:
             self._thread.join(timeout)
 
     # ------------------------------------------------------------------ run
-    def _possible(self) -> None:
+    def _possible(self, moves: bool = True) -> None:
+        """moves: the job moves the stage."""
         e = self.e
         if e.state == "recording":
             raise RuntimeError("Not possible during a recording.")
         e._not_finding()
         e._not_calibrating()
         e._need("scanner", "digitizer", "stage")
+        if moves:
+            e.need_stage_control()
         if e.state not in ("idle", "live"):
             raise RuntimeError(f"Not possible now ({e.state}).")
 
@@ -75,7 +81,7 @@ class StageJob:
 
     def _halt(self) -> None:
         """After Stop."""
-        self.e.links["stage"].do(lambda d: d.stop())
+        self.e.halt_stage()
 
     def _cancelled(self) -> bool:
         return self._cancel.is_set() or self._job["stop"].is_set()
@@ -101,7 +107,7 @@ class StageJob:
 
     def _grab(self, frames: int) -> list[Picture]:
         scan = self._job["scan"]
-        return [Picture.of(x, scan.roi, scan.flyback_lines) for x in self._grab_halves(frames)]
+        return [Picture.of(x[self._compared], scan.roi, scan.flyback_lines) for x in self._grab_halves(frames)]
 
     @staticmethod
     def _both(halves) -> Picture:
@@ -145,7 +151,7 @@ class StageJob:
         while True:
             if self._cancelled():
                 raise Cancelled
-            at = self.e.links["stage"].do(lambda d: d.position(), quiet=True).result(timeout=10)
+            at = self.e.links["stage"].do(lambda d: d.follow(), quiet=True).result(timeout=10)
             seen.append((time.monotonic(), at))
             if (all(abs(at[a] - v) < 0.1 for a, v in target.items()) and rests(0.1)) or rests(0.5):
                 return at
@@ -153,12 +159,12 @@ class StageJob:
             if late > 2 and rests(0.5, within=0.5):  # its readings vary a little, or it holds its place by small corrections
                 return at
             if late > float(self.e.cfg["stage"]["timeout_s"]):
-                raise RuntimeError("the stage does not come to rest")
+                self.e.give_up_stage("It does not come to rest.")
             time.sleep(0.02)
 
     def _go_home(self, home, axes) -> None:
         try:
-            self.e.links["stage"].do(lambda d: d.move_to({a: home[a] for a in axes if a in home}))
+            self.e.order_stage({a: home[a] for a in axes if a in home}, quiet=True)
         except Exception:
             pass  # the first error is the one that is told
 

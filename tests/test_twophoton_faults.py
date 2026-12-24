@@ -32,10 +32,15 @@ def make(tmp_path, **simulation):
     folder.mkdir()
     (folder / "rig.yaml").write_text((rigs.RIG_FOLDER / "rig2-2p" / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     cfg = load_config(folder / "rig.yaml")
-    cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0)
+    cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
+               lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"))
     cfg["simulation"].update(simulation)
     cfg["acquisition"].update(roi=[200, 100, 128, 80], duration_s=20)
+    cfg["scan"]["regions"] = True  # the setups themselves image the full field only: test_twophoton_full_field.py
+    cfg["hardware"]["opto_from"] = "imaging"  # the setup itself has it on the auxiliary board: test_twophoton_opto.py
     cfg["scan"]["resonance_hz"] = 8000
+    cfg["storage"]["save_details"] = True
+    cfg["stage"]["shared_line"] = False
     return cfg
 
 
@@ -91,10 +96,24 @@ def test_acquisition_process_dies(start):
     r = e.wait_idle(15)
     m = details(e)
     n = m["result"]["channels"]["ch525"]["written"]
-    assert n > 30 and r["frames"] == n == BinReader(m["files"]["ch525"]).total and any("process ended" in p for p in r["problems"])
+    on_disk = [BinReader(m["files"][k]).total for k in m["result"]["channels"]]
+    # it may end between the two files of a frame: only frames that all channels have count
+    assert n > 30 and r["frames"] == n == min(on_disk) and max(on_disk) <= n + 1 and any("process ended" in p for p in r["problems"])
     until(lambda: not world(e, "shutter") and not world(e, "beam"), e)
     with pytest.raises(RuntimeError, match="not connected"):
         e.start_live()
+
+
+def test_lost_frames_are_known_after_the_process_died(start, tmp_path):
+    e = start(lose_frames=[10, 11])
+    e.start_recording()
+    until(lambda: e.progress.get("saved", 0) > 60, e)
+    e.process.kill()
+    r = e.wait_idle(15)
+    m = details(e)
+    rows = (tmp_path / "records" / "0" / f"{m['base']}_ch610_frames.csv").read_text().splitlines()[1:]
+    assert len(rows) == r["frames"] and [i for i, x in enumerate(rows) if x.endswith("blank")] == [10, 11]
+    assert r["lost"] == 2 and r["lost_in"] == {m["base"]: 2} and not list((tmp_path / "lost").iterdir())
 
 
 def test_program_dies(tmp_path, monkeypatch):
@@ -173,8 +192,8 @@ def test_reference_counts_the_lost_frames_of_its_layer(tmp_path):
     cfg["acquisition"].update(layers=2, roi=None)
     plan, told = make_plan(cfg), {}
     w = worker.Writer(plan, lambda kind, data: told.update({kind: data}))
-    w.parts.put({"index": 0, "frames": 8, "mean_of": (0, 8), "bin": [str(tmp_path / f"{c}.bin") for c in "ab"],
-                 "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {}, "time_now": False} for c in "ab"]})
+    w.parts.put({"index": 0, "frames": 8, "lost_file": str(tmp_path / "lost.txt"), "records": str(tmp_path), "mean_of": (0, 8), "bin": [str(tmp_path / f"{c}.bin") for c in "ab"],
+                 "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {}, "time_now": False} for c in "ab"], "channels": [0, 1]})
     for i in range(8):
         w.put(None if i in (2, 4) else np.full((2, *plan.shape), 10 * (1 + i % 2), np.int16))  # both of the first layer
     w.finish()
@@ -192,10 +211,11 @@ def test_slow_disk_loses_nothing_and_the_screen_waits(tmp_path, monkeypatch):
     monkeypatch.setattr(worker.BinWriter, "write", slow)
     monkeypatch.setattr(worker, "_high_priority", lambda: None)
     cfg, w = make(tmp_path), [0.0] * len(WORLD)
+    cfg["simulation"]["noise"] = 1  # the frames are made once more below
     plan, n = make_plan(cfg), 150  # they come in 0.75 s, writing takes 1.8 s
     commands, status, steps = queue.Queue(), queue.Queue(), queue.Queue()
-    part = {"index": 0, "frames": n, "mean_of": (0, n), "bin": [str(tmp_path / f"{c}.bin") for c in "ab"],
-            "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {}, "time_now": False} for c in "ab"]}
+    part = {"index": 0, "frames": n, "lost_file": str(tmp_path / "lost.txt"), "records": str(tmp_path), "mean_of": (0, n), "bin": [str(tmp_path / f"{c}.bin") for c in "ab"],
+            "ini": [{"path": str(tmp_path / f"{c}.ini"), "values": {}, "time_now": False} for c in "ab"], "channels": [0, 1]}
     commands.put(("start", {"run": 1, "plan": plan, "rounds": n, "part": part,
                             "segment": {"number": 0, "rounds": n, "skip": 0, "not_before": 0}}))
     read = SimulatedDigitizer.read
@@ -333,10 +353,10 @@ def test_a_stage_that_is_near_but_still_moves_has_not_arrived(start, monkeypatch
         def move_to(self, target):
             pass
 
-        def position(self):
+        def follow(self):
             asked.append(next(seen))
             return asked[-1]
-    monkeypatch.setattr(link, "do", lambda f, quiet=False: Answer(f(Slow())))
+    monkeypatch.setattr(link, "do", lambda f, quiet=False, first=False: Answer(f(Slow())))
     assert e._move_and_wait({"z_fine": 150.0}, lambda: False)
     monkeypatch.undo()
     assert [a["z_fine"] for a in asked] == [140.0, 149.3, 149.8, 150.0]

@@ -46,10 +46,11 @@ class SimulatedBoard(Board):
             self.static_state[3] = float(galvo[0])
             self.static_state[4] = float(galvo[1])
 
-    def _light(self, gen: Generator, camera: int, tick: int) -> dict:
+    def _light(self, gen: Generator, camera: int, tick: int, samples=None) -> dict:
+        """What the camera sees in the frame that starts at this tick. samples: (digital, analog) if not those of gen."""
         s = gen.s
         n = s.exposure_ticks + s.readout_ticks
-        do, ao = gen.chunk(tick, n)
+        do, ao = samples or gen.chunk(tick, n)
         leds = []
         for b in self.lines.led:
             leds.append(float(((do >> b) & 1).mean()) * n / max(1, s.exposure_ticks) if b is not None else 0.0)
@@ -75,7 +76,10 @@ class SimulatedBoard(Board):
 
     def _hw_play(self, gen: Generator) -> None:
         chunk = max(1, int(self.rate * float(self.cfg["board"]["chunk_s"]) / 4))
+        if gen.camera_waits:  # the simulated camera times itself: it sees the light that is on during the whole run
+            self._hw_static(int(gen.chunk(gen.preroll, 1)[0][0]), self.park)
         t_start = time.perf_counter()
+        self.playing.set()
         pos = 0
         total = gen.total_ticks
         trig_bits = {c["camera"]: self.lines.camera_trigger[c["camera"]] for c in gen.s.cameras}
@@ -108,3 +112,39 @@ class SimulatedBoard(Board):
             wait = t_start + pos / self.rate - time.perf_counter()
             if wait > 0:
                 time.sleep(wait)
+
+    def _hw_follow(self, gen) -> None:
+        """The simulated camera writes into static_state when its first exposure starts, and its frame period
+        (SimulatedCamera.start). simulation.missed_triggers: exposures whose edge does not arrive here."""
+        cam, n, s = gen.follows, gen.burst_ticks, gen.s
+        self._hw_static(gen.waiting_word(), self.park)
+        self._stop.wait(gen.lines.shutter_preroll_s())
+        at = 5 + 2 * cam
+        self.playing.set()
+        t_start = time.perf_counter()
+        dark = np.full(s.exposure_ticks + s.readout_ticks, gen.auto_shutter_word, dtype=np.uint32)
+        still = np.tile(np.reshape(self.park, (2, 1)), len(dark))
+        k = 0  # exposure of the camera
+        while not self._stop.is_set():
+            t_first, period = self.static_state[at], self.static_state[at + 1]
+            now = time.perf_counter()
+            while t_first and t_first + k * period <= now:
+                tick = round((t_first + k * period - t_start) * self.rate)
+                do, before = dark, self._follower.bursts
+                if k not in self.sim_missed.get(cam, ()):
+                    self._follow(gen, [tick], self._played(gen, now, t_start))
+                    if self._follower.bursts > before and (gen.n_bursts is None or before < gen.n_bursts):
+                        do = gen.burst(before)[:len(dark)]
+                        do = np.concatenate([do, np.full(len(dark) - len(do), do[-1])])
+                self.trigger_queues[cam].put({**self._light(gen, cam, tick, (do, still)), "exposure": k})
+                k += 1
+            played = self._played(gen, now, t_start)
+            self._follow(gen, [], played)
+            if gen.n_bursts is not None and played >= gen.n_bursts:
+                break
+            self._stop.wait(0.002)
+
+    def _played(self, gen, now, t_start) -> int:
+        """Bursts played to their end."""
+        f = self._follower
+        return f.bursts - (f._last is not None and (now - t_start) * self.rate < f._last + gen.burst_ticks)

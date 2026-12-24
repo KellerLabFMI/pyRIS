@@ -11,12 +11,16 @@ To do:
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings (is it the PC of rig8-fiber?)
 - [ ] The two light sources: names and wavelengths. 470 and 565 nm are only the program's defaults
 - [ ] `uv sync --extra photometrics`, and the PVCAM runtime of Photometrics
-- [ ] The camera cannot expose while it reads out (24.7 ms for the full frame), so two channels are slow at full frame: about 8 Hz with 9 ms light in minimal crosstalk, 14 Hz in sequential. Choose the region and the mode
-- [ ] Check on the camera: frames started by the board (tried by neither program yet), shortest time between triggers, region steps
+- [ ] The camera cannot expose while it reads out (24.7 ms for the full frame), so two channels are slow at full frame: about 8 Hz with 9 ms light in minimal crosstalk. Sequential is not possible with a camera that runs at its own rate. Choose the region
+- [ ] The camera is to run without a trigger input, like the other setups except rig1-wf-2c (told on 24 December 2026): it runs at its own rate and its
+      expose output ("Any Row") switches the LEDs (`board.frames_started_by: camera`). PFI0 is planned for it in `rig.yaml`
+- [ ] Check on the camera: its frame rate when it runs by itself (it cannot be asked for; the program measures it), region steps
 - [ ] One emission filter for both channels: does it pass both emissions?
 - [ ] Opto stimulation or not (`hardware.opto`)
 - [ ] LEDs: which line switches which one (TTL), highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
+- [ ] pyRIS start trigger out, to the auxiliary recorder: pyRIS sends it on port0/line6 (the program's default, `board.recording_trigger_line`), high during
+      a recording
 - [ ] NI board: exact model, name in NI MAX, and the wiring: which line goes to camera, LEDs, shutter and trigger
 - [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page

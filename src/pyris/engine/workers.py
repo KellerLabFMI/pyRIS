@@ -294,15 +294,23 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
 
 def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
              exposure_queue=None):
-    from .exposure_log import FrameAssigner
+    from .exposure_log import FrameAssigner, first_image
     from .recorder import Recorder, info_writer
 
-    cam.configure(job["roi"], job["binning"], job["exposure_s"], job["mode"], job.get("fps", 20.0))
+    camera_timed = job["mode"] == "internal"  # the camera runs at its own rate, and the board follows it
+    cam.configure(job["roi"], job["binning"], job["exposure_s"], job["mode"], job.get("camera_fps", job.get("fps", 20.0)))
     record = job.get("record")
     calib = job.get("calib")
     n_target = record["n_frames"] if record else (calib["n_frames"] if calib else None)
     # channels on this camera (several when LEDs are multiplexed): frame i belongs to channel i % n_out
-    n_out = max(1, len(record["part"]["outputs"]) if record else int(job.get("n_outputs", 1)))
+    n_out = max(1, int(job.get("n_outputs") or (len(record["part"]["outputs"]) if record else 1)))
+    # the channels that get a file, and which output that is; the others are only shown
+    output_of = {k: i for i, k in enumerate(record.get("saved") or range(n_out))} if record else {}
+    if camera_timed and cam.period_s:
+        if cam.period_s < job["min_period_s"]:
+            raise RuntimeError(f"it runs at {1 / cam.period_s:.3f} frames per second instead of {job['camera_fps']:.3f}: the "
+                               "LED pattern of a frame does not fit. Use a lower frame rate.")
+        job["fps"] = 1 / (cam.period_s * n_out)  # what it does, not what was asked for, goes into the .wii
     names = list(job.get("preview_names") or [preview.name])
     previews = [preview if nm == preview.name else Preview(nm, preview.max_pixels, create=False) for nm in names]
     frame_bytes = cam.frame_shape[0] * cam.frame_shape[1] * 2 + 4
@@ -325,14 +333,14 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 exposure_queue.get_nowait()
             except queue.Empty:
                 break
-        assigner = FrameAssigner(n_out, int(record["frames_per_channel"]))
+        assigner = FrameAssigner(n_out, int(record["frames_per_channel"]), camera_timed=camera_timed)
     blank = np.zeros(cam.frame_shape, dtype=np.uint16)
 
-    stop_requested = False
+    stop_requested, may_start = False, not camera_timed
     looked = time.perf_counter()
 
     def commands():
-        nonlocal stop_requested, looked
+        nonlocal stop_requested, looked, may_start
         if time.perf_counter() - looked > 1:
             looked = time.perf_counter()
             if _program_gone():  # write out what is there and close the files
@@ -347,7 +355,9 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 if cmd is not None and cmd[0] == "quit":
                     cmd_q.put(("quit",))
                 return
-            if cmd[0] == "part" and recorder is not None:
+            if cmd[0] == "go":
+                may_start = True
+            elif cmd[0] == "part" and recorder is not None:
                 recorder.add_part(cmd[1])
             elif cmd[0] == "target_mode" and hasattr(cam, "target_mode"):
                 cam.target_mode = bool(cmd[1])
@@ -355,7 +365,10 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 feeder.enabled = bool(cmd[1])
 
     def emit(k, fr, row):
-        recorder.put(k, blank if fr is None else fr, row, while_full=commands)
+        if k in output_of:
+            recorder.put(output_of[k], blank if fr is None else fr, row, while_full=commands)
+        elif fr is not None:
+            recorder.put(None, None, row, while_full=commands)  # its counter still tells whether frames were lost
         if fr is not None and assigner is not None:
             feeder.offer(k, fr, row["counter"], row["frame"] + 1)
 
@@ -372,13 +385,22 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     waiting = (lambda: max(recorder.queue.qsize(), cam.backlog())) if record else (lambda: 0)
     feeder = PreviewFeeder(previews, waiting=waiting,
                            max_rate_hz=float(job.get("preview_hz", 30.0)), enabled=bool(job.get("preview", True)))
-    cam.start()
-    send("armed", {"frames": n_target})
+    stop_at = None
+    if may_start:
+        cam.start()
+    send("armed", {"frames": n_target, "period_s": cam.period_s if camera_timed else None})
+    if not may_start:  # the board gets ready first: the first exposure must already meet its LED
+        while not (may_start or stop_requested):
+            commands()
+            time.sleep(0.001)
+        if may_start:
+            cam.start()
+        else:
+            stop_at = 0.0  # it never ran: there is nothing to read
     t0 = time.perf_counter()
     last_status = 0.0
     received = 0
     peak = 0  # most frames waiting since the last progress message
-    stop_at = None
     try:
         while True:
             if assigner is not None:
@@ -394,17 +416,23 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 # drain what the driver already has, briefly (at most 2 s, also if triggers go on)
                 if stop_at is None:
                     stop_at = time.perf_counter() + 2.0
-                got = cam.read(timeout_s=0.05) if record and time.perf_counter() < stop_at else None
+                # (a camera that runs at its own rate goes on in the dark: only what the exposure log still names)
+                wanted = record and (assigner is not None or not camera_timed)
+                got = cam.read(timeout_s=0.05) if wanted and time.perf_counter() < stop_at else None
                 if got is None:
                     break
             else:
                 got = cam.read(timeout_s=0.2)
                 if got is None:
                     continue
+                if camera_timed and assigner is None:
+                    commands()
+                    if stop_requested:
+                        break  # the LED may have gone off during this frame
             frame, counter = got
             received += 1
             counters.append(int(counter))
-            out_k = (received - 1) % n_out
+            out_k = (counters[-1] - first_image(counters[0]) if camera_timed else received - 1) % n_out
             if record:
                 arrival.append(time.perf_counter() - t0)
                 if assigner is not None:
@@ -536,7 +564,8 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
             if _program_gone():
                 break  # closing the board below switches everything off
             if board is not None and board.running and not board.sweeping and time.perf_counter() - last > 0.25:
-                send("progress", {"ticks": board.ticks_done, "total": board.total})
+                send("progress", {"ticks": board.ticks_done, "total": board.total, "run": run_id,
+                                  "exposures": board.exposures_seen})
                 last = time.perf_counter()
             continue
         if cmd is None or cmd[0] == "quit":
@@ -555,6 +584,8 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
                     raise RuntimeError("The board is already running.")
                 run_id = cmd[2]
                 board.run(cmd[1], on_done=done)
+                if cmd[1].camera_waits:
+                    board.wait_playing(cmd[1])
                 send("running", {"total": board.total, "run": run_id})
                 send("static", dict(board.static))
             elif cmd[0] == "stop":

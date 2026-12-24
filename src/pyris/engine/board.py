@@ -1,14 +1,18 @@
 """The board: master clock for camera triggers, LED TTLs, laser TTL and galvo voltages.
 
+With a camera that runs at its own rate (board.frames_started_by: camera) the LED patterns are still played by the
+board's sample clock, but each frame's pattern is started by the camera's exposure output (_hw_follow).
+
 This is the part that every board driver (drivers/board/) shares: a driver only adds the _hw_ methods.
 """
 
 from __future__ import annotations
 
 import threading
+import time
 
 from .device import Driver
-from .exposure_log import ExposureMatcher
+from .exposure_log import ExposureFollower, ExposureMatcher
 from .waveforms import Generator, OutputLines, SineGenerator
 
 SINE_MAX_HZ = 100.0  # galvo test
@@ -45,6 +49,8 @@ class Board(Driver):
         self.exposure_queues = list(exposure_queues or [])
         self.exposure_report = {}
         self._matchers = {}
+        self._follower = None  # in runs that follow a camera
+        self.playing = threading.Event()  # set by the driver when the run plays, or waits for the first exposure
         self.lines = OutputLines.from_config(cfg)
         self.rate = float(cfg["board"]["sample_rate_hz"])
         self.park = tuple(float(v) for v in cfg["galvo"]["park_v"])
@@ -95,13 +101,14 @@ class Board(Driver):
         self.total = gen.total_ticks
         self.error = None
         self._stop.clear()
+        self.playing.clear()
         self.running = True
         self._gen = gen
         self._exp_start(gen)
 
         def target():
             try:
-                self._hw_play(gen)
+                (self._hw_play if gen.follows is None else self._hw_follow)(gen)
             except Exception as error:  # report, then make safe
                 self.error = f"{type(error).__name__}: {error}"
             finally:
@@ -123,11 +130,55 @@ class Board(Driver):
         self._thread = threading.Thread(target=target, name="board", daemon=True)
         self._thread.start()
 
+    def wait_playing(self, gen: Generator, timeout_s: float = 10.0) -> None:
+        """Until a camera that runs at its own rate may start: the LEDs and shutters are ready for its first exposure."""
+        end = time.monotonic() + timeout_s
+        while not self.playing.wait(0.01):
+            if not self.running or time.monotonic() > end:
+                raise RuntimeError(self.error or "The outputs did not start.")
+        if gen.follows is None:
+            self._stop.wait(gen.preroll / self.rate + 0.01)
+
+    # --- following a camera ---------------------------------------------------
+    @property
+    def exposures_seen(self) -> int | None:
+        """Exposures that came in during a run that follows a camera, else None."""
+        return self._follower.bursts if self._follower is not None else None
+
+    def _follow(self, gen, edges, played: int) -> None:
+        """For the drivers: new exposure edges (ticks) and the number of bursts played to their end."""
+        f = self._follower
+        f.edges(edges)
+        if len(f.extra) > max(5, 0.2 * f.bursts):
+            raise RuntimeError("the camera exposes faster than planned, or its exposure output is noisy: the LEDs cannot "
+                               "follow it")
+        self.ticks_done = played * gen.burst_ticks
+        self._tell_exposures(gen, played)
+
+    def _tell_exposures(self, gen, played: int, last: bool = False) -> None:
+        told = self._follower.played(played if gen.n_bursts is None else min(played, gen.n_bursts), last)
+        if told and gen.follows in (getattr(gen, "exposure_log", ()) or ()):
+            self.exposure_queues[gen.follows].put(("exp", told))
+        self._told += len(told)
+
+    def _follow_end(self, gen) -> None:
+        f, cam = self._follower, gen.follows
+        self._tell_exposures(gen, self.ticks_done // gen.burst_ticks, last=True)
+        period = f.measured_period
+        self.exposure_report[cam] = {"exposures": self._told, "unseen": f.unseen, "extra": len(f.extra),
+                                     "period_s": period / self.rate if period else None}
+        if cam in (getattr(gen, "exposure_log", ()) or ()):
+            self.exposure_queues[cam].put(("end", {"exposures": self._told, "cycles": self._told // f.n_out}))
+
     # --- exposure log ---------------------------------------------------------
     def _exp_start(self, gen: Generator) -> None:
         """Matchers for the cameras whose exposure output is wired, for runs that ask for it."""
         self._matchers = {}
+        self._follower = None
         self.exposure_report = {}
+        if gen.follows is not None:
+            self._follower, self._told = ExposureFollower(len(gen.starts), gen.period_ticks, gen.burst_ticks), 0
+            return
         wanted = getattr(gen, "exposure_log", ()) or ()
         ins = exposure_inputs(self.cfg)
         tol = int(round(float(self.cfg["board"].get("exposure_match_us", 500)) * 1e-6 * self.rate))
@@ -145,6 +196,9 @@ class Board(Driver):
             self.exposure_queues[cam].put(("exp", pairs))
 
     def _exp_end(self, gen: Generator) -> None:
+        if self._follower is not None:
+            self._follow_end(gen)
+            return
         done = self.ticks_done
         for cam, m in self._matchers.items():
             o_max = int(m.offsets.max()) if len(m.offsets) else 0
@@ -269,4 +323,9 @@ class Board(Driver):
 
     def _hw_static(self, word: int, galvo) -> None: ...
 
-    def _hw_play(self, gen: Generator) -> None: ...
+    def _hw_play(self, gen: Generator) -> None:
+        """Play gen from its first sample on the board's own clock. Sets self.playing once it runs."""
+
+    def _hw_follow(self, gen) -> None:
+        """Play one burst of gen (ExposureClocked) for each edge of the exposure output of camera gen.follows, and call
+        self._follow() with what happened. Sets self.playing when the lines wait for the first exposure."""

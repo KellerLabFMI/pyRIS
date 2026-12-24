@@ -86,7 +86,7 @@ def test_the_file_for_the_auxiliary_program_is_always_complete(tmp_path):
 def test_a_recording_in_production_and_a_simulated_one(tmp_path, monkeypatch):
     cfg = load_config(str(tmp_path / "none.yaml"))
     cfg.update(save_folder=str(tmp_path / "data"), stack_id_folder=str(tmp_path / "nas"), min_free_disk_gb=0,
-               test_stack_id_folder=str(tmp_path / "test"), current_stack_id_file=str(tmp_path / "now.json"))
+               test_stack_id_folder=str(tmp_path / "test"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), current_stack_id_file=str(tmp_path / "now.json"))
     cfg["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0)
     cfg["simulation"]["prerendered"] = True
     cfg["storage"]["max_file_min"] = 1 / 60

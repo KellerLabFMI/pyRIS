@@ -201,8 +201,36 @@ def side_by_side(*cells) -> QtWidgets.QHBoxLayout:
     return row
 
 
+def folder_row(edit: QtWidgets.QLineEdit, choose) -> QtWidgets.QHBoxLayout:
+    """The input for a folder with the button that opens the dialog to choose it (edit.browse)."""
+    edit.browse = icon_button("folder-open", "Choose the folder", choose, own=False)
+    return side_by_side((edit, 1), (edit.browse, 0))
+
+
 def set_error(widget: QtWidgets.QWidget, on: bool) -> None:
     set_state(widget, "error" if on else "")
+
+
+ON_AUX = "{} is on the auxiliary board: control it from the auxiliary computer. To change this: Settings, General."
+
+
+class _Reason(QtCore.QObject):
+    """Shows one tooltip in place of those of the widgets, which some of them set anew while the program runs."""
+
+    def eventFilter(self, w, ev):
+        if ev.type() != QtCore.QEvent.Type.ToolTip:
+            return False
+        QtWidgets.QToolTip.showText(ev.globalPos(), self.objectName(), w)
+        return True
+
+
+def leave_to_aux(page: QtWidgets.QWidget, what: str) -> None:
+    """Grey, with the reason wherever the mouse rests: this stimulation is not controlled by pyRIS (hardware.<stim>_from: aux)."""
+    page.setEnabled(False)
+    reason = _Reason(page)
+    reason.setObjectName(ON_AUX.format(what))
+    for w in (page, *page.findChildren(QtWidgets.QWidget)):
+        w.installEventFilter(reason)
 
 
 class StatusList(QtWidgets.QWidget):
@@ -252,14 +280,28 @@ def color_name(name: str) -> str:
     return PSEUDOCOLORS[name][0] if name in PSEUDOCOLORS else f"Own colour {name}"
 
 
+def rgb(name: str) -> tuple | None:
+    """Of a pseudocolour or an own colour ("#rrggbb"). None: grey or magma."""
+    return PSEUDOCOLORS[name][1] if name in PSEUDOCOLORS else QtGui.QColor(name).getRgb()[:3]
+
+
+def over_colors(name: str) -> tuple[str, str]:
+    """(live, reference) for a reference laid over the live image of a channel. The channel keeps its colour; the reference gets the
+    one that gives white with it. Colours without such a partner (grey, magma, pale or dark ones) are green with magenta meanwhile."""
+    own = rgb(name)
+    if own is None or max(own) < 200 or min(own) > 100:
+        return "green", "magenta"
+    other = tuple(255 - c for c in own)
+    return name, next((k for k, (_, c) in PSEUDOCOLORS.items() if c == other), QtGui.QColor(*other).name())
+
+
 def colormap(name: str) -> pg.ColorMap:
     """Image colour map: a pseudocolour, an own colour ("#rrggbb"), grey or magma."""
     if name == IMAGE_COLORMAP_ALTERNATIVE:
         return pg.colormap.get("magma")
     if name == IMAGE_COLORMAP_DEFAULT:
         return pg.colormap.get("CET-L1")
-    rgb = PSEUDOCOLORS[name][1] if name in PSEUDOCOLORS else QtGui.QColor(name).getRgb()[:3]
-    return pg.ColorMap([0.0, 1.0], [(0, 0, 0), rgb])
+    return pg.ColorMap([0.0, 1.0], [(0, 0, 0), rgb(name)])
 
 
 def set_program_icon(app: QtWidgets.QApplication) -> None:
@@ -297,6 +339,167 @@ def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.Q
     b.setFixedWidth(40)
     b.clicked.connect(lambda _checked=False: clicked())
     return b
+
+
+class Fold(QtWidgets.QWidget):
+    """A part of a panel that a click on its heading opens and closes. Closed at first. Add its content with body.addWidget(...) or addLayout(...)."""
+
+    def __init__(self, title: str):
+        super().__init__()
+        self.caret = QtWidgets.QPushButton()
+        set_kind(self.caret, "quiet")
+        self.caret.setCheckable(True)
+        self.caret.setFixedWidth(28)
+        self.caret.setAccessibleName(title)
+        self.title = label(title, "")
+        self.mark = QtWidgets.QLabel()
+        self.head = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(self.head)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        row.addWidget(self.caret)
+        row.addWidget(self.title, 1)
+        row.addWidget(self.mark)
+        self.content = QtWidgets.QWidget()
+        self.body = QtWidgets.QVBoxLayout(self.content)
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(SIZE["gap"])
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        lay.addWidget(self.head)
+        lay.addWidget(self.content)
+        self.caret.toggled.connect(self._open)
+        self._open(False)
+
+    def _open(self, on):
+        self.content.setVisible(on)
+        self.caret.setIcon(icon("caret-down" if on else "caret-right"))
+
+    def set_mark(self, name: str) -> None:
+        """An own icon at the end of the heading; empty: none."""
+        self.mark.setPixmap(own_icon(name, "text_secondary").pixmap(SIZE["icon"], SIZE["icon"]) if name else QtGui.QPixmap())
+
+    def mousePressEvent(self, ev):
+        if self.head.geometry().contains(ev.position().toPoint()):
+            self.caret.toggle()
+
+
+def lock(widgets, why: str) -> None:
+    """While there is a reason these cannot be used, and the mouse finds it on each. Empty: they say again what they do."""
+    for w in widgets:
+        if why and w.toolTip() != why:
+            w.setProperty("own_tip", w.toolTip())
+            w.setToolTip(why)
+        elif not why and w.property("own_tip") is not None:
+            w.setToolTip(w.property("own_tip"))
+            w.setProperty("own_tip", None)
+        if why:
+            w.setEnabled(False)
+
+
+class CopyIds(QtWidgets.QToolButton):
+    """Copies stack IDs, the numbers alone, for the notes of the user. A tick shows for a moment that it was done.
+    Not there while there is no ID."""
+
+    TICK_MS = 1500
+
+    def __init__(self, parent: QtWidgets.QWidget, ids=()):
+        super().__init__(parent)  # it is shown as soon as there is an ID, and must not be a window of its own
+        self.ids: list[int] = []
+        self._role = "text"
+        self.setAutoRaise(True)
+        self.setIconSize(QtCore.QSize(SIZE["icon"], SIZE["icon"]))
+        self.setFixedSize(SIZE["icon"] + 8, SIZE["icon"] + 8)
+        self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self._back = QtCore.QTimer(self, singleShot=True, interval=self.TICK_MS)
+        self._back.timeout.connect(self._show)
+        self.clicked.connect(self._copy)
+        self._show()
+        self.hide()
+        self.set_ids(ids)
+
+    def set_ids(self, ids) -> None:
+        ids = list(ids)
+        if ids == self.ids:
+            return
+        self.ids = ids
+        words = f"Copy the stack ID{'s' if len(ids) > 1 else ''} {self.words()}"
+        self.setToolTip(words)
+        self.setAccessibleName(words)
+        self._back.stop()
+        self._show()
+        self.setVisible(bool(ids))
+
+    def words(self) -> str:
+        return ", ".join(map(str, self.ids))
+
+    def set_role(self, role: str) -> None:
+        """Colour of the icon, as the text beside it."""
+        if role != self._role:
+            self._role = role
+            if not self._back.isActive():
+                self._show()
+
+    def _show(self):
+        self.setIcon(own_icon("copy", self._role))
+
+    def _copy(self):
+        QtWidgets.QApplication.clipboard().setText(self.words())
+        self.setIcon(icon("check", self._role))
+        self._back.start()
+        QtWidgets.QToolTip.showText(self.mapToGlobal(self.rect().bottomLeft()), f"Copied: {self.words()}", self)
+
+
+class RecordingName(QtWidgets.QWidget):
+    """The name of a recording with the button that copies its stack ID. ids: of all its files."""
+
+    def __init__(self):
+        super().__init__()
+        self._label = label("", "numbers")
+        self.copy = CopyIds(self)
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        lay.addWidget(self._label)
+        lay.addWidget(self.copy)
+
+    def set(self, text: str, ids=()) -> None:
+        self._label.setText(text)
+        self.copy.set_ids(ids)
+
+    def text(self) -> str:
+        return self._label.text()
+
+    def ids(self) -> list[int]:
+        return self.copy.ids
+
+    def clear(self) -> None:
+        self.set("")
+
+
+class _CopyCell(QtWidgets.QWidget):
+    def __init__(self, table: QtWidgets.QTableWidget, stack_id: int):
+        super().__init__()
+        self.table, self.copy = table, CopyIds(self, [stack_id])
+
+    def paintEvent(self, ev):  # painted before its button, and whenever its row is selected or not any more
+        on = self.table.selectionModel().isSelected(self.table.indexAt(self.pos()))
+        self.copy.set_role("on_accent" if on else "text")
+
+
+def copy_in_cell(table: QtWidgets.QTableWidget, row: int, column: int, stack_id: int | None, space: int = 0) -> None:
+    """The copy button right behind the text of a cell. space: left of the text, more than Qt leaves. A click elsewhere in the cell still selects the row."""
+    if stack_id is None:
+        table.removeCellWidget(row, column)
+        return
+    table.ensurePolished()
+    cell = _CopyCell(table, stack_id)
+    lay = QtWidgets.QHBoxLayout(cell)
+    lay.setContentsMargins(table.fontMetrics().horizontalAdvance(table.item(row, column).text()) + space + 10, 0, 2, 0)
+    lay.addWidget(cell.copy)
+    lay.addStretch(1)
+    table.setCellWidget(row, column, cell)
 
 
 class LitButton(QtWidgets.QPushButton):

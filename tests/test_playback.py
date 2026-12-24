@@ -190,13 +190,14 @@ def test_preview_never_disturbs_the_reader():
 
 def test_each_camera_can_have_its_own_folder(tmp_path):
     from pyris.engine.files import check_disks, recording_folders, recording_names
-    cfg = {"save_folder": str(tmp_path / "main"), "file_prefix": "S1-T", "camera_folders": ["", str(tmp_path / "b")],
+    cfg = {"save_folder": str(tmp_path / "main"), "file_prefix": "S1-T", "camera_folders": ["", str(tmp_path / "b")], "records_folder": str(tmp_path / "records"),
            "cameras": [{"suffix": "ch525"}, {"suffix": "ch610"}]}
     n = recording_names(cfg, 7)
     assert n["wid0"] == tmp_path / "main" / "S1-T7_ch525.wid"
-    assert (n["wid1"], n["wii1"], n["frames1"]) == tuple(
-        tmp_path / "b" / f"S1-T7_ch610{x}" for x in (".wid", ".wii", "_frames.csv"))
+    assert (n["wid1"], n["wii1"]) == tuple(tmp_path / "b" / f"S1-T7_ch610{x}" for x in (".wid", ".wii"))
     assert n["json"].parent == tmp_path / "main"
+    assert {n[k].parent for k in ("frames0", "frames1", "stim", "opto", "calibration")} == {tmp_path / "records" / "0"}
+    assert recording_names(cfg, 350012)["stim"] == tmp_path / "records" / "350" / "S1-T350012_stim.csv"
     # both channels of a multiplexed camera 1 go to the folder of camera 1
     n = recording_names(cfg, 8, ["ch525", "ch610"], [1, 1])
     assert n["wid0"].parent == n["wid1"].parent == tmp_path / "b"
@@ -224,6 +225,34 @@ def test_recording_split_over_two_folders_plays_as_one(tmp_path):
     assert len(rec.movies) == 2 and rec.meta["base"] == "S1-T1" and not rec.problems
     (b / "S1-T1_ch610.wid").unlink()
     assert "no movie file found for ch610" in "; ".join(Recording(find_recordings(main)[0]).problems)
+
+
+def test_frame_lists_and_rois_are_found_in_their_own_folder(tmp_path):
+    """records_folder. A test number may be there twice: a frame list of another length does not belong to the movie."""
+    import json
+    save, records = tmp_path / "save", tmp_path / "records" / "0"
+    save.mkdir(), records.mkdir(parents=True)
+    _make(save, n=10, suffixes=("ch525",), blank=(3,))
+    listed = records / "S1-T1_ch525_frames.csv"
+    (save / listed.name).replace(listed)
+    (records / "S1-T1_rois.json").write_text(json.dumps({"stage": {"mouse": "M7"}}))
+    (entry,) = find_recordings(save)
+    for rec in (Recording(entry, records.parent), Recording.from_file(save / "S1-T1_ch525.wid", [], records.parent)):
+        assert np.flatnonzero(rec.movies[0].blank).tolist() == [3] and rec.mouse == "M7" and rec.own_rois.parent == records
+    listed.write_text(listed.read_text() + "10,11,0.2,ok\n")
+    assert not Recording(entry, records.parent).movies[0].blank.any()
+
+
+def test_recordings_of_today_without_the_file_with_the_details(tmp_path):
+    from pyris.engine.files import recordings_today
+    cfg = {"save_folder": str(tmp_path), "records_folder": str(tmp_path / "records"), "cameras": [{"suffix": "ch525"}]}
+    _make(tmp_path, n=10, suffixes=("ch525",))
+    (r,) = recordings_today(cfg)
+    assert (r["base"], r["frames"], r["frames_planned"], r["status"], r["channels"]) == ("S1-T1", 10, 10, "Saved", ["ch525"])
+    with open(tmp_path / "S1-T1_ch525.wii", "a") as f:
+        f.write("Frames_planned = 12\n")
+    (r,) = recordings_today(cfg)
+    assert r["status"] == "Problem" and r["problems"] == ["10 of 12 frames saved"]
 
 
 def test_a_recording_faster_than_the_drive_is_told(tmp_path):

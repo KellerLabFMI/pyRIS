@@ -140,7 +140,7 @@ class OpticsPage(OpticsTab):
         s.update(main_dichroic=name(self.main_box), main_use=self.main_use.currentText(), blocker=name(self.blocker_box),
                  camera_paths={str(k): {"splitter": name(sp), "splitter_use": way.currentText(), "emission": name(em)}
                                for k, (sp, way, em) in self.cam_boxes.items()})
-        if self.engine.has_opto:
+        if self.engine.has_opto or self.engine.opto_on_aux:
             s["laser_nm"] = float(self.laser_nm.value()) or None
         self._save()
         self.refresh()

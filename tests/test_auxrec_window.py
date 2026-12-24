@@ -40,11 +40,11 @@ def test_it_listens_by_itself_and_says_whether_it_saves(window):
     w = window
     w.until(lambda: w.state_shown() == ("idle", "Listening, not saving"))
     assert not w.listen_btn.isEnabled() and w.stop_btn.isEnabled()
-    w.until(lambda: w.state_shown() == ("active", "Recording") and "S1-T1 " in w.counter.text())
+    w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1" and w.rec_name.ids() == [1])
     before = w.engine.saved_s
     w.until(lambda: w.engine.saved_s > before)
     w.until(lambda: w.table.rowCount() == 1)
-    assert w.table.item(0, 1).text() == "S1-T1" and w.table.item(0, 2).text() == "8.0"
+    assert w.table.text(0, "name") == "S1-T1" and w.table.text(0, "duration") == "00:08.0" and w.table.text(0, "status") == "Saved"
     assert w.problem_text() == ""
 
 
@@ -83,6 +83,13 @@ def test_channels_are_kept_for_the_next_start(window, tmp_path):
     assert [c["name"] for c in cfg["channels"]] == ["shutter", "Running", "Lick"] and cfg["trigger"]["channel"] == "Lick"
     assert cfg["recorder"] == {"pre_s": 2.5, "post_s": 1.0}
     assert len(w.cfg["channels"]) == 2  # the running program keeps what it opened
+
+
+def test_the_trigger_channel_is_called_start_trigger_in_and_keeps_its_name_in_the_file(window):
+    w = window
+    w.until(lambda: w.trigger_state.text().endswith((": high", ": low")))
+    assert w.trigger_state.text().startswith("pyRIS start trigger in: ")
+    assert w.cfg["trigger"]["channel"] == "shutter"  # the lab's analysis looks for it
 
 
 def test_signals_go_on_in_a_window_of_their_own(window):

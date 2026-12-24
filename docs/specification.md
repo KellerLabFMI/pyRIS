@@ -31,7 +31,15 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   reads the newest frame from shared memory and may skip frames. A busy GUI cannot cost frames.
 - The pco driver FIFO (2000 frames, `sensor.fifo_frames`) and the write queue (4 GB per camera, or 15 % of the free memory
   if that is less) absorb short disk stalls. The pco image counter in each frame's time stamp is checked for gaps; the result is in
-  the `.wii`, `_frames.csv` and `_acq.json`, and shown after the recording.
+  the `.wii` and `_acq.json`, and shown after the recording. `_frames.csv` is written only if frames were lost (`engine/lostframes.py`),
+  also for a camera that runs at its own rate: the auxiliary recorder has its exposure output.
+- The save folder gets only `.wid` + `.wii` or `.bin` + `.ini`, and what is chosen in Settings, *Storage*: `_acq.json` with all details
+  (`storage.save_details`, off by default) and the `.h5` copy. **Wherever this document says that something is in `_acq.json`, it is only
+  saved if that is on.** Without it the program still shows mouse (two-photon, from `_rois.json`), frame counts and blank frames; session details, devices, changes during
+  a recording, the frames of each depth and the full result of the frame check are then kept nowhere.
+- Everything else about a recording (`_frames.csv`, `_stim.csv`, `_opto.yaml`, calibration, `_rois.json` with its images, snapshots) is in
+  `records_folder`, in subfolders of 1000 stack IDs (`engine/files.py`), so it is found from the name of a movie, also if the movie was moved.
+  Readers look beside the movie first: older recordings have the files there.
 - While a recording runs, Python's search for unused objects is off in the camera processes, and online compression
   leaves the disk alone for 10 s whenever more than 4 frames wait.
 - After Stop or at the end, a camera that still writes waiting frames says so four times a second. The engine gives up a
@@ -138,8 +146,9 @@ Acquisition-active output (`board.acquisition_active_line`, default port0/line5)
 first camera trigger until the last frame of the last camera has been read out, then low. It is low
 during Live (unless `acquisition_active_in_live`), calibration, after Stop and after any error.
 
-Recording trigger (`board.recording_trigger_line`, default port0/line6), for an auxiliary program that records
-along: up at the first camera trigger of a recording, down when its last frame has been read out. In a recording of
+pyRIS start trigger out (`board.recording_trigger_line`, default port0/line6), for an auxiliary program that records
+along (the start signal on the line shared with the auxiliary computer; no other program may drive that line): up at the first camera
+trigger of a recording, down when its last frame has been read out. In a recording of
 several files it goes down `recording_trigger_gap_ms` (10 ms) before the first trigger of the next file and up again at
 that trigger, so there is one rising edge per file. Frames continue through the gap: the last 10 ms of a file fall
 in it. It is part of the board's sample-exact waveform, never up in Live, and down after Stop and after any error.
@@ -164,6 +173,33 @@ exact rate played.
 
 ROI: drawn in sensor pixels, then grown to the pco steps (x step 4, y step 2, times binning) and kept
 symmetric about the sensor middle (dual readout on Camera Link). Binning does not shorten the readout.
+
+### Cameras without a trigger input (`board.frames_started_by: camera`)
+
+Everywhere except on rig1-wf-2c the cameras have no trigger cable and run at their own rate (told on 24 December 2026).
+Two clocks that are not the same cannot be kept together by a plan, so here the camera starts each frame and the board follows
+it. It is the exception to "the board is the only clock": the light within a frame is still timed by the board, in hardware.
+
+- Each rising edge of the camera's exposure output (`board.camera_exposure_in`, a PFI input) starts a counter that gives as many
+  ticks as the LED pattern of one frame has samples. They clock the digital lines; between two bursts the lines hold their state.
+  No software is between an exposure and its light. Burst k has the pattern of the k-th frame (`waveforms.ExposureClocked`), so
+  LEDs that take turns do so from exposure to exposure. A pattern ends at least 0.1 ms and 1 % of the period before the next exposure is due.
+- The board gets ready first, then the camera starts (`Engine._start_run`): exposure 0 meets the pattern of channel 0.
+- A second counter notes the time of every exposure on the board's 100 kHz clock. `exposure_log.ExposureFollower` says from it which
+  LED each exposure of the camera had. An exposure that the board did not see is dark: its frame is left out and a blank one stands
+  in its place. After it the LEDs are one frame late, and the log says so: the channels do not swap. The same for frames lost on the
+  way (the image counter of the camera, which starts at 1) and for a pulse before the camera runs.
+- The last column of the frames csv (written if frames were lost), `exposure_tick`, is the start of the exposure on the board's clock. The frame rate in the .wii is
+  the one that the camera says it has; the planned, the told and the measured period are in `_acq.json` (`board.camera_period_s`).
+- The run ends with an error if the camera is faster than the patterns, if patterns and exposures do not agree in number, or if frames
+  come but no exposure signal does (then no LED was on).
+- pco: auto sequence; the delay is set until the camera's own frame period is the planned one. Prime 95B: it cannot wait between
+  frames, so its exposure fills the rest of the period, which does not change the light.
+- One LED that stays on (simultaneous, continuous) also works without the exposure output. The time of a frame on the board's clock is
+  then not known, and the drop of the start trigger between two files is only as exact as the two clocks agree. The start trigger rises before the
+  first frame, because the board starts before the camera.
+- Refused, with the reason: sequential (its LED must be on before the exposure starts), two cameras, a switched LED without the exposure
+  output, opto stimulation and galvo calibration (timed by the board's triggers).
 
 ## 4. Files
 
@@ -207,7 +243,7 @@ to arrival order and says so.
 
 ## 5. Compression
 
-The `.wid` is always written. Online compression is a separate low-priority process that reads the
+The `.wid` is always written. Online compression (off by default, switched on in Settings, *Storage*; the Acquire page only says that it is on) is a separate low-priority process that reads the
 growing file from disk; if the CPU cannot keep up it simply finishes later, so it can never drop
 frames. Output HDF5, one chunk per frame, Blosc2-zstd with bit shuffle (about 2x on simulated data;
 real data will differ) or gzip (readable by plain MATLAB). Each copy is verified byte for byte
@@ -260,6 +296,11 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 - `hardware.opto: false`: no laser is opened (`NoLaser`), the stimulation plan is ignored, the pages Opto stimulation
   and Calibration are hidden, and the board uses no analog output: the digital outputs run on their own sample clock
   (`do/SampleClock`), which the exposure counters then use too. A board without analog outputs is enough.
+- `hardware.opto_from`: where the stimulation line of the laser is. `imaging` (preset): on the board that runs the imaging, played by pyRIS. `aux`:
+  on the board of the auxiliary computer. pyRIS then does the same as with `opto: false`, also in the two-photon engine: it opens neither
+  laser nor galvos, drives no line of theirs, and plays no pulses. But the pages stay in view, grey, and say where to control it; the Optics page
+  still counts the laser. `opto_from` is in `_acq.json`; the times of the pulses are only in the file of the auxiliary recorder. The key is
+  `<stim>_from`, so that another stimulation can get the same choice (`config.on_aux`, `theme.leave_to_aux`).
 - `cameras[i].installed: false`: no process is started for that camera and no channel offers it. Camera numbers stay
   as they are. One camera can still record two LEDs multiplexed; there is one display per LED at least.
 - An installed device that does not open is not fatal: it is reported, the rest is usable, Connect all on the Devices
@@ -346,8 +387,9 @@ Window, top to bottom (guidelines 5.4):
 |---|---|
 | Top bar | `StatusDot` and words: Idle (grey), "Live, not saving" (grey), "Recording" (blue) with the file name and "n of N frames saved", "Calibrating, not saving", then "Saved" (green) or "Saved with N frames lost" / "Saved with problems" (red) |
 | Problem strip | every engine message of level ERROR, every problem of a finished recording, every refused command; stays until acknowledged |
-| Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, channel display checkboxes |
+| Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, a tick per channel: save it or not |
 | Program icon | the pyRIS logo, for every window and the taskbar: `theme.set_program_icon`, picture in `gui/logo/pyris.ico` (its small sizes are drawn with fewer, thicker lines). The logo for documents is in `docs/logo/` |
+| Opening and closing film | the logo as an iris (`gui/iris.py`, about 1.3 s): its lines are straight, stiff blades, each on a pin on a ring. Before the first window they swing aside from the closed pupil until they are the logo, while the ring turns counter-clockwise; after the shutdown checklist has been closed the same film runs backwards, clockwise. Not when only the profile is changed. A click ends it. No device is open while it plays. The guidelines (5.6) want no animations: this is the only one, a deliberate exception (2026-12-24) |
 | Pages | `PageList` (eight pages) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 
@@ -370,12 +412,26 @@ do not apply to the mode are hidden. Long texts end in an ellipsis with the whol
 The timing diagram gives way first when height is short (`_SettingsColumn`, 130 down to 72 px) and is
 hidden while the schedule is refused. Below about 940 px window height the column can still scroll.
 
-Pages (gui/main_window.py): Acquire, Opto stimulation, Calibration, Optics, Session
+Panels that several windows have are one class with one title: the list of recordings (gui/recording_list.py: Recordings page, Playback,
+auxiliary recorder; each shows the columns it knows, and `part_kind` keeps the names under which profiles store detached windows), the log
+(gui/log_panel.py) and the row for a folder (`theme.folder_row`). Playback shows when a file was written ("Saved"), not when the recording
+started: only the folder is read for its list. Every table is set up by `tables.set_up` (gui/tables.py): no grid, text under its
+header, numbers at the right; rows are numbered only where messages name them by number.
+
+Pages (gui/main_window.py): Acquire, Opto stimulation, Calibration, Optics, Recordings
 (gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The
-intensity strip, channel checkboxes and Snapshot on Acquire use only the preview frames the
-display already gets; they never touch the camera queues or the files. Engine messages carry a
-level (INFO, WARN, ERROR) for the Devices log. Session details (`session_info`) go into
-`_acq.json` under `session`. Settings writes changed sections to `settings.yaml` of the setup, merged
+intensity strip and Snapshot on Acquire use only the preview frames the
+display already gets; they never touch the camera queues or the files.
+The channel ticks set `Engine.unsaved` (suffixes), which `start_recording` reads once. The board runs the same plan whatever is
+ticked. A camera of which nothing is saved (`job["shown"]`) runs as in the live view until the recording ends, and an error of it does
+not end the recording. A multiplexed camera with one unsaved channel writes the frames of the others (`record["saved"]`); the counters of
+all its frames are still checked for losses. `_acq.json` names what was not saved in `channels_not_recorded`. No channel ticked: refused. Engine messages carry a
+level (INFO, WARN, ERROR) for the Devices log. The mouse ID of the Acquire page goes into
+`_acq.json` under `session`; it is empty at every start. Experimenter, project, experiment, state and notes (`session_info`) go there
+too when `display.session_details` is on; off (the default), the form and the note field are hidden, what was entered stays in the
+settings but is not saved with recordings, and the experimenter is the name of the open user profile (also in the stack ID files and
+the logs of PSF and laser power). Which mouse a stack ID belongs to is kept by ExpLog, not by pyRIS. A `_rois.json` whose mouse is missing or not the chosen one is loaded only after a warning; without a
+mouse ID it never offers the other recordings of its day, because they could be of another animal. Settings writes changed sections to `settings.yaml` of the setup, merged
 after `rig.yaml` and before `session.yaml` in `load_config`; device sections take effect
 after a restart because devices are opened at start.
 
@@ -411,6 +467,21 @@ after a restart because devices are opened at start.
   - Several setups in one window end at the same time, each with its own list.
   - The panel says what the devices have reported. It does not measure light: an LED switched to CW by hand is not seen, for example.
   - Every engine has `shutdown(checklist)`; its steps go through `Checklist.work`.
+- **Startup checklist** (`engine/startup.py`, `gui/startup_panel.py`). After a setup and a profile were opened, also when only the
+  profile is changed, the same kind of panel shows that every device is there and every output in its start state. Widefield: line
+  assignments, lights, shutters and board, LED drivers (TTL mode at their set current), opto laser off, each camera. Two-photon: scanner
+  (shutter closed, galvo parked, resonance off), imaging laser shutter, laser power 0, PMTs off, opto laser off, digitizer, stage.
+  Auxiliary recorder: its board; it has no outputs.
+  - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
+    for that (60 s at most), switch off once more and take only a confirmed answer as done.
+  - It never moves a stage, never homes anything and never opens a shutter. The check itself sends nothing to the stage;
+    its position is read all the time, as before.
+  - The gain of the PMTs goes to the start value of the profile (`default_percent`), as before; the PMTs stay off.
+  - An opto laser on the auxiliary board is grey ("Not used"): pyRIS does not connect to it.
+  - The main window takes no clicks until the check is over; "Stop checking" goes on without it. If a step failed the panel stays, and the
+    main window can be used beside it: Connect all on its Devices page tries the missing devices again (auxiliary recorder: Connect).
+  - Closing the program ends the check first, so that two checklists never switch the same devices.
+  - Every engine has `startup(checklist)` from `StartsUp`; it gives `_startup_steps()`.
 - The board process ending, or a camera that gets no frames for 3 s, is reported during the run, not after it.
 - Windows does not go to sleep during a recording.
 
@@ -430,7 +501,7 @@ after a restart because devices are opened at start.
 8. Exposure outputs: the PFI wiring from each camera's SMA #4, that `configureHWIO_4_statusExpos`
    works with the rig's firmware, and whether counter sample 0 is board tick 0 or 1
    (`NiBoard._hw_play`).
-9. Recording trigger: that the auxiliary program sees the 10 ms drop between files (otherwise raise
+9. pyRIS start trigger out: that the auxiliary program sees the 10 ms drop between files (otherwise raise
    `board.recording_trigger_gap_ms`).
 10. Without opto: digital outputs on their own clock (needs a board whose port0 is hardware timed, M or X series).
 11. Test outputs on the Devices page: go through all of them once with a scope or by eye. A camera trigger switched by
@@ -440,6 +511,9 @@ after a restart because devices are opened at start.
     PyVCAM reports while it waits for a trigger (`drivers/camera/photometrics.py`).
 13. pco.panda: its name as the camera gives it, trigger delay, shortest time between triggers for small regions.
 14. NI boards on USB: that `do_max_rate` is given, and that streaming on four of them at once has no underflow.
+15. Cameras that run at their own rate, with an oscilloscope on the exposure output and the LED line: the LED goes on after the readout and
+    off before the exposure of the first row ends; it keeps its state between the bursts and at the start; no pulse comes out of the camera
+    before its first exposure; the first image has the number 1; the frame period that the pco says is the one on the oscilloscope.
 
 ## Live view during a recording, and playback
 
@@ -461,11 +535,15 @@ after a restart because devices are opened at start.
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
-- Image contrast starts at 0 to 65,535 counts (the largest value of the 16-bit camera), with the histogram over
-  that whole range. It lies in a 92 px strip under the image; colour, Full range and Auto contrast are
-  stacked to its right in a column of the same height. In the overview of several units it is a vertical column to the
+- Images start with Auto contrast on and the histogram over all possible values (ΔF/F images with fixed limits, see below).
+  The histogram lies in a 92 px strip under the image; colour, Full range and Auto contrast are stacked to its right in a
+  column of the same height. In the overview of several units it is a vertical column to the
   right of the image (`ImagePanel(vertical_lut=True)`), so that the low tiles keep their height for the image.
-  "Auto contrast" or dragging the histogram handles narrows both; "Full range" goes back.
+  The histogram shows all possible values (counts 0 to 65,535, two-photon -4,000 to 32,767, ΔF/F 0 to 3), or with the zoom
+  button the part around the limits. Its bins are fixed, so that the curve does not jump from frame to frame.
+- "Auto contrast": 0.5 and 99.8 percentile of the image, averaged over about 0.5 s; the image always has these limits. Those drawn in the
+  histogram stay until they are off by more than 8 % of its present axis, then they glide there (`_Follower` in `gui/image_panel.py`).
+  They do not move while the mouse is on one of them; dragging one switches Auto contrast off. "Full range" goes back.
 - Playback opens with the ΔF/F traces; "Traces" also offers the mean, or both.
 - ΔF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.
@@ -477,8 +555,7 @@ after a restart because devices are opened at start.
   1.1 and are kept apart from those of the counts.
 - Gamma: the curve over the histogram is the brightness between black and white, `((v - lo) / (hi - lo)) ^ gamma`; its
   handle sets 0.1 to 5, a double click goes back to 1. Display only: files, snapshots and traces keep the counts.
-- `camera_folders` gives each camera its own folder for movies, .wii and _frames.csv ("" = the save folder);
-  _acq.json, stimulation and calibration files stay in the save folder, and _acq.json lists every movie's path.
+- `camera_folders` gives each camera its own folder for movies and .wii ("" = the save folder); `_acq.json` lists every movie's path.
   Free space is checked per drive. Playback puts the channels together again.
 - Channel colours: `display.channel_colors` (default ch525 green, ch610 red; other names from the wavelength in
   them, else grey), black to that colour, also in the bar under the histogram. One choice for every page. Files
@@ -494,7 +571,8 @@ after a restart because devices are opened at start.
   the planned recording does not fit.
 - Playback ROIs: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
-  follows the even-odd rule.
+  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Acquire page; place and size of the selected ROI are the
+  tooltip of its name. Save writes a file of its own and never adds a saved location.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
 
@@ -506,6 +584,20 @@ after a restart because devices are opened at start.
 - An error that no code expected goes to the log and the problem strip of every open window (`tell_unexpected_errors` in
   `gui/base_window.py`), because a program that is not started from a console shows it nowhere else. The program goes on.
 - An empty save folder is refused at Record: it would be the folder of the program.
+
+## Log file and command line (engine/journal.py, engine/words.py, gui/actions.py)
+
+- Each start of the program writes one file, `logs/pyris_<date>_<time>_<process>.log` in the pyRIS folder (not in git), in every mode.
+  A file goes on in a next one at 20 MB; files over 90 days, or beyond 500 MB together, are deleted at the start.
+- Kinds of lines: ACTION (pressed, chosen, typed), COMMAND, then DONE or REFUSED (a method of an engine that a window or a job calls, with
+  the result or the error), DEVICE (what is sent to the board, a camera or a driver), CHECK (steps of the checklist), INFO, WARN and ERROR
+  (messages of the engines), TRACE (an error that no code expected).
+- Command line: with `--debug` the lines of the file, else one in short words per command (`words.py`) and the messages.
+- `@commands(but=...)` on a class writes all its public methods, new ones too. A method that only answers, or that a timer calls, goes into
+  `but`. Put a new command into `words.WORDS`; without that it is shown by its name.
+- The same command again within half a second (a slider) leaves only the last one. Nothing is written per frame.
+- The caller only puts a line into a queue. A thread each writes the file and the command line, so that neither a slow disk nor a Windows
+  command line in which text is marked holds up the program. The camera and scan processes write no log; their messages come from the engine.
 
 ## User profiles
 
@@ -606,6 +698,10 @@ no line pulse. The beam must not stand on one line of the sample, so the shutter
 frames of the first `digitizer.dark_ms` (rig4: 100 ms, in whole rounds of layers) are neither shown nor saved nor counted; the opto pulses are
 moved by as many lines, so that their times count from the first frame of the file. (Iris opens the shutter 1.5 s after the start.) How to shorten the 1.9 s is open: a smaller `startup_delay`, or a card that runs on between scans.
 
+**Full field only.** With `scan.regions: false` (rig2-2p and rig4-2p) `make_plan` gives the full field whatever `acquisition.roi` says, so an old
+region in a user profile has no effect, and the Acquire page has no Region panel. Everything below about regions holds for
+`scan.regions: true`. ROIs drawn for the traces, and playback of older recordings of a region, do not depend on it.
+
 **Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
 program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
 `pyris.flyback_lines` are shown whole. The galvo follows its voltage late (rig4: 4 lines), so the voltage of every line is given `scanner.galvo_delay_lines`
@@ -616,6 +712,11 @@ full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 li
 the overlay of the reference; a smaller region keeps the same proportions (`ScanPlan.aspect`, `ImagePanel.set_aspect`). It is
 only how it looks: files, snapshots and ROI coordinates stay in pixels. A circle is drawn round on the screen, so in pixels it is
 wider than high (`Region.aspect`).
+
+**Channels that are recorded.** The ticks above the images set `TwoPhotonEngine.saved_channels`. `start_recording` copies it into the job, so all
+files of a recording have the same channels; the digitizer always reads all, and `Writer` writes those of `part["channels"]`. A channel
+without the tick is shown with words above its image (`ImagePanel.set_mark`), side by side with the others also if *Overlay* is on, without the last frame, its histogram and the traces once no new ones come (`_clear_unsaved`), and has no `.bin`, no `.ini` and no reference image; `_acq.json` names it in
+`channels_not_recorded`. *Find reference* then compares only the channels that the reference has. No channel ticked: refused.
 
 **Flip of the view.** `display.flip_x` and `flip_y` (Settings, Image view) mirror how the images of all PMTs are shown, for a microscope whose
 image comes out mirrored. Both PMTs flip together, as they come from the same scan. It is done in the view alone (`ImagePanel.set_flip` turns the
@@ -690,7 +791,10 @@ while the resonant scanner turns round.
   starts; therefore it turns the resonant scanner on. The monitor is lit when the program closes. If it fails during a recording, the
   recording goes on, with a message.
 - *Dark* keeps the monitor dark all the time. Mode and times are in `at_start.monitor_flicker` of `_acq.json`, later changes in `changes`.
-- Not together with opto pulses: an X series board has one timing engine for digital outputs, and `PulseOutput` uses it.
+- **Second line** (`flicker.second_line`), as `monitor.flickerer.DO2` of Iris: it flickers with the monitor and goes on when the monitor is *Dark*, so
+  that a gate behind it keeps the light of the opto laser out of the pixels when the auxiliary computer gives the pulses (`opto_from: aux`). The gate works
+  only while *Flicker* or *Dark* is on: with the monitor lit all the time the line is high. *Dark* then needs the resonant scanner as well.
+- Not together with opto pulses of pyRIS: an X series board has one timing engine for digital outputs, and `PulseOutput` uses it.
 
 **A scan head for the opto laser** (`hardware.opto_scan_head`, none now). Without it the laser lights the whole field and an event with
 targets is refused. With it the page has the targets of the widefield setups, on the two-photon image or made from the ROIs, in pixels
@@ -729,8 +833,11 @@ in a row. The filters of the example set-up are not those of the microscopes.
 every PMT its own (`settings.check_channels`), or two files would have the same name.
 
 **Files** (`binfile.py`). `.bin`: two int16 (lines, pixels), then the frames as int16, little endian, line by line; one file per
-channel, piezo layers in turn. `.ini`: the keys of the present program, plus `pyris.*`. A lost frame is written as a blank one
-and listed in `_frames.csv`. `_acq.json` has all settings, which frames were recorded at which depth, and every change of power
+channel, piezo layers in turn. `.ini`: the keys of the present program, plus `pyris.*`, then the
+settings of the scan as a block `pyris.scan.*` (`binfile.scan_block`). It has no `[section]` line, because `readini.m` stops at a line without `=`;
+what was there before is unchanged. A lost frame is written as a blank one, noted at once in a temporary file in `lost_frames_folder`, and
+listed in `_frames.csv` when the file is complete; then the temporary file is deleted, also if there was none. If the acquisition process ends
+unexpectedly, the engine makes `_frames.csv` from it. After a recording with lost frames a window warns of it, without holding up the next one. `_acq.json` has all settings, which frames were recorded at which depth, and every change of power
 or gain. `_rois.json` has the ROIs in pixels of the full field, the position of the stage and its saved locations; `_ref_*.png` are
 the mean of the file (z series: of its middle depth), 16 bit, negative values 0.
 
@@ -738,7 +845,20 @@ the mean of the file (z series: of its middle depth), 16 bit, negative values 0.
 (`engine.go_to`, `stage.moves`); the rotation moves only with its own arrows, and coarse z only at the microscope:
 the window shows it but has no button for it. A place that was saved with another rotation (by more
 than 0.5 degrees) is refused. A way goes up first, then sideways, then down, and
-always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um`: refused.
+always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um` (x, y: `max_goto_xy_um`): refused.
+
+**The control box moves the same stage** (`devices.Stage`). Every reading is compared with what pyRIS ordered: an axis stays where it rests or on
+its way to the target, within `stage.unexpected_um`. If two readings in a row say otherwise, or a move does not arrive in `timeout_s`, the stage is
+stopped and left to the box: pyRIS moves nothing until *Take control*, which is refused while the stage moves. *Leave to box* does the same by
+hand. Jobs and z series that are under way end with an error. Stop goes before everything that waits, drops the moves that wait, and has to be
+confirmed by the controller (three tries). All this lowers the risk; it cannot rule out a collision. The commands of the MCM5000 have no
+checksum, so two senders on one serial line can garble a move into another valid one. So as long as `stage.shared_line` is
+not `false`, moving the stage with pyRIS is locked (`devices.locked`), and that is how every setup starts. It is one lock for everything that moves the stage
+(arrows, *Go to*, *Move there*, *Calibrate*, a search in depth, z series, recordings at several locations): their buttons are grey and say on hover to use only
+the physical controller, and the engine and the device refuse too. A real stage is not even opened, because asking for the position is sending as well; it
+then gives no positions. The simulated stage shows them. What moves nothing still works: *Set origin*, the relative z, *Compare*, and *Measure shift* in x and y.
+Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a window that says why it is dangerous, for the next start; taking the tick away
+stops and locks the stage at once. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
 
 **Finding a reference again** (`register.py`, `finder.py`).
 
@@ -747,7 +867,9 @@ always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um`: 
    stage at which it was measured, and holds only there.
 2. Depth: mean images every 3 µm over the chosen range, then every 1 µm around the best one. The similarity is the normalised
    cross-correlation of what overlaps, over all shifts and angles from -10 to 10 degrees, after taking away the slow
-   background. A parabola through the best five depths gives z.
+   background. A parabola through the best five depths gives z. For the last step the similarity is divided by the square root of how alike the even and
+   the odd frames of that depth are (`register.likeness`): noise lowers a correlation, and a depth with dimmer or fewer cells has more of it.
+   Without this the result was up to 3 µm beside the true depth (#65).
 3. Shift and angle at that depth: least squares at full size, for fractions of a pixel. The even and the odd frames are measured
    apart as well; half their difference is shown as the error (tooltip). This is the effect of noise only.
 4. The result counts only if it is at least 1.4 times as good as any other place. Otherwise nothing is suggested. If the best depth
@@ -756,8 +878,64 @@ always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um`: 
 
 The other places of the file are turned by the angle around the reference and shifted with it. An angle that is wrong by 0.1
 degree is 1.7 µm at 1 mm, and a tilt of the tissue is not corrected: measure again at the new place with its own reference.
-On simulated tissue x and y are right to about 0.2 µm and z to about 0.6 µm (`tests/test_twophoton_*.py`). In a mouse it depends
-on movement, brightness and how much the cells have changed; this has not been tested.
+On simulated tissue x and y are right to about 0.2 µm and z to within 0.7 µm (6 places, 4 runs each; before the noise was taken into account 1.8 µm).
+The error in the tooltip is smaller, because it knows only the noise and not the activity of the cells.
+In a mouse it also depends on movement, brightness and how much the cells have changed; this has not been tested.
+
+**Any saved location as the reference.** *Compare* (Saved locations) takes the image of the selected location: the origin or another place of the mouse,
+or a recording in the list of the loaded file. Neither the stage nor the drawn ROIs change. A location that was saved without a mouse has no image. With *Check
+after Go to* the comparison starts by itself on arrival; not if the way ended elsewhere.
+
+- *Values*: always the change from the present position of the stage to the best match, so they get smaller on the way there. The sign is that of the
+  position on the Stage panel; the word beside it (right, down, deeper) is the arrow button that does it, also in a flipped view. The direction comes from
+  *Calibrate*, so it does not matter which way an axis counts. The turn of the tissue is shown and never corrected.
+- *Saved locations stay* when one of them is checked. They move with a measurement only while they are held back, after the mouse was mounted again. If a
+  check shows that the mouse has slipped: *Move there*, then *Here it is* moves all of them.
+- *Preview*: the panel shows the reference alone and with the live image over it. *Lay over live image* does the same in the large images. Every
+  channel keeps its colour and the reference gets the opposite one (magenta over green, cyan over red), so that it is white where they agree; for grey, magma and
+  pale or dark colours it is magenta over green. The channels are side by side meanwhile. It works while the stage is moved by hand. Display only.
+
+**Places of a mouse** (`engine/mousefolder.py`, `mouse.py`, `irislist.py`, `gui/twophoton/mouse_panel.py`). Origin, saved locations, drawn ROIs and
+reference images belong to the mouse, not to the setup. With a mouse ID in the *Mouse* field of the Acquire page they come from the folder of
+the mouse and are saved there. Without one everything is as before: the locations are those of the setup, in its `stage.yaml`. The field is empty
+at every start, so that no mouse is taken over from the last user.
+
+```
+<mouse_folder>/<user>/<mouse>/pyRIS/          what is beside pyRIS/ belongs to other programs and is never changed
+    20261224_101500_rig2-2p_rois.json         all places, the origin is the first. One file per session, the newest one counts
+    stage_rig2-2p.yaml                        of this setup: position of the origin as its controller counts, calibration, kept z
+    images/20261224_101502_rig2-2p_V1_ch525.png   16 bit, never written over
+```
+
+- *One file per session*: the first change after the mouse was opened makes a new file, later changes of that session rewrite it. Nothing
+  of an earlier session changes, so each of these files says how it was then.
+- *A place* is so many µm from the origin (z: fine + coarse, one number), with its drawn ROIs, its images of all channels, its settings for a
+  recording, the angle of its images (`turned`) and `site_id`, the first stack ID recorded there. It has no positions of a controller: these are only in
+  `stage_<setup>.yaml`, which is why every setup has its own.
+- *Mounted again*: all positions are off by the same shift and turn. Go to, kept z, new places and recording at several locations are refused until one
+  place was found, with *Measure shift*, *Here it is*, or *Not moved* if the mouse was not taken out. Then all places move with it (`MousePlaces.found`).
+  *Set origin* asks in this state whether this is the old origin (all places move with it) or a new one (the list begins again).
+- *Another setup*: ways are converted with the calibrations of both (`between`), ROIs and images are scaled to its pixels (`rescaled`). So it has to be
+  calibrated first. This assumes that no setup shows the tissue as a mirror image of the other. Power and gain are not taken over.
+- *Images*: a place is saved with the image on screen (its average), so Live has to run. *Save* beside the ROIs changes the place at which the stage is
+  (within 5 µm), or makes a new one.
+
+*Whose mouse?* The folder says it: the user in whose folder there is one with this ID. Only for a new mouse pyRIS asks before it makes the folder,
+which also catches typing errors. The ID begins with the first and the fifth letter of the user name. One user with these initials: suggested. Several:
+nobody is preselected, and the last mouse of each is shown to tell them apart. None: the name of a new user can be typed; its letters have to fit. If
+two users have a folder of the same mouse, it asks which one is meant.
+
+*Server and this computer.* Every save goes to `mouse_folder_local` first; a thread copies it to `mouse_folder`, the images before the file that names
+them. Nothing waits for the server, and a recording never does. If it does not answer, the panel says so and the files are copied later, also after a
+restart. Files that were not used for `mouse_folder_keep_days` (30) are deleted on this computer, but only if the server has them with the same content,
+and never those of the mouse that is open. `mouse_folder` itself is never made: a wrong path would look like an empty lab. Simulated devices use
+`test_mouse_folder`. If another setup saves the same mouse meanwhile, the panel says so; both files stay.
+
+*Lists of Iris.* A mouse without places of pyRIS, but with lists of the POI navigator in its folder, can start with the newest one. Only the absolute
+positions are used: the relative ones of a row count from an origin that may have been set later. Its images have one
+channel. *Measure shift* compares it with the first PMT; this was not tried with a real image of Iris. If nothing is found, find the first
+place by eye, then *Here it is*. Whether x, y and z count in the same direction in both programs is a setting (`iris`), empty until somebody
+compared them; until then no list is read.
 
 **Several locations** (`tour.py`, `gui/twophoton/tour_panel.py`). Each saved location has a `record` in `stage.yaml`: whether it is ticked, the
 kind of recording, duration or depths, laser power and gains. A new location gets the settings of the Acquire page; if its depth lies outside
@@ -860,6 +1038,8 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
 - **Way of the data**: the board samples on its own clock into the memory of its driver (`buffer_s`, 60 s) → reader thread → queue (30 s) →
   writer thread, which cuts and writes → finisher thread, which closes, names and describes the file. Unread samples are never overwritten: the
   driver reports an error, listening ends, and what was read before is saved. The display has its own copy.
+- **Trigger channel**: the window calls it "pyRIS start trigger in". Its name in the `.ach` file stays (`shutter`): the analysis programs of the
+  lab look for the channel by that name.
 - **Cutting** (`splitter.py`) counts samples only, no clock of the computer. First sample: `rise - pre`, last one: `fall + post - 1`. If the signal
   rises again within `post`, both recordings get all their samples and overlap.
 - **Names** (`follower.py`): written as `aux_<date>_<time>.lvd` and renamed at the end; never over an existing file. The n-th rise of a
@@ -890,6 +1070,7 @@ ported.
   auxiliary recorder reads it when a recording starts and when it has ended. The later values have the names of LabVIEW, those that were
   different at the start are in `pyris.at_start.` lines. A file older than 5 s is not used, with a warning in the log. Simulated programs
   use a file of their own.
+- **Starting** works through the checklist (`engine/startup.py`): the sensor is there, the board is there and its outputs are at 0 V.
 - **Closing** works through the checklist (`engine/shutdown.py`): outputs, settings for the recorder, sensor, board. It says so if the outputs
   could not be set to 0 V.
 - **One board, two programs**: each has its own tasks and closes only those. The device is never reset.

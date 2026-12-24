@@ -1,4 +1,4 @@
-"""The checklist that an engine works through when the program closes. No Qt in here.
+"""The checklist that an engine works through when the program closes, and when it starts (startup.py). No Qt in here.
 
 Every step is done, also after one that failed: switching off must not end halfway. A step is only "done" when the device
 or process has confirmed it, so its function raises with words that say what is wrong and what to check.
@@ -10,7 +10,10 @@ engine, and its state is set last.
 from __future__ import annotations
 
 import re
+import threading
 import time
+
+from . import journal
 
 WAITING, RUNNING, DONE, FAILED, UNUSED = "waiting", "running", "done", "failed", "not used"
 
@@ -29,14 +32,17 @@ class Checklist:
         self.title = title
         self.restart = restart  # the program goes on with another profile: long work may go on behind it
         self.items: list[Item] = []
+        self.stopped = threading.Event()  # what has not begun yet is left out
 
     def work(self, *steps) -> None:
         """steps: (name, function of the item). What the function returns is shown; it may set item.text meanwhile."""
         items = [Item(name) for name, _ in steps]
         self.items = self.items + items  # all are seen from the start
-        for item, (_, do) in zip(items, steps):
+        for item, (name, do) in zip(items, steps):
             item.state = RUNNING
             try:
+                if self.stopped.is_set():
+                    raise NotUsed("Not checked")
                 text, state = do(item) or "", DONE
             except NotUsed as why:
                 text, state = str(why), UNUSED
@@ -44,6 +50,7 @@ class Checklist:
                 text, state = str(error) or type(error).__name__, FAILED
             item.text = text
             item.state = state
+            journal.write("ERROR" if state == FAILED else "CHECK", f"Checklist, {name}: {state}" + (f": {text}" if text else ""))
 
     def add_failure(self, name: str, text: str) -> None:
         item = Item(name)

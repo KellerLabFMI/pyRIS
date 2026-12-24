@@ -13,7 +13,7 @@ from pyris.engine.twophoton.acquisition import depths, plan_acquisition
 from pyris.engine.twophoton.binfile import BinReader, BinWriter, ini_values, read_ini, write_ini
 from pyris.engine.twophoton.devices import WORLD, check_power, turn_lines
 from pyris.engine.twophoton.finder import Anchor
-from pyris.engine.twophoton.register import Picture, best_depth, find, move_for
+from pyris.engine.twophoton.register import Match, Picture, best_depth, find, likeness, move_for
 from pyris.engine.twophoton.rois import LiveTraces, load_rois, save_rois
 from pyris.engine.twophoton.scan import line_shift, make_plan, snap_roi, waveforms
 from pyris.engine.twophoton.settings import TWOPHOTON
@@ -222,6 +222,12 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     cfg["stage"]["axes"]["x"].update(motor=1, counts=2.0, min=-500, max=500)
     cfg["stage"]["axes"]["z_fine"].update(motor=3, counts=25.6, invert=True, min=-500, max=500)
     cfg["hardware"]["stage"] = "mcm5000"
+    for shared, why in ((None, "shared_line"), (True, "same serial line")):
+        cfg["stage"]["shared_line"] = shared
+        with pytest.raises(RuntimeError, match=why):
+            drivers.connect(cfg, "stage")
+    assert not sent
+    cfg["stage"]["shared_line"] = False
     stage = drivers.connect(cfg, "stage")[0]
     assert stage.axes == ("x", "z_fine") and stage.position() == {"x": 0, "z_fine": -100}
     stage.move_to({"x": 10.0, "z_fine": 50.0})
@@ -230,6 +236,25 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     with pytest.raises(ValueError):
         stage.move_to({"x": 10.0, "z_fine": 501.0})
     assert len(sent) == n  # refused before anything moved
+    assert not any(c[2] in "Zz" for c in sent)  # never home, which goes through the whole travel, and never a new zero
+
+    # Stop has to be confirmed
+    stage.stop()
+    lost = [2]
+    ask = stage._ask
+
+    def bad_line(axis, command):
+        if command == "TR" and lost[0]:
+            lost[0] -= 1
+            return ""
+        return ask(axis, command)
+    monkeypatch.setattr(stage, "_ask", bad_line)
+    stage.stop()  # the third time it came through
+    lost[0] = 1000
+    with pytest.raises(RuntimeError, match="did not confirm Stop"):
+        stage.stop()
+    stage.release("Test.")
+    assert "did not confirm Stop" in stage.released
 
 
 # ---------------------------------------------------------------------- files
@@ -369,7 +394,30 @@ def test_shift_and_turn_are_measured_to_a_fraction_of_a_pixel(cfg):
             assert np.allclose(move_for(got.shift, m), [-dx, -dy], atol=0.25)  # µm
     small = tissue({**copy.deepcopy(cfg)}, 20, first=900, x=110, y=50, z_fine=150)
     part = Picture(small.images[:, 100:250, 200:500], 200, 114)  # another imaging region
-    assert np.allclose(move_for(find(ref, part, m).shift, m), [-10, 0], atol=0.2)
+    assert np.allclose(move_for(find(ref, part, m).shift, m), [-10, 0], atol=0.35)  # few cells: 0.1 µm of noise
+
+
+@pytest.mark.parametrize("mirror", [(1, 1), (-1, 1), (1, -1), (-1, -1)])
+def test_suggested_move_leads_to_the_reference_whichever_way_the_axes_count(cfg, mirror):
+    """An axis that counts the other way moves the image the other way, which Calibrate has measured."""
+    ref, now = tissue(cfg, 40, x=100, y=50, z_fine=150), tissue(cfg, 20, x=112, y=43, z_fine=150)
+    across, down = (slice(None, None, k) for k in mirror)
+    ref, now = (Picture(p.images[:, down, across], p.x0, p.y0) for p in (ref, now))  # as if the stage moved it the other way
+    m = np.array([[-2.0, 0.0], [0.0, -1 / 0.75]]) * np.array(mirror)[:, None]
+    assert np.allclose(move_for(find(ref, now, m).shift, m), [-12, 7], atol=0.25)
+
+
+@pytest.mark.parametrize("at", [(100, 50, 150), (250, -60, 165), (-200, 130, 200)])
+def test_depth_is_not_pulled_to_where_the_images_have_less_noise(cfg, at):
+    """Issue 65: up to 3 µm at the second place."""
+    x, y, z = at
+    ref, here = tissue(cfg, 40, x=x, y=y, z_fine=z), Match(np.zeros(2), 0.0, 1.0, 1.0, 9.0)
+    zs, scores = z + np.arange(-6, 7) + 0.3, []
+    for k, d in enumerate(zs):
+        halves = [tissue(cfg, 8, first=5000 + 40 * k + 10 * h, x=x, y=y, z_fine=d) for h in (0, 1)]
+        scores.append(np.mean(likeness(ref, *halves, here)))
+    found, inside = best_depth(zs, scores)
+    assert inside and abs(found - z) < 1.0
 
 
 @pytest.mark.parametrize("at", [dict(x=500, y=350, z_fine=150), dict(x=100, y=50, z_fine=210), dict(x=100, y=50, z_fine=150, power=0)])
@@ -460,3 +508,11 @@ def test_optics_file_of_a_two_photon_setup(cfg, tmp_path):
     optics["microscopes"][0]["name"] = optics["current"] = "Rig 2"
     om.save_optics(cfg, optics)
     assert om.load_optics(cfg) == optics
+
+
+def test_reference_has_the_colour_that_gives_white_with_the_channel():
+    from pyris.gui import theme
+    assert theme.over_colors("green") == ("green", "magenta") and theme.over_colors("red") == ("red", "cyan")
+    assert theme.over_colors("blue") == ("blue", "yellow") and theme.over_colors("#ff8800") == ("#ff8800", "#0077ff")
+    for name in ("grey", "magma", "#ffffff", "#202020"):
+        assert theme.over_colors(name) == ("green", "magenta")

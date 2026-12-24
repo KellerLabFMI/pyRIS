@@ -5,17 +5,24 @@
   move        makes the suggested move, then measures x and y once more: what is left is shown
   places      the other places of that file, counted from where its reference is now
 
+The reference is that of a loaded file, or of any saved place of a mouse. What is suggested is always a change of the present
+position of the stage. A measurement moves the saved places of a mouse only while it is not known where they are (after the mouse was
+mounted again). Later it is a check and changes nothing; `here_it_is` moves them.
+
 Nothing is moved by `measure` in the end: the stage returns to where it was. The mechanics of a stage have play, so
 the last part of every move here comes from the same side.
 """
 
 from __future__ import annotations
 
+import datetime
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
+from ..files import records_folder, records_of_day
+from ..journal import commands
 from .register import ANGLES, Comparer, Match, Picture, best_depth, move_for, turned
 from .rois import load_rois
 from .stage import Location, depth
@@ -34,6 +41,7 @@ class Suggestion:
     edge: str = ""  # "above" or "below": the best depth was the first or the last one
     depths: list = field(default_factory=list)  # [z, similarity]
     remaining: bool = False  # measured after a move: this is what is left
+    places_moved: bool = False  # the saved places were moved with it
 
     @property
     def sure(self) -> bool:
@@ -60,6 +68,7 @@ def deeper(record: dict, by: float) -> dict:
     return {**record, **{k: record[k] + by for k in ("start_um", "stop_um") if record.get(k) is not None}}
 
 
+@commands(name="finder", but=("places", "to_go", "um_per_px"))
 class Finder(StageJob):
     TITLE = "Finding the reference"
 
@@ -69,27 +78,32 @@ class Finder(StageJob):
         self.anchor: Anchor | None = None
         self.file: dict | None = None  # of the reference: load_rois, with "path"
         self._others: list = []
+        self._before: Suggestion | None = None  # the measurement before this one
 
     # ------------------------------------------------------------------ reference
     def set_file(self, path, found: dict) -> None:
         self.cancel()
         self.file = {**found, "path": Path(path)}
         self.result, self.error = None, ""
-        if self.anchor is not None and self.anchor.key != self._key(found):
-            self.anchor = None  # another mouse or day
+        if self.anchor is not None and (not self._key(found)[0] or self.anchor.key != self._key(found) or found.get("place") is not None):
+            self.anchor = None  # another mouse or day, or nobody knows which mouse
         self._others = self._other_files()
 
     @staticmethod
     def _key(found) -> tuple:
         return found["stage"].get("mouse", ""), found["saved"][:10]
 
+    def _reference_channels(self) -> list[int]:
+        """Numbers of the channels with a reference image; a channel that was not recorded has none."""
+        return [k for k, s in enumerate(self.e.channels) if self.file and self.file["images"].get(s)]
+
     @property
     def reference(self) -> Picture | None:
-        """All channels of the layer on screen."""
-        f = self.file
-        if f is None or not all(f["images"].get(s) for s in self.e.channels):
+        """The recorded channels of the layer on screen."""
+        f, channels = self.file, self._reference_channels()
+        if not channels:
             return None
-        stacks = [f["images"][s] for s in self.e.channels]
+        stacks = [f["images"][self.e.channels[k]] for k in channels]
         layer = min(self.e.layer, len(stacks[0]) - 1)
         return Picture.of([s[layer] for s in stacks], f["roi"])
 
@@ -107,9 +121,14 @@ class Finder(StageJob):
 
     # ------------------------------------------------------------------ places of the file
     def _other_files(self) -> list:
-        """Other recordings of the same mouse and day in the same folder. (name, position)"""
+        """Other recordings of the same mouse and day, in the same folder or in records_folder. `kept` says which file: it has a reference image."""
+        if self.file.get("place") is not None or not self._key(self.file)[0]:
+            return []  # without a mouse ID they could be of any mouse
         path, out = self.file["path"], []
-        for p in sorted(path.parent.glob("*_rois.json")):
+        found = set(records_of_day(records_folder(self.e.cfg), datetime.date.fromisoformat(self.file["saved"][:10]), "*_rois.json"))
+        if not path.is_relative_to(records_folder(self.e.cfg)):  # from before, beside its recording
+            found |= set(path.parent.glob("*_rois.json"))
+        for p in sorted(found, key=lambda p: p.name):
             if p == path or len(out) >= 200:
                 continue
             try:
@@ -117,18 +136,18 @@ class Finder(StageJob):
             except ValueError:
                 continue
             if self._key(d) == self._key(self.file) and d["stage"].get("position"):
-                out.append((p.name.removesuffix("_rois.json"), d["stage"]["position"], d["saved"][:16]))
+                out.append(Location(p.name.removesuffix("_rois.json"), d["stage"]["position"], d["saved"][:16], kept={"file": p}))
         return out
 
     def places(self) -> list[Location]:
         """Everything that was saved with the loaded file. Where it is now, once the reference was found; as saved before."""
         f = self.file
-        if f is None or not f["stage"].get("position"):
-            return []
+        if f is None or not f["stage"].get("position") or f.get("place") is not None:
+            return []  # the places of a mouse are the saved locations themselves
         at = f["stage"]["position"]
-        out = [Location(f["path"].name.removesuffix("_rois.json"), at, f["saved"][:16])]
+        out = [Location(f["path"].name.removesuffix("_rois.json"), at, f["saved"][:16], kept={"file": f["path"]})]
         out += [Location(d["name"], d["at"], d.get("saved", ""), d.get("mouse", ""), None, d.get("record") or {}) for d in f["stage"].get("locations") or []]
-        out += [Location(*x) for x in self._others]
+        out += self._others
         m = f["stage"].get("px_per_um") or (None if self.px_per_um is None else self.px_per_um.tolist())
         if m is not None and "x" in at and "y" in at:
             middle = (np.array(f["full"], float) - 1) / 2
@@ -137,7 +156,7 @@ class Finder(StageJob):
                 out.append(Location(f"ROI {r.name}", {**at, "x": at["x"] + float(x), "y": at["y"] + float(y)}, f["saved"][:16]))
         if self.anchor is None:
             return out
-        return [Location(p.name, at, p.saved, p.mouse, None, deeper(p.record, depth(at) - depth(p.at)))
+        return [Location(p.name, at, p.saved, p.mouse, None, deeper(p.record, depth(at) - depth(p.at)), p.kept)
                 for p, at in ((p, self.anchor.present(p.at)) for p in out)]
 
     def to_go(self) -> dict:
@@ -145,18 +164,39 @@ class Finder(StageJob):
         r, now = self.result, self.e.position()
         return {} if r is None or not r.clear else {a: v - now[a] for a, v in r.target.items() if a in now}
 
+    def away(self) -> dict:
+        """From the present position to the one that was saved with the reference, as the stage counts, in µm. z: fine + coarse."""
+        f, now = self.file, self.e.position()
+        at = (f or {}).get("stage", {}).get("position")
+        if at and f.get("place") is not None:
+            at = f["place"].at
+        if not at or not now:
+            return {}
+        if self.anchor is not None and f.get("place") is None:
+            at = self.anchor.present(at)
+        return {**{a: float(at[a]) - now[a] for a in ("x", "y") if a in at and a in now}, "z_fine": depth(at) - depth(now)}
+
     def here_it_is(self) -> None:
-        """Found by eye: the present location is that of the reference."""
-        self._set_anchor(self.e.position(), 0.0)
+        """The present location is that of the reference: found by eye, or by a measurement if the stage is where that found it."""
+        r, left = self.result, self.to_go()
+        measured = r is not None and r.sure and left and max(abs(v) for v in left.values()) < 2
+        self._set_anchor(self.e.position(), r.angle if measured else None)
 
     def _set_anchor(self, now, angle) -> None:
+        """angle None: not measured."""
         saved = (self.file or {}).get("stage", {}).get("position")
+        if saved and now and self.file.get("place") is not None:  # of a mouse: all its places move with this one
+            self.e.mouse.found(self.file["place"], now, angle)
+            self.file["stage"]["position"] = dict(now)
+            self.anchor = Anchor(dict(now), dict(now), 0.0, self._key(self.file))
+            return
+        angle = angle or 0.0
         if saved and now:
             self.anchor = Anchor(dict(saved), dict(now), float(angle), self._key(self.file))
 
     # ------------------------------------------------------------------ jobs
-    def _begin(self, words, do, *args) -> None:
-        self._possible()
+    def _begin(self, words, do, *args, moves: bool = True) -> None:
+        self._possible(moves)
         e = self.e
         if not {"x", "y"} <= set(e.position()):
             raise RuntimeError("The stage has no x and y axis.")
@@ -182,7 +222,7 @@ class Finder(StageJob):
     def measure(self, range_um: float) -> None:
         """range_um: how far above and below the present depth to look; 0: x and y only."""
         if self.reference is None:
-            raise RuntimeError("The loaded file has no reference images of all channels.")
+            raise RuntimeError("The loaded file has no reference images.")
         if self.px_per_um is None:
             raise RuntimeError("First measure how the image moves with the stage (Calibrate), at this rotation of the stage.")
         z = self.e.position().get("z_fine")
@@ -191,15 +231,17 @@ class Finder(StageJob):
         if range_um:
             self.e.links["stage"].driver.check({"z_fine": z - range_um})
             self.e.links["stage"].driver.check({"z_fine": z + range_um})
-        self._begin("Comparing with the reference", self._measure, float(range_um))
+        self._begin("Comparing with the reference", self._measure, float(range_um), moves=bool(range_um))
 
     def _measure(self, range_um: float, remaining: bool = False) -> None:
         ref, m = self.reference, self.px_per_um
-        self.result = None
+        self._before, self.result = self.result, None
         compare = Comparer(ref, m)
+        self._compared = self._reference_channels()
         try:
             self._compare_with(compare, ref, m, range_um, remaining)
         finally:
+            self._compared = StageJob._compared
             compare.close()
 
     def _compare_with(self, compare, ref, m, range_um, remaining) -> None:
@@ -233,8 +275,8 @@ class Finder(StageJob):
                     for i, z in enumerate(around):
                         self.busy = f"Looking for the depth more closely, {i + 1} of {len(around)}"
                         at.append(self._to({"z_fine": z}, from_side=i == 0)["z_fine"])
-                        jobs.append([compare.similarity(h, rough) for h in self._grab(few)])
-                    a, b = np.array([[self._wait_for(j) for j in pair] for pair in jobs]).T
+                        jobs.append(compare.likeness(self._grab(few), rough))
+                    a, b = np.array([self._wait_for(j) for j in jobs]).T
                     best, _ = best_depth(at, (a + b) / 2)
                     z_error = abs(best_depth(at, a)[0] - best_depth(at, b)[0]) / 2
                 self.busy = "Measuring x and y"
@@ -242,7 +284,7 @@ class Finder(StageJob):
                 match, xy_error = self._shift(compare, m, 4 * few)
             finally:
                 if not self._cancelled():
-                    e.links["stage"].do(lambda d: d.move_to({"z_fine": home["z_fine"]}))
+                    e.order_stage({"z_fine": home["z_fine"]}, quiet=True)
         else:
             match, xy_error = self._shift(compare, m, 4 * few)
         x, y = move_for(match.shift, m)
@@ -252,7 +294,10 @@ class Finder(StageJob):
             move["z_fine"], error["z_fine"] = float(best - home["z_fine"]), float(z_error)
         target = {a: home[a] + v for a, v in move.items()}
         self.result = Suggestion(move, target, error, match.angle, match.score, match.clear, edge, table, remaining)
-        if match.clear and not edge:
+        place, before = self.file.get("place"), self._before
+        known = place is not None and not self.e.mouse.hold and not (remaining and before is not None and before.places_moved)
+        if match.clear and not edge and not known:
+            self.result.places_moved = place is not None
             # the saved position is that of the middle of the full field; the suggested move fits the middle of the reference
             middle = (np.array(self._job["scan"].full, float) - 1) / 2
             x, y = move_for(match.shift_at(middle, ref, m), m)

@@ -5,7 +5,9 @@ fixed frame number it opens the next one and goes on, while frames wait in the w
 finishes the old file (flush to disk, frames csv, .wii), so neither the camera nor the next file waits for it.
 
 A part is one file per channel of this camera, under one stack ID:
-  {"index": 0, "outputs": [{"wid", "wii", "frames_csv", "wii_extra"}, ...]}
+  {"index": 0, "outputs": [{"wid", "wii", "frames_csv", "wii_extra"}, ...],
+   "lost_file": the temporary file of lostframes.py}
+The frames csv is written only if frames were lost.
 The first part comes with the job; the engine sends each next one well before it is needed.
 """
 
@@ -16,6 +18,7 @@ import threading
 import time
 
 from .exposure_log import BLANK
+from .lostframes import LostFrames
 from .widfile import WidWriter, check_counters, write_wii
 
 
@@ -25,6 +28,7 @@ class _Part:
         self.outputs = spec["outputs"]
         self.writers = [WidWriter(o["wid"]) for o in self.outputs]
         self.rows = [[] for _ in self.outputs]
+        self.lost = LostFrames(spec["lost_file"])  # numbers in this file; before a gap in the counter: of the next frame
         self.counters: list[int] = []
         self.last_counter = last_counter  # of the frame before this part: a loss between two files is seen
         self.left = set()  # channels that went on to the next part
@@ -78,7 +82,8 @@ class Recorder:
             self._more.notify_all()
 
     def put(self, k: int, frame, row: dict, while_full=None) -> None:
-        """Waits only if ~4 GB are waiting (the driver FIFO keeps buffering meanwhile). If writing has
+        """k: number of the output, None for a frame of a channel that is not saved (only its counter is looked at).
+        Waits only if ~4 GB are waiting (the driver FIFO keeps buffering meanwhile). If writing has
         failed (disk full, folder gone) nothing drains the queue: raise, so that the run stops."""
         while True:
             if self.error:
@@ -142,24 +147,35 @@ class Recorder:
                 if item is None:
                     return
                 k, frame, row = item
-                index = row["frame"] // self.per_file
-                part = self._open.get(index) or self._begin(index)
-                before = self._open.get(index - 1)
-                if before is not None and k not in before.left:
-                    before.left.add(k)
-                    if len(before.left) == len(before.outputs):
-                        self._finish.put(self._open.pop(index - 1))
-                part.writers[k].write(frame)
-                part.rows[k].append(row)
-                self._blank += row["status"] == BLANK
+                if k is None:  # it neither opens nor ends a file
+                    part = self._open[max(self._open)]
+                else:
+                    part = self._save(k, frame, row)
                 if row["counter"] != "":
                     before, self._last_counter = self._last_counter, int(row["counter"])
-                    if before is not None:
-                        self._missing += max(0, self._last_counter - before - 1)
+                    if before is not None and self._last_counter > before + 1:
+                        self._missing += self._last_counter - before - 1
+                        part.lost.add(row["frame"] - part.index * self.per_file)
                     part.counters.append(self._last_counter)
-                self.written[k] += 1
+                if k is not None:
+                    self.written[k] += 1
         except Exception as error:
             self.error = str(error) or type(error).__name__
+
+    def _save(self, k, frame, row) -> _Part:
+        index = row["frame"] // self.per_file
+        part = self._open.get(index) or self._begin(index)
+        before = self._open.get(index - 1)
+        if before is not None and k not in before.left:
+            before.left.add(k)
+            if len(before.left) == len(before.outputs):
+                self._finish.put(self._open.pop(index - 1))
+        part.writers[k].write(frame)
+        part.rows[k].append(row)
+        if row["status"] == BLANK:
+            self._blank += 1
+            part.lost.add(row["frame"] - index * self.per_file)
+        return part
 
     # ---------------- finishing thread
     def _finish_loop(self):
@@ -175,7 +191,8 @@ class Recorder:
             for k, o in enumerate(part.outputs):
                 try:
                     part.writers[k].close(wait_for_disk=not self._writer.is_alive())
-                    self._write_rows(o["frames_csv"], part.rows[k], part.index * self.per_file)
+                    if result["lost"]:
+                        self._write_rows(o["frames_csv"], part.rows[k], part.index * self.per_file)
                     extra = dict(o.get("wii_extra", {}))
                     extra["Frames_saved"] = part.writers[k].frames
                     extra["Frames_blank"] = result["blank_per_channel"][k]
@@ -186,7 +203,9 @@ class Recorder:
                             f.write(str(part.writers[k].frames))
                 except Exception as e:
                     error = error or str(e) or type(e).__name__
-            if error and not self.error:
+            if error is None:
+                part.lost.delete()
+            elif not self.error:
                 self.error = error
             self.send("part_done", {"index": part.index, **result, "written": sum(result["written_per_channel"]),
                                     "received": len(part.counters), "max_queue": self.max_fill,
@@ -197,10 +216,12 @@ class Recorder:
         with open(path, "w", encoding="utf-8") as f:
             # status: ok, or blank = all-zero frame put where a trigger gave no frame (exposure log).
             # arrival_s counts from the start of the whole recording, frame from the start of this file
-            f.write("frame,camera_counter,arrival_s,status\n")
+            # exposure_tick: only from a camera that runs at its own rate, the start of the exposure on the board's clock
+            ticks = any("tick" in r for r in rows)
+            f.write("frame,camera_counter,arrival_s,status" + (",exposure_tick" if ticks else "") + "\n")
             for r in rows:
                 a = f"{r['arrival']:.6f}" if r["arrival"] != "" else ""
-                f.write(f"{r['frame'] - first_frame},{r['counter']},{a},{r['status']}\n")
+                f.write(f"{r['frame'] - first_frame},{r['counter']},{a},{r['status']}" + (f",{r.get('tick', '')}" if ticks else "") + "\n")
 
 
 def info_writer(job: dict, frame_shape, exposure_log: bool):

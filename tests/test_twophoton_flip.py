@@ -119,7 +119,7 @@ def test_flip_changes_the_view_and_no_file(window, app, monkeypatch):
     assert w.thumb.flip == w.playback.thumb.flip == (True, False)
     assert all(np.array_equal(a, p.live[0]) for a, p in zip(before, w.panels))
     kept = {}
-    monkeypatch.setattr(e, "save_snapshot", lambda frames, folder: kept.update(frames) or ["a.png"])
+    monkeypatch.setattr(e, "save_snapshot", lambda frames: kept.update(frames) or ["a.png"])
     w._snapshot()
     assert all(np.array_equal(a, kept[p.channel]) for a, p in zip(before, w.panels))
     means = []
@@ -133,8 +133,8 @@ def test_flip_changes_the_view_and_no_file(window, app, monkeypatch):
         means.append(np.mean([read.frame(i) for i in range(30)], axis=0))
         ini = read_ini(file.with_suffix(".ini"))
         assert (ini["pyris.view_only_flip_x"], ini["pyris.view_only_flip_y"]) == tuple(str(int(f)) for f in flip)
-    a, b = (m[14:].ravel() for m in means)
-    assert np.corrcoef(a, b)[0, 1] > 0.8 > 0.5 > np.corrcoef(a, means[1][14:][::-1, ::-1].ravel())[0, 1]
+    a, b = (m[14:][:64, :128].reshape(16, 4, 32, 4).mean(axis=(1, 3)) for m in means)  # less noise; 80 lines in all
+    assert np.corrcoef(a.ravel(), b.ravel())[0, 1] > 0.8 > 0.5 > np.corrcoef(a.ravel(), b[::-1, ::-1].ravel())[0, 1]
 
 
 @pytest.mark.parametrize("flip", FLIPS)

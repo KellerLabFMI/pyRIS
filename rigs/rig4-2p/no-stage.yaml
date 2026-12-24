@@ -27,6 +27,7 @@ hardware:  # names of files in devices/, or auto, simulated
 
 scan:
   resonance_hz: 12000  # 60 Hz for 750 x 400 pixels, 15 Hz for each of 4 piezo layers. An 8 kHz scanner: 8000, nothing else
+  regions: false  # always the full field; true brings the imaging region and its thumbnail back
 
 scanner:
   device: Dev2

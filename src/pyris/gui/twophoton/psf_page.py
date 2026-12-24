@@ -10,9 +10,10 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon
 
+from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.scan import MAX_ZOOM
 from ...engine.twophoton.settings import pmt_name
-from .. import theme
+from .. import tables, theme
 from ..detach import seen
 from ..image_panel import ImagePanel
 from .laser_panel import LaserPanel
@@ -216,7 +217,7 @@ class PsfPage(QtWidgets.QWidget):
         self.live.clicked.connect(self._live)
         self.measure = QtWidgets.QPushButton("Measure PSF")
         self.measure.setIcon(theme.own_icon("psf"))
-        self.measure.setToolTip("Images at all depths around the present one, with fine z. The stage returns; the result is stored in the log.")
+        self.measure.setToolTip("Images at all depths around the present one, with fine z. The stage returns; the result is stored in the list of measurements.")
         self.measure.clicked.connect(self._measure)
         v.addLayout(theme.side_by_side((self.live, 1), (self.measure, 1)))
         self.bar = QtWidgets.QProgressBar()
@@ -249,26 +250,22 @@ class PsfPage(QtWidgets.QWidget):
         return p
 
     def _build_log(self):
-        p = theme.Panel("Log")
+        p = theme.Panel("Measurements")
+        p.part_kind = "Log"  # its first name: user profiles keep its own window under it
         v = p.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.last = theme.Status()
         self.use = QtWidgets.QPushButton("Do not use")
-        self.use.setToolTip("Keep the selected measurement in the log, but do not name it in recordings")
+        self.use.setToolTip("Keep the selected measurement in the list, but do not name it in recordings")
         self.use.clicked.connect(self._use)
         self.folder = QtWidgets.QPushButton("Open folder")
         self.folder.setIcon(icon("folder-open"))
         self.folder.setToolTip("The files of the selected measurement: the PSF as TIFF for a deconvolution, the images and all numbers")
         self.folder.clicked.connect(self._open_folder)
         v.addLayout(theme.side_by_side((self.last, 1), (self.use, 0), (self.folder, 0)))
-        self.table = QtWidgets.QTableWidget(0, len(COLUMNS))
-        self.table.setHorizontalHeaderLabels(COLUMNS)
-        self.table.verticalHeader().setVisible(False)
-        self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.setShowGrid(False)
-        for c, w in enumerate((130, 62, 62, 62, 54, 72, 66, 120, 0, 120)):
+        self.table = QtWidgets.QTableWidget()
+        tables.set_up(self.table, COLUMNS, COLUMNS[1:7], read_only=True)
+        for c, w in enumerate((150, 62, 62, 62, 54, 72, 66, 120, 0, 120)):
             self.table.setColumnWidth(c, w)
         self.table.horizontalHeader().setSectionResizeMode(COLUMNS.index("Note"), QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.table.itemSelectionChanged.connect(self._selected)
@@ -363,6 +360,7 @@ class PsfPage(QtWidgets.QWidget):
             w.setEnabled(free)
         self.laser.setEnabled(not psf.busy)
         self.measure.setEnabled(free and self._ready and e.links["stage"].connected)
+        theme.lock([self.measure], LOCKED if e.stage_locked else "")
         self.live.setChecked(psf.shown)
         self.live.setText("Stop live view" if psf.shown else "Show beads")
         done, of = psf.progress
@@ -421,7 +419,7 @@ class PsfPage(QtWidgets.QWidget):
         if d is None:
             for w in self.values:
                 w.setText("–")
-            self.about.setText("Measure, or select a line of the log.")
+            self.about.setText("Measure, or select a line of the list.")
             self._show_images(None)
             return
         self.use.setText("Do not use" if d["usable"] else "Use again")
@@ -454,7 +452,7 @@ class PsfPage(QtWidgets.QWidget):
         d = self._entry()
         why = ""
         if d["usable"]:
-            why, ok = QtWidgets.QInputDialog.getText(self, "Do not use this measurement", "Reason (kept in the log):")
+            why, ok = QtWidgets.QInputDialog.getText(self, "Do not use this measurement", "Reason (kept with it):")
             if not ok:
                 return
         self._try(self.psf.log.set_usable, d["id"], not d["usable"], why.strip())

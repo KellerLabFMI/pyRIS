@@ -27,9 +27,9 @@ from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
-from .session_page import SessionPage
+from .session_page import MouseField, SessionPage, details_on
 from .settings_page import SettingsPage
-from labstyle import SIZE, icon, plot_pen
+from labstyle import SIZE, plot_pen
 
 from . import theme
 
@@ -40,7 +40,7 @@ MODE_LABELS = {"simultaneous": "Simultaneous",
                "sequential": "Sequential (LED from before the first row to after the last)"}
 LED_COLORS = theme.SET2
 PAGE_ICONS = ("camera", "play", "lightning", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "Playback", "Opto stimulation", "Calibration", "Optics", "Session", "Devices", "Settings")
+PAGES = ("Acquire", "Playback", "Opto stimulation", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -94,6 +94,7 @@ class MainWindow(BaseWindow):
     """One engine. In a setup with several units it is a page of their window (units_window.py)."""
 
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    LOST_TEXT = "The _frames.csv files in {folder} show where: a blank frame, or a gap in the numbers of the camera counter."
     LIVE_TIP = "Live view with the real timing (board triggers, LEDs); nothing is saved"
 
     def __init__(self, engine):
@@ -159,7 +160,7 @@ class MainWindow(BaseWindow):
         self.playback.opened.connect(self.detach.restore)
         self.pages.addWidget(self.playback)
         self.opto = self.calib = None  # only on setups with laser and galvos
-        if engine.has_opto:
+        if engine.has_opto or engine.opto_on_aux:
             self._build_opto()
         else:
             for name in ("Opto stimulation", "Calibration"):  # an empty page keeps the numbers of the others
@@ -205,6 +206,9 @@ class MainWindow(BaseWindow):
         page.setWidgetResizable(True)
         page.setWidget(self.calib)
         self.pages.addWidget(page)
+        if self.engine.opto_on_aux:
+            for w in (self.opto, self.calib):
+                theme.leave_to_aux(w, "The opto line")
 
     # ------------------------------------------------------------------ header, toolbar, footer
     def _build_traces(self):
@@ -224,13 +228,22 @@ class MainWindow(BaseWindow):
     def _display_settings_changed(self):
         self._update_colors()
         self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
+        self._show_details()
 
     def _storage_settings_changed(self):
-        st = self.cfg["storage"]
-        self.online.setChecked(bool(st["online_compression"]))
-        self.codec.setCurrentIndex(0 if st["codec"] == "zstd" else 1)
-        self.delete_raw.setChecked(bool(st["delete_raw_after_verify"]))
+        self._show_compression()
         self._update_timing()  # number of files
+
+    def _show_compression(self):
+        """Switched on and off in Settings, Storage; here only that it is on."""
+        st = self.cfg["storage"]
+        on = bool(st["online_compression"])
+        if on:
+            self.compression_note.set("warning" if st["delete_raw_after_verify"] else "active", "Compressed copy (.h5) is on" + (
+                ", then the .wid is deleted" if st["delete_raw_after_verify"] else ""))
+            self.compression_note.setToolTip(f"Made while recording, beside the .wid, with {st['codec']}. Change it in Settings, Storage." + (
+                "\nThe .wid is deleted once the copy was verified byte for byte." if st["delete_raw_after_verify"] else ""))
+        self.compression_note.setVisible(on)
 
     def _page_changed(self, i):
         at = PAGES.index("Devices")
@@ -247,8 +260,8 @@ class MainWindow(BaseWindow):
     def page_opened(self, i):
         if PAGES[i] == "Devices":
             self.devices.update_status()
-            self.devices.update_log()
-        elif PAGES[i] == "Session":
+            self.devices.log.refresh()
+        elif PAGES[i] == "Recordings":
             self.session.refresh()
         elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
             self.playback.look()
@@ -392,12 +405,12 @@ class MainWindow(BaseWindow):
         v.addLayout(row)
         self.roi_label = theme.ElidedLabel(kind="numbers")
         row.addWidget(self.roi_label, 1)
-        self.draw_btn = QtWidgets.QPushButton("Draw ROI")
+        self.draw_btn = QtWidgets.QPushButton("Region")
         self.draw_btn.setCheckable(True)
         self.draw_btn.toggled.connect(self._toggle_draw)
         full = QtWidgets.QPushButton("Full frame")
         full.clicked.connect(self._full_frame)
-        self.draw_btn.setToolTip("Drag the box on the first camera's image, then press the button again to use it.\n"
+        self.draw_btn.setToolTip("Draw the recording region: drag the box on the first camera's image, then press the button again to use it.\n"
                                  "The region grows to steps the camera accepts and is kept symmetric about the "
                                  "sensor middle (dual readout).\nA shorter region reads out faster.")
         row.addWidget(self.draw_btn)
@@ -405,17 +418,11 @@ class MainWindow(BaseWindow):
 
     def _build_recording(self):
         a = self.cfg["acquisition"]
-        st = self.cfg["storage"]
         v = self._group("Recording").body
 
         def folder_row(edit):
-            browse = QtWidgets.QPushButton()
-            browse.setIcon(icon("folder-open"))
-            browse.setToolTip("Choose the folder")
-            browse.setAccessibleName("Browse")
-            browse.clicked.connect(lambda: self._browse(edit))
             edit.editingFinished.connect(self._folders_changed)
-            return theme.side_by_side((edit, 1), (browse, 0))
+            return theme.folder_row(edit, lambda: self._browse(edit))
 
         self.folder = theme.PathEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
         own = [str(x or "") for x in self.cfg.get("camera_folders") or []]
@@ -424,8 +431,8 @@ class MainWindow(BaseWindow):
         self.split_folders = QtWidgets.QCheckBox("Own folder for each camera")
         self.split_folders.setChecked(any(own) and two)
         self.split_folders.setVisible(two)
-        self.split_folders.setToolTip("Movies of each camera go to its own folder, for example on two drives. The "
-                                      "_acq.json with the settings stays in the save folder.")
+        self.split_folders.setToolTip("Movies of each camera go to its own folder, for example on two drives")
+        self.folder.setToolTip(self._save_folder_tip(".wid", ".wii"))
         v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
         v.addLayout(folder_row(self.folder))
         self.folder_free = theme.Status(short=True)  # when every camera uses this folder
@@ -454,32 +461,30 @@ class MainWindow(BaseWindow):
         self.duration.setFixedHeight(SIZE["control_height"])
         self.duration.setValue(a["duration_s"])
         self.duration.editingFinished.connect(self._update_timing)
-        self.codec = theme.ShortCombo()
-        self.codec.addItem("zstd (fast, needs HDF5 plugin in MATLAB)", "zstd")
-        self.codec.addItem("gzip (plain MATLAB h5read)", "gzip")
-        self.codec.setCurrentIndex(0 if st["codec"] == "zstd" else 1)
         self.notes = QtWidgets.QLineEdit()
         self.notes.setPlaceholderText("saved with it")
         self.notes.setToolTip("A note that is saved with this recording")
-        v.addLayout(theme.side_by_side(theme.form_field("Duration", self.duration), theme.form_field("Note", self.notes),
-                                       theme.form_field("Compression", self.codec)))
+        self.mouse = MouseField(self.engine)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        for w in (theme.form_field("Duration", self.duration), self.mouse):
+            row.addWidget(w, 1, QtCore.Qt.AlignmentFlag.AlignTop)  # a message under the mouse ID leaves the inputs in line
+        v.addLayout(row)
+        self.note_field = theme.form_field("Note", self.notes)
+        self.note_field.setVisible(details_on(self.cfg))
+        v.addWidget(self.note_field)
         self.size_label = theme.ElidedLabel()
         v.addWidget(self.size_label)
-        self.online = QtWidgets.QCheckBox("Compress online")
-        self.online.setToolTip("Lossless copy, made in the background from the raw file while recording")
-        self.online.setChecked(bool(st["online_compression"]))
-        self.delete_raw = QtWidgets.QCheckBox("Delete raw")
-        self.delete_raw.setToolTip("Delete the raw .wid after its compressed copy was verified byte for byte")
-        self.delete_raw.setChecked(bool(st["delete_raw_after_verify"]))
+        self.compression_note = theme.Status(short=True)
+        v.addWidget(self.compression_note)
+        self._show_compression()
         self.live_rec = QtWidgets.QCheckBox("Live view")
         self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
         self.live_rec.setToolTip("Update the images while recording. They are copies for the display; the files are "
                                  "the same either way. The live view slows down or pauses by itself while the "
                                  "recording is behind. Can be changed during a recording.")
         self.live_rec.toggled.connect(self.engine.set_live_during_recording)
-        row = theme.side_by_side((self.online, 0), (self.delete_raw, 0), (self.live_rec, 0))
-        row.addStretch(1)
-        v.addLayout(row)
+        v.addWidget(self.live_rec)
         self.numbers_note = theme.Status(short=True)
         if self.engine.test_numbers:
             self.numbers_note.set("warning", "Test stack IDs" + (
@@ -514,20 +519,15 @@ class MainWindow(BaseWindow):
             r = self.engine.roi_from_drawing(*a["roi"], binning=a["binning"])
             a["roi"] = r.as_list()
         self._folders_changed()
-        st = self.cfg["storage"]
-        st["online_compression"] = self.online.isChecked()
-        st["codec"] = self.codec.currentData()
-        st["delete_raw_after_verify"] = self.delete_raw.isChecked()
         return self.engine.params()
 
     def acquire_settings(self) -> dict:
         """What is set on the Acquire page, without the save folder and the note: for the other setups in this window."""
         self._params()
-        a, st = self.cfg["acquisition"], self.cfg["storage"]
+        a = self.cfg["acquisition"]
         return copy.deepcopy({
             "acquisition": {k: a.get(k) for k in ("mode", "enforce", "exposure_ms", "fps", "guard_ms", "simultaneous_led",
                                                   "binning", "channel_mode", "single", "multiplexed", "roi", "duration_s")},
-            "storage": {k: st[k] for k in ("online_compression", "codec", "delete_raw_after_verify")},
             "live_during_recording": self.live_rec.isChecked()})
 
     def same_hardware(self, other: MainWindow) -> bool:
@@ -539,10 +539,10 @@ class MainWindow(BaseWindow):
         return facts(self) == facts(other)
 
     def use_acquire_settings(self, settings: dict) -> None:
-        a, st = settings["acquisition"], settings["storage"]
+        a = settings["acquisition"]
         self.draw_btn.setChecked(False)  # a region that is being drawn is replaced as well
         choices = [(self.mode, a["mode"]), (self.sim_led, a["simultaneous_led"]), (self.binning, a["binning"]),
-                   (self.ch_mode, a["channel_mode"]), (self.codec, st["codec"])]
+                   (self.ch_mode, a["channel_mode"])]
         chosen = a.get(a["channel_mode"]) or {}
         if "camera" in chosen:
             choices.append((self.ch_cam, chosen["camera"]))
@@ -550,8 +550,7 @@ class MainWindow(BaseWindow):
             choices.append((self.ch_led, chosen["led"]))
         numbers = [(self.exp, a["exposure_ms"]), (self.fps, a["fps"]), (self.guard, a["guard_ms"]),
                    (self.duration, a["duration_s"])]
-        ticks = [(self.enforce_exp, a["enforce"] != "fps"), (self.enforce_fps, a["enforce"] == "fps"),
-                 (self.online, st["online_compression"]), (self.delete_raw, st["delete_raw_after_verify"])]
+        ticks = [(self.enforce_exp, a["enforce"] != "fps"), (self.enforce_fps, a["enforce"] == "fps")]
         if "leds" in chosen:
             ticks += [(cb, j in chosen["leds"]) for j, cb in enumerate(self.ch_leds)]
         widgets = [w for w, _ in choices + numbers + ticks]
@@ -618,9 +617,10 @@ class MainWindow(BaseWindow):
         self.thumb.set_roi(roi.as_list(), (self.engine.sensor.width, self.engine.sensor.height))
         n = int(round(self.duration.value() * sched.fps))
         frame_b = (roi.width // b) * (roi.height // b) * 2 + 4
-        ncam = len(sched.cameras)
+        saved = [e for e in self._by_slot.values() if e["suffix"] not in self.engine.unsaved]
+        ncam = len(saved)
         self._loads = {}  # camera: (bytes of the recording, bytes per second)
-        for e in self._by_slot.values():
+        for e in saved:
             size, rate = self._loads.get(e["camera"], (0, 0))
             self._loads[e["camera"]] = (size + frame_b * n, rate + frame_b * sched.fps)
         self._disk_t = 0.0
@@ -653,21 +653,23 @@ class MainWindow(BaseWindow):
             return
         by_slot = {e["slot"]: e for e in chans if e.get("slot") is not None}
         self._slot_names = {i: e["suffix"] for i, e in by_slot.items()}
-        # channel checkboxes in the toolbar (display only: hiding a channel does not stop its recording)
+        # ticks in the toolbar: which channels a recording saves
         names = [(i, by_slot[i]["suffix"]) for i in sorted(by_slot)]
         if names != getattr(self, "_show_names", None):
             self._show_names = names
-            for cb in self.show_boxes.values():
+            for cb in self.save_boxes.values():
                 cb.hide()
                 cb.deleteLater()
-            self.show_boxes = {}
+            self.save_boxes = {}
+            self.engine.unsaved = set()
             for i, suffix in names:
-                cb = QtWidgets.QCheckBox(suffix)
-                cb.setChecked(True)
-                cb.setToolTip("Show this channel (display only, the recording keeps every channel)")
-                cb.toggled.connect(lambda _on: self._apply_show())
+                cb = QtWidgets.QCheckBox(f"Record {suffix}")
+                cb.setChecked(True)  # at every start and for other channels, so that none is missed by accident
+                cb.setToolTip("Save this channel when you record. Without the tick it is shown but gets no file. "
+                              "It cannot be changed during a recording.")
+                cb.toggled.connect(self._saving_changed)
                 self.show_row.addWidget(cb)
-                self.show_boxes[i] = cb
+                self.save_boxes[i] = cb
         for i, p in enumerate(self.panels):
             e = by_slot.get(i)
             if e is not None:
@@ -680,15 +682,44 @@ class MainWindow(BaseWindow):
         self._by_slot = by_slot
         self._apply_show()
 
+    def _saving_changed(self, *_):
+        """Which channels the next recording saves."""
+        self.engine.unsaved = {self._slot_names[i] for i in self._unsaved_slots()}
+        self._update_timing()  # size and data rate, and what stands above the images
+        self._clear_unsaved()
+
+    def _unsaved_slots(self) -> list[int]:
+        return [i for i, cb in self.save_boxes.items() if not cb.isChecked()]
+
+    def _clear_unsaved(self):
+        """A channel that is not saved shows what comes from its camera now, never an older image or trace."""
+        if self.engine.state in ("live", "calibrating") or self.engine.state == "recording" and self.live_rec.isChecked():
+            return
+        for i in self._unsaved_slots():
+            if self._last_frames.pop(i, None) is not None:
+                self.panels[i].clear_frame()
+                self._trace.pop(i, None)
+                self._draw_traces()
+
+    def mark_of(self, i: int) -> str | None:
+        """What stands above the image of a channel: that it is not saved. None: every channel is saved."""
+        off = self._unsaved_slots()
+        return f"Not saving: {self._slot_names[i]}" if i in off else "" if off else None
+
+    def _main_panel(self) -> ImagePanel:
+        """The first image that is recorded."""
+        off = self._unsaved_slots()
+        on = [p for i, p in enumerate(self.panels) if not p.isHidden()]
+        return next((p for p in on if self.panels.index(p) not in off), on[0] if on else self.panels[0])
+
     def _apply_show(self):
         by_slot = getattr(self, "_by_slot", {})
         for i, p in enumerate(self.panels):
-            cb = self.show_boxes.get(i)
-            p.setVisible((i in by_slot or not by_slot) and (cb is None or cb.isChecked()))
-        self.thumb.feed_from(next((p for p in self.panels if not p.isHidden()), self.panels[0]), self.panels)
+            p.setVisible(i in by_slot or not by_slot)
+            p.set_mark(self.mark_of(i))
+        self.thumb.feed_from(self._main_panel(), self.panels)
         for i, c in list(self._trace_curves.items()):
-            cb = self.show_boxes.get(i)
-            c.setVisible(i in by_slot and (cb is None or cb.isChecked()))
+            c.setVisible(i in by_slot)
 
     def _draw_diagram(self, sched):
         self.diag.clear()
@@ -736,16 +767,16 @@ class MainWindow(BaseWindow):
     # ------------------------------------------------------------------ ROI and targets
     def _toggle_draw(self, on):
         if on:  # the region is the same for all cameras: draw it on an image that is shown
-            self._roi_panel = next((x for x in self.panels if not x.isHidden()), self.panels[self.ref])
+            self._roi_panel = self._main_panel()
         p = getattr(self, "_roi_panel", self.panels[self.ref])
         if on:
             roi = self.cfg["acquisition"].get("roi")
             p.start_roi_drawing(roi)
-            self.draw_btn.setText("Use this ROI")
+            self.draw_btn.setText("Use it")
         else:
             drawn = p.drawn_roi()
             p.stop_roi_drawing()
-            self.draw_btn.setText("Draw ROI")
+            self.draw_btn.setText("Region")
             if drawn:
                 r = self.engine.roi_from_drawing(*drawn, binning=self.binning.currentData())
                 self.cfg["acquisition"]["roi"] = r.as_list()
@@ -822,7 +853,7 @@ class MainWindow(BaseWindow):
         self._disk_t = 0.0  # show the free space of the new folders now
 
     def _live(self):
-        self.counter.clear()  # nothing of the last recording beside "Live, not saving"
+        self._clear_name()  # nothing of the last recording beside "Live, not saving"
         self.recording = ""
         try:
             if self._moving:  # the whole sensor, with the same light; the frame rate is what is then possible
@@ -839,7 +870,7 @@ class MainWindow(BaseWindow):
         return self.engine.state == "idle" or (self.engine.state == "live" and not self._moving and not self._record_pending)
 
     def _record(self, _checked=False, *, asked=False):
-        """asked: the missing session was accepted elsewhere (several setups started together)."""
+        """asked: the missing mouse ID was accepted elsewhere (several setups started together)."""
         try:
             self._update_timing()
             errors = self.opto.check(self.duration.value()) if self.engine.opto_plan.events else []
@@ -851,16 +882,17 @@ class MainWindow(BaseWindow):
                 self._record_pending, self._record_asked = True, asked
                 return
             if not asked and not self.engine.session.get("mouse_id"):
-                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No session",
-                                            "No session is saved, so this recording will have no animal ID. "
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
+                                            "No mouse ID is entered, so this recording will have no animal ID. "
                                             "Record anyway?", parent=self)
                 go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-                box.addButton("Open Session", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+                box.addButton("Enter the mouse ID", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
-                    self.nav.setCurrentRow(PAGES.index("Session"))
+                    self.nav.setCurrentRow(PAGES.index("Acquire"))
+                    self.mouse.id.setFocus()
                     return
-            info = self.engine.start_recording(self._params(), self.duration.value(), self.notes.text())
+            info = self.engine.start_recording(self._params(), self.duration.value(), self.note())
             self._final = None
             self._files_done = 0
             self._rec_base = info["names"]["base"]
@@ -879,11 +911,10 @@ class MainWindow(BaseWindow):
             return
         frames = {}
         for i, frame in self._last_frames.items():
-            cb = self.show_boxes.get(i)
-            if cb is None or cb.isChecked():
+            if not self.panels[i].isHidden():
                 frames[self._slot_names.get(i, f"slot{i}")] = np.array(frame, dtype=np.uint16)  # the display's copy
         try:
-            saved = self.engine.save_snapshot(frames, self.folder.text() or self.cfg["save_folder"])
+            saved = self.engine.save_snapshot(frames)
             self._flash(f"Snapshot saved: {', '.join(saved)}")
         except Exception as error:
             self._error(error)
@@ -933,6 +964,7 @@ class MainWindow(BaseWindow):
                     d.append((now - self._trace_t0, float(frame[::8, ::8].mean())))
                     while d and d[-1][0] - d[0][0] > TRACE_WINDOW_S:
                         d.popleft()
+        self._clear_unsaved()
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self._draw_traces()
@@ -941,8 +973,10 @@ class MainWindow(BaseWindow):
         self.rec_btn.setEnabled(self._can_record() and bool(self._sched and self._sched.ok))
         if self.calib:
             self.calib.run.setEnabled(not busy)
-        for w in (self.mode, self.binning, self.draw_btn, self.duration, self.online, self.codec):
+        for w in (self.mode, self.binning, self.draw_btn, self.duration):
             w.setEnabled(state in ("idle", "live"))
+        for cb in self.save_boxes.values():
+            cb.setEnabled(state != "recording")
         if self._record_pending and state == "idle":
             self._record_pending = False
             QtCore.QTimer.singleShot(300, lambda: self._record(asked=self._record_asked))
@@ -966,7 +1000,8 @@ class MainWindow(BaseWindow):
                 part = f" (file {sum(p['started'] for p in job['parts'])} of {job['n_files']})" \
                     if job["n_files"] > 1 else ""
                 self.recording = f"{job['names']['base']}{part}"
-                self.counter.setText(f"{self.recording}   {min(prog):,} of {n:,} frames saved")
+                self._show_running(part)
+                self.counter.setText(f"{min(prog):,} of {n:,} frames saved")
                 done = sum(bool(p["saved"]) for p in job["parts"])
                 if done != self._files_done:  # a file of this recording is finished: into the day's list
                     self._files_done = done
@@ -977,19 +1012,22 @@ class MainWindow(BaseWindow):
             files = r.get("files") or [self._rec_base]
             self._rec_base = files[0] + (f" to {files[-1]}" if len(files) > 1 else "")
             self.recording = self._rec_base
+            self._show_name(self._rec_base, files)
             self._last_dropped = sum(int(c.get("lost", 0)) for c in (r.get("cameras") or {}).values())
             written = [int(c.get("written", 0)) for c in (r.get("channels") or {}).values()]
             if written:
                 self.progress.setValue(min(min(written), self.progress.maximum()))
                 planned = int(r.get("frames_planned", min(written)))
                 self.f_frames.setText(f"{min(written):,} / {planned:,}")
-                self.counter.setText(f"{self._rec_base}   {min(written):,} of {planned:,} frames saved")
+                self.counter.setText(f"{min(written):,} of {planned:,} frames saved")
             self.f_dropped.setText(f"{self._last_dropped:,} frames")
             self.f_queue.setText("0 frames")
             self.session.refresh()
             self._rec_t0 = None
             for problem in probs or []:
                 self._problem(f"{self._rec_base}: {problem}")
+            if r.get("lost_in"):
+                self._warn_lost(r["lost_in"])
             if self._last_dropped:
                 self._final = ("error", f"Saved with {self._last_dropped} frames lost")
             elif probs:
@@ -1000,11 +1038,11 @@ class MainWindow(BaseWindow):
                 self.nav.setCurrentRow(PAGES.index("Playback"))  # opens the newest recording
         elif before == "live" and state == "idle":
             self._final = None
-            self.counter.clear()
+            self._clear_name()
             self.recording = ""
         self._update_header(state)
         if self._new_log_entries() and seen(self.devices):
-            self.devices.update_log()
+            self.devices.log.refresh()
         if seen(self.devices):
             self.devices.tests.update_state()
             if now - self._dev_t > 1.0:
@@ -1029,8 +1067,7 @@ class MainWindow(BaseWindow):
             else:
                 c.setData([], [])
         for i, c in self._trace_curves.items():
-            cb = self.show_boxes.get(i)
-            c.setVisible(i in by_slot and (cb is None or cb.isChecked()))
+            c.setVisible(i in by_slot)
 
     def _update_header(self, state):
         # the state in words (guidelines 4.3): the user can always see whether data is being saved

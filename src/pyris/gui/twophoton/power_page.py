@@ -8,12 +8,12 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import SIZE, icon
 
 from ...engine.twophoton.powerlog import is_today
-from .. import theme
+from .. import tables, theme
 from ..detach import seen
 from .laser_panel import LaserPanel
 from .psf_page import ago
 
-COLUMNS = ("Date", "Time", "Laser", "Steps", "Highest", "mW per %", "Reading", "Note", "State")
+COLUMNS = ("Measured", "Laser", "Steps", "Highest", "mW per %", "Reading", "Note", "State")
 
 
 class PowerPage(QtWidgets.QWidget):
@@ -138,7 +138,8 @@ class PowerPage(QtWidgets.QWidget):
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.about = theme.ElidedLabel()
         v.addWidget(self.about)
-        self.values = self._table(("Laser power", "At the sample"))
+        self.values = QtWidgets.QTableWidget()
+        tables.set_up(self.values, ("Laser power", "At the sample"), ("Laser power", "At the sample"), read_only=True)
         self.values.setFixedWidth(250)
         self.values.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.plot = pg.PlotWidget()
@@ -160,32 +161,23 @@ class PowerPage(QtWidgets.QWidget):
         v.addLayout(both, 1)
         return p
 
-    @staticmethod
-    def _table(columns):
-        t = QtWidgets.QTableWidget(0, len(columns))
-        t.setHorizontalHeaderLabels(columns)
-        t.verticalHeader().setVisible(False)
-        t.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-        t.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
-        t.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
-        t.setShowGrid(False)
-        return t
-
     def _build_log(self):
-        p = theme.Panel("Log")
+        p = theme.Panel("Measurements")
+        p.part_kind = "Log"  # its first name: user profiles keep its own window under it
         v = p.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.latest = theme.Status()
         self.use = QtWidgets.QPushButton("Do not use")
-        self.use.setToolTip("Keep the selected measurement in the log, but do not calculate mW with it")
+        self.use.setToolTip("Keep the selected measurement in the list, but do not calculate mW with it")
         self.use.clicked.connect(self._use)
         self.folder = QtWidgets.QPushButton("Open folder")
         self.folder.setIcon(icon("folder-open"))
         self.folder.setToolTip("laser_power_log.csv has a line for every reading, with date and time")
         self.folder.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(self.power.log.folder.resolve()))))
         v.addLayout(theme.side_by_side((self.latest, 1), (self.use, 0), (self.folder, 0)))
-        self.table = self._table(COLUMNS)
-        for c, w in enumerate((100, 70, 80, 60, 150, 90, 190, 0, 200)):
+        self.table = QtWidgets.QTableWidget()
+        tables.set_up(self.table, COLUMNS, ("Laser", "Steps", "mW per %"), read_only=True)
+        for c, w in enumerate((150, 80, 60, 150, 90, 190, 0, 200)):
             self.table.setColumnWidth(c, w)
         self.table.horizontalHeader().setSectionResizeMode(COLUMNS.index("Note"), QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.table.itemSelectionChanged.connect(self._selected)
@@ -279,7 +271,6 @@ class PowerPage(QtWidgets.QWidget):
         for r, p in enumerate(points):
             for c, text in enumerate((f"{p['percent']:g} %", f"{p['mw']:.2f} mW")):
                 item = QtWidgets.QTableWidgetItem(text)
-                item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
                 self.values.setItem(r, c, item)
         self.values.scrollToBottom()
         self.curve.setData([p["percent"] for p in points], [p["mw"] for p in points])
@@ -299,7 +290,7 @@ class PowerPage(QtWidgets.QWidget):
             top = d["points"][-1]
             state = "In use" if id(d) in used else "Can be used" if d["usable"] else "Not used" + (f": {d['why_not']}" if d["why_not"] else "")
             how = "typed" if d["source"] == "typed" else d["meter"] or d["source"]
-            for c, text in enumerate((d["measured"][:10], d["measured"][11:16], f"{d['wavelength_nm']:.0f} nm", len(d["points"]),
+            for c, text in enumerate((d["measured"][:16], f"{d['wavelength_nm']:.0f} nm", len(d["points"]),
                                       f"{top['mw']:.1f} mW at {top['percent']:g} %", f"{top['mw'] / top['percent']:.2f}" if top["percent"] else "–",
                                       how, d["note"], state)):
                 item = QtWidgets.QTableWidgetItem(str(text))
@@ -326,7 +317,7 @@ class PowerPage(QtWidgets.QWidget):
         if self.power.busy:
             return  # the running one is shown
         if d is None:
-            self._show([], "Measure, or select a line of the log")
+            self._show([], "Measure, or select a line of the list")
             return
         self.use.setText("Do not use" if d["usable"] else "Use again")
         off = f". Up to {100 * d['off_line']:.1f} % off a straight line" if d.get("off_line") is not None else ""
@@ -335,7 +326,7 @@ class PowerPage(QtWidgets.QWidget):
     def _use(self):
         d, why = self._entry(), ""
         if d["usable"]:
-            why, ok = QtWidgets.QInputDialog.getText(self, "Do not use this measurement", "Reason (kept in the log):")
+            why, ok = QtWidgets.QInputDialog.getText(self, "Do not use this measurement", "Reason (kept with it):")
             if not ok:
                 return
         self._try(self.power.set_usable, d["id"], not d["usable"], why.strip())

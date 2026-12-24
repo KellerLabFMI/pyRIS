@@ -1,7 +1,7 @@
 """The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
 
 Acquire: laser, detectors, acquisition, region and recording on the left; images, ROIs and traces in the middle; stage and
-saved locations on the right. Then Playback, Opto stimulation, Optics, PSF, Session, Devices and Settings.
+saved locations on the right. Then Playback, Opto stimulation, Optics, PSF, Recordings, Devices and Settings.
 """
 
 from __future__ import annotations
@@ -10,24 +10,27 @@ import shutil
 import time
 
 import numpy as np
-from PySide6 import QtCore, QtWidgets
+import pyqtgraph as pg
+from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE, icon
+from labstyle import SIZE
 
 from ...engine.config import resolve_path
+from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..playback_page import PlaybackPage
-from ..session_page import SessionPage
+from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import FindPanel
 from .flicker_panel import FlickerPanel
 from .laser_panel import LaserPanel
+from .mouse_panel import MousePanel
 from .optics_page import OpticsPage
 from .opto_page import OptoPage
 from .piezo_panel import PiezoPanel
@@ -38,7 +41,7 @@ from .settings import sections
 from .stage_panel import LocationsPanel, StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Laser power", "PSF", "Session", "Devices", "Settings")
+PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
 PAGE_ICONS = ("camera", "play", "lightning", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
@@ -46,15 +49,50 @@ class ScanPanel(ImagePanel):
     """One channel. live: (frame, region) that came last; the reference image can be shown in its place."""
 
     live = None
+    _over = None  # item with the reference image
+
+    def lay_reference(self, image, roi=None):
+        """A reference image over the live one, see theme.over_colors. None: away with it."""
+        if image is None:
+            if self._over is not None:
+                self.vb.removeItem(self._over)
+                self._over = None
+            self.color_btn.setEnabled(True)
+            return
+        if self._over is None:
+            self._over = pg.ImageItem()
+            self._over.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_Plus)
+            self._over.setZValue(-1)  # under what is drawn on the image
+            self.vb.addItem(self._over)
+            self.img.setZValue(-2)
+        low, high = np.percentile(image[::4, ::4], (20, 99.7))
+        self._over.setImage(np.asarray(image, np.float32), levels=(float(low), float(max(high, low + 1))))
+        self._over.setRect(QtCore.QRectF(*roi))
+        self.color_btn.setEnabled(False)
+
+    def show_color(self, name: str):
+        """The colour of the channel, also of what lies over it."""
+        if self._over is not None:
+            name, over = theme.over_colors(name)
+            self._over.setColorMap(theme.colormap(over))
+        self.set_color(name)
 
     def show_live(self, frame, roi, info, shown=True):
         self.live = (frame, roi)
         if shown:
             self.show_frame(frame, roi, 1, info)
 
+    def forget_live(self, shown=True):
+        """The last frame is not kept; shown=False: the reference is on screen and stays."""
+        self.live = None
+        if shown:
+            self.clear_frame()
+
 
 class TwoPhotonWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    LOST_TEXT = ("A blank frame is in the place of each, so all others keep their time. The _frames.csv files in {folder} "
+                 "say which ones.")
     LIVE_TIP = "Live view: the scanner runs and the shutter opens; nothing is saved"
 
     def __init__(self, engine):
@@ -135,11 +173,9 @@ class TwoPhotonWindow(BaseWindow):
         strip.setSpacing(SIZE["gap"])
         self.traces = LiveTraces(engine)
         strip.addWidget(mark(self.traces, "Traces"), 1)
-        self.thumb = RoiThumbnail(full, words="The imaging region in the full field, the same for all channels")
-        self.thumb.SIDE = 160
-        self.thumb.set_roi(None, (1, 1))
-        self.thumb.set_roi(None, full)
-        strip.addWidget(mark(self._build_region(), "Region", stretch=False))
+        self.thumb = self.draw_btn = self.full_btn = None  # only where a part of the field may be imaged
+        if self.cfg["scan"]["regions"]:
+            strip.addWidget(mark(self._build_region(full), "Region", stretch=False))
         self.strip = QtWidgets.QWidget()
         strip.setContentsMargins(0, 0, 0, 0)
         self.strip.setLayout(strip)
@@ -147,16 +183,17 @@ class TwoPhotonWindow(BaseWindow):
 
         # ---- right: stage
         right = QtWidgets.QWidget()
-        right_scroll = QtWidgets.QScrollArea()
-        right_scroll.setWidgetResizable(True)
-        right_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        right_scroll.setFixedWidth(368)
-        right_scroll.setWidget(right)
+        self.right_scroll = QtWidgets.QScrollArea()
+        self.right_scroll.setWidgetResizable(True)
+        self.right_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.right_scroll.setFixedWidth(368)
+        self.right_scroll.setWidget(right)
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 4, 0)
         rl.setSpacing(SIZE["gap"])
-        self.stage = StagePanel(engine, self._problem)
-        self.locations = LocationsPanel(engine, self._problem)
+        self.mouse = MousePanel(engine, self._problem)
+        self.stage = StagePanel(engine, self._problem, self.rois.on_screen)
+        self.locations = LocationsPanel(engine, self._problem, self.rois.on_screen)
         self.find = FindPanel(engine, self.panels, self._problem)
         self.rois.loaded.connect(self.locations.file_loaded)
         self.find.found.connect(self.locations.file_loaded)
@@ -164,24 +201,39 @@ class TwoPhotonWindow(BaseWindow):
         self.stage.origin_changed.connect(self.acq.show_places)
         self.locations.edited.connect(self._locations_edited)
         self.stage.origin_changed.connect(self._locations_edited)
+        self.find.found.connect(self._locations_edited)
+        self.locations.show_place.connect(self.rois.show_place)
+        self.locations.compare.connect(self.rois.compare)
+        self.locations.arrived.connect(self.find.check)
+        self._laid = None  # which reference lies over the images
+        self.find.lay_over.connect(self._lay_over)
+        self.rois.placed.connect(self._mouse_places)
+        self.mouse.changed.connect(self._mouse_changed)
+        rl.addWidget(self.mouse)
         rl.addWidget(self.stage)
-        rl.addWidget(self.find)
-        rl.addWidget(self.locations, 1)
-        row.addWidget(right_scroll)
+        rl.addWidget(self.locations, 1000)
+        rl.addWidget(self.find)  # last: it comes and goes, and the locations stay where they are
+        rl.addStretch(1)
+        self._look_at_find = 0
+        self.rois.file_read.connect(lambda: setattr(self, "_look_at_find", 2))
+        row.addWidget(self.right_scroll)
 
-        self.show_boxes = {}
+        self.save_boxes = {}
+        self._marked = None  # what the images say about channels that are not recorded
         for k, p in enumerate(self.panels):
-            cb = self.show_boxes[p.channel] = QtWidgets.QCheckBox(pmt_name(self.cfg, k))
-            cb.setChecked(True)
-            cb.setToolTip("Show this channel (display only, the recording keeps every channel)")
-            cb.toggled.connect(self._apply_show)
+            cb = self.save_boxes[p.channel] = QtWidgets.QCheckBox(f"Record {pmt_name(self.cfg, k)}")
+            cb.setChecked(True)  # at every start, so that no channel is missed by accident
+            cb.setToolTip("Save this channel when you record. Without the tick it is shown but gets no file. "
+                          "It cannot be changed during a recording.")
+            cb.toggled.connect(self._saving_changed)
             self.show_row.addWidget(cb)
         self.overlay_btn = QtWidgets.QPushButton("Overlay")
         self.overlay_btn.setCheckable(True)
         self.overlay_btn.setIcon(theme.own_icon("overlay"))
         self.overlay_btn.setChecked(bool(self.cfg["display"]["overlay"]))
         self.overlay_btn.setToolTip("Show the channels on top of each other in one image, each in its own colour and with its own "
-                                    "contrast. Off: side by side. Display only, also during a recording.")
+                                    "contrast. Off: side by side. Display only, also during a recording. Needs at least two channels "
+                                    "that are recorded.")
         self.overlay_btn.toggled.connect(self._apply_show)
         self.overlay_btn.setVisible(len(self.panels) > 1)
         self.show_row.addWidget(self.overlay_btn)
@@ -192,12 +244,14 @@ class TwoPhotonWindow(BaseWindow):
         self.playback.color_chosen.connect(self._color_chosen)
         self.playback.opened.connect(self.detach.restore)
         self.opto = None  # only with an opto laser
-        if engine.has_opto:
+        if engine.has_opto or engine.opto_on_aux:
             self.opto = OptoPage(engine, self._problem)
             for p in self.opto.images:
                 p.color_chosen.connect(self._color_chosen)
             self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
             self.opto.settings_changed.connect(self._settings_changed)
+            if engine.opto_on_aux:
+                theme.leave_to_aux(self.opto, "The opto line")
         else:
             self.nav.item(PAGES.index("Opto stimulation")).setHidden(True)
         self.optics = OpticsPage(engine)
@@ -209,7 +263,7 @@ class TwoPhotonWindow(BaseWindow):
         self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                                     sections=sections(self.cfg), check=check_channels)
+                                     sections=sections(self.cfg), check=check_channels, before_save=self._stage_control)
         for w in (self.playback, self.opto or QtWidgets.QWidget(), self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
@@ -224,8 +278,12 @@ class TwoPhotonWindow(BaseWindow):
         return self.optics.optics
 
     # ------------------------------------------------------------------ left column
-    def _build_region(self):
+    def _build_region(self, full):
         """The region in the full field, and the buttons that change it."""
+        self.thumb = RoiThumbnail(full, words="The imaging region in the full field, the same for all channels")
+        self.thumb.SIDE = 160
+        self.thumb.set_roi(None, (1, 1))
+        self.thumb.set_roi(None, full)
         box = QtWidgets.QWidget()
         box.setFixedWidth(self.thumb.width() + 2)
         lay = QtWidgets.QVBoxLayout(box)
@@ -234,10 +292,10 @@ class TwoPhotonWindow(BaseWindow):
         self.roi_label = theme.ElidedLabel(kind="numbers")
         self.draw_btn = QtWidgets.QPushButton("Region")
         self.draw_btn.setCheckable(True)
-        self.draw_btn.setToolTip("Draw the imaging region: drag the box on the first image, then press the button again to use it. Fewer lines are "
+        self.draw_btn.setToolTip("Draw the recording region: drag the box on the first image, then press the button again to use it. Fewer lines are "
                                  "faster; a narrower region only makes smaller files.")
         self.draw_btn.toggled.connect(self._toggle_draw)
-        self.full_btn = QtWidgets.QPushButton("Full")
+        self.full_btn = QtWidgets.QPushButton("Full frame")
         self.full_btn.setToolTip("Image the full field")
         self.full_btn.clicked.connect(self._full_field)
         lay.addWidget(self.roi_label)
@@ -249,14 +307,10 @@ class TwoPhotonWindow(BaseWindow):
     def _build_recording(self):
         v = self._group("Recording").body
         self.folder = theme.PathEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
+        self.folder.setToolTip(self._save_folder_tip(".bin", ".ini"))
         self.folder.editingFinished.connect(self._folder_changed)
-        browse = QtWidgets.QPushButton()
-        browse.setIcon(icon("folder-open"))
-        browse.setToolTip("Choose the folder")
-        browse.setAccessibleName("Browse")
-        browse.clicked.connect(self._browse)
         v.addWidget(theme.label("Save folder"))
-        v.addLayout(theme.side_by_side((self.folder, 1), (browse, 0)))
+        v.addLayout(theme.folder_row(self.folder, self._browse))
         self.folder_free = theme.Status(short=True)
         v.addWidget(self.folder_free)
         self.notes = QtWidgets.QLineEdit()
@@ -267,7 +321,9 @@ class TwoPhotonWindow(BaseWindow):
                                  "either way, and the images wait while the recording is behind. Can be changed during a "
                                  "recording.")
         self.live_rec.toggled.connect(self.engine.set_live_during_recording)
-        v.addLayout(theme.side_by_side((theme.form_field("Note", self.notes), 1), (self.live_rec, 0)))
+        self.note_field = theme.form_field("Note", self.notes)
+        self.note_field.setVisible(details_on(self.cfg))
+        v.addLayout(theme.side_by_side((self.note_field, 1), (self.live_rec, 0)))
         self.size_label = theme.ElidedLabel()
         v.addWidget(self.size_label)
         self.power_note = theme.Status(short=True)
@@ -299,25 +355,26 @@ class TwoPhotonWindow(BaseWindow):
         if scan is not None:
             x, y, w, h = scan.shown
             skip = scan.flyback_lines
-            self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}. The .bin files have {skip} lines "
-                                   "more at the top of every frame, in which the galvo flies back.")
+            if self.thumb:
+                self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}. The .bin files have {skip} lines "
+                                       "more at the top of every frame, in which the galvo flies back.")
+                self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
             self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else ""))
             for p in self.panels:
                 p.set_aspect(scan.aspect)
                 p.set_field((0, skip, scan.full[0], scan.full[1] - skip))
                 p.set_region(scan.shown)
-            self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
             self.rois.set_layers(scan.layers)
             self.psf.show_scan(scan)
             if self.opto:
                 self.opto.show_scan(scan)
-            size = plan.rounds * scan.layers * scan.frame_bytes * scan.channels
-            rate = scan.frame_rate_hz * scan.frame_bytes * scan.channels
+            size = self.engine.bytes_of(scan, plan)
+            rate = scan.frame_rate_hz * scan.frame_bytes * len(self.engine.saved_channels)
             self._load = (size, rate)
             self._show_size()
             running = (self.engine.job or {}).get("scan")
-            if self.engine.state == "live" and running is not None and running != scan and running.zoom == 1 and not self.draw_btn.isChecked() \
-                    and not self.engine.head.busy:
+            if self.engine.state == "live" and running is not None and running != scan and running.zoom == 1 \
+                    and not (self.draw_btn and self.draw_btn.isChecked()) and not self.engine.head.busy:
                 self._live_pending = True  # the running one has the old region
                 self.engine.stop()
             if self.acq.across.isChecked():
@@ -334,6 +391,18 @@ class TwoPhotonWindow(BaseWindow):
         if on and not self.engine.tour.busy:
             self.tour.fill()
         self._settings_changed()
+
+    def _mouse_places(self):
+        self.locations.fill()
+        self._locations_edited()
+
+    def _mouse_changed(self):
+        """Its origin is shown first: with it the places are found again."""
+        mouse = self.engine.mouse
+        self.rois.show_place((mouse.origin or next(iter(self.engine.map.locations), None)) if mouse.mouse else None)
+        self.acq.show_places()
+        self.session.refresh()
+        self._mouse_places()
 
     def _locations_edited(self):
         if self.acq.across.isChecked():
@@ -383,13 +452,14 @@ class TwoPhotonWindow(BaseWindow):
         self._update_colors()
         self._update_flip()
         self.live_rec.setChecked(bool(self.cfg["display"]["live_during_recording"]))
+        self._show_details()
 
     def _update_flip(self):
         """All images of the PMTs mirrored alike, or none; no file changes."""
         flip = view_flip(self.cfg)
         for p in (*self.panels, *self.playback.panels, self.psf.image, *(self.opto.images if self.opto else ())):
             p.set_flip(*flip)
-        for thumb in (self.thumb, self.playback.thumb):
+        for thumb in filter(None, (self.thumb, self.playback.thumb)):
             thumb.set_flip(*flip)
 
     def _storage_settings_changed(self):
@@ -397,10 +467,32 @@ class TwoPhotonWindow(BaseWindow):
         self._settings_changed()
 
     # ------------------------------------------------------------------ display
+    def _saving_changed(self, *_):
+        """Which channels the next recording has."""
+        self.engine.saved_channels = [c for c, b in self.save_boxes.items() if b.isChecked()]
+        self._apply_show()
+        self._clear_unsaved()
+        self._settings_changed()  # size and data rate
+
+    def _clear_unsaved(self):
+        """A channel that is not saved shows what comes from the scanner now, never an older frame."""
+        for p in self.panels:
+            if p.live is not None and not self.save_boxes[p.channel].isChecked():
+                p.forget_live(shown=not self.rois.ref_btn.isChecked())
+
+    def _mark_unsaved(self):
+        """Says above the image which channel is not saved."""
+        off = [not b.isChecked() for b in self.save_boxes.values()]
+        if off == self._marked:
+            return
+        self._marked = off
+        for k, p in enumerate(self.panels):
+            p.set_mark(f"Not saving: {pmt_name(self.cfg, k)}" if off[k] else "" if any(off) else None)
+
     def _apply_show(self, *_):
-        """Which channels are shown, and whether in one image. One alone is never laid over anything."""
-        self.cfg["display"]["overlay"] = self.overlay_btn.isChecked()
-        self.overlay_btn.setEnabled(all(b.isChecked() for b in self.show_boxes.values()))
+        """The channels side by side or in one image; side by side while fewer than two of them are recorded."""
+        self.cfg["display"]["overlay"] = self.overlay_btn.isChecked()  # comes back with the second channel
+        self.overlay_btn.setEnabled(len(self.engine.saved_channels) > 1 and not self.find.over.isChecked())
         over = self.overlay_btn.isChecked() and self.overlay_btn.isEnabled()
         for p in self.panels[1:]:
             p.lay_over(self.panels[0]) if over else p.take_back()
@@ -408,14 +500,14 @@ class TwoPhotonWindow(BaseWindow):
         self.panels[0].put_image(self.over_box if wide else None)  # below it colour and contrast of every channel
         self.middle.setStretchFactor(self.over_box, int(wide))
         self.middle.setStretchFactor(self.image_box, int(not wide))
-        for p, plot in zip(self.panels, self.traces.plots):
-            on = self.show_boxes[p.channel].isChecked()
-            p.setVisible(on)
-            plot.setVisible(on)
-        self.thumb.feed_from(next((p for p in self.panels if not p.isHidden()), self.panels[0]), self.panels)
+        self._mark_unsaved()
+        if self.thumb:
+            self.thumb.feed_from(next((p for p in self.panels if self.save_boxes[p.channel].isChecked()), self.panels[0]), self.panels)
 
     def _update_colors(self):
-        for p in self.panels + (self.opto.images if self.opto else []) + [self.psf.image]:
+        for p in self.panels:
+            p.show_color(theme.channel_color(self.cfg, p.channel))
+        for p in (self.opto.images if self.opto else []) + [self.psf.image]:
             p.set_color(theme.channel_color(self.cfg, p.channel))
         self.playback.update_colors()
 
@@ -424,7 +516,59 @@ class TwoPhotonWindow(BaseWindow):
         self.cfg["display"].setdefault("channel_colors", {})[suffix] = color
         self._update_colors()
 
+    def _stage_control(self, old, new) -> bool:
+        """Before settings are saved: pyRIS moves the stage only if somebody has read why that is dangerous. Locked again: at once."""
+        if locked(new) and not locked(old):
+            self.engine.lock_stage()
+        if locked(new) or not locked(old):
+            return True
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Move the stage with pyRIS?", "The physical controller and pyRIS "
+                                    "share one RS232 line to the stage. If both send at the same time, a command can be garbled.", parent=self)
+        box.setInformativeText(
+            "The commands have no checksum: a garbled one can be another valid command and drive the objective into the animal. pyRIS stops a "
+            "stage that moves without its order, but it cannot prevent the movement.\n\nAllow this only if one of the two is "
+            "unplugged, or a switch lets only one of them send. It also lets pyRIS ask for the position all the time, which is sending "
+            "too.\n\nIt holds from the next start of the program, for all that moves the stage: arrows, Go to, Move there, Calibrate, z series and "
+            "recordings at several locations.")
+        yes = box.addButton("Only one can send: allow", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton(QtWidgets.QMessageBox.StandardButton.Cancel))
+        box.exec()
+        return box.clickedButton() is yes
+
+    def _lay_over(self, on):
+        """The reference over the live images, each channel over its own: side by side meanwhile."""
+        if on:
+            self.rois.ref_btn.setChecked(False)
+        self._apply_show()
+        self._update_laid()
+
+    def _share_right(self):
+        """While the reference is shown, the locations take only the height they need. After ROIs were loaded the reference comes into view."""
+        there = not self.find.isHidden() and not self.detach.is_out(self.find) and not self.detach.is_out(self.locations)
+        high = self.locations.minimumSizeHint().height() if there else 16777215  # Qt: no limit
+        if self.locations.maximumHeight() != high:
+            self.locations.setMaximumHeight(high)
+        if self._look_at_find and not self.find.isHidden():
+            self._look_at_find -= 1  # twice: only then has everything its place
+            self.right_scroll.ensureWidgetVisible(self.find, 0, 0)
+
+    def _update_laid(self):
+        """Another reference or layer: that one lies over the images now."""
+        ref = self.engine.reference
+        if not (ref and ref["images"]):
+            self.find.over.setChecked(False)
+        key = (ref, self.engine.layer) if self.find.over.isChecked() else None
+        if (key is None) == (self._laid is None) and (key is None or (key[0] is self._laid[0] and key[1] == self._laid[1])):
+            return
+        self._laid = key
+        for p in self.panels:
+            stack = ref["images"].get(p.channel) if key else None
+            p.lay_reference(stack[min(self.engine.layer, len(stack) - 1)], ref["roi"]) if stack else p.lay_reference(None)
+        self._update_colors()
+
     def _show_reference(self, on):
+        if on:
+            self.find.over.setChecked(False)
         ref = self.engine.reference
         for p in self.panels:
             stack = (ref or {}).get("images", {}).get(p.channel) if on else None
@@ -435,18 +579,20 @@ class TwoPhotonWindow(BaseWindow):
             elif p.live is not None:
                 p.show_frame(p.live[0], p.live[1], 1)
                 p.info.setText("")
+            elif not on:
+                p.clear_frame()
 
     def page_opened(self, i):
         if PAGES[i] == "Devices":
             self.devices.update_status()
-            self.devices.update_log()
+            self.devices.log.refresh()
         elif PAGES[i] == "Opto stimulation" and self.opto:
             self.opto.check()  # the length of the recording may have changed
         elif PAGES[i] == "Laser power":
             self.sample_power.refresh()
         elif PAGES[i] == "PSF":
             self.psf.refresh()
-        elif PAGES[i] == "Session":
+        elif PAGES[i] == "Recordings":
             self.session.refresh()
         elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
             self.playback.look()
@@ -457,7 +603,7 @@ class TwoPhotonWindow(BaseWindow):
         return int(self.engine.progress.get("saved", 0)) // layers
 
     def _live(self):
-        self.counter.clear()
+        self._clear_name()
         self._final = None
         try:
             self._params()
@@ -474,20 +620,20 @@ class TwoPhotonWindow(BaseWindow):
                 self._record_pending = True
                 return
             if not self.engine.session.get("mouse_id"):
-                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No session",
-                                            "No session is saved, so this recording will have no animal ID. Record anyway?",
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
+                                            "No mouse is chosen, so this recording will have no animal ID. Record anyway?",
                                             parent=self)
                 go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-                box.addButton("Open Session", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+                box.addButton("Choose a mouse", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
-                    self.nav.setCurrentRow(PAGES.index("Session"))
+                    self.mouse.id.setFocus()
                     return
             if self.acq.across.isChecked():
-                self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.notes.text())  # _tick sees each recording begin
+                self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.note())  # _tick sees each recording begin
                 self._final = None
             else:
-                self._recording_started(self.engine.start_recording(self.notes.text()))
+                self._recording_started(self.engine.start_recording(self.note()))
         except Exception as error:
             if self.engine.state == "idle":
                 self.session.add_failed(str(error))
@@ -508,7 +654,7 @@ class TwoPhotonWindow(BaseWindow):
             self._flash("No image yet: start Live or a recording.")
             return
         try:
-            names = ", ".join(self.engine.save_snapshot(frames, self.folder.text()))
+            names = ", ".join(self.engine.save_snapshot(frames))
             self._flash(f"Snapshot saved{' as scanned, not flipped' if any(view_flip(self.cfg)) else ''}: {names}")
         except Exception as error:
             self._error(error)
@@ -530,9 +676,11 @@ class TwoPhotonWindow(BaseWindow):
                     self.opto.add_frame(*p.live, 1, got[1], True, k=i)
         if now - self._trace_t > 0.2:
             self._trace_t = now
-            self.traces.draw(self.rois.kind.currentData())
-            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.stage, self.find, self.locations, self.rois, self.tour):
+            self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
+            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.mouse, self.stage, self.find, self.locations, self.rois, self.tour):
                 w.update_state()
+            self._update_laid()
+            self._share_right()
             if self.opto:
                 self.opto.update_state()
             self.psf.update_state()
@@ -547,8 +695,10 @@ class TwoPhotonWindow(BaseWindow):
         self.rec_btn.setEnabled(state in ("idle", "live") and not self.engine.busy_with and
                                 (self.tour.ready if self.acq.across.isChecked() else bool(self._plan and not self._plan.errors)))
         self.stop_btn.setEnabled(state in ("live", "recording") or touring)
-        for w in (self.draw_btn, self.full_btn, self.folder):
+        for w in filter(None, (self.draw_btn, self.full_btn, self.folder, *self.save_boxes.values())):
             w.setEnabled(state != "recording" and not touring)
+        if state != "live" and not (state == "recording" and self.live_rec.isChecked()):  # no new frames come
+            self._clear_unsaved()
         if state == "idle" and before in ("idle", "live"):
             if self._record_pending:
                 self._record_pending = self._live_pending = False
@@ -567,7 +717,7 @@ class TwoPhotonWindow(BaseWindow):
         self._update_header(state)
         on_devices = seen(self.devices)
         if self._new_log_entries() and on_devices:
-            self.devices.update_log()
+            self.devices.log.refresh()
         if on_devices and now - self._slow_t > 1:
             self._slow_t = now
             self.devices.update_status()
@@ -582,10 +732,13 @@ class TwoPhotonWindow(BaseWindow):
         part = f" (file {sum(bool(p['started']) for p in job['parts'])} of {self._rec_files})" if self._rec_files > 1 else ""
         plan = job["plan"]
         s = plan.segments[min(job["segments_done"], len(plan.segments) - 1)]
-        depth = f"   depth {s.depth + 1} of {len(plan.depths)}" if plan.uses_z else ""
+        depth = f"depth {s.depth + 1} of {len(plan.depths)}" if plan.uses_z else ""
         if plan.segments[-1].stack:
             depth += f", stack {s.stack + 1} of {plan.segments[-1].stack + 1}"
-        self.counter.setText(f"{self._rec_base}{part}{depth}   {saved:,} of {n:,} frames saved")
+        if depth:
+            depth += "   "
+        self._show_running(part)
+        self.counter.setText(f"{depth}{saved:,} of {n:,} frames saved")
         done = sum(bool(p["saved"]) for p in job["parts"])
         if done != self._files_done:
             self._files_done = done
@@ -600,11 +753,14 @@ class TwoPhotonWindow(BaseWindow):
         self.f_frames.setText(f"{frames:,} / {planned:,}")
         self.f_queue.setText("0 frames")
         self.f_dropped.setText(f"{lost:,} frames")
-        self.counter.setText(f"{self._rec_base}   {frames:,} of {planned:,} frames saved")
+        self._show_name(self._rec_base, files)
+        self.counter.setText(f"{frames:,} of {planned:,} frames saved")
         self.session.refresh()
         self._rec_t0 = None
         for p in problems:
             self._problem(p)
+        if r.get("lost_in"):
+            self._warn_lost(r["lost_in"])
         self._final = ("error", f"Saved with {lost} frames lost") if lost else ("error", "Saved with problems") if problems \
             else ("ok", "Saved")
         if self.cfg["display"].get("playback_after_recording") and not self.engine.tour.busy:

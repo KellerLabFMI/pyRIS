@@ -13,7 +13,7 @@ from PySide6 import QtCore, QtWidgets
 from ..engine import optics as om
 from ..engine.config import has_opto, installed_cameras, resolve_path
 from ..engine.timing import channels_from_config
-from . import theme
+from . import tables, theme
 from .legend import ToggleLegend
 from .lightpath import LightPathView
 from .spectrum_view import SpectrumExplorer
@@ -83,13 +83,12 @@ class OpticsTab(QtWidgets.QWidget):
         hint.setWordWrap(True)
         hint.setProperty("kind", "secondary")
         v.addWidget(hint)
-        self.table = QtWidgets.QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Name", "Type", "Bands / edge (nm)", "T max", "OD"])
+        self.table = QtWidgets.QTableWidget()
+        tables.set_up(self.table, ("Name", "Type", "Bands / edge (nm)", "T max", "OD"), ("T max", "OD"), count=True)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeMode.Stretch)
         for col, w in ((0, 175), (1, 115), (3, 55), (4, 45)):
             self.table.setColumnWidth(col, w)
-        self.table.verticalHeader().setVisible(False)
         self.table.setMinimumHeight(220)
         self.table.itemChanged.connect(self._table_edited)
         v.addWidget(self.table)

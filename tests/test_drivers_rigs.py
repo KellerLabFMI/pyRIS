@@ -2,6 +2,7 @@
 
 import copy
 import time
+from dataclasses import replace
 
 import pytest
 import yaml
@@ -112,7 +113,7 @@ def test_device_settings_win_but_are_not_kept_in_profiles(lab, tmp_path):
 
 def test_engine_with_a_missing_laser_still_starts(lab, tmp_path):
     cfg = cfg_with(laser="auto")
-    cfg.update(save_folder=str(tmp_path), test_stack_id_folder=str(tmp_path / "ids"))
+    cfg.update(save_folder=str(tmp_path), test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"))
     e = Engine(cfg)
     try:
         e.wait_ready()
@@ -147,11 +148,12 @@ def test_every_setup(name):
 def test_every_setup_records_with_simulated_devices(name, tmp_path):
     rig = rigs.rigs()[name]
     cfg = load_config(rig.path)
-    cfg.update(_simulate=True, save_folder=str(tmp_path), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
+    cfg.update(_simulate=True, save_folder=str(tmp_path), test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0,
                optics_file=str(tmp_path / "optics.yaml"))
     cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
     cfg["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0)
     cfg["simulation"]["prerendered"] = True
+    cfg["storage"]["save_details"] = True
     e = Engine(cfg)
     try:
         e.wait_ready()
@@ -161,7 +163,7 @@ def test_every_setup_records_with_simulated_devices(name, tmp_path):
         while e.state != "idle" and time.time() - t < 30:
             e.poll()
             time.sleep(0.02)
-        assert e.recordings[-1]["status"] == "Done", e.messages
+        assert e.recordings[-1]["status"] == "Saved", e.messages
         meta = yaml.safe_load(next(tmp_path.glob("*_acq.json")).read_text(encoding="utf-8"))
         assert meta["rig"] == name and "camera" in meta["simulated"]
     finally:
@@ -176,6 +178,7 @@ def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path, priv
     (private_settings / "pyris" / "rigs" / "rig1-wf-2c").mkdir(parents=True)
     (private_settings / "pyris" / "rigs" / "rig1-wf-2c" / "rig.yaml").write_text("", encoding="utf-8")
     known = rigs.rigs()
+    known["rig1-wf-2c"] = replace(known["rig1-wf-2c"], ready=True)  # whatever its file says at present
     d = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=False)
     assert d.open_btn.isEnabled() and not d.simulate and d.cfg_path == known["rig1-wf-2c"].path
     d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-wf-1c"))
