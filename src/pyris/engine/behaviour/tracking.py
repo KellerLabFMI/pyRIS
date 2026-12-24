@@ -19,11 +19,11 @@ def tracking_worker(images: tuple, results: tuple, new_image, commands, messages
     """images, results: (most pixels, name) of the shared memory for the images of the camera, and for those with points.
 
     commands: ("use", cfg["tracking"], (width, height) of the camera image), ("quit",)
-    messages: ("loading", None), ("ready", {parts, others, name, network, trained_on}), ("off", None), ("failed", why),
+    messages: ("loading", None), ("ready", {parts, others, name, network, trained_on, pupil_points}), ("off", None), ("failed", why),
               ("points", (file, index, saved, t, delay in ms, time it took in ms, points, others))"""
     _set_low_priority()
     images, results = Frames(*images), Frames(*results)
-    tracker, least_s, after, last_t = None, 0.0, -1, -1e9
+    tracker, settings, least_s, after, last_t = None, {}, 0.0, -1, -1e9
     while True:
         try:
             command = commands.get_nowait()
@@ -32,14 +32,19 @@ def tracking_worker(images: tuple, results: tuple, new_image, commands, messages
         if command is not None:
             if command[0] == "quit":
                 break
-            settings, tracker = command[1], None  # the old one is not used while the new one is loaded
+            before, settings = settings, command[1]
             least_s = 0.8 / float(settings["max_rate_hz"])  # 0.8: images do not come exactly evenly
-            messages.put(("loading", None))
             try:
-                tracker = trackers.load(settings, *command[2])
+                if tracker is not None and all(settings[k] == before[k] for k in settings if k not in trackers.LIGHT):
+                    tracker.use(settings)
+                else:
+                    tracker = None  # the old one is not used while the new one is loaded
+                    messages.put(("loading", None))
+                    tracker = trackers.load(settings, *command[2])
                 messages.put(("off", None) if tracker is None else
                              ("ready", {"parts": list(tracker.parts), "others": list(tracker.others), **tracker.about}))
             except Exception as error:
+                tracker = None
                 messages.put(("failed", str(error) or type(error).__name__))
             continue
         if new_image.acquire(timeout=0.2):

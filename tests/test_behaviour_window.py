@@ -4,6 +4,7 @@ import copy
 import time
 
 import numpy as np
+import pupil_points
 import pytest
 
 from pyris.engine.behaviour.engine import BehaviourEngine
@@ -60,7 +61,7 @@ def test_it_listens_by_itself_records_with_the_signal_and_shows_the_points(make)
     w.until(lambda: w.table.rowCount() == 1)
     assert w.table.text(0, "name") == "S1-T1" and w.table.text(0, "status") == "Saved" and w.problem_text() == ""
     w.until(lambda: "GB per hour" in w.f_size.text())
-    w.until(lambda: len(w.plots) == 2 and len(w.plots[0][1][0].xData) > 10)
+    w.until(lambda: len(w.plots) == 2 and len(w.plots[0][2][0].xData) > 10)
     assert "images per second" in w.tracking_state.text() and "372 x 240" in w.sees.text()
 
 
@@ -69,7 +70,7 @@ def test_a_body_part_can_be_hidden(make):
     w.until(lambda: len(w.points.data) == 1)
     w.parts_table.boxes[0].setChecked(False)
     w.until(lambda: len(w.points.data) == 0)
-    assert not w.plots[0][1][0].isVisible() and w.engine.tracking_status == "ready"
+    assert not w.plots[0][2][0].isVisible() and w.engine.tracking_status == "ready"
     w.parts_table.boxes[0].setChecked(True)
     w.until(lambda: len(w.points.data) == 1)
 
@@ -115,7 +116,7 @@ def test_the_method_and_its_regions(make):
     assert w.model_field.isVisibleTo(w) and not w.pupil_row.isVisibleTo(w) and not w.pad_field.isVisibleTo(w)
     w.method.setCurrentIndex(w.method.findData("pupil"))
     w.method.activated.emit(w.method.currentIndex())
-    w.until(lambda: [b.text() for b in w.parts_table.boxes] == ["pupil"] and len(w.plots) == 3 and w.pupil.isVisible())
+    w.until(lambda: [b.text() for b in w.parts_table.boxes] == ["pupil"] and len(w.plots) == 3 and w.pupil.isVisible() and w.plots[0][0] == 0)
     truth = 0.12 * 480, 0.27 * 480  # of the diameter
     assert truth[0] < w.pupil.rect().width() < truth[1] and not w.model_field.isVisibleTo(w) and w.pad_field.isVisibleTo(w)
     w.regions["pad"][1].click()
@@ -129,6 +130,38 @@ def test_the_method_and_its_regions(make):
     assert "at least 64 pixels" in w.state_label.text() and w.cfg["tracking"]["region"] is None
     w.regions["pad"][2].click()
     w.until(lambda: [b.text() for b in w.parts_table.boxes] == ["pupil"])
+
+
+def test_the_pupil_from_the_points_of_a_network(make):
+    w = make({"model": str(pupil_points.FILE)}, first_s=60)
+    names = lambda: [b.text() for b in w.parts_table.boxes]  # noqa: E731
+    w.until(lambda: names() == ["pupil", "right 1", "bottom 2", "left 3", "top 4", "nose"] and w.pupil.isVisible())
+    # its outline shows the points on the edge: they are drawn only if one wants to see them
+    assert w.parts_table.shown() == [True, False, False, False, False, True] and [what for what, *_ in w.plots] == [0, "x", "y"]
+    assert w.edge_value.text() == "Ellipse through 4 points" and not w.looks.isVisibleTo(w)
+    truth = w.engine.latest().others[0]
+    assert 0.08 * 480 < truth < 0.27 * 480 and abs(w.pupil.rect().width() - truth) < 8
+    w.until(lambda: len(w.plots[0][2][0].xData) > 5 and np.nanmax(w.plots[0][2][0].yData) < 0.27 * 480)
+    w.parts_table.boxes[2].setChecked(True)
+    assert w.cfg["display"]["parts"] == {"bottom_2": True} and w.plots[1][2][2].isVisible() and not w.plots[1][2][1].isVisible()
+    for name in ("bottom_2", "top_4"):  # two are left: that is no pupil
+        w.edge_menu.boxes[name].click()
+    w.until(lambda: names() == ["right 1", "bottom 2", "left 3", "top 4", "nose"] and not w.pupil.isVisible())
+    assert w.edge_value.text() == "Not measured" and len(w.plots) == 2 and all(w.parts_table.shown())
+    assert [n for n, box in w.edge_menu.boxes.items() if box.isChecked()] == ["right_1", "left_3"] == w.cfg["tracking"]["pupil_points"]
+    w.edge_menu.boxes["top_4"].click()
+    w.until(lambda: w.pupil.isVisible() and w.edge_value.text() == "Ellipse through 3 points")
+    assert w.parts_table.shown() == [True, False, True, False, False, True] and w.problem_text() == ""
+
+
+def test_a_dark_pupil_without_a_network(make):
+    w = make({"method": "pupil"}, first_s=60)
+    w.until(lambda: w.pupil.isVisible())
+    assert w.looks.isVisibleTo(w) and not w.edge_field.isVisibleTo(w)
+    w.looks.setCurrentIndex(w.looks.findData("dark"))
+    w.looks.activated.emit(w.looks.currentIndex())
+    w.until(lambda: not w.pupil.isVisible())  # that of the simulated eye is bright
+    assert w.cfg["tracking"]["pupil"]["looks"] == "dark"
 
 
 def test_a_network_that_cannot_be_used_is_said_and_the_recording_goes_on(make, tmp_path):

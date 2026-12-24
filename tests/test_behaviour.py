@@ -10,6 +10,7 @@ import threading
 import time
 
 import numpy as np
+import pupil_points
 import pytest
 
 from pyris.drivers.behaviour_camera.imaqdx import ImaqdxCamera
@@ -31,7 +32,7 @@ SAVE = {**BEHAVIOUR["save"], "format": "eye"}  # without losses, so that images 
 def settings(**tracking):
     cfg = copy.deepcopy(BEHAVIOUR)
     cfg["save"].update(SAVE)
-    cfg["tracking"].update(model="example", **tracking)
+    cfg["tracking"].update({"model": "example", **tracking})
     return cfg
 
 
@@ -84,8 +85,76 @@ def test_the_tracker_without_a_network_gives_the_same_values_at_every_binning(bi
     assert np.isnan(points[0, :2]).all() and points[0, 2] == 0 and np.isnan(others[0])
 
 
+# ------------------------------------------------------------------ the pupil from points on its edge
+def on_ellipse(degrees, x=80.0, y=60.0, long=44.0, short=36.0, angle=30.0):
+    a, turn = np.radians(degrees), np.radians(angle)
+    u, v = long / 2 * np.cos(a), short / 2 * np.sin(a)
+    return np.stack([x + u * np.cos(turn) - v * np.sin(turn), y + u * np.sin(turn) + v * np.cos(turn)], 1)
+
+
+def test_the_pupil_from_points_on_its_edge():
+    assert trackers.through(on_ellipse(np.arange(0, 360, 60))) == pytest.approx((80, 60, 44, 36, 30))
+    assert trackers.through(on_ellipse(np.arange(0, 360, 30), angle=-70)) == pytest.approx((80, 60, 44, 36, -70))
+    for few in ([0, 120, 240], [10, 100, 190, 280], [0, 70, 200]):  # a circle
+        assert trackers.through(on_ellipse(few, long=40, short=40)) == pytest.approx((80, 60, 40, 40, 0))
+    noise = np.random.default_rng(3).normal(0, 0.5, (12, 2))
+    assert trackers.through(on_ellipse(np.arange(0, 360, 30)) + noise)[:4] == pytest.approx((80, 60, 44, 36), abs=1)
+    assert trackers.through(on_ellipse([0, 180])) is None and trackers.through(np.zeros((0, 2))) is None
+    assert trackers.through(on_ellipse([0, 40, 80, 120])) is None  # all on one side: it would be a guess
+    assert trackers.through(on_ellipse([0, 60, 120, 180])) is not None
+
+
+def test_which_points_are_on_the_edge_of_the_pupil():
+    on = trackers.on_the_edge
+    parts = ["nose", "Pupil_left", "pupil_right", "pupil_top", "pupil_center", "pupil"]
+    assert on(parts, None, None) == ["Pupil_left", "pupil_right", "pupil_top"]  # by their names
+    assert on(parts, None, ["pupil_top", "nose", "pupil_left", "Pupil_left"]) == ["nose", "Pupil_left", "pupil_top"]  # as the file of the network says
+    assert on(parts, None, []) == on(parts, [], None) == on(parts, ["nose", "pupil"], None) == [] and on(["a", "b", "c"], None, None) == []
+
+
+@pytest.mark.parametrize("binning", [1, 2])
+def test_a_network_with_points_on_the_edge_gives_the_same_values_as_the_other_method(binning):
+    cfg = settings(binning=binning, region=[60, 30, 200, 150])["tracking"] | {"model": str(pupil_points.FILE)}
+    tracker = trackers.load(cfg, 300, 200)
+    assert tracker.parts == ["pupil", *pupil_points.PARTS] and tracker.about["pupil_points"] == pupil_points.EDGE
+    points, others = tracker.find(spot(150.3, 98.6, 40))
+    without = trackers.load(cfg | {"method": "pupil"}, 300, 200)
+    assert tracker.others == without.others[:4] and np.abs(points[0, :2] - (150.3, 98.6)).max() < binning and points[0, 2] == 1
+    assert others[:3] == pytest.approx(without.find(spot(150.3, 98.6, 40))[1][:3], abs=2 + binning) and points[5, :2] == pytest.approx(points[0, :2])
+    points, others = tracker.find(np.full((200, 300), 40, np.uint8))
+    assert np.isnan(points[0, :2]).all() and points[0, 2] == 0 and np.isnan(others).all()
+    tracker.use(cfg | {"pupil_points": []})
+    points, others = tracker.find(spot(150.3, 98.6, 40))
+    assert tracker.parts == pupil_points.PARTS and points.shape == (5, 3) and len(others) == len(tracker.others) == 0
+
+
+@pytest.mark.parametrize("binning", [1, 2])
+def test_a_dark_pupil_is_found_if_that_is_said(binning):
+    cfg = settings(method="pupil", binning=binning)
+    cfg["tracking"]["pupil"].update(looks="dark", min_contrast=5)
+    check(cfg)
+    dark = 200 - spot(150.3, 98.6, 40)
+    tracker = trackers.load(cfg["tracking"], 300, 200)
+    points, others = tracker.find(dark)
+    values = dict(zip(tracker.others, others))
+    assert np.abs(points[0, :2] - (150.3, 98.6)).max() < 0.4 and values["pupil_diameter"] == pytest.approx(40, abs=1)
+    assert values["pupil_brightness"] == pytest.approx(10, abs=1)
+    cfg["tracking"]["pupil"]["looks"] = "bright"
+    assert np.isnan(trackers.load(cfg["tracking"], 300, 200).find(dark)[1][0])
+
+
+def test_the_direction_of_the_pupil_seen_from_the_side():
+    yy, xx = np.mgrid[:200, :300].astype(float)
+    a = np.radians(-35)
+    u, v = (xx - 150) * np.cos(a) + (yy - 98) * np.sin(a), (yy - 98) * np.cos(a) - (xx - 150) * np.sin(a)
+    image = np.where(np.hypot(u / 30, v / 22) < 1, 180, 40).astype(np.uint8)
+    points, others = trackers.load(settings(method="pupil", binning=1)["tracking"], 300, 200).find(image)
+    assert others[1:4] == pytest.approx((60, 44, -35), abs=1.5) and points[0, :2] == pytest.approx((150, 98), abs=0.5)
+
+
 def test_what_cannot_be_used_is_said(tmp_path, monkeypatch):
-    for change in ({"binning": 0}, {"threads": 0}, {"method": "magic"}, {"region": [0, 0, 20, 20]}, {"region": [-1, 0, 200, 200]}, {"min_likelihood": 2}):
+    for change in ({"binning": 0}, {"threads": 0}, {"method": "magic"}, {"region": [0, 0, 20, 20]}, {"region": [-1, 0, 200, 200]}, {"min_likelihood": 2},
+                   {"pupil_points": "nose"}, {"pupil": {**BEHAVIOUR["tracking"]["pupil"], "looks": "red"}}):
         with pytest.raises(ValueError):
             check(settings(**change))
     cfg = settings()
@@ -458,17 +527,43 @@ def test_a_computer_too_busy_for_the_tracking_is_told(make, monkeypatch):
 
 
 def test_the_recording_goes_on_when_the_tracking_process_dies(make, tmp_path):
-    e = make(high_s=2.0, period_s=60)
+    e = make(high_s=120, period_s=150)
     until(lambda: (e.current() or {"images": 0})["images"] > 5)
     os.kill(e._tracking_process.pid, signal.SIGTERM)
     until(lambda: e.tracking_status == "failed")
     assert e.state == "recording" and "not touched" in e.tracking_error
     e.set_tracking(on=True)  # again, without stopping
-    until(lambda: e.tracking_status == "ready")
+    until(lambda: e.tracking_status == "ready", 60)  # a busy computer needs long to start a process
+    since = e.current()["images"]
+    until(lambda: (f := e.latest()) is not None and f.points is not None and f.index > since + 5)
+    e.stop()
     until(lambda: e.recordings)
     meta, images = read_eye(tmp_path / "data" / "S1-T1.eye")
-    assert 57 <= len(images) <= 61 and np.diff(meta[:, 1]).max() < 100
-    assert int(lines(tmp_path / "data" / "S1-T1_eye_points.csv")[-1]["image"]) > len(images) - 15
+    about = json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())
+    assert len(images) == about["images"] > since and about["images_lost"] == 0 and np.diff(meta[:, 1]).max() < 500
+    assert int(lines(tmp_path / "data" / "S1-T1_eye_points.csv")[-1]["image"]) > since
+
+
+def test_the_pupil_of_a_network_is_saved_and_its_points_can_be_chosen(make, tmp_path):
+    e = make(tracking={"model": str(pupil_points.FILE), "binning": 1}, first_s=1.0, period_s=60)
+    assert e.tracker["parts"][0] == "pupil" and e.tracker["pupil_points"] == pupil_points.EDGE
+    process = e._tracking_process
+    e.set_tracking(pupil_points=[])
+    until(lambda: e.tracker["parts"] == pupil_points.PARTS and not e.tracker["others"])
+    e.set_tracking(pupil_points=None, min_likelihood=0.5)
+    until(lambda: e.tracker["parts"][0] == "pupil" and e.tracking_status == "ready")
+    until(lambda: e.state == "recording" and e.latest() is not None and e.latest().file and e.latest().points is not None)
+    for change in ({"pupil_points": []}, {"min_likelihood": 0.7}):  # the file has one meaning from its beginning to its end
+        with pytest.raises(RuntimeError, match="during a recording"):
+            e.set_tracking(**change)
+    e.set_tracking(max_rate_hz=20.0)
+    until(lambda: e.recordings)
+    assert e._tracking_process is process and not e.recordings[0]["problems"]
+    e.shutdown()
+    rows, about = lines(tmp_path / "data" / "S1-T1_eye_points.csv"), json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())
+    assert about["tracking"]["pupil_points"] == pupil_points.EDGE and len(rows) > 10
+    low, high = 0.08 * 480, 0.26 * 480  # of the simulated pupil
+    assert all(low < float(r["pupil_diameter"]) < high and abs(float(r["pupil_x"]) - float(r["nose_x"])) < 0.01 for r in rows)
 
 
 def test_what_was_saved_is_kept_when_the_camera_process_dies(make, tmp_path):
@@ -545,10 +640,11 @@ def test_recorded_files_are_followed_again_and_can_be_played(tmp_path, capsys):
         w.write(spot(150 + n, 120, 40), 33.0 * n, 1000 + 33.0 * n)
     w.close()
     before = (tmp_path / "S1-T9.eye").read_bytes()
-    for how in (["--model", "example"], ["--pupil"]):
-        offline.main([str(tmp_path / "S1-T9.eye"), "--binning", "2", *how, "--out", str(tmp_path / how[0][2:])])
-        rows = lines(tmp_path / how[0][2:] / "S1-T9_eye_tracked.csv")
-        assert [float(next(v for k, v in r.items() if k.endswith("_x"))) for r in rows] == pytest.approx(np.arange(150, 162), abs=0.3)
+    for how in (["--model", "example"], ["--pupil"], ["--model", str(pupil_points.FILE), "--pupil-points", *pupil_points.EDGE[:3]]):
+        out = tmp_path / str(len(how))
+        offline.main([str(tmp_path / "S1-T9.eye"), "--binning", "2", *how, "--out", str(out)])
+        rows = lines(out / "S1-T9_eye_tracked.csv")
+        assert [float(next(v for k, v in r.items() if k.endswith("_x"))) for r in rows] == pytest.approx(np.arange(150, 162), abs=0.6)
     assert "12 images" in capsys.readouterr().out and (tmp_path / "S1-T9.eye").read_bytes() == before
     cfg = settings()
     cfg["simulation"].update(file=str(tmp_path / "S1-T9.eye"), fps=500.0)

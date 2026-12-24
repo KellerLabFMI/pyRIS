@@ -1159,13 +1159,18 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
   after the image arrived. Follower mode, names and stack ID as in the auxiliary recorder (`engine/auxrec/follower.py`).
 - **Networks** (`model.py`): one `.onnx` file, run by ONNX Runtime (MIT). It takes one grey image of any size and gives x, y and likelihood of
   each body part, so what DeepLabCut does before and after the network is inside the file, and pyRIS needs neither DeepLabCut nor PyTorch.
-  `tools/deeplabcut/export_model.py` makes it and compares it with DeepLabCut. DeepLabCut-live was not taken: AGPL, and it needs a numpy before 2.
+  `tools/deeplabcut/export_model.py` makes it and compares it with DeepLabCut (3, PyTorch, or 2, TensorFlow). DeepLabCut-live was not taken: AGPL, and it needs a numpy before 2.
+- **A pupil** (`trackers.py`) is the point `pupil` and the values of its ellipse, with the same names from both methods, so that they can be exchanged. From a
+  network it is the ellipse through its points on the edge: those chosen in the window, else those that the file names, else those with *pupil* in their name. A dark
+  pupil is given to `pupil.py`, which looks for a bright one, as a turned image.
+- **Labels without handwork** (`tools/deeplabcut/label_pupil.py`): the same trackers mark the pupil in images for the training, only where they are sure.
 - **Small images** (`small.py`): the region, then the mean of binning x binning pixels. Points are given in pixels of the camera image.
 - **Motion JPEG** (`video.py`): each image is compressed for itself, so there is no delay, any image can be read alone, and a file that
   was cut off can be read up to there. H.264 makes smaller files, but needs three to six times longer for an image, and loses the end of a file that was cut off.
   Lossless formats save only half. The `.csv` with the times is needed because the images follow the clock of the camera.
 - **Uncompressed** (`eyefile.py`): the `.eye` format of eye_monitor, for programs that read only that. `video.py --to-eye` makes it of a video.
-- **A changed setting** of the files counts from the next recording on. Of the tracking only on/off, rate and likelihood can be changed during one.
+- **A changed setting** of the files counts from the next recording on. Of the tracking only on/off and rate can be changed during one: the likelihood decides
+  which points make the pupil, so it has one value for a whole file.
 - Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)

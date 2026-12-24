@@ -47,7 +47,7 @@ from .settings import SMALLEST, check
 from .tracking import tracking_worker
 
 SHOWN = 6000  # images whose points are kept for the display
-FREE = ("on", "max_rate_hz", "min_likelihood")  # settings of the tracking that may also be changed during a recording
+FREE = ("on", "max_rate_hz")  # settings of the tracking that may also be changed during a recording
 
 
 class _File:
@@ -85,7 +85,7 @@ class BehaviourEngine(StartsUp):
         self.device_error = ""
         self.starting, self.listening = True, False
         self.now = {"fps": 0.0, "lost": 0, "high": False, "by_hand": False, "images": 0, "bytes": 0, "waiting": 0}  # several times a second
-        self.tracker: dict = {}  # what follows the body parts now: parts, others, name, network, trained_on
+        self.tracker: dict = {}  # what follows the body parts now: parts, others, name, network, trained_on, pupil_points
         self.tracking_status = "off"  # off | loading | ready | failed
         self.tracking_error = ""
         self.simulated = drivers.is_simulated(cfg, "trigger_in")
@@ -305,10 +305,12 @@ class BehaviourEngine(StartsUp):
             self.tracking_status = "loading"
         elif what == "ready":
             with self._lock:
-                self.tracker = value
-                self._points.clear()
+                old, self.tracker = self.tracker, value
+                if old != value:
+                    self._points.clear()
             self.tracking_status, self._follow_from = "ready", time.perf_counter()
-            self._msg(f"Following {', '.join(value['parts'])} with {value['name']}.")
+            if old != value:
+                self._msg(f"Following {', '.join(value['parts'])} with {value['name']}.")
         elif what == "off":
             self.tracking_status = "off"
         elif what == "failed":
@@ -431,7 +433,7 @@ class BehaviourEngine(StartsUp):
             raise RuntimeError("Not during a recording. Only the tracking as a whole can be switched on and off now.")
         self.check({**self.cfg, "tracking": new})
         self.cfg["tracking"] = new
-        if all(new[k] == old[k] for k in new if k != "min_likelihood") and self.tracking_status != "failed":
+        if new == old and self.tracking_status != "failed":
             return
         if self._images is None:
             return

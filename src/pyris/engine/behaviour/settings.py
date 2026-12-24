@@ -35,14 +35,18 @@ BEHAVIOUR: dict = {
     # tracking is not fast enough. See docs/behaviour-camera.md.
     "tracking": {
         "on": True,
-        "method": "network",  # network: trained in DeepLabCut on another computer | pupil: bright pupil and whisker pad, needs no training
+        "method": "network",  # network: trained in DeepLabCut on another computer | pupil: pupil and whisker pad, needs no training
         "model": "",  # the .onnx file made by tools/deeplabcut/export_model.py. Empty: there is none
         "region": None,  # [x, y, width, height] in pixels of the camera image: where to look. None: the whole image
         "binning": 2,  # so many pixels in x and y become one for the tracking. The images are saved at full size all the same
         "max_rate_hz": 30.0,  # images per second that are given to the tracking at most
         "threads": 2,  # processor cores that a network may use at a time
-        "min_likelihood": 0.6,  # points below are not drawn; they are saved all the same, with their likelihood
+        "min_likelihood": 0.6,  # points below are not drawn, nor used for the pupil; they are saved all the same, with their likelihood
+        # The body parts of the network that lie on the edge of the pupil: an ellipse through them gives its place and diameter. None: as the
+        # file of the network says, or else those with "pupil" in their name. []: none
+        "pupil_points": None,
         "pupil": {  # for the method pupil, in pixels of the camera image
+            "looks": "bright",  # bright: the light of the two-photon laser comes out of it | dark: an infrared lamp lights the eye
             "min_diameter": 12.0,  # larger than the reflection of a lamp
             "max_diameter": 150.0,
             "min_contrast": 10.0,  # pupil against its surround, in grey levels of 255
@@ -51,7 +55,8 @@ BEHAVIOUR: dict = {
         },
     },
     "session_info": {},
-    "display": {"page_names": False, "seconds": 20.0, "windows": [], "channel_colors": {"behaviour camera": "grey"}},  # or magma, green, "#rrggbb"
+    "display": {"page_names": False, "seconds": 20.0, "windows": [], "channel_colors": {"behaviour camera": "grey"},  # or magma, green, "#rrggbb"
+                "parts": {}},  # name of a body part: true or false, whether it is drawn. Not named: true, but false on the edge of a pupil
     "simulation": {"first_s": 3.0, "high_s": 8.0, "period_s": 14.0, "speed": 1.0, "fps": 30.0, "width": 744, "height": 480,
                    "lose_frames": [], "file": ""},  # file: play this .avi or .eye file of a real recording
 }
@@ -59,6 +64,7 @@ BEHAVIOUR: dict = {
 FORMATS = {"avi 1": "Motion JPEG (.avi), finest, about 4 times smaller", "avi 2": "Motion JPEG (.avi), about 10 times smaller",
            "avi 5": "Motion JPEG (.avi), coarse, about 20 times smaller", "eye": "Uncompressed (.eye), as from LabVIEW"}  # format and quality
 METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network"}
+LOOKS = {"bright": "Bright (two-photon laser)", "dark": "Dark (infrared lamp)"}  # of a pupil
 SMALLEST = 32  # pixels of a region, after binning
 
 
@@ -75,6 +81,10 @@ def check(cfg: dict) -> None:
         raise ValueError("The highest rate of the tracking has to be above 0.")
     if not 0 <= float(t["min_likelihood"]) <= 1:
         raise ValueError("The likelihood is between 0 and 1.")
+    if t["pupil_points"] is not None and not isinstance(t["pupil_points"], list):
+        raise ValueError("tracking.pupil_points is a list of body parts, or nothing.")
+    if t["pupil"]["looks"] not in LOOKS:
+        raise ValueError(f"tracking.pupil.looks is bright or dark, not {t['pupil']['looks']!r}.")
     if not 4 <= float(t["pupil"]["min_diameter"]) < float(t["pupil"]["max_diameter"]):
         raise ValueError("The smallest pupil has to be at least 4 pixels, and smaller than the largest one.")
     least = SMALLEST * int(t["binning"])

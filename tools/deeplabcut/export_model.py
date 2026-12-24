@@ -1,11 +1,21 @@
-"""Makes the .onnx file for the behaviour camera of pyRIS out of a network that was trained in DeepLabCut 3 (PyTorch).
+"""Makes the .onnx file for the behaviour camera of pyRIS out of a network that was trained in DeepLabCut.
 
 On the computer with DeepLabCut, in its environment, with the packages onnx and onnxruntime added:
 
     python export_model.py PROJECT/dlc-models-pytorch/iteration-0/.../train/pytorch_config.yaml  [--snapshot snapshot-best-080.pt] [--out eye.onnx] [--int8]
 
-It takes the best snapshot if none is named. --int8 calculates with 8 bit numbers: about twice as fast with the larger networks, and a
-little less exact. The program says how far the points of the new file are from those of DeepLabCut, and how fast it is here.
+A network of the older DeepLabCut 2 (TensorFlow) works too. There the package tf2onnx is needed as well:
+
+    python export_model.py PROJECT/dlc-models/iteration-0/.../train/pose_cfg.yaml  [--snapshot snapshot-200000] [--out eye.onnx] [--int8]
+
+It takes the best snapshot if none is named, of DeepLabCut 2 the last one. --pupil names the body parts that lie on the edge of the pupil
+(--pupil all: all of them), so that pyRIS gives the diameter of the pupil too. --int8 calculates with 8 bit numbers: about twice as fast
+with the larger networks, and a little less exact. The program says how far the points of the new file are from those of DeepLabCut, and
+how fast it is here.
+
+The packages of DeepLabCut 2 are too old for --int8. Make the file there without it, and then, where newer ones of onnx and onnxruntime are:
+
+    python export_model.py PROJECT/dlc-models/iteration-0/.../train/resnet_50-200000.onnx --int8
 
 What works: networks for one animal without a detector ("bottom-up"), for example resnet_50, hrnet_w18, cspnext_s, cspnext_m. For the
 processor of a rig take a small one: cspnext_s. How to train it: docs/behaviour-camera.md.
@@ -13,6 +23,7 @@ processor of a rig take a small one: cspnext_s. How to train it: docs/behaviour-
 
 import argparse
 import json
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -21,29 +32,12 @@ import cv2
 import numpy as np
 import onnx
 import onnxruntime
-import torch
 import yaml
-from deeplabcut.pose_estimation_pytorch.models import PoseModel
 
-MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)  # of ImageNet, as in DeepLabCut
-
-
-class Live(torch.nn.Module):
-    """From the grey values of one image to the places of the body parts."""
-
-    def __init__(self, model, normalize: bool, unit_range: bool):
-        super().__init__()
-        self.model = model
-        mean, std = (MEAN, STD) if normalize else ((0,) * 3, (1,) * 3 if unit_range else (1 / 255,) * 3)
-        self.register_buffer("mean", torch.tensor(mean).view(1, 3, 1, 1) * 255)
-        self.register_buffer("std", torch.tensor(std).view(1, 3, 1, 1) * 255)
-
-    def forward(self, image):  # uint8 [rows x columns]
-        colours = image[None, None].float().expand(1, 3, -1, -1)
-        out = self.model((colours - self.mean) / self.std)
-        return self.model.get_predictions(out)["bodypart"]["poses"][0, 0]  # [body parts x (x, y, likelihood)]
+MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)  # of ImageNet, as in DeepLabCut 3
 
 
+# ------------------------------------------------------------------ DeepLabCut 3 (PyTorch)
 def not_possible(cfg: dict) -> str:
     """Why this kind of network cannot be used, or an empty text."""
     meta, how = cfg["metadata"], cfg["data"]["inference"]
@@ -57,9 +51,79 @@ def not_possible(cfg: dict) -> str:
     return f"DeepLabCut changes its images before ({', '.join(changes)}), which pyRIS does not do" if changes else ""
 
 
+def from_pytorch(cfg: dict, snapshot: Path, out: Path):
+    """Writes the network to `out`. Gives what finds the points as DeepLabCut does, and the number that rows and columns must be a multiple of."""
+    import torch
+    from deeplabcut.pose_estimation_pytorch.models import PoseModel
+
+    class Live(torch.nn.Module):
+        """From the grey values of one image to the places of the body parts."""
+
+        def __init__(self, model, normalize: bool, unit_range: bool):
+            super().__init__()
+            self.model = model
+            mean, std = (MEAN, STD) if normalize else ((0,) * 3, (1,) * 3 if unit_range else (1 / 255,) * 3)
+            self.register_buffer("mean", torch.tensor(mean).view(1, 3, 1, 1) * 255)
+            self.register_buffer("std", torch.tensor(std).view(1, 3, 1, 1) * 255)
+
+        def forward(self, image):  # uint8 [rows x columns]
+            colours = image[None, None].float().expand(1, 3, -1, -1)
+            heads = self.model((colours - self.mean) / self.std)
+            return self.model.get_predictions(heads)["bodypart"]["poses"][0, 0]  # [body parts x (x, y, likelihood)]
+
+    model = PoseModel.build(cfg["model"])
+    model.load_state_dict(torch.load(snapshot, map_location="cpu", weights_only=True)["model"])
+    how = cfg["data"]["inference"]
+    live = Live(model, how.get("normalize_images", True), how.get("scale_to_unit_range", False)).eval()
+    torch.onnx.export(live, (torch.zeros((256, 320), dtype=torch.uint8),), str(out), input_names=["image"], output_names=["pose"],
+                      dynamic_axes={"image": {0: "height", 1: "width"}}, opset_version=17, dynamo=False)
+
+    def find(image):
+        with torch.inference_mode():
+            return live(torch.from_numpy(image)).numpy()
+
+    pad = how.get("auto_padding") or {}
+    return find, max(int(pad.get("pad_height_divisor") or 1), int(pad.get("pad_width_divisor") or 1))
+
+
+# ------------------------------------------------------------------ DeepLabCut 2 (TensorFlow)
+def from_tensorflow(config: Path, snapshot: Path, out: Path):
+    """As from_pytorch, for a network that was trained in DeepLabCut 2."""
+    import tensorflow.compat.v1 as tf
+    import tf2onnx
+    from deeplabcut.pose_estimation_tensorflow.config import load_config
+    from deeplabcut.pose_estimation_tensorflow.nnets import PoseNetFactory
+
+    cfg = load_config(str(config))
+    graph = tf.Graph()
+    with graph.as_default():
+        image = tf.placeholder(tf.uint8, [None, None], "image")
+        colours = tf.tile(tf.cast(image, tf.float32)[None, :, :, None], [1, 1, 1, 3])
+        heads = PoseNetFactory.create(cfg).get_net(colours)
+        likelihood, shift = tf.sigmoid(heads["part_pred"][0]), heads["locref"][0] * cfg["locref_stdev"]
+        rows, columns, parts = tf.shape(likelihood)[0], tf.shape(likelihood)[1], int(cfg["num_joints"])
+        likelihood, shift = tf.reshape(likelihood, [rows * columns, parts]), tf.reshape(shift, [rows * columns, parts, 2])
+        best = tf.argmax(likelihood, axis=0, output_type=tf.int32)  # of each body part, the place where it is most likely
+        which = tf.stack([best, tf.range(parts)], axis=1)
+        place = tf.cast(tf.stack([best % columns, best // columns], axis=1), tf.float32)
+        tf.concat([cfg["stride"] * (place + 0.5) + tf.gather_nd(shift, which), tf.gather_nd(likelihood, which)[:, None]], axis=1, name="places")
+        session = tf.Session(graph=graph)
+        tf.train.Saver().restore(session, str(snapshot))
+        fixed = tf.graph_util.convert_variables_to_constants(session, graph.as_graph_def(), ["places"])
+    made, _ = tf2onnx.convert.from_graph_def(fixed, input_names=["image:0"], output_names=["places:0"], opset=17,
+                                             tensors_to_rename={"image:0": "image", "places:0": "pose"})
+    for node in made.graph.node:  # every second value: "same" gives a padding below 0 there, which ONNX Runtime does not take in all cases
+        settings = {s.name: s for s in node.attribute}
+        if node.op_type == "MaxPool" and list(settings["kernel_shape"].ints) == [1, 1]:
+            settings["auto_pad"].s = b"VALID"
+    onnx.save(made, str(out))
+    return lambda image: session.run("places:0", {"image:0": image}), 1
+
+
+# ------------------------------------------------------------------ both
 def labelled_images(config: Path, most: int = 40) -> list:
     """Some of the images that were labelled for the training, as grey values."""
-    for folder in config.parents:
+    for folder in config.resolve().parents:
         files = sorted((folder / "labeled-data").glob("*/*.png"))
         if files:
             return [cv2.imread(str(f), cv2.IMREAD_GRAYSCALE) for f in files[::max(1, len(files) // most)][:most]]
@@ -95,51 +159,79 @@ def in_8_bit(file: Path, images: list, divisor: int) -> None:
                         weight_type=QuantType.QInt8, op_types_to_quantize=["Conv", "ConvTranspose"])
 
 
+def from_deeplabcut(a, images: list) -> tuple:
+    """(the new file, what finds the points as DeepLabCut does, the divisor, the notes for the file, what it was made from)"""
+    cfg, folder, older = yaml.safe_load(a.config.read_text(encoding="utf-8")), a.config.parent, a.config.name == "pose_cfg.yaml"
+    if older:
+        snapshot = a.snapshot or max((f.with_suffix("") for f in folder.glob("snapshot-*.index")), key=lambda f: int(f.name.split("-")[-1]))
+        parts = cfg["all_joints_names"]
+        if "multi-animal" in str(cfg.get("dataset_type")):
+            raise SystemExit("This network cannot be used: it is for several animals. The behaviour camera follows one.")
+    else:
+        if why := not_possible(cfg):
+            raise SystemExit(f"This network cannot be used: {why}.")
+        snapshot = a.snapshot or max([*folder.glob("snapshot-best-*.pt")] or folder.glob("snapshot-*.pt"), key=lambda f: f.stat().st_mtime)
+        parts = cfg["metadata"]["bodyparts"]
+    parts = [str(b) for b in parts]
+    edge = parts if a.pupil == ["all"] else a.pupil
+    if unknown := set(edge or ()) - set(parts):
+        raise SystemExit(f"The network has no body part {', '.join(sorted(unknown))}. It has {', '.join(parts)}.")
+    if snapshot.parent == Path():
+        snapshot = folder / snapshot
+    out = a.out or folder / f"{cfg['net_type']}-{snapshot.stem.removeprefix('snapshot-')}{'-int8' if a.int8 else ''}.onnx"
+    find, divisor = from_tensorflow(a.config, snapshot, out) if older else from_pytorch(cfg, snapshot, out)
+    notes = {"bodyparts": json.dumps(parts), "divisor": str(divisor), "network": cfg["net_type"], "snapshot": snapshot.name}
+    if images:
+        notes["trained_on"] = json.dumps(list(images[0].shape[::-1]))
+    if edge:
+        notes["pupil"] = json.dumps(edge)
+    return out, find, divisor, notes, snapshot.name
+
+
+def again(a) -> tuple:
+    """The same for a file that this program has made, which is to be in 8 bit."""
+    if not a.int8:
+        raise SystemExit(f"{a.config.name} can be used as it is. Only --int8 can be added.")
+    out = a.out or a.config.with_name(f"{a.config.stem}-int8.onnx")
+    shutil.copy(a.config, out)
+    run = session(a.config)
+    notes = dict(run.get_modelmeta().custom_metadata_map)
+    return out, lambda image: run.run(None, {"image": image})[0], int(notes["divisor"]), notes, a.config.name
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("config", type=Path, help="pytorch_config.yaml in the folder train of the network")
+    p.add_argument("config", type=Path, help="pytorch_config.yaml (DeepLabCut 3) or pose_cfg.yaml (DeepLabCut 2) in the folder train of the network, "
+                                             "or for --int8 a file that this program has made of it")
     p.add_argument("--snapshot", type=Path)
     p.add_argument("--out", type=Path)
+    p.add_argument("--pupil", nargs="+", metavar="PART", help="body parts on the edge of the pupil, or all")
     p.add_argument("--int8", action="store_true")
     a = p.parse_args()
-    cfg = yaml.safe_load(a.config.read_text(encoding="utf-8"))
-    if why := not_possible(cfg):
-        raise SystemExit(f"This network cannot be used: {why}.")
-    snapshot = a.snapshot or max([*a.config.parent.glob("snapshot-best-*.pt")] or a.config.parent.glob("snapshot-*.pt"), key=lambda f: f.stat().st_mtime)
-    if not snapshot.exists():
-        snapshot = a.config.parent / snapshot
-    model = PoseModel.build(cfg["model"])
-    model.load_state_dict(torch.load(snapshot, map_location="cpu", weights_only=True)["model"])
-    how = cfg["data"]["inference"]
-    live = Live(model, how.get("normalize_images", True), how.get("scale_to_unit_range", False)).eval()
-    pad = how.get("auto_padding") or {}
-    divisor = max(int(pad.get("pad_height_divisor") or 1), int(pad.get("pad_width_divisor") or 1))
-    images = labelled_images(a.config) or [np.random.default_rng(0).integers(0, 255, (256, 320), np.uint8)]
-    out = a.out or a.config.with_name(f"{cfg['net_type']}-{snapshot.stem.removeprefix('snapshot-')}{'-int8' if a.int8 else ''}.onnx")
-    example = torch.from_numpy(fitting(images[0], 32))
-    torch.onnx.export(live, (example,), str(out), input_names=["image"], output_names=["pose"],
-                      dynamic_axes={"image": {0: "height", 1: "width"}}, opset_version=17, dynamo=False)
+    images = labelled_images(a.config)
+    if a.int8 and not images:
+        raise SystemExit("For --int8 the labelled images are needed: the file has to be in the folder of the DeepLabCut project.")
+    out, as_before, divisor, notes, source = again(a) if a.config.suffix == ".onnx" else from_deeplabcut(a, images)
     if a.int8:
         in_8_bit(out, images, divisor)
+        notes["network"] += ", 8 bit"
     made = onnx.load(str(out))
-    parts = [str(b) for b in cfg["metadata"]["bodyparts"]]
-    onnx.helper.set_model_props(made, {"bodyparts": json.dumps(parts), "divisor": str(divisor), "network": cfg["net_type"] + (", 8 bit" if a.int8 else ""),
-                                       "trained_on": json.dumps(list(images[0].shape[::-1])), "snapshot": snapshot.name})
+    onnx.helper.set_model_props(made, notes)
     onnx.save(made, str(out))
 
     run, far, times = session(out), [], []
+    images = images or [np.random.default_rng(0).integers(0, 255, (256, 320), np.uint8)]
     for image in images:
         image = fitting(image, divisor)
-        with torch.inference_mode():
-            before = live(torch.from_numpy(image)).numpy()
+        before = as_before(image)
         t = time.perf_counter()
         after = run.run(None, {"image": image})[0]
         times.append(1000 * (time.perf_counter() - t))
         sure = before[:, 2] > 0.6
         far += np.hypot(*(before - after)[sure, :2].T).tolist()
-    print(f"{out}: {', '.join(parts)}; {out.stat().st_size / 1e6:.0f} MB, from {snapshot.name}")
+    print(f"{out}: {', '.join(json.loads(notes['bodyparts']))}; {out.stat().st_size / 1e6:.0f} MB, from {source}")
     if far:
-        print(f"Points against DeepLabCut: {np.median(far):.3f} px apart in the median, {max(far):.3f} px at most, in {len(images)} images")
+        print(f"Points against {source if a.config.suffix == '.onnx' else 'DeepLabCut'}: {np.median(far):.3f} px apart in the median, {max(far):.3f} px at most, in {len(images)} images")
     h, w = images[0].shape
     print(f"{np.median(times):.0f} ms for an image of {w} x {h} with 2 cores of this computer")
 

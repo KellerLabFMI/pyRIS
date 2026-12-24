@@ -18,8 +18,9 @@ from labstyle import SIZE, icon, plot_pen, set_kind
 from ...drivers import choices
 from ...engine.auxrec.settings import START_IN
 from ...engine.behaviour.engine import FREE
-from ...engine.behaviour.settings import FORMATS, METHODS
+from ...engine.behaviour.settings import FORMATS, LOOKS, METHODS
 from ...engine.behaviour.small import part_of
+from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.files import SPACE, FolderWatch
 from .. import tables, theme
 from ..base_window import BaseWindow
@@ -60,10 +61,37 @@ def mark_of(k: int) -> tuple[str, str]:
     return SYMBOLS[k // len(theme.SET2) % len(SYMBOLS)], theme.SET2[k % len(theme.SET2)]
 
 
+class TickMenu(QtWidgets.QMenu):
+    """Names with ticks. It stays open, so that several can be ticked."""
+
+    ticked = QtCore.Signal(list)  # all names that have a tick now
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.boxes: dict[str, QtWidgets.QCheckBox] = {}
+
+    def set_names(self, names: list[str], on: list[str]) -> None:
+        if names != list(self.boxes):
+            self.clear()
+            self.boxes = {}
+            for name in names:
+                box = self.boxes[name] = QtWidgets.QCheckBox(name.replace("_", " "))
+                box.clicked.connect(lambda: self.ticked.emit([n for n, b in self.boxes.items() if b.isChecked()]))
+                line = QtWidgets.QWidget()
+                lay = QtWidgets.QHBoxLayout(line)
+                lay.setContentsMargins(SIZE["gap"], 2, SIZE["gap"], 2)
+                lay.addWidget(box)
+                action = QtWidgets.QWidgetAction(self)
+                action.setDefaultWidget(line)
+                self.addAction(action)
+        for name, box in self.boxes.items():
+            box.setChecked(name in on)
+
+
 class PartsTable(QtWidgets.QTableWidget):
     """One line for each point: its mark in the image, its place, and how sure the tracker is. The tick shows and hides it."""
 
-    ticked = QtCore.Signal()
+    ticked = QtCore.Signal(str, bool)
     MARK = 12
     HEADERS = ("Body part", "x (px)", "y (px)", "Likelihood")
 
@@ -78,7 +106,7 @@ class PartsTable(QtWidgets.QTableWidget):
             head.setSectionResizeMode(c, QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         self.boxes: list[QtWidgets.QCheckBox] = []
 
-    def set_parts(self, names: list[str]) -> None:
+    def set_parts(self, names: list[str], shown: list[bool]) -> None:
         self.setRowCount(0)
         self.setRowCount(len(names))
         self.boxes = []
@@ -86,8 +114,8 @@ class PartsTable(QtWidgets.QTableWidget):
             symbol, color = mark_of(k)
             box = QtWidgets.QCheckBox(name.replace("_", " "))
             box.setIcon(QtGui.QIcon(QtGui.QPixmap.fromImage(renderSymbol(symbol, self.MARK, pg.mkPen(color), pg.mkBrush(color)))))
-            box.setChecked(True)
-            box.toggled.connect(self.ticked)
+            box.setChecked(shown[k])
+            box.toggled.connect(lambda on, name=name: self.ticked.emit(name, on))
             cell = QtWidgets.QWidget()
             lay = QtWidgets.QHBoxLayout(cell)
             lay.setContentsMargins(tables.SPACE + 3, 0, 0, 0)  # under the header
@@ -280,24 +308,46 @@ class BehaviourWindow(BaseWindow):
         self.model_field = theme.form_field("Network", theme.side_by_side((self.model, 1), (pick, 0)))
         g.body.addWidget(self.model_field)
         g.body.addWidget(self._region_row("look"))
+        self.edge_value = theme.ElidedLabel("", "")
+        self.edge_btn = QtWidgets.QPushButton("Choose")
+        self.edge_btn.setToolTip("Tick the body parts of this network that lie on the edge of the pupil.\n"
+                                 "An ellipse through them gives the place and the diameter of the pupil.")
+        self.edge_menu = TickMenu(self.edge_btn)
+        self.edge_menu.ticked.connect(lambda names: self._tracking(pupil_points=names))
+        self.edge_btn.setMenu(self.edge_menu)
+        self.edge_field = QtWidgets.QWidget()
+        row = theme.side_by_side((theme.label("Pupil"), 0), (self.edge_value, 1), (self.edge_btn, 0))
+        row.setContentsMargins(0, 0, 0, 0)
+        self.edge_field.setLayout(row)
+        g.body.addWidget(self.edge_field)
         self.pad_field = self._region_row("pad")
         g.body.addWidget(self.pad_field)
+        self.looks = QtWidgets.QComboBox()
+        for key, words in LOOKS.items():
+            self.looks.addItem(words, key)
+        self.looks.setToolTip("During two-photon imaging the light of the laser comes out of the pupil. An infrared lamp beside the camera makes it dark:\n"
+                              "then the contrast is lower, 5 is a good start.")
+        self.looks.activated.connect(lambda _i: self._tracking(pupil={"looks": self.looks.currentData()}))
         self.numbers: dict[str, QtWidgets.QAbstractSpinBox] = {}
         binning = self._number("binning", 1, 16, 0, "", "So many pixels in each direction become one for the tracking. The images are saved at full size.\n"
                                                       "More: faster, and the body parts look smaller to the network. It has to be as in the training.")
         rate = self._number("max_rate_hz", 1, 1000, 0, " per s", "The tracking gets no more images than this. What it reaches is said above.")
         cores = self._number("threads", 1, 64, 0, "", "Cores of the processor that the network may use at a time")
-        sure = self._number("min_likelihood", 0, 1, 2, "", "Points that are less likely are not drawn. They are saved all the same, with their likelihood.")
+        sure = self._number("min_likelihood", 0, 1, 2, "", "Points that are less likely are not drawn, and not used for the pupil.\n"
+                                                           "They are saved all the same, with their likelihood.")
         sure.setSingleStep(0.05)
         small, large = (self._number(key, 4, 2000, 0, " px", tip) for key, tip in (
             ("min_diameter", "Set it above the size of the reflections of lamps in the eye"), ("max_diameter", "")))
-        contrast = self._number("min_contrast", 1, 255, 0, "", "Brightness of the pupil above that around it, in grey levels")
+        contrast = self._number("min_contrast", 1, 255, 0, "", "Difference in brightness between the pupil and what is around it, in grey levels")
         self.network_cells = theme.form_field("Cores", cores), theme.form_field("Likelihood", sure)
         g.body.addLayout(theme.side_by_side(theme.form_field("Binning", binning), theme.form_field("Highest rate", rate), *self.network_cells))
         self.pupil_row = QtWidgets.QWidget()
-        lay = theme.side_by_side(*(theme.form_field(words, box) for words, box in (("Smallest pupil", small), ("Largest pupil", large), ("Contrast", contrast))))
+        lay = QtWidgets.QVBoxLayout(self.pupil_row)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.pupil_row.setLayout(lay)
+        lay.setSpacing(SIZE["gap"])
+        lay.addWidget(theme.form_field("The pupil is", self.looks))
+        lay.addLayout(theme.side_by_side(*(theme.form_field(words, box) for words, box in (
+            ("Smallest pupil", small), ("Largest pupil", large), ("Contrast", contrast)))))
         g.body.addWidget(self.pupil_row)
         self.sees = theme.ElidedLabel("")
         g.body.addWidget(self.sees)
@@ -355,7 +405,7 @@ class BehaviourWindow(BaseWindow):
         self.seconds.valueChanged.connect(lambda v: self.cfg["display"].update(seconds=v))
         self.seconds.setToolTip("Time that the plots show")
         self.parts_table = PartsTable()
-        self.parts_table.ticked.connect(self._hide_and_show)
+        self.parts_table.ticked.connect(self._part_ticked)
         side = QtWidgets.QWidget()
         side.setFixedWidth(330)
         column = QtWidgets.QVBoxLayout(side)
@@ -371,18 +421,20 @@ class BehaviourWindow(BaseWindow):
         self.graphs.ci.layout.setSpacing(2)
         row.addWidget(self.graphs, 1)
         g.body.addLayout(row, 1)
-        self.plots: list[tuple] = []  # (plot, its lines)
+        self.plots: list[tuple] = []  # (what is in it, plot, its lines)
         self._make_plots([], [])
         return g
 
     def _make_plots(self, parts: list, others: list):
-        """x and y of each body part, and the first other value if the method gives any."""
+        """The diameter of the pupil if it is measured, and x and y of each body part. The points on the edge of the pupil are there only if they are
+        ticked: the pupil says it all."""
         self._parts, self._others = list(parts), list(others)
-        self.parts_table.set_parts(parts)
+        ticks, edge = self.cfg["display"]["parts"], self.engine.tracker.get("pupil_points", ())
+        self.parts_table.set_parts(parts, [ticks.get(name, name not in edge) for name in parts])
         self.graphs.clear()
         self.plots = []
-        words = ["To the right (px)", "Down (px)", *(f"{name.replace('_', ' ').capitalize()} (px)" for name in others[:1])]
-        for n, title in enumerate(words):
+        rows = [*((0, "Pupil diameter (px)") for name in others if name == SHAPE[0]), ("x", "To the right (px)"), ("y", "Down (px)")]
+        for n, (what, title) in enumerate(rows):
             self.graphs.addLabel(title, row=2 * n, col=0, justify="left")
             p = self.graphs.addPlot(row=2 * n + 1, col=0, axisItems={"left": LowAxis("left")})
             p.setMouseEnabled(x=False, y=False)
@@ -390,15 +442,24 @@ class BehaviourWindow(BaseWindow):
             p.hideButtons()
             p.getAxis("left").setWidth(48)
             p.getAxis("left").setStyle(maxTickLevel=0)
-            if n < len(words) - 1:
+            if n < len(rows) - 1:
                 p.hideAxis("bottom")
             else:
                 p.setLabel("bottom", "Time (s)")
-            self.plots.append((p, [theme.add_trace(p, plot_pen(k)) for k in range(len(parts) if n < 2 else 1)]))
+            self.plots.append((what, p, [theme.add_trace(p, plot_pen(k)) for k in (range(len(parts)) if what else [self._pupil_at()])]))
+        self._hide_and_show()
+
+    def _pupil_at(self) -> int:
+        """Which of the body parts is the pupil: its values have the same colour."""
+        return self._parts.index(PUPIL) if PUPIL in self._parts else 0
+
+    def _part_ticked(self, name: str, on: bool):
+        self.cfg["display"]["parts"][name] = on  # kept with the other settings
+        self._hide_and_show()
 
     def _hide_and_show(self):
-        for _plot, lines in self.plots[:2]:
-            for line, on in zip(lines, self.parts_table.shown()):
+        for what, _plot, lines in self.plots:
+            for line, on in zip(lines, self.parts_table.shown() if what else [True]):
                 line.setVisible(on)
         self._count = -1  # draw the points again
 
@@ -462,7 +523,8 @@ class BehaviourWindow(BaseWindow):
         self.follow.setChecked(bool(t["on"]))
         self.method.setCurrentIndex(self.method.findData(t["method"]))
         self.model.setText(str(t["model"]))
-        for w in (self.model_field, *self.network_cells):
+        self.looks.setCurrentIndex(self.looks.findData(t["pupil"]["looks"]))
+        for w in (self.model_field, self.edge_field, *self.network_cells):
             w.setVisible(network)
         for w in (self.pad_field, self.pupil_row):
             w.setVisible(not network)
@@ -471,7 +533,17 @@ class BehaviourWindow(BaseWindow):
             v = (t["pupil"] if key in t["pupil"] else t)[key]
             box.setValue(float(v) if isinstance(box, QtWidgets.QDoubleSpinBox) else round(v))
             box.blockSignals(False)
+        self._show_edge()
         self._show_size()
+
+    def _show_edge(self):
+        """Which body parts of the network give the pupil."""
+        t, tracker = self.cfg["tracking"], self.engine.tracker
+        names = [name for name in tracker.get("parts", ()) if name != PUPIL] if t["method"] == "network" else []
+        used = [name for name in tracker.get("pupil_points", ()) if name in names]
+        self.edge_menu.set_names(names, used if t["pupil_points"] is None else t["pupil_points"])
+        self.edge_btn.setEnabled(len(names) > 2 and self.engine.state != "recording")
+        self.edge_value.setText(f"Ellipse through {len(used)} points" if used else "Not measured", ", ".join(used))
 
     def _show_size(self):
         """How large the image is that the tracking sees: for a network it has to be about as in its training."""
@@ -488,12 +560,12 @@ class BehaviourWindow(BaseWindow):
     def _model_changed(self):
         path = self.model.text().strip().strip('"')
         if path != str(self.cfg["tracking"]["model"]):
-            self._tracking(model=path)
+            self._tracking(model=path, pupil_points=None)  # its body parts have other names
 
     def _choose_model(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Network", str(self.cfg["tracking"]["model"]), "Networks for pyRIS (*.onnx)")
         if path:
-            self._tracking(model=path)
+            self._tracking(model=path, pupil_points=None)
 
     def _exposure_changed(self, ms):
         self.cfg["exposure_ms"] = ms  # 0: at the next start, as it is in the camera then
@@ -641,10 +713,11 @@ class BehaviourWindow(BaseWindow):
         for key, (_value, draw, clear) in self.regions.items():
             draw.setEnabled(self._size is not None and not recording)
             clear.setEnabled(not recording)
-        for w in (self.format, self.what, self.every, self.method, self.model_field, *(box for key, box in self.numbers.items() if key not in FREE)):
+        for w in (self.format, self.what, self.every, self.method, self.looks, self.model_field, *(box for key, box in self.numbers.items() if key not in FREE)):
             w.setEnabled(not recording)
         if e.tracker and (e.tracker["parts"], e.tracker["others"]) != (self._parts, self._others):
             self._make_plots(e.tracker["parts"], e.tracker["others"])
+        self._show_edge()
         if not seen(self.record_page):
             return
         frame = e.latest()
@@ -671,7 +744,7 @@ class BehaviourWindow(BaseWindow):
             self.image.info.setText(f"{w} x {h} pixels")
             self._show_size()
         self.image.show_frame(frame.image, (0, 0, w, h), 1)
-        spots, circle = [], None
+        spots, outline = [], None
         if frame.points is not None and len(frame.points) == len(self._parts):
             least = float(self.cfg["tracking"]["min_likelihood"]) if self.cfg["tracking"]["method"] == "network" else 0.0
             for k, ((x, y, sure), on) in enumerate(zip(frame.points, self.parts_table.shown())):
@@ -679,21 +752,23 @@ class BehaviourWindow(BaseWindow):
                     symbol, color = mark_of(k)
                     spots.append({"pos": (x + 0.5, y + 0.5), "symbol": symbol, "brush": pg.mkBrush(color), "pen": pg.mkPen(theme.current().window),
                                   "data": self._parts[k].replace("_", " ")})
-            if self._others[:1] == ["pupil_diameter"] and self.parts_table.shown()[0] and np.isfinite(frame.others[0]):
-                (x, y, _), d = frame.points[0], frame.others[0]
-                circle = x + 0.5 - d / 2, y + 0.5 - d / 2, d, d
+            if self._others and self.parts_table.shown()[self._pupil_at()] and np.isfinite(frame.others[0]):
+                outline = *frame.points[self._pupil_at()][:2], *frame.others[1:len(SHAPE)]
         self.points.setData(spots)
-        self.pupil.setVisible(circle is not None)
-        if circle:
-            self.pupil.setRect(*circle)
+        self.pupil.setVisible(outline is not None)
+        if outline:
+            x, y, long, short, angle = outline
+            self.pupil.setRect(-long / 2, -short / 2, long, short)
+            self.pupil.setPos(x + 0.5, y + 0.5)
+            self.pupil.setRotation(angle)
 
     def _draw_traces(self, t, points, others):
         if len(t) and points.shape[1] != len(self._parts):
             return  # of another network, a moment ago
         least = float(self.cfg["tracking"]["min_likelihood"]) if self.cfg["tracking"]["method"] == "network" else 0.0
-        for n, (plot, lines) in enumerate(self.plots):
-            y = points[:, :, n] if n < 2 else others[:, :1]
-            if n < 2 and len(t):
+        for what, plot, lines in self.plots:
+            y = points[:, :, "xy".index(what)] if what else others[:, :1]
+            if what and len(t):
                 y = np.where(points[:, :, 2] >= least, y, np.nan)
                 there = np.isfinite(y).any(0)
                 y[:, there] -= np.nanmedian(y[:, there], axis=0)

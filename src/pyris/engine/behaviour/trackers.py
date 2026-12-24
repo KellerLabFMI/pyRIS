@@ -4,33 +4,107 @@
     others               names of further values of an image
     about                dict for the window and for the file about a recording
     find(image)          -> (points [parts x (x, y, likelihood)], others): in pixels of the camera image, NaN where nothing was found
+    use(settings)        takes settings in LIGHT without a new start
 
-A new one is a new class here and a name in settings.METHODS.
+A pupil is the point PUPIL and the values SHAPE, whatever finds it. A new one is a new class here and a name in settings.METHODS.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
+from .frames import MOST_PARTS
 from .model import PoseModel
-from .pupil import PadTracker, PupilTracker
+from .pupil import NAN, RAYS, PadTracker, PupilTracker, _circle_as_ellipse, _ellipse
 from .small import in_the_image, part_of, small
+
+LIGHT = ("max_rate_hz", "min_likelihood", "pupil_points")
+PUPIL = "pupil"
+# of the ellipse. The diameter is that of the circle with the same area, the angle that of the long axis, in degrees from the right downwards
+SHAPE = ("pupil_diameter", "pupil_long_axis", "pupil_short_axis", "pupil_angle")
+SEEN = 0.4  # so much of the outline has to be seen, as in pupil.py
+
+
+def through(points: np.ndarray) -> tuple | None:
+    """(x, y, long axis, short axis, angle) of the ellipse through points on the edge of a pupil [n x (x, y)]. None if they do not say where
+    it is: fewer than three, or all on one side."""
+    if len(points) < 3:
+        return None
+    middle = points.mean(0)
+    x, y = (points - middle).T
+    cx, cy, long, short, directions = len(points) > 5 and _ellipse(x, y) or _circle_as_ellipse(x, y)
+    around = np.sort(np.arctan2(y - cy, x - cx))
+    if np.diff(around, append=around[0] + 2 * np.pi).max() > (1 - SEEN) * 2 * np.pi:
+        return None
+    return middle[0] + cx, middle[1] + cy, long, short, _angle(directions)
+
+
+def _angle(directions) -> float:
+    x, y = directions[:, 0]
+    return float(np.degrees(np.arctan2(y, x) if x > 0 else np.arctan2(-y, -x)))
+
+
+def on_the_edge(parts: list[str], chosen: list[str] | None, told: list[str] | None) -> list[str]:
+    """The body parts of a network that lie on the edge of the pupil: those chosen in the window, else those that its file tells, else by
+    their names. Fewer than three make no pupil."""
+    if chosen is None:
+        chosen = told if told is not None else [p for p in parts if PUPIL in p.lower() and p.lower() != PUPIL and "cent" not in p.lower()]
+    edge = [p for p in parts if p in chosen]
+    return edge if len(edge) > 2 else []
 
 
 class Network:
-    """Trained in DeepLabCut, see model.py."""
-
-    others: tuple = ()
+    """Trained in DeepLabCut, see model.py. If it finds points on the edge of a pupil, the ellipse through them is the pupil."""
 
     def __init__(self, settings: dict, width: int, height: int):
         self.region, self.binning = settings["region"], int(settings["binning"])
-        self.model = m = PoseModel(str(settings["model"]).strip(), int(settings["threads"]))
-        self.parts = m.parts
-        self.about = {"name": m.name, "network": m.network, "trained_on": m.trained_on}
+        self.model = PoseModel(str(settings["model"]).strip(), int(settings["threads"]))
+        self.use(settings)
+
+    def use(self, settings: dict) -> None:
+        m, self.least = self.model, float(settings["min_likelihood"])
+        edge = on_the_edge(m.parts, settings["pupil_points"], m.pupil_points)
+        self.edge = [m.parts.index(p) for p in edge]
+        self.parts = [PUPIL, *m.parts] if edge and PUPIL not in m.parts else m.parts
+        self.others = SHAPE if edge else ()
+        if len(self.parts) > MOST_PARTS:
+            raise RuntimeError(f"{m.name} has {len(m.parts)} body parts. With a pupil, at most {MOST_PARTS - 1} can be followed.")
+        self.about = {"name": m.name, "network": m.network, "trained_on": m.trained_on, "pupil_points": edge}
 
     def find(self, image: np.ndarray):
         h, w = image.shape
-        return in_the_image(self.model.find(small(image, self.region, self.binning)), self.region, w, h, self.binning), ()
+        n = self.binning
+        points, others = self.model.find(small(image, self.region, n)), ()
+        if self.edge:
+            edge = points[self.edge]
+            edge = edge[edge[:, 2] >= self.least]
+            found = through(edge[:, :2])
+            x, y, long, short, angle = found or (NAN,) * 5
+            others = (np.sqrt(long * short) * n, long * n, short * n, angle)
+            if len(self.parts) > len(points):
+                points = np.vstack([(x, y, edge[:, 2].mean() if found else 0.0), points])
+        return in_the_image(points, self.region, w, h, n), others
+
+
+class _Pupil(PupilTracker):
+    """Also gives the direction of the long axis, which pupil.py finds but does not tell."""
+
+    def find(self, frame: np.ndarray):
+        self._angles = {}  # of every pupil that is looked at in this image
+        found = super().find(frame)
+        self.angle = self._angles.get((found.x, found.y), NAN)
+        return found
+
+    def _edge(self, image, x, y, r):
+        found = super()._edge(image, x, y, r)
+        self._angles[found.x, found.y] = self._newest if found.found else NAN
+        return found
+
+    def _outline(self, ex, ey, good):
+        agree, shape = super()._outline(ex, ey, good)
+        ellipse = _ellipse(ex[agree], ey[agree]) if agree is not None and agree.sum() > 0.65 * RAYS else None
+        self._newest = _angle(ellipse[4]) if ellipse else 0.0
+        return agree, shape
 
 
 class PupilAndPad:
@@ -39,23 +113,28 @@ class PupilAndPad:
     def __init__(self, settings: dict, width: int, height: int):
         self.region, self.binning, s = settings["region"], int(settings["binning"]), settings["pupil"]
         n = self.binning
-        self.pupil = PupilTracker(None, max(4.0, s["min_diameter"] / n), s["max_diameter"] / n, s["min_contrast"])
+        self.dark = s["looks"] == "dark"
+        self.pupil = _Pupil(None, max(4.0, s["min_diameter"] / n), s["max_diameter"] / n, s["min_contrast"])
         self.pad = self.pad_region = None
-        self.parts, self.others = ["pupil"], ("pupil_diameter", "pupil_long_axis", "pupil_short_axis", "pupil_brightness")
+        self.parts, self.others = [PUPIL], (*SHAPE, "pupil_brightness")
         if s["pad"]:
             self.pad_region = s["pad"]
             _, _, w, h = part_of(self.pad_region, width, height, n)
             self.pad = PadTracker([0, 0, w // n, h // n], s["max_pad_shift"] / n)
             self.parts.append("whisker_pad")
             self.others += ("whisker_pad_motion",)
-        self.about = {"name": "pupil and whisker pad", "network": "", "trained_on": None}
+        self.about = {"name": "pupil and whisker pad", "network": "", "trained_on": None, "pupil_points": []}
+
+    def use(self, settings: dict) -> None:
+        """They are all for networks."""
 
     def find(self, image: np.ndarray):
         h, w = image.shape
         n = self.binning
-        p = self.pupil.find(small(image, self.region, n))
+        seen = small(image, self.region, n)
+        p = self.pupil.find(255 - seen if self.dark else seen)  # it looks for what is brighter than its surround
         points = in_the_image([(p.x, p.y, p.quality if p.found else 0.0)], self.region, w, h, n)
-        others = [p.diameter * n, p.long_axis * n, p.short_axis * n, p.brightness]
+        others = [p.diameter * n, p.long_axis * n, p.short_axis * n, self.pupil.angle, 255 - p.brightness if self.dark else p.brightness]
         if self.pad is not None:
             q = self.pad.find(small(image, self.pad_region, n))
             points = np.vstack([points, in_the_image([(q.x, q.y, max(q.match, 0.0))], self.pad_region, w, h, n)])

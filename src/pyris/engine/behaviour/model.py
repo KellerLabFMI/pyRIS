@@ -6,7 +6,7 @@ neither DeepLabCut nor PyTorch is needed here, only ONNX Runtime:
     image  uint8 [rows x columns]  ->  pose  float [body parts x (x, y, likelihood)], in pixels of this image
 
 and as notes in the file: bodyparts (JSON list), divisor (rows and columns must be a multiple of it), trained_on (JSON [width,
-height] of the images of the training), network.
+height] of the images of the training), network, and pupil (JSON list of the body parts on the edge of the pupil), if somebody told it.
 """
 
 from __future__ import annotations
@@ -46,6 +46,7 @@ class PoseModel:
         self.name = file.name
         self.network = notes.get("network", "")
         self.trained_on = json.loads(notes.get("trained_on", "null"))  # [width, height]
+        self.pupil_points: list[str] | None = json.loads(notes.get("pupil", "null"))
         self._divisor = int(notes.get("divisor", 1))
 
     def find(self, image: np.ndarray) -> np.ndarray:

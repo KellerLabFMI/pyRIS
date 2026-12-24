@@ -10,7 +10,7 @@ It takes the place of the LabVIEW program eye_monitor. **It has not run with a r
 What all windows share (top bar, contrast, profiles, settings) is described in [The window](window.md).
 
 **On this page:** [Try it](#try-it) · [Recording](#recording) · [Files](#files) · [Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) ·
-[Live tracking](#live-tracking) · [Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it) · [Pupil without a network](#pupil-without-a-network)
+[Live tracking](#live-tracking) · [Pupil](#pupil) · [Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
 
 ## Try it
 
@@ -94,17 +94,22 @@ do not jump in it. `--repair` in place of `--to-eye` makes a copy with an index.
 
 ## Live tracking
 
-Choose the *Method*, for a network its file, then *Listen*. Every body part is a mark in the picture and a line in the plots.
+Choose the *Method*, for a network its file, then *Listen*. Every body part is a mark in the picture. The plots below the picture show the **diameter
+of the pupil** and the **place of every body part that is ticked** in the list beside them. A network can have up to 64 body parts, and more of them cost
+hardly any time.
 
 | Setting | What it does |
 |---|---|
 | Tracked part | draw a rectangle: only there is looked. A smaller part is faster |
+| Pupil | which body parts of the network lie on the edge of the pupil, see [Pupil](#pupil) |
 | Binning | so many pixels in x and y become one for the tracking. Twice the binning is four times fewer pixels |
 | Highest rate | images per second that are followed at most |
 | Cores | how many the network may use at a time. Leave some for the recording |
 | Likelihood | less sure points are not drawn. They are saved all the same, with their likelihood |
 
 **Binning and tracked part have to be those of the training**, or the body parts have another size than the network knows.
+
+**For whiskers** take binning 1 and a small tracked part around them. 96 x 96 pixels take a quarter of the time of 256 x 256, or less.
 
 The line below the tick box says how many images per second are followed, and how long after its arrival the points of an image are known. If the
 network is slower than the camera, it leaves images out and always takes the newest one.
@@ -115,6 +120,34 @@ To follow all images after a recording, or to compare two networks on the same r
 uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model face.onnx --binning 2
 ```
 
+## Pupil
+
+Both methods give place and diameter of the pupil, under the same names in the file: `pupil_x`, `pupil_y`, `pupil_diameter` (of the circle with the same
+area), `pupil_long_axis`, `pupil_short_axis` and `pupil_angle` (of the long axis, in degrees from the right downwards).
+
+- **Without a network** (*Pupil and whisker pad*): it looks for the edge of the pupil along 64 rays, and needs no training. Say what *the pupil is*:
+  bright, as in two-photon imaging, where the light of the laser comes out of it, or dark, if an infrared lamp lights the eye. A dark pupil has less
+  contrast: 5 is a good start. This method also gives the shift of the whisker pad in a rectangle that you draw.
+- **With a network** that has points on the edge of the pupil: an ellipse goes through them. Body parts with *pupil* in their names are taken for such
+  points. If they have other names, tick them under *Pupil*, *Choose*. Points below the chosen likelihood are left out; at least three are
+  needed, and not all on one side.
+
+**Which one is better?** For dark pupils both were compared with 215 images of 15 recordings, in which six points on the edge were marked by hand (pupils of 24 to 116 pixels):
+
+| | Pupil found | Place off by | Diameter off by |
+|---|---|---|---|
+| Without a network | in 77 % | 1.1 pixels | 1.0 pixels |
+| Network (`resnet_50`) that was trained on images of the same recordings | in all | 1.5 pixels | 1.0 pixels |
+| Small network (`cspnext_s`) that has not seen the recording before | in all | 2.3 to 2.8 pixels | 2.5 to 2.7 pixels |
+- **Without a network it is as good or better where it finds the pupil**, and it says so where it does not: under a haze or many reflections, or if
+  the contrast is too low. In 2 of the 15 recordings it found none at all, in 11 of them it did in more than 90 % of all images.
+- **For a bright pupil take it in any case.** In three two-photon recordings of an eye, one of them dark, it found the pupil in every image, in 3 ms. In 95 % of
+  them its diameter was within 1.5 pixels of that of the area brighter than half height (pupils of 47 to 81 pixels). A small network, trained on 150 images of
+  the same recordings, was 1.5 to 2 pixels off in place and 0.6 to 1.8 pixels in diameter (median), and took 8 ms. A network that was trained on dark pupils
+  finds no bright ones.
+- **More points on the edge do not make a network more exact**: with twelve in place of six the error was the same, because all points of an image are off in
+  the same way. Images of the own rig, with its light, help far more.
+
 ## Make a network
 
 On a computer with a graphics card and DeepLabCut 3 (PyTorch), in its environment. `tools/deeplabcut/` is from a copy of pyRIS.
@@ -123,11 +156,20 @@ On a computer with a graphics card and DeepLabCut 3 (PyTorch), in its environmen
    was trained on bright images only did not find the same eye in a darker recording.
 2. **Make small videos**, with the same binning and part of the image as later live:
    `python training_video.py S1-T350000_eye.avi --binning 2`
-3. **Label and train** in DeepLabCut as always, for one animal. Take a small network: `cspnext_s`. 100 to 200 labelled images are a good start.
-4. **Export:** `python export_model.py <project>/dlc-models-pytorch/iteration-0/<name>/train/pytorch_config.yaml --out face.onnx`
+3. **Label** in DeepLabCut as always, for one animal: any body parts, at places that are easy to find again. 100 to 200 images are a good start.
+   **The pupil needs no handwork:** give the project the body parts `pupil_1` to `pupil_8`, and `python label_pupil.py <project>/config.yaml` marks them in images
+   of all videos, with the method that needs no network (`--dark` for a dark pupil), or with a network that you have already (`--model`). Look at its labels, and
+   add the other body parts in the same images.
+4. **Train** a small network: `cspnext_s`.
+5. **Export:** `python export_model.py <project>/dlc-models-pytorch/iteration-0/<name>/train/pytorch_config.yaml --out face.onnx`
    (needs `pip install onnx onnxruntime`). It tells how far the points of the new file are from those of DeepLabCut: 0.000 pixels in our tests.
    Compare two or three snapshots (`--snapshot`): the one that DeepLabCut calls best had not always the smallest error in pixels.
-5. **Choose** `face.onnx` in the window, and the binning and part of step 2.
+6. **Choose** `face.onnx` in the window, and the binning and part of step 2.
+
+**A network that you have already**, also one from the older DeepLabCut 2 (TensorFlow), only has to be exported: with its `train/pose_cfg.yaml` in place of
+`pytorch_config.yaml`, in the environment of that DeepLabCut, with the package `tf2onnx`. `--pupil` names the body parts on the edge of the pupil, if they do
+not have *pupil* in their names. Such networks are often a `resnet_50`: exact, but slow. `--int8` makes a second file of the first one that calculates with 8 bit
+numbers: two to three times as fast, and as exact in our test (its points move by 0.2 pixels in the median, 1.8 at most).
 
 Networks for several animals, and those that look for the animal first (top-down), cannot be used.
 
@@ -158,13 +200,3 @@ The whole program on the same PC, with a recording of 565 x 393 pixels in place 
 **The tracking gives way to everything else.** With 16 other programs that kept all 16 cores of this PC busy, every image was saved, also at 200 per second,
 and 26 of 30 images per second were followed, 52 ms after they arrived. If far more is to be computed at the same time, the tracking gets no time at all: the
 line below the tick box says so, and the body parts can be found in the saved images afterwards.
-
-## Pupil without a network
-
-*Pupil and whisker pad, without a network* finds a bright pupil (its place and diameter), and the shift of the whisker pad in a rectangle that you draw.
-It needs no training and is much faster than a network. The pupil has to be brighter than its surround, as in two-photon imaging, where the light
-of the laser comes out of it. A dark pupil needs a network.
-
-**For a bright pupil, take this one.** In three two-photon recordings of an eye, one of them dark, it found the pupil in every image, in 3 ms. In 95 % of them
-its diameter was within 1.5 pixels of that of the area brighter than half height (pupils of 47 to 81 pixels). A small network, trained on 150 images of the same
-recordings, found the pupil in every image too, in 8 ms, with a place 1.5 to 2 pixels off and a diameter 0.6 to 1.8 pixels off (median).
