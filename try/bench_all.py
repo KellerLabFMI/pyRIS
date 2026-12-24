@@ -1,12 +1,16 @@
-import json, os, subprocess, sys, time, statistics as st
+import json, os, tempfile, subprocess, sys, time, statistics as st
 trees=sys.argv[1].split(","); n=int(sys.argv[2]); res={}
 here=os.path.dirname(os.path.abspath(__file__))
 def one(tree,rig,user):
     env={**os.environ,"PYTHONPATH":os.pathsep.join([os.path.join(tree,"src"),tree]),"PYTHONUTF8":"1"}
-    p=subprocess.run([sys.executable,os.path.join(here,"start_bench.py"),str(time.time()),rig,str(user)],env=env,cwd=tree,capture_output=True,text=True,timeout=120)
-    l=[x for x in p.stdout.splitlines() if x.startswith("BENCH ")]
-    if not l: print(p.stdout[-1500:],p.stderr[-3000:]); raise SystemExit(1)
-    return json.loads(l[0][6:])
+    f=os.path.join(tempfile.gettempdir(),"bench.json"); e=f+".err"
+    if os.path.exists(f): os.remove(f)
+    with open(e,"w") as err:
+        p=subprocess.Popen([sys.executable,os.path.join(here,"start_bench.py"),str(time.time()),rig,str(user),f],env=env,cwd=tree,stdout=err,stderr=err)
+        try: p.wait(40)
+        except subprocess.TimeoutExpired: p.kill()
+    if not os.path.exists(f): print(open(e,errors="replace").read()[-3000:]); raise SystemExit(1)
+    return json.load(open(f))
 for tree in trees: one(tree,"rig1-wf-2c",0)
 for k in range(n):
     for rig in ("rig1-wf-2c","rig2-2p"):
