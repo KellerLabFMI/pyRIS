@@ -220,7 +220,8 @@ class BehaviourWindow(BaseWindow):
         self.every_field = theme.form_field("One every", self.every)
         self.format = theme.ShortCombo()
         self.format.help = ("Motion JPEG: each image is compressed by itself, with small losses. The time of every image is in a .csv file beside the video.\n"
-                            "How far the losses move the followed points: docs/behaviour-camera.md. The live tracking always gets the images as they come from the camera.")
+                            "Coarse is enough for pupil, nose, ears and paws. Thin whiskers in dark images vanish in it.\n"
+                            "The live tracking always gets the images as they come from the camera.")
         for key, words in FORMATS.items():
             self.format.addItem(words, key)
         if self._format() not in FORMATS:  # another quality, from the rig.yaml

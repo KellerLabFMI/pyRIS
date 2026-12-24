@@ -1146,6 +1146,28 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `rigs/rig4-aux/TODO.md`.
 
+## Behaviour camera (engine/behaviour/, gui/behaviour/, drivers/behaviour_camera/)
+
+Experimental. Takes the place of eye_monitor (LabVIEW) and follows body parts live. The lab's constraints, 2026-12-24: images in their present
+size; any body part; networks are trained on another computer and run on the processor; the camera has no trigger input. The tracker for a bright
+pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way recordings are cut come from pull request 42. How to use it: `behaviour-camera.md`.
+
+- **Three processes** (`engine.py`): the camera process saves each image, then puts it into shared memory (`frames.py`). The tracking process, at low
+  priority, takes the newest one and leaves out what it has no time for. The program has the window, the stack ID and the points. The camera process
+  waits for neither of the others, only for the disk, and its queue holds 20 s.
+- **Which images belong to a recording**: those that arrived after the signal rose and before it fell. The writer waits until the signal was read
+  after the image arrived. Follower mode, names and stack ID as in the auxiliary recorder (`engine/auxrec/follower.py`).
+- **Networks** (`model.py`): one `.onnx` file, run by ONNX Runtime (MIT). It takes one grey image of any size and gives x, y and likelihood of
+  each body part, so what DeepLabCut does before and after the network is inside the file, and pyRIS needs neither DeepLabCut nor PyTorch.
+  `tools/deeplabcut/export_model.py` makes it and compares it with DeepLabCut. DeepLabCut-live was not taken: AGPL, and it needs a numpy before 2.
+- **Small images** (`small.py`): the region, then the mean of binning x binning pixels. Points are given in pixels of the camera image.
+- **Motion JPEG** (`video.py`): each image is compressed for itself, so there is no delay, any image can be read alone, and a file that
+  was cut off can be read up to there. H.264 makes smaller files, but needs three to six times longer for an image, and loses the end of a file that was cut off.
+  Lossless formats save only half. The `.csv` with the times is needed because the images follow the clock of the camera.
+- **Uncompressed** (`eyefile.py`): the `.eye` format of eye_monitor, for programs that read only that. `video.py --to-eye` makes it of a video.
+- **A changed setting** of the files counts from the next recording on. Of the tracking only on/off, rate and likelihood can be changed during one.
+- Not run with a real camera: `rigs/behaviour-camera/TODO.md`.
+
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 
 Lights in turn through one fibre, one detector: the 405 and 561 nm lasers of rig1-wf-optostim. Fibre photometry with a camera (rig8-fiber) is another engine.

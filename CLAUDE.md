@@ -54,7 +54,7 @@ The open issues and draft pull requests on GitHub are the work plan.
   `master` merged into it. This holds for everybody: people, Claude and other agents, small changes too. GitHub runs them once, at the merge:
   "Merge when ready" puts the pull request into the merge queue, where it is joined with the newest `master`, tested ("All tests on
   Windows", "All tests on Linux", "Speed against master"), and merged only if all pass. Only on the user's word. Nothing is run for the pull request itself, so
-  test it on a Windows PC before (`uv run --locked --extra twophoton pytest`, the whole suite), and mark it ready only when it is meant to be merged.
+  test it on a Windows PC before (`uv run --locked --extra twophoton --extra behaviour pytest`, the whole suite), and mark it ready only when it is meant to be merged.
   A failed, skipped or unfinished run is not a pass: find the cause, or open an issue and ask the user. Never switch a test off to
   get a merge. The pull request says what was run and what was not (hardware, FPGA bitfiles).
 - **Much slower than `master` is not merged without a review by a person.** "Speed against master" (`tools/performance.py`) fails if the start,

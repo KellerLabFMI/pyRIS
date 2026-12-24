@@ -34,6 +34,7 @@ The program asks which setup to open. To go straight to one: `uv run pyris --rig
    | pco cameras | `uv sync --extra hardware` |
    | Photometrics camera | `uv sync --extra photometrics` |
    | two-photon | `uv sync --extra twophoton` |
+   | behaviour camera | `uv sync --extra behaviour` |
 
 3. Clone the lab's private settings, [lab-config](https://github.com/KellerLabFMI/lab-config), beside the pyRIS folder.
    Without them only simulated devices are used.
@@ -63,6 +64,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | rig1-wf-optostim-vrcontrol | VR controller beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
 | rig8-fiber | fiber photometry | [list](rigs/rig8-fiber/TODO.md) |
 | rig1-wf-optostim-photometry | fibre photometry with a detector, beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-photometry/TODO.md) |
+| behaviour-camera | camera at the eye, face or body of the mouse (experimental) | [list](rigs/behaviour-camera/TODO.md) |
 
 ## Read more
 
@@ -74,6 +76,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | [The window](docs/window.md) | what all share: contrast, profiles, playback, settings, detached windows |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
+| [Behaviour camera](docs/behaviour-camera.md) | experimental: record the mouse and follow body parts live with DeepLabCut |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |
 | [Hardware of the lab](docs/lab-hardware.md) | what the lab has, on which setup, and what pyRIS can use of it |

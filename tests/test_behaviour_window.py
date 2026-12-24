@@ -9,6 +9,9 @@ import pytest
 from pyris.engine.behaviour.engine import BehaviourEngine
 from pyris.engine.behaviour.settings import BEHAVIOUR
 
+for library in ("av", "onnxruntime"):
+    pytest.importorskip(library, reason="uv sync --extra behaviour")
+
 
 @pytest.fixture
 def make(tmp_path):

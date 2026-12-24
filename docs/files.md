@@ -3,7 +3,8 @@
 **On this page:** [Where they are](#where-they-are) · [Widefield](#widefield) · [Two-photon](#two-photon) · [Fiber photometry](fiber.md#files) ·
 [Lost frames](#lost-frames) · [PSF](#psf-measurements) · [Laser power](#laser-power) · [Compression](#compression) · [Stack IDs](#stack-ids)
 
-The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder).
+The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of the behaviour camera
+[on its page](behaviour-camera.md#files).
 
 ## Where they are
 

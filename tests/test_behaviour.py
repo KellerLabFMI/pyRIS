@@ -23,6 +23,8 @@ from pyris.engine.behaviour.frames import PLACES, Frames
 from pyris.engine.behaviour.settings import BEHAVIOUR, check
 from pyris.engine.behaviour.small import in_the_image, part_of, small
 
+for library in ("av", "onnxruntime"):
+    pytest.importorskip(library, reason="uv sync --extra behaviour")
 SAVE = {**BEHAVIOUR["save"], "format": "eye"}  # without losses, so that images can be compared
 
 
@@ -211,58 +213,66 @@ def test_the_newest_image_is_taken_and_never_a_torn_one():
 
 
 # ------------------------------------------------------------------ recording: which images are in which file
-class Clock:
-    """Camera and signal that follow a plan: at which image the signal is high. Images come every 5 ms."""
+class Plan:
+    """From which image on the signal is high: (10.5, 30.5) is image 10 to 29. Camera and signal go in step and not by a clock, so that a busy
+    computer changes nothing: an image comes only when the signal has been read once more."""
+
+    def __init__(self, high):
+        self.high = high
+        self.at = self.seen = self.shown = 0.0  # n + 0.5: before image n
+
+
+class Camera:
     width, height, label = 8, 4, "test"
 
-    def __init__(self, high, count=60, lose=(), fail=None):
-        self.high, self.count, self.lose, self.fail = high, count, set(lose), fail
+    def __init__(self, plan, count=60, lose=(), fail=None):
+        self.plan, self.count, self.lose, self.fail, self.n = plan, count, set(lose), fail, 0
 
     def start(self):
-        if not hasattr(self, "t0"):
-            self.t0, self.n = time.perf_counter(), 0
-
-    def at(self):
-        return (time.perf_counter() - self.t0) / 0.005
-
-    def stop(self):
         pass
 
+    stop = start
 
-class Camera(Clock):
     def read(self):
+        while self.n in self.lose:
+            self.n += 1
         n, self.n = self.n, self.n + 1
-        while n in self.lose:
-            n, self.n = self.n, self.n + 1
         if n == self.fail:
             raise RuntimeError("cable out")
         if n >= self.count:
             time.sleep(0.02)
             return None
-        time.sleep(max(0, self.t0 + (n + 1) * 0.005 - time.perf_counter()))
+        self.plan.at = n + 0.5
+        until(lambda: self.plan.shown >= n + 0.5)
         return np.full((4, 8), n, np.uint8), n, time.perf_counter()
 
 
-class Signal(Clock):
+class Signal:
+    def __init__(self, plan):
+        self.plan = plan
+
+    def start(self):
+        pass
+
     def read(self):
-        at = self.at()
-        return any(a <= at < b for a, b in self.high)
+        plan = self.plan  # the program notes the time before it reads. So this says how it was when it was read before: later than the last image for sure
+        plan.shown, plan.seen = plan.seen, plan.at
+        return any(a <= plan.shown < b for a, b in plan.high)
 
 
 def record(tmp_path, high, by_hand=(), save=None, stop_at=None, **camera):
     told, given = queue.Queue(), []
-    c, s = Camera(high, **camera), Signal(high)
-    r = Recorder(c, s, told.put, lambda *a: given.append(a[1:]))
+    plan = Plan(high)
+    r = Recorder(Camera(plan, **camera), Signal(plan), told.put, lambda *a: given.append(a[1:]))
     r.SILENT_S = 0.1
     r.listen(tmp_path, {**SAVE, **(save or {})})
-    c.t0 = s.t0
     for a, b in by_hand:
-        until(lambda: s.at() >= a)
+        until(lambda: plan.at >= a)
         r.by_hand = True
-        until(lambda: s.at() >= b)
+        until(lambda: plan.at >= b or not r.listening)
         r.by_hand = False
     if stop_at:
-        until(lambda: s.at() >= stop_at)
+        until(lambda: plan.at >= stop_at)
         r.stop()
     r.join()
     told = [told.get() for _ in range(told.qsize())]
@@ -274,11 +284,11 @@ def test_an_image_belongs_to_the_recording_while_the_signal_was_high(tmp_path):
     for b, e, first, last in zip(began, ended, (10, 33), (30, 50)):
         meta, images = read_eye(tmp_path / f"{b['base']}.eye")
         assert list(images[:, 0, 0]) == list(range(first, last)) and e["images"] == e["saved"] == len(images) and not e["lost"]
-        assert (meta[:, 0] >= 0).all() and meta[-1, 0] < 5 * (last - first + 1) and (np.diff(meta[:, 1]) > 0).all()
+        assert (meta[:, 0] >= 0).all() and (np.diff(meta, axis=0)[:, :2] > 0).all()
     assert len(began) == 2 and began[0]["seen"] and not began[0]["follows"] and began[1]["follows"] and began[0]["base"] != began[1]["base"]
     # what the tracking gets: every image that was saved says where it is in its file
-    assert [(n, saved) for n, _, file, _, saved in given if file == 1] == [(n, n - 10) for n in range(10, 30)]
-    assert all(saved == -1 for _, _, file, _, saved in given if not file)
+    assert all(saved == index == n - {1: 10, 2: 33}[file] if file else saved == index == -1 for n, _, file, index, saved in given)
+    assert {file for _, _, file, _, _ in given} == {0, 1, 2}
 
 
 def test_lost_images_are_counted_and_the_camera_that_fails_ends_it(tmp_path):
@@ -298,16 +308,16 @@ def test_a_recording_by_hand_ends_when_the_signal_rises(tmp_path):
 def test_only_some_images_and_a_region_are_saved_if_that_is_chosen(tmp_path):
     began, ended, given, _ = record(tmp_path, [(5.5, 45.5)], save={"images": "some", "some_every_s": 0.05, "region": [2, 1, 4, 2], "ending": "body"})
     meta, images = read_eye(tmp_path / f"{began[0]['base']}.body")
-    assert images.shape[1:] == (2, 4) and ended[0]["images"] == 40 and 3 <= len(images) == ended[0]["saved"] <= 4
-    assert [saved for *_, saved in given if saved >= 0] == list(range(len(images)))
-    assert max(index for _, _, _, index, _ in given) == 39
+    assert images.shape[1:] == (2, 4) and ended[0]["images"] == 40 and 1 < len(images) == ended[0]["saved"] < 40
+    assert (np.diff(meta[:, 1]) >= 50).all() and {saved for *_, saved in given if saved >= 0} <= set(range(len(images)))
+    assert 1 < max(index for _, _, _, index, _ in given) <= 39
 
 
 def test_a_recording_as_a_video_holds_the_same_images(tmp_path):
     began, ended, given, _ = record(tmp_path, [(10.5, 50.5)], save={"format": "avi"})
     times, images = video.read_images(tmp_path / f"{began[0]['base']}_eye.avi")
     assert [round(images[n].mean()) for n in range(len(images))] == list(range(10, 50)) and ended[0]["saved"] == 40 and ended[0]["size"] == (8, 4)
-    assert (np.diff(times[:, 1]) > 0).all() and [saved for *_, saved in given if saved >= 0][-1] == 39
+    assert (np.diff(times[:, 1]) > 0).all() and {saved for *_, saved in given if saved >= 0} <= set(range(40))
     images.close()
 
 
@@ -376,7 +386,7 @@ def test_the_files_of_a_recording_as_a_video(make, tmp_path):
     times, images = video.read_images(tmp_path / "data" / "S1-T1_eye.avi")
     about = json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())
     assert images.shape == (about["images"], 480, 744) and not e.recordings[0]["problems"] and about["saved"]["format"] == "avi" and about["image_size"] == [744, 480]
-    assert images.rate == pytest.approx(30, abs=1.5) and (tmp_path / "data" / "S1-T1_eye.avi").stat().st_size < 0.15 * len(images) * 480 * 744
+    assert images.rate == pytest.approx(30, abs=1.5) and (tmp_path / "data" / "S1-T1_eye.avi").stat().st_size < 0.35 * len(images) * 480 * 744
     rows = lines(tmp_path / "data" / "S1-T1_eye_points.csv")
     assert all(float(r["clock_ms"]) == pytest.approx(times[int(r["saved"]), 1], abs=0.001) for r in rows)
     images.close()

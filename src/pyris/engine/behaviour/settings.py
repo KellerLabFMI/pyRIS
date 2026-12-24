@@ -27,8 +27,8 @@ BEHAVIOUR: dict = {
         "images": "all",  # all | some: only one image every some_every_s. The points of every image that was followed are saved all the same
         "some_every_s": 10.0,
         "region": None,  # [x, y, width, height] in pixels of the camera image. None: the whole image
-        "format": "avi",  # avi: Motion JPEG, see video.py | eye: uncompressed, the file of LabVIEW's eye_monitor, about 20 times larger
-        "quality": 5,  # of the JPEG images: 2 is the best, 31 the smallest
+        "format": "avi",  # avi: Motion JPEG, see video.py | eye: uncompressed, the file of LabVIEW's eye_monitor, about 10 times larger
+        "quality": 2,  # of the JPEG images: 1 is the best, 31 the smallest. From 5 on, thin whiskers vanish in dark images
         "ending": "eye",  # in the names of the files. As in LabVIEW: eye, and eyeR for the right eye. Any other word for other views
     },
     # Body parts are followed live. This never holds up the recording: an image is saved first, and images are left out here when the
@@ -56,7 +56,7 @@ BEHAVIOUR: dict = {
                    "lose_frames": [], "file": ""},  # file: play this .avi or .eye file of a real recording
 }
 
-FORMATS = {"avi 5": "Motion JPEG (.avi), about 20 times smaller", "avi 2": "Motion JPEG (.avi), best, about 10 times smaller",
+FORMATS = {"avi 2": "Motion JPEG (.avi), about 10 times smaller", "avi 5": "Motion JPEG (.avi), coarse, about 20 times smaller",
            "eye": "Uncompressed (.eye), as from LabVIEW"}  # format and quality
 METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network"}
 SMALLEST = 32  # pixels of a region, after binning
@@ -85,8 +85,8 @@ def check(cfg: dict) -> None:
         raise ValueError(f"save.images is all or some, not {save['images']!r}.")
     if save["format"] not in ("avi", "eye"):
         raise ValueError(f"save.format is avi or eye, not {save['format']!r}.")
-    if not 2 <= int(save["quality"]) <= 31:
-        raise ValueError("The quality of the JPEG images is between 2, the best, and 31, the smallest.")
+    if not 1 <= int(save["quality"]) <= 31:
+        raise ValueError("The quality of the JPEG images is between 1, the best, and 31, the smallest.")
     if float(save["some_every_s"]) <= 0:
         raise ValueError("The time between two saved images has to be above 0.")
     if not str(save["ending"]).isalnum():

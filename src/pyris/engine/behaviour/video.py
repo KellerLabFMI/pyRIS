@@ -1,4 +1,4 @@
-"""Motion JPEG in .avi: the images of a recording in about a twentieth of the space, with small losses (docs/behaviour-camera.md says how small).
+"""Motion JPEG in .avi: the images of a recording in about a tenth of the space, with small losses (docs/behaviour-camera.md says how small).
 
 Every image is a JPEG of its own. So any one can be read without the others, writing takes about 2 ms, and of a recording that was cut off
 everything up to then can be read. DeepLabCut, MATLAB, ImageJ and every player read these files.
@@ -42,8 +42,8 @@ def library():
 class AviWriter:
     """The images in a video and their times beside it. Both are safe up to the last image if this program ends unexpectedly."""
 
-    def __init__(self, path, times, rate: float = RATE, quality: int = 5):
-        """times: the .csv file. quality: of the JPEG images, 2 is the best, 31 the smallest."""
+    def __init__(self, path, times, rate: float = RATE, quality: int = 2):
+        """times: the .csv file. quality: of the JPEG images, 1 is the best, 31 the smallest."""
         self._av = library()
         self.images = 0
         self._rate, self._quality = Fraction(rate or RATE).limit_denominator(1000), str(int(quality))
