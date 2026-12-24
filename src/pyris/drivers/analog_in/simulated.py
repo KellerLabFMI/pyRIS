@@ -17,6 +17,7 @@ from ...engine.config import resolve_path
 
 class SimulatedAnalogIn(AnalogIn):
     driver, title, simulated = "simulated", "Simulated board", True
+    inputs = tuple(f"ai{k}" for k in range(16))
 
     def __init__(self, cfg: dict, wires=lambda name, t: None, **_):
         """wires(channel, times in s): volts that another simulated device puts on it, or None."""
