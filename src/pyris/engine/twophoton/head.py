@@ -21,6 +21,7 @@ import queue
 import numpy as np
 
 from ..calibration import GalvoCalibration, _box_blur, apply_map, calibrate, fit_map, grid_points
+from ..journal import commands
 from .opto import Pulses, turn_round
 from .scan import make_plan
 
@@ -102,6 +103,7 @@ def left_out(volts, places, model: str) -> np.ndarray:
     return np.array(out)
 
 
+@commands(name="head", but=("poll",))
 class HeadCalibration:
     """Runs in the steps of engine.poll(): no thread, because the marks come one by one with the images."""
 

@@ -21,10 +21,11 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from .. import stackid
+from .. import journal, stackid
 from ... import drivers
 from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_name, save_overrides, save_session
 from ..calibration import GalvoCalibration
+from ..journal import commands
 from ..files import check_disks, recording_folders, write_png16
 from ..opto import OptoPlan
 from ..playback import Player, Region
@@ -51,6 +52,9 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
          "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter"}
 
 
+@commands(but=("poll", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
+               "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "bytes_of",
+               "check_depths", "check_channels", "check_space", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine:
     SILENT_S = 30  # at the end of the program: the acquisition process gives no sign of life
     READING_MAX_WAITING = 10  # frames waiting: playback pauses
@@ -124,6 +128,7 @@ class TwoPhotonEngine:
                                    args=(cfg, self.commands, self.status_q, self._steps, [p.name for p in self.previews],
                                          max_px, self.world))
         self.process.start()
+        self.commands = journal.told(self, "scanner and digitizer", self.commands, but=("display", "grab"))
         self.nm_range = (float(cfg["imaging_laser"]["min_nm"]), float(cfg["imaging_laser"]["max_nm"]))
         self.links = {k: self._link(k) for k in self.kinds if k not in ("scanner", "digitizer")}
 
@@ -141,6 +146,7 @@ class TwoPhotonEngine:
 
     def _msg(self, text: str, level: str = "INFO") -> None:
         self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
+        journal.message(self, text, level)
 
     def device_state(self, kind: str) -> dict:
         """{"connected", "label", "error"} for the Devices page; connected None: not known yet."""

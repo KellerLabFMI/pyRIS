@@ -36,8 +36,13 @@ uv sync --extra hardware   # rig PC: adds the pco package
 uv sync --extra twophoton  # two-photon PC: adds nifpga
 uv run pyris               # the program
 uv run pyris --rig rig2-wf-1c --simulate   # a certain setup, without hardware
+uv run pyris --debug       # every action and command also on the command line
 uv run pytest              # tests
 ```
+
+The command line shows in short what is done (`Stage: moving to a location`); with `--debug` it shows everything that goes into the log file.
+Each start of the program writes one in `logs/` of the pyRIS folder: what was pressed, each command with its result or error, what was sent to
+the devices, and all messages. Send it along when something went wrong. Old files are deleted.
 
 Python packages come from PyPI through uv (no conda). On a pco setup you also need the pco.sdk with the Silicon Software
 (Basler) ME4 Camera Link runtime, and on every setup the NI-DAQmx driver. A setup with a Photometrics camera needs

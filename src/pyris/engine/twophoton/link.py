@@ -7,6 +7,8 @@ import time
 from collections import OrderedDict
 from concurrent.futures import Future
 
+from ..journal import device
+
 
 class Link:
     """connect() gives an open driver. read(driver) gives its state as a dict, asked for every period_s.
@@ -96,7 +98,7 @@ class Link:
                 try:
                     if self.driver is None:
                         raise RuntimeError(f"{self.name} is not connected{': ' + self.error if self.error else ''}.")
-                    done.set_result(f(self.driver))
+                    done.set_result(f(device(self.name, self.driver)))
                 except Exception as error:
                     done.set_exception(error)
                     if not quiet:

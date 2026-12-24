@@ -1,0 +1,107 @@
+"""The commands of the engines in short words, for the command line (journal.py): the part of the setup, and what it does.
+
+A command that is not here is shown by its name. None: not shown, because an engine says it itself (recordings, snapshots), it
+belongs to another command, or it changes only what is on the screen. {0}, {1}: the arguments, by position or name.
+"""
+
+from __future__ import annotations
+
+OWNERS = {"finder": "Reference", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
+          "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "job": "Stage", "playback": "Playback"}
+
+WORDS = {
+    "start_live": "Acquisition: live view",
+    "start_recording": None,
+    "stop": "Acquisition: stop",
+    "make_safe": None,
+    "tests_off": None,
+    "connect_devices": "Devices: connecting those that are missing",
+    "connect": "Board: connecting",
+    "listen": "Acquisition: listening for the shutter signal",
+    "check_stack_ids": None,
+    "save_snapshot": None,
+    "save_settings": "Settings: kept for the next start",
+    "shutdown": "Program: closing is finished",
+    "set_live_during_recording": "Display: live view during recordings {0:on|off}",
+    "set_output": "Board: output {key} {on:on|off}",
+    "set_static": None,
+    "set_shutter": "Shutter {name}: {is_open:open|closed}",
+    "aim_pixel": "Opto laser: aimed at pixel {sx:.0f}, {sy:.0f}",
+    "laser_pulse": "Opto laser: test pulse of {seconds:g} s, {power_mw:g} mW",
+    "run_calibration": "Opto scan head: calibration",
+    "set_target_mode": None,
+    # two-photon
+    "set_wavelength": "Imaging laser: to {nm:g} nm",
+    "set_laser_shutter": "Imaging laser: shutter {is_open:open|closed}",
+    "set_power": "Laser power: {percent:g} %",
+    "set_gain": "PMT {k:+1}: gain {percent:g} %",
+    "set_pmt": "PMT {k:+1}: {on:on|off}",
+    "set_opto": "Opto laser: {on:on|off}",
+    "set_flicker": "Monitor flicker: {mode}",
+    "set_flicker_times": "Monitor flicker: new times",
+    "set_calibration": "Opto scan head: calibration in use",
+    "set_line_offset": "Scanner: line offset {samples}",
+    "line_offset_from": "Scanner: line offset measured",
+    "go": "Stage: moving",
+    "go_to": "Stage: moving to a location",
+    "go_to_z": "Stage: moving in z",
+    "zero_z": "Stage: z set to zero",
+    "keep_z": "Stage: z kept",
+    "step_stage": "Stage: {axis} by {by:g}",
+    "stop_stage": "Stage: stop",
+    "set_origin": "Stage: origin set",
+    "save_location": "Stage: location saved",
+    "keep_location": "Stage: location saved",
+    "set_regions": None,
+    "save_rois": "ROIs: saved",
+    "finder.set_file": "Reference: loaded",
+    "finder.here_it_is": "Reference: this is the place",
+    "finder.calibrate": "Reference: measuring how the image moves with the stage",
+    "finder.measure": "Reference: looking for it",
+    "finder.move": "Reference: moving to it",
+    "psf.show": "PSF: live view",
+    "psf.measure": "PSF: measuring",
+    "psf.load": None,
+    "tour.start": None,
+    "sample_power.use": None,
+    "sample_power.connect": "Laser power: connecting the power meter",
+    "sample_power.disconnect": "Laser power: power meter disconnected",
+    "sample_power.start": "Laser power: measuring at the sample",
+    "head.calibrate": "Opto scan head: calibration",
+    "head.check": "Opto scan head: checking the calibration",
+    "job.cancel": None,  # also asked for when nothing is running
+    "map.save": None,
+    "playback.open": "Playback: opening a recording",
+    "playback.close_recording": None,
+    "playback.show_dff": "Playback: ΔF/F {on:on|off}",
+    "playback.set_regions": None,
+    "playback.set_step": None,
+    "playback.shutdown": None,
+}
+
+
+class _Value:
+    """{x:on|off}: words for yes and no. {x:+1}: counted from 1, as on the screen."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def __format__(self, spec):
+        if "|" in spec:
+            return spec.split("|")[0 if self.value else 1]
+        return str(self.value + 1) if spec == "+1" else format(self.value, spec)
+
+
+def in_words(title: str, args=(), kw=None, names=(), always: bool = False) -> str:
+    """Empty: not to be shown. names: of the arguments. always: a command that was refused is shown in any case."""
+    words = WORDS.get(title, "")
+    if words is None and not always:
+        return ""
+    if words:
+        try:
+            values = {**dict(zip(names, args)), **(kw or {})}
+            return words.format(*map(_Value, args), **{k: _Value(v) for k, v in values.items()})
+        except Exception:
+            return words.split(":")[0]  # an argument was left out
+    owner, _, method = title.rpartition(".")
+    return f"{OWNERS.get(owner, 'Engine')}: {method.replace('_', ' ')}"

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..journal import commands
 from .register import ANGLES, Comparer, Match, Picture, best_depth, move_for, turned
 from .rois import load_rois
 from .stage import Location, depth
@@ -60,6 +61,7 @@ def deeper(record: dict, by: float) -> dict:
     return {**record, **{k: record[k] + by for k in ("start_um", "stop_um") if record.get(k) is not None}}
 
 
+@commands(name="finder", but=("places", "to_go", "um_per_px"))
 class Finder(StageJob):
     TITLE = "Finding the reference"
 

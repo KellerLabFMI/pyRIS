@@ -16,6 +16,7 @@ import copy
 import threading
 import time
 
+from ..journal import commands
 from .stage import depth
 from .stagejob import Cancelled, StageJob
 
@@ -55,6 +56,7 @@ def settings_for(cfg: dict, r: dict) -> dict:
     return {**cfg, "acquisition": {**cfg["acquisition"], "type": kind, "duration_s": r["duration_s"]}, "zseries": z}
 
 
+@commands(name="tour", but=("complete", "plan", "poll"))
 class Tour(StageJob):
     TITLE = "Recording at several locations"
 

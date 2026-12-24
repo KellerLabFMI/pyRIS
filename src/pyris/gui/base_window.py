@@ -15,7 +15,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import profiles
+from ..engine import journal, profiles
 from ..engine.config import rig_name
 from ..engine.shutdown import Checklist
 from .detach import Detacher
@@ -45,6 +45,7 @@ def tell_unexpected_errors() -> None:
         if time.monotonic() - last.get(text, -60.0) < 60:  # from a timer it can come many times a second
             return
         last[text] = time.monotonic()
+        journal.write("TRACE", "".join(traceback.format_exception(kind, error, trace)))
         for w in list(BaseWindow.open_windows):
             w.engine._msg(text, "ERROR")
     sys.excepthook = tell
@@ -79,6 +80,7 @@ class PageList(QtWidgets.QFrame):
         set_kind(self, "panel")
         self.pages = pages
         self.list = _Pages()
+        self.list.setAccessibleName("Pages")
         set_kind(self.list, "sidelist")
         self.list.setIconSize(QtCore.QSize(20, 20))
         self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)

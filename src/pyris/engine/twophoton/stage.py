@@ -12,6 +12,7 @@ from pathlib import Path
 
 import yaml
 
+from ..journal import commands
 from ..savefile import write_text
 
 ABOVE, IN_PLANE, BELOW = -1, 0, 1
@@ -31,6 +32,7 @@ def depth(at: dict) -> float:
     return float(at.get("z_fine", 0.0)) + float(at.get("z_coarse", 0.0))
 
 
+@commands(name="map", but=("relative", "absolute", "to_dict"))
 @dataclass
 class StageMap:
     path: Path | None = None

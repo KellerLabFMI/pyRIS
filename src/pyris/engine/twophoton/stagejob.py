@@ -14,6 +14,7 @@ from collections import deque
 
 import numpy as np
 
+from ..journal import commands
 from .register import Picture, find
 
 _ids = itertools.count(1)  # of all jobs: an answer that comes late is not taken for that of the next one
@@ -23,6 +24,7 @@ class Cancelled(Exception):
     pass
 
 
+@commands(name="job", but=("join",))
 class StageJob:
     TITLE = ""  # in the log
     _compared = slice(None)  # channels of the images that _grab gives

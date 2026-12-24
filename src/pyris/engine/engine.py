@@ -23,12 +23,13 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import opto as opto_mod, stackid
+from . import journal, opto as opto_mod, stackid
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
 from .config import (camera_timed, check_save_folder, installed_cameras, on_aux, plays_opto, resolve_path, rig_name,
                      save_session)
+from .journal import commands
 from .files import camera_folder, check_disks, recording_folders, recording_names
 from .laser import MissingLaser, NoLaser
 from .playback import Player
@@ -39,6 +40,9 @@ from .waveforms import ExposureClocked, Generator, OutputLines, calibration_gene
 from .workers import Preview, board_worker, camera_worker
 
 
+@commands(but=("poll", "latest_frame", "params", "plan", "roi_from_drawing", "expand_opto", "channel_list",
+               "channels_by_camera", "still_needs", "finished_files", "outputs", "shutters", "light_state", "wait_ready",
+               "wait_idle"))
 class Engine:
     CLOSING_S = 10  # at the end of the program: for a process to close its device
 
@@ -108,6 +112,9 @@ class Engine:
                                                  self.trigger_queues if sim else [], self.static_state,
                                                  self.exposure_queues))
         self.board_proc.start()
+        # from here on what is sent to them is in the log file
+        self.cam_cmd = [journal.told(self, f"camera {i}", q) for i, q in enumerate(self.cam_cmd)]
+        self.board_cmd = journal.told(self, "board", self.board_cmd)
 
         self.compressors = []
         self._compress_queues = []  # kept: a process that is still starting cannot open a queue that has gone with its job
@@ -129,6 +136,7 @@ class Engine:
             self.laser.message = f"Laser not connected: {error}"
             self._msg(self.laser.message, "WARN")
             return False
+        self.laser = journal.device("opto laser", self.laser)
         drivers.apply(self.cfg, device)
         if hasattr(self, "board_proc") and wired != {k: self.cfg["laser"].get(k) for k in wired}:
             self._msg("This laser has another power control than the board was started with: restart the program.",
@@ -220,6 +228,7 @@ class Engine:
         now = time.strftime('%H:%M:%S')
         self.messages.append(f"{now}  {text}")
         self.log.append((now, level, str(text)))
+        journal.message(self, text, level)
 
     def poll(self) -> list[tuple]:
         out = self._read_messages()

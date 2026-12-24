@@ -28,6 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .journal import commands
 from .widfile import HEADER, WidReader, read_wii
 
 STAMP_PIXELS = 14
@@ -422,6 +423,7 @@ class _Shown:
     frames: dict = field(default_factory=dict)  # channel number -> frame
 
 
+@commands(name="playback", but=("median_progress", "request", "take_frames", "trace", "take_errors"))
 class Player:
     def __init__(self, busy=None, folders=None, gentle=None):
         self.busy = busy or (lambda: False)

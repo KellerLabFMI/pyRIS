@@ -549,6 +549,20 @@ after a restart because devices are opened at start.
   `gui/base_window.py`), because a program that is not started from a console shows it nowhere else. The program goes on.
 - An empty save folder is refused at Record: it would be the folder of the program.
 
+## Log file and command line (engine/journal.py, engine/words.py, gui/actions.py)
+
+- Each start of the program writes one file, `logs/pyris_<date>_<time>_<process>.log` in the pyRIS folder (not in git), in every mode.
+  A file goes on in a next one at 20 MB; files over 90 days, or beyond 500 MB together, are deleted at the start.
+- Kinds of lines: ACTION (pressed, chosen, typed), COMMAND, then DONE or REFUSED (a method of an engine that a window or a job calls, with
+  the result or the error), DEVICE (what is sent to the board, a camera or a driver), CHECK (steps of the checklist), INFO, WARN and ERROR
+  (messages of the engines), TRACE (an error that no code expected).
+- Command line: with `--debug` the lines of the file, else one in short words per command (`words.py`) and the messages.
+- `@commands(but=...)` on a class writes all its public methods, new ones too. A method that only answers, or that a timer calls, goes into
+  `but`. Put a new command into `words.WORDS`; without that it is shown by its name.
+- The same command again within half a second (a slider) leaves only the last one. Nothing is written per frame.
+- The caller only puts a line into a queue. A thread each writes the file and the command line, so that neither a slow disk nor a Windows
+  command line in which text is marked holds up the program. The camera and scan processes write no log; their messages come from the engine.
+
 ## User profiles
 
 - `engine/profiles.py`, `gui/profile_dialog.py`. One YAML file per profile in `profiles/` of the setup (not in git) with the

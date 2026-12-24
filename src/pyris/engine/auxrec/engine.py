@@ -27,8 +27,9 @@ from pathlib import Path
 import numpy as np
 
 from ... import drivers
-from .. import savefile, stackid
+from .. import journal, savefile, stackid
 from ..config import check_save_folder, resolve_path, save_session
+from ..journal import commands
 from ..shutdown import Checklist, NotUsed
 from .follower import Follower
 from .lvdfile import LvdWriter, write_ach
@@ -53,6 +54,7 @@ class _File:
         self.started = datetime.datetime.now()
 
 
+@commands(but=("wait_ready", "leader_state", "folder", "latest", "current_name"))
 class AuxRecEngine:
     QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
     # what closing in the middle of a recording, or a start shortly before, does to a file
@@ -98,6 +100,7 @@ class AuxRecEngine:
 
     def _msg(self, text: str, level: str = "INFO") -> None:
         self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
+        journal.message(self, text, level)
 
     def wait_ready(self, timeout: float = 30) -> None:
         self._opener.join(timeout)

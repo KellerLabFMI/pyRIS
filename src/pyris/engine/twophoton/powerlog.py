@@ -25,6 +25,7 @@ import numpy as np
 
 from ... import drivers
 from ..config import resolve_path, rig_name
+from ..journal import commands
 from ..savefile import replace as replace_file, write_text
 from .devices import NEAR_NM
 from .stagejob import Cancelled, StageJob
@@ -34,6 +35,7 @@ FIRST_MAX = 20.0  # %: the first step above 0 while no measurement says how much
 MAX_OFF = 0.03  # of the highest reading: farther off a straight line is said
 
 
+@commands(name="power.log", but=("read", "last", "curves", "for_recording"))
 class PowerLog:
     """All measurements of one setup, the newest first."""
 
@@ -113,6 +115,7 @@ def deviation(points: list[dict]) -> float | None:
     return float(np.abs(y - np.polyval(np.polyfit(x, y, 1), x)).max() / y.max())
 
 
+@commands(name="sample_power", but=("missing_today", "plan", "problems", "poll", "expected"))
 class PowerMeasurement(StageJob):
     TITLE = "Measuring the laser power"
 

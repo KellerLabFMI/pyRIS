@@ -12,6 +12,8 @@ from __future__ import annotations
 import re
 import time
 
+from . import journal
+
 WAITING, RUNNING, DONE, FAILED, UNUSED = "waiting", "running", "done", "failed", "not used"
 
 
@@ -34,7 +36,7 @@ class Checklist:
         """steps: (name, function of the item). What the function returns is shown; it may set item.text meanwhile."""
         items = [Item(name) for name, _ in steps]
         self.items = self.items + items  # all are seen from the start
-        for item, (_, do) in zip(items, steps):
+        for item, (name, do) in zip(items, steps):
             item.state = RUNNING
             try:
                 text, state = do(item) or "", DONE
@@ -44,6 +46,7 @@ class Checklist:
                 text, state = str(error) or type(error).__name__, FAILED
             item.text = text
             item.state = state
+            journal.write("ERROR" if state == FAILED else "CHECK", f"Checklist, {name}: {state}" + (f": {text}" if text else ""))
 
     def add_failure(self, name: str, text: str) -> None:
         item = Item(name)
