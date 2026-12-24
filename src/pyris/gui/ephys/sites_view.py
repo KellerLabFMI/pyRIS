@@ -74,7 +74,9 @@ class SitesView(QtWidgets.QWidget):
             Item("electrode", "Electrode", "choice", options=electrodes, tip="It gets the first phase as it is set"),
             Item("back", "Back through", "choice", options=[("", GROUND), *electrodes],
                  tip="Ground: unipolar. Another electrode: bipolar, it gets the same current the other way round. Both have to be at one headstage chip"),
-            Item("first", "First phase", "choice", options=(("negative", "Negative (cathodic)"), ("positive", "Positive (anodic)")))], 3)
+            Item("first", "First phase", "choice", options=(("negative", "Negative (cathodic)"), ("positive", "Positive (anodic)"))),
+            Item("start", "Starts", "choice", options=(("recording", "With the recording"), ("event", "At events (closed loop)")),
+                 tip="At events: a rule of the closed loop starts all pulses that are set here, again and again. The rule has the delay")], 2)
         self.numbers = Fields([_item(f) for f in FIELDS], 3)
         for f in (self.where, self.numbers):
             f.changed.connect(self._changed)
@@ -88,7 +90,7 @@ class SitesView(QtWidgets.QWidget):
         self.shape.setLabel("left", "Current (µA)")
         self.legend = ToggleLegend(self.shape)
         self.plan = pg.PlotWidget()
-        self.plan.setLabel("bottom", "Time from the start of the recording (s)")
+        self.plan.setLabel("bottom", "Time from the start of the recording, or from the event (s)")
         for plot, zoom in ((self.shape, False), (self.plan, True)):
             plot.getPlotItem().getAxis("bottom").enableAutoSIPrefix(False)
             plot.getPlotItem().getAxis("left").enableAutoSIPrefix(False)
@@ -174,26 +176,47 @@ class SitesView(QtWidgets.QWidget):
         s = sites[self.at]
         self.where.show_values(s)
         self.numbers.show_values(s)
+        self.numbers.cells["start_delay_s"].setEnabled(s["start"] == "recording")
         burst = int(s["pulses_per_burst"]) > 1
         self.numbers.cells["intra_hz"].setEnabled(burst)
         self.numbers.cells["inter_hz"].findChild(QtWidgets.QLabel).setText("Bursts per second" if burst else "Frequency")
         self.numbers.cells["train_off_s"].setEnabled(int(s["trains"]) > 1)
+        self._say()
         try:
             p = program(self.key, s, self.stim.rate(), self.engine.cfg["stimulator"])
-        except ValueError as error:
-            self.words.set("error", str(error))
+        except ValueError:
             return
-        self.words.set("", in_words(p, int(s["pulses_per_burst"])))
         at = np.array([-p.phase, 0, p.phase, p.phase + p.gap, p.width, p.width + p.phase]) * 1e6 / p.rate
         for k, name in enumerate(filter(None, (p.electrode, p.back))):
             self.shape.plot(at, (-1) ** k * np.array([0, p.ua, 0, -p.ua, 0]), stepMode="center", pen=plot_pen(k), name=name)
         self.shape.enableAutoRange()
 
+    def _say(self) -> None:
+        """What the chosen site really gets, or why that is not possible."""
+        sites = self.sites()
+        if not 0 <= self.at < len(sites):
+            return
+        s = sites[self.at]
+        try:
+            words = in_words(program(self.key, s, self.stim.rate(), self.engine.cfg["stimulator"]), int(s["pulses_per_burst"]))
+        except ValueError as error:
+            self.words.set("error", str(error))
+            return
+        if s["start"] == "recording":
+            self.words.set("", words)
+            return
+        rule, where = self.stim.rule_of(self.key, s), "(page Electrophysiology, Closed loop)"
+        off = "" if rule is None else "The rule" if not rule["on"] else "The closed loop" if not self.engine.cfg["closed_loop"]["on"] else ""
+        by = f"No rule starts it yet. Choose it as the output of a rule {where}." if rule is None else \
+            f"The rule {rule['name']} starts it." + f" {off} is off now {where}." * bool(off)
+        self.words.set("warning" if rule is None or off else "", f"{words}\n{by}")
+
     # ------------------------------------------------------------------ display
     def update_state(self) -> None:
         """Called again and again; draws only after a change."""
         s, given = self.stim, self._given()
-        now = repr((s.uses(self.key), sorted(s.armed), s.busy(), self.engine.cfg["stim"], self.engine.cfg["stimulator"], s.rate(), given, self._refused))
+        now = repr((s.uses(self.key), sorted(s.armed), s.busy(), self.engine.cfg["stim"], self.engine.cfg["stimulator"], s.rate(), given, self._refused,
+                    self.engine.cfg["closed_loop"]))
         if now == self._shown:
             return
         self._shown = now
@@ -205,6 +228,7 @@ class SitesView(QtWidgets.QWidget):
             count, planned, _ = given[r] if r < len(given) else (0, 0, False)
             self.table.item(r, len(HEAD) - 1).setText(f"{count:,} of {planned:,}" if planned else "")
         self.arm.refresh(self.key, self._refused or "")
+        self._say()
         rows = self._pulses()
         if repr(rows) != repr(self.rows):
             self.rows = rows
@@ -237,7 +261,7 @@ class SitesView(QtWidgets.QWidget):
                     except ValueError:
                         continue
                     on = p.onsets()
-                    out.append(Row(p.name, on / p.rate, (on + p.width) / p.rate, ((p.count, "biphasic", p.ua),)))
+                    out.append(Row(f"{p.name}{', event' * p.at_events}", on / p.rate, (on + p.width) / p.rate, ((p.count, "biphasic", p.ua),)))
         return out
 
     def _draw(self, *_) -> None:

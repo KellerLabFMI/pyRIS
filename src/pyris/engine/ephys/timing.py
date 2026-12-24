@@ -14,6 +14,7 @@ from ..resources import full_speed
 from ..sampling import SHORT_US, what_to_know
 from ..stim.precision import FINE_US, Need, Precision, in_words
 from .detectors import waits_ms
+from .electrical import name_of
 from .protocol import command_hz
 from .settings import COMMAND, latency_ms
 
@@ -23,14 +24,18 @@ QUICK_MS = 1.0
 
 
 # ------------------------------------------------------------------ delays, as they were measured
-def _after_start(e) -> str:
-    s, sample = e.now.get("starts"), 1000 / e.rate
+def _lateness(e, what: str) -> str:
+    """what: starts, after the start trigger; answers, of the current through electrodes after an event."""
+    s, sample = e.now.get(what), 1000 / e.rate
 
     def words(ms):
         return f"{ms:.2f} ms" if ms > 1.01 * sample else f"less than {max(sample, 0.01):.2f} ms"
-    return "the time that is set, and " + (
-        "the time that the program needs to begin: measured with each start, and then said here" if not s else
-        f"{words(s['late_ms'])} (measured" + (f", median of the last {s['count']}; the slowest: {words(s['slowest_ms'])})" if s["count"] > 1 else ")"))
+    return "the time that the program needs to begin: measured with each start, and then said here" if not s else \
+        f"{words(s['late_ms'])} (measured" + (f", median of the last {s['count']}; the slowest: {words(s['slowest_ms'])})" if s["count"] > 1 else ")")
+
+
+def _after_start(e) -> str:
+    return "the time that is set, and " + _lateness(e, "starts")
 
 
 def _after_event(e) -> str | None:
@@ -70,11 +75,11 @@ def _board(e, outputs: bool = True) -> list[Need]:
     return out
 
 
-def _detectors(e, output: str = "") -> list[Need]:
-    """Those that need some time themselves before they are sure, of the rules that are on. output: only of those that use it."""
+def _detectors(e, outputs=None) -> list[Need]:
+    """Those that need some time themselves before they are sure, of the rules that are on. outputs: only of those that use one of them."""
     known, out = {d["name"]: d for d in e.cfg["event_detectors"]}, {}
     for r in e.cfg["closed_loop"]["rules"]:
-        if r["on"] and output in ("", r["output"]) and r["detector"] in known:
+        if r["on"] and (outputs is None or r["output"] in outputs) and r["detector"] in known:
             d = known[r["detector"]]
             ms = waits_ms(d, int(r["spike_unit"]))
             slow = d["kind"] in ("band", "phase")
@@ -117,7 +122,7 @@ def of_command(e, us: float | None = None) -> Precision:
                           "that is shorter than the time between two samples can be missing in the recorded command, _estim.csv has its times."))
     tip = what_to_know(len(e.cfg["channels"]), hz, inputs, value_bytes=2) if own and us < SHORT_US else ()
     return Precision(us, tuple(sorted({FINE_US, sample, now})) if sample > FINE_US * 1.001 else (), after_start=_after_start(e), after_event=_after_event(e),
-                     needs=(*needs, *_board(e), *_detectors(e, COMMAND), *_starts(e)), tip=tip,
+                     needs=(*needs, *_board(e), *_detectors(e, [COMMAND]), *_starts(e)), tip=tip,
                      limit="The voltage at the cell follows later, as fast as its membrane is charged." if own else
                      f"One sample of the inputs, {e.rate:,.0f} per second. Shorter steps do not need a faster recording.")
 
@@ -128,14 +133,17 @@ def _filters(e) -> list[float]:
     return sorted({o.filter_hz for o in (told.primary, told.secondary) if o.filter_hz}) if told else []
 
 
-def of_electrodes(e) -> Precision:
-    """DBS and transcranial stimulation, by the stimulator of the headstage."""
+def of_electrodes(e, sites: list[dict], key: str) -> Precision:
+    """DBS and transcranial stimulation, by the stimulator of the headstage. sites: what is set for this module."""
     trigger, line = str(e.cfg["trigger"]["channel"]), e.cfg["lines"]["start_in"]
     needs = _board(e, outputs=False)
-    if e.cfg["started_by"] == "trigger":
+    at_events = [name_of(key, s["electrode"]) for s in sites if s.get("start") == "event"]
+    with_the_recording = len(at_events) < len(sites) or not sites
+    if with_the_recording and e.cfg["started_by"] == "trigger":
         needs.append(Need("The start trigger at an input of the XDAQ", bool(trigger) or None, f"it is {trigger}." if trigger else
                           f"it is at {line or 'no input'}, which is looked at only every 5 ms. Wire it to TTL1 of the XDAQ."))
-    return Precision(1e6 / e.rate, after_start=_after_start(e), needs=(*needs, *_starts(e)), limit=(
+    return Precision(1e6 / e.rate, after_start=_after_start(e) if with_the_recording else "", after_event=(
+        "the delay of its rule, and " + _lateness(e, "answers")) if at_events else "", needs=(*needs, *_detectors(e, at_events), *_starts(e)), limit=(
         "One sample of the headstage, at its highest rate." if e.rate >= HEADSTAGE_HZ * 0.999 else
         f"One sample of the headstage. The shortest is {in_words(1e6 / HEADSTAGE_HZ)}, with {HEADSTAGE_HZ:,.0f} samples per second (Settings, Board).")
         + f" Steps of {in_words(FINE_US)} need a stimulator of its own, triggered by a line of the auxiliary computer.")

@@ -11,6 +11,7 @@ from labstyle import SIZE, icon
 
 from ...engine.ephys.detectors import DEFAULTS, KINDS, channels_of, waits_ms
 from ...engine.ephys.drawing import FULL_MS, WORDS
+from ...engine.ephys.electrical import at_events
 from ...engine.ephys.settings import COMMAND, LOWEST_MS, MODES, TOO_QUICK, kind, latency_ms
 from ...engine.ephys.timing import QUICK_MS, of_loop
 from .. import tables, theme
@@ -21,6 +22,7 @@ ACCEPTABLE = ("Longest delay from an event to the start of the pulses that your 
               f"From {FULL_MS:g} ms on a recording has the full live view, below it is drawn twice per second. If the computer does not reach the "
               "delay, less and less is drawn, down to a progress bar. All raw data are saved in any case")
 REFUSED_S = 20.0  # so long the window says why it has not taken a value
+CURRENT = "The current and the times of its pulses are set on the page Stimulation. It is given only in recordings, and only if it is armed there."
 MS = {"suffix": " ms", "high": 60000.0}
 TIMEOUT = Item("timeout_ms", "Then not again for", **MS)
 STAYS = Item("stay_ms", "Has to stay so for", tip="0: at once. The event comes later by this time", **MS)
@@ -279,9 +281,13 @@ class RuleList(_List):
             cells.addWidget(cell, n // 4, n % 4)
         p.body.addLayout(cells)
         self.lay.addWidget(p)
-        self.outputs = tuple((o["name"], o["name"]) for o in self.cfg["pulse_outputs"])
-        if kind(self.cfg) == "patch":
-            self.outputs += ((COMMAND, "Command of the amplifier"),)
+        self._were = self.outputs
+
+    @property
+    def outputs(self) -> tuple:
+        """(name, words) of what a rule can start. The electrodes among them are chosen on the page Stimulation."""
+        return (*((o["name"], o["name"]) for o in self.cfg["pulse_outputs"]),
+                *(((COMMAND, "Command of the amplifier"),) if kind(self.cfg) == "patch" else ((n, f"{n} (current)") for n in at_events(self.cfg))))
 
     def what_it_needs(self, ms: float, use: str = "") -> Needs:
         box = Needs(f"Closed loop: answers within {ms:g} ms", f"To answer an event within {ms:g} ms, the closed loop needs:", use, self)
@@ -344,15 +350,17 @@ class RuleList(_List):
         if row["output"] == COMMAND:
             items.append(Item("amplitude", "Height", low=-1e4, high=1e4, suffix=f" {MODES[self.cfg['command']['mode']][0]}",
                               tip="Added to the holding value"))
+        current = row["output"] in at_events(self.cfg)
         items += [Item("delay_ms", "Delay", high=60000, decimals=2, suffix=" ms"),
-                  Item("width_ms", "Length of a pulse", low=0.01, high=60000, decimals=2, suffix=" ms"),
-                  Item("pulses", "Pulses", "whole", 1, 10000), Item("frequency_hz", "Frequency", low=0.01, high=10000, suffix=" Hz"),
+                  *([] if current else [
+                      Item("width_ms", "Length of a pulse", low=0.01, high=60000, decimals=2, suffix=" ms"),
+                      Item("pulses", "Pulses", "whole", 1, 10000), Item("frequency_hz", "Frequency", low=0.01, high=10000, suffix=" Hz")]),
                   Item("probability", "Probability", high=1, decimals=2, tip="Below 1, some events are left out by chance: control trials"),
                   Item("wait_s", "At least between two", high=3600, suffix=" s"),
                   Item("most", "At most in a recording", "whole", 0, 100000, tip="0: no limit"),
                   Item("gate", "Only while", "choice", options=(("", "Always"), *((c["name"], c["name"]) for c in self.cfg["channels"]))),
                   *([Item("gate_above", "is above", low=-1e5, high=1e5, decimals=3)] if row["gate"] else []),
-                  Item("recording_only", "Only during recordings", "tick")]
+                  *([] if current else [Item("recording_only", "Only during recordings", "tick")])]
         return Fields(items)
 
     def _chosen(self):
@@ -365,8 +373,11 @@ class RuleList(_List):
             b.clicked.connect(lambda: self.give(name))
             b.setEnabled(on)
             self.fields.layout().addWidget(b, self.fields.layout().rowCount(), 0)
-            if words := self.waiting(self.rows()[self.at]):
+            for words in filter(None, (self.current(self.rows()[self.at]), self.waiting(self.rows()[self.at]))):
                 self.fields.layout().addWidget(theme.label(words, wrap=True), self.fields.layout().rowCount(), 0, 1, -1)
+
+    def current(self, rule: dict) -> str:
+        return CURRENT if rule["output"] in at_events(self.cfg) else ""
 
     def waiting(self, rule: dict) -> str:
         """What takes time before an answer can begin, besides the computer."""
@@ -384,11 +395,16 @@ class RuleList(_List):
             self.state.set("error", str(error))
 
     def update_status(self) -> None:
+        if self._were != self.outputs:  # an electrode was chosen on the page Stimulation
+            self._were = self.outputs
+            self.state.set("", "")
+            self.fill(max(0, self.at))
         on, now = self.cfg["closed_loop"]["on"], self.engine.now.get("loop", {})
         self.on_btn.setEnabled(self.engine.listening)
         self.add_btn.setEnabled(bool(self.outputs))
         if not self.outputs:
-            self.state.set("idle", "This setup has no output for pulses")
+            self.state.set("idle", "No output yet. An electrode is one if its pulses start at events (page Stimulation)" if self.engine.stim.electrical else
+                           "This setup has no output for pulses")
         self.on_btn.set_lit(on)
         self.on_btn.setText(f"Closed loop {'on' if on else 'off'}")
         for key, v in self.values.items():

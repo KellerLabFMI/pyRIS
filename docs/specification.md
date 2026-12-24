@@ -1371,6 +1371,13 @@ between, pulses), train on and off, number of trains, start.
 - **Currents** are written into the headstage while nothing is received, and read back. A difference is an error.
 - **Runner** (`electrical.Runner`, in the process of `core.py`): gets for each sample whether the current was on, as the stimulator reports it, compares that with
   the plan, and switches the triggers. Anything else than planned: all triggers off, sequencers reset, nothing armed, the recording goes on.
+- **A train of one run starts at the edge** of its trigger (`ON_EDGE`), so no second run follows if the program is late or hangs. A train of several runs needs
+  the trigger as long as it lasts.
+- **At events** (issue #209; `start: event` of a site): the site is an output of the rules by its name, "DBS 1-7" (`electrical.at_events`). `Core.fire` gives the sample
+  of the event to `Runner.answer`; the times of the site count from there, and the delay of the rule is added. After its last train the site waits for the next
+  event, once the trigger was off for 1 ms (`LOW_S`). Its last run ends as soon as its pulses and the time for the charge have passed; one that starts with
+  the recording has the longest run that is possible, which leaves the program more time. A rule never starts current outside a recording (`started_only`).
+  When the rules change or are switched off, trains that still wait for their time are withdrawn (`Runner.forget`).
 - **The end:** triggers off and sequencers reset while the headstage still gets the commands of the stimulator, then sampling stops. In the other
   order the headstage could keep its last state.
 - **Triggers left on:** the maker's package clears the stimulator when it opens a device, but not its eight manual triggers. After a program that was killed

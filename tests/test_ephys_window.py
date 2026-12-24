@@ -5,15 +5,15 @@ import time
 
 import numpy as np
 import pytest
+from PySide6 import QtWidgets
 
+from pyris.engine.ephys.detectors import DEFAULTS
 from pyris.engine.ephys.engine import EphysEngine
 from pyris.engine.ephys.settings import ELECTRODES, EPHYS
 
 
 @pytest.fixture
 def make(tmp_path, monkeypatch):
-    from PySide6 import QtWidgets
-
     from pyris.gui.ephys.window import EphysWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     monkeypatch.setattr(EphysEngine, "PROCESS", False)
@@ -260,8 +260,10 @@ def test_reference_and_impedances(make):
 
 def test_without_an_output_there_are_no_rules(make):
     w = make(ELECTRODES, started_by="here")
-    w.until(lambda: w.rules.state.text() == "This setup has no output for pulses")
+    w.until(lambda: w.rules.state.text().startswith("No output yet. An electrode is one if"))
     assert not w.rules.add_btn.isEnabled()
+    w.engine.stim.electrical = False  # as with the Open Ephys board
+    w.until(lambda: w.rules.state.text() == "This setup has no output for pulses")
     w.detectors.add_btn.click()
     assert w.cfg["event_detectors"][0]["channel"] == "CH1"
 
@@ -309,8 +311,8 @@ def test_the_stim_page_has_dbs_and_transcranial_for_electrodes(make):
     view.add_btn.click()
     w.until(lambda: view.table.rowCount() == 1 and view.words.text() == "Enter the current.")
     view.numbers.inputs["current_ua"].setValue(100)
-    w.until(lambda: "10 nC in each phase" in view.words.text())
-    assert view.words.text().startswith("130 pulses, 129.9 Hz. 100 µA") and len(view.shape.getPlotItem().listDataItems()) == 1
+    w.until(lambda: "10 nC in each phase" in view.words.text() and len(view.shape.getPlotItem().listDataItems()) == 1)
+    assert view.words.text().startswith("130 pulses, 129.9 Hz. 100 µA")
     view.add_btn.click()  # with the numbers of the one before
     w.until(lambda: view.table.rowCount() == 2 and view.at == 1)
     choose(view.where, "back", "A1-3")
@@ -338,3 +340,50 @@ def test_the_stim_page_has_dbs_and_transcranial_for_electrodes(make):
     view.remove_btn.click()
     w.until(lambda: view.table.rowCount() == 1)
     assert not s.armed and w.problem_text() == ""  # a new list has to be armed again
+
+
+def test_an_electrode_that_starts_at_events_is_an_output_of_the_rules(make):
+    crossing = {**DEFAULTS["crossing"], "name": "Sync", "kind": "crossing", "on": True, "channel": "ADC1", "threshold": 2.5}
+    w = make(ELECTRODES, started_by="here", hardware={"electrodes": "simulated", "lines": "simulated", "manipulator": "none"}, event_detectors=[crossing],
+             lines={**ELECTRODES["lines"], "sync": "Dev2/port0/line0"}, sync={"shortest_s": 0.05, "longest_s": 0.1})
+    s, view, r = w.engine.stim, w.stim_views["dbs"], w.rules
+    assert not r.add_btn.isEnabled() and "No output yet" in r.state.text()
+    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    w.stim.use_btns["dbs"].click()
+    view.add_btn.click()
+    w.until(lambda: view.table.rowCount() == 1)
+    view.numbers.inputs["current_ua"].setValue(100)
+    view.numbers.inputs["train_on_s"].setValue(0.02)
+    w.until(lambda: "after the start trigger" in view.words.text())
+    choose(view.where, "start", "event")
+    w.until(lambda: "No rule starts it yet" in view.words.text() and not view.numbers.inputs["start_delay_s"].isEnabled())
+    assert "after the first one begins" in view.words.text()
+    assert [row.name for row in view.rows] == ["DBS A1-1, event"]
+    w.nav.setCurrentRow(0)
+    w.until(r.add_btn.isEnabled)
+    assert r.state.text() == ""
+    r.add_btn.click()
+    w.until(lambda: r.table.rowCount() == 1)
+    assert r.table.item(0, 1).text() == "DBS A1-1" and not {"width_ms", "pulses", "frequency_hz", "recording_only"} & {*r.fields.inputs}
+    assert any("set on the page Stimulation" in x.text() for x in r.fields.findChildren(QtWidgets.QLabel))
+    r.fields.inputs["wait_s"].setValue(0)
+    w.until(lambda: w.cfg["closed_loop"]["rules"][0]["wait_s"] == 0)
+    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    w.until(lambda: "The rule Rule starts it. The rule is off now" in view.words.text())
+    s.e.apply({"closed_loop": {**w.cfg["closed_loop"], "rules": [{**w.cfg["closed_loop"]["rules"][0], "on": True}]}})
+    w.until(lambda: "The closed loop is off now" in view.words.text())
+    r.on_btn.click()
+    w.until(lambda: view.words.text().endswith("The rule Rule starts it."))
+    choose(view.where, "electrode", "A1-3")  # the rule goes on with it
+    w.until(lambda: r.table.item(0, 1).text() == "DBS A1-3")
+    view.arm.arm_btn.click()
+    w.until(lambda: view.arm.status.text() == "Armed" and w.engine.listening)
+    w.engine.record()
+    w.until(lambda: int((view.table.item(0, 4).text() or "0").split(" of ")[0]) >= 12)  # four events
+    w.until(lambda: "the delay of its rule, and" in w.stim.timing.delay.text() and "(measured" in w.stim.timing.delay.text())
+    w.engine.end_recording()
+    w.until(lambda: w.table.rowCount() == 1)
+    w.until(view.remove_btn.isEnabled)
+    view.remove_btn.click()
+    w.until(lambda: "The rule Rule of the closed loop starts DBS A1-3. Remove the rule first" in view.arm.status.text())
+    assert view.table.rowCount() == 1

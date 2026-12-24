@@ -91,9 +91,20 @@ class Given(NamedTuple):
     shape: str = "ttl"
     volts: float | None = None
     ua: float | None = None
+
+
 ENDED = "the recording ended"
 DISK = "the disk does not keep up with writing"
 MAY_GO_ON = "The stimulator may still give current: switch the XDAQ off."
+
+
+def _quoted(text) -> str:
+    """For a .csv file."""
+    return '"' + str(text).replace('"', '""') + '"'
+
+
+def _lateness(ms) -> dict | None:
+    return {"count": len(ms), "late_ms": float(np.median(ms)), "slowest_ms": max(ms)} if ms else None
 
 
 class _Lines:
@@ -219,9 +230,9 @@ class Writer:
         f = self._files[number]
         out = []
         for kind, name, sample, value, unit in rows:
-            name = '"' + str(name).replace('"', '""') + '"'
             value = f"{int(value) - f.first}" if kind == "rule" else f"{value:.6g}"  # of a rule: the sample of its event
-            out.append(f"{sample - f.first},{sample / f.rate:.6f},{kind},{name},{value},{unit}\n")
+            unit = _quoted(unit) if "," in str(unit) else unit  # why something failed
+            out.append(f"{sample - f.first},{sample / f.rate:.6f},{kind},{_quoted(name)},{value},{unit}\n")
         f.events.write("".join(out))
 
     def _given(self, number, rows, rise):
@@ -294,6 +305,7 @@ class Core:
         self._watches = self._soon = False  # for the start trigger, in every block; catch_up() with the next one
         self._switched: list[tuple[int, bool]] = []  # started_by here: from this sample on the start trigger is high, or low
         self._late_ms: deque = deque(maxlen=100)  # so long after their time the last trains and protocols began
+        self._answers_ms: deque = deque(maxlen=100)  # and the trains whose time counts from an event: to the first sample with current
         self._order: list[int] | None = None  # of the inputs, if the amplifier has them in another one than the channels
         self._factor: np.ndarray | None = None  # from the present scale to that of the running recording
         self._beyond = 0  # samples that did not fit into that scale
@@ -403,6 +415,7 @@ class Core:
         self._pulses, self._planned, self._begun, self._count, self._fell = [], [], [], {}, 0
         self._switched, self._soon = [], False
         self._late_ms.clear()
+        self._answers_ms.clear()
         self._blind = self._slow = False  # the line of the start trigger cannot be read any more; the disk is behind
         self._flat = {}  # headstage: [its columns, since how many samples all of them stay at one number]
         for k, c in enumerate([] if self.cell else cfg["channels"]):
@@ -439,10 +452,14 @@ class Core:
             self.tell("log", (f"The board sends {1000 * d.sends / self.rate:.1f} ms at once, as was right when listening started. Stop listening and listen "
                               f"again: only then the closed loop can answer within {latency_ms(self.cfg):g} ms.", "WARN"))
 
+    def _running_parts(self) -> list:
+        """The recordings after their start trigger and before its end. A file also has some time before and after."""
+        return [p for p in self._parts if p.fall is None and not p.early]
+
     def _look_ahead(self) -> None:
         """When something is to begin, and how much is read at once until then: little while the closed loop is on, before a start, and as long as something
         waits for the start trigger."""
-        s, running = self._starts, [p for p in self._parts if p.fall is None and not p.early]
+        s, running = self._starts, self._running_parts()
         self._protocol_due = running[-1].rise + s["wait_s"] * self.rate if running and s is not None and s["wait_s"] is not None else math.inf
         self._due = min(self._protocol_due, math.inf if self._runner is None else self._runner.due)
         waits = (s is not None or bool(self._sites)) and not (running if self.here else self._line)
@@ -559,7 +576,11 @@ class Core:
         if self.out is not None:
             self.out.disarm()
             self._cut_pulses(lambda g: g.module == RULES and g.line != COMMAND)
-        rules = [r for r in self.cfg["closed_loop"]["rules"] if r["on"]]
+        if self._runner is not None:
+            self._runner.forget()
+        rules, lines = [r for r in self.cfg["closed_loop"]["rules"] if r["on"]], {o["name"] for o in self.cfg["pulse_outputs"]}
+        self._currents = {r["name"] for r in rules if r["output"] not in (*lines, COMMAND)}  # the rules that start the current through an electrode
+        rules = [{**r, "started_only": r["name"] in self._currents} for r in rules]
         self._rules = {r["name"]: r for r in rules}
         self._volts, self._next = {}, None
         self._hz = command_hz(self.cfg, self.rate) if self.cell else self.rate  # values of the command per second
@@ -570,7 +591,7 @@ class Core:
                 except ValueError as error:  # the amplifier was changed since: the rule fails when its event comes
                     self._volts[r["name"]] = error
         for r in rules:
-            if r["output"] != COMMAND:
+            if r["output"] in lines:
                 self.out.arm(r["output"], float(r["delay_ms"]) / 1000, float(r["width_ms"]) / 1000, int(r["pulses"]),
                                 float(r["frequency_hz"]))
         old = self._loop
@@ -593,17 +614,19 @@ class Core:
         except Exception as error:  # neither the recording nor the rules depend on it: an output then takes longer to start
             self.tell("log", (f"The next output could not be prepared: {type(error).__name__} {error}", "WARN"))
 
-    def fire(self, rule: str) -> int:
-        """Does what a rule does, at once."""
+    def fire(self, rule: str, event: int | None = None) -> int:
+        """Does what a rule does, at once. event: its sample; without one it is now. Returns when it began, without the delay that is set."""
         begun = time.perf_counter()
-        at = self._fire(rule)
+        at = self._fire(rule, event)
         self._start_s.append(time.perf_counter() - begun)
         return at
 
-    def _fire(self, rule: str) -> int:
+    def _fire(self, rule: str, event: int | None) -> int:
         r = self._rules.get(rule)
         if r is None:
             raise RuntimeError("the rule is switched off")
+        if rule in self._currents:
+            return self._start_current(r["output"], self.device.now() if event is None else event, float(r["delay_ms"]) * self.rate / 1000)
         if r["output"] != COMMAND:
             at = self.out.fire(r["output"])
             at, amount = at if self.out is self.device else self.device.now(), {}
@@ -620,6 +643,15 @@ class Core:
         self._plan(Given(RULES, rule, r["output"], a, a + width * self.rate, **amount)
                    for a in (at + (delay + k * period) * self.rate for k in range(int(r["pulses"]))))
         return at
+
+    def _start_current(self, site: str, event: int, delay: float) -> int:
+        """The trains of this site, counted from the event. With a delay they begin at their very sample (_start_on_time)."""
+        if self._runner is None:
+            raise RuntimeError("current is given only in a recording, after its start trigger" if self._sites else f"{site} is not armed")
+        self._runner.answer(site, event + delay)
+        self._runner.begin(self.device.now())
+        self._look_ahead()
+        return max(event, round(self.device.now() - delay))
 
     def _lasts(self, volts, hz: float) -> int:
         """Samples of the inputs that a waveform takes."""
@@ -844,7 +876,8 @@ class Core:
             given = [Given(p.module, p.electrode, p.line, a, b, "biphasic", None, p.ua)
                      for p, a, b in ((programs[k], a, b) for k, a, b in r.feed(on, weak, start, d.lost > self._lost))]
             while r.late:
-                self._late_ms.append(1000 * r.late.pop(0) / self.rate)
+                after_event, samples = r.late.pop(0)
+                (self._answers_ms if after_event else self._late_ms).append(1000 * samples / self.rate)
             if given:
                 self._pulses += given
                 self.tell("given", given)
@@ -948,7 +981,7 @@ class Core:
             return []
         levels = {g: block[-1, self.names.index(g)] * self.per_bit[self.names.index(g)] for g in self._loop.gates}
         return [("rule", rule, at, float(sample), what) for sample, unit in events
-                for rule, what, at in self._loop.event(name, sample, unit, levels, bool(self._parts))]
+                for rule, what, at in self._loop.event(name, sample, unit, levels, bool(self._parts), bool(self._running_parts()))]
 
     def _note(self, rows) -> None:
         for number in self._parts.values():
@@ -1052,9 +1085,16 @@ class Core:
 
     def _run_sites(self, part) -> None:
         """The stimulation, counted from the start of this recording."""
+        def switch(k, on):
+            self.device.switch(sites[k], on)
+            return self.device.now()
+
         sites = list(self._sites)
-        part.runner = self._runner = Runner([self._loaded[k] for k in sites], part.rise, lambda k, on: self.device.switch(sites[k], on))
+        part.runner = self._runner = Runner([self._loaded[k] for k in sites], part.rise, switch)
         self._running = np.array(sites)
+        started = {r["output"] for r in self._rules.values()} if self.cfg["closed_loop"]["on"] else ()
+        if idle := [p.name for p in self._runner.programs if p.at_events and p.name not in started]:
+            self.tell("log", (f"{', '.join(idle)}: armed, but no rule starts it" + (" while the closed loop is off." if not started else "."), "WARN"))
 
     def _take_over(self, at) -> None:
         """The start trigger of a recording that has begun before it: from here on everything is as if it had begun with the trigger."""
@@ -1106,7 +1146,7 @@ class Core:
                 "stimulation": self._runner.state() if self._runner else [],
                 "protocol": self._protocol is not None, "armed": self._starts is not None, "waiting_mb": self.writer.bytes / 1e6,
                 "behind_ms": 1000 * (self.device.now() - self.taken) / self.rate,
-                "starts": {"count": len(self._late_ms), "late_ms": float(np.median(self._late_ms)), "slowest_ms": max(self._late_ms)} if self._late_ms else None,
+                "starts": _lateness(self._late_ms), "answers": _lateness(self._answers_ms),
                 "loop": {"done": self._loop.done, "sham": self._loop.sham, "failed": self._loop.failed,
                          "delay_ms": float(np.median(delays)) if delays else None, "slowest_ms": max(delays, default=None),
                          "late": self._loop.late, "start_ms": self.start_ms, "board_ms": self._slower_ms, "measured": self._measured,

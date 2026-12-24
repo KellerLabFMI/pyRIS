@@ -77,7 +77,9 @@ ends, and the **delay** before the first pulse.
 | [ePhys](ephys.md), patch clamp | 10 µs, or one sample of the inputs (50 µs at 20 kHz) | about 0.4 ms: the program sees the trigger and starts the command |
 | ePhys, DBS and transcranial through electrodes (XDAQ) | 33.3 µs at 30 kHz, one sample of the headstage; shorter is not possible | about 0.4 ms, in the same way |
 
-These are the values by design; the 0.4 ms were measured with simulated boards. Nothing has been measured on a real board. For the ePhys modules the bar shows the delays
+In the ePhys program an event can start the pulses, too: patch clamp, light and [current through electrodes](ephys.md#current-at-events), about 0.5 ms after it.
+
+These are the values by design; the delays of the ePhys program were measured with simulated boards. Nothing has been measured on a real board. For the ePhys modules the bar shows the delays
 of your own computer, as they are measured with each start and each answer of the closed loop.
 
 - **Requirements:** *Requirements and limits…* lists what the step needs. pyRIS asks the connected board and marks each point as met, not met, or to be checked by you.

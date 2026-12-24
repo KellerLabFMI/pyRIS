@@ -174,7 +174,7 @@ def test_a_first_rule_while_the_board_sends_much_at_once_is_told(core):
 def test_answers_that_come_too_late_are_counted():
     r = {**LIGHT, "output": "x"}
     at = iter((1010, 2030, 3031, 4300))
-    loop = Loop([r], 30000, lambda name: next(at), latency_ms=1.0)
+    loop = Loop([r], 30000, lambda name, event: next(at), latency_ms=1.0)
     for sample in (1000, 2000, 3000, 4000):
         loop.event("Sync", sample, 0, {}, False)
     assert loop.done == 4 and loop.late == 2

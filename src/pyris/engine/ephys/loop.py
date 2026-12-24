@@ -46,7 +46,7 @@ def command_volts(cfg: dict, rule: dict, rate: float) -> np.ndarray:
 
 
 class Loop:
-    """fire(output) starts what was prepared there and gives the sample at which the board was then, or raises."""
+    """fire(rule, sample of the event) starts what was prepared for it and gives the sample at which the board was then, or raises."""
 
     def __init__(self, rules: list[dict], rate: float, fire, rng=None, latency_ms: float = np.inf):
         """latency_ms: an answer that begins later than this after its event is counted as late."""
@@ -64,15 +64,15 @@ class Loop:
     def gates(self) -> set[str]:
         return {r["gate"] for r in self.rules if r["gate"]}
 
-    def event(self, detector: str, sample: int, unit: int, levels: dict, recording: bool) -> list[tuple]:
+    def event(self, detector: str, sample: int, unit: int, levels: dict, recording: bool, started: bool = False) -> list[tuple]:
         """[(rule, "started" | "sham" | "failed: why", sample of the start or of the decision)]. unit: of a spike, 0 for all other events and for a
-        spike that has only begun. levels: newest value of the gates."""
+        spike that has only begun. levels: newest value of the gates. recording: a file is written. started: its start trigger has come and not ended."""
         out = []
         for r in self.rules:
             name = r["name"]
             if r["detector"] != detector or int(r["spike_unit"]) != unit:
                 continue
-            if r["recording_only"] and not recording or r["gate"] and not levels[r["gate"]] > float(r["gate_above"]):
+            if r["recording_only"] and not recording or r.get("started_only") and not started or r["gate"] and not levels[r["gate"]] > float(r["gate_above"]):
                 continue
             if sample - self._last.get(name, -np.inf) < float(r["wait_s"]) * self.rate:
                 continue
@@ -85,7 +85,7 @@ class Loop:
                 out.append((name, "sham", sample))
                 continue
             try:
-                at = self.fire(name)
+                at = self.fire(name, sample)
             except Exception as error:
                 self.failed += 1
                 out.append((name, f"failed: {error}", sample))

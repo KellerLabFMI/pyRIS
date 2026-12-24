@@ -23,6 +23,7 @@ Written for pyxdaq 0.8 (MIT), whose own code was run with this driver against an
   - the cable pulled out while listening: an error, not a program that stands still
   - how late a block arrives, with block_ms 1, 2 and 5
   - the current into a resistor of 10 kOhm on an oscilloscope: size, direction, times, both electrodes of a pair, before an animal is connected
+  - a train of one run starts at the rising edge of its trigger, once: 10 pulses, then none (ON_EDGE; the examples of pyxdaq use only the level)
   - the message about the voltage with a resistor of 1 MOhm at 20 uA, and no message with 10 kOhm
   - Stop during a pulse, the program ended in the Task Manager during a train, the cable pulled out during a train: when does the current end
 """

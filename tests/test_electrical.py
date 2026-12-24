@@ -148,6 +148,7 @@ class Board:
     def switch(self, k, on):
         self.triggers = self.triggers | 1 << k if on else self.triggers & ~(1 << k)
         self.switched.append((k, on))
+        return self.at
 
     def play(self, seconds=20.0, n=150):
         while not self.runner.done and self.at < seconds * RATE:
@@ -176,7 +177,7 @@ def test_the_runner_plays_every_site_at_its_own_times():
         assert 0 <= late.min() and late.max() <= 300  # two blocks
         assert len(set(late)) <= len(p.starts)  # exact to the sample within a train
     assert b.play().feed(np.zeros((9, 4), bool), np.zeros((9, 4), bool), b.at) == [] and r.due == np.inf
-    assert len(r.late) == sum(len(p.starts) for p in b.programs) and 0 <= min(r.late) and max(r.late) <= 300
+    assert len(r.late) == sum(len(p.starts) for p in b.programs) and all(0 <= late <= 300 and not after_event for after_event, late in r.late)
 
 
 def test_the_runner_notices_what_was_not_planned():
@@ -202,10 +203,25 @@ def test_the_runner_notices_what_was_not_planned():
     failing(on_at(4000), "another time than planned")
     failing(off, "a pulse is missing")
     failing(never, "did not start")
-    b = Board([make(inter_hz=50.0, train_on_s=1.0, train_off_s=3.0, trains=2)])
-    b.runner.switch = lambda k, on: Board.switch(b, k, True)  # the trigger does not go off
-    with pytest.raises(Failed, match="more pulses than planned"):
-        b.play()
+    for train_on_s, words in ((1.0, "did not start"), (6.0, "more pulses than planned|without a trigger")):  # one run, with the edge of the trigger; two
+        b = Board([make(inter_hz=50.0, train_on_s=train_on_s, train_off_s=3.0, trains=2)])
+        b.runner.switch = lambda k, on: Board.switch(b, k, True)  # the trigger does not go off
+        with pytest.raises(Failed, match=words):
+            b.play()
+        assert len(b.rows) == b.programs[0].count // 2
+
+
+def test_with_the_edge_of_the_trigger_one_run_follows_and_no_second_one():
+    p = make(start="event", inter_hz=200.0, train_on_s=0.02)
+    assert p.runs == 1 and p.length == 3 * 150 + p.width + p.recovery + 2  # no longer than needed: the next event may come soon
+    r, high = s.registers(p, 2), np.zeros(6 * p.length, bool)
+    high[10:12] = high[2 * p.length:4 * p.length + 50] = high[4 * p.length + 51:] = True  # short; longer than two runs; off for one sample
+    reference, q = intan(r, high), s.Sequencer(r)
+    turns = np.concatenate([[0], np.flatnonzero(np.diff(high)) + 1, [len(high)]])
+    got = np.concatenate([q.run(b - a, int(high[a]) << 26) for a, b in zip(turns, turns[1:])])
+    assert np.array_equal(got, reference) and reference.sum() == 0
+    on = np.flatnonzero((reference != 0) & (np.concatenate([[0], reference[:-1]]) == 0))
+    assert on.tolist() == [at + p.edge(i) for at in (10, 2 * p.length, 4 * p.length + 51) for i in range(4)]
 
 
 def test_lost_samples_and_a_voltage_that_does_not_suffice():
@@ -222,6 +238,84 @@ def test_lost_samples_and_a_voltage_that_does_not_suffice():
     assert r.done and r.state()[0][0] == b.programs[0].count == len(b.rows)
     weak, lost = r.problems()
     assert "in 1 of 50 pulses the current was lower than set" in weak and "1 of 50 pulses are listed with their planned times" in lost
+
+
+def test_sites_that_follow_events():
+    b = Board([make(start="event", train_on_s=0.005, start_delay_s=9.0), make(electrode="1-2", start="event", inter_hz=100.0, train_on_s=0.1, train_off_s=0.2, trains=2),
+               make(electrode="1-3", start="event", train_on_s=4.0), make(electrode="1-4", train_on_s=1.0, start_delay_s=0.2)])
+    r = b.runner
+    assert [(p.count, p.runs, p.at_events) for p in b.programs] == [(1, 1, True), (20, 1, True), (520, 4, True), (130, 1, False)]
+
+    def event(electrode, at):
+        r.answer(f"DBS {electrode}", at)
+        r.begin(b.at)
+    b.play(0.1)
+    assert r.due == 1000 + 6000 and r.state()[0] == (0, 0, False)  # only the one that starts with the recording
+    first = b.at
+    event("1-7", first - 5)
+    event("1-2", first + 700)
+    with pytest.raises(RuntimeError, match="DBS 1-7 has not ended yet from the event before"):
+        event("1-7", first)
+    with pytest.raises(RuntimeError, match="DBS 1-4 is not armed"):  # not for events
+        event("1-4", first)
+    assert b.triggers == 0b0001 and r.due == first + 700
+    b.play(0.1 + 2 * 0.005 + 0.001)
+    event("1-7", b.at)  # a few ms later the next event can be answered
+    b.play(1.0)
+    event("1-3", b.at)
+    b.play(1.0 + 4.5)
+    event("1-2", b.at)
+    b.play(1.0 + 4.6)
+    assert [len([x for x in b.rows if x[0] == k]) for k in range(4)] == [2, 30, 520, 130] and [x[1] for x in b.rows if x[0] == 1][:2] == [first + 750, first + 1050]
+    assert not r.done and r.state() == [(2, 2, False), (30, 40, False), (520, 520, False), (130, 130, False)]
+    late = sorted(x for after_event, x in r.late if after_event)
+    assert late[-1] == 50 and 5 in late and len(r.late) == 7 and [x for after_event, x in r.late if not after_event] == [50]
+    r.stop("the recording ended")
+    assert r.done and r.problems() == ["DBS 1-2: only 30 of 40 pulses, because the recording ended"] and r.due == np.inf
+    with pytest.raises(RuntimeError, match="DBS 1-7 gives no current any more, because the recording ended"):
+        event("1-7", b.at)
+
+
+def test_what_waits_is_not_given_any_more_when_the_rules_change():
+    b = Board([make(start="event", train_on_s=0.005), make(electrode="1-2", start="event", inter_hz=100.0, train_on_s=0.1, train_off_s=0.2, trains=3),
+               make(electrode="1-3", start="event", train_on_s=4.0), make(electrode="1-4", train_on_s=0.1, start_delay_s=1.0)])
+    r = b.runner
+    b.play(0.1)
+    r.answer("DBS 1-7", b.at + 3000)
+    r.answer("DBS 1-2", b.at)
+    r.answer("DBS 1-3", b.at)
+    r.begin(b.at)
+    b.play(0.15)
+    r.forget()
+    assert r.due == 1000 + 30000 and [planned for _, planned, _ in r.state()] == [0, 10, 520, 13]  # the trains that run go on to their end
+    b.play(0.8)
+    assert [r.state()[k] for k in (0, 1)] == [(0, 0, False), (10, 10, False)]
+    r.answer("DBS 1-2", b.at)  # the next event is answered in full
+    r.answer("DBS 1-7", b.at)
+    r.begin(b.at)
+    b.play(1.0)
+    r.forget()  # between two of its trains
+    b.play(5.0)
+    assert r.state() == [(1, 1, False), (20, 20, False), (520, 520, False), (13, 13, False)] and r.due == np.inf
+    r.stop("the recording ended")
+    assert r.problems() == []
+
+
+def test_a_trigger_is_off_for_a_moment_before_the_next_event():
+    """The program is late: it sees the end of a run before the stimulator can have seen that the trigger is off."""
+    b = Board([make(start="event", train_on_s=0.005)])
+    r, behind = b.runner, 600
+    b.runner.switch = lambda k, on: Board.switch(b, k, on) + behind
+    b.play(0.01)
+    for n in range(20):
+        try:
+            r.answer("DBS 1-7", b.at)
+        except RuntimeError:
+            pass
+        r.begin(b.at)
+        b.play(0.01 + 0.005 * (n + 1))
+    ons = [at for at, on in zip(range(99), b.switched) if on[1]]
+    assert len(b.rows) == len(ons) == 4  # every 5 blocks, not every second one
 
 
 def test_the_runner_can_be_stopped():

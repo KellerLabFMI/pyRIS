@@ -285,6 +285,7 @@ def _names(entries: list, what: str) -> list[str]:
 def check(cfg: dict) -> None:
     """ValueError with the reason when these settings cannot be used."""
     from .detectors import check_detector
+    from .electrical import at_events
     from .loop import check_rule, command_volts
     from .protocol import command_hz
     p, r, cell = board(cfg), cfg["recorder"], kind(cfg) == "patch"
@@ -321,8 +322,9 @@ def check(cfg: dict) -> None:
     (_check_command if cell else _check_electrodes)(cfg, names)
     manipulator.check(cfg)
     outputs = _names(cfg["pulse_outputs"], "A pulse output")
-    if COMMAND in outputs:
-        raise ValueError(f"A pulse output cannot be called {COMMAND}.")
+    others = [COMMAND] if cell else at_events(cfg)
+    if taken := {*others} & {*outputs}:
+        raise ValueError(f"A pulse output cannot be called {min(taken)}.")
     detectors = _names(cfg["event_detectors"], "A detector")
     for d in cfg["event_detectors"]:
         check_detector(d, names, float(p["sample_rate_hz"]))
@@ -331,7 +333,7 @@ def check(cfg: dict) -> None:
     _names(cfg["closed_loop"]["rules"], "A rule")
     used = {}
     for rule in cfg["closed_loop"]["rules"]:
-        check_rule(rule, detectors, [*outputs, COMMAND] if cell else outputs, names)
+        check_rule(rule, detectors, [*outputs, *others], names)
         if rule["on"]:
             other = used.setdefault(rule["output"], rule["name"])
             if other != rule["name"]:  # what it does is prepared beforehand

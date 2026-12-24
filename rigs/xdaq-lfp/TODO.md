@@ -27,6 +27,10 @@ two limits are entered, nothing is given.
 - [ ] Where the current comes back with *Ground*: a skull screw or another large electrode at the ground of the headstage
 - [ ] 10 kΩ between an electrode and the ground, on an oscilloscope: size of both phases, direction (negative first), length, gap, frequency, bursts, trains
 - [ ] The same between the two electrodes of a pair, and nothing at an electrode that is not used
+- [ ] The edge of the trigger (`ON_EDGE` in `drivers/stim_sequencer.py`), before anything else: one train of 10 pulses gives 10 pulses, at the start trigger, and none when
+      it ends. The register is as in Intan's published source; the maker's examples never use it. If more or none come, pyRIS ends the current and says so
+- [ ] A rule of the closed loop that starts an electrode: put its first pulse and the event on an oscilloscope, or the electrode's signal beside the event in the
+      recording. How long is the delay? With simulated devices it was 0.5 ms
 - [ ] Eight electrodes with different frequencies at the same time: no message, `_estim.csv` as on the oscilloscope
 - [ ] *Measure* with 1 MΩ, then 20 µA: refused, because it needs about 20 V. Measured with 10 kΩ and then changed to 1 MΩ: the message that the
       voltage did not suffice. 10 kΩ throughout: no message

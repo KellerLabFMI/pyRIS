@@ -258,6 +258,18 @@ def test_what_the_electrodes_can_do_is_said(make_electrodes):  # noqa: F811
     assert "33.3 µs, with 30,000 samples" in e.stim.precision("transcranial").limit
     with pytest.raises(ValueError, match="cannot be chosen"):
         e.stim.set_step("dbs", 10.0)
+    assert p.after_start.startswith("the time that is set, and the time that the program needs")
+    # a site that starts at events, by a detector that needs its time
+    band = {**DEFAULTS["band"], "name": "Theta", "kind": "band", "channel": "CH1", "on": True}
+    e.stim.change("dbs", sites=[{"electrode": "A1-7", "current_ua": 50.0, "start": "event"}])
+    e.cfg.update(event_detectors=[band], started_by="trigger")
+    e.cfg["closed_loop"]["rules"] = [{"name": "R", "on": True, "detector": "Theta", "spike_unit": 0, "output": "DBS A1-7"}]
+    p = e.stim.precision("dbs")
+    assert p.after_start == "" and p.after_event.startswith("the delay of its rule, and the time that the program needs") and "filter follows" in need(p, ": Theta").found
+    assert not [n for n in p.needs if "start trigger at an input" in n.words]  # it does not matter for them
+    e.now = {"answers": {"count": 3, "late_ms": 0.45, "slowest_ms": 0.9}}
+    assert e.stim.precision("dbs").after_event == "the delay of its rule, and 0.45 ms (measured, median of the last 3; the slowest: 0.90 ms)"
+    assert e.stim.precision("transcranial").after_event == ""
     e.now = {"loop": {"board_ms": 12.5}}
     assert "12.5 ms at once" in need(timing.of_loop(e), "before Listen").found
     e.stim.electrical = False

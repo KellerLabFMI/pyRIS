@@ -147,14 +147,14 @@ def rule(**changes):
 def test_rules_are_followed():
     fired = []
 
-    def fire(name):
-        fired.append(name)
+    def fire(name, event):
+        fired.append((name, event))
         return 1100
     d = rule()["detector"]
     loop = Loop([rule()], RATE, fire)
     assert loop.event(d, 1000, 0, {}, True) == [("Light at the perturbation", "started", 1100)] and loop.delays_ms == [5.0]
     assert loop.event("another", 1000, 0, {}, True) == [] == loop.event(d, 2000, 0, {}, False)  # only during recordings
-    assert len(fired) == 1
+    assert fired == [("Light at the perturbation", 1000)]
     loop = Loop([rule(wait_s=1.0, most=2)], RATE, fire)
     assert [len(loop.event(d, s, 0, {}, True)) for s in (0, 19999, 20000, 90000)] == [1, 0, 1, 0]
     loop.new_recording()
@@ -166,11 +166,11 @@ def test_rules_are_followed():
 
 
 def test_what_is_left_out_by_chance_is_written_down_and_so_is_a_failure():
-    loop = Loop([rule(probability=0.5)], RATE, lambda name: 0, np.random.default_rng(0))
+    loop = Loop([rule(probability=0.5)], RATE, lambda name, event: 0, np.random.default_rng(0))
     told = [loop.event(rule()["detector"], s, 0, {}, True)[0][1] for s in range(400)]
     assert loop.done + loop.sham == 400 and 160 < loop.sham < 240 and told.count("sham") == loop.sham
 
-    def busy(name):
+    def busy(name, event):
         raise RuntimeError("the last pulses are still running")
     loop = Loop([rule()], RATE, busy)
     assert loop.event(rule()["detector"], 5, 0, {}, True) == [("Light at the perturbation", "failed: the last pulses are still running", 5)]

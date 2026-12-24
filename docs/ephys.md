@@ -107,6 +107,7 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
    - **Current:** a pulse has two phases of the same length and opposite current, with a gap between them if needed. Either one can be first.
    - **Times:** its own frequency, bursts (pulses in a burst, frequency within the burst, bursts per second), trains (on, off, how many) and
      the first pulse after the start of the recording.
+   - **Starts:** with the recording, or at events. Then a rule of the [closed loop](#current-at-events) starts the pulses that are set here, again and again.
 3. Press *Arm*. Listening stops for a moment. The next recordings give the pulses, until *Disarm*, *Stop* or a new setting.
 
 - **Limits:** the highest current and the highest charge of a phase are entered in Settings, *Stimulator*. Without them a real headstage gives
@@ -118,7 +119,8 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
   train is given by the program: with a simulated board it came 0.4 ms after the start trigger (slowest 0.5 ms), and within 0.1 ms of its time if it begins later. For this
   the start trigger has to be at an input of the XDAQ, not at an NI board beside it. The bar *Timing* of the page shows what your computer reaches.
 - **What was given** is read back from the stimulator, not taken from the plan: *Given* counts the pulses, and `S1-T350012_LFP_estim.csv` lists them.
-- **It is watched:** a pulse that is missing, too many or at another time ends all current. If the electrode needs more voltage than the headstage has,
+- **It is watched:** a pulse that is missing, too many or at another time ends all current. A train that the headstage plays in one go (up to 256 pulses)
+  begins with the edge of its trigger, so that no second one follows, whatever the program does. If the electrode needs more voltage than the headstage has,
   the current is lower than set, and the recording says in how many pulses.
 - **It ends** with the recording, and with *Stop stimulation*, which leaves the recording running. If the part of the program that reads the board
   dies while something is armed, the board is opened again at once, which ends any current. **If the whole computer hangs or the cable is
@@ -192,13 +194,27 @@ saved whole, so any other sorting is possible later.
 
 ## Closed loop
 
-A rule says: when this detector finds something, give these pulses, on an output for light or as a command to the cell.
+A rule says: when this detector finds something, give these pulses, on an output for light, as a command to the cell, or as current through an electrode.
 
 - **Only while:** a rule can wait for another channel to be above a value, and for a recording.
 - **Control trials:** with a probability below 1, some events are left out by chance. They are written down as `sham`.
 - **Virtual reality:** with the signals of the [VR controller](auxiliary-and-vr.md#vr-controller) on inputs of the board, a perturbation can
   start the light or a current.
 - It is off whenever the program starts.
+
+### Current at events
+
+An event can start [stimulation through electrodes](#stimulation-through-electrodes), for example DBS at a phase of theta.
+
+1. On the page *Stimulation*, set *Starts* of the electrode to *At events*, and its current and times. Press *Arm*.
+2. In *Closed loop*, add a rule and choose the electrode under *Give pulses at*. The delay from the event is set here. Within the train every pulse is exact to
+   one sample.
+
+- **Only in a recording,** from its start trigger to its end, and only while it is armed. An event at another time gives nothing.
+- **At least between two:** make it longer than the pulses last. An event that comes before they have ended is not answered, and the file says so.
+- **The detector sees the stimulation, too.** Use an electrode away from it, or keep *At least between two* long enough that the pulses do not start the next ones.
+- **Closed loop off:** nothing more begins, also no pulses that wait for their delay. A train that runs goes on to its end; *Stop stimulation* ends it at once.
+- **Limits** are those of the electrode. The rule has *At most in a recording*.
 
 ### How quickly it answers
 
@@ -213,6 +229,8 @@ The pulses run on the clock of the board, but their start waits for the program,
   measured all the time, also without events, and *Start of the output* is the part that the board of the output needs.
 - **Measured** on a cloud computer with 4 processors, simulated boards, two cameras (170 MB/s) and 40 channels of EEG at 30 kHz, all recorded: half of the
   answers within 0.4 ms, 99 of 100 within about 1 ms. Asked for 0.5 ms, that computer said that it does not reach it. **No real board has been measured.**
+  Current through an electrode, 76 events, simulated headstage: half of the first pulses within 0.47 ms of the event, the slowest 1.07 ms. With a delay of 3 ms
+  at the rule they came within 0.2 ms of their time, because the program is then ready before.
   The time that the samples need to come from the board is not in these values. To know it, connect the output to an input of the same board: the recorded
   pulses tell the true delay.
 
