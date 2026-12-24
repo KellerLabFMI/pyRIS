@@ -1,5 +1,6 @@
 """Folders of the mice: whose mouse it is, copying to the server, deleting on this computer."""
 
+import copy
 import os
 import struct
 import time
@@ -151,7 +152,7 @@ def test_another_server_gets_everything(folders, tmp_path):
 def test_a_dummy_until_the_server_is_known(rig, tmp_path, monkeypatch):
     class Engine:
         simulated, _msg = False, lambda *a: None
-        cfg = config.defaults("twophoton")
+        cfg = copy.deepcopy(config.defaults("twophoton"))  # the other tests use the same defaults
     given = config.read_yaml(config.REPO_ROOT / "rigs" / rig / "rig.yaml")
     Engine.cfg.update(mouse_folder=given["mouse_folder"], _path="", hardware={**Engine.cfg["hardware"], **given["hardware"]})
     monkeypatch.setattr(config, "REPO_ROOT", tmp_path)
