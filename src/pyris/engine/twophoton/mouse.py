@@ -35,6 +35,7 @@ from ..mousefolder import SUB, Found, MouseFolders
 from ..savefile import write_text
 from . import irislist
 from .finder import Anchor, deeper
+from .placeimage import check_place
 from .rois import load_rois, read_png16
 from .stage import Location, StageMap, depth
 from .stagejob import pixel_um
@@ -322,7 +323,7 @@ class MousePlaces:
         return max(abs(p.at.get("x", 0.0) - now.get("x", 0.0)), abs(p.at.get("y", 0.0) - now.get("y", 0.0)), abs(depth(p.at) - depth(now)))
 
     def store(self, place: Location, images: dict | None) -> None:
-        """The images on screen belong to this place from now on. Does not write the list."""
+        """These images belong to this place from now on. Does not write the list."""
         e, stamp = self.e, time.strftime("%Y%m%d_%H%M%S")
         scan, _ = e.plan()
         roi, full = (scan.shown, scan.full) if scan else ((0, 0, 0, 0), (0, 0))
@@ -358,6 +359,7 @@ class MousePlaces:
         at = {a: round(float(v), 3) for a, v in self.e.position().items()}
         if not at:
             raise RuntimeError("The stage gives no position.")
+        check_place(images, at)
         with self._lock:
             m, o = self.map, self.origin
             if o is None:
@@ -374,6 +376,7 @@ class MousePlaces:
         """A new origin while the old places are not found: they are not known from there, so the list begins anew. The file with the
         old ones stays."""
         self._free()
+        check_place(images, self.e.position())
         with self._lock:
             self._file, self.hold, self.note, self.map.locations = None, "", "", []
             self.map.kept_z = self.map.zero_z = None
