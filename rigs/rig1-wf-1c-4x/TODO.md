@@ -28,7 +28,7 @@ To do:
 - [ ] Serial number of each camera into `A/rig.yaml` to `D/rig.yaml`. Without them the program does not start with hardware: nothing else tells the four apart
 - [ ] **NI boards: exact model.** It must play digital lines from a hardware clock (for example USB-6343, USB-6353, USB-6363). USB-6001 to 6009 and USB-6210 to 6218 cannot; the program says so and refuses them. Then the triggers have to be made in another way
 - [ ] NI boards: do Dev1, Dev3, Dev5 and Dev7 belong to A, B, C and D in NI MAX too?
-- [ ] **Start signal**: pyRIS sends it on line0 of each board, high during a recording, and the auxiliary recorder follows (told on 24 December
+- [ ] **pyRIS start trigger out**: pyRIS sends it on line0 of each board, high during a recording, and the auxiliary recorder follows (told on 24 December
       2026; `board.recording_trigger_line`). Check that the auxiliary recorder starts and ends with each of the four setups. Its line rises
       before the first frame, by a time that is not constant as long as the exposure output does not come to the board
 - [ ] StartWidefieldExp.vi and VR_controller.vi must not run together with pyRIS (told on 24 December 2026): pyRIS takes all lines of port0

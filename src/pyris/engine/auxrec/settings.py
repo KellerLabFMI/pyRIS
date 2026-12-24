@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+# Name of the trigger channel in the window. In the .ach file the channel keeps its own name ("shutter"): the analysis programs
+# of the lab look for that name.
+START_IN = "pyRIS start trigger in"
+
 AUXREC: dict = {
     "save_folder": "data",
     "file_prefix": "S1-T",
@@ -28,7 +32,7 @@ AUXREC: dict = {
          "description": "Running speed encoded as a virtual position - diff to get speed"},
     ],
     "trigger": {
-        "channel": "shutter",  # its signal starts and ends a recording
+        "channel": "shutter",  # name in the file of the channel whose signal starts and ends a recording
         "threshold_v": 2.0,  # above: high
     },
     "recorder": {

@@ -196,8 +196,9 @@ or ephys recorder), on the same computer or on another one. Not yet run on a rea
 
 ![Auxiliary recorder](docs/screenshots/auxrec_record.png)
 
-- It listens to all channels all the time. When the shutter signal rises it records, from 1 s before that moment until 1 s after the
+- It listens to all channels all the time. When "pyRIS start trigger in" rises it records, from 1 s before that moment until 1 s after the
   signal has fallen. Both times are set in the window. The channels are on the Channels page.
+  In the `.ach` file the trigger channel keeps its name (`shutter`), because the analysis programs look for it.
 - Files: `S1-T<stack ID>.lvd` and `.ach`, as AuxRec wrote them.
 - The stack ID is the one of the leader, read from its file (`current_stack_id_file`, see [Stack IDs](#stack-ids)). If there is no
   new number, the recording is kept as `aux_<date>_<time>`, with a message that stays until it is acknowledged.
@@ -341,7 +342,7 @@ Each setup has its own board, so they start within about a second of each other 
 | Opto targets (point, circle, rectangle) drawn on the camera image on the Opto page: live frame, or a max / mean projection of the last seconds (Hold keeps it while placing) | "Opto stimulation" page |
 | Stimulation sequence planned before the start: times, targets, pulses, power, repeats; sequence generator (sequential or random blocks) | "Opto stimulation" page |
 | Digital output high while a recording acquires, low once it is complete (or stopped) | `board.acquisition_active_line` |
-| Recording trigger for an auxiliary program: high during a recording, with a 10 ms drop before each new file | `board.recording_trigger_line` (port0/line6) |
+| pyRIS start trigger out, for the auxiliary computer: high during a recording, with a 10 ms drop before each new file | `board.recording_trigger_line` (port0/line6) |
 | Every output switched by hand to test wiring and light sources | Devices page, "Test outputs" |
 | Galvo calibration with a fluorescent slide: galvo volts ↔ camera pixels, plus camera-to-camera registration | "Calibration" page |
 | Click on the image to aim the galvos; test pulse on a target | both pages |
@@ -417,7 +418,7 @@ setup): the stack IDs of the running recording, one for each of its files so far
 {"stack_ids": [350000, 350001], "recording": "S1-T350000", "setup": "rig1-wf-2c", "written": "2026-12-22T22:31:04.512+01:00"}
 ```
 
-The first number is there before the recording trigger rises for the first time, each next one before it rises again. So
+The first number is there before the start trigger rises for the first time, each next one before it rises again. So
 the n-th rise belongs to the n-th number. `written` tells a new file from that of an earlier recording. An auxiliary
 program should open the file only briefly. If it cannot be written, the recording goes on with a warning.
 

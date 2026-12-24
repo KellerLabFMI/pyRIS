@@ -39,7 +39,7 @@ To do:
       to one board (Dev6 has its analog outputs in use for the virtual reality), or pyRIS learns to use several boards on one clock
 - [ ] pyRIS sets all lines of port0 as outputs: line1 and line9 of Dev6 are inputs now, so move their signals first. pyRIS's own default
       for LED 530 also meets a line in use: line3
-- [ ] **Start signal**: pyRIS sends it on line0, high during a recording, and the auxiliary recorder follows (told on 24 December 2026;
+- [ ] **pyRIS start trigger out**: pyRIS sends it on line0, high during a recording, and the auxiliary recorder follows (told on 24 December 2026;
       `board.recording_trigger_line`). StartWidefieldExp.vi must not run together with pyRIS
 - [ ] The eye camera triggers are on line6 and line7: what sends them when pyRIS has all of port0?
 - [ ] Laser power: how many mW is 5 V? Then `laser.analog_v_per_mw` and `analog_line`

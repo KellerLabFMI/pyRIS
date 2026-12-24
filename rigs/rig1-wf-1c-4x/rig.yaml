@@ -18,7 +18,7 @@ cameras:
 - {suffix: ch525, serial: 0, led: 0, installed: true}
 - {suffix: ch610, serial: 0, led: 0, installed: false}  # this setup has one camera
 board:
-  recording_trigger_line: port0/line0  # start signal to the auxiliary recorder; LabVIEW: loSt.trigger_line, the same on each board
+  recording_trigger_line: port0/line0  # pyRIS start trigger out, to the auxiliary recorder; LabVIEW: loSt.trigger_line, the same on each board
   frames_started_by: camera  # no trigger input in use: it runs at its own rate. One LED stays on, so no signal has to come back
 leds:  # LabVIEW: rms.led_shutter, the same line on each of the four boards
 - {name: LED 470, do_line: port0/line1, suffix: ch525, center_nm: 470, fwhm_nm: 25}

@@ -48,7 +48,7 @@ To do:
       so two outputs would drive one LED. The copies go to the inputs of the auxiliary recorder, not to line2 and line4
 - [ ] pyRIS sets all lines of port0 as outputs, also those it does not use: nothing that sends a signal may stay plugged into port0 of Dev3. The
       exposure output must not go to line0, only to PFI0
-- [ ] **Start signal**: pyRIS sends it, high during a recording, and the auxiliary recorder follows (told on 24 December 2026;
+- [ ] **pyRIS start trigger out**: pyRIS sends it, high during a recording, and the auxiliary recorder follows (told on 24 December 2026;
       `board.recording_trigger_line`). Take the cable off line1 of the auxiliary computer first, otherwise two outputs drive one line. Line0 of
       Dev3 was chosen here, because the shared line seems to end there: check
 - [ ] Is the 561 nm laser shutter still on Dev3/port0/line3, and what does the Arduino on COM3 do? Until March 2026 the file

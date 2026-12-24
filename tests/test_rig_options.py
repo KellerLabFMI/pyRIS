@@ -173,6 +173,7 @@ def test_every_output_can_be_switched_and_a_run_switches_them_off(tmp_path, star
     keys = [o["key"] for o in e.outputs()]
     assert keys == ["led:0", "led:1", "laser", "shutter:Laser shutter", "camera:0", "camera:1", "recording", "active",
                     "galvo:x", "galvo:y"]
+    assert next(o["name"] for o in e.outputs() if o["key"] == "recording") == "pyRIS start trigger out"
     for k in keys:
         e.set_output(k, True, 2.0)
     settle(e)

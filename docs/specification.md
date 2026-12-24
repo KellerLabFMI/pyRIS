@@ -138,7 +138,7 @@ Acquisition-active output (`board.acquisition_active_line`, default port0/line5)
 first camera trigger until the last frame of the last camera has been read out, then low. It is low
 during Live (unless `acquisition_active_in_live`), calibration, after Stop and after any error.
 
-Recording trigger (`board.recording_trigger_line`, default port0/line6), for an auxiliary program that records
+pyRIS start trigger out (`board.recording_trigger_line`, default port0/line6), for an auxiliary program that records
 along (the start signal on the line shared with the auxiliary computer; no other program may drive that line): up at the first camera
 trigger of a recording, down when its last frame has been read out. In a recording of
 several files it goes down `recording_trigger_gap_ms` (10 ms) before the first trigger of the next file and up again at
@@ -188,7 +188,7 @@ it. It is the exception to "the board is the only clock": the light within a fra
 - pco: auto sequence; the delay is set until the camera's own frame period is the planned one. Prime 95B: it cannot wait between
   frames, so its exposure fills the rest of the period, which does not change the light.
 - One LED that stays on (simultaneous, continuous) also works without the exposure output. The time of a frame on the board's clock is
-  then not known, and the drop of the recording trigger between two files is only as exact as the two clocks agree. The recording trigger rises before the
+  then not known, and the drop of the start trigger between two files is only as exact as the two clocks agree. The start trigger rises before the
   first frame, because the board starts before the camera.
 - Refused, with the reason: sequential (its LED must be on before the exposure starts), two cameras, a switched LED without the exposure
   output, opto stimulation and galvo calibration (timed by the board's triggers).
@@ -467,7 +467,7 @@ after a restart because devices are opened at start.
 8. Exposure outputs: the PFI wiring from each camera's SMA #4, that `configureHWIO_4_statusExpos`
    works with the rig's firmware, and whether counter sample 0 is board tick 0 or 1
    (`NiBoard._hw_play`).
-9. Recording trigger: that the auxiliary program sees the 10 ms drop between files (otherwise raise
+9. pyRIS start trigger out: that the auxiliary program sees the 10 ms drop between files (otherwise raise
    `board.recording_trigger_gap_ms`).
 10. Without opto: digital outputs on their own clock (needs a board whose port0 is hardware timed, M or X series).
 11. Test outputs on the Devices page: go through all of them once with a scope or by eye. A camera trigger switched by
@@ -910,6 +910,8 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
 - **Way of the data**: the board samples on its own clock into the memory of its driver (`buffer_s`, 60 s) → reader thread → queue (30 s) →
   writer thread, which cuts and writes → finisher thread, which closes, names and describes the file. Unread samples are never overwritten: the
   driver reports an error, listening ends, and what was read before is saved. The display has its own copy.
+- **Trigger channel**: the window calls it "pyRIS start trigger in". Its name in the `.ach` file stays (`shutter`): the analysis programs of the
+  lab look for the channel by that name.
 - **Cutting** (`splitter.py`) counts samples only, no clock of the computer. First sample: `rise - pre`, last one: `fall + post - 1`. If the signal
   rises again within `post`, both recordings get all their samples and overlap.
 - **Names** (`follower.py`): written as `aux_<date>_<time>.lvd` and renamed at the end; never over an existing file. The n-th rise of a

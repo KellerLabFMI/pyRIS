@@ -9,7 +9,7 @@ import copy
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import choices, drivers, fixed_settings
-from ..engine.config import LAB_REPO, complete, defaults, has_opto, installed_cameras, save_overrides
+from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, save_overrides
 from . import theme
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
@@ -195,10 +195,10 @@ def _sections(cfg):
                    suffix=" µs"),
             _Field(("board", "acquisition_active_line"), "Acquisition-active output (empty: none)"),
             _Field(("board", "acquisition_active_in_live"), "Acquisition-active also during live view", "bool"),
-            _Field(("board", "recording_trigger_line"), "Recording trigger output (empty: none)",
-                   tip="For an auxiliary program that records along: high from the first camera trigger of a "
+            _Field(("board", "recording_trigger_line"), f"{START_OUT} (empty: none)",
+                   tip="To the auxiliary computer, which records along: high from the first camera trigger of a "
                        "recording to its end, with a short drop before each new file. Not during live view."),
-            _Field(("board", "recording_trigger_gap_ms"), "Recording trigger: low before a new file", "float",
+            _Field(("board", "recording_trigger_gap_ms"), f"{START_OUT}: low before a new file", "float",
                    lo=0.01, hi=1000, suffix=" ms"),
             _Field(("board", "frame_marker_line"), "Frame marker output (empty: none)"),
             _Field(("board", "camera_exposure_in"), "Camera exposure outputs in (counter inputs, e.g. PFI0, PFI1)",

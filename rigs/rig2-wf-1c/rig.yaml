@@ -16,7 +16,7 @@ cameras:
 - {suffix: ch610, serial: 0, led: 1, installed: false}  # this setup has one camera
 board:
   device: Dev3  # board of the imaging computer in the LabVIEW settings (GK_RIG02_WFI.ini)
-  recording_trigger_line: port0/line0  # planned: start signal to the auxiliary recorder (LabVIEW: wid.trigger, an input; TODO.md)
+  recording_trigger_line: port0/line0  # planned: pyRIS start trigger out, to the auxiliary recorder (LabVIEW: wid.trigger, an input; TODO.md)
   frames_started_by: camera  # it has no trigger input in use: it runs at its own rate, and its exposure output switches the LEDs
   camera_exposure_in: [PFI0, '']  # planned: a copy of the exposure output (TODO.md)
 leds:  # planned: they are on the auxiliary computer's board now and move to this one (TODO.md)
