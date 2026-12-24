@@ -360,6 +360,9 @@ Two more views in the Optics tab (gui/lightpath.py, gui/spectrum_view.py):
   outputs with the next chunk written to the board (within `board.buffer_s` on the NI board).
   A normal Stop keeps manual shutters as set; a board error and closing the program close them.
   The simulated board blocks the covered light, so closed shutters give dark simulated frames.
+- A laser can also be **switched by a shutter** (`laser.switched_by: shutter`, Cobolt 561): the laser line moves it, so the light comes `shutter_open_ms` after
+  the TTL and goes `shutter_close_ms` after it. Both are measured at the setup; without them no opto plan runs. A pulse is at least as long as the opening, the
+  mirrors wait for the closing before they move, and several points in one event are refused.
 - Spectrum explorer: tick any fluorophore, opsin, LED (bare or as delivered at the sample), filter,
   dichroic (T and R), camera detection path or the laser; linear or log scale (blocking), with a
   readout of every ticked curve at the cursor (values below 1 % also as OD).

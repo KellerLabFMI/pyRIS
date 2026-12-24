@@ -13,6 +13,7 @@ from pyris.engine.auxrec.device import AnalogIn
 from pyris.engine.camera import Camera
 from pyris.engine.config import DEFAULTS, complete, defaults, installed_cameras, load_config
 from pyris.engine.engine import Engine
+from pyris.engine.laser import shortest_pulse_us, shutter_ms
 from pyris.engine.photometry.device import Modulation
 from pyris.engine.vrcontrol.device import Ball, Outputs
 from pyris.engine.laser import Laser
@@ -335,6 +336,9 @@ def test_cobolt_laser(monkeypatch):
         drivers.connect(cfg, "laser")
     cfg["laser"]["com_port"] = "COM3"
     laser = drivers.connect(cfg, "laser")[0]
+    with pytest.raises(ValueError, match="Cobolt 561 is switched by a shutter"):  # not measured yet
+        shutter_ms(laser.cfg)
+    assert shortest_pulse_us({**laser.cfg, "shutter_open_ms": 15, "shutter_close_ms": 9}) == 15000
     assert laser.connected and "0561" in laser.label and state["l"] == "0"  # dark after the start
     laser.set_power(20)
     assert state["p"] == "0.02000" and laser.power_mw == 20

@@ -163,6 +163,9 @@ TWOPHOTON: dict = {
         "com_port": "",
         "max_power_mw": 50.0,
         "min_pulse_us": 20,
+        "switched_by": "modulation",  # what its TTL line does: modulation | shutter (in the beam, see engine/laser.py)
+        "shutter_open_ms": 0.0,  # from the edge of the TTL until the light is full; 0: not measured
+        "shutter_close_ms": 0.0,  # until it is gone
         "wavelength_nm": 0,
     },
     "galvo": {  # scan head of the opto laser, only with hardware.opto_scan_head
