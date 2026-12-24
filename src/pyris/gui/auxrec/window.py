@@ -13,6 +13,7 @@ from PySide6 import QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
+from ...engine.files import FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check
 from .. import theme
@@ -118,6 +119,9 @@ class AuxRecWindow(BaseWindow):
         self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
         self.folder_edit.editingFinished.connect(self._folder_changed)
         g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
+        self.folder_watch = FolderWatch()
+        self.folder_free = theme.Status(short=True)
+        g.body.addWidget(self.folder_free)
 
     def _build_list(self):
         g = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first",
@@ -177,8 +181,13 @@ class AuxRecWindow(BaseWindow):
         """Every input writes its setting at once."""
 
     def _folder_changed(self):
-        self.cfg["save_folder"] = self.folder_edit.text().strip()
+        folder = self.folder_edit.text().strip()
+        if folder == self.cfg["save_folder"]:
+            return
+        self.cfg["save_folder"] = folder
         self._disk_t = 0.0
+        if self.engine.listening:
+            self._flash("The new save folder counts from the next Listen on.")
 
     def _choose_folder(self):
         path = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", str(self.engine.folder()))
@@ -285,4 +294,8 @@ class AuxRecWindow(BaseWindow):
             self.f_disk.setText(f"{shutil.disk_usage(folder).free / 1e9:,.0f} GB")
         except OSError:
             self.f_disk.setText("–")
+        if self.cfg["save_folder"]:
+            self.folder_free.set(*self.folder_watch.state(e.folder(), float(self.cfg["min_free_disk_gb"])))
+        else:
+            self.folder_free.set("error", "Enter a save folder.")
         self._show_profile()

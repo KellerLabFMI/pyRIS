@@ -14,7 +14,7 @@ from PySide6 import QtCore, QtWidgets
 from ..engine import profiles
 from ..engine.config import load_config
 from ..engine.engine import Engine
-from ..engine.files import camera_folder, check_disks, recording_folders, shared_drives
+from ..engine.files import camera_folder, check_disks, recording_folders, records_folder, shared_drives
 from ..engine.timing import move_roi
 from ..rigs import unit_problems
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
@@ -380,7 +380,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
             next(iter(wins.values())).engine.check_stack_ids()
         except (RuntimeError, OSError) as error:
             problems.append(str(error))
-        full = check_disks(needs, max(float(w.cfg["min_free_disk_gb"]) for w in wins.values()))
+        full = check_disks(needs, max(float(w.cfg["min_free_disk_gb"]) for w in wins.values()),
+                           also=[records_folder(w.cfg) for w in wins.values()])
         if full:
             problems.append(full)
         if problems:

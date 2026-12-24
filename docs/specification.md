@@ -593,6 +593,10 @@ after a restart because devices are opened at start.
 - An error that no code expected goes to the log and the problem strip of every open window (`tell_unexpected_errors` in
   `gui/base_window.py`), because a program that is not started from a console shows it nowhere else. The program goes on.
 - An empty save folder is refused at Record: it would be the folder of the program.
+- Save folders (`engine/files.py`, the same for all engines): `raw_folder` gives the folder of a source (its own in
+  the optional section `save_folders`, source: folder, otherwise `save_folder`), `check_folders` writes a test file in
+  each folder before the stack ID is taken (also in `records_folder`), and gives up on a file server after 15 s. `FolderWatch` does the same for
+  the windows in a thread, without making the folder. The auxiliary recorder keeps the folder that was checked when it began to listen.
 
 ## Log file and command line (engine/journal.py, engine/words.py, gui/actions.py)
 

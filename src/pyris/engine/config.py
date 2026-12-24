@@ -392,6 +392,9 @@ SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "stor
                 "feedback", "perturbation", "playback", "fiber")
 
 
+SESSION_KEYS += ("save_folders",)  # of the sources with a folder of their own, see files.raw_folder
+
+
 def save_overrides(cfg: dict, sections: dict) -> Path:
     """Settings page: keep edited sections in settings.yaml beside the rig file, merged over it at start.
     The rig file (with its comments) is not touched. sections: top-level key -> new value.

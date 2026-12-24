@@ -16,6 +16,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import SIZE
 
 from ...engine.config import resolve_path
+from ...engine.files import FolderWatch
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import theme
@@ -300,6 +301,7 @@ class TwoPhotonWindow(BaseWindow):
         self.folder.editingFinished.connect(self._folder_changed)
         v.addWidget(theme.label("Save folder"))
         v.addLayout(theme.folder_row(self.folder, self._browse))
+        self.folder_watch = FolderWatch()
         self.folder_free = theme.Status(short=True)
         v.addWidget(self.folder_free)
         self.notes = QtWidgets.QLineEdit()
@@ -781,6 +783,9 @@ class TwoPhotonWindow(BaseWindow):
             self.folder_free.set("error", f"{folder} cannot be reached.")
             return
         self.f_disk.setText(f"{free / 1e9:,.0f} GB")
+        if problem := self.folder_watch.problem(resolve_path(self.cfg, self.folder.text() or ".")):
+            self.folder_free.set("error", problem)
+            return
         reserve = float(self.cfg["min_free_disk_gb"]) * 1e9
         text = f"{free / 1e9:,.0f} GB free"
         if self.engine.state != "recording" and free - size < reserve:
