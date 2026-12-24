@@ -252,6 +252,9 @@ def defaults(engine: str) -> dict:
     if engine == "vrcontrol":
         from .vrcontrol.settings import VRCONTROL
         return VRCONTROL
+    if engine == "photometry":
+        from .photometry.settings import PHOTOMETRY
+        return PHOTOMETRY
     return DEFAULTS
 
 
@@ -366,7 +369,7 @@ def load_config(path: str | Path | None = None) -> dict:
 
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
-                "feedback", "perturbation", "playback")
+                "feedback", "perturbation", "playback", "photometry")
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:

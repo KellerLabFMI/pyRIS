@@ -14,7 +14,7 @@ from PySide6 import QtWidgets
 from labstyle import SIZE, icon, plot_pen, set_kind
 
 from ...drivers import choices
-from ...engine.auxrec.settings import LONGEST_S, START_IN, check
+from ...engine.auxrec.settings import LONGEST_S, START_IN
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen
@@ -71,13 +71,16 @@ class AuxRecWindow(BaseWindow):
         row.addWidget(side)
         row.addWidget(self._build_signals(), 1)
         self.log = LogPanel(engine)
-        for w in (page, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+        for w in (page, ChannelsPage(engine), self.log, SettingsPage(engine, sections=self._sections(), check=engine.check)):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
 
     # ------------------------------------------------------------------ parts of the window
+    def _sections(self) -> list[tuple]:
+        return sections(self.cfg)
+
     def _build_toolbar(self):
         w = QtWidgets.QWidget()
         lay = QtWidgets.QHBoxLayout(w)
@@ -262,10 +265,13 @@ class AuxRecWindow(BaseWindow):
             return
         for c, (plot, line) in enumerate(self.lines):
             line.setData(t, v[:, c])
-            low, top = float(v[:, c].min()), float(v[:, c].max())
-            room = max(0.05 * (top - low), 0.05)  # noise of a signal that stands still is not blown up
-            plot.setXRange(-self.seconds.value(), 0, padding=0)
-            plot.setYRange(low - room, top + room, padding=0)
+            self._fit(plot, float(v[:, c].min()), float(v[:, c].max()))
+
+    def _fit(self, plot, low: float, top: float, least: float = 0.05):
+        """least: noise of a signal that stands still is not blown up."""
+        room = max(0.05 * (top - low), least)
+        plot.setXRange(-self.seconds.value(), 0, padding=0)
+        plot.setYRange(low - room, top + room, padding=0)
 
     def _show_list(self):
         done = self.engine.recordings

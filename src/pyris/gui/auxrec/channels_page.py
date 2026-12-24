@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
-from ...engine.auxrec.settings import START_IN, check
+from ...engine.auxrec.settings import START_IN
 from ...engine.config import save_overrides
 from .. import tables, theme
 
@@ -106,7 +106,7 @@ class ChannelsPage(QtWidgets.QWidget):
                            for r in range(self.table.rowCount())]
         new["trigger"] = {"channel": self.trigger.currentText(), "threshold_v": self.threshold.value()}
         try:
-            check(new)
+            self.engine.check(new)
             path = save_overrides(self.cfg, {k: new[k] for k in ("channels", "trigger")})
         except (ValueError, OSError) as error:
             self.msg.set("error", str(error))

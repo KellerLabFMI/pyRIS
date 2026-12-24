@@ -145,7 +145,7 @@ def missing(cfg: dict) -> list[str]:
 def problems(cfg: dict) -> list[str]:
     """What was entered and cannot be right: a value of the wrong form, or one output for two signals."""
     out, used = [], {}
-    board = {"board": "board.device", "scanner": "scanner.device"}  # to tell Dev1/ao0 from Dev2/ao0
+    board = {"board": "board.device", "scanner": "scanner.device", "modulation": "modulation.device"}  # to tell Dev1/ao0 from Dev2/ao0
     for p in places(cfg):
         value = p.value(cfg)
         if value is None:

@@ -64,9 +64,11 @@ class AuxRecEngine(StartsUp):
     # what closing in the middle of a recording, or a start shortly before, does to a file
     NO_FAULT = ("listening was stopped", "listening started", "listening had only just started")
     LOOK_S = 5.0  # try again to read the leader's file
+    check = staticmethod(check)  # what makes settings unusable
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
+        self.links: dict = {}  # for the driver of the board, see drivers.connect
         self.log: list[tuple] = []
         self.recordings: list[dict] = []  # since the start, oldest first
         self.device = None
@@ -115,8 +117,8 @@ class AuxRecEngine(StartsUp):
 
     def _open(self):
         try:
-            check(self.cfg)
-            self.device, self.label, _ = drivers.connect(self.cfg, "analog_in")
+            self.check(self.cfg)
+            self.device, self.label, _ = drivers.connect(self.cfg, "analog_in", **self.links)
             self.device_error = ""
             self._msg(f"{self.label} is connected.")
         except Exception as error:
@@ -127,10 +129,13 @@ class AuxRecEngine(StartsUp):
 
     def connect(self) -> None:
         """Try again to open the board."""
-        if self.device is None and not self.starting:
+        if self._incomplete() and not self.starting:
             self.starting = True
             self._opener = threading.Thread(target=self._open, name="open board", daemon=True)
             self._opener.start()
+
+    def _incomplete(self) -> bool:
+        return self.device is None
 
     # ------------------------------------------------------------------ the leader
     def _ask_leader(self):
@@ -168,7 +173,7 @@ class AuxRecEngine(StartsUp):
             raise RuntimeError(self.device_error or "The board is not connected yet.")
         for t in self._threads:
             t.join(timeout=5)
-        check(self.cfg)
+        self.check(self.cfg)
         check_save_folder(self.cfg)
         folder = self.folder()
         try:
@@ -234,10 +239,13 @@ class AuxRecEngine(StartsUp):
         if not self._ending:
             self._ending = True
             self._end_startup()
-            c.work(("Recording", self._end_recording), ("Files", self._end_files), ("Board", self._end_board))
+            c.work(*self._shutdown_steps())
             for item in c.failed:
                 self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
         return c
+
+    def _shutdown_steps(self) -> list:
+        return [("Recording", self._end_recording), ("Files", self._end_files), ("Board", self._end_board)]
 
     def _end_recording(self, item) -> str:
         self._opener.join(timeout=20)
@@ -450,6 +458,11 @@ class AuxRecEngine(StartsUp):
             self._msg(f"{f.base}: the VR controller was {'closed' if start else 'opened'} during the recording.", "WARN")
         return start or end, {"vr_controller": "read at the start only" if start else "read at the end only"} if start or end else {}
 
+    def _describe(self, f, folder: Path) -> dict:
+        """For engines that record something of their own: more lines for the .ach file of a recording that is on the disk.
+        What is wrong with it goes into f.problems."""
+        return {}
+
     def _complete(self, f):
         vr, vr_start = self._vr_lines(f)
         folder, temporary, samples = self.folder(), f.base, 0
@@ -478,12 +491,17 @@ class AuxRecEngine(StartsUp):
         trigger = self.cfg["trigger"]
         if f.writer is not None:
             try:
+                more = self._describe(f, folder)
+            except Exception as error:
+                more = {}
+                f.problems.append(f"it is saved, but could not be worked on: {error}")
+            try:
                 write_ach(folder / f"{f.base}.ach", self.cfg, f.rate, number, socket.gethostname().lower(), {
                     "trigger_channel": trigger["channel"], "trigger_threshold": trigger["threshold_v"],
                     "samples": samples, "samples_before_trigger": f.part.rise - f.part.first,
                     "samples_trigger_high": "" if f.part.fall is None else f.part.fall - f.part.rise,
                     "started": f.started.isoformat(timespec="milliseconds"), "recorded_as": temporary,
-                    "problems": "; ".join(f.problems), **vr_start}, vr)
+                    "problems": "; ".join(f.problems), **more, **vr_start}, vr)
             except OSError as error:
                 f.problems.append(f"the .ach file could not be written: {error}")
         self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": samples / f.rate,

@@ -21,6 +21,7 @@
 | rig2-wf-1c-vrcontrol | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-vrcontrol/TODO.md) |
 | rig1-wf-2c-vrcontrol | optical mouse at the ball and analog outputs beside rig1-wf-2c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-2c-vrcontrol/TODO.md) |
 | rig1-wf-optostim-vrcontrol | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
+| rig1-wf-optostim-photometry | fibre photometry beside rig1-wf-optostim: OBIS 405 and 561 nm in turn, one detector (Newport 2151) | fibre photometry with a detector | simulated only, inputs and timing not known | [list](../rigs/rig1-wf-optostim-photometry/TODO.md) |
 | rig8-fiber | fibre photometry | not written yet | cannot start | [list](../rigs/rig8-fiber/TODO.md) |
 
 ## Installing and starting

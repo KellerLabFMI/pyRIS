@@ -18,6 +18,8 @@ WORDS = {
     "connect_devices": "Devices: connecting those that are missing",
     "connect": "Board: connecting",
     "listen": "Acquisition: listening for the shutter signal",
+    "lights_on": None,  # photometry: it says itself what is lit
+    "lights_off": None,
     "check_stack_ids": None,
     "save_snapshot": None,
     "save_settings": "Settings: kept for the next start",

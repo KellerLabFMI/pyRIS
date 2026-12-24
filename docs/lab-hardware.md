@@ -17,6 +17,7 @@ with the real device yet.
 | Rotary encoder at the ball | `rotary-encoder` | rig1-wf-optostim, rig1-wf-1c-4x, rig2-wf-1c | speed as a voltage; calibrated in the same way |
 | Cobolt 561 nm laser | `cobolt-561` | rig1-wf-2c and rig2-wf-1c, earlier | power over a COM port, light through a shutter |
 | Coherent OBIS 405 and 561 nm | `obis-405`, `obis-561` | rig1-wf-optostim, fibre photometry | 405 nm also for photoconversion |
+| Detector Newport 2151 | `signal-photometry-detector` | rig1-wf-optostim, fibre photometry | with the two lasers in turn: [Fibre photometry with a detector](photometry.md) |
 | Coherent Chameleon | `chameleon` | papers; setup not known | two-photon laser |
 | LED 595 nm | `led-595` | papers | Prizmatix, also as control light |
 | Signals of the auxiliary recorder | `signal-*` | settings files of all setups | 37 signals with the names that the analysis looks for: running, lick, air puff, reward, photodiode, ECT, TMS, EEG and others |
@@ -44,6 +45,5 @@ Cameras, boards, scanners, PMTs, stage, power control and the other lasers and L
 | Patch clamp amplifier, manipulator, Open Ephys, XDAQ | in work (#117, #120) |
 | Arduino that switches the LEDs | its lines move to the NI board (`TODO.md` of rig1-wf-2c) |
 | Loudspeaker (Tucker-Davis SA1 and MF1, NI PCI-6738) | pyRIS plays no sounds |
-| Detector of the fibre photometry of rig1-wf-optostim (Newport 2151) | pyRIS has no engine that lights two lasers in turn and reads a detector |
 | Open field and maze: miniscope, commutator, rotation stage, FLIR and Imaging Source cameras, pellet feeder, beam breaks, doors | they are no setups in pyRIS |
 | Older devices of Iris (piezo on a serial port, Newport stage) | not in the settings files of today's setups |
