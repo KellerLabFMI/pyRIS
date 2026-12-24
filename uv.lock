@@ -313,6 +313,7 @@ vrcontrol = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "packaging" },
     { name = "pytest" },
 ]
 
@@ -335,7 +336,10 @@ requires-dist = [
 provides-extras = ["hardware", "photometrics", "twophoton", "vrcontrol"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest" }]
+dev = [
+    { name = "packaging" },
+    { name = "pytest" },
+]
 
 [[package]]
 name = "pyserial"
