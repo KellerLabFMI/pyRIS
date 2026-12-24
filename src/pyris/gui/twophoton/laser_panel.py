@@ -47,8 +47,8 @@ class LaserPanel(theme.Panel):
                                     "with Live and Record.", self.engine.set_laser_shutter, theme.LitButton())
         self.laser_state = StatusDot("idle", "Not connected")
         wavelength = theme.form_field(cfg["imaging_laser"]["name"], self.nm)
-        for w in (wavelength, self.shutter):
-            w.setFixedWidth(150)  # as the PMT buttons below them, so that all sliders are one column
+        wavelength.setFixedWidth(117)
+        self.shutter.setFixedWidth(150)  # as the PMT buttons below it
         v.addLayout(theme.side_by_side((wavelength, 0), (theme.form_field(self.power_words, self.power), 1)))
         v.addLayout(theme.side_by_side((self.shutter, 0), (self.laser_state, 1)))
 
