@@ -12,6 +12,7 @@ import time
 import numpy as np
 
 from ...engine.camera import Camera
+from ...engine.timing import SensorModel
 
 # pl_fan_speeds etc. are not touched: cooling stays as the camera has it
 PORT, SPEED, GAIN = 0, 1, 1  # the only combination with 16 bit on the Prime 95B (measured)
@@ -85,6 +86,14 @@ class PhotometricsCamera(Camera):
         self.exposure_s = float(exposure_s)
         self.mode = mode
         self.fps = float(fps)
+        if mode == "internal":
+            # The camera cannot wait between frames, so the little that is missing to the planned period is exposed too.
+            # Light does not change: only a switched LED leaves such a rest (timing.solve). CHECK the rate on the rig:
+            # it cannot be asked for, the board measures it from the exposure output
+            s = SensorModel.from_config(self.cfg)
+            read = s.readout_s(self.roi[3], self.roi[1])
+            shortest = (max(self.exposure_s, read) if s.readout_overlap else self.exposure_s + read) + s.frame_overhead_s
+            self.exposure_s += max(0.0, 1.0 / self.fps - shortest)
         cam = self.cam
         cam.readout_port, cam.speed, cam.gain = PORT, SPEED, GAIN
         self._raw_data_only()

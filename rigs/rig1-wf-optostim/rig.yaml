@@ -16,6 +16,8 @@ cameras:
 - {suffix: ch525, serial: 0, led: 0, installed: true}
 - {suffix: ch610, serial: 0, led: 1, installed: false}  # this setup has one camera
 board:
+  frames_started_by: camera  # it has no trigger input in use: it runs at its own rate, and its exposure output switches the LEDs
+  camera_exposure_in: [PFI0, '']  # planned, not wired yet: the exposure output comes in on port0/line9 now (TODO.md)
   device: Dev6  # LabVIEW: the digital lines are here. Galvos (Dev2) and laser power (Dev3) are on other boards: TODO.md
 leds:  # LabVIEW has one LED line, port0/line2, without a wavelength; line3 is the program's default, not checked
 - {name: LED 470, do_line: port0/line2, suffix: ch525, center_nm: 470, fwhm_nm: 25}

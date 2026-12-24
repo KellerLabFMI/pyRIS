@@ -17,7 +17,8 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
   before calling GUI work finished.
 
 - `src/pyris/engine/` has no Qt imports (tested). The GUI only shows engine data and sends commands.
-- The board is the only clock. Never time triggers, LEDs or laser pulses with sleeps or Qt timers.
+- The board is the only clock. Never time triggers, LEDs or laser pulses with sleeps or Qt timers. Exception: a camera without a trigger input
+  starts its frames itself (`board.frames_started_by: camera`); its exposure output starts each LED pattern in the board's hardware.
 - Frames go camera → queue → file in the camera process. Only the display may skip frames.
 - `.wid` files must stay byte-compatible with the lab format (see `engine/widfile.py`). Never modify raw data.
 - Two-photon: a go-to moves fine z only, never coarse z; places are compared in fine + coarse z.

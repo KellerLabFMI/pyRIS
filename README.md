@@ -342,6 +342,7 @@ Each setup has its own board, so they start within about a second of each other 
 | Pseudocolour for each channel (default ch525 green, ch610 red), the same in live, recording, playback and opto; the recording ROI fills the view, with one grey full-frame thumbnail for all channels at the bottom right | colour button beside the histogram |
 | Session details saved with every recording; today's recordings | Session page |
 | Every frame matched to the trigger that started it, from the cameras' exposure outputs counted by the board: an ignored trigger or a lost frame gets a marked blank frame, so frames keep their time and multiplexed channels never swap | `board.camera_exposure_in` |
+| Cameras without a trigger input: the camera runs at its own rate, and its exposure output switches the LEDs through the board, frame by frame. Not with sequential mode or opto stimulation | Settings, Cameras: Frames are started by (`board.frames_started_by`) |
 | Device status and the log | Devices page |
 
 ## Imaging modes

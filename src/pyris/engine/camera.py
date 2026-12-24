@@ -4,7 +4,8 @@ A camera runs either
   'external'  every frame is started by a trigger edge from the board (recording,
               live view, calibration), pco trigger mode 'external exposure start &
               software trigger', or
-  'internal'  the camera times itself at a frame rate (quick focusing without the board).
+  'internal'  the camera times itself at a frame rate, on setups whose cameras have no trigger
+              (board.frames_started_by: camera). Its exposure output then switches the LEDs through the board.
 
 read() returns (frame, counter) in arrival order, or None on timeout. frame has shape
 (n_lines, line_length) uint16 exactly as the camera delivers it; the counter is the
@@ -29,7 +30,8 @@ class Camera(Driver):
         self.binning = 1
         self.exposure_s = 0.01
         self.mode = "internal"
-        self.fps = 20.0
+        self.fps = 20.0  # frames of this camera per second, of all its channels together
+        self.period_s = None  # internal: the frame period that the camera says it has, if it can say it
 
     # --- to implement -------------------------------------------------
     def open(self) -> dict:

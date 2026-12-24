@@ -17,6 +17,8 @@ hardware:
 cameras:
 - {suffix: ch525, serial: 0, led: 0, installed: true}
 - {suffix: ch610, serial: 0, led: 0, installed: false}  # this setup has one camera
+board:
+  frames_started_by: camera  # no trigger input in use: it runs at its own rate. One LED stays on, so no signal has to come back
 leds:  # LabVIEW: rms.led_shutter of each setup. CHECK: does it switch the LED itself, or a shutter?
 - {name: LED 470, do_line: port0/line1, suffix: ch525, center_nm: 470, fwhm_nm: 25}
 acquisition:

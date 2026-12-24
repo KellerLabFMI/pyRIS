@@ -64,6 +64,8 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass, field
 
+from .config import camera_timed
+
 MODES = ("simultaneous", "minimal_crosstalk", "sequential")
 
 
@@ -203,6 +205,8 @@ class AcqParams:
     led_min_on_s: float = 100e-6
     led_min_off_s: float = 100e-6
     led_settle_s: float = 100e-6  # LED switched on this long before the first row (sequential)
+    camera_timed: bool = False  # the camera runs at its own rate and the board follows it
+    exposure_wired: tuple = ()  # cameras whose exposure output comes to the board
 
     @classmethod
     def from_config(cls, cfg: dict) -> "AcqParams":
@@ -222,6 +226,8 @@ class AcqParams:
             led_min_on_s=float(cfg["led_limits"]["min_on_us"]) * 1e-6,
             led_min_off_s=float(cfg["led_limits"]["min_off_us"]) * 1e-6,
             led_settle_s=float(cfg["led_limits"].get("settle_us", 100)) * 1e-6,
+            camera_timed=camera_timed(cfg),
+            exposure_wired=tuple(i for i, term in enumerate(cfg["board"].get("camera_exposure_in") or []) if term),
         )
 
 
@@ -347,6 +353,37 @@ def _global_window(params: AcqParams, sensor: SensorModel) -> bool:
                                                   and params.simultaneous_led != "continuous")
 
 
+REST_S = 100e-6  # camera-timed: from the end of a frame's LED pattern to the next exposure, at least
+
+
+def rest_ticks(rate: float, period_ticks: int) -> int:
+    """Camera-timed: ticks at the end of a frame period in which the lines only hold their state. The camera's clock
+    is not the board's, and the counter that plays the pattern must be ready again at the next exposure."""
+    return max(_ticks(REST_S, rate), period_ticks // 100)
+
+
+def _leds_switched(params: AcqParams) -> bool:
+    """The LEDs go on and off with the frames. False: one LED is on during the whole run."""
+    return params.mode != "simultaneous" or params.simultaneous_led != "continuous"
+
+
+def _camera_timed_errors(params: AcqParams) -> list:
+    """Why the board cannot follow a camera that runs at its own rate."""
+    active = _channels(params)
+    cams = sorted({c for c, _ in active})
+    out = []
+    if len(cams) > 1:
+        out.append("The cameras run at their own rate, and the LEDs can follow only one of them: record with one camera.")
+    if params.mode == "sequential":
+        out.append("Sequential needs the LED on before the exposure starts, which cannot be known when the camera runs at "
+                   "its own rate: use minimal crosstalk.")
+    if _leds_switched(params) and any(c not in params.exposure_wired for c in cams):
+        out.append("The camera runs at its own rate, so its exposure output must switch the LED: wire it to a PFI input of "
+                   "the board and enter it (Settings, Board). Without it only one LED that stays on is possible: "
+                   "simultaneous, LED continuous.")
+    return out
+
+
 def camera_exposure_ticks(params: AcqParams, sensor: SensorModel, light_ticks: int) -> int:
     """Camera exposure time that gives every row light_ticks of LED light."""
     if _global_window(params, sensor):
@@ -394,6 +431,9 @@ def min_cycle_ticks(params: AcqParams, sensor: SensorModel, exposure_ticks: int)
         limits.append((f"{n_ch} exposures + guard", n_ch * (exposure_ticks + max(guard, min_off))))
     if leds_pulse:
         limits.append(("LED max rate", led_period))
+        if params.camera_timed:
+            limits.append(("time for the board to get ready for the next exposure",
+                           n_ch * (exposure_ticks + rest_ticks(rate, 0))))
     best = max(v for _, v in limits)
     reasons = [name for name, v in limits if v == best]
     return best, reasons
@@ -429,6 +469,9 @@ def solve(params: AcqParams, sensor: SensorModel) -> Schedule:
     else:
         exp = camera_exposure_ticks(params, sensor, max(1, int(round(params.exposure_s * rate))))
         cycle, _ = min_cycle_ticks(params, sensor, exp)
+    if params.camera_timed:  # the camera has one frame period, so every frame of a cycle gets the same number of ticks
+        n = max(1, len(_channels(params)))
+        cycle = -(-cycle // n) * n
     return build_schedule(params, sensor, exp, cycle)
 
 
@@ -451,6 +494,10 @@ def build_schedule(params: AcqParams, sensor: SensorModel, exposure_ticks: int, 
                             "or sequential for multiplexed recording.")
         return sched
 
+    if params.camera_timed:
+        sched.errors += _camera_timed_errors(params)
+        if sched.errors:
+            return sched
     need, reasons = min_cycle_ticks(params, sensor, exposure_ticks)
     if cycle_ticks < need:
         sched.errors.append(

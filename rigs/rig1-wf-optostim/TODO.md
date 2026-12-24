@@ -24,17 +24,20 @@ Present wiring, from the settings file of the LabVIEW program (GK_RIG01_BE1.ini,
 
 To do:
 
-- [ ] **The camera runs without a trigger input** (told on 24 December 2026). pyRIS starts every frame with a trigger from the board, so it cannot record
-      here yet: either it learns to record from a free-running camera, or the camera gets a trigger cable
+- [ ] **The camera runs without a trigger input** (told on 24 December 2026), so it runs at its own rate and its exposure output switches the
+      LEDs (`board.frames_started_by: camera`). For this the exposure output must be on a PFI input of the board that has the LEDs. PFI0 is
+      planned in `rig.yaml`: check that it is free
+- [ ] **Opto stimulation is refused in this mode for now**, the galvo calibration too: their times are counted from the board's camera triggers.
+      It needs a design of its own, together with the boards (below)
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings; is it the PC of rig1-wf-2c?
 - [ ] Laser: wavelength and highest power, then a file in `devices/` if it is not the OBIS 594. Until then the program refuses any other OBIS
 - [ ] **One board for all.** pyRIS plays camera, LEDs, galvos and laser from one board; here they are on Dev2, Dev3 and Dev6. Either rewire
       to one board (Dev6 has its analog outputs in use for the virtual reality), or pyRIS learns to use several boards on one clock
-- [ ] pyRIS sets all lines of port0 as outputs: line1 and line9 of Dev6 are inputs now, so move their signals first. pyRIS's own defaults
-      also meet lines in use: line0 (camera trigger) and line6 (recording trigger)
+- [ ] pyRIS sets all lines of port0 as outputs: line1 and line9 of Dev6 are inputs now, so move their signals first. pyRIS's own default
+      also meets a line in use: line6 (recording trigger)
 - [ ] Laser power: how many mW is 5 V? Then `laser.analog_v_per_mw` and `analog_line`
 - [ ] The laser is switched by an analog output now (Dev3/ao1). pyRIS switches it with a digital line (`board.laser_line`)
-- [ ] Exposure output of the camera: pyRIS needs it on a PFI input (`board.camera_exposure_in`), it is on port0/line9
+- [ ] Exposure output of the camera: move it from port0/line9 to the PFI input
 - [ ] Galvo scan head: model, volts per degree, limits, park position outside the field of view
 - [ ] Shutter: is there one, on which line?
 - [ ] Serial number of the camera

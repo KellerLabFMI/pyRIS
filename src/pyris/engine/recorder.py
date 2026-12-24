@@ -197,10 +197,12 @@ class Recorder:
         with open(path, "w", encoding="utf-8") as f:
             # status: ok, or blank = all-zero frame put where a trigger gave no frame (exposure log).
             # arrival_s counts from the start of the whole recording, frame from the start of this file
-            f.write("frame,camera_counter,arrival_s,status\n")
+            # exposure_tick: only from a camera that runs at its own rate, the start of the exposure on the board's clock
+            ticks = any("tick" in r for r in rows)
+            f.write("frame,camera_counter,arrival_s,status" + (",exposure_tick" if ticks else "") + "\n")
             for r in rows:
                 a = f"{r['arrival']:.6f}" if r["arrival"] != "" else ""
-                f.write(f"{r['frame'] - first_frame},{r['counter']},{a},{r['status']}\n")
+                f.write(f"{r['frame'] - first_frame},{r['counter']},{a},{r['status']}" + (f",{r.get('tick', '')}" if ticks else "") + "\n")
 
 
 def info_writer(job: dict, frame_shape, exposure_log: bool):

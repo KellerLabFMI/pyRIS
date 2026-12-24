@@ -17,6 +17,8 @@ cameras:
 - {suffix: ch610, serial: 0, led: 1, installed: false}  # this setup has one camera
 board:
   device: Dev1  # LabVIEW
+  frames_started_by: camera  # it has no trigger input in use: it runs at its own rate, and its exposure output switches the LEDs
+  camera_exposure_in: [PFI0, '']  # planned, not wired yet: the exposure output comes in on port0/line6 now (TODO.md)
   recording_trigger_line: ''  # not used: the default, line6, is where the exposure output of the camera comes in
 leds:  # LabVIEW: wid.470LED_out and wid.HR_LED_out
 - {name: LED 470, do_line: port0/line2, suffix: ch525, center_nm: 470, fwhm_nm: 25}
