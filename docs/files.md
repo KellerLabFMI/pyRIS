@@ -125,10 +125,12 @@ A program that records along finds the stack IDs of the running recording in `cu
 `data/current_stackid.json`, one per setup), one for each file so far:
 
 ```
-{"stack_ids": [350000, 350001], "recording": "S1-T350000", "setup": "rig1-wf-2c", "written": "2026-12-22T22:31:04.512+01:00"}
+{"stack_ids": [350000, 350001], "recording": "S1-T350000", "setup": "rig1-wf-2c", "file_min": 5.0, "written": "2026-12-22T22:31:04.512+01:00"}
 ```
 
 - The first number is there before the start trigger rises for the first time, each next one before it rises again. So the n-th rise
   belongs to the n-th number.
 - `written` tells a new file from that of an earlier recording.
+- `file_min` is the length of a file in minutes, 0 if the recording stays in one file. The next number is written a minute before it is needed, or half a file.
+  The two-photon programs do not have it: they write the next number when a file begins.
 - Open the file only briefly. If pyRIS cannot write it, the recording goes on with a warning.

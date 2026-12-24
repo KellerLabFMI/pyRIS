@@ -7,13 +7,22 @@ minute early. So the n-th rise of a recording belongs to its n-th number.
 A number is only used if that is certain. The file still names the last recording when the leader could not write it, so a
 recording that was seen before gives no number: the data then keep their temporary name, and the user is told. Looking
 ends when the signal falls, because after that the file may already be about the next recording.
+
+Listening can begin in the middle of a recording: the program was started late, or its board had stopped and came back. How
+many rises there were before is not known then, so this file gets no number, only the words which one it probably is. One of
+the next files gets one again: between two rises the leader writes one number, long before the second of them. So if there is
+a new one just after a rise, it belongs to that rise (only if the leader says how long its files are: "file_min").
 """
 
 from __future__ import annotations
 
 import threading
+import time
 
 from .. import stackid
+
+SOON_S = 2.0  # so soon after a rise the leader has not yet written the number of the file after this one
+SHORTEST_MIN = 0.5  # if its files are at least so long: it writes half a file early
 
 
 class _Recording:
@@ -23,6 +32,7 @@ class _Recording:
         self.name = None  # as in the leader's file, once it was read
         self.rises = 0
         self.blind = blind  # why it is not known which of its numbers is next
+        self.there: int | None = None  # so many numbers the leader's file had just after the last rise
 
 
 class Follower:
@@ -89,21 +99,31 @@ class Follower:
                 look.recording.name = look.recording.name or name
                 look.recording.blind = "the file with the stack ID could not be read before the recording started"
                 return None, look.recording.blind
-            if name != look.recording.name:
+            r, late = look.recording, look is not self._newest or time.monotonic() - look.began > SOON_S
+            if name != r.name:
                 if name in self._seen:
-                    return None, look.recording.blind or "the leader has not written a new stack ID"
-                if look.recording.name is not None or look.recording.blind:
+                    if r.name is not None or not r.blind:
+                        return None, r.blind or "the leader has not written a new stack ID"
+                elif r.name is not None or r.blind:
                     if look is not self._newest:
-                        return None, "the leader has gone on to another recording"
-                    look.recording, look.index = _Recording(), 0  # another recording, right after the last one
-                    look.recording.rises = 1
-                    self._now = look.recording
-                look.recording.name = name
+                        return None, r.blind or "the leader has gone on to another recording"
+                    if not r.blind or r.rises > 1 and not (late and len(ids) > 1):
+                        r = look.recording = self._now = _Recording()  # another recording, right after the last one
+                        r.rises, look.index = 1, 0
+                    r.there = None  # otherwise it is the one that was joined late: the leader could not write it sooner
+                r.name = name
                 self._seen.add(name)
-            if look.recording.blind:
-                return None, look.recording.blind
+            if look is self._newest and r.there is None:
+                r.there = len(ids)
+            if r.blind:
+                new = look.before is not None and len(ids) > look.before and float(told.get("file_min") or 0) >= SHORTEST_MIN
+                if late or not new:
+                    prefix = name.removesuffix(str(ids[0])) if ids else ""
+                    return None, r.blind + (f", probably {' or '.join(f'{prefix}{n}' for n in ids[-2:])}" if ids else "")
+                r.blind, r.rises, look.index = "", len(ids), len(ids) - 1  # from here on they are known
             if look.index >= len(ids):
                 return None, "the leader has not written the stack ID of this file"
+            look.first = int(ids[0])
             return int(ids[look.index]), ""
 
 
@@ -112,7 +132,10 @@ class Lookup:
 
     def __init__(self, follower: Follower, recording: _Recording, index: int):
         self.follower, self.recording, self.index = follower, recording, index
+        self.began = time.monotonic()
+        self.before, recording.there = recording.there, None  # numbers after the rise before this one
         self.number: int | None = None
+        self.first: int | None = None  # of the first file of this recording
         self.why = ""
         self.fell = threading.Event()  # to be set when the signal has fallen
         self.done = threading.Event()

@@ -106,6 +106,23 @@ def test_closing_waits_for_a_slow_disk(make, tmp_path, taken, monkeypatch):  # n
     assert e.recordings[0]["base"] == "S1-T1" and same(tmp_path, taken) > 30000
 
 
+def test_a_server_that_needs_its_time_for_each_call_keeps_up(make, tmp_path, taken, monkeypatch):  # noqa: F811
+    put, sizes = oefile.GrowingFile._put, []
+
+    def far_away(self, at, data):
+        time.sleep(0.03)
+        sizes.append(len(data))
+        put(self, at, data)
+    monkeypatch.setattr(oefile.GrowingFile, "_put", far_away)
+    e = make(recorder={"pre_s": 1.0})
+    e.listen()
+    waits = []
+    until(lambda: e.now.get("seconds", 0) > 0.5)
+    until(lambda: waits.append(e.now["waiting_mb"]) or e.recordings)
+    assert e.recordings[0]["problems"] == [] and same(tmp_path, taken) > 60000
+    assert max(waits) < 2.5 and max(sizes) <= 2 * core.PART_BYTES, (max(waits), max(sizes))  # 1 s of samples has 2.4 MB
+
+
 def test_several_sources_with_one_stack_id_in_the_same_folders(make, tmp_path):  # noqa: F811
     cell = copy.deepcopy(EPHYS)
     cell["simulation"].update(speed=1.0)

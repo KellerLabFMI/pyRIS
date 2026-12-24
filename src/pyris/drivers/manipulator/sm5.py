@@ -22,6 +22,8 @@ CONNECT, RELEASE = 0x0400, 0x0401
 GO_SLOWLY, STOP = 0x0049, 0x00FF
 POSITION, SECOND, STATUS, PRESENT = 0x0101, 0x0131, 0x0120, 0x011F
 KEPT_S = 2.5  # the box ends the connection after 3 s without a message
+CONNECTED = b"\x04\x0b\x00"  # its answer to CONNECT. Those to other messages do not say what they answer, so after silence everything begins with this one:
+# otherwise a late answer would be taken for that to the next question, and be the position of another axis
 
 
 def crc(data: bytes) -> bytes:
@@ -70,6 +72,8 @@ class Sm5(ManipulatorDevice):
             raise RuntimeError("the control box did not answer")
         if head[0] != 0x06:
             raise RuntimeError(f"the control box did not accept the command {number:04x}")
+        if number == CONNECT and head[1:] != CONNECTED:
+            raise RuntimeError("an answer of the control box came late")
         rest = self.port.read(head[3] + 2)
         if len(rest) < head[3] + 2 or crc(rest[:-2]) != rest[-2:]:
             raise RuntimeError("an answer of the control box was garbled")

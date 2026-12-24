@@ -99,15 +99,67 @@ def in_time(do, seconds: float = ANSWER_S, what: str = "The folder with the stac
     return out["value"]
 
 
-def write_current(file, recording: str, setup: str, stack_ids: list[int]) -> None:
+def write_current(file, recording: str, setup: str, stack_ids: list[int], file_min: float | None = None) -> None:
     """For an auxiliary program that records along: the stack IDs of the running recording, one for each of its files so
     far. The first is there before the recording trigger rises for the first time, each next one before it rises again,
-    so the n-th rise belongs to the n-th number. The file is always complete: it is replaced as a whole."""
+    so the n-th rise belongs to the n-th number. The file is always complete: it is replaced as a whole.
+    file_min: the recording goes on in another file after so many minutes, 0: never; then the number of the next one is written a minute before it is
+    needed, or half a file. None: this program does it in another way."""
     file = Path(file)
     file.parent.mkdir(parents=True, exist_ok=True)
-    write_text(file, json.dumps({"stack_ids": stack_ids, "recording": recording, "setup": setup,
+    write_text(file, json.dumps({"stack_ids": stack_ids, "recording": recording, "setup": setup, **({} if file_min is None else {"file_min": file_min}),
                                  "written": datetime.datetime.now().astimezone().isoformat(timespec="milliseconds")},
                                 indent=1), safe=False)
+
+
+class Led:
+    """A recording that another program has started, for one that listens: the ePhys on the other computer starts, and the imaging follows. If the leader
+    divides its recording, the files of both are equally long and have the same stack IDs."""
+
+    def __init__(self, read, first: int):
+        """read: as read_current, for the file of the leader. first: the stack ID with which the recording began. Raises if that file cannot be read."""
+        self._read, self.first = read, first
+        self.minutes = float((self._told() or {}).get("file_min") or 0)  # length of its files. 0: it does not divide its recording
+        self.shares = True  # the files here are as long as its files, so they have the same stack IDs
+
+    @classmethod
+    def of(cls, stack: int | None, read, say, meanwhile=None) -> "Led | None":
+        """None: nobody else has started this recording (stack is None), or its leader does not divide it. Then this program does as it is set here."""
+        if stack is None:
+            return None
+        try:
+            led = in_time(lambda: cls(read, stack), meanwhile=meanwhile)
+        except (OSError, RuntimeError) as error:
+            say(f"The length of the files of the leader is not known, so it is the one of the settings here: {error}", "WARN")
+            return None
+        return led if led.minutes else None
+
+    def _told(self) -> dict | None:
+        """What its file says now, if that is still about this recording."""
+        told = self._read()
+        return told if told and told["stack_ids"][:1] == [self.first] else None
+
+    def number(self, index: int, within: float, over=lambda: False) -> int | None:
+        """The stack ID of its file with this index, from 0. The leader writes it a minute before that file begins, or half a file. None: it has not come
+        in time, or the recording there has ended."""
+        end = time.monotonic() + within
+        while not over():
+            try:
+                told = self._told()
+                if told is None:
+                    return None
+                if len(told["stack_ids"]) > index:
+                    return told["stack_ids"][index]
+            except (OSError, RuntimeError):  # the file server may come back
+                pass
+            if time.monotonic() > end:
+                return None
+            time.sleep(0.2)
+        return None
+
+    def may_tell(self) -> bool:
+        """The numbers of this program may go into the file of the leader: it writes none any more, and its next recording is not there yet."""
+        return self._told() is not None
 
 
 def read_current(file) -> dict | None:

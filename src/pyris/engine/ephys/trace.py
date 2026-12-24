@@ -10,9 +10,10 @@
   Recorder   the auxiliary recorder (.lvd and .ach, see auxrec/lvdfile.py), also of the LabVIEW program AuxRec
   Fibers     the traces of a fiber recording (_aux.h5, see fiber/fiberfile.py)
 
-Times are s from the start trigger, as in the traces of the images. That trigger is recorded by the board, so the beginning is exact to a sample (or to
+Times are s from the start trigger of the images, as in their traces. That trigger is recorded by the board, so the beginning is exact to a sample (or to
 about 5 ms, where the program watches it). The clocks of two boards differ by some ten millionths: 0.1 s after an hour. The end of the
-trigger shows by how much, and the times are stretched by that.
+trigger shows by how much, and the times are stretched by that. If the board has started the recording, the images began a little later than
+itself, and its list of the pulses counts from its own start: from_start().
 
 A file is long (30 kHz, many channels), so the lowest and the highest value of each BIN samples are read first, of all channels together. Any
 stretch of the recording can then be drawn at once, without missing a spike; a short one is read from the file itself.
@@ -49,11 +50,14 @@ class Source:
     channels: list[tuple[str, str]]  # name and unit
     start: int | None  # samples at which the start trigger went high, and low again. None: not known
     stop: int | None
+    own: int | None = None  # and the one of its own start, if that was another one
+    rough = False  # it has started the recording, and does not know when the images began
 
     def _ready(self) -> None:
         self.known = self.start is not None  # when the start trigger came
         self.start = int(self.start or 0)
-        self.stretch, self.words = 1.0, ""
+        self.own = self.start if self.own is None else int(self.own)
+        self.stretch, self.words, self.exact = 1.0, "", True
         self.line_up(None)
 
     @property
@@ -61,11 +65,15 @@ class Source:
         """How long the start trigger was high, by its own clock."""
         return (self.stop - self.start) / self.rate if self.known and self.stop is not None and self.stop > self.start else None
 
-    def line_up(self, seconds: float | None, of: str = "the images last") -> None:
-        """seconds: how long the images lasted, by their own clock. None: not known. of: what lasted so long, in words."""
-        self.stretch = 1.0
+    def line_up(self, seconds: float | None, of: str = "") -> None:
+        """seconds: how long the images lasted, by their own clock. None: there are none. of: another device lasted so long, in words, not the images."""
+        self.stretch, self.exact = 1.0, self.known and (not self.rough or bool(of) or not seconds)
         if not self.known:
             self.words = "Not lined up: its files do not say when the start trigger came. The first sample is at 0 s"
+            return
+        if not self.exact:
+            self.words = ("Lined up only roughly: it has started the recording, and the start trigger of the images did not come to its board. They began "
+                          "some tenths of a second after 0 s")
             return
         high = self.high_s
         if high is None or not seconds:
@@ -74,7 +82,7 @@ class Source:
             self.stretch = seconds / high
             self.words = "Lined up by the start trigger and its end"
         else:
-            self.words = f"Lined up by the start trigger. Its end is not used: it was high for {high:.2f} s, {of} {seconds:.2f} s"
+            self.words = f"Lined up by the start trigger. Its end is not used: it was high for {high:.2f} s, {of or 'the images last'} {seconds:.2f} s"
 
     @property
     def span(self) -> tuple[float, float]:
@@ -83,6 +91,10 @@ class Source:
 
     def time(self, sample):
         return (sample - self.start) / self.rate * self.stretch
+
+    def from_start(self, seconds):
+        """The time of something that was so long after its own start, as the pulses that it has given."""
+        return self.time(self.own + seconds * self.rate)
 
     def sample(self, t: float) -> int:
         return int(np.clip(round(t / self.stretch * self.rate) + self.start, 0, self.samples))
@@ -121,6 +133,10 @@ class Board(Source):
         self.kind = path.stem.rpartition("_")[2]  # EEG, LFP, patch
         self.samples = self.path.stat().st_size // (2 * self.count)
         trigger = about.get("start_trigger") or {}
+        self.own = trigger.get("high_at_sample")
+        if "start_trigger_of_images" in about:  # it was started here
+            self.rough = about["start_trigger_of_images"] is None
+            trigger = about["start_trigger_of_images"] or trigger
         self.start, self.stop = trigger.get("high_at_sample"), trigger.get("low_at_sample")
         self._ready()
 
@@ -156,7 +172,7 @@ class Board(Source):
     def _found(self, places, base) -> list[Row]:
         """Events, and spikes: one row for each detector, and what was done by hand or by the program."""
         name = f"{base}_{self.kind}_events.csv"
-        path = next((p for f in (self.path.parent, *places) if (p := Path(f) / name).exists()), None)
+        path = next((p for f in (self.path.parent, *places_of(base, places)) if (p := f / name).exists()), None)
         if path is None:
             return []
         groups: dict = {}
@@ -166,7 +182,7 @@ class Board(Source):
                     groups.setdefault((r[2], r[3] if r[2] in ("event", "spike") else ""), []).append(int(r[0]))
         out = []
         for (kind, what), samples in groups.items():
-            at = self.time(np.sort(np.array(samples)) + self.start)
+            at = self.time(np.sort(np.array(samples)))  # they count from the first sample of the file
             out.append(Row(what if kind in ("event", "spike") else kind[:1].upper() + kind[1:], at, at))
         return out
 

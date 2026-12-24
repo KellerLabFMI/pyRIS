@@ -146,12 +146,14 @@ class _Field:
         self.box.layout().itemAt(0).widget().setText(label)
 
 
-def file_limit() -> list[_Field]:
-    """The two fields of the longest file, the same for every kind of recording. SettingsPage says below the tick box what they do."""
-    return [_Field(("storage", "limit_file"), "Limit the length of a file", "bool", warning=" ",
-                   tip="On: a long recording is divided into several files. Off: it is one file, however long it is."),
-            _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min",
-                   tip="Then the recording goes on in a new file with its own stack ID, without a gap")]
+def file_limit(without: str = NO_LIMIT) -> list[_Field]:
+    """The two fields of the longest file, the same for every kind of recording. SettingsPage says below the tick box what they do. without: what
+    follows if there is no limit."""
+    box = _Field(("storage", "limit_file"), "Limit the length of a file", "bool", warning=" ",
+                 tip="On: a long recording is divided into several files. Off: it is one file, however long it is.")
+    box.without = without
+    return [box, _Field(("storage", "max_file_min"), "Longest file", "float", lo=0.1, hi=1440, decimals=1, suffix=" min",
+                        tip="Then the recording goes on in a new file with its own stack ID, without a gap")]
 
 
 def default_sections(cfg):
@@ -402,7 +404,7 @@ class SettingsPage(QtWidgets.QWidget):
         on, minutes = (f.widget for f in self._limit)
         minutes.setEnabled(on.isEnabled() and on.isChecked())
         if not on.isChecked():
-            self._limit[0].status.set("warning", NO_LIMIT)
+            self._limit[0].status.set("warning", self._limit[0].without)
             return
         try:
             size = self.engine.file_bytes_per_s * 60 * minutes.value()

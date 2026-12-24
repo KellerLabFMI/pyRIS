@@ -885,6 +885,11 @@ class TwoPhotonEngine(StartsUp):
         settings = settings or self.cfg
         if not saved:  # the scanner runs, because its shutter line is the start signal; nothing is written, so there is no second file
             settings = {**settings, "storage": {**settings["storage"], "max_file_min": 1e6}}
+        led = stackid.Led.of(stack, self.read_leader, self._msg)
+        if led and settings["acquisition"]["type"] != "time":
+            led.shares = False  # a stack of depths stays in one file
+        elif led and saved:
+            settings = {**settings, "storage": {**settings["storage"], "limit_file": True, "max_file_min": led.minutes}}
         scan, plan = self.plan(settings)
         if plan.errors:
             raise ValueError("\n".join(plan.errors))
@@ -906,11 +911,12 @@ class TwoPhotonEngine(StartsUp):
             if plan.pulses is not None:  # first: no stack ID is used up if the laser does not answer
                 self._arm_opto(plan.pulses)
             names = stackid.in_time(lambda: self._new_files(cfg, saved, stack))
-            self._tell_auxiliary(cfg, names["base"], [names["stack"]])
+            if led is None:
+                self._tell_auxiliary(cfg, names["base"], [names["stack"]])
             if place:
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
-                              opto_plan=copy.deepcopy(self.opto_plan), place=place,
+                              opto_plan=copy.deepcopy(self.opto_plan), place=place, led=led,
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0)
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds,
@@ -1153,11 +1159,18 @@ class TwoPhotonEngine(StartsUp):
         return min(found)[1:]
 
     def _reserve_next(self, job) -> None:
-        """The stack ID of the next file, early and in a thread: the file server may be slow."""
+        """The stack ID of the next file, early and in a thread: the file server may be slow. Called when a file begins."""
+        led, index = job["led"], len(job["parts"])
+
         def get():
+            number = None
+            if led and led.shares:  # that of the leader, which comes later: a minute before the next file, or half a file
+                number = led.number(index, 60 * led.minutes - min(60, 30 * led.minutes) / 2, job["stop"].is_set)
+                if job["stop"].is_set():
+                    return
             for attempt in range(20):
                 try:
-                    names = self._new_files(job["cfg"], job["channels"])
+                    names = self._new_files(job["cfg"], job["channels"], None if attempt else number)
                     break
                 except Exception as error:
                     if attempt == 0:
@@ -1167,7 +1180,8 @@ class TwoPhotonEngine(StartsUp):
             else:
                 return  # the writer says that it has no file
             part = self._add_part(job, names)
-            self._tell_auxiliary(job["cfg"], job["parts"][0]["names"]["base"], [p["names"]["stack"] for p in job["parts"]])
+            if not led:
+                self._tell_auxiliary(job["cfg"], job["parts"][0]["names"]["base"], [p["names"]["stack"] for p in job["parts"]])
             self.commands.put(("part", self._part_spec(job, part)))
         threading.Thread(target=get, name="next stack ID", daemon=True).start()
 

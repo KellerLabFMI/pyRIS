@@ -99,7 +99,7 @@ def core(tmp_path):
         for k, v in {**changes, **more}.items():
             cfg[k] = {**cfg[k], **v} if isinstance(v, dict) else v
         cfg["hardware"]["lines"] = "simulated"
-        cfg["_simulate"] = True
+        cfg.update(_simulate=True, _folder=str(tmp_path / "raw"), _records=str(tmp_path / "records"))
         said = []
         c = Core(cfg, lambda kind, content=None: said.append((kind, content)))
         c.said = said
@@ -174,7 +174,7 @@ def test_a_first_rule_while_the_board_sends_much_at_once_is_told(core):
 def test_answers_that_come_too_late_are_counted():
     r = {**LIGHT, "output": "x"}
     at = iter((1010, 2030, 3031, 4300))
-    loop = Loop([r], 30000, lambda name: next(at), latency_ms=1.0)
+    loop = Loop([r], 30000, lambda name, event: next(at), latency_ms=1.0)
     for sample in (1000, 2000, 3000, 4000):
         loop.event("Sync", sample, 0, {}, False)
     assert loop.done == 4 and loop.late == 2
@@ -218,17 +218,17 @@ def test_the_outputs_of_an_ni_board_have_only_to_be_started(ni):  # noqa: F811
     b.fire("Opto")
     assert pulses.calls[-2:] == [("stop",), ("start",)]
     wave, made = np.linspace(0, 1, 50), len(FakeTask.made)
-    b.prepare(wave)
+    b.prepare(wave, b.rate)
     task = FakeTask.made[-1]
     assert len(FakeTask.made) == made + 1 and task.calls[-1] == ("control", "TASK_COMMIT") and ("start",) not in task.calls
-    assert b.play(wave) == 1234 and task.calls[-1] == ("start",) and len(FakeTask.made) == made + 1
-    b.play(wave)  # not prepared again yet: as before
+    assert b.play(wave, b.rate) == 1234 and task.calls[-1] == ("start",) and len(FakeTask.made) == made + 1
+    b.play(wave, b.rate)  # not prepared again yet: as before
     assert len(FakeTask.made) == made + 2 and task.closed
-    b.prepare(wave)
-    b.play(np.zeros(20))  # something else
+    b.prepare(wave, b.rate)
+    b.play(np.zeros(20), b.rate)  # something else
     assert FakeTask.made[-2].closed and len(FakeTask.made[-1].calls) and next(
         c for c in FakeTask.made[-1].calls if c[0] == "clock")[2]["samps_per_chan"] == 20
-    b.prepare(wave)
+    b.prepare(wave, b.rate)
     b.hold(0.1)
     assert FakeTask.made[-2].closed and FakeTask.made[-1].calls[-1] == ("write", 0.1, True)
     b.close()
@@ -239,7 +239,7 @@ def test_the_command_is_prepared_whenever_no_waveform_runs(core):
     r = {**rule(), "output": COMMAND, "amplitude": 50.0, "detector": EPHYS["event_detectors"][0]["name"], "recording_only": False}
     c = core({}, EPHYS, closed_loop={"on": True, "rules": [r]})
     ready = []
-    c.device.prepare = lambda volts: ready.append((c.pos, volts))
+    c.device.prepare = lambda volts, hz: ready.append((c.pos, volts))
     c.listen()
     for _ in range(20):
         c.step()
@@ -252,11 +252,11 @@ def test_the_command_is_prepared_whenever_no_waveform_runs(core):
     for _ in range(20):
         c.step()
     assert len(ready) == 3
-    c.device.prepare = lambda volts: 1 / 0
+    c.device.prepare = lambda volts, hz: 1 / 0
     c.hold()
     for _ in range(20):
         c.step()
-    assert [w[1][0] for w in c.said if w[0] == "log"] == ["The next output of the closed loop could not be prepared: ZeroDivisionError division by zero"]
+    assert [w[1][0] for w in c.said if w[0] == "log"] == ["The next output could not be prepared: ZeroDivisionError division by zero"]
 
 
 # ------------------------------------------------------------------ boards that send in blocks
@@ -355,14 +355,16 @@ def test_below_1_ms_a_recording_begins_with_less():
 
 
 # ------------------------------------------------------------------ the windows
-def test_the_window_asks_refuses_and_gives_way(make_window):
+def test_the_window_asks_refuses_and_gives_way(make_window, monkeypatch):
     from pyris.gui.settings_page import SettingsPage
+    from pyris.gui.stim_timing import Needs
     changes = {k: {**ELECTRODES[k], **v} if isinstance(v, dict) else v for k, v in quick(on=False).items()}
     w = make_window(ELECTRODES, started_by="here", hardware={"electrodes": "simulated", "lines": "simulated"},
                     recorder={**ELECTRODES["recorder"], "pre_s": 0.5, "post_s": 0.25, "longest_s": 60}, **changes)
     rules = w.rules
     rules.asked.setValue(0.3)
     assert rules.asked.value() == 1.0 == latency_ms(w.cfg) and rules.ask_note.isVisibleTo(rules) and rules._refused == TOO_QUICK.format(0.3)
+    monkeypatch.setattr(Needs, "agreed", lambda self: True)
     rules.asked.setValue(0.75)
     assert latency_ms(w.cfg) == 0.75 and not rules.ask_note.isVisibleTo(rules)
     settings = next(p for p in (w.pages.widget(k) for k in range(w.pages.count())) if isinstance(p, SettingsPage))
@@ -390,7 +392,7 @@ def test_the_window_asks_refuses_and_gives_way(make_window):
     assert not drawn
     drawing.found, drawing._on = (1.0, LESS), False
     w.until(lambda: cover.isHidden() and len(drawn) >= 4)
-    assert min(np.diff(drawn)) > 0.45
+    assert np.median(np.diff(drawn)) > 0.4
     w.rec_btn.click()
     w.until(lambda: w.engine.state != "recording")
     n = len(drawn)

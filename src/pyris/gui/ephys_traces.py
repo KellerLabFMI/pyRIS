@@ -292,7 +292,7 @@ class EphysTraces(QtCore.QObject):
             for k in used:
                 said.setdefault(self.sources[k].words, []).append(DEVICES.get(self.sources[k].kind, self.sources[k].kind))
             words = [w if len(said) == 1 else f"{', '.join(of)}: {w[0].lower()}{w[1:]}" for w, of in said.items()]
-            self.status.set("ok" if all(self.sources[k].known for k in used) else "error", ". ".join([*words, *self._scale_words()]) + ".")
+            self.status.set("ok" if all(self.sources[k].exact for k in used) else "error", ". ".join([*words, *self._scale_words()]) + ".")
 
     def _scale_words(self) -> list[str]:
         """What the distance of two signals under each other is."""

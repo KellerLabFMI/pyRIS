@@ -915,18 +915,22 @@ def ephys(shots: Path) -> None:
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
+    from pyris.gui.stim_timing import Requirements
     cfg = load_config(ROOT / "rigs" / "rig4-ephys" / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(WORK / "ephys"), records_folder=str(WORK / "ephys_records"),
                test_stack_id_folder=str(WORK / "ephys_ids"), _path=str(WORK / "rig4-ephys" / "rig.yaml"))
-    cfg["simulation"].update(first_s=1.5, high_s=30, period_s=40)
-    cfg["protocol"].update(sweeps=6, increment=60.0)
+    cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
+    cfg["protocol"].update(sweeps=6, increment=60.0, start="recording", start_after_s=0.0)
     w = EphysWindow(EphysEngine(cfg))
     w.show()
     try:
-        until(lambda: w.engine.state == "recording", "the recording")
+        until(lambda: w.engine.listening, "the board")
+        pump(0.3)
+        w.engine.stim.set_step("patch", 10.0)
         w.rules.on_btn.click()
         w.answers.tabs.setCurrentIndex(1)
         w.source.run.button.click()
+        until(lambda: w.engine.state == "recording", "the recording")
         until(lambda: len((w.engine.last_protocol() or {"sweeps": ()})["sweeps"]) == 6, "the protocol")
         w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
         w.signals.over_btn.click()
@@ -939,6 +943,11 @@ def ephys(shots: Path) -> None:
         w.nav.setCurrentRow(w.PAGES.index("Stim"))
         pump(0.5)
         w.grab().save(str(shots / "ephys_stim.png"))
+        for box, name in ((Requirements(w.engine.stim, "patch", 10.0, True, w), "ephys_timing"), (w.rules.what_it_needs(1.0), "ephys_loop_needs")):
+            box.show()
+            pump(0.2)
+            box.grab().save(str(shots / f"{name}.png"))
+            box.close()
     finally:
         w._may_close = True
         w.close()
@@ -1078,7 +1087,7 @@ def playback_ephys(shots: Path) -> None:
 
 
 def ephys_dbs(shots: Path) -> None:
-    """xdaq-lfp: DBS at two places with frequencies of their own, during a recording."""
+    """xdaq-lfp: DBS at two places with frequencies of their own, and at a third one at the peak of theta, during a recording; then the rule for that."""
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
@@ -1095,13 +1104,27 @@ def ephys_dbs(shots: Path) -> None:
         s.change("dbs", sites=[
             {"electrode": "1-7", "back": "1-8", "current_ua": 80.0, "phase_us": 100.0, "inter_hz": 130.0, "train_on_s": 2.0, "train_off_s": 1.0, "trains": 3},
             {"electrode": "1-12", "current_ua": 40.0, "phase_us": 200.0, "gap_us": 100.0, "inter_hz": 5.0, "pulses_per_burst": 4, "intra_hz": 100.0,
-             "start_delay_s": 2.0, "train_on_s": 6.0}])
+             "start_delay_s": 2.0, "train_on_s": 6.0},
+            {"electrode": "1-15", "start": "event", "current_ua": 50.0, "inter_hz": 100.0, "train_on_s": 0.05}])
+        w.engine.apply({
+            "event_detectors": [{"name": "Theta peak", "kind": "phase", "channel": cfg["channels"][2]["name"], "on": True, "learn_s": 1.0}],
+            "closed_loop": {**cfg["closed_loop"], "on": True, "latency_ms": 3.0, "rules": [{  # a busy computer keeps its live view, too
+                "name": "At the peak of theta", "on": True, "detector": "Theta peak", "spike_unit": 0, "output": "DBS 1-15", "delay_ms": 0.0, "width_ms": 10.0,
+                "pulses": 1, "frequency_hz": 20.0, "amplitude": 0.0, "probability": 1.0, "wait_s": 0.5, "most": 0, "gate": "", "gate_above": 0.0,
+                "recording_only": True}]}})
         s.arm("dbs")
-        w.stim_views["dbs"].fill(0)
+        w.stim_views["dbs"].fill(2)
+        w.rules.fill(0)
         w.nav.setCurrentRow(w.PAGES.index("Stim"))
         until(lambda: w.engine.state == "recording", "the recording")
         pump(4)
         w.grab().save(str(shots / "ephys_dbs.png"))
+        w.nav.setCurrentRow(0)
+        w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
+        pump(1)
+        w.stack.currentWidget().ensureWidgetVisible(w.rules.form)
+        pump(1)
+        w.grab().save(str(shots / "ephys_dbs_rule.png"))
     finally:
         w._may_close = True
         w.close()

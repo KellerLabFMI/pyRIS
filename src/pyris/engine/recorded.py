@@ -115,18 +115,18 @@ def stimulation(base: str, folders, sources, modules=MODULES, cfg=None) -> list[
     """All pulses of the recording, whichever program gave them, by the clock of the images."""
     from .ephys.trace import places_of
     out, places = [], places_of(base, folders)
-    clocks = {s.path.parent: s.stretch for s in sources if s.kind == "Aux"}
+    clocks = {s.path.parent: s.from_start for s in sources if s.kind == "Aux"}
 
-    def add(rows, stretch=1.0):
+    def add(rows, time=lambda seconds: seconds):
         for r in rows:
-            r = r._replace(on=r.on * stretch, off=r.off * stretch)
+            r = r._replace(on=time(r.on), off=time(r.off))
             if not any(_same(r, other) for other in out):
                 out.append(r)
     for folder in places:
-        add(rows_of_files([folder], base, modules, cfg), clocks.get(folder, 1.0))
+        add(rows_of_files([folder], base, modules, cfg), *([clocks[folder]] if folder in clocks else []))
     for s in sources:
         for folder in places if s.kind != "Aux" else ():
-            add(rows_of_files([folder], f"{base}_{s.kind}", modules, cfg), s.stretch)
+            add(rows_of_files([folder], f"{base}_{s.kind}", modules, cfg), s.from_start)
     if not any(r.name == MODULES["opto"].name for r in out):
         for path in (p for f in places if (p := f / f"{base}_config.h5").exists()):
             add(_trials(path))

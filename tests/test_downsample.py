@@ -49,7 +49,7 @@ def test_the_points_of_a_trace(box):
 def test_the_live_traces_follow_it_and_keep_every_peak(make, defaults):  # noqa: F811
     w = make(defaults, started_by="here")
     asked, latest = [], w.engine.latest
-    w.engine.latest = lambda seconds, points: (asked.append(points), latest(seconds, points=points))[1]
+    w.engine.latest = lambda seconds, points, *more: (asked.append(points), latest(seconds, points, *more))[1]
     w.until(lambda: len(asked) > 2 and w.engine.now.get("pos", 0) > 2 * w.engine.rate)
     few = asked[-1]
     choose(w.signals.keep, 100)

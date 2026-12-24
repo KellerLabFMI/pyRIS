@@ -74,11 +74,18 @@ ends, and the **delay** before the first pulse.
 | Auxiliary computer | 10 µs; 0.1 ms can be chosen for a board that cannot | less than one step: the trigger starts the board itself |
 | Imaging computer, widefield and fiber photometry | 10 µs, one sample of its board | none: the pulses are played with the triggers of the cameras |
 | Imaging computer, two-photon (opto) | 42 µs at 12 kHz, one line of the scanner | none: counted in lines of the scanner |
+| [ePhys](ephys.md), patch clamp | 10 µs, or one sample of the inputs (50 µs at 20 kHz) | about 0.4 ms: the program sees the trigger and starts the command |
+| ePhys, DBS and transcranial through electrodes (XDAQ) | 33.3 µs at 30 kHz, one sample of the headstage; shorter is not possible | about 0.4 ms, in the same way |
 
-These are the values by design. They have not been measured on a board.
+In the ePhys program an event can start the pulses, too: patch clamp, light and [current through electrodes](ephys.md#current-at-events), about 0.5 ms after it.
+
+These are the values by design; the delays of the ePhys program were measured with simulated boards. Nothing has been measured on a real board. For the ePhys modules the bar shows the delays
+of your own computer, as they are measured with each start and each answer of the closed loop.
 
 - **Requirements:** *Requirements and limits…* lists what the step needs. pyRIS asks the connected board and marks each point as met, not met, or to be checked by you.
   The list also opens before a shorter step is used.
+- **Current through electrodes in steps of 10 µs:** not with the headstage. Use a stimulator of its own and give its trigger from the auxiliary computer.
+- **What only makes the delay longer is never refused:** a board at a USB cable, a busy computer or a slow detector. The list says it.
 - **What the board cannot do is refused when you arm,** with the reason. For steps of 10 µs on digital lines it needs a clock for them, as NI X Series boards (63xx) have.
   M Series boards (62xx) have none; their analog outputs can be used in place of it.
 - **Pulse width:** a width that is not a whole number of steps is refused, and the two nearest are named. The times between pulses may be anything: each pulse
