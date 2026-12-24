@@ -94,6 +94,7 @@ def main(argv=None) -> int:
         name, path, simulate = dialog.chosen, dialog.cfg_path, dialog.simulate
         theme.wear(app, theme_of(name))
         if offered:
+            known = rigs.rigs()  # one may have been made or changed there
             rigs.remember(path.parent.name, simulate)
         steps("choice of the user", own=False)
     if not simulate and private_missing(Path(path)):

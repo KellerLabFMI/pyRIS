@@ -281,7 +281,12 @@ class ProfileDialog(QtWidgets.QDialog):
             self.rig_box.setCurrentIndex(max(0, now))
             self.sim_box = QtWidgets.QCheckBox("Simulated devices (no hardware is used)")
             self.sim_box.setChecked(self.simulate)
-            lay.addWidget(theme.form_field("Setup", self.rig_box))
+            self.new_rig_btn = QtWidgets.QPushButton("New setup")
+            self.new_rig_btn.setToolTip("Put a setup together from the devices that pyRIS supports")
+            self.new_rig_btn.clicked.connect(lambda: self._rig_window())
+            self.change_rig_btn = QtWidgets.QPushButton("Change setup")
+            self.change_rig_btn.clicked.connect(lambda: self._rig_window(self.rigs[self.rig_box.currentData()].path))
+            lay.addLayout(theme.side_by_side((theme.form_field("Setup", self.rig_box), 1), (self.new_rig_btn, 0), (self.change_rig_btn, 0)))
             lay.addWidget(self.sim_box)
             self.private = theme.Status()  # the private settings of the setup are missing
             lay.addWidget(self.private)
@@ -318,13 +323,36 @@ class ProfileDialog(QtWidgets.QDialog):
         lay.addLayout(row)
         return w
 
+    def _rig_window(self, path=None):
+        """Make a setup, or change one that was made here."""
+        from .rig_dialog import RigDialog
+        d = RigDialog(self, path)
+        saved = d.exec() == QtWidgets.QDialog.DialogCode.Accepted
+        name = d.name
+        d.deleteLater()
+        if not saved:
+            return
+        rig = self.rigs[name] = rigs_mod.rigs()[name]
+        self.rig_box.blockSignals(True)
+        i = self.rig_box.findData(name)
+        if i < 0:
+            self.rig_box.addItem("", name)
+            i = self.rig_box.count() - 1
+        self.rig_box.setItemText(i, f"{rig.id}: {rig.title}")
+        self.rig_box.setCurrentIndex(i)
+        self.rig_box.blockSignals(False)
+        self._rig_chosen()
+
     def _rig_chosen(self, *_):
         rig = self.rigs[self.rig_box.currentData()]
+        self.change_rig_btn.setEnabled(rig.made)
+        self.change_rig_btn.setToolTip("Devices, lines and ports of this setup" if rig.made else
+                                       f"This setup was written by hand: change rigs/{rig.id}/rig.yaml")
         if not rig.ready:
             self.sim_box.setChecked(True)
         self.sim_box.setEnabled(rig.ready)
-        self.sim_box.setToolTip("" if rig.ready else f"The wiring of this setup is not entered yet: "
-                                                     f"rigs/{rig.id}/TODO.md")
+        self.sim_box.setToolTip("" if rig.ready else "The wiring of this setup is not entered and checked yet: "
+                                                     + ("Change setup" if rig.made else f"rigs/{rig.id}/TODO.md"))
         self.simulate = self.sim_box.isChecked()
         self.cfg_path = rig.path
         self.private.setVisible(bool(rig.missing))

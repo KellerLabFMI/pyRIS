@@ -221,6 +221,20 @@ def camera_timed(cfg: dict) -> bool:
     return by == "camera"
 
 
+def stands_in(cfg: dict) -> bool:
+    """A setup from the start window that runs simulated: a line that nobody has entered yet is taken as if it were there. Only while the
+    program runs, never in the settings, so that it cannot get into a rig file or a profile and from there to real hardware."""
+    return bool(cfg.get("_simulate")) and bool((cfg.get("rig") or {}).get("made_in_pyris"))
+
+
+def exposure_inputs(cfg: dict) -> list[str]:
+    """Counter input terminal of each camera's exposure output ('' = not wired)."""
+    ins = list(cfg["board"].get("camera_exposure_in") or [])
+    if stands_in(cfg) and camera_timed(cfg):
+        ins = [ins[i] if i < len(ins) and ins[i] else "a simulated input" for i in range(len(cfg["cameras"]))]
+    return [str(ins[i]).strip() if i < len(ins) and ins[i] else "" for i in range(len(cfg["cameras"]))]
+
+
 def has_opto(cfg: dict) -> bool:
     """Laser and galvos are on this rig, whoever controls them."""
     return bool(cfg["hardware"].get("opto", True))
@@ -330,7 +344,13 @@ def read_rig(path: Path) -> dict:
     for p in (whole_setup(path), path):
         if p is not None:
             data = _merge(_merge(data, read_yaml(p)), read_yaml(private_file(p)))
-    cfg = _merge(defaults((data.get("rig") or {}).get("engine", "widefield")), data)
+    rig = data.get("rig") or {}
+    base = defaults(rig.get("engine", "widefield"))
+    if rig.get("made_in_pyris"):  # newrig.py: a line that nobody has entered is empty, also one that a later version of the program adds
+        from ..drivers.catalogue import blank
+        base = complete(copy.deepcopy(base))
+        blank(base)
+    cfg = _merge(base, data)
     if path.name == "rig.yaml":
         if "optics_file" not in data:
             cfg["optics_file"] = _short(path.with_name("optics.yaml"))

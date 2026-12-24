@@ -125,6 +125,24 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 
 ## Adding a setup
 
+**In the start window:** choose the user, press Next, then New setup beside the list of setups.
+
+1. Choose what it does (widefield, two-photon, ...), a short name and a title.
+2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
+   another wavelength and enter it.
+3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
+4. Save. The setup is in the list at once, with simulated devices.
+
+- **A line that nobody has entered is empty** and pyRIS does not use it. It is never filled with a line of another setup.
+- **The hardware is used** once everything needed is entered and somebody has ticked in Change setup that it was checked at the setup. After a
+  change of a device or line it has to be ticked again.
+- **Saved as** `rigs/<short name>/rig.yaml` and `TODO.md`, on this computer only. Commit the folder and open a pull request to give it to the lab.
+- **The name of the computer** goes into the clone of the [private settings](#private-settings), never into the setup. Commit it there.
+- **User profiles** made before a line was entered take it over, except where the user has set something else.
+- Only setups made in this window can be changed there. pyRIS writes their `rig.yaml` anew, so comments in it are lost.
+
+**By hand:**
+
 - **New setup:** make a folder in `rigs/` with `rig.yaml` and `TODO.md`. With `ready: false` it only runs simulated, so outputs whose wiring
   nobody has entered are never switched.
 - **Several setups on one computer** (rig1-wf-1c-4x): make a folder for each in the setup's folder, `A/rig.yaml` and so on, that says only
