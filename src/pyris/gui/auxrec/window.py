@@ -16,7 +16,7 @@ from labstyle import SIZE, icon, plot_pen, set_kind
 from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
-from ...engine.sampling import SHORT_US, what_to_know
+from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen
@@ -35,17 +35,19 @@ RATE = ("analog_in", "sample_rate_hz")
 
 
 class RateTip(LimitTip):
-    """Below the rate of the recorder in the settings, while it is above 10,000 Hz: what to know there, worked out for the board and its channels."""
+    """In the settings of the recorder: the highest rate, in the words above the field of the rate, and below the fields what to know above
+    10,000 Hz. Both are worked out for the connected board and the channels that are read."""
 
     def __init__(self, engine, field):
         super().__init__()
-        self.engine, self.rate = engine, field.widget
+        self.engine, self.field, self.rate = engine, field, field.widget
         self.rate.valueChanged.connect(self.work_out)
 
     def work_out(self, *_) -> None:
         """Again whenever the page is opened: the board may have been connected since."""
-        hz, limits = self.rate.value(), getattr(self.engine.device, "limits", None)
-        self.set(what_to_know(len(self.engine.cfg["channels"]), hz, limits) if hz > 1e6 / SHORT_US else ())
+        hz, limits, n = self.rate.value(), self.engine.limits, len(self.engine.cfg["channels"])
+        self.field.say(self.field.label + (f" (up to {whole(limits.fastest(n))} with {n_channels(n)})" if limits else ""))
+        self.set(what_to_know(n, hz, limits) if hz > 1e6 / SHORT_US or self.engine.rate_problem(n, hz) else ())
 
 
 def sections(cfg: dict) -> list[tuple]:
@@ -105,7 +107,7 @@ class AuxRecWindow(BaseWindow):
         self.stim.parts_made.connect(self.detach.restore)
         parts = self._sections()
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
-        self.settings = SettingsPage(engine, sections=parts, check=engine.check, parts={"Board": self.rate_tip})
+        self.settings = SettingsPage(engine, sections=parts, check=self._check, parts={"Board": self.rate_tip})
         for changed in (self.settings.nav.currentRowChanged, self.nav.currentRowChanged):
             changed.connect(self.rate_tip.work_out)
         for w in (page, self.stim, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
@@ -215,6 +217,13 @@ class AuxRecWindow(BaseWindow):
             line = p.plot(pen=plot_pen(k), skipFiniteCheck=True)
             line.setDownsampling(auto=True, method="peak")
             self.lines.append((p, line))
+
+    def _check(self, cfg: dict) -> None:
+        """Of the settings, before they are saved. What another board can do is only known once it is connected."""
+        self.engine.check(cfg)
+        same = all(cfg[a].get(b) == self.cfg[a].get(b) for a, b in (("hardware", "analog_in"), ("analog_in", "device")))
+        if same and (problem := self.engine.rate_problem(len(self.cfg["channels"]), float(cfg["analog_in"]["sample_rate_hz"]))):
+            raise ValueError(problem)
 
     def _channels_changed(self, sections: dict | None):
         """The engine uses other channels now. sections: what was saved of them, None if that failed."""

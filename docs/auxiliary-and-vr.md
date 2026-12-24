@@ -32,8 +32,11 @@ run on the same computer or on another one.
     new name. A new name stays in your list.
   - The trigger channel is always saved and keeps its name in the file (`shutter`), because the analysis programs look for it.
   - The table, the trigger and your own names are in the user profile that is open, or in `settings.yaml` of the setup if there is none.
-- **Sampling rate:** in Settings, *Board*. Above 10,000 Hz per channel a tip works out for your board and channels what that means: the fastest possible rate, the time between two
-  inputs, crosstalk, and the size of the file.
+- **Sampling rate:** in Settings, *Board*. The highest rate that the connected board can give is above this field, and below the table of the Channels page, where it follows the
+  table while you add and remove channels. Most boards read their inputs one after the other, so it is shared by all channels in the table, also by those that are neither shown nor saved. A
+  rate or a channel that is too much for the board is refused, and everything stays as it was.
+  - Above 10,000 Hz per channel a tip works out what that means for your board and channels: the time between two inputs, crosstalk, and the size of the file.
+  - Above 2,000 Hz the Record page draws the lowest and the highest value of each millisecond. The file has every sample.
 
 - **Stimulation:** the page *Stim* gives the pulses for ECT, TMS, opto and so on, started by the start trigger: see [Stimulation](stimulation.md).
 

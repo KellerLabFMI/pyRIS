@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 SHORT_US = 100.0  # below this it is said
@@ -18,6 +19,21 @@ class InputLimits:
     def fastest(self, inputs: int) -> float:
         """For each of so many inputs."""
         return self.one_hz if self.at_once or inputs < 2 else min(self.one_hz, self.all_hz / inputs)
+
+    def problem(self, inputs: int, hz: float) -> str:
+        """Why so many inputs cannot be read that fast, or an empty text."""
+        top = self.fastest(inputs)
+        return "" if hz <= top * 1.0001 else (f"{hz:,.0f} Hz are too fast for {n_channels(inputs)}: {self.name} gives at most {whole(top)} for each. "
+                                              "Record fewer channels, or at a lower rate.")
+
+
+def n_channels(n: int) -> str:
+    return f"{n} channel{'s' * (n != 1)}"
+
+
+def whole(hz: float) -> str:
+    """Rounded down, so that this rate can be entered: 142,857 Hz"""
+    return f"{math.floor(hz + 1e-6):,} Hz"
 
 
 def _n(value: float) -> str:

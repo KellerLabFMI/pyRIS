@@ -301,3 +301,50 @@ def test_the_row_that_is_being_changed_is_the_one_to_remove(window):
     QtWidgets.QApplication.sendEvent(page.table.cellWidget(1, 1).tick, QtGui.QFocusEvent(QtCore.QEvent.Type.FocusIn))
     page._remove()
     assert page.table.rowCount() == 1 and page._text(0, 2) == "shutter"
+
+
+def test_the_highest_rate_follows_the_channels_in_the_table(window, tmp_path):
+    from pyris.engine.sampling import InputLimits
+    w, page = window, window.pages.widget(PAGES.index("Channels"))
+    w.until(lambda: w.engine.listening)
+    w.engine.device.limits = InputLimits("NI board", 2e6, 1e6)
+    w.nav.setCurrentRow(PAGES.index("Channels"))
+    n = page.table.rowCount()
+
+    def words():
+        w.until(lambda: True)
+        return page.fastest._label.text()
+    assert f"with {n} channels: {int(1e6 / n):,} Hz for each" in words()
+    page._add()  # before Apply, and whether it is saved or shown does not matter
+    page.table.cellWidget(n, 0).tick.setChecked(False)
+    page.table.cellWidget(n, 1).tick.setChecked(False)
+    assert f"with {n + 1} channels: {int(1e6 / (n + 1)):,} Hz" in words()
+    page.table.selectRow(n)
+    page._remove()
+    assert f"with {n} channels" in words()
+    # a board that cannot do what is set
+    w.engine.device.limits = InputLimits("NI board", 2e4, w.engine.rate * (n + 0.5))
+    page.table.cellWidget(0, 0).tick.setFocus()
+    page._add({"name": "one more", "input": "ai30"})
+    assert "too fast" in words()
+    before = [c["name"] for c in w.engine.cfg["channels"]]
+    page.apply()
+    assert "too fast" in page.msg.text() and before == [c["name"] for c in w.engine.cfg["channels"]] and w.engine.listening
+
+
+def test_the_highest_rate_is_beside_the_sampling_rate(window, tmp_path):
+    from pyris.engine.sampling import InputLimits
+    w = window
+    w.until(lambda: w.engine.listening)
+    w.engine.device.limits = InputLimits("NI board", 2e6, 1e6)
+    w.nav.setCurrentRow(PAGES.index("Settings"))
+    w.settings.nav.setCurrentRow([s[0] for s in w.settings.sections].index("Board"))
+    n = len(w.engine.cfg["channels"])
+    label = w.rate_tip.field.box.layout().itemAt(0).widget()
+    assert f"up to {int(1e6 / n):,} Hz with {n} channels" in label.toolTip() + label.text()
+    w.rate_tip.rate.setValue(1e6 / n + 1000)
+    w.settings.apply()
+    assert "too fast" in w.settings.msg.text() and "_pending" not in w.engine.cfg
+    w.rate_tip.rate.setValue(1000 + w.rate_tip.rate.value() // 100)
+    w.settings.apply()
+    assert "Restart" in w.settings.msg.text()

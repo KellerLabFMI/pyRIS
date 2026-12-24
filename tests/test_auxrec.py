@@ -493,3 +493,18 @@ def test_inputs_depend_on_the_board_and_its_wiring():
     assert input_problem("ai8", differential, "NI board", "DIFF") == \
         "NI board has no input ai8 with differential wiring. It has ai0 to ai7, ai16 to ai23."
     assert not input_problem("ai40") and input_problem("ai05") and input_problem("ao1")  # without a board: only the form
+
+
+def test_a_pulse_of_one_sample_is_shown_at_a_high_rate():
+    import threading
+    import types
+
+    from pyris.engine.auxrec import engine as m
+    e = types.SimpleNamespace(_lock=threading.RLock(), _bin=100, _shown_rate=2000.0, _rest=np.zeros((0, 2)), _ring=np.full((120000, 2), np.nan), _at=0, cfg={"channels": [1, 2]})
+    v = np.zeros((100000, 2))
+    v[43210, 1], v[70001, 1] = 5.0, -3.0
+    for i in range(0, len(v), 777):  # blocks that do not fit the bins
+        m.AuxRecEngine._show(e, v[i:i + 777])
+    t, shown = m.AuxRecEngine.latest(e, 10)
+    assert len(t) == 2000 and t[-1] == 0 and shown[:, 0].max() == 0
+    assert t[shown[:, 1] == 5.0] == pytest.approx(0.4321 - 1, abs=0.002) and t[shown[:, 1] == -3.0] == pytest.approx(0.70001 - 1, abs=0.002)

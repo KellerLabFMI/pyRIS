@@ -19,6 +19,7 @@ this list is done.
 - [ ] The same shutter signal recorded by AuxRec and by pyRIS: same channels, same values in volts, 1 s before and after
 - [ ] The stack ID is that of the leader, for several recordings in a row, and for one with several files
 - [ ] Leader not reachable (network cable out): the recording is kept as `aux_...`, with a message
+- [ ] Channels page: is the highest sampling rate that of the board's data sheet, divided by the number of channels?
 - [ ] callioPY and calliope read the files (`load_lvd`, `parse_ach`, `load_exp`)
 
 **Stimulation (Stim page)**

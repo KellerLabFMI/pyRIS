@@ -131,6 +131,10 @@ class _Field:
         self.box = self.widget if self.kind in ("bool", "not") else theme.form_field(self.label, self.widget)
         return self.box
 
+    def say(self, label: str) -> None:
+        """Other words above it, for what is only known while the program runs. Of a field with a label above, once it is on its page."""
+        self.box.layout().itemAt(0).widget().setText(label)
+
 
 def _sections(cfg):
     """(name, top-level keys saved, note, [fields] or a custom builder name)."""

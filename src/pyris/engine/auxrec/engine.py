@@ -43,6 +43,7 @@ from .stim import AuxStim
 
 FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording (pyRIS makes a gap of 10 ms)
 SHOWN_S = 60.0  # kept for the display
+SHOWN_HZ = 2000.0  # and at most about so many values per second: drawing must not hold up the reading
 
 
 class _File:
@@ -104,6 +105,7 @@ class AuxRecEngine(StartsUp):
         self._saves_to = self.folder()
         self._lock = threading.Lock()
         self._ring = np.zeros((0, len(cfg["channels"])))
+        self._shown_rate = 1.0
         self._at = 0  # samples since the start of listening
         self._halt = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -209,7 +211,10 @@ class AuxRecEngine(StartsUp):
         self.follower.restart()
         self.stim.listen()
         with self._lock:
-            self._ring = np.full((max(1, round(rate * SHOWN_S)), len(self.cfg["channels"])), np.nan)
+            self._bin = max(1, round(2 * rate / SHOWN_HZ))
+            self._shown_rate = 2 * rate / self._bin if self._bin > 1 else rate
+            self._rest = np.zeros((0, len(self.cfg["channels"])))
+            self._ring = np.full((max(1, round(self._shown_rate * SHOWN_S)), len(self.cfg["channels"])), np.nan)
             self._at = 0
         self._halt = halt = threading.Event()
         blocks: queue.Queue = queue.Queue(maxsize=max(10, round(self.QUEUE_S * rate / self.device.block)))
@@ -242,6 +247,8 @@ class AuxRecEngine(StartsUp):
         for c in channels:
             if problem := self.input_problem(str(c["input"])):
                 raise ValueError(f"{c['name']}: {problem}")
+        if problem := self.rate_problem(len(channels)):
+            raise ValueError(problem)
         listened = self.listening
         self.stop()
         for t in self._threads:
@@ -264,6 +271,15 @@ class AuxRecEngine(StartsUp):
     def input_problem(self, name: str) -> str:
         """Why the board has no such input, or an empty text. Without a board only the form of the name is looked at."""
         return self.device.input_problem(name) if self.device is not None else input_problem(name)
+
+    @property
+    def limits(self):
+        """What the connected board can do at its inputs (sampling.InputLimits), or None."""
+        return getattr(self.device, "limits", None)
+
+    def rate_problem(self, channels: int, hz: float | None = None) -> str:
+        """Why the board cannot read so many channels at this rate (none given: that of the settings), or an empty text."""
+        return self.limits.problem(channels, hz or float(self.cfg["analog_in"]["sample_rate_hz"])) if self.limits else ""
 
     def _sample(self, sections: dict) -> None:
         self.cfg.update(sections)
@@ -378,6 +394,13 @@ class AuxRecEngine(StartsUp):
                 self._msg(f"Not listening any more: {reason}", "ERROR")
 
     def _show(self, block):
+        """At a high rate only the lowest and the highest value of each short time is kept, so that no pulse is missed."""
+        if self._bin > 1:
+            block = np.concatenate([self._rest, block])
+            whole = len(block) // self._bin * self._bin
+            self._rest = block[whole:].copy()
+            bins = block[:whole].reshape(-1, self._bin, block.shape[1])
+            block = np.stack([bins.min(axis=1), bins.max(axis=1)], axis=1).reshape(-1, block.shape[1])
         n = len(self._ring)
         block = block[-n:]
         with self._lock:
@@ -388,11 +411,11 @@ class AuxRecEngine(StartsUp):
     def latest(self, seconds: float) -> tuple[np.ndarray, np.ndarray]:
         """(time in s, 0 is now; volts [samples x channels]): a copy for the display."""
         with self._lock:
-            n = min(len(self._ring), self._at, round(seconds * self.rate))
+            n = min(len(self._ring), self._at, round(seconds * self._shown_rate))
             if n <= 0:
                 return np.zeros(0), np.zeros((0, len(self.cfg["channels"])))
             v = self._ring[(self._at - n + np.arange(n)) % len(self._ring)]
-        return (np.arange(n) - n + 1) / self.rate, v
+        return (np.arange(n) - n + 1) / self._shown_rate, v
 
     @property
     def rate(self) -> float:
