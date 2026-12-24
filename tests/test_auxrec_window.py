@@ -253,7 +253,7 @@ def test_a_field_is_opened_with_the_pencil_beside_it(window):
     from PySide6 import QtCore, QtTest, QtWidgets
     w, page = window, window.pages.widget(PAGES.index("Channels"))
     w.until(lambda: w.engine.listening)
-    w.nav.setCurrentRow(1)
+    w.nav.setCurrentRow(PAGES.index("Channels"))
     table = page.table
 
     def press(r, c, on_pencil=True):
