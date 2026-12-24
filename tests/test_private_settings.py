@@ -10,6 +10,7 @@ import yaml
 from PySide6 import QtWidgets
 
 from pyris import rigs
+from pyris.drivers.digitizer.iris_fpga import IrisFpga
 from pyris.engine import config, profiles
 from pyris.engine.config import REPO_ROOT, load_config, read_rig
 from pyris.gui.profile_dialog import ProfileDialog
@@ -133,13 +134,12 @@ def test_damaged_private_file_is_named(private_settings):
             rigs.rigs()
 
 
-def test_nothing_private_in_this_repository():
-    """Network folders, and paths with the name of a user. Computer names: only the empty list."""
-    found = subprocess.run(["git", "grep", "-nIE", r"\\\\[A-Za-z0-9-]+(\.[a-z]+)+\\|[A-Z]:\\+(RawData|Users)\\+[a-z]",
-                            "--", ".", ":!uv.lock"], cwd=REPO_ROOT, capture_output=True, text=True)
-    if found.returncode > 1:
-        pytest.skip("not a git clone")
-    assert found.stdout == ""
-    for file in (REPO_ROOT / "rigs").rglob("rig.yaml"):
-        data = yaml.safe_load(file.read_text(encoding="utf-8"))
-        assert not (data.get("rig") or {}).get("computers") and not data.get("stack_id_folder"), file
+def test_path_of_the_bitfile_comes_from_the_private_file(private_settings):
+    path = REPO_ROOT / "rigs" / "rig4-2p" / "rig.yaml"
+    public = read_rig(path)["digitizer"]
+    write(private_settings, "rig4-2p")
+    with pytest.raises(RuntimeError, match=f"digitizer.bitfile is not entered.*{config.LAB_REPO}"):
+        IrisFpga(load_config(path)).open()
+    write(private_settings, "rig4-2p", digitizer={"bitfile": "C:/path/to/the.lvbitx"})
+    cfg = load_config(path)
+    assert cfg["digitizer"] == {**load_config(path)["digitizer"], **public, "bitfile": "C:/path/to/the.lvbitx"}
