@@ -1,5 +1,6 @@
 # Stimulation laser of the fiber photometry setup. Its COM port is found by itself, unless laser.com_port names one.
 name: Coherent OBIS 473 nm
+what: "Laser for optogenetic stimulation, 473 nm; pyRIS sets its power over USB"
 kind: laser
 driver: obis
 match: '473'  # must be in its answer to *IDN?
