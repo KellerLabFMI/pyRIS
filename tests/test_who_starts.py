@@ -228,6 +228,7 @@ def test_the_choice_on_the_auxiliary_computer(start, tmp_path):  # noqa: F811
     w.until(lambda: guest.engine.now.get("seconds", 0) > 0.3 and guest.rec_btn.text() == "End recording")
     guest.rec_btn.click()
     w.until(lambda: guest.engine.recordings and guest.engine.state == "live")
+    assert list((tmp_path / "records").rglob("*_EEG_ephys.json"))  # in the folder of the ePhys setup: the auxiliary recorder has none for details
     guest.who.setCurrentIndex(0)
     guest.who.activated.emit(0)
     w.until(lambda: guest.engine.listening and guest.rec_btn.text() == "Record alone" and not guest.trigger_state.isHidden())

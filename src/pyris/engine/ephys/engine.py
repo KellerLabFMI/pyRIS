@@ -141,8 +141,8 @@ class EphysEngine(StartsUp):
         self.starting, self.listening, self._ending = True, False, False
         self.now: dict = {}  # what the core has told last
         self.current = ""  # base name of the running recording
-        if host:
-            cfg["records_folder"] = str(host.records())
+        if host and (records := host.records()):
+            cfg["records_folder"] = str(records)
         self.simulated = cfg["_simulated"] = drivers.is_simulated(cfg, kind(cfg))
         self.per_bit, self.rate, self.digital = np.ones(len(cfg["channels"])), float(board(cfg)["sample_rate_hz"]), 0
         self.about: dict = {}  # what a board for electrodes has found and set
