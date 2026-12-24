@@ -8,7 +8,7 @@ import pytest
 
 from pyris import drivers, rigs
 from pyris.engine.config import load_config
-from pyris.engine.playback import BinMovie, Region, find_recordings
+from pyris.engine.playback import BinMovie, find_recordings
 from pyris.engine.twophoton.acquisition import depths, plan_acquisition
 from pyris.engine.twophoton.binfile import BinReader, BinWriter, ini_values, read_ini, write_ini
 from pyris.engine.twophoton.devices import WORLD, check_power, turn_lines

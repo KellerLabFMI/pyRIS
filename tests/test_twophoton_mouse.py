@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import yaml
 from test_mousefolder import iris_list
-from test_twophoton_engine import about, e_folder, light, make
+from test_twophoton_engine import about, light, make
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 

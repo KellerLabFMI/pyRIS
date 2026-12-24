@@ -64,8 +64,10 @@ class StageMap:
         write_text(self.path, yaml.safe_dump(self.to_dict(), sort_keys=False, allow_unicode=True))
 
     def to_dict(self) -> dict:
-        locations = [{**{k: v for k, v in asdict(x).items() if k != "kept"}, **({"kept": {"file": str(x.kept["file"])}} if x.kept.get("file") else {})}
-                     for x in self.locations]
+        locations = [{k: v for k, v in asdict(x).items() if k != "kept"} for x in self.locations]
+        for d, x in zip(locations, self.locations):
+            if x.kept.get("file"):
+                d["kept"] = {"file": str(x.kept["file"]), "turned": float(x.kept.get("turned", 0.0))}
         return {"origin": dict(self.origin), "locations": locations,
                 "kept_z": self.kept_z, "zero_z": self.zero_z, "calibration": dict(self.calibration)}
 

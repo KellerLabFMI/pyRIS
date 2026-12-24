@@ -121,7 +121,7 @@ def test_locations_without_a_mouse_have_images_too(twophoton_window):  # noqa: F
     data = json.loads(open(place.kept["file"], encoding="utf-8").read())
     assert data["rois"] == [] and p.place() is place and e.reference["place"] is place and set(e.reference["images"]) == {"ch525", "ch610"}
     saved = type(e.map).load(e.map.path).locations
-    assert [x.kept for x in saved] == [{}, {"file": place.kept["file"]}]
+    assert [x.kept for x in saved] == [{}, {"file": place.kept["file"], "turned": 0.0}]
     p.update_state()
     assert p.save.text() == "New image"
     # the list

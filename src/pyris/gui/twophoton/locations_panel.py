@@ -124,6 +124,7 @@ class LocationsPanel(theme.Panel):
                               "The stage moves in fine z during this and returns. Starts Live if it is off.")
         self.check.setChecked(bool(engine.cfg["display"]["check_after_go_to"]))
         self.check.toggled.connect(lambda on: engine.cfg["display"].update(check_after_go_to=on))
+        self.check.setMinimumHeight(self.go.sizeHint().height())  # its text beside theirs
         v.addLayout(theme.side_by_side((self.go, 1), (self.go_z, 1), (self.check, 0)))
         self.delete = QtWidgets.QPushButton()
         self.delete.setIcon(icon("trash"))
