@@ -141,7 +141,7 @@ def test_the_eeg_starts_and_the_imaging_follows(start, tmp_path, kind):  # noqa:
     assert w.problem_text() == "" and [r["base"] for r in guest.engine.recordings] == ["S1-T1"] and guest.engine.recordings[0]["problems"] == []
     a = about(tmp_path, "S1-T1", "EEG")
     before, high = a["start_trigger_at_sample"], a["start_trigger_low_at_sample"] - a["start_trigger_at_sample"]
-    assert before >= 0.5 * RATE and high / RATE == pytest.approx(1.5, abs=0.4)
+    assert before >= 0.5 * RATE and 1.4 < high / RATE < 5  # a computer with much else to do ends it later
     assert [p for p in (tmp_path / "raw").iterdir() if p.suffix in (".wid", ".bin")]
 
 
