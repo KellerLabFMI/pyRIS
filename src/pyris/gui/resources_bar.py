@@ -34,14 +34,10 @@ def in_all(text: str) -> str:
     return GAP * (len(text) - len(number)) + f"({number})"
 
 
-def red_if(on: bool, text: str) -> str:
-    return theme.alarm(text) if on else text
-
-
 def drive_name(folder: str) -> str:
     """"D:", or the name of the share for a network folder."""
     drive = PureWindowsPath(folder).drive
-    return drive.rstrip("\\").rsplit("\\", 1)[-1] or folder
+    return drive.upper() if len(drive) == 2 else drive.rstrip("\\").rsplit("\\", 1)[-1] or folder
 
 
 def drives_of(free: dict) -> dict:
@@ -56,44 +52,40 @@ def drives_of(free: dict) -> dict:
     return drives
 
 
-def by_drive(cells) -> str:
-    """cells: (name of the drive, value, red). More than one: two rows, and a second column from the third on."""
-    if len(cells) == 1:
-        return red_if(cells[0][2], cells[0][1])
-    rows = ["", ""]
-    for c in range(0, len(cells), 2):
-        column = [(name if len(name) <= 8 else name[:7] + "…", value, red) for name, value, red in cells[c:c + 2]]
-        wide = [max(len(cell[k]) for cell in column) for k in (0, 1)]
-        for row, (name, value, red) in enumerate(column):
-            rows[row] += 2 * GAP * (c > 0) + red_if(red, escape(f"{name:{GAP}<{wide[0]}} {value:{GAP}>{wide[1]}}"))
-    return "<br>".join(rows)
-
-
-def words(use: Use | None, folders) -> list[tuple[str, str, str]]:
-    """(name, value as rich text, line of the tooltip) of each."""
+def cells(use: Use | None, folders) -> dict[str, list[tuple[str, bool, str]]]:
+    """name: [(value, red, tooltip)]. Of the disks one for each drive. A drive says its name only in the tooltip, and when it is red."""
     if use is None:
-        return [(name, "–", "") for name in ("CPU", "RAM", *(["Disk write", "Disk free"] if folders else []))]
-    out = [("CPU", red_if(use.cpu >= ALARM, f"{percent(use.cpu_own)} {in_all(percent(use.cpu))}"),
-            f"CPU: {percent(use.cpu_own).strip(GAP)} by pyRIS, {percent(use.cpu).strip(GAP)} in all, of all {use.cores} cores together"),
-           ("RAM", red_if(use.ram[0] >= ALARM * use.ram[1], f"{percent(use.ram_own / use.ram[1])} {in_all(percent(use.ram[0] / use.ram[1]))}"),
-            f"RAM: {gb(use.ram_own)} by pyRIS, {gb(use.ram[0])} in all, of {gb(use.ram[1])}")]
-    if folders:
-        free = {f: use.free.get(f) for f in dict.fromkeys(map(str, folders))}
-        drives, busy = drives_of(free), use.drives
-        out.append(("Disk write", by_drive([(name, f"{speed(busy[d][2])} MB/s" if d in busy else "–", d in busy and busy[d][0] >= ALARM)
-                                            for d, (name, _) in drives.items()]),
-                    "\n".join(f"Drive {d} {speed(wrote).strip(GAP)} MB/s written and {speed(got).strip(GAP)} MB/s read by all programs, "
-                              f"busy {percent(share).strip(GAP)} of the time" for d, (share, got, wrote) in sorted(busy.items()))
-                    or "Disk write: not known for this kind of drive"))
-        out.append(("Disk free", by_drive([(name, "–" if space is None else f"{space[0] / 1e9:,.0f} GB",
-                                            space is None or 1 - space[0] / space[1] >= ALARM) for name, space in drives.values()]),
-                    "\n".join(f"Free for recordings in {f}: " + ("cannot be reached" if v is None else f"{v[0] / 1e9:,.0f} of {v[1] / 1e9:,.0f} GB")
-                              for f, v in free.items())))
+        return {name: [("–", False, "")] for name in ("CPU", "RAM", *(["Disk write", "Disk free"] if folders else []))}
+    out = {"CPU": [(f"{percent(use.cpu_own)} {in_all(percent(use.cpu))}", use.cpu >= ALARM,
+                    f"CPU: {percent(use.cpu_own).strip(GAP)} by pyRIS, {percent(use.cpu).strip(GAP)} in all, of all {use.cores} cores together")],
+           "RAM": [(f"{percent(use.ram_own / use.ram[1])} {in_all(percent(use.ram[0] / use.ram[1]))}", use.ram[0] >= ALARM * use.ram[1],
+                    f"RAM: {gb(use.ram_own)} by pyRIS, {gb(use.ram[0])} in all, of {gb(use.ram[1])}")]}
+    if not folders:
+        return out
+    out["Disk write"], out["Disk free"] = [], []
+    free = {f: use.free.get(f) for f in dict.fromkeys(map(str, folders))}
+    for d, (name, space) in drives_of(free).items():
+        here = name if len(name) <= 8 else name[:7] + "…"
+        if d in use.drives:
+            busy, got, wrote = use.drives[d]
+            red = busy >= ALARM
+            out["Disk write"].append((f"{here} {speed(wrote).strip(GAP)} MB/s" if red else f"{speed(wrote)} MB/s", red,
+                                      f"Disk {name} {speed(wrote).strip(GAP)} MB/s written and {speed(got).strip(GAP)} MB/s read by all programs, "
+                                      f"busy {percent(busy).strip(GAP)} of the time"))
+        else:
+            out["Disk write"].append(("–", False, f"Disk {name} write speed not known for this kind of drive"))
+        saves = "\n".join(f"Recordings go to {f}" for f in free if (PureWindowsPath(f).drive.upper() or f) == d)
+        if space is None:
+            out["Disk free"].append((f"{here} –", True, f"Disk {name} cannot be reached\n{saves}"))
+        else:
+            full = 1 - space[0] / space[1]
+            out["Disk free"].append((f"{here + ' ' if full >= ALARM else ''}{space[0] / 1e9:,.0f} GB", full >= ALARM,
+                                     f"Disk {name} {space[0] / 1e9:,.0f} of {space[1] / 1e9:,.0f} GB free, {percent(full).strip(GAP)} full\n{saves}"))
     return out
 
 
 class ResourcesBar(QtWidgets.QWidget):
-    """folders(): where the recordings go now. A value that has no room is left out, from the right; the tooltip has all."""
+    """folders(): where the recordings go now. What has no room is left out, from the right; the tooltip beside the values has all."""
 
     PARTS = (("CPU", "RAM"), ("Disk write",), ("Disk free",))  # what stands in one part is one above the other
 
@@ -105,18 +97,24 @@ class ResourcesBar(QtWidgets.QWidget):
         lay.setSpacing(SIZE["padding"])
         lay.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetNoConstraint)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Preferred)
-        self.parts, self.values, self._wanted = {}, {}, []
+        self.parts, self.values, self._wanted, self._alone = {}, {}, [], {}
         for names in self.PARTS:
             part = QtWidgets.QWidget()
             grid = QtWidgets.QGridLayout(part)
             grid.setContentsMargins(0, 0, 0, 0)
-            grid.setHorizontalSpacing(5)
+            grid.setHorizontalSpacing(SIZE["padding"])
             grid.setVerticalSpacing(0)
+            alone = len(names) == 1
             for row, name in enumerate(names):
-                grid.addWidget(theme.label(name), row, 0)
-                self.values[name] = theme.label("–", "numbers")
-                self.values[name].setTextFormat(QtCore.Qt.TextFormat.RichText)
-                grid.addWidget(self.values[name], row, 1)
+                grid.addWidget(theme.label(name), row, 0, 2 if alone else 1, 1)
+                self.values[name] = []
+                for i in range(4 if alone else 1):  # two rows, then a second column
+                    value = theme.label("", "numbers")
+                    value.setTextFormat(QtCore.Qt.TextFormat.RichText)
+                    value.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+                    value.setVisible(False)
+                    grid.addWidget(value, row + i % 2, 1 + i // 2)
+                    self.values[name].append(value)
             lay.addWidget(part)
             self.parts[names] = part
         lay.addStretch(1)
@@ -132,17 +130,25 @@ class ResourcesBar(QtWidgets.QWidget):
         self.show_use(WATCHER.use(folders), folders)
 
     def show_use(self, use: Use | None, folders) -> None:
-        shown = words(use, folders)
-        for name, value, _ in shown:
-            if self.values[name].text() != value:
-                self.values[name].setText(value)
-        lines = [line for *_, line in shown if line]
+        shown = cells(use, folders)
+        for name, values in self.values.items():
+            alone = len(shown.get(name, ())) == 1
+            if len(values) > 1 and alone != self._alone.get(name):  # one number stands in the middle of the two rows
+                self._alone[name] = alone
+                values[0].parentWidget().layout().addWidget(values[0], 0, 1, 2 if alone else 1, 1)
+            for i, value in enumerate(values):
+                text, red, tip = shown[name][i] if i < len(shown.get(name, ())) else ("", False, "")
+                text = theme.alarm(escape(text)) if red else escape(text)
+                if value.text() != text:
+                    value.setText(text)
+                value.setVisible(bool(text))
+                value.setToolTip(f"{tip}\nRed: 90 % or more" if red and "cannot" not in tip else tip)
         self.setToolTip("\n".join([
             "The part of pyRIS, in brackets the whole computer"
-            + (f". pyRIS runs as {use.processes} processes" if use and use.processes > 1 else ""), *lines,
-            "Red: 90 % or more in all, a drive that is busy or full to that extent, or one that cannot be reached."]) if lines else "No values yet")
-        there = {name for name, *_ in shown}
-        self._wanted = [names for names in self.PARTS if there.issuperset(names)]
+            + (f". pyRIS runs as {use.processes} processes" if use.processes > 1 else ""),
+            *(tip for of_one in shown.values() for *_, tip in of_one),
+            "Red: 90 % or more in all, a disk that is busy or full to that extent, or one that cannot be reached."]) if use else "No values yet")
+        self._wanted = [names for names in self.PARTS if shown.keys() >= set(names)]
         self._fit()
         self.updateGeometry()
 

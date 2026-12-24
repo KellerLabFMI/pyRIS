@@ -257,8 +257,8 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   On the right how busy the computer is: CPU and RAM in %, each for pyRIS and in brackets for the whole computer,
   MB/s that all programs together write to the drive of the save folder, and the space left there. Drives of cameras with
   folders of their own stand in two rows, from the third on in two columns, at most four. A value turns red at 90 % of the whole
-  computer, a drive when it is 90 % full or busy, or cannot be reached. Rest the mouse on it
-  for more. CPU is of all cores together, as in the Task Manager under Details.
+  computer, a drive when it is 90 % full or busy, or cannot be reached; then its name stands before it. Rest the mouse on a number to see
+  which drive it is, and more. CPU is of all cores together, as in the Task Manager under Details.
 - **Problem strip**: every error and every data problem (lost frames, a refused start, a device
   error, settings that could not be saved) appears here in red and stays until you press Acknowledge. Red always means that
   data are at risk.

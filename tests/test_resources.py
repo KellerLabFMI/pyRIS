@@ -135,54 +135,72 @@ def app():
 USE = Use(0.23, 0.08, 16, (13 * GB, 32 * GB), 2 * GB, 4, {"D:": (0.35, 0, 412e6)}, {})
 
 
+def _shown(use, *folders):
+    """{name: [value, with ! before it if it is red]}"""
+    from pyris.gui.resources_bar import GAP, cells
+    return {n: ["!" * red + v.replace(GAP, "") for v, red, _ in of_one] for n, of_one in cells(use, folders).items()}
+
+
 def test_pyris_in_the_open_and_the_whole_computer_in_brackets(app):
     from dataclasses import replace
-
-    from pyris.gui.resources_bar import GAP, words
-
-    def shown(use, *folders):
-        return {n: v.replace(GAP, "") for n, v, _ in words(use, folders)}
     use = replace(USE, free={"D:\\rec": (812 * GB, 2000 * GB)})
-    assert shown(use, "D:\\rec") == {"CPU": "8 % (23 %)", "RAM": "6 % (41 %)", "Disk write": "412 MB/s", "Disk free": "812 GB"}
-    assert [v for _, v, _ in words(None, [])] == ["–"] * 2
-    got = shown(use, "\\\\server\\gone")  # nobody knows how much is written there
-    assert got["Disk write"] == "–" and "–" in got["Disk free"]
+    assert _shown(use, "D:\\rec") == {"CPU": ["8 % (23 %)"], "RAM": ["6 % (41 %)"], "Disk write": ["412 MB/s"], "Disk free": ["812 GB"]}
+    assert _shown(None) == {"CPU": ["–"], "RAM": ["–"]}
+    got = _shown(use, "\\\\server\\gone")  # nobody knows how much is written there
+    assert got["Disk write"] == ["–"] and got["Disk free"] == ["!gone –"]
 
 
 def test_several_drives(app):
     from dataclasses import replace
 
-    from pyris.gui.resources_bar import GAP, words
-    d, e, f, g, n = (("D:\\a", (812 * GB, 2000 * GB)), ("E:\\b", (300 * GB, 2000 * GB)), ("F:\\c", (1200 * GB, 2000 * GB)),
-                     ("G:\\d", (45 * GB, 100 * GB)), ("\\\\server\\movies\\x", (5 * GB, 20 * GB)))
-
-    def rows(*folders, of="Disk free"):
-        use = replace(USE, free=dict(folders), drives={"D:": (0.35, 0, 412e6), "E:": (0.95, 0, 1234e6), "F:": (0, 0, 0), "G:": (0, 0, 7e6)})
-        return {n: v for n, v, _ in words(use, [f for f, _ in folders])}[of].replace(GAP, "_").split("<br>")
-    assert rows(d) == rows(d, ("d:\\other", d[1])) == ["812 GB"]  # two folders on one drive have the same space
-    assert rows(d, e) == ["D: 812 GB", "E: 300 GB"]
-    assert rows(d, e, f) == ["D: 812 GB__F: 1,200 GB", "E: 300 GB"]
-    assert rows(d, e, f, g) == ["D: 812 GB__F: 1,200 GB", "E: 300 GB__G: ___45 GB"]
-    assert rows(d, e, f, g, n) == ["D: 812 GB__G:____ 45 GB", "E: 300 GB__movies _5 GB"]  # the fullest four
-    first, second = rows(d, e, f, g, n, of="Disk write")
-    assert first == "D: __412 MB/s__G:____ ___7 MB/s" and "span" in second  # E: is busy nearly all the time
-    assert "E: 1,234 MB/s" in second and second.endswith("__movies ________–")
+    from pyris.gui.resources_bar import cells
+    spaces = {"D:\\a": (812 * GB, 2000 * GB), "d:\\other": (812 * GB, 2000 * GB), "E:\\b": (300 * GB, 2000 * GB), "F:\\c": (1200 * GB, 2000 * GB),
+              "G:\\d": (5 * GB, 100 * GB), "\\\\server\\movies\\x": (6 * GB, 20 * GB)}
+    use = replace(USE, free=spaces, drives={"D:": (0.35, 0, 412e6), "E:": (0.95, 0, 1234e6), "F:": (0, 0, 0), "G:": (0, 0, 7e6)})
+    folders = list(spaces)
+    assert _shown(use, *folders[:2])["Disk free"] == ["812 GB"]  # two folders on one drive have the same space
+    got = _shown(use, *folders[:5])
+    assert got["Disk free"] == ["812 GB", "300 GB", "1,200 GB", "!G: 5 GB"]  # its name only when it is red
+    assert got["Disk write"] == ["412 MB/s", "!E: 1,234 MB/s", "0 MB/s", "7 MB/s"]
+    assert _shown(use, *folders)["Disk free"] == ["812 GB", "300 GB", "!G: 5 GB", "6 GB"]  # the fullest four
+    tips = [tip for *_, tip in cells(use, folders[:5])["Disk free"]]
+    assert tips[0] == "Disk D: 812 of 2,000 GB free, 59 % full\nRecordings go to D:\\a\nRecordings go to d:\\other"
 
 
 def test_red_from_90_percent_on(app):
     from dataclasses import replace
 
-    from pyris.gui.resources_bar import words
-
-    def red(use):
-        return {n for n, v, _ in words(use, []) if "span" in v}
+    def red(use, *folders):
+        return {n for n, of_one in _shown(use, *folders).items() if any(v.startswith("!") for v in of_one)}
     assert red(USE) == set()
     assert red(replace(USE, cpu=0.895)) == {"CPU"} and red(replace(USE, cpu=0.89)) == set()
     assert red(replace(USE, ram=(90, 100))) == {"RAM"}
-    spaces = {"D:\\a": (100, 1000), "E:\\a": (110, 1000)}
-    first, second = words(replace(USE, free=spaces), spaces)[-1][1].split("<br>")
-    assert "span" in first and "span" not in second
-    assert "span" in words(USE, ["X:\\gone"])[-1][1]  # nothing can be saved there
+    assert red(replace(USE, free={"X:\\a": (100, 1000)}), "X:\\a") == {"Disk free"} and red(replace(USE, free={"X:\\a": (110, 1000)}), "X:\\a") == set()
+
+
+def test_each_number_has_its_place_and_its_tooltip(app, monkeypatch):
+    from dataclasses import replace
+
+    from pyris.gui import resources_bar
+    monkeypatch.setattr(resources_bar.WATCHER, "use", lambda folders=(): None)
+    bar = resources_bar.ResourcesBar(lambda: [])
+    bar._timer.stop()
+    spaces = {f"{d}:\\a": (free * GB, 1000 * GB) for d, free in zip("DEFG", (500, 600, 700, 50))}
+    bar.resize(2000, 40)
+    bar.show()
+    for n in (4, 3, 1):
+        bar.show_use(replace(USE, free=spaces), list(spaces)[:n])
+        app.processEvents()
+        assert [v.isVisible() for v in bar.values["Disk free"]] == [i < n for i in range(4)]
+        if n == 4:
+            at = [(v.x(), v.y()) for v in bar.values["Disk free"]]
+            assert at[0][1] == at[2][1] < at[1][1] == at[3][1] and at[0][0] < at[2][0]
+            assert bar.values["Disk free"][3].toolTip().startswith("Disk G: 50 of 1,000 GB free, 95 % full")
+            assert "span" in bar.values["Disk free"][3].text() and "Disk F:" in bar.toolTip()
+    label, value = bar.parts["Disk free",].layout().itemAtPosition(0, 0).widget(), bar.values["Disk free"][0]
+    assert abs(label.geometry().center().y() - value.geometry().center().y()) <= 1  # one number is in the middle
+    bar.close()
+    bar.deleteLater()
 
 
 def test_what_has_no_room_is_left_out_whole(app, monkeypatch):
@@ -234,11 +252,11 @@ def test_every_kind_of_window_has_it_once(app, rig, monkeypatch, tmp_path):
     try:
         w.show()
         end = time.monotonic() + 30
-        while time.monotonic() < end and w.resources.values["CPU"].text() == "–":
+        while time.monotonic() < end and "%" not in w.resources.values["CPU"][0].text():
             app.processEvents()
             time.sleep(0.01)
         assert [b for b in w.findChildren(ResourcesBar) if b.isVisible()] == [w.resources]
-        assert "%" in w.resources.values["CPU"].text() and w.resources.toolTip().startswith("The part of pyRIS")
+        assert "%" in w.resources.values["CPU"][0].text() and w.resources.toolTip().startswith("The part of pyRIS")
         assert (("Disk free",) in w.resources._wanted) == (rig != "rig4-vrcontrol")
     finally:
         for t in timers:
