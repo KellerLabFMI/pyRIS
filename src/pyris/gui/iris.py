@@ -1,9 +1,9 @@
 """The pyRIS logo as an iris that opens when the program starts, and closes when it ends.
 
-It works as the iris of a camera. Behind the inner ends of the fibres is a ring of stiff curved blades, each on a pin and each
-lying over the next. Closed, they meet in the middle; to open they swing out until they are behind the fibres. The ring with
-the pins and the fibres turns with them: counter-clockwise to open, clockwise to close, as a lid or a valve.
-Nothing changes its length or shape. Fully open it is exactly the logo. Closing is the same film backwards.
+It works as the iris of a camera, and its blades are the lines of the logo. Each line is straight and stiff and turns about a pin;
+the pins are fixed on a ring. Closed, all lines point to the middle and meet there; to open they swing aside, all by the same angle.
+What they have outside the pins is the recorded trace. The ring turns meanwhile: counter-clockwise to open, clockwise to close, as
+a lid or a valve. Nothing changes its length or shape. Open it is the logo. Closing is the same film backwards.
 """
 
 from __future__ import annotations
@@ -16,56 +16,38 @@ from labstyle import COLOR
 
 # The logo (docs/logo/pyris-icon.svg), in units of its 256 x 256 tile
 TILE, CORNER = 256, 54
-FIBRES, WIDTH = 40, 7
-PUPIL, TIP = 42, 102  # radii: edge of the open pupil, end of the longest fibre
+LINES, WIDTH = 40, 7
+PINS = 50  # radius of the ring with the pins, and length of each line from its pin inwards: so it just reaches the middle
+REACH = 58  # length of the longest line from its pin outwards
+POINT = 10  # length of the point at the inner end
+SLANT = 44  # degrees between each line and the direction to the middle, in the logo
+FIRST = -66  # degrees, clockwise from the right: the pin of the first line, in the logo
+EDGE = 0.6  # dark line around each line, by which one sees that they lie over each other
 TRANSIENTS = ((0.02, 1), (0.27, 0.62), (0.42, 0.95), (0.68, 0.75), (0.84, 0.45))  # of the trace around the pupil: place, height
 
-BLADES = 10
-PINS = 47  # radius on which the blades have their pins
-SWING = 2 * math.asin(PUPIL / 2 / PINS)  # angle that a blade turns about its pin: closed, its edge goes through the middle
-BEHIND = 44  # the blades are seen up to this radius, from there on they are behind the fibres
-EDGE = 1.6  # dark line along each blade and around each fibre
-
-TURN = 90  # degrees, from closed to open
+TURN = 45  # degrees that the ring turns
 SIDE = 320  # px on the screen
 FADE, SHUT, OPENING, OPEN = 120, 100, 700, 300  # ms: comes up closed, stays so, opens, stays open, goes
 
 
-def _trace() -> list[float]:
-    at = [i / FIBRES for i in range(FIBRES)]
-    return [min(1.05, 0.2 + sum(a * math.exp(-((x - t) % 1) / 0.075) for t, a in TRANSIENTS)) for x in at]
+def lines() -> list[tuple[float, float, bool]]:
+    """(place of the pin on the ring in degrees, length from the pin outwards, bright) of each line, in the logo."""
+    out = []
+    for i in range(LINES):
+        height = min(1.05, 0.2 + sum(a * math.exp(-((i / LINES - t) % 1) / 0.075) for t, a in TRANSIENTS))
+        out.append((FIRST + 360 * i / LINES, REACH * height / 1.05, height > 0.62))
+    return out
 
 
-def fibres() -> list[tuple[float, float, bool]]:
-    """(angle in degrees, radius of the outer end, bright) of each fibre; the inner ends are on the edge of the open pupil."""
-    return [(360 * i / FIBRES - 90, PUPIL + (TIP - PUPIL) * v / 1.05, v > 0.62) for i, v in enumerate(_trace())]
-
-
-def blades(opening: float) -> list[list]:
-    """The outline of the opening, then the edges of the blades as far as they are seen, as points around the middle. The edge
-    of a blade is a part of a circle as large as the open pupil: around the middle when the iris is open, and it swings about the
-    pin as it closes."""
-    swing, step = SWING * (1 - opening), 2 * math.pi / BLADES
-    x, y = PINS * (1 - math.cos(swing)), -PINS * math.sin(swing)  # middle of the circle, for a pin at the right
-    away, towards = math.hypot(x, y), math.atan2(y, x)
-
-    def arc(start, end):
-        """Along the edge, clockwise, between two points given as (radius, angle)."""
-        a, b = (math.atan2(r * math.sin(t) - y, r * math.cos(t) - x) for r, t in (start, end))
-        turn = (b - a) % (2 * math.pi)
-        return [(x + PUPIL * math.cos(a + turn * i / 16), y + PUPIL * math.sin(a + turn * i / 16)) for i in range(17)]
-
-    def all_round(points):
-        return [[(px * math.cos(k * step) - py * math.sin(k * step), px * math.sin(k * step) + py * math.cos(k * step))
-                 for px, py in points] for k in range(BLADES)]
-    # where the edge meets that of the blade on either side: the corners of the opening
-    corner = max(0.0, math.sqrt(PUPIL ** 2 - (away * math.sin(step / 2)) ** 2) - away * math.cos(step / 2))
-    before, after = (corner, towards + math.pi - step / 2), (corner, towards + math.pi + step / 2)
-    outline = [point for part in all_round(arc(before, after)) for point in part] if corner > 0.01 else []
-    if away <= BEHIND - PUPIL:
-        return [outline]
-    ring = (BEHIND, towards + math.acos((BEHIND ** 2 + away ** 2 - PUPIL ** 2) / (2 * BEHIND * away)))
-    return [outline, *all_round(arc(ring, after))]
+def _line(outwards: float) -> QtGui.QPainterPath:
+    """A line that lies along x with its pin at 0: pointed at the inner end, so that all of them can meet in the middle."""
+    path, half = QtGui.QPainterPath(QtCore.QPointF(-PINS, 0)), WIDTH / 2
+    path.lineTo(POINT - PINS, -half)
+    path.lineTo(outwards, -half)
+    path.arcTo(QtCore.QRectF(outwards - half, -half, WIDTH, WIDTH), 90, -180)
+    path.lineTo(POINT - PINS, half)
+    path.closeSubpath()
+    return path
 
 
 def paint_logo(p: QtGui.QPainter, opening: float) -> None:
@@ -75,31 +57,23 @@ def paint_logo(p: QtGui.QPainter, opening: float) -> None:
     p.setBrush(QtGui.QColor(COLOR["window"]))
     p.drawRoundedRect(QtCore.QRectF(0, 0, TILE, TILE), CORNER, CORNER)
     p.translate(TILE / 2, TILE / 2)
-    p.rotate(TURN * (1 - opening))
-    # at the very end the dark lines and what is seen of the blades between the fibres fade away: the logo has neither
-    shut = min(1.0, 8 * (1 - opening))
-    if shut:
-        outline, *edges = (QtGui.QPolygonF([QtCore.QPointF(*at) for at in points]) for points in blades(opening))
-        shape = QtGui.QPainterPath()  # odd-even: the opening stays free
-        shape.addEllipse(QtCore.QPointF(0, 0), BEHIND, BEHIND)
-        shape.addPolygon(outline)
-        p.setOpacity(shut)
-        p.fillPath(shape, QtGui.QColor(COLOR["accent_pressed"]))
-        p.setOpacity(1.0)
-        p.setPen(QtGui.QPen(QtGui.QColor(COLOR["window"]), EDGE * shut))
-        p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
-        for edge in edges:
-            p.drawPolyline(edge)
-    half = WIDTH / 2
-    for only_line in (True, False) if shut else (False,):  # all lines first: they part the fibres from the blades, not from each other
-        for angle, tip, bright in fibres():
-            colour = QtGui.QColor(COLOR["accent" if bright else "accent_pressed"])
+    slant, turned = SLANT * opening, TURN * (1 - opening)
+    p.setPen(QtGui.QPen(QtGui.QColor(COLOR["window"]), EDGE))
+    # Each line lies over the one before it, all the way round. No order of painting does that, so each quarter is painted by itself,
+    # beginning with the lines on the opposite side.
+    for quarter in range(4):
+        middle = 90 * quarter + 45
+        p.save()
+        p.setClipRect(QtCore.QRectF(0 if quarter in (0, 3) else -TILE, 0 if quarter < 2 else -TILE, TILE, TILE))
+        for pin, outwards, bright in sorted(lines(), key=lambda line: (line[0] + turned - slant / 2 - middle + 180) % 360):
             p.save()
-            p.rotate(angle)
-            p.setPen(QtGui.QPen(QtGui.QColor(COLOR["window"]), 2 * EDGE * shut) if only_line else QtCore.Qt.PenStyle.NoPen)
-            p.setBrush(QtCore.Qt.BrushStyle.NoBrush if only_line else colour)
-            p.drawRoundedRect(QtCore.QRectF(PUPIL - half, -half, tip - PUPIL + WIDTH, WIDTH), half, half)
+            p.rotate(pin + turned)
+            p.translate(PINS, 0)
+            p.rotate(-slant)
+            p.setBrush(QtGui.QColor(COLOR["accent" if bright else "accent_pressed"]))
+            p.drawPath(_line(outwards))
             p.restore()
+        p.restore()
 
 
 class Iris(QtWidgets.QWidget):
@@ -115,7 +89,7 @@ class Iris(QtWidgets.QWidget):
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_QuitOnClose, False)  # the program goes on after it
         self.setWindowTitle("pyRIS")
         self.closing, self.opening = closing, 0.0
-        # From one picture to the next, at 60 per second, never more than half the distance between two fibres (4.5 degrees):
+        # From one picture to the next, at 60 per second, never more than half the distance between two lines (4.5 degrees):
         # otherwise it seems to turn the other way.
         self.curve = QtCore.QEasingCurve(QtCore.QEasingCurve.Type.InOutSine)
         self.resize(SIDE, SIDE)
