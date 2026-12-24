@@ -12,7 +12,7 @@ To do:
 - [ ] **The camera runs without a trigger input** (told on 24 December 2026). pyRIS starts every frame with a trigger from the board, so it cannot record
       here yet: either it learns to record from a free-running camera, or the camera gets a trigger cable
 - [ ] Wiring: no settings file of the LabVIEW program is known for this setup. `GK_RIG02_WID.ini` also has four setups A to D with pco.panda cameras,
-      but belongs to another setup (told on 24 December 2026)
+      but belongs to the imaging computer of rig2-wf-1c (told on 24 December 2026)
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings
 - [ ] pco.panda: 4.2 (entered), 4.2 bi or 26?
 - [ ] Serial number of each camera into `A/rig.yaml` to `D/rig.yaml`. Without them the program does not start with hardware: nothing else tells the four apart
