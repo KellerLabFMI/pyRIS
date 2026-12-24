@@ -14,6 +14,8 @@ jobs:
         run: |
           mkdir ../t
           git worktree add -q --detach ../t/before 415d203afe633170b1733e23b2b46d60e6e8b889
-          git worktree add -q --detach ../t/load d53732774d624e9712ba71222c3d7f87b0195435
+          git worktree add -q --detach ../t/load be4e3a3e541f98e9a5d25e3b904640f767c8e1ab
+          git worktree add -q --detach ../t/usual be4e3a3e541f98e9a5d25e3b904640f767c8e1ab
+          sed -i 's/setswitchinterval(0.0005)/setswitchinterval(0.005)/' ../t/usual/src/pyris/gui/iris.py
           T=$(cygpath -m "$(cd ../t && pwd)")
           uv run --locked --extra twophoton python try/bench_all.py $T/before,$T/load 4

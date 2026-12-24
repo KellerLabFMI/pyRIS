@@ -40,6 +40,16 @@ def run():
         out["pictures"]=len(moving)+1; out["longest gap"]=round(max(moving)); out["gaps"]=sorted(round(x) for x in moving)[-4:]
     iris.play=played
     from pyris import main, rigs
+    try:
+        from pyris import loader
+        import threading
+        old=loader.Loader.load
+        def load(self,*n):
+            ev=old(self,*n); b=time.time()
+            threading.Thread(target=lambda:(ev.wait(),out.setdefault("loads",[]).append((len(n),round((b-T0)*1000),round((time.time()-T0)*1000)))),daemon=True).start()
+            return ev
+        loader.Loader.load=load
+    except ImportError: pass
     rigs.preselect=lambda known,*a: (list(known.values()), RIG, True)
     rigs.remember=lambda *a: None
     from pyris.engine import profiles
