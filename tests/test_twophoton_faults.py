@@ -311,10 +311,10 @@ def test_a_stage_that_is_near_but_still_moves_has_not_arrived(start, monkeypatch
         def move_to(self, target):
             pass
 
-        def position(self):
+        def follow(self):
             asked.append(next(seen))
             return asked[-1]
-    monkeypatch.setattr(link, "do", lambda f, quiet=False: Answer(f(Slow())))
+    monkeypatch.setattr(link, "do", lambda f, quiet=False, first=False: Answer(f(Slow())))
     assert e._move_and_wait({"z_fine": 150.0}, lambda: False)
     monkeypatch.undo()
     assert [a["z_fine"] for a in asked] == [140.0, 149.3, 149.8, 150.0]

@@ -162,6 +162,7 @@ What differs from the widefield window:
   says that it is above or below the present plane. **z is fine + coarse z.** Every *go to* moves x, y and fine z only, never the rotation; coarse z is
   only shown here and is moved at the microscope. To put the objective back after adding water: *keep this z*, lift with coarse z, lower it roughly,
   then *go to* the kept z. The distance that fine z may go by itself has a limit (500 µm).
+  If the stage moves without an order from pyRIS (control box), it is stopped, and pyRIS moves it again only after *Take control*.
 - **Mouse**: with a mouse ID the origin, the saved locations, their drawn ROIs and their reference images come from the folder of the mouse on the
   file server and are saved there, for all setups. pyRIS finds the user's folder; for a new mouse it asks first and then makes one. After the mouse
   was mounted again, find one location with its reference image: all others are then known too. If the mouse was not moved, press *Not moved*.

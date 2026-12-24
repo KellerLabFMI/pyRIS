@@ -133,6 +133,9 @@ TWOPHOTON: dict = {
         "name": "Stage",
         "com_port": "",
         "baud": 9600,
+        # Does something else (the control box) send to the controller on the serial line of this PC? A real stage is not opened while
+        # this is true, or while nobody has said it: two senders garble each other's commands. false: only one can ever send
+        "shared_line": None,
         # counts_per_um (rotation: per degree), and the travel that is allowed. z is depth: larger is deeper.
         "axes": {a: {"motor": None, "counts": None, "invert": False, "min": None, "max": None}
                  for a in ("x", "y", "z_fine", "z_coarse", "rotation")},
@@ -142,6 +145,9 @@ TWOPHOTON: dict = {
         "timeout_s": 30.0,
         "backlash_um": 10.0,  # play: every go-to ends with a move of this length from above (searching: also in x and y)
         "max_goto_um": 500.0,  # a go-to moves only fine z; a depth farther away is refused: bring coarse z nearer first
+        "max_goto_xy_um": 5000.0,  # the same for x and y
+        "unexpected_um": 10.0,  # farther than this from its place or its way: moved by something else, the stage is stopped
+        "unexpected_deg": 0.5,
         "calibration_um": 30.0,  # moved in x and y to measure how the image moves with the stage
         "steps_um": [1, 5, 10, 50, 100, 500],
         "step_um": 10,  # chosen at the start: of the arrows for x, y and z

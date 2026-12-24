@@ -50,6 +50,7 @@ from .stage import StageMap, depth, moves
 from .tour import Tour, present_settings
 from .worker import BinPreview, scan_worker
 
+HANDED_OVER = "Left to it in pyRIS."  # why the control box has the stage
 NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "imaging_laser": "Imaging laser",
          "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter"}
 
@@ -107,6 +108,9 @@ class TwoPhotonEngine(StartsUp):
         self.regions: list[Region] = []  # in pixels of the full field
         self.reference = None  # {"images", "roi"} of loaded ROIs
         self._run = 0
+        self._target = None  # of the last step by hand: axis, position, time
+        self._stops = 0  # how often the stage was stopped: a move that was ordered before that is dropped
+        self._released = ""  # as Stage.released, when it was last read
         self._way = None  # of a go-to that is still going on
         self._closing = threading.Event()
         self._closed: dict | None = None  # when the acquisition process has closed its devices: what went wrong
@@ -137,11 +141,25 @@ class TwoPhotonEngine(StartsUp):
             links = {} if kind == "laser" else {"world": self.world}
             dev, _, found = drivers.connect(self.cfg, kind, **links)
             drivers.apply(self.cfg, found)
+            if kind == "stage":  # connected again: whoever had it still has it
+                dev.released = self._released
             if kind == "imaging_laser":  # the range that the laser itself gave
                 self.nm_range = (float(dev.d["min_nm"]), float(dev.d["max_nm"]))
             return dev
-        read = (lambda d: {**d.position(), "axes": d.axes}) if kind == "stage" else (lambda d: d.status())
+        read = self._read_stage if kind == "stage" else (lambda d: d.status())
         return Link(NAMES[kind], connect, read, {"stage": 0.1, "power": 0.1}.get(kind, 0.5))
+
+    def _read_stage(self, d) -> dict:
+        try:
+            at = d.read()
+        finally:
+            if d.released and d.released != self._released:
+                self._way = self._target = None
+                self._msg(f"Stage: {d.released} The control box has it now: pyRIS moves nothing until you press Take control.",
+                          "INFO" if d.released == HANDED_OVER else "ERROR")
+                self._note(f"stage left to the control box: {d.released}")
+            self._released = d.released
+        return {**at, "axes": d.axes, "released": d.released}
 
     def _msg(self, text: str, level: str = "INFO") -> None:
         self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
@@ -407,7 +425,38 @@ class TwoPhotonEngine(StartsUp):
         target = {a: float(v) for a, v in target.items() if a in stage.state["axes"]}
         stage.driver.check(target)
         self._way = None
-        stage.do(lambda d: d.move_to(target))
+        self.order_stage(target)
+
+    def order_stage(self, target: dict, quiet: bool = False):
+        """Future: False if the move was dropped, because Stop was pressed while it waited."""
+        stops = self._stops
+
+        def move(d):
+            if stops != self._stops:
+                return False
+            d.move_to(target)
+            return True
+        return self.links["stage"].do(move, quiet=quiet)
+
+    def halt_stage(self) -> None:
+        """Before everything that waits; moves that wait are dropped."""
+        self._stops += 1
+        self.links["stage"].do(lambda d: d.stop(), first=True)
+
+    @property
+    def stage_released(self) -> str:
+        """Why the control box has the stage; empty: pyRIS moves it."""
+        return self.links["stage"].state.get("released", "")
+
+    def leave_stage(self) -> None:
+        """To the control box: stops, and moves nothing until take_stage()."""
+        self._cancel_jobs()
+        self._way = self._target = None
+        self._stops += 1
+        self.links["stage"].do(lambda d: d.release(HANDED_OVER), first=True)
+
+    def take_stage(self) -> None:
+        self.links["stage"].do(lambda d: d.take())
 
     def _stage_free(self) -> None:
         self._not_recording("The stage position")
@@ -415,6 +464,11 @@ class TwoPhotonEngine(StartsUp):
         self._not_calibrating()
         if not self.links["stage"].connected:
             raise RuntimeError(f"Stage: not connected. {self.links['stage'].error}")
+        self.need_stage_control()
+
+    def need_stage_control(self) -> None:
+        if self.stage_released:
+            raise RuntimeError("The control box has the stage: press Take control on the Stage panel first.")
 
     def go_to(self, at: dict, only_z: bool = False) -> None:
         """To a saved place. Its depth is fine + coarse z, and only fine z moves; coarse z stays where the user left it."""
@@ -437,6 +491,10 @@ class TwoPhotonEngine(StartsUp):
             if abs(by) > float(s["max_goto_um"]):
                 raise ValueError(f"That z is {abs(by):,.0f} µm {'deeper' if by > 0 else 'higher'}. Go-to moves only fine z, at most "
                                  f"{float(s['max_goto_um']):g} µm: first bring coarse z nearer at the microscope.")
+        for a in ("x", "y"):
+            if a in at and a in now and abs(at[a] - now[a]) > float(s["max_goto_xy_um"]):
+                raise ValueError(f"That place is {abs(at[a] - now[a]):,.0f} µm away in {a}. Go-to moves at most {float(s['max_goto_xy_um']):g} µm: "
+                                 "check that the stage still counts as when it was saved, then go nearer by hand.")
         play, low = float(s["backlash_um"]), s["axes"].get("z_fine", {}).get("min")
         way = moves(now, at, play)
         if low is not None and way and "z_fine" in way[-1]:  # as much play as there is room for
@@ -500,24 +558,30 @@ class TwoPhotonEngine(StartsUp):
         near = {a: float(s["tolerance_deg" if a == "rotation" else "tolerance"]) for a in target}
         if cancelled():
             return False
-        stage.do(lambda d: d.move_to(target), quiet=True).result(timeout=10)
+        if self.order_stage(target, quiet=True).result(timeout=10) is False:
+            return False
         end, last = time.monotonic() + float(self.cfg["stage"]["timeout_s"]), None
         while not cancelled():
-            at = stage.do(lambda d: d.position(), quiet=True).result(timeout=10)
+            at = stage.do(lambda d: d.follow(), quiet=True).result(timeout=10)
             if last is not None and all(abs(at[a] - v) <= near[a] and abs(at[a] - last[a]) <= near[a] / 4 for a, v in target.items()):
                 return True
             last = at
             if time.monotonic() > end:
-                raise RuntimeError(f"did not reach {', '.join(f'{a} {v:g}' for a, v in target.items())}")
+                self.give_up_stage(f"It did not reach {', '.join(f'{a} {v:g}' for a, v in target.items())}.")
             time.sleep(0.02)
         return False
+
+    def give_up_stage(self, why: str) -> None:
+        """Somebody has to look at it: stops it, and no job may move it on or back."""
+        self.links["stage"].do(lambda d: d.release(why), quiet=True, first=True).result(timeout=10)
+        raise RuntimeError(why)
 
     def step_stage(self, axis: str, by: float) -> None:
         """Relative to where the axis is on its way to, so that several clicks add up."""
         now = self.position()
         if axis not in now:
             raise RuntimeError(f"The stage has no axis {axis}.")
-        last = getattr(self, "_target", None)
+        last = self._target
         start = last[1] if last and last[0] == axis and time.monotonic() - last[2] < 1.0 else now[axis]
         self.go({axis: start + by})
         self._target = (axis, start + by, time.monotonic())
@@ -525,7 +589,7 @@ class TwoPhotonEngine(StartsUp):
     def stop_stage(self) -> None:
         self._cancel_jobs()
         self._way = self._target = None
-        self.links["stage"].do(lambda d: d.stop())
+        self.halt_stage()
 
     def set_origin(self, images: dict | None = None) -> None:
         """images: those on screen. With a mouse they become the reference images of its origin."""
@@ -766,6 +830,7 @@ class TwoPhotonEngine(StartsUp):
         if plan.uses_z:
             self._need("stage", *(["power"] if z["power_on"] else []), *(["detector"] if z["gain_on"] else []))
             stage = self.links["stage"]
+            self.need_stage_control()
             if "z_fine" not in stage.state["axes"]:
                 raise RuntimeError("The stage has no fine z axis.")
             self.check_depths(plan, self.position())
@@ -863,7 +928,7 @@ class TwoPhotonEngine(StartsUp):
             # as it was before; after Stop or an error the stage stands still. Each step also if another one failed
             def back_home():
                 if not complete:
-                    self.links["stage"].do(lambda x: x.stop())
+                    self.halt_stage()
                 elif z["go_back"] and "z_fine" in home:
                     from_above(home["z_fine"], lambda: bool(job.get("stopped")))
             for wanted, step in ((True, back_home),

@@ -262,7 +262,7 @@ class Finder(StageJob):
                 match, xy_error = self._shift(compare, m, 4 * few)
             finally:
                 if not self._cancelled():
-                    e.links["stage"].do(lambda d: d.move_to({"z_fine": home["z_fine"]}))
+                    e.order_stage({"z_fine": home["z_fine"]}, quiet=True)
         else:
             match, xy_error = self._shift(compare, m, 4 * few)
         x, y = move_for(match.shift, m)

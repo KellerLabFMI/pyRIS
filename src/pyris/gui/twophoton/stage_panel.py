@@ -242,6 +242,10 @@ class StagePanel(theme.Panel):
         self.stop.clicked.connect(lambda: self._try(engine.stop_stage))
         v.addLayout(theme.side_by_side(theme.form_field("Step", self.step), theme.form_field("Turn by", self.turn)))
         v.addLayout(theme.side_by_side(self.origin, self.stop))
+        self.control = QtWidgets.QPushButton("Take control")
+        self.control.clicked.connect(self._change_control)
+        self.who = theme.ElidedLabel()
+        v.addLayout(theme.side_by_side((self.who, 1), (self.control, 0)))
 
     def _try(self, do):
         try:
@@ -255,6 +259,9 @@ class StagePanel(theme.Panel):
         if {"x": x, "y": y, "rotation": x != y}.get(axis):
             sign = -sign
         self._try(lambda: self.engine.step_stage(axis, sign * by))
+
+    def _change_control(self):
+        self._try(self.engine.take_stage if self.engine.stage_released else self.engine.leave_stage)
 
     def _set_origin(self):
         if self.engine.mouse.mouse:
@@ -315,12 +322,19 @@ class StagePanel(theme.Panel):
             self.depth.setText("Not connected" if link.answered else "Connecting", detail=link.error)
         free = link.connected and self.engine.state != "recording" and not self.engine.busy_with
         mouse = self.engine.mouse
+        released = self.engine.stage_released
+        self.who.setText(("Moved by the control box" if released else "Moved by pyRIS") if link.connected else "", detail=released)
+        self.control.setText("Take control" if released else "Leave to box")
+        self.control.setToolTip("Let pyRIS move the stage again. Look at the microscope first" if released else
+                                "Stop the stage and leave it to the control box: pyRIS moves nothing until you take control again")
+        self.control.setEnabled(link.connected)
+        can_move = free and not released  # the origin and the kept z are only noted: the control box may have moved there
         for b in self.buttons:
-            b.setEnabled(free)
+            b.setEnabled(can_move)
         self.origin.setEnabled(free and (not mouse.mouse or self.images is not None))
         if "z" in self.values:
             self.keep.setEnabled(free and not mouse.hold)
-            self.back.setEnabled(free and not mouse.hold and self.engine.map.kept_z is not None)
+            self.back.setEnabled(can_move and not mouse.hold and self.engine.map.kept_z is not None)
         self.stop.setEnabled(link.connected)
 
 
@@ -496,7 +510,7 @@ class LocationsPanel(theme.Panel):
                              "at them again")
         self.save.setEnabled(ready and known)
         for b in (self.go, self.go_z):
-            b.setEnabled(ready and known and i is not None and e.state != "recording")
+            b.setEnabled(ready and not e.stage_released and known and i is not None and e.state != "recording")
         self.go.setText("Show" if held else "Go to")
         self.go.setToolTip("Show the ROIs and the reference image of the selected location, to find it" if held else GO_TIP)
         if held:

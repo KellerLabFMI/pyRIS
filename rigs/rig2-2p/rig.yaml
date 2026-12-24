@@ -72,6 +72,7 @@ power_meter:  # Thorlabs PM100D
 
 stage:
   com_port: COM9
+  shared_line: true  # with the control box; pyRIS does not open the stage. false only once the wiring lets one sender through at a time
 
 laser:
   com_port: ""  # empty: found by itself

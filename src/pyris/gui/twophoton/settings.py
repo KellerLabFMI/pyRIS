@@ -28,6 +28,10 @@ def sections(cfg: dict) -> list[tuple]:
              F(("stage", "plane_um"), "Counts as the present plane within", "float", lo=0, hi=1000, suffix=" µm"),
              F(("stage", "max_goto_um"), "Go-to with fine z, at most", "float", lo=0, hi=100000, suffix=" µm",
                tip="A go-to never moves coarse z. A depth farther away than this is refused: bring coarse z nearer at the microscope."),
+             F(("stage", "max_goto_xy_um"), "Go-to in x and y, at most", "float", lo=0, hi=100000, suffix=" µm",
+               tip="A saved place farther away than this is refused: perhaps the controller counts from another zero since it was off"),
+             F(("stage", "unexpected_um"), "Stop if it moves without an order by", "float", lo=1, hi=1000, suffix=" µm",
+               tip="Moved by the control box or by a garbled command. More than its readings vary and than it overshoots"),
              F(("stage", "backlash_um"), "Last part of a go-to, always from above", "float", lo=0, hi=1000, suffix=" µm",
                tip="More than the play of the stage, so that the same z is the same place again"),
              F(("stage", "calibration_um"), "Calibrate: move by", "float", lo=1, hi=1000, suffix=" µm")]

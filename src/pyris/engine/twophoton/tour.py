@@ -165,7 +165,7 @@ class Tour(StageJob):
                 time.sleep(0.02)
             self._light(place.record["power"] and place.record["power"][0], [g and g[0] for g in place.record["gains"]], self._cancel)
         except Cancelled:
-            e.links["stage"].do(lambda d: d.stop())
+            e.halt_stage()
         except Exception as error:
             self._failed = str(error) or "the stage did not answer"
 
