@@ -1,0 +1,10 @@
+name: "Air puffer"
+what: "Copy of the signal that opens the valve for an air puff"
+kind: signal
+entry:
+  channels:
+    name: "AirPuff"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0,1]"
+    key: "[off,on]"
+    description: "Air puffs to elicit locomotion"

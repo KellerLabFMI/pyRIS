@@ -56,6 +56,10 @@ If something goes wrong, send the newest file in `logs/` along.
 | rig4-2p | two-photon | [list](rigs/rig4-2p/TODO.md) |
 | rig4-aux | auxiliary recorder beside rig4-2p | [list](rigs/rig4-aux/TODO.md) |
 | rig4-vrcontrol | VR controller beside rig4-2p | [list](rigs/rig4-vrcontrol/TODO.md) |
+| rig2-2p-vrcontrol | VR controller beside rig2-2p | [list](rigs/rig2-2p-vrcontrol/TODO.md) |
+| rig2-wf-1c-vrcontrol | VR controller beside rig2-wf-1c | [list](rigs/rig2-wf-1c-vrcontrol/TODO.md) |
+| rig1-wf-2c-vrcontrol | VR controller beside rig1-wf-2c | [list](rigs/rig1-wf-2c-vrcontrol/TODO.md) |
+| rig1-wf-optostim-vrcontrol | VR controller beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
 | rig8-fiber | fibre photometry (not written yet) | [list](rigs/rig8-fiber/TODO.md) |
 
 ## Read more
@@ -68,6 +72,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |
+| [Hardware of the lab](docs/lab-hardware.md) | what the lab has, on which setup, and what pyRIS can use of it |
 | [Specification](docs/specification.md) | design and the reasons for it |
 | [Screenshot library](https://claude.ai/artifact/5m3kWZwCQPbDZN8vHnHeM8) | pictures of every page and feature |
 

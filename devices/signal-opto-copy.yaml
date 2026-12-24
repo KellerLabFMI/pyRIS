@@ -1,0 +1,10 @@
+name: "Copy of the opto laser signal"
+what: "When the stimulation laser was on"
+kind: signal
+entry:
+  channels:
+    name: "Opto"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0 5]"
+    key: "[0 1]"
+    description: "Laser analog out control signal"

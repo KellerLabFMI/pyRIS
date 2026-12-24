@@ -1081,11 +1081,16 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
 ## VR controller (engine/vrcontrol/, gui/vrcontrol/, drivers/ball/, drivers/analog_out/)
 
 Port of VR_controller (LabVIEW, `VR_controller.vi`, ball version, revision 687), 2026-12-23. The version for the running wheel is not
-ported.
+ported; its sensor is (`drivers/ball/rotary_encoder.py`).
 
 - **Signals** (`signals.py`), as in LabVIEW: each report of the sensor has signed counts, forward and rotation. A count above 1.4 times the one
   before and above 3 counts half. A signal is a position: it moves by counts / 256 x gain and wraps at ±10 V. Outputs: running, visual flow,
   rotation, and the number of the perturbation in volts. Number 1 holds visual flow and rotation, others only give their voltage.
+- **Rotary encoder**: one count is 1 mV for 1 s, in reports of 4 ms, so everything behind the driver is the same for both sensors. Its values are not halved.
+- **Calibration** (`calibration.py`): turns of the ball by hand x circumference / raw counts, because this needs no knowledge about the sensor's
+  resolution, distance and angle. The outputs stay in volts as in LabVIEW; new is cm per volt in the `.ach` file (-256 x cm per count / gain). It is kept in
+  the setup's folder with the sensor it was made with, and not used with another. A simulated ball has its own file. The speed in the window comes from
+  the raw counts of the last half second.
 - **Perturbations**: the interval is drawn between mean - range and mean + range, from the end of one to the start of the next. If the gate
   is low when one is due, it is left out. They are timed by the computer, to some milliseconds; what counts is the recorded signal.
 - **Playback**: perturbation, visual flow and running of an `.lvd` file from the sample before its shutter opens, clocked by the board and

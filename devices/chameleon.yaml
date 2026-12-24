@@ -1,0 +1,12 @@
+# Named in methods of the lab's papers. On which setup it is, is not known.
+name: Coherent Chameleon
+what: "Tuneable laser for two-photon imaging, over a COM port"
+kind: imaging_laser
+driver: chameleon
+automatic: false  # it cannot say its name
+settings:
+  imaging_laser:
+    name: Chameleon
+    baud: 19200
+    min_nm: 690  # CHECK against its data sheet: depends on the model
+    max_nm: 1040

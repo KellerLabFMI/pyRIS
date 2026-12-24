@@ -8,11 +8,17 @@ from .signals import LIMIT_V
 
 VRCONTROL: dict = {
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
-    "hardware": {"ball": "simulated", "analog_out": "simulated"},  # visa_mouse | simulated; ni | simulated
+    "hardware": {"ball": "simulated", "analog_out": "simulated"},  # visa_mouse | rotary_encoder | simulated; ni | simulated
     "ball": {
         "resource": "",  # VISA name of the sensor, USB::...::RAW, as in NI MAX
         "forward_byte": 2,  # which byte of its report has which direction (rms.mouse_x_channel, rms.mouse_y_channel)
         "rotation_byte": 4,
+        "input": "",  # rotary_encoder: analog input with the speed, for example Dev3/ai0
+        "terminal": "RSE",
+        "sample_rate_hz": 1000,
+        "dead_band_v": 0.02,  # rotary_encoder: up to this voltage the ball is at rest. CHECK on the setup
+        "diameter_cm": 20.0,  # of the ball, only for its calibration. 20 cm is that of the lab's papers
+        "calibration_file": "config/ball_calibration.yaml",  # a rig file without this line keeps it in its own folder
     },
     # Lines as NI names them, for example Dev2/ao1. Empty: not wired.
     "outputs": {
@@ -29,6 +35,7 @@ VRCONTROL: dict = {
         "rotation_gain": 3.0,
         "restrict_rotation": False,  # rotation stays 0
         "running_threshold": 1.0,  # mean counts per report above which the window says that the animal runs
+        "running_threshold_cm_s": 1.0,  # the same with a calibrated ball
     },
     "perturbation": {
         "on": False,
@@ -69,6 +76,8 @@ def check(cfg: dict) -> None:
     p, b, o = cfg["perturbation"], cfg["feedback"], cfg["outputs"]
     _number(b["speed_gain"], "The speed gain", 0, 40)
     _number(b["rotation_gain"], "The rotation gain", 0, 40)
+    _number(cfg["ball"]["diameter_cm"], "The diameter of the ball", 0.1, 1000)
+    _number(cfg["ball"]["dead_band_v"], "The dead band of the encoder", 0, LIMIT_V)
     _number(p["mean_interval_s"], "The mean interval", 0, LONGEST_S)
     _number(p["range_s"], "The range of the interval", 0, float(p["mean_interval_s"]))
     _number(p["duration_s"], "The duration of a perturbation", 0.001, LONGEST_S)

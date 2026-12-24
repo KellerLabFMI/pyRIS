@@ -332,6 +332,8 @@ def read_rig(path: Path) -> dict:
             cfg["optics_file"] = _short(path.with_name("optics.yaml"))
         if "calibration" in cfg and "file" not in (data.get("calibration") or {}):
             cfg["calibration"]["file"] = _short(path.with_name("galvo_calibration.yaml"))
+        if "calibration_file" in cfg.get("ball", {}) and "calibration_file" not in (data.get("ball") or {}):
+            cfg["ball"]["calibration_file"] = _short(path.with_name("ball_calibration.yaml"))
     return cfg
 
 

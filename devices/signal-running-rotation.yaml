@@ -1,0 +1,10 @@
+name: "Running, rotation"
+what: "How far the ball was turned about its vertical axis"
+kind: signal
+entry:
+  channels:
+    name: "Running_Rot"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[-10:0.1:10]"
+    key: "analog"
+    description: "Running rotation speed encoded as a virtual position - diff to get speed"

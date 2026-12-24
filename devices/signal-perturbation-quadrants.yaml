@@ -1,0 +1,10 @@
+name: "Perturbation in parts of the visual field"
+what: "Says where in the visual field the flow is halted"
+kind: signal
+entry:
+  channels:
+    name: "PerturbationLFM"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0:1:5]"
+    key: "[off, full field, top right, bottom right, top left, bottom left]"
+    description: "Halts visual flow to induce mismatch either locally in four quarters of the visual field, or full field"
