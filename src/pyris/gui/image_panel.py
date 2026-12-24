@@ -307,6 +307,10 @@ class _LutItem(pg.HistogramLUTItem):
         self.plot.setData(first + (np.arange(n) + 0.5) * width, self._heights)
         return self._heights is not self._new
 
+    def clear_curve(self):
+        self._heights = self._new = None
+        self.plot.setData([], [])
+
     def _setImageLookupTable(self):
         if self.gamma == 1.0:
             return super()._setImageLookupTable()
@@ -939,7 +943,9 @@ class ImagePanel(QtWidgets.QWidget):
         """No image until the next frame."""
         self._frame = self._rect = self._frame_rect = None
         self.img.clear()
-        self.hist.plot.setData([], [])
+        self._settle.stop()  # it would bring the histogram back
+        self._follower.reset()
+        self.hist.clear_curve()
         self.info.setText("")
         if self.thumb is not None:
             self.thumb.clear()
