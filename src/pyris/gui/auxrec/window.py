@@ -9,7 +9,7 @@ import copy
 import time
 
 import pyqtgraph as pg
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
@@ -17,20 +17,26 @@ from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
-from .. import theme
+from .. import computers, theme
 from ..base_window import BaseWindow
+from ..borders import SIDE, Borders
 from ..detach import seen
 from ..limit_tip import LimitTip
 from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
+from ..stim_page import StimPage
+from ..vr.page import VRPlace
 from .channels_page import ChannelsPage
 
-PAGES = ("Record", "ePhys", "Stim", "Channels", "Log", "Settings")
-PAGE_ICONS = ("time-series", "ephys", "lightning", "channels", "log", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Channels", "Log", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "channels", "log", "gear")
+OF_PROGRAM = ("Acquire", "ePhys", "VR")  # not there when the window is itself a page of an imaging program
 
 
 RATE = ("analog_in", "sample_rate_hz")
+FILES_FOLLOW = ("No limit of its own for the length of a file: a new one begins with each file of the leader. The limit is set there "
+                "(Settings, Storage, Limit the length of a file).")
 
 
 class RateTip(LimitTip):
@@ -81,40 +87,72 @@ def sections(cfg: dict) -> list[tuple]:
 class AuxRecWindow(BaseWindow):
     HERE = "aux"
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    FIRST_PAGE = "Record"
     DRAWN_S = 0.1
 
-    def __init__(self, engine):
-        super().__init__(engine)
+    host_state = None  # in the top bar of the window that this one is a page of
+
+    def __init__(self, engine, host=None):
+        """host: the window with the page Auxiliary recorder (page.py) that shows this one."""
+        if host is not None:
+            self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p not in OF_PROGRAM))
+        super().__init__(engine, host)
         self.resize(1400, 900)
         self._auto = True  # listen as soon as the board is connected
         self._drawn = 0.0
         self._listed = 0
-        self.record_page = page = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SIZE["gap"])
+        self.record_page = page = Borders(SIDE, "columns")
         side = QtWidgets.QWidget()
-        side.setFixedWidth(440)
         self.left = QtWidgets.QVBoxLayout(side)
         self.left.setContentsMargins(0, 0, 0, 0)
         self.left.setSpacing(SIZE["gap"])
         self._build_recording()
         self._build_list()
-        row.addWidget(side)
-        row.addWidget(self._build_signals(), 1)
+        page.add(side, 440)
+        page.add(self._build_signals(), share=1)
         self.log = LogPanel(engine)
-        self.stim = self.ephys.stim_page()
+        self.stim = self.ephys.stim_page() if host is None else StimPage(engine)
         self.stim.parts_made.connect(self.detach.restore)
         parts = self._sections()
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
-        self.settings = SettingsPage(engine, sections=parts, check=self._check, parts={"Board": self.rate_tip})
+        below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW)}
+        if host is None:
+            parts = [*parts, computers.SECTION]
+            below["Computers"] = computers.ComputersPart(self.cfg, self.HERE)
+        self.settings = SettingsPage(engine, sections=parts, check=self._check, parts=below)
         for changed in (self.settings.nav.currentRowChanged, self.page_list.opened):
             changed.connect(self.rate_tip.work_out)
-        for w in (page, self.ephys, self.stim, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
+        before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
+        self.vr = VRPlace(self) if host is None else None
+        for w in (*before, page, self.stim, *([self.vr] if self.vr else []), ChannelsPage(engine, self._channels_changed), self.log, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
+
+    def done_share(self) -> None:
+        """Nobody knows: a recording lasts as long as the start trigger."""
+
+    def as_page(self) -> None:
+        """Into the page Auxiliary recorder of another window, which has the top bar and the list of pages."""
+        from .page import tabs_of
+        self.setWindowFlags(QtCore.Qt.WindowType.Widget)
+        self.resources.hide()
+        self.header.hide()
+        self.page_list.hide()
+        self.body.setContentsMargins(0, 0, 0, SIZE["gap"])
+        self.body.insertWidget(self.body.indexOf(self.toolbar), tabs_of(self))
+
+    def _show_state(self, kind: str, words: str) -> None:
+        super()._show_state(kind, words)
+        if self.host_state is not None:
+            self.host_state.set_status(kind, f"Aux: {words[0].lower()}{words[1:]}")
+
+    def _problem(self, message):
+        """Also where the user is, if that is another page of the window around this one."""
+        super()._problem(message)
+        if self.host is not None and not seen(self.record_page):
+            self.host._problem(f"Auxiliary recorder: {message}")
 
     # ------------------------------------------------------------------ parts of the window
     def _sections(self) -> list[tuple]:

@@ -15,6 +15,7 @@
                     of the ePhys page: classes of engine.ephys.device
   drivers/amplifier/  amplifiers for patch clamp that tell their settings: classes of engine.ephys.amplifier.AmplifierDevice
   drivers/manipulator/  micromanipulators for pipettes and electrodes: classes of engine.manipulator.ManipulatorDevice
+  drivers/vr_screen/, vr_position/, vr_marker/  of the virtual reality: classes of engine.vr.device
 
 A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed. Its `wiring` lists
 what has to be entered for it at a setup (engine.device.Wire); catalogue.py and the window for a new setup go by that.
@@ -41,6 +42,7 @@ from __future__ import annotations
 import copy
 import importlib
 import pkgutil
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -51,7 +53,8 @@ from ..engine.config import REPO_ROOT
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
-         "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "patch", "amplifier", "electrodes", "lines", "manipulator")
+         "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "patch", "amplifier", "electrodes", "lines", "manipulator",
+         "vr_screen", "vr_position", "vr_marker")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
@@ -59,7 +62,8 @@ KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "las
               "analog_out": "Board for the outputs", "modulation": "Board for lights in turn", "pulse_out": "Board for the stimulation",
               "sound_out": "Sound card for the stimulation", "patch": "Board for the patch clamp",
               "amplifier": "Patch clamp amplifier", "electrodes": "Board for the electrodes", "lines": "Board for the sync pulses",
-              "manipulator": "Micromanipulator", "led": "Light source", "signal": "Signal"}
+              "manipulator": "Micromanipulator", "vr_screen": "Screen of the virtual reality",
+              "vr_position": "Input for the position", "vr_marker": "Marker outputs", "led": "Light source", "signal": "Signal"}
 OPTIONAL = ("pulse_out", "sound_out", "amplifier", "lines", "manipulator")  # a setup is complete without them
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
@@ -99,6 +103,14 @@ def load(kind: str, name: str) -> type:
     """The class of one driver."""
     module = importlib.import_module(f"{__name__}.{kind}.{name}")
     return next(c for c in vars(module).values() if isinstance(c, type) and c.__dict__.get("driver") == name)
+
+
+@lru_cache
+def title(kind: str, name: str) -> str:
+    """What the driver calls its device, without loading it."""
+    text = (Path(__file__).parent / kind / f"{name}.py").read_text(encoding="utf-8")
+    found = re.search(rf'driver, title(?:, simulated)? = "{re.escape(name)}", "([^"]+)"', text)
+    return found[1] if found else name
 
 
 def devices(kind: str | None = None, folder: Path | None = None) -> dict:

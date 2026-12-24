@@ -442,7 +442,7 @@ def small_rig(p: Program) -> None:
     from pyris import rigs
     from pyris.gui.profile_dialog import ProfileDialog
     known = {n: replace(r, missing="") for n, r in rigs.rigs().items()}  # as on a computer with the lab's private settings
-    start = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=True)
+    start = ProfileDialog(known["rig1-wf-2c"].path, rigs=[r for r in known.values() if not r.is_part], simulate=True)
     start._next()
     start.show()
     p.shot("start", start)
@@ -881,11 +881,11 @@ def twophoton_scan_head(shots: Path) -> None:
 
 
 def auxrec(shots: Path) -> None:
-    """rig4-aux: the auxiliary recorder during its third recording."""
+    """rig4-2p-aux: the auxiliary recorder during its third recording."""
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
-    from pyris.gui.auxrec.window import PAGES, AuxRecWindow
-    cfg = load_config(ROOT / "rigs" / "rig4-aux" / "rig.yaml")
+    from pyris.gui.auxrec.window import AuxRecWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml")
     # not "aux": Windows reserves that name
     cfg.update(_simulate=True, save_folder=str(WORK / "auxrec"), test_stack_id_folder=str(WORK / "aux_ids"))
     cfg["simulation"].update(first_s=2, high_s=5, period_s=8)
@@ -896,12 +896,13 @@ def auxrec(shots: Path) -> None:
         w.folder_edit.setText("D:/RawData")  # shown only
         pump(0.3)
         w.grab().save(str(shots / "auxrec_record.png"))
-        w.nav.setCurrentRow(PAGES.index("Channels"))
+        w.show_page("Channels")
         pump(0.5)
         w.grab().save(str(shots / "auxrec_channels.png"))
     finally:
         w._may_close = True
-        w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
+        for k, one in enumerate((w, *w.guests)):
+            one.cfg["_path"] = str(WORK / f"rig{k}.yaml")  # no setting of this PC is touched
         w.close()
         w.deleteLater()
 
@@ -1132,7 +1133,7 @@ def stim(shots: Path) -> None:
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import PAGES, AuxRecWindow
-    cfg = load_config(ROOT / "rigs" / "rig4-aux" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml")
     cfg.update(_simulate=True, _path=str(WORK / "stim.yaml"), save_folder=str(WORK / "stim"), test_stack_id_folder=str(WORK / "stim_ids"))
     cfg["simulation"].update(first_s=60)
     w = AuxRecWindow(AuxRecEngine(cfg))
@@ -1201,12 +1202,36 @@ def stim(shots: Path) -> None:
         w.deleteLater()
 
 
+def vr(shots: Path) -> None:
+    """rig4-2p-aux vr: gratings all around."""
+    from pyris.engine.config import load_config
+    from pyris.engine.vr.engine import VREngine
+    from pyris.gui.vr.window import VRWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "vr" / "rig.yaml")
+    cfg.update(_simulate=True, stimulus="gratings")
+    cfg["gratings"].update(gap_s=[0.2, 0.2], stimulus_s=[60.0, 60.0])
+    w = VRWindow(VREngine(cfg))
+    w.show()
+    try:
+        until(w.rec_btn.isEnabled, "the devices")
+        w.rec_btn.click()
+        pump(3)
+        w.setFocus()
+        pump(0.2)
+        w.grab().save(str(shots / "vr.png"))
+    finally:
+        w._may_close = True
+        w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
+        w.close()
+        w.deleteLater()
+
+
 def vrcontrol(shots: Path) -> None:
-    """rig4-vrcontrol: feedback with perturbations."""
+    """rig4-2p-aux vrcontrol: feedback with perturbations."""
     from pyris.engine.config import load_config
     from pyris.engine.vrcontrol.engine import VRControlEngine
     from pyris.gui.vrcontrol.window import VRControlWindow
-    cfg = load_config(ROOT / "rigs" / "rig4-vrcontrol" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "vrcontrol" / "rig.yaml")
     cfg.update(_simulate=True, vr_controller_file=str(WORK / "vr_controller.json"))
     cfg["perturbation"].update(on=True, mean_interval_s=2.0, range_s=0.0)
     w = VRControlWindow(VRControlEngine(cfg))
@@ -1329,7 +1354,7 @@ PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
 WINDOWS = {f.__name__: f for f in (auxrec, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
                                    twophoton_power, twophoton_psf,
-                                   twophoton_scan_head, vrcontrol)}
+                                   twophoton_scan_head, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
 
@@ -1355,6 +1380,9 @@ def main() -> None:
     apply_style(app)
     apply_plot_style()
     shutil.rmtree(WORK, ignore_errors=True)  # of a run that was interrupted
+    from pyris.engine.ephys import host
+    own = host.own_settings  # of the ePhys setups that are pages of other programs: their details and settings would go into the folders of this PC
+    host.own_settings = lambda *setup: {**own(*setup), "records_folder": str(WORK / "page_records"), "_path": str(WORK / "page.yaml")}
     try:
         shots = WORK / "shots"
         shots.mkdir(parents=True)
@@ -1370,7 +1398,8 @@ def main() -> None:
             if name in WINDOWS:
                 print(name, flush=True)
                 WINDOWS[name](shots)
-                shutil.rmtree(WORK / "rig2-2p", ignore_errors=True)  # each starts without the files of the one before
+                for of_one in ("rig2-2p", "rig2-wf-1c", "page_records"):
+                    shutil.rmtree(WORK / of_one, ignore_errors=True)  # each starts without the files of the one before
         # only now, when every picture was made
         out.mkdir(parents=True, exist_ok=True)
         new = {f.name for f in shots.glob("*.png")}

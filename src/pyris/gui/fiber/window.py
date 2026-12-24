@@ -19,6 +19,7 @@ from .. import theme
 from ..detach import seen
 from ..main_window import MainWindow, _MsAxis, _SettingsColumn
 from ..regions import go_on
+from ..reset_view import ResetView
 from . import settings
 from .fibers_panel import FibersPanel
 from .laser_panel import LaserPanel
@@ -27,8 +28,8 @@ from .scan_page import ScanPage
 from .traces_page import TracesPage
 
 UNITS = (("ms", 1e-3), ("s", 1.0), ("min", 60.0))
-PAGES = ("Acquire", "Traces", "ePhys", "Stim", "Playback", "Fiber scan", "Optics", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "pulse", "ephys", "lightning", "play", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "Traces", "ePhys", "Record", "Stim", "VR", "Playback", "Fiber scan", "Optics", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "pulse", "ephys", "time-series", "lightning", "virtual-reality", "play", "crosshair", "prism", "clipboard", "plug", "gear")
 
 
 class DurationField(QtWidgets.QWidget):
@@ -129,6 +130,8 @@ class FiberWindow(MainWindow):
         self.left_scroll.diagram = self.diag
         self.diag.hideAxis("left")
         self.diag.setMouseEnabled(x=True, y=False)
+        self.reset_diag = ResetView(self._whole_diagram)
+        self.reset_diag.add(self.diag)
         v.addWidget(self.diag)
 
     def _build_channels(self):
@@ -184,12 +187,12 @@ class FiberWindow(MainWindow):
         size.addWidget(self.size_label, 3)
         size.addWidget(self.until, 2)
 
-    def _build_beside_images(self, row):
+    def _build_beside_images(self, images):
         self.fibers_panel = FibersPanel(self.engine, self.panels[self.ref])
         self.fibers_panel.changed.connect(self._fibers_changed)
         self.fibers_panel.colors_changed.connect(self._colors_changed)
         self.fibers_panel.problem.connect(self._problem)
-        row.addWidget(self.fibers_panel)
+        images.add(self.fibers_panel, 310)
 
     def _build_more_pages(self):
         self.traces_page = TracesPage(self.engine)

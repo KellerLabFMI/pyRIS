@@ -323,21 +323,25 @@ def expected_frames(protocol, frame_ms=DEFAULT_FRAME_MS):
     return to_frames(total_ms, frame_ms)
 
 
-def schedule_table(schedule):
+def schedule_table(schedule, first=0, frames=None):
     """The trial list as columns {column name: list}, one entry per trial.
+
+    first, frames: only of a movie that has these frames of the recording: the trials whose
+    stimulation starts in it, with frames that count from its start. The pre time of its first
+    trial can be in the movie before (start_frame is negative then).
 
     Frames count from 0, so stim_frame is the index of the first stimulation
     frame in the movie when it is read with Python (stim_frame + 1 in MATLAB).
     """
-    trials = schedule.trials
+    trials = [t for t in schedule.trials if first <= t.stim_frame and (frames is None or t.stim_frame < first + frames)]
     return {
         "trial": [t.number for t in trials],
         "block": [t.block for t in trials],
         "fiber": [t.condition.fiber for t in trials],
         "name": [str(t.condition.name) for t in trials],
         "power_mw": [float(t.condition.power_mw) for t in trials],
-        "start_frame": [t.start_frame for t in trials],
-        "stim_frame": [t.stim_frame for t in trials],
+        "start_frame": [t.start_frame - first for t in trials],
+        "stim_frame": [t.stim_frame - first for t in trials],
         "stim_frames": [t.stim_frames for t in trials],
         "post_frames": [t.post_frames for t in trials],
     }

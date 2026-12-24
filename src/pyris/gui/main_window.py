@@ -18,11 +18,14 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
-from ..engine.files import drive_use, recording_folders
+from ..engine.files import drive_use, file_minutes, recording_folders
 from ..engine.optics import wavelength_color
 from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
+from . import computers
+from .auxrec.page import AuxRecPage
 from .base_window import BaseWindow
+from .borders import SIDE, UP, Borders
 from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from ..engine.files import SPACE, FolderWatch
@@ -32,19 +35,21 @@ from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
 from .device_menu import DeviceMenu
-from .settings_page import SettingsPage
+from .settings_page import SettingsPage, default_sections
+from .vr.page import VRPlace
 from .stim_trace import StimStrip, StimSwitch
 from labstyle import SIZE, plot_pen
 
 from . import theme
+from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
                   "multiplexed": "One camera, LEDs multiplexed"}
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
-PAGE_ICONS = ("camera", "ephys", "lightning", "play", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "ePhys", "Stim", "Playback", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "play", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Playback", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -116,16 +121,15 @@ class MainWindow(BaseWindow):
         self._record_pending = None  # Record was pressed during Live: with these arguments, once Live has stopped
 
         # ---- Acquire: settings panels on the left, toolbar, images and traces on the right
-        split = QtWidgets.QSplitter()
+        split = Borders(SIDE, "columns")
         self.pages.addWidget(split)
         scroll = _SettingsColumn()
         scroll.setWidgetResizable(True)
         left = QtWidgets.QWidget()
         scroll.setWidget(left)
-        scroll.setMinimumWidth(490)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.left_scroll = scroll
-        split.addWidget(scroll)
+        split.add(scroll, 490)
         self.left = QtWidgets.QVBoxLayout(left)
         self.left.setContentsMargins(0, 0, 4, 0)
         self.left.setSpacing(8)
@@ -135,27 +139,23 @@ class MainWindow(BaseWindow):
         self._build_recording()
         self.left.addStretch(1)
 
-        right = QtWidgets.QWidget()
+        right = split.add(QtWidgets.QWidget(), share=1)
         rl = QtWidgets.QVBoxLayout(right)
-        rl.setContentsMargins(4, 0, 0, 0)
-        rl.setSpacing(8)
-        split.addWidget(right)
-        split.setStretchFactor(1, 3)
-        split.setSizes([490, 1350])
-        cams = QtWidgets.QWidget()
-        cl = QtWidgets.QHBoxLayout(cams)
-        cl.setContentsMargins(0, 0, 0, 0)
-        cl.setSpacing(8)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rows = Borders(UP, "rows")
+        rl.addWidget(rows)
+        images = rows.add(Borders(SIDE, "images"), share=1)
         sensor = (self.engine.sensor.width, self.engine.sensor.height)
         self.panels = [ImagePanel("", sensor) for _ in range(self.engine.n_slots)]  # see _label_panels
         self.ref = self.engine.installed[0]  # the camera on which regions and targets are drawn
         for p in self.panels:
-            cl.addWidget(p)
+            images.add(p, share=1)
             p.color_chosen.connect(self._color_chosen)
-        self._build_beside_images(cl)
+        self._build_beside_images(images)
         self.panels[self.ref].clicked.connect(self._image_clicked)
-        rl.addWidget(cams, 1)
-        strip = QtWidgets.QHBoxLayout()
+        below = QtWidgets.QWidget()
+        strip = QtWidgets.QHBoxLayout(below)
+        strip.setContentsMargins(0, 0, 0, 0)
         strip.setSpacing(8)
         traces = QtWidgets.QWidget()
         col = QtWidgets.QGridLayout(traces)
@@ -166,11 +166,11 @@ class MainWindow(BaseWindow):
         self.stim_strip = StimStrip(self.traces, self.stim_switch)
         col.addWidget(self.stim_strip, 1, 0)
         col.addWidget(self.stim_switch.button(), 0, 1, QtCore.Qt.AlignmentFlag.AlignTop)
-        strip.addWidget(mark(traces, "Traces"), 1, QtCore.Qt.AlignmentFlag.AlignTop)
+        strip.addWidget(mark(traces, "Traces"), 1)
         self.thumb = RoiThumbnail(sensor)  # the recording region is the same for all channels: shown once
         strip.addWidget(mark(self.thumb, "Region on the sensor", stretch=False))
-        rl.addLayout(strip)
-        self.live_view.cover = NoView(right, (cams, traces, self.thumb))
+        rows.add(below, 130, least=80)
+        self.live_view.cover = NoView(right, (images, traces, self.thumb))
         self._build_more_pages()
         self.playback = PlaybackPage(engine, self.guests)
         self.playback.problem.connect(self._problem)
@@ -180,7 +180,9 @@ class MainWindow(BaseWindow):
         opto = self._opto_view()
         self.stim = self.ephys.stim_page({"opto": opto})
         self.stim.parts_made.connect(self.detach.restore)
-        for w in (self.ephys, self.stim, self.playback):
+        self.auxrec = AuxRecPage(self)
+        self.vr = VRPlace(self)
+        for w in (self.ephys, self.auxrec, self.stim, self.vr, self.playback):
             self.pages.addWidget(w)
         if opto is not None:
             self._build_calibration()
@@ -211,14 +213,16 @@ class MainWindow(BaseWindow):
     def planned_s(self) -> float:
         return float(self._duration_s())
 
-    def _build_beside_images(self, row) -> None:
-        """For what a subclass has at the right of the images of the Acquire page."""
+    def _build_beside_images(self, images) -> None:
+        """For what a subclass has at the right of the images of the Acquire page (Borders)."""
 
     def _build_more_pages(self) -> None:
         """For pages that a subclass has between Acquire and ePhys in its PAGES."""
 
-    def _settings_page(self, **more) -> SettingsPage:
-        return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed, **more)
+    def _settings_page(self, sections=None, **more) -> SettingsPage:
+        return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
+                            sections=[*(sections or default_sections(self.cfg)), computers.SECTION],
+                            parts={"Computers": computers.ComputersPart(self.cfg, self.HERE)}, **more)
 
     def _profile_optics(self):
         return self.optics.optics
@@ -249,7 +253,7 @@ class MainWindow(BaseWindow):
     def _build_traces(self):
         """Mean intensity of each channel over the last minute (display only, from the preview frames)."""
         self.traces = pg.PlotWidget()
-        self.traces.setFixedHeight(130)
+        self.traces.setMinimumHeight(80)
         self.traces.hideAxis("bottom")
         self.traces.getPlotItem().getAxis("left").setWidth(48)
         self.traces.setMouseEnabled(x=False, y=False)
@@ -376,6 +380,8 @@ class MainWindow(BaseWindow):
         self.left_scroll.diagram = self.diag
         self.diag.hideAxis("left")
         self.diag.setMouseEnabled(x=True, y=False)
+        self.reset_diag = ResetView(self._whole_diagram)
+        self.reset_diag.add(self.diag)
         v.addWidget(self.diag)
         for w in (self.mode, self.sim_led, self.binning):
             w.currentIndexChanged.connect(self._update_timing)
@@ -649,7 +655,7 @@ class MainWindow(BaseWindow):
             size, rate = self._loads.get(e["camera"], (0, 0))
             self._loads[e["camera"]] = (size + frame_b * n, rate + frame_b * sched.fps)
         self._disk_t = 0.0
-        minutes = float(self.cfg["storage"].get("max_file_min", 5.0))
+        minutes = file_minutes(self.cfg)
         per_file = int(round(minutes * 60 * sched.fps))
         files = -(-n // per_file) if per_file > 0 else 1
         in_files = f" in {files} files" if files > 1 else ""
@@ -823,9 +829,16 @@ class MainWindow(BaseWindow):
             label.setPos(-d["lead_ms"], y)
             self.diag.addItem(label)
             y += 1
-        self.diag.setXRange(-0.5 * d["cycle_ms"], 2 * d["cycle_ms"])
-        self.diag.setYRange(-0.2, y + 0.2)
+        self._diag_range = (-0.5 * d["cycle_ms"], 2 * d["cycle_ms"]), (-0.2, y + 0.2)
         self.diag.invertY(True)
+        self.reset_diag.reset()
+
+    _diag_range = (0, 1), (0, 1)
+
+    def _whole_diagram(self):
+        x, y = self._diag_range
+        self.diag.setXRange(*x)
+        self.diag.setYRange(*y)
 
     # ------------------------------------------------------------------ ROI and targets
     def _toggle_draw(self, on):

@@ -169,7 +169,7 @@ def aux(tmp_path):
     engines = []
 
     def make(first_s=1.0, high_s=1.0, period_s=100.0):
-        cfg = load_config(str(REPO_ROOT / "rigs" / "rig4-aux" / "rig.yaml"))
+        cfg = load_config(str(REPO_ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml"))
         cfg.update(_simulate=True, _path=str(tmp_path / "rig.yaml"), save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"),
                    min_free_disk_gb=0)
         cfg["simulation"].update(first_s=first_s, high_s=high_s, period_s=period_s)
@@ -255,7 +255,7 @@ class Still:
 @pytest.fixture
 def still(tmp_path):
     from pyris.engine.auxrec.stim import AuxStim
-    cfg = load_config(str(REPO_ROOT / "rigs" / "rig4-aux" / "rig.yaml"))
+    cfg = load_config(str(REPO_ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml"))
     cfg.update(_simulate=True, _path=str(tmp_path / "rig.yaml"))
     e = Still(cfg)
     e.stim = AuxStim(e, 1.0)

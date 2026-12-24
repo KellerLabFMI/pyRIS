@@ -44,6 +44,7 @@ class IrisFpga(Digitizer):
         self.took = {}  # seconds of the steps of the last start, and from its end to the first frame
 
     def open(self):
+        self.check_mirrors()
         self.need(self.d, "digitizer", "resource", "bitfile", "signature", "packing", "cosine", "sine", "data_scaling")
         if self.d["packing"] not in ("interleaved", "two_int16"):
             raise RuntimeError("digitizer.packing has to be interleaved or two_int16.")

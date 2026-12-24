@@ -22,6 +22,7 @@ from ...engine.files import SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
 from .. import theme
 from ..base_window import BaseWindow
+from ..borders import SIDE, UP, Borders
 from ..detach import seen
 from ..live_view import NoView
 from ..log_panel import LogPanel
@@ -168,9 +169,9 @@ class EphysWindow(BaseWindow):
         self.main_page = page = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SIZE["gap"])
+        columns = Borders(SIDE, "columns")
+        row.addWidget(columns)
         side = QtWidgets.QWidget()
-        side.setFixedWidth(480)
         lay = QtWidgets.QVBoxLayout(side)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
@@ -197,16 +198,14 @@ class EphysWindow(BaseWindow):
         self.parts.currentChanged.connect(self._part)
         self.left = lay
         self._build_recording()
-        row.addWidget(side)
-        right = QtWidgets.QVBoxLayout()
-        right.setSpacing(SIZE["gap"])
+        columns.add(side, 480)
+        right = columns.add(Borders(UP, "rows"), share=1)
         if self.engine.cell:
             self.signals, self.answers = Signals(engine), CellAnswers(engine, self._problem)
         else:
             self.signals, self.answers = Traces(engine), ElectrodeAnswers(engine, self._problem)
-        right.addWidget(self.signals, 5)
-        right.addWidget(self.answers, 3)
-        row.addLayout(right, 1)
+        right.add(self.signals, share=5)
+        right.add(self.answers, share=3)
         self.live_view.cover = NoView(page, (self.signals, self.answers))
         self.log = LogPanel(engine)
         self.stim_views, self.tip, self.stim = {}, None, None

@@ -10,7 +10,7 @@ from labstyle import SIZE, set_kind
 
 from . import theme
 
-TITLES = {"Acquire": "Imaging", "ePhys": "Electrophysiology", "Stim": "Stimulation"}
+TITLES = {"Acquire": "Imaging", "ePhys": "Electrophysiology", "Record": "Auxiliary recorder", "Stim": "Stimulation", "VR": "VR controller"}
 
 
 def page_title(page: str) -> str:
@@ -26,6 +26,17 @@ def in_order(pages, wanted) -> list[str]:
     return out
 
 
+class _Entry(QtWidgets.QStyledItemDelegate):
+    """A page that cannot be opened is fainter than the others."""
+
+    def paint(self, painter, option, index):
+        painter.save()
+        if not index.flags() & QtCore.Qt.ItemFlag.ItemIsEnabled:
+            painter.setOpacity(0.55)
+        super().paint(painter, option, index)
+        painter.restore()
+
+
 class _Pages(QtWidgets.QListWidget):
     """A right click is for the menu (detach.py); it does not open the page. An entry can be dragged to another place. This is done here and
     not by Qt's drag and drop, which runs an event loop of its own while the mouse is down: the window goes on as usual."""
@@ -34,6 +45,7 @@ class _Pages(QtWidgets.QListWidget):
 
     def __init__(self):
         super().__init__()
+        self.setItemDelegate(_Entry(self))
         self._from = None  # (where the mouse went down, the entry there)
         self._dragged = False
 
@@ -91,6 +103,7 @@ class PageList(QtWidgets.QFrame):
         self.list.setIconSize(QtCore.QSize(20, 20))
         self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         icons, self.items = dict(zip(self.pages, icons)), {}
+        self.locked: dict[str, str] = {}  # page: why it cannot be opened
         for page in in_order(self.pages, order):
             item = self.items[page] = QtWidgets.QListWidgetItem(theme.page_icon(icons[page]), page_title(page))
             item.setData(QtCore.Qt.ItemDataRole.UserRole, page)
@@ -124,7 +137,27 @@ class PageList(QtWidgets.QFrame):
         return item.data(QtCore.Qt.ItemDataRole.UserRole)
 
     def show_page(self, page: str) -> None:
-        self.list.setCurrentItem(self.items[page])
+        if page not in self.locked:
+            self.list.setCurrentItem(self.items[page])
+
+    def lock(self, page: str, why: str) -> None:
+        """While there is a reason the page cannot be opened, and the mouse finds it on the entry. Empty: it can be opened."""
+        if why == self.locked.get(page, ""):
+            return
+        item = self.items[page]
+        if why:
+            self.locked[page] = why
+            item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEnabled)
+        else:
+            del self.locked[page]
+            item.setFlags(item.flags() | QtCore.Qt.ItemFlag.ItemIsEnabled)
+        self._describe(page)
+
+    def _describe(self, page: str) -> None:
+        item, title, why = self.items[page], page_title(page), self.locked.get(page)
+        item.setText(title if self.names_shown else "")
+        item.setToolTip(f"{title}. {why}" if why else "" if self.names_shown else title)
+        item.setData(QtCore.Qt.ItemDataRole.AccessibleDescriptionRole, why or "")
 
     def order(self) -> list[str]:
         return [self.page_of(self.list.item(k)) for k in range(self.list.count())]
@@ -157,9 +190,8 @@ class PageList(QtWidgets.QFrame):
 
     def show_names(self, on: bool) -> None:
         self.names_shown = on
-        for page, item in self.items.items():
-            item.setText(page_title(page) if on else "")
-            item.setToolTip("" if on else page_title(page))
+        for page in self.items:
+            self._describe(page)
         self.setFixedWidth(186 if on else 68)
         self.button.setFixedWidth(68)  # in line with the icons below
         text = "Show icons only" if on else "Show the page names"

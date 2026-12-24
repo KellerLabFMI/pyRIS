@@ -12,6 +12,7 @@ AUXREC: dict = {
     "save_folder": "data",
     # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
     "ephys": {},
+    "vr": {},  # the same for the virtual reality and the VR controller: {rig4-2p-aux: aux}
     "file_prefix": "S1-T",
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # Written by the leader (the computer that starts the recordings) before the shutter signal rises: see
@@ -75,7 +76,7 @@ AUXREC: dict = {
         "post_s": 1.0,  # recorded after it has fallen
     },
     "session_info": {},
-    "display": {"page_names": False, "page_order": [], "seconds": 10.0, "windows": []},
+    "display": {"page_names": False, "page_order": [], "seconds": 10.0, "windows": [], "borders": []},
     "simulation": {"first_s": 3.0, "high_s": 6.0, "period_s": 14.0, "speed": 1.0},
 }
 

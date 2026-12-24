@@ -15,9 +15,16 @@ import math
 
 import numpy as np
 
+from .scan import RESONANT
+
 MODES = ("off", "flicker", "dark")  # off: lit all the time
 PARTS = ("lit_1", "dark_1", "lit_2", "dark_2")
 SPARE_US = 2.0  # the board has to be ready again before the next pulse
+
+
+def possible(cfg: dict) -> bool:
+    """The pattern follows the pulses of a resonant mirror. The turns of a galvo are too rare: such a monitor would be seen to flicker."""
+    return cfg["scan"]["mirrors"] == RESONANT
 
 
 def period_us(cfg: dict) -> float:
@@ -65,7 +72,7 @@ def pattern(times) -> np.ndarray:
 
 def is_timed(mode: str, cfg: dict) -> bool:
     """The board plays the pattern: for the monitor, or while it is dark for the second line alone."""
-    return mode == "flicker" or (mode == "dark" and bool(cfg["flicker"]["second_line"]))
+    return possible(cfg) and (mode == "flicker" or (mode == "dark" and bool(cfg["flicker"]["second_line"])))
 
 
 def lit_share(times, cfg: dict) -> float:

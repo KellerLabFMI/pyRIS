@@ -14,30 +14,25 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ... import rigs
-from .. import profiles
+from .. import profiles, streams
 from ..config import load_config, private_missing
 from ..files import SOURCES, records_folder
-from ..stim.control import PLACES
-
-ENGINES = ("ephys", "electrodes")
 
 
 def setups() -> dict:
     """name -> Rig of all setups for electrophysiology."""
-    return {name: r for name, r in rigs.rigs().items() if r.engine in ENGINES}
+    return streams.setups("ephys")
 
 
 def places(cfg: dict) -> dict:
     """name of the ePhys setup -> imaging | aux. ValueError if the settings are wrong."""
-    out = {}
-    for name, place in (cfg.get("ephys") or {}).items():
-        if place is None:  # taken out again
-            continue
-        if place not in PLACES:
-            raise ValueError(f"ephys.{name}: {place!r} is not one of {', '.join(PLACES)}.")
-        out[name] = place
-    return out
+    return streams.places(cfg, "ephys")
+
+
+def here(cfg: dict, computer: str) -> list[str]:
+    """Those whose board is on this computer. computer: imaging | aux, what the program is for."""
+    known, simulate = setups(), bool(cfg.get("_simulate"))
+    return [name for name, place in places(cfg).items() if streams.is_here(known.get(name), place, computer, simulate)]
 
 
 class Host:
@@ -84,12 +79,11 @@ def why_not(rig, simulate: bool) -> str:
         return ""
     if missing := private_missing(rig.path):
         return missing
-    return "" if rig.ready else f"{rig.id} is not checked with its devices yet, see rigs/{rig.id}/TODO.md. With simulated devices it can be tried."
+    return "" if rig.ready else f"{rig.id} is not checked with its devices yet, see {rig.folder}/TODO.md. With simulated devices it can be tried."
 
 
-def open_engine(host: Host, rig, simulate: bool, profile: str = ""):
-    """The ePhys engine of this setup, for the profile of the same name as in the program around it."""
-    from .engine import EphysEngine
+def own_settings(rig, simulate: bool, profile: str = "") -> dict:
+    """The settings of a setup that is opened inside another program: those of the profile with the same name as there."""
     if profile and profiles.exists(profile, rig.path):
         cfg = profiles.load(profile, rig.path)
     else:
@@ -98,6 +92,13 @@ def open_engine(host: Host, rig, simulate: bool, profile: str = ""):
             profiles.save(profile, cfg, None)
             cfg["_profile"] = profile
     cfg["_simulate"] = simulate
+    return cfg
+
+
+def open_engine(host: Host, rig, simulate: bool, profile: str = ""):
+    """The ePhys engine of this setup, for the profile of the same name as in the program around it."""
+    from .engine import EphysEngine
+    cfg = own_settings(rig, simulate, profile)
     if host.here == "imaging":
         cfg["started_by"] = "trigger"  # also if it starts the recordings: the imaging gives the start trigger, see EphysEngine.start_first
     return EphysEngine(cfg, host)

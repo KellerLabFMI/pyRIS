@@ -35,6 +35,12 @@ def raw_folder(cfg: dict, source: str = "") -> Path:
     return resolve_path(cfg, own or str(cfg["save_folder"]).strip())
 
 
+def file_minutes(cfg: dict) -> float:
+    """After how many minutes a recording goes on in a new file. 0: never, it is one file (Settings, Storage)."""
+    storage = cfg["storage"]
+    return max(0.0, float(storage.get("max_file_min", 5.0))) if storage.get("limit_file", True) else 0.0
+
+
 def camera_folder(cfg: dict, camera: int) -> Path:
     """Where the movies of this camera go: its own folder, or the common save folder."""
     own = list(cfg.get("camera_folders") or [])

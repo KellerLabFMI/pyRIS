@@ -18,9 +18,11 @@ from PySide6 import QtCore, QtWidgets
 from ..engine import opto as opto_mod
 from ..engine.optics import wavelength_color
 from ..engine.stim.rows import source_nm
+from .borders import SIDE, UP, Borders
 from .detach import seen
 from .image_panel import TARGET_COLORS, ImagePanel
 from . import tables, theme
+from .reset_view import ResetView
 
 T_COLS = ["name", "shape", "x", "y", "radius", "width", "height", "fill", "spacing_px"]
 E_COLS = ["start_s", "targets", "pulse_ms", "freq_hz", "n_pulses", "power_mw", "repeats", "repeat_interval_s",
@@ -64,7 +66,8 @@ class OptoTab(QtWidgets.QWidget):
         self._busy = False
         outer = QtWidgets.QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(8)
+        columns = Borders(SIDE, "columns")
+        outer.addWidget(columns)
 
         # --- image to place targets on
         ip = theme.Panel(self.IMAGE)
@@ -108,18 +111,14 @@ class OptoTab(QtWidgets.QWidget):
         self.hint.setProperty("kind", "secondary")
         self.hint.setWordWrap(True)
         il.addWidget(self.hint)
-        outer.addWidget(ip, 3)
+        columns.add(ip, share=3)
         self._stacks = [deque() for _ in self.images]  # (time, frame) of recent preview frames
         self._roi = None
         self._last_draw = 0.0
         self.view_mode.currentIndexChanged.connect(self._redraw)
         self.window_s.valueChanged.connect(self._redraw)
 
-        right = QtWidgets.QWidget()
-        lay = QtWidgets.QVBoxLayout(right)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
-        outer.addWidget(right, 2)
+        rows = columns.add(Borders(UP, "rows"), share=2)
 
         # --- targets
         tg = theme.Panel("Targets (click on the image to place; drag to move)")
@@ -147,7 +146,7 @@ class OptoTab(QtWidgets.QWidget):
         self.tt.itemChanged.connect(self._targets_edited)
         self.tt.itemSelectionChanged.connect(self.changed.emit)
         tl.addWidget(self.tt)
-        lay.addWidget(tg, 2)
+        rows.add(tg, share=2)
         tg.setVisible(targets)
 
         # --- events
@@ -183,8 +182,10 @@ class OptoTab(QtWidgets.QWidget):
         self.plot.setLabel("bottom", "time from the first frame (s)")
         self.plot.setLabel("left", "target" if targets else "whole field")
         self.plot.setMaximumHeight(170)
+        self.reset = ResetView(self._whole)
+        self.reset.add(self.plot)
         el.addWidget(self.plot)
-        lay.addWidget(eg, 3)
+        rows.add(eg, share=3)
         self.refresh()
 
     # ------------------------------------------------------------ what depends on the engine
@@ -466,12 +467,18 @@ class OptoTab(QtWidgets.QWidget):
         except Exception as error:
             self.result.set("error", str(error))
 
+    def _whole(self):
+        """All events and targets."""
+        self.plot.enableAutoRange(axis="x")
+        self.plot.setYRange(0, max(1, len(self.plan.targets) if self.with_targets else 1))
+
     def check(self, duration_s=None):
         rows, rate, errors, words = self._expand(duration_s)
         self.plot.clear()
         names = [t.name for t in self.plan.targets] if self.with_targets else [""]
         self.plot.getAxis("left").setTicks([[(k + 0.4, n) for k, n in enumerate(names)]])
-        self.plot.setYRange(0, max(1, len(names)))
+        if not self.reset.changed:  # a zoom stays while the events are edited
+            self._whole()
         nm = None if self.with_targets else source_nm(self.engine.cfg, "opto")  # with targets the colours say which one it is, as in the image
         for k, name in enumerate(names):
             color = wavelength_color(nm) if nm else TARGET_COLORS[k % len(TARGET_COLORS)]

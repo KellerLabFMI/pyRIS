@@ -14,6 +14,7 @@ from pathlib import Path
 
 import yaml
 
+from . import renamed
 from .savefile import write_text
 from .stim.settings import stim_defaults
 
@@ -33,6 +34,8 @@ DEFAULTS: dict = {
     "records_folder": "data/records",
     # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
     "ephys": {},
+    "auxrec": {},  # the same for the setup of the auxiliary recorder: {rig4-2p-aux: aux}. See streams.py
+    "vr": {},  # and for the virtual reality and the VR controller: {rig4-2p-aux: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
     "ephys_folders": "",  # for Playback: where the ePhys program and the auxiliary recorder of other computers save, with ; between the folders
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
@@ -169,6 +172,7 @@ DEFAULTS: dict = {
         "codec": "zstd",  # zstd (Blosc2) | gzip (readable by plain MATLAB h5read)
         "level": 1,  # higher levels gained 0-3 % on real recordings and are much slower
         "delete_raw_after_verify": False,
+        "limit_file": True,  # off: a recording is one file, however long it is
         "max_file_min": 5.0,  # longer recordings continue in a new file with a new stack ID, without a gap
         "disk_mb_per_s": 1000,  # what one drive can write for minutes on end; a faster recording is warned about
         "max_lost_percent": 1.0,  # a finished file with more lost frames, or any error, ends the recording
@@ -199,6 +203,7 @@ DEFAULTS: dict = {
         "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
+        "borders": [],  # borders between panels that were dragged (gui/borders.py)
         "live_rate_hz": 10,  # at most, per channel while recording; lowered when the recording is behind
     },
     "simulation": {
@@ -287,6 +292,9 @@ def defaults(engine: str) -> dict:
     if engine == "electrodes":
         from .ephys.settings import ELECTRODES
         return ELECTRODES
+    if engine == "vr":
+        from .vr.settings import VR
+        return VR
     if engine == "fiber":
         from .fiber.settings import FIBER
         return FIBER
@@ -307,10 +315,29 @@ def complete(cfg: dict) -> dict:
     return cfg
 
 
-def whole_setup(path: Path) -> Path | None:
-    """The rig file above this one, if this is one unit of a setup that has several (rigs/<setup>/A/rig.yaml)."""
+PARTS = ("vrcontrol", "vr")  # folders in that of a setup: programs with settings of their own for the same computer (rigs.py)
+
+
+def _above(path: Path) -> Path | None:
     above = path.parent.parent / "rig.yaml"
     return above if path.name == "rig.yaml" and above.exists() else None
+
+
+def whole_setup(path: Path) -> Path | None:
+    """The rig file above this one, if this is one unit of a setup that has several (rigs/<setup>/A/rig.yaml). None for a part: it does not have
+    the settings of the setup that it is in."""
+    return None if path.parent.name in PARTS else _above(path)
+
+
+def around_part(path: Path) -> Path | None:
+    """The rig file of the setup that this part is in (rigs/<setup>/vrcontrol/rig.yaml)."""
+    return _above(path) if path.parent.name in PARTS else None
+
+
+def setup_id(path: Path) -> str:
+    """The name of a setup: that of its folder. "<setup> A" for a unit, "<setup> vrcontrol" for a part."""
+    above = _above(path)
+    return f"{setup_id(above)} {path.parent.name}" if above else path.parent.name
 
 
 LAB_REPO = "lab-config"  # the lab's private repository on GitHub, and the folder of its clone. Also named in README.md
@@ -322,14 +349,22 @@ def private_file(path: Path) -> Path | None:
     beside the pyRIS folder or where LAB_CONFIG says. None for a settings file outside rigs/."""
     folder = Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
     own = path.resolve()
-    return folder / own.relative_to(REPO_ROOT) if own.is_relative_to(REPO_ROOT / "rigs") else None
+    if not own.is_relative_to(REPO_ROOT / "rigs"):
+        return None
+    file = folder / own.relative_to(REPO_ROOT)
+    if not file.is_file() and (old := renamed.old_file(file, folder / "rigs")) is not None and old.is_file():
+        return old
+    return file
 
 
 def private_missing(path: Path) -> str:
     """What to do if the private settings of this setup are not on this computer, or an empty text."""
-    file = private_file(whole_setup(path) or path)
+    whole = whole_setup(path) or path
+    file = private_file(whole)
     if file is None or file.is_file():
         return ""
+    if around_part(whole):  # what is said about the computer holds for all that runs on it
+        return private_missing(around_part(whole))
     return (f"The private settings of this setup are missing: {file}\nClone KellerLabFMI/{LAB_REPO} beside the pyRIS "
             "folder, or name its folder in the environment variable LAB_CONFIG. Without them no hardware is used.")
 
@@ -346,12 +381,16 @@ def apply_lab(cfg: dict, path: Path) -> dict:
     return cfg
 
 
+# safe_load, written in C: ten times faster. The files of all setups are read several times when a window opens.
+YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def read_yaml(path: Path | None) -> dict:
     """Empty if there is no such file."""
     if path is None or not path.exists():
         return {}
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER) or {}
     except (UnicodeDecodeError, yaml.YAMLError) as error:
         raise ValueError(f"{path} cannot be read: {error}") from error
     if not isinstance(data, dict):
@@ -390,11 +429,9 @@ def _short(p: Path) -> str:
 
 
 def rig_name(cfg: dict) -> str:
-    """Folder name of the setup ("<setup> A" for a unit), or an empty text for a settings file outside rigs/."""
+    """The name of the setup (setup_id), or an empty text for a settings file outside rigs/."""
     p = Path(cfg.get("_path") or "")
-    if whole_setup(p):
-        return f"{p.parent.parent.name} {p.parent.name}"
-    return p.parent.name if p.name == "rig.yaml" else ""
+    return setup_id(p) if p.name == "rig.yaml" else ""
 
 
 def load_config(path: str | Path | None = None, session: bool = True) -> dict:

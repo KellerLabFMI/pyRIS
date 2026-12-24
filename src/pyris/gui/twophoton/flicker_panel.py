@@ -83,11 +83,15 @@ class FlickerPanel(theme.Panel):
         e = self.engine
         mode = e.flicker["mode"]
         connected = bool(e.device_state("scanner")["connected"])
+        possible = flicker.possible(e.cfg)
+        if not possible:
+            for w in (self.buttons["flicker"], *self.times, self.calculate):
+                w.setToolTip("Only with a resonant mirror: its pulses are the clock of the flicker")
         for name, b in self.buttons.items():
-            b.setEnabled(connected)
+            b.setEnabled(connected and (possible or name == "dark"))
             b.setChecked(mode == name)
         for w in (*self.times, self.calculate):
-            w.setEnabled(e.state != "recording")
+            w.setEnabled(possible and e.state != "recording")
         lit = 100 * flicker.lit_share([w.value() for w in self.times], e.cfg)
         self.state.setText({"flicker": f"Lit {lit:.0f} % of the time", "dark": "Dark all the time"}.get(mode, "Lit all the time")
                            if connected else "Scanner not connected")

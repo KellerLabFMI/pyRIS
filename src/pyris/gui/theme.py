@@ -585,10 +585,19 @@ def signal_pen(index: int) -> QtGui.QPen:
 
 def page_icon(name: str) -> QtGui.QIcon:
     """An icon of the page list: from labstyle, or one of gui/icons that labstyle does not have (drawn for
-    this program in the same line style). Secondary colour, normal text colour while its page is open."""
+    this program in the same line style). Secondary colour, normal text colour while its page is open; with a lock while it cannot be opened."""
     out = QtGui.QIcon()
     for mode, role in ((QtGui.QIcon.Mode.Normal, "text_secondary"), (QtGui.QIcon.Mode.Selected, "text")):
         out.addPixmap(_own_pixmap(name, role) or icon(name, role).pixmap(256, 256), mode)
+    locked = out.pixmap(256, 256).scaled(256, 256)
+    paint = QtGui.QPainter(locked)
+    paint.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
+    paint.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_Clear)
+    paint.fillRect(116, 108, 140, 148, QtCore.Qt.GlobalColor.transparent)
+    paint.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_SourceOver)
+    paint.drawPixmap(QtCore.QRect(108, 100, 156, 156), _own_pixmap("lock", "text"))
+    paint.end()
+    out.addPixmap(locked, QtGui.QIcon.Mode.Disabled)
     return out
 
 

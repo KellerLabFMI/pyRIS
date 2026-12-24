@@ -36,3 +36,6 @@ stim_lines:  # lines of the auxiliary computer in the LabVIEW settings (GK_RIG02
 
 # Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ePhys, Boards
 ephys: {rig2-eeg: aux}
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig2-wf-1c-aux: aux}

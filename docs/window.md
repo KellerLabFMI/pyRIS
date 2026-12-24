@@ -5,7 +5,7 @@ What the two-photon and the widefield window have in common. The auxiliary recor
 **On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
-[Windows of their own](#windows-of-their-own) · [Look](#look)
+[Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
 
 ## Parts of the window
 
@@ -80,6 +80,9 @@ and copies them later. If a profile was changed on two PCs meanwhile, the one sa
 - **Auto contrast** (on at the start): the image follows its brightness all the time. The limits drawn in the histogram move only when they
   are off by more than 8 % of its axis. Dragging a limit switches it off.
 
+- **Back after a zoom:** the mouse wheel zooms an image or graph, dragging moves it. Then a small house appears in its upper left corner;
+  it shows everything again and goes away. It is the same in every image and graph that can be zoomed.
+
 All of this is display only and never changes the files.
 
 ## Which channels are saved
@@ -101,6 +104,10 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - *Stop* during a recording asks first: Keep recording, or Stop recording.
 - **Long recordings** are split into files of 5 min, each with its own stack ID, without a gap between them. If a finished file has an
   error or more than 1 % lost frames, the recording ends.
+- **The limit** is in Settings, Storage, *Limit the length of a file*, for widefield, two-photon and fiber photometry. It is on unless you
+  switch it off, and the page says how long and how large such a file is. Off: a recording is one file. The formats have no largest size, but
+  the lab's MATLAB reader for `.wid` refuses a file that is larger than the memory of the PC less 5 GB, and lost frames are then only judged
+  at the end. The auxiliary recorder has no limit of its own: it begins a new file with each file of the leader.
 - **Playback while recording:** finished files can be played while the next ones are recorded. Playback pauses whenever the recording needs
   the time.
 - **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in Playback): copies the
@@ -145,11 +152,18 @@ page or start Live or a recording.
 
 ![Settings](screenshots/settings_1_cameras.png)
 
+## Borders between panels
+
+- Drag the short line between two panels or images; they change their sizes when you let go. A double click on it brings back the usual ones.
+- A column of settings keeps the width it was given when the window gets larger; images and graphs share the rest. A column does not get
+  narrower than what is in it needs.
+- The profile keeps the borders.
+
 ## Windows of their own
 
 - Right click on an image, a plot, a panel, or a page in the list on the left, and choose *Detach*.
 - Any number of them can be out, in any size, maximised or full screen (F11, Esc goes back), on any monitor.
-- The arrow into the frame, or closing the window, returns it to its place.
+- The arrow into the frame, or closing the window, returns it to its place, in its old size.
 - Windows that come close snap to each other or to the main window.
 - The profile keeps which ones are out, where and on which monitor, and opens them there again. If that monitor is missing, they open on
   one that is there.

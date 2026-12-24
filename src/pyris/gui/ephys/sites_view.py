@@ -16,6 +16,7 @@ from ...engine.ephys.settings import input_of
 from ...engine.stim.rows import Row
 from .. import tables, theme
 from ..legend import ToggleLegend
+from ..reset_view import ResetView
 from ..stim_generator import ArmRow
 from ..stim_trace import draw
 from .fields import Fields, Item
@@ -97,6 +98,9 @@ class SitesView(QtWidgets.QWidget):
             plot.setMouseEnabled(x=zoom, y=False)
             plot.setMenuEnabled(False)
             plot.hideButtons()
+        self._end = 1.0
+        self.reset = ResetView(lambda: self.plan.setXRange(0, self._end, padding=0))
+        self.reset.add(self.plan)
         self.plan.setToolTip("Turn the mouse wheel to look closer")
         self.plan.getPlotItem().getViewBox().sigXRangeChanged.connect(self._draw)
         self.plan_panel, self.shape_panel = theme.Panel("Pulses of all electrodes that are used"), theme.Panel("One pulse")
@@ -235,7 +239,9 @@ class SitesView(QtWidgets.QWidget):
             axis = self.plan.getAxis("left")
             axis.setWidth(110)
             axis.setTicks([[(-k - 0.6, r.name) for k, r in enumerate(rows)]])
-            self.plan.setXRange(0, 1.02 * max([1.0, *(float(r.off[-1]) for r in rows)]), padding=0)
+            self._end = 1.02 * max([1.0, *(float(r.off[-1]) for r in rows)])
+            if not self.reset.changed:  # a zoom stays while the pulses are edited
+                self.reset.reset()
             self._draw()
 
     def _given(self) -> list:

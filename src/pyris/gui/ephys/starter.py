@@ -57,7 +57,7 @@ class Starter(QtWidgets.QComboBox):
             self.addItem(f"{self.called[name]}{where} starts, {'imaging listens' if one else 'the others listen'}", name)
         self._as_choice(self)
         self.setVisible(bool(self.places))
-        for g in self.win.guests:
+        for g in self.page.guests:
             g.show_starter(self.another())
         self.engine.before_start = self._before_start
 
@@ -87,7 +87,7 @@ class Starter(QtWidgets.QComboBox):
     # ------------------------------------------------------------------ who it is
     def _window(self, name: str):
         """Of this ePhys setup, None if it is not open on this computer."""
-        return dict(zip(self.page.names, self.win.guests)).get(name)
+        return dict(zip(self.page.names, self.page.guests)).get(name)
 
     @property
     def name(self) -> str:
@@ -117,7 +117,7 @@ class Starter(QtWidgets.QComboBox):
     @property
     def recording(self):
         """The window of a board that records alone."""
-        return next((g for g in self.win.guests if g.engine.alone), None)
+        return next((g for g in self.page.guests if g.engine.alone), None)
 
     def show_record(self, words: str, images: bool, ready: bool) -> None:
         """On the Record button. words: if the imaging starts, images: a channel is ticked, ready: the imaging could start now."""

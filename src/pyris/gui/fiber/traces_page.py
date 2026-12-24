@@ -13,7 +13,9 @@ from ...engine.fiber.aligned import TrialStore, trial_dff
 from labstyle import SIZE
 
 from .. import theme
+from ..borders import SIDE, UP, Borders
 from ..detach import mark, seen
+from ..reset_view import ResetView
 from .roi_table import RoiTable, color_of
 
 KEPT = 20000  # frames
@@ -147,7 +149,8 @@ class TracesPage(QtWidgets.QWidget):
 
         self.plot = pg.PlotWidget(viewBox=_SidewaysBox())
         self.plot.setLabel("bottom", "Frame")
-        self.plot.hideButtons()
+        self.reset = ResetView(self._follow)
+        self.reset.add(self.plot)
         self.plot.setToolTip("Drag to look at earlier frames, double click to come back")
         self.plot.getViewBox().sigRangeChangedManually.connect(self._drag)
         self.plot.scene().sigMouseClicked.connect(self._clicked)
@@ -164,17 +167,16 @@ class TracesPage(QtWidgets.QWidget):
         self.stack.addWidget(none)
         self.stack.addWidget(mark(self.plot, "Fiber traces"))
         self.aligned = AlignedPanel(engine)
-        split = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
-        split.addWidget(self.stack)
-        split.addWidget(self.aligned)
-        split.setSizes([600, 300])
-        lay.addWidget(split, 1)
-        lay.addWidget(self._build_side())
+        columns, rows = Borders(SIDE, "columns"), Borders(UP, "rows")
+        rows.add(self.stack, share=2)
+        rows.add(self.aligned, share=1)
+        columns.add(rows, share=1)
+        columns.add(self._build_side(), 310)
+        lay.addWidget(columns)
         self.set_rois(engine.fibers)
 
     def _build_side(self):
         side = QtWidgets.QWidget()
-        side.setFixedWidth(310)
         lay = QtWidgets.QVBoxLayout(side)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
@@ -244,6 +246,7 @@ class TracesPage(QtWidgets.QWidget):
         self.numbers, self.means = np.zeros(0, dtype=np.int64), np.zeros((0, len(self.rois)))
         self.aligned.reset(self.rois)
         self._dragged = False
+        self.reset.clear()
 
     def add(self, numbers, means, events, draw: bool = True) -> None:
         """What came since the last time (FiberEngine.new_samples, new_stim_events). draw: False keeps it for the next picture."""
@@ -276,8 +279,11 @@ class TracesPage(QtWidgets.QWidget):
 
     def _clicked(self, ev):
         if ev.double():
-            self._dragged = False
-            self.redraw()
+            self.reset.reset()
+
+    def _follow(self):
+        self._dragged = False
+        self.redraw()
 
     def redraw(self, *_) -> None:
         self._stale = False

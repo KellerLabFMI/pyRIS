@@ -18,14 +18,17 @@ from ...engine.config import resolve_path
 from ...engine.files import SPACE, FolderWatch
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
-from .. import theme
+from .. import computers, theme
+from ..auxrec.page import AuxRecPage
 from ..base_window import BaseWindow
+from ..borders import SIDE, UP, Borders
 from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..live_view import NoView
 from ..playback_page import PlaybackPage
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
+from ..vr.page import VRPlace
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import CalibrationPart
@@ -42,14 +45,15 @@ from .settings import sections
 from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "ePhys", "Stim", "Playback", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "ephys", "lightning", "play", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Playback", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "play", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
     """One channel. live: (frame, region) that came last; the reference image can be shown in its place."""
 
     live = None
+    _whole = None  # that frame with the lines of the flyback, its region, and how many lines these are
     _over = None  # item with the reference image
 
     def lay_reference(self, image, roi=None):
@@ -78,14 +82,31 @@ class ScanPanel(ImagePanel):
             self._over.setColorMap(theme.colormap(over))
         self.set_color(name)
 
-    def show_live(self, frame, roi, info, shown=True):
-        self.live = (frame, roi)
+    def show_live(self, frame, scan, info, shown=True):
+        """frame: as recorded, with the lines of the flyback. They are drawn only while their button is on."""
+        self.live = (frame[scan.flyback_lines:], scan.shown)
+        self._whole = (frame, scan.roi, scan.flyback_lines)
         if shown:
-            self.show_frame(frame, roi, 1, info)
+            self.draw_live(info)
+
+    def draw_live(self, info=None):
+        if self.flyback_btn.isChecked():
+            frame, roi, skip = self._whole
+            self.show_frame(frame, roi, 1, info, skip)
+        else:
+            self.show_frame(*self.live, 1, info)
+
+    def place(self, scan):
+        """Where the images of this scan lie. All places count from the first line of the scan, with or without the flyback on the screen."""
+        on = self.flyback_btn.isChecked()
+        skip = 0 if on else scan.flyback_lines
+        self.set_aspect(scan.aspect)
+        self.set_field((0, skip, scan.full[0], scan.full[1] - skip))
+        self.set_region(scan.roi if on else scan.shown, keep_view=True)
 
     def forget_live(self, shown=True):
         """The last frame is not kept; shown=False: the reference is on screen and stays."""
-        self.live = None
+        self.live = self._whole = None
         if shown:
             self.clear_frame()
 
@@ -109,16 +130,16 @@ class TwoPhotonWindow(BaseWindow):
         self._slow_t = self._trace_t = 0.0
 
         page = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SIZE["gap"])
+        outer = QtWidgets.QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        columns = Borders(SIDE, "columns")
+        outer.addWidget(columns)
         self.pages.addWidget(page)
 
         # ---- left: settings
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setFixedWidth(440)
         self.left_scroll = scroll
         left = QtWidgets.QWidget()
         scroll.setWidget(left)
@@ -137,36 +158,38 @@ class TwoPhotonWindow(BaseWindow):
         self.flicker.changed.connect(self._settings_changed)
         self.left.addWidget(self.flicker)
         self.left.addStretch(1)
-        column = QtWidgets.QVBoxLayout()
+        column = QtWidgets.QVBoxLayout(columns.add(QtWidgets.QWidget(), 440))
+        column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(SIZE["gap"])
         column.addWidget(scroll, 1)
-        row.addLayout(column)
         self.left = column  # below what may scroll: where it is saved to stays in view
         self._build_recording()
 
         # ---- middle: images, ROIs, traces
-        middle = QtWidgets.QVBoxLayout()
+        rows = columns.add(Borders(UP, "rows"), share=1)
+        middle = QtWidgets.QVBoxLayout(rows.add(QtWidgets.QWidget(), share=1))
+        middle.setContentsMargins(0, 0, 0, 0)
         middle.setSpacing(SIZE["gap"])
-        row.addLayout(middle, 1)
         full = (engine.sensor.width, engine.sensor.height)
         self.panels = []
         self.over_box = QtWidgets.QVBoxLayout()  # the image of all channels on top of each other, see _apply_show
         middle.addLayout(self.over_box)
-        images = QtWidgets.QHBoxLayout()  # side by side as in Playback: images as high as wide are largest so
-        images.setSpacing(SIZE["gap"])
-        middle.addLayout(images, 1)
+        images = Borders(SIDE, "images")  # side by side as in Playback: images as high as wide are largest so
+        middle.addWidget(images, 1)
         self.middle, self.image_box = middle, images
         for k, suffix in enumerate(engine.channels):
             p = ScanPanel(pmt_name(self.cfg, k), full, kind="int16")
             p.set_channel(suffix, theme.channel_color(self.cfg, suffix))
             p.color_chosen.connect(self._color_chosen)
+            p.offer_flyback(int(self.cfg["scan"]["flyback_lines"]))  # off at every start
+            p.flyback_wanted.connect(self._show_flyback)
             self.panels.append(p)
-            images.addWidget(p, 1)
+            images.add(p, share=1)
         self.rois = RoiBar(engine, self.panels, self._flash)
         middle.addWidget(mark(self.rois, "ROIs"))
         self.tour = TourPanel(engine, self._problem)
         self.tour.hide()
-        middle.addWidget(self.tour)
+        rows.add(self.tour)
         self.acq.across.toggled.connect(self._across)
         self.tour.changed.connect(self._show_size)
         self.tour.traces.toggled.connect(lambda _: self._across(self.acq.across.isChecked()))
@@ -180,7 +203,7 @@ class TwoPhotonWindow(BaseWindow):
         self.strip = QtWidgets.QWidget()
         strip.setContentsMargins(0, 0, 0, 0)
         self.strip.setLayout(strip)
-        middle.addWidget(self.strip)
+        rows.add(self.strip, 172, least=80)
 
         self.live_view.cover = NoView(page, (*self.panels, self.rois, self.strip), above=(self.tour,))
 
@@ -189,7 +212,6 @@ class TwoPhotonWindow(BaseWindow):
         self.right_scroll = QtWidgets.QScrollArea()
         self.right_scroll.setWidgetResizable(True)
         self.right_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.right_scroll.setFixedWidth(368)
         self.right_scroll.setWidget(right)
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 4, 0)
@@ -207,7 +229,7 @@ class TwoPhotonWindow(BaseWindow):
         self.mouse.changed.connect(self._mouse_changed)
         rl.addWidget(self.stage)
         rl.addWidget(self.locations, 1)
-        row.addWidget(self.right_scroll)
+        columns.add(self.right_scroll, 368)
 
         self.save_boxes = {}
         self._marked = None  # what the images say about channels that are not recorded
@@ -253,9 +275,11 @@ class TwoPhotonWindow(BaseWindow):
         self.devices = DevicesPage(engine)
         self.calibration = CalibrationPart(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                                     sections=sections(self.cfg), check=check_channels, before_save=self._stage_control,
-                                     parts={"Stage": self.calibration})
-        for w in (self.ephys, self.stim, self.playback, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
+                                     sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._stage_control,
+                                     parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE)})
+        self.auxrec = AuxRecPage(self)
+        self.vr = VRPlace(self)
+        for w in (self.ephys, self.auxrec, self.stim, self.vr, self.playback, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -348,17 +372,16 @@ class TwoPhotonWindow(BaseWindow):
         self.acq.show_plan(scan, plan)
         self.scan_box.show_plan(scan)
         if scan is not None:
-            x, y, w, h = scan.shown
+            x, y, w, h = scan.roi
             skip = scan.flyback_lines
             if self.thumb:
-                self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}. The .bin files have {skip} lines "
-                                       "more at the top of every frame, in which the galvo flies back.")
-                self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
+                self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}, as in the .bin files. In the first {skip} "
+                                       "lines the galvo flies back; the image shows them only with the button above it.")
+                self.thumb.set_roi((x, y, w, h - skip), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
             self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else ""))
             for p in self.panels:
-                p.set_aspect(scan.aspect)
-                p.set_field((0, skip, scan.full[0], scan.full[1] - skip))
-                p.set_region(scan.shown)
+                p.offer_flyback(skip, p.flyback_btn.isChecked())
+                p.place(scan)
             self.rois.set_layers(scan.layers)
             self.psf.show_scan(scan)
             if self.opto:
@@ -465,7 +488,7 @@ class TwoPhotonWindow(BaseWindow):
             thumb.set_flip(*flip)
 
     def _storage_settings_changed(self):
-        self.acq.max_file.setValue(float(self.cfg["storage"]["max_file_min"]))
+        self.acq.show_file_limit()
         self._settings_changed()
 
     # ------------------------------------------------------------------ display
@@ -537,6 +560,15 @@ class TwoPhotonWindow(BaseWindow):
         box.exec()
         return box.clickedButton() is yes
 
+    def _show_flyback(self, on):
+        """In the images of all channels alike."""
+        for p in self.panels:
+            p.flyback_btn.setChecked(on)
+            if self._scan is not None:
+                p.place(self._scan)
+            if p.live is not None and not self.find.alone.isChecked():
+                p.draw_live()
+
     def _lay_over(self, on):
         """The reference over the live images, each channel over its own: side by side meanwhile."""
         if on:
@@ -569,7 +601,7 @@ class TwoPhotonWindow(BaseWindow):
                 p.show_frame(image, ref["roi"], 1)
                 p.info.setText(f"reference of {ref['name']}")
             elif p.live is not None:
-                p.show_frame(p.live[0], p.live[1], 1)
+                p.draw_live()
                 p.info.setText("")
             elif not on:
                 p.clear_frame()
@@ -670,11 +702,12 @@ class TwoPhotonWindow(BaseWindow):
             got = self.engine.latest_frame(i)
             if got is None or running is None or got[0].shape != running.shape:
                 continue
-            self.psf.add_frame(got[0][running.flyback_lines:], running.shown, got[1], i)
+            info = {**got[1], "size": running.roi[2:]}
+            self.psf.add_frame(got[0][running.flyback_lines:], running.shown, info, i)
             if running.zoom == 1:  # the small field for beads is only for the PSF page
-                p.show_live(got[0][running.flyback_lines:], running.shown, got[1], shown=not self.find.alone.isChecked())
+                p.show_live(got[0], running, info, shown=not self.find.alone.isChecked())
                 if self.opto:
-                    self.opto.add_frame(*p.live, 1, got[1], True, k=i)
+                    self.opto.add_frame(*p.live, 1, info, True, k=i)
         self.locations.image_taken()
         if now - self._trace_t > 0.2:
             self._trace_t = now

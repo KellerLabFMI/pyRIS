@@ -12,6 +12,7 @@ from ..engine.profiles import split
 from labstyle import icon
 
 from . import theme
+from .borders import SIDE, Borders
 from .recording_list import RecordingsPanel
 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-\.]*$")
@@ -58,11 +59,11 @@ class SessionPage(QtWidgets.QWidget):
         info = self.cfg.setdefault("session_info", {})
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
 
         # ---- new session form
         p = self.form = theme.Panel("Session")
-        p.setFixedWidth(520)
         v = theme.body_layout(p)
         grid = QtWidgets.QGridLayout()
         grid.setHorizontalSpacing(10)
@@ -108,14 +109,18 @@ class SessionPage(QtWidgets.QWidget):
         self.current = theme.Status()
         v.addWidget(self.current)
         v.addStretch(1)
-        lay.addWidget(p, 0, QtCore.Qt.AlignmentFlag.AlignTop)
         p.setMaximumHeight(560)
+        self.left = columns.add(QtWidgets.QWidget(), 520)
+        ll = QtWidgets.QVBoxLayout(self.left)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.addWidget(p, 1)
+        ll.addStretch(0)
 
         # ---- recordings today
         p2 = RecordingsPanel(("name", "started", "duration", "mouse", "channels", "frames", "status"),
                              "Made today, newest first", kind="Recordings today")
         self.table = p2.table
-        lay.addWidget(p2, 1)
+        columns.add(p2, share=1)
 
         self.save_btn.setIcon(icon("floppy-disk"))
         self.save_btn.clicked.connect(self.save)
@@ -164,6 +169,7 @@ class SessionPage(QtWidgets.QWidget):
     def show_details(self):
         """The form is there or not (Settings, Display). What was entered stays in the settings."""
         self.form.setVisible(details_on(self.cfg))
+        self.left.setVisible(details_on(self.cfg))
         self.use()
         self._dirty()
 

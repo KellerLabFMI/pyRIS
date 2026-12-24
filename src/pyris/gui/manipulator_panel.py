@@ -27,7 +27,7 @@ class ManipulatorPanel(theme.Panel):
     def __init__(self, manipulator, problem):
         super().__init__("Micromanipulator")
         self.m, self.problem = manipulator, problem
-        self.setFixedWidth(self.WIDTH)
+        self.setMinimumWidth(self.WIDTH)
         self._stop_kind = ""
         m, v, s = self.m, self.body, manipulator.s
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])

@@ -19,6 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .scan import RESONANT
+
 HEADER = struct.Struct("<hh")
 
 
@@ -118,7 +120,7 @@ def ini_values(cfg: dict, scan, suffix: str, started: float, extra: dict | None 
     return {
         "name": suffix.removeprefix("ch"),
         "time": ini_time(started),
-        "CRS.amplitude": float(cfg["scanner"]["resonant_amplitude_v"]),
+        "CRS.amplitude": float(cfg["scanner"]["resonant_amplitude_v"]) if scan.mirrors == RESONANT else 0.0,
         "CRS.noScanLines": scan.roi[3],
         "CRS.startdelay": int(cfg["digitizer"]["start_delay"]) + int(cfg["acquisition"]["line_offset"]),
         "FPGA.framesperzstep": int(z["frames"]) if stack else 0,
@@ -128,7 +130,7 @@ def ini_values(cfg: dict, scan, suffix: str, started: float, extra: dict | None 
         "piezo.retracesamples": int(cfg["piezo"]["retrace_lines"]),
         "pyris.framerate_hz": round(scan.frame_rate_hz, 6),
         "pyris.framerate_per_layer_hz": round(scan.rate_hz, 6),
-        "pyris.resonance_hz": float(cfg["scan"]["resonance_hz"]),
+        "pyris.resonance_hz": float(cfg["scan"]["resonance_hz"]) if scan.mirrors == RESONANT else 0.0,
         "pyris.piezo_offset_v": float(cfg["acquisition"]["piezo_offset_v"]),
         "pyris.line_offset": int(cfg["acquisition"]["line_offset"]),
         "pyris.layer_distance_um": scan.layer_um if scan.layer_um or scan.layers == 1 else "not measured",
@@ -156,7 +158,7 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
         "region_px": scan.roi,  # x0, y0, width, height
         "flyback_lines": scan.flyback_lines,
         "um_per_px": [float(v) for v in um_per_px],  # x, y
-        "resonance_hz": float(cfg["scan"]["resonance_hz"]),
+        "resonance_hz": float(cfg["scan"]["resonance_hz"]) if scan.mirrors == RESONANT else 0.0,
         "line_rate_hz": float(scan.line_rate_hz),
         "frame_rate_hz": float(scan.frame_rate_hz),
         "frame_rate_per_layer_hz": float(scan.rate_hz),
@@ -173,6 +175,9 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
         "monitor_flicker": flicker["mode"],
         "monitor_flicker_us": flicker["lit_dark_lit_dark_us"],
     }
+    if scan.mirrors != RESONANT:  # a file that does not say it is from a resonant and a galvo mirror
+        out.update(mirrors=scan.mirrors, pixel_us=scan.pixel_us, turn_us=scan.turn_px * scan.pixel_us,
+                   mirror_lag_us=float(cfg["scan"]["mirror_lag_us"]))
     if not plan.uses_z:
         out["duration_s"] = plan.rounds / scan.rate_hz
     else:

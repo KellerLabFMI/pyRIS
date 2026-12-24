@@ -10,6 +10,7 @@ from labstyle import SIZE, icon, plot_pen
 from ...engine.ephys.protocol import about, command_hz, outline
 from ...engine.ephys.settings import MODES
 from .. import theme
+from ..reset_view import ResetView
 from .fields import Fields, Item
 
 SHAPES = (("steps", "Steps"), ("ramp", "Ramps"), ("pulses", "Trains of pulses"))
@@ -80,7 +81,8 @@ class ProtocolView(QtWidgets.QWidget):
         self.plot.setLabel("bottom", "Time in a sweep (ms)")
         self.plot.getPlotItem().getAxis("bottom").enableAutoSIPrefix(False)
         self.plot.setMenuEnabled(False)
-        self.plot.hideButtons()
+        self.reset = ResetView(self.plot.enableAutoRange)
+        self.reset.add(self.plot)
         p.body.addWidget(self.plot, 1)
         lay.addWidget(p, 1)
         self._shown = None
@@ -116,4 +118,4 @@ class ProtocolView(QtWidgets.QWidget):
         self.words.setText(f"{about(self.cfg)}. {seconds:.1f} s in all")
         for k, (t, v) in enumerate(lines[:DRAWN]):
             self.plot.plot(t, v, pen=plot_pen(k))
-        self.plot.enableAutoRange()
+        self.reset.reset()

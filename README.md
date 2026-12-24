@@ -54,13 +54,12 @@ If something goes wrong, send the newest file in `logs/` along.
 | rig8-wf-2c | widefield, two channels on one camera (planned) | [list](rigs/rig8-wf-2c/TODO.md) |
 | rig2-2p | two-photon | [list](rigs/rig2-2p/TODO.md) |
 | rig4-2p | two-photon | [list](rigs/rig4-2p/TODO.md) |
-| rig4-aux | auxiliary recorder beside rig4-2p | [list](rigs/rig4-aux/TODO.md) |
-| rig4-vrcontrol | VR controller beside rig4-2p | [list](rigs/rig4-vrcontrol/TODO.md) |
-| rig2-2p-vrcontrol | VR controller beside rig2-2p | [list](rigs/rig2-2p-vrcontrol/TODO.md) |
-| rig2-wf-1c-vrcontrol | VR controller beside rig2-wf-1c | [list](rigs/rig2-wf-1c-vrcontrol/TODO.md) |
-| rig1-wf-2c-vrcontrol | VR controller beside rig1-wf-2c | [list](rigs/rig1-wf-2c-vrcontrol/TODO.md) |
-| rig1-wf-1c-4x-vrcontrol | four VR controllers, one for each setup of rig1-wf-1c-4x | [list](rigs/rig1-wf-1c-4x-vrcontrol/TODO.md) |
-| rig1-wf-optostim-vrcontrol | VR controller beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
+| rig4-2p-aux | auxiliary computer beside rig4-2p: auxiliary recorder, VR controller, dome display | [recorder](rigs/rig4-2p-aux/TODO.md), [VR controller](rigs/rig4-2p-aux/vrcontrol/TODO.md), [display](rigs/rig4-2p-aux/vr/TODO.md) |
+| rig1-wf-2c-aux | auxiliary computer beside rig1-wf-2c: auxiliary recorder, VR controller | [recorder](rigs/rig1-wf-2c-aux/TODO.md), [VR controller](rigs/rig1-wf-2c-aux/vrcontrol/TODO.md) |
+| rig2-2p-aux | auxiliary computer beside rig2-2p: VR controller | [list](rigs/rig2-2p-aux/TODO.md) |
+| rig2-wf-1c-aux | auxiliary computer beside rig2-wf-1c: VR controller | [list](rigs/rig2-wf-1c-aux/TODO.md) |
+| rig1-wf-1c-4x-aux | auxiliary computer beside rig1-wf-1c-4x: four VR controllers and the displays, one for each setup | [VR controllers](rigs/rig1-wf-1c-4x-aux/TODO.md), [displays](rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
+| rig1-wf-optostim-aux | auxiliary computer beside rig1-wf-optostim: VR controller | [list](rigs/rig1-wf-optostim-aux/TODO.md) |
 | rig4-ephys | patch clamp with closed loop beside rig4-2p | [list](rigs/rig4-ephys/TODO.md) |
 | rig2-eeg | EEG beside rig2-wf-1c | [list](rigs/rig2-eeg/TODO.md) |
 | xdaq-lfp | electrodes with an XDAQ, on any rig | [list](rigs/xdaq-lfp/TODO.md) |

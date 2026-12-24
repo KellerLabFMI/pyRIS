@@ -635,6 +635,9 @@ after a restart because devices are opened at start.
 - Under the save folder, or under each camera's folder, Imaging shows the free space of its drive and how long it
   lasts at the present data rate (less the `min_free_disk_gb` reserve). Cameras on one drive are added up. Red when
   the planned recording does not fit.
+- After a zoom or pan by the user, every image and graph shows the same small button in its upper left corner, which brings the first view
+  back (`gui/reset_view.py`). A graph that the mouse can zoom gets it with `ResetView(home).add(plot)`; `tests/test_reset_view.py` finds
+  those without. pyqtgraph's own "A" button is hidden there.
 - Playback ROIs: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
   follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page.
@@ -680,7 +683,7 @@ after a restart because devices are opened at start.
 
 ## Speed (tools/performance.py)
 
-- Compares two versions on one computer, in turns, with simulated devices: opening the windows, live images, Find reference, writing files,
+- Compares two versions on one computer, in turns, with simulated devices: the start of the program (logo, choice of user, window), opening the windows, live images, Find reference, writing files,
   Playback, and memory. Times of different computers cannot be compared, only the versions that were measured in one run.
 - A time is the shortest of three rounds. Much slower means by over a quarter and by over 0.15 s, 1 ms or 25 MB; it is measured six
   more times before it is reported.
@@ -720,6 +723,15 @@ after a restart because devices are opened at start.
   may be older than a change on the rig.
 - Changing the profile closes the engine and starts it again; not possible during a recording. `_acq.json` names the profile.
 
+## Borders between panels
+
+- `gui/borders.py`: panels beside or above each other stand in a `Borders` (a `QSplitter`), on every page. `add(widget, 440)` is a column of
+  440 px that keeps its size (and is never narrower), `add(widget, share=2)` gets two shares of the rest.
+- All sizes are worked out from these numbers, from what was dragged, and from what is on the screen, never from the sizes before. So a
+  panel that was hidden or in its own window comes back to its old place and size, also if the window was resized meanwhile.
+- `display.borders` lists only the borders that were dragged: px of a column, share of what fills. The profile keeps it. Entries of a page
+  that this setup has not stay as they are.
+
 ## Parts in windows of their own
 
 - `gui/detach.py`: a right click on an image, a plot or a panel offers Detach. A part is every `Panel` and `ImagePanel` of the
@@ -728,7 +740,7 @@ after a restart because devices are opened at start.
 - A whole page: right click in the list of pages. A note takes its number in the page stack; choosing the page in the list
   brings its window to the front. A part of a page that is outside can still have a window of its own.
 - The widget itself moves into a `PartWindow`, so signals, live images and drawing go on as before; a note with a button to
-  put it back keeps its place in the layout. Closing the window puts it back. A part that is hidden (a channel that is not
+  put it back keeps its place in the layout. Closing the window puts it back, with the size limits it had, unless the page has set others meanwhile. A part that is hidden (a channel that is not
   shown) takes its window along.
 - Every such window says in words what the program is doing and shows the newest unacknowledged problem, because it may
   cover the main window. It stays above the main window and is minimised with it.
@@ -748,7 +760,9 @@ after a restart because devices are opened at start.
 
 ## Long recordings in several files
 
-- `storage.max_file_min` (5 min): a longer recording continues in a new file with the next stack ID. The board plays one waveform and the cameras run once for the whole recording; only the writer
+- `storage.limit_file` (on) and `storage.max_file_min` (5 min), read through `file_minutes()` in `engine/files.py`, for all engines. The
+  fields in Settings come from `file_limit()` in `gui/settings_page.py`. With the limit off, or a time of 0, a recording is one file.
+- With the limit on, a longer recording continues in a new file with the next stack ID. The board plays one waveform and the cameras run once for the whole recording; only the writer
   thread of each camera changes files, at the same frame number in every channel (`engine/recorder.py`), so no
   frame, LED pulse or laser pulse is touched. A second thread flushes and describes the old file meanwhile.
 - The engine takes the next stack ID 60 s (or half a file) before it is needed, in a thread, because the file
@@ -795,6 +809,21 @@ now asked for problems 10 times a second, not for every frame.
 and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both
 setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
 
+**Two galvos** (`scan.mirrors: galvo_galvo`; no setup of the lab has them, `scan.mirror_types` refuses them on rig2-2p and rig4-2p). `ScanPlan` stays one of lines
+in both directions, so files, display, ROIs and Playback are the same. Never run on hardware.
+
+- *Clock.* The board is the clock: one sample of the outputs per pixel (`scan.pixel_waveforms`, `ni_galvos`), and a whole number of samples of
+  the inputs per pixel (`ni_analog`), both divided from the same clock of the board. The outputs wait for the start trigger of the inputs. A rate that
+  the board can only come near to is refused, because the image would drift.
+- *Waveforms.* x is even while pixels are recorded and turns with an even acceleration in `scan.turn_us`; it goes beyond the field by a quarter of the
+  turn, in pixels. y moves to the next line during the turn. The number of lines played is always even, so that the loop has no jump.
+- *Lag.* `scan.mirror_lag_us` takes the place of `digitizer.start_delay`, and `samples_per_pixel` and `sample_rate_mhz` follow from the time for a pixel
+  (`scan.set_timing`). Line offset, turn-round light of the opto laser and calibration of its scan head then work as with a resonant mirror.
+- *Shutter.* It opens once the board has given samples (`Scanner.moving`), during the first frame. The frames that began before are left out like those of
+  `dark_ms`, and the opto pulses are moved by as many lines.
+- *Opto pulses* have one sample per pixel on the clock of the outputs (`PixelPulseOutput`), without counters.
+- *Numbers in the file* are the mean of the samples of a pixel in steps of the board (16 bit), with the sign of `digitizer.polarity`.
+
 **The resonant scanner stays on.** The first scan turns it on; it goes off when the program closes, not between scans. So the animal does not
 hear when a scan starts, and the scanner is warm. A control of its own in the window is still to come.
 
@@ -811,6 +840,10 @@ region in a user profile has no effect, and the Imaging page has no Region panel
 program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
 `pyris.flyback_lines` are shown whole. The galvo follows its voltage late (rig4: 4 lines), so the voltage of every line is given `scanner.galvo_delay_lines`
 earlier; otherwise the first lines after the flyback still show the way back.
+
+The user can show them above the image (`ImagePanel.offer_flyback`, off at every start, on Imaging and Playback): only the frame that is drawn and the
+field of the view change (`ScanPanel.place`, `PlaybackPage._place`). Places keep their coordinates, contrast and thumbnail follow the image
+without these lines (`show_frame(skip=...)`). Sizes that are named (`750 x 400 px`) are those of the raw frames, never those of the image shown.
 
 **Proportions of the image.** The scanned field (750 x 400 pixels) is taken as a square. The lines of the flyback are not shown, so the
 full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 lines. This holds in live view, playback, thumbnails and
@@ -1157,7 +1190,7 @@ camera; only what is different is written there. What the user sees: [fiber.md](
   left out for the screen. Messages carry the version of the fibers: values from before a change are dropped.
 - **Files:** `.tif`, `_config.h5`, `_aux.h5` exactly as FiberQuest wrote them, instead of `.wid`, because the lab's scripts for fiber
   recordings read them and the fibers, trials and settings belong to the movie. Written by the recorder like the other formats
-  (`fiberfile.py`). One movie however long the recording is, no online compression.
+  (`fiberfile.py`). No online compression. A long recording goes on in a new movie (storage.limit_file).
 - **Protocols** (`protocol.py`: file, checks, order of the trials; `stimulation.py`: from trials to a `PulseTable` for the board) know nothing of the window.
   A frame holds exposure, readout, laser pulse and margin; the pulse starts half a margin after the end of the readout. The mirrors go to
   the fiber at the start of the pre time.
@@ -1207,7 +1240,26 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
   come from the VR controller (next section). `pyris.` lines are new: samples before the trigger, problems.
 - **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
-- Not run on a real board: `rigs/rig4-aux/TODO.md`.
+- Not run on a real board: `rigs/rig4-2p-aux/TODO.md`.
+
+### Pages by device (engine/streams.py, engine/auxrec/host.py, gui/base_window.py)
+
+- **Which page is open** is asked per stream of data (`STREAMS`: imaging, ephys, auxrec, vr). A stream is on this computer if the private settings name it
+  for the setup (`rig.computers`), otherwise if the program for this side (`HERE`) is the one entered in `ephys:`, `auxrec:` or `vr:` of the setup.
+  Simulated devices ignore the names.
+- **A device that did not answer** (`not_found` of the engine) locks its page too, until it answers or the user opens the page without it. A failure
+  after that locks nothing: a running recording keeps its page.
+- **A recorder in the imaging program** has its own engine, settings file and threads; it takes the stack ID straight from the imaging engine.
+  The page is built when it is first opened.
+
+### The page VR controller (engine/vr/host.py, gui/vr/page.py)
+
+- **It holds the windows of the separate programs** (`VRWindow`, `VRControlWindow`, `UnitsWindow` of either), without their top bars. They are `guests` of the window
+  around them: started, asked and closed with it. Their engines draw and give signals in processes of their own.
+- **The list** has every setup with `engine: vr`; the controller is the one of this setup, or the one that a rig file names beside that screen.
+- **Made at the first look, never during a recording:** making the four setups takes about 2 s in the thread that calls `engine.poll()`.
+- **A device that does not answer does not lock it** (`Stream.missing_locks`): its devices are opened with the page, and the projector is chosen there.
+- **Several setups in one window** (rig1-wf-1c-4x) have one page, which goes to the setup that is looked at (`VRPlace.share`), because the four displays are drawn once.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 
@@ -1257,12 +1309,12 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
 - **Delay**: one thread reads the sensor and sets the outputs, in the program of the window. Measured on a cloud computer with a simulated
   sensor at 1 kHz: with the window open 99 % of the rounds took less than 5 ms, single ones 12 to 29 ms. If this shows on the setup, the
   loop needs a process of its own, which `process.py` gives.
-- **Several setups on one computer** (`rig1-wf-1c-4x-vrcontrol`, `gui/vrcontrol/units_window.py`): each engine runs in a process of its own
+- **Several setups on one computer** (`rig1-wf-1c-4x-aux`, `gui/vrcontrol/units_window.py`): each engine runs in a process of its own
   (`process.py`), and the window has a stand-in for it with the same commands and values. Commands and changed settings go through a pipe, the
   values for the display come back 30 times a second. A process that has ended is told with an error on its page and is started again with
   Connect all; the others do not notice. If the program of the window is gone, each process sets its outputs to 0 V and ends.
   `settings.shared_by_units` refuses two setups with the same board, sensor or file.
-- Not run with a real sensor or board: `rigs/rig4-vrcontrol/TODO.md`.
+- Not run with a real sensor or board: `rigs/rig4-2p-aux/vrcontrol/TODO.md`.
 
 ## ePhys (engine/ephys/, gui/ephys/, drivers/patch/, drivers/electrodes/, drivers/lines/)
 
@@ -1432,3 +1484,45 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 - **Driver** (`drivers/manipulator/sm5.py`): from the maker's description of the interface V1.8. The messages are compared in a test with those that
   LandNSM5 (Michael Graupner) and holypipette (Romain Brette) send to real boxes.
 - Not run with a real box.
+
+## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
+
+In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches.
+
+- **One shader** (`scene.frag`): for each pixel the place on the ring, the direction seen by the animal, and the grey value there. The old
+  programs drew 12 views of 256 x 256 pixels, put them on a 3D model of the ring and looked at that with a 13th camera.
+- **Mapping as before**, so that stimuli look the same. There is no model of the mirror in the old programs either: the ring has 12 tiles of
+  30°, each a flat view of 30° x 70°, bottom at the inner edge. Inner and outer radius are 0.245 and 0.98 of half the picture's height.
+  The edges of the tiles show as slight waves in horizontal lines. `tests/data/vr_present_programs.npz` has pictures of the old programs, and
+  a test compares the shader with them.
+- **Different on purpose**: the tunnel has no end, where the old one had a grey opening behind the animal that came back every 320 units.
+  A slow change of the voltage adds up, where the old program dropped changes below 0.05 V per picture. Stripes finer than a pixel fade to their
+  mean. Not taken over because no settings use them: standing gratings mixed in at random, and grey mixed with standing gratings between two.
+- **Units**: as in the old programs. Tunnel 12 wide, 12 high, eye at 4. Gratings on a cylinder of radius 20 over 270°, open behind the
+  animal. The old speed in radians per second is now a frequency (14 rad/s are 2.23 Hz). In `patches` the radius is the old `diskScale`.
+- **Own process for drawing** (`display.py`): wait until `margin_ms` before the projector takes the next picture, read the position, draw,
+  show, set the marker outputs. It returns from showing only when the picture was taken, so none wait in a queue. At the start 40 pictures
+  are timed; if they do not come at the projector's rate, the projector is not used and the program says why.
+- **Late pictures** are counted, shown in the footer and told in the log.
+- **Replica** (`replica.py`): a process of its own with low priority draws what the animal sees (`view: 1` of the shader, the inverse of the mapping) and the
+  small copy of the projector's picture. The process that draws for the animal only writes the numbers of the shader into shared memory with each
+  picture, without a lock; it never reads a picture back. The replica starts at the first look and rests while no page shows it.
+- **Turned and flipped** (`screen.rotate_deg`, `screen.mirrored`): the shader turns the place of each pixel, about the middle of the ring or of each flat
+  display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
+- **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
+- **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
+- Not run with a real projector or board: `rigs/rig4-2p-aux/vr/TODO.md`. Not there yet: patches on the walls, sparse noise, other tunnels.
+- **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x-aux vr`): the shader takes the place of each pixel in
+  cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
+  together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.
+- **Drawn on the glass**: `stripes` and `screen_gratings`, for flat displays only, take the place of the two stimuli of the lab's program for
+  rig1-wf-1c-4x (VR_HAS, revision 608). That code has no licence, so nothing of it was copied: its pictures were measured (4 stripes over a display, 0.754 cm
+  outwards for one volt; gratings 3.73 Hz, 0° is down, 90° left) and `tests/test_vr_flat.py` compares the shader with these numbers. Only the places that a
+  stimulus needs have to be entered (`measures_for`).
+- **Defaults of rig1-wf-1c-4x as in the present program** (decided 2026-12-24): changes below the noise are dropped (`position.keep_small_changes: false`),
+  and gratings are the same in all four. For that the window gives every process the same seed and start time; the sequence then depends on the clock only,
+  so that none has to wait for another one, and one that is started later joins. The settings are mirrored between the pages. While some still show
+  the settings from before a change, Show is refused. `own_gratings` switches all of this off.
+- **Several on one computer**: `gui/vr/units_window.py`. Two with the same screen, input or marker output are refused. A board gives its inputs to one task
+  only, so one process of its own reads the inputs of all (`engine/vr/inputs.py`) about every ms and passes the newest voltage on through shared memory. A
+  value older than 0.3 s is an error, never shown as rest. The process is started again if it ends.

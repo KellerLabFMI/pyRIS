@@ -295,7 +295,7 @@ def test_the_tip_is_in_the_settings_above_10_khz(tmp_path):
     from pyris.gui.auxrec.window import AuxRecWindow
     from test_auxrec import config
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    e = AuxRecEngine(config(tmp_path))
+    e = AuxRecEngine({**config(tmp_path), "_path": str(tmp_path / "rig.yaml")})  # its last settings are kept there, not beside a real setup
     w = AuxRecWindow(e)
     try:
         e.wait_ready()

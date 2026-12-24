@@ -18,6 +18,7 @@ from ...engine.sampling import InputLimits
 
 class SimulatedAnalogIn(AnalogIn):
     driver, title, simulated = "simulated", "Simulated board", True
+    led: bool | None = None  # as a page of an imaging program: does that record? None: this board has recordings of its own
 
     def __init__(self, cfg: dict, wires=lambda name, t: None, **_):
         """wires(channel, times in s): volts that another simulated device puts on it, or None."""
@@ -36,6 +37,8 @@ class SimulatedAnalogIn(AnalogIn):
 
     def high(self, i: np.ndarray) -> np.ndarray:
         """Is the shutter signal high at these samples?"""
+        if self.led is not None:
+            return np.full(np.shape(i), self.led)
         s = self.cfg["simulation"]
         t = i / self.rate - float(s["first_s"])
         return (t >= 0) & (t % float(s["period_s"]) < float(s["high_s"]))

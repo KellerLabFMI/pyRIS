@@ -24,6 +24,7 @@ hardware:  # names of files in devices/, or auto, simulated
   opto_scan_head: false  # the opto laser lights the whole field
 
 scan:
+  mirror_types: [resonant_galvo]  # the scan head has a resonant x mirror and a y galvo; other types are switched off
   resonance_hz: 12000  # 60 Hz for 750 x 400 pixels, 15 Hz for each of 4 piezo layers. An 8 kHz scanner: 8000, nothing else
   regions: false  # always the full field; true brings the imaging region and its thumbnail back
 
@@ -86,8 +87,14 @@ laser:
 
 # The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
 stim_lines:
-  photoconversion: {from: aux, trigger: Dev2/port0/line7}  # of the auxiliary computer (rig4-aux): ccls.trigger_line in its LabVIEW settings
-  opto: {trigger: Dev2/ao3}  # of the auxiliary computer (rig4-aux): rms.AO_opto in its LabVIEW settings. Where it is: hardware.opto_from
+  photoconversion: {from: aux, trigger: Dev2/port0/line7}  # of the auxiliary computer (rig4-2p-aux): ccls.trigger_line in its LabVIEW settings
+  opto: {trigger: Dev2/ao3}  # of the auxiliary computer (rig4-2p-aux): rms.AO_opto in its LabVIEW settings. Where it is: hardware.opto_from
 
 # Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ePhys, Boards
 ephys: {rig4-ephys: aux}
+
+# The auxiliary recorder that records along, and on which computer its board is (imaging or aux). Settings, Computers
+auxrec: {rig4-2p-aux: aux}
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig4-2p-aux: aux}
