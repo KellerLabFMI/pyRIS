@@ -27,6 +27,8 @@ The LEDs are on an Arduino on COM5 now (its sketch has 470 nm on pin 3 and 565 n
 - [ ] LED 470 to line2, the TTL input of the DC22 (LED 565) to line1, camera triggers to line3 and line4
 - [ ] pyRIS start trigger out: pyRIS sends it on line0, high during a recording, and the auxiliary recorder follows (told on 24 December 2026). The cable from
   line0 to line2 goes, the one to the auxiliary computer stays
+- [ ] Copies of line2 (LED 470) and line1 (LED 565) to ai8 and ai9 of the auxiliary computer, which records them. Its own LED output for 470 nm
+  must not stay plugged into the LED driver: [rig1-wf-2cx](../rig1-wf-2cx/TODO.md)
 - [ ] `ready: true` in `rig.yaml` once it is rewired; until then only simulated devices
 - [ ] The settings file names two boards, Dev1 and Dev2. Which one can play port0 from a hardware clock?
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings
@@ -74,5 +76,5 @@ enough, started by the start trigger of the recording; then the times are exact 
 - [ ] Opto is switched off on this setup (`hardware.opto`). If it comes back, it should be on the imaging board, with the galvos
 - [ ] Is the start trigger of the recording on `/Dev1/PFI0` of the auxiliary computer's board (`rms.trigger_playback` in its LabVIEW settings)? Its edge starts
       the pulses there (`pulse_out.start_in`)
-- [ ] The setup of the auxiliary computer is [rig1-wf-2cx](../rig1-wf-2cx/TODO.md): its inputs, stack ID file and stimulation lines have to be entered before
-      its Stim page can be used
+- [ ] The setup of the auxiliary computer is [rig1-wf-2cx](../rig1-wf-2cx/TODO.md): its inputs are entered; stack ID file and
+      stimulation lines have to be confirmed before its Stim page can be used
