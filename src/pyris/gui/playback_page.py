@@ -34,6 +34,7 @@ from .recording_list import RecordingsPanel
 from .reset_view import ResetView
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
 from .stim_trace import EventSwitch, StimStrip, StimSwitch
+from .twophoton.stack_window import StackWindow, has_stack
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
@@ -136,6 +137,12 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(self.name, 0, QtCore.Qt.AlignmentFlag.AlignTop)
         row.addWidget(self.status, 1)
         right.addLayout(row)
+        self.stack_btn = QtWidgets.QPushButton("3D (experimental)")
+        self.stack_btn.setToolTip("Show this z series in 3D, and find its dendrites and spines")
+        self.stack_btn.clicked.connect(self._show_stack)
+        self.stack_btn.hide()
+        self.stack_window = None
+        row.addWidget(self.stack_btn, 0, QtCore.Qt.AlignmentFlag.AlignTop)
         self._say("idle", "No recording open. Choose one in the list, or use Open file.")
         self.rows = Borders(UP, "rows")
         right.addWidget(self.rows, 1)
@@ -468,7 +475,14 @@ class PlaybackPage(QtWidgets.QWidget):
         self.reset.reset()
         self._say_what()
         self._regions_changed()
+        self.stack_btn.setVisible(has_stack(rec))
         self.opened.emit()
+
+    def _show_stack(self):
+        """The z series on screen in a window of its own, in 3D."""
+        if self.stack_window is None:
+            self.stack_window = StackWindow(self)
+        self.stack_window.open(self._rec)
 
     def _show_place(self, rec):
         """The thumbnail: where on the sensor the images are."""

@@ -256,6 +256,12 @@ TWOPHOTON: dict = {
         "channel": 0,
         "middle": 0.5,  # only beads in this middle part of the lines count: near the ends a resonant scanner is slower
     },
+    "stack3d": {  # Playback, z series in 3D (gui/twophoton/stack_window.py, experimental)
+        "network": "",  # .onnx file of a network that was trained in DeepD3: tools/deepd3/export_model.py
+        "network_um": 0.0,  # size of a pixel in its training; 0: any
+        "dendrite": 0.7, "spine_peak": 0.8,  # probabilities, see spines.Settings
+        "frames_in_line": True, "depths_in_line": False,  # moved onto each other before
+    },
     "storage": {
         "limit_file": True,  # off: a recording is one file, however long it is
         "max_file_min": 5.0,

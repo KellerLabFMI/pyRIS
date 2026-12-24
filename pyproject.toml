@@ -36,6 +36,10 @@ photometrics = [
 twophoton = [
     "nifpga",
 ]
+# For the 3D view of z series (Playback): runs networks that were trained in DeepD3 on another computer. Without it only the images are shown.
+spines = [
+    "onnxruntime",
+]
 # For the VR controller. Also needs NI-VISA and the driver for the mouse at the ball installed on the computer.
 vrcontrol = [
     "pyvisa",

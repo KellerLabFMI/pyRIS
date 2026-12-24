@@ -1,0 +1,339 @@
+"""z series in 3D: reading the depths of a file, dendrites and spines, the process, the view and its window. The dendrite is made up,
+and the network of the tests (tests/data/deepd3_small.onnx) was trained with such drawings only: it says nothing about real images."""
+
+import os
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from scipy import ndimage
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from pyris.engine.playback import open_movie
+from pyris.engine.twophoton import reconstruct, render, spines, zstack
+from pyris.engine.twophoton.binfile import BinWriter, write_ini
+
+SIZE = (1.0, 0.1, 0.1)
+NETWORK = Path(__file__).parent / "data" / "deepd3_small.onnx"
+
+
+def tube(grid, a, b, radius):
+    """Voxels around the line from a to b; twice as long in z, as the microscope shows it."""
+    a, b = np.array(a, float), np.array(b, float)
+    d = b - a
+    t = np.clip(sum((g - p) * v for g, p, v in zip(grid, a, d)) / max(d @ d, 1e-9), 0, 1)
+    return sum(((g - p - t * v) / s) ** 2 for g, p, v, s in zip(grid, a, d, (2, 1, 1))) < radius ** 2
+
+
+def neuron(shape=(16, 240, 400), size=SIZE):
+    """(dendrite, spines, places of the spines z, y, x in µm). A dendrite of 36 µm with a branch of 11 µm and 11 spines."""
+    grid = np.meshgrid(*((np.arange(n) + 0.5) * d for n, d in zip(shape, size)), indexing="ij")
+    dendrite = tube(grid, (5, 10, 2), (11, 10, 38), 0.6) | tube(grid, (8, 10, 20.5), (8, 20, 25), 0.5)
+    heads, places = np.zeros(shape, bool), []
+    for i, x in enumerate(np.arange(5, 36, 3.0)):
+        at = (5 + 6 * (x - 2) / 36, 10 + (1.5 if i % 2 else -1.5), x)
+        heads |= tube(grid, at, at, 0.38)
+        places.append(at)
+    return dendrite, heads, places
+
+
+def matched(found, places, z0=0.0) -> int:
+    """How many of the places have a spine within 0.5 µm in the plane and 2 µm in z."""
+    at = np.array([(s.z_um - z0, s.y_um, s.x_um) for s in found]).reshape(-1, 3)
+    return sum(bool(((np.abs(at[:, 0] - z) < 2) & (np.hypot(at[:, 1] - y, at[:, 2] - x) < 0.5)).any()) for z, y, x in places)
+
+
+def recording(folder, name="S1-T7", frames=6, extra=None, shake=3, up=False, stacks=1, lost=()):
+    """A file as pyRIS writes it: 14 lines of flyback, noise, an animal that moves, depths from 100 µm on."""
+    dendrite, heads, places = neuron()
+    light = ndimage.gaussian_filter(dendrite * 400.0 + heads * 330.0, (0.6, 1.5, 1.5))
+    rng = np.random.default_rng(5)
+    order = range(len(light))[::-1] if up else range(len(light))
+    folder.mkdir(exist_ok=True)
+    w = BinWriter(folder / f"{name}_ch525.bin", (254, 400))
+    for _ in range(stacks):
+        for k in order:
+            for _f in range(frames):
+                by = rng.integers(-shake, shake + 1, 2)
+                image = np.zeros((254, 400), np.int16) if w.frames in lost else \
+                    np.pad(np.roll(light[k], by, (0, 1)) + rng.normal(100, 40, light[k].shape), ((14, 0), (0, 0))).astype(np.int16)
+                w.write(image)
+    w.close()
+    write_ini(folder / f"{name}_ch525.ini", extra or {
+        "piezo.nbrlayers": 1, "pyris.framerate_per_layer_hz": 60.0, "pyris.flyback_lines": 14, "pyris.first_frame_in_recording": 0,
+        "pyris.roi_x0": 0, "pyris.roi_y0": 0, "pyris.roi_width": 400, "pyris.roi_height": 254, "pyris.full_width": 400, "pyris.full_height": 254,
+        "pyris.scan.acquisition": "z" if stacks == 1 else "time_z", "pyris.scan.z_order": "stacks", "pyris.scan.um_per_px": [0.1, 0.1],
+        "pyris.scan.z_depths_um": [100.0 + k for k in order], "pyris.scan.z_frames_per_depth": frames, "pyris.scan.z_stacks": stacks})
+    return folder / f"{name}_ch525.bin", places
+
+
+# ---------------------------------------------------------------------- the stack
+def test_the_frames_of_each_depth():
+    lay = zstack.Layout(4, (30.0, 20.0, 10.0), stacks=2, first=8, um_per_px=(0.5, 0.75))  # the file begins with the last depth of the first stack
+    assert lay.step_um == 10 and lay.numbers(16, 0) == [(2, range(0, 4))]
+    assert lay.numbers(16, 1) == [(0, range(4, 8)), (1, range(8, 12)), (2, range(12, 16))] and lay.stacks_in(16) == [1]
+    assert lay.changed(16, 9, 5.0, (1, 1)).z_um == (30.0, 25.0, 20.0)  # the frames are known, the step is corrected
+    iris = zstack.Layout(4, (0.0, 2.0, 4.0, 6.0), known=False).changed(16, 8, 3.0, (1, 1))
+    assert iris.frames == 8 and iris.z_um == (0.0, 3.0)
+
+
+def test_only_z_series_have_a_layout(tmp_path):
+    def of(n=60, **info):
+        return zstack.layout_of(SimpleNamespace(info=info, path=Path("a.bin"), n=n))
+    assert of(**{"pyris.scan.acquisition": "time"}) is None and of() is None
+    assert zstack.layout_of(SimpleNamespace(info={}, path=Path("a.wid"), n=9)) is None
+    lay = of(**{"FPGA.framesperzstep": "20", "FPGA.zstep": "5"})  # a file of Iris
+    assert not lay.known and lay.z_um == (0.0, 5.0, 10.0) and lay.um_per_px == (0.0, 0.0)
+    assert of(**{"FPGA.framesperzstep": "0", "FPGA.zstep": "5"}) is None
+
+
+@pytest.mark.parametrize("up", (False, True))
+def test_the_images_are_in_line_and_go_down(tmp_path, up):
+    path, _ = recording(tmp_path, up=up, shake=8)
+    before = path.read_bytes()
+    movie = open_movie(path)
+    lay = zstack.layout_of(movie)
+    s = zstack.read_stack(movie, lay)
+    loose = zstack.read_stack(movie, lay, frames_in_line=False)
+    dendrite, heads, _ = neuron()
+    truth = ndimage.gaussian_filter(dendrite * 400.0 + heads * 330.0, (0.6, 1.5, 1.5))
+    assert s.images.shape == (16, 240, 400) and s.z_um[0] == 100 and s.z_um[-1] == 115 and s.size_um == (1.0, 0.1, 0.1)
+    inside = (slice(None), slice(10, -10), slice(10, -10))
+    better, worse = (np.corrcoef(a.images[inside].ravel(), truth[inside].ravel())[0, 1] for a in (s, loose))
+    assert better > 0.7 and better > worse + 0.05, (better, worse)  # 0.84 without any movement: the rest is noise
+    part = zstack.read_stack(movie, lay, region=(200, 50, 300, 130), frames_in_line=False)
+    assert np.array_equal(part.images, loose.images[:, 50:130, 200:300])
+    assert path.read_bytes() == before
+
+
+def test_lost_frames_are_left_out_and_a_lost_depth_is_filled(tmp_path):
+    path, _ = recording(tmp_path, frames=2, shake=0, lost=(4, 10, 11))
+    (tmp_path / f"{path.stem}_frames.csv").write_text("frame,status\n" + "".join(f"{k},{'blank' if k in (4, 10, 11) else 'ok'}\n" for k in range(32)))
+    movie = open_movie(path)
+    s = zstack.read_stack(movie, zstack.layout_of(movie), frames_in_line=False)
+    assert s.left_out == 3 and s.images.shape[0] == 16 and np.allclose(np.diff(s.z_um), 1)
+    assert np.allclose(s.images[2], movie.frame(5)) and np.allclose(s.images[5], (s.images[4] + s.images[6]) / 2, atol=0.01)
+
+
+def test_drift_between_the_depths(tmp_path):
+    rng = np.random.default_rng(1)
+    cells = ndimage.gaussian_filter(rng.random((6, 160, 200)), (1.5, 2, 2)) * 5000
+    w = BinWriter(tmp_path / "S1-T8_ch525.bin", (160, 200))
+    for k in range(6):
+        w.write((np.roll(cells[k], (2 * k, -k), (0, 1))).astype(np.int16))
+    w.close()
+    movie = open_movie(tmp_path / "S1-T8_ch525.bin")
+    s = zstack.read_stack(movie, zstack.Layout(1, tuple(range(6)), um_per_px=(0.5, 0.5)), depths_in_line=True)
+    for k in range(6):
+        assert np.corrcoef(s.images[k, 20:-20, 20:-20].ravel(), cells[k, 20:-20, 20:-20].ravel())[0, 1] > 0.99
+
+
+# ---------------------------------------------------------------------- dendrites and spines
+def probabilities(mask, high=1.0):
+    return np.clip(ndimage.gaussian_filter(mask.astype(np.float32), (0.3, 0.7, 0.7)) * 255 * 1.1 * high, 0, 255).astype(np.uint8)
+
+
+def test_every_spine_is_found_once_and_the_lengths_are_right():
+    dendrite, heads, places = neuron()
+    f = spines.find(probabilities(dendrite), probabilities(heads), heads * 50.0, SIZE, np.arange(16) + 0.5)
+    assert len(f.spines) == len(places) == matched(f.spines, places) and len(f.dendrites) == 1
+    d = f.dendrites[0]
+    assert abs(d.length_um - (np.hypot(36, 6) + 10.97)) < 3 and d.spines == 11 and np.isclose(d.spines_per_um, 11 / d.length_um)
+    assert len(f.lines) == 2  # the dendrite and its branch
+    for s in f.spines:
+        assert s.dendrite == 1 and 0.8 < s.length_um < 2 and 0.1 < s.gap_um < 1 and s.brightness > 20
+        assert np.isclose(s.volume_um3, (f.spine_labels == s.number).sum() * 0.01)
+
+
+def test_what_is_no_spine_is_left_out():
+    shape = (12, 200, 300)
+    grid = np.meshgrid(*((np.arange(n) + 0.5) * d for n, d in zip(shape, SIZE)), indexing="ij")
+    dendrite = tube(grid, (6, 10, 1), (6, 10, 29), 0.6)
+    sure, faint = np.zeros(shape, bool), np.zeros(shape, bool)
+    for y, x in ((8.4, 5), (8.4, 15), (8.4, 15.9), (3.0, 25)):  # one, two that touch, one far from the dendrite
+        sure |= tube(grid, (6, y, x), (6, y, x), 0.45)
+    faint |= tube(grid, (6, 11.6, 22), (6, 11.6, 22), 0.45)
+    p = np.maximum(probabilities(sure), probabilities(faint, 0.6))
+    f = spines.find(probabilities(dendrite), p, p.astype(float), SIZE, np.arange(12.0))
+    assert len(f.spines) == 3 and matched(f.spines, [(6, 8.4, 5), (6, 8.4, 15), (6, 8.4, 15.9)], -0.5) == 3
+    assert f.left_out == {"spine without a dendrite": 1, "spine not certain enough": 1}
+    none = spines.find(np.zeros(shape, np.uint8), p, p.astype(float), SIZE, np.arange(12.0))
+    assert not none.spines and not none.dendrites and not none.lines
+
+
+def test_pixels_of_another_size():
+    rng = np.random.default_rng(0)
+    a = ndimage.gaussian_filter(rng.random((2, 80, 120)), (0, 4, 4)).astype(np.float32)
+    same, size = spines.resampled(a, (1, 0.2, 0.2), 0.2)
+    assert np.allclose(same, a, atol=1e-6) and np.allclose(size, (1, 0.2, 0.2))
+    b, size = spines.resampled(a, (1, 0.2, 0.1), 0.1)
+    assert b.shape == (2, 160, 120) and np.allclose(size, (1, 0.1, 0.1))
+    assert np.allclose(b.reshape(2, 80, 2, 120).mean(2)[:, 1:-1], a[:, 1:-1], atol=0.01)
+    with pytest.raises(ValueError, match="Choose a region"):
+        spines.resampled(np.zeros((60, 400, 750), np.float32), (1, 0.75, 0.5), 0.05)
+
+
+# ---------------------------------------------------------------------- the view
+def test_the_view_from_all_sides():
+    a = np.zeros((10, 50, 60), np.float32)
+    a[8, 10, 20] = 500  # deep
+    a[2, 10, 21:23] = 200
+    scene = render.make_scene(a, (1.0, 0.2, 0.2))
+    colors = {"volume": (255, 255, 255)}
+    top = render.draw(scene, np.eye(3), colors)[..., 0]
+    middle = scene.side / 2
+
+    def at(z, y, x, turn):
+        return (render.place_of(scene, *(np.array([z, y, x]) + 0.5) * (1.0, 0.2, 0.2)) @ np.asarray(turn).T)[:2] + middle
+    x, y = at(8, 10, 20, np.eye(3))
+    assert top[int(y), int(x)] > 200 or top[int(y) - 1:int(y) + 2, int(x) - 1:int(x) + 2].max() > 200
+    side = render.turned(0, -90)  # the depth goes down
+    assert at(8, 10, 20, side)[1] > at(2, 10, 20, side)[1]
+    assert render.draw(scene, side, colors).max() > 200
+    assert np.allclose(render.turned(30, 50) @ render.turned(30, 50).T, np.eye(3))
+
+
+def test_the_surface_in_front_hides_the_other_and_a_click_finds_the_spine():
+    labels = np.zeros((30, 40, 40), np.int32)
+    labels[5:10, 15:25, 15:25] = 3
+    big = np.zeros_like(labels)
+    big[15:20, 5:35, 5:35] = 1
+    scene = render.make_scene(labels.astype(np.float32), (1, 1, 1))
+    scene.surfaces = {"dendrites": render.surface(big, (1, 1, 1), 1.0), "spines": render.surface(labels, (1, 1, 1), 1.0)}
+    colors, c = {"dendrites": (0, 0, 255), "spines": (255, 0, 0)}, scene.side // 2
+    top, below = render.draw(scene, np.eye(3), colors, volume=False), render.draw(scene, render.turned(0, 180), colors, volume=False)
+    assert top[c, c, 0] > 100 and top[c, c, 2] == 0 and below[c, c, 0] == 0 and below[c, c, 2] > 50
+    assert (render.draw(scene, np.eye(3), colors, volume=False, chosen=3, chosen_color=(0, 255, 0))[c, c] > 100).tolist() == [False, True, False]
+    assert render.spine_at(scene, np.eye(3), c, c) == 3 and render.spine_at(scene, np.eye(3), 5, 5) == 0
+
+
+# ---------------------------------------------------------------------- the process
+def plan_for(path, **other):
+    movie = open_movie(path)
+    return reconstruct.Plan(str(path), "", zstack.layout_of(movie), network=str(NETWORK), network_um=0.1, **other)
+
+
+def until(job, done, seconds=90):
+    end = time.time() + seconds
+    while time.time() < end:
+        job.poll()
+        if done():
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"{job.state} {job.step} {job.part} {job.error}")
+
+
+def test_from_the_file_to_the_tables(tmp_path):
+    pytest.importorskip("onnxruntime")
+    path, places = recording(tmp_path / "data")
+    before = {p.name: p.stat().st_mtime_ns for p in path.parent.iterdir()}
+    held = [True]
+    job = reconstruct.Reconstruction(lambda: held[0])
+    plan = plan_for(path)
+    try:
+        job.start(plan, True)
+        until(job, lambda: job.state == "waits")  # something is recorded: nothing is calculated
+        time.sleep(0.5)
+        job.poll()
+        assert job.state == "waits" and not job.has("read")
+        held[0] = False
+        until(job, lambda: job.state == "idle")
+        assert job.error == "" and job.has("find")
+        r = job.result
+        assert len(r["dendrites"]) == 1 and matched(r["spines"], places, 100 - 0.5) == len(places) == len(r["spines"]), r["left_out"]
+        network = (job.folder / "network.npz").stat().st_mtime_ns
+        job.start(reconstruct.replace_settings(plan, spine_peak=0.95), True)  # another threshold does not need the network again
+        until(job, lambda: job.state == "idle")
+        assert (job.folder / "network.npz").stat().st_mtime_ns == network and len(job.result["spines"]) <= len(r["spines"])
+        scene = reconstruct.load_scene(job.folder, True)
+        assert set(scene.surfaces) == {"dendrites", "spines"} and len(scene.points)
+        out = [reconstruct.save(job.folder, tmp_path / "records" / "a_3d", plan, job.result) for _ in range(2)]
+        assert [o.name for o in out] == ["a_3d", "a_3d_2"]
+        names = {p.name for p in out[0].iterdir()}
+        assert names == {"stack.tif", "training_stack.tif", "training_dendrites.tif", "training_spines.tif", "spine_numbers.tif", "spines.csv",
+                         "dendrites.csv", "about.json"}
+        import tifffile
+        with tifffile.TiffFile(out[0] / "spine_numbers.tif") as t:
+            assert t.asarray().shape == (16, 240, 400) and t.asarray().max() == len(job.result["spines"]) and t.imagej_metadata["spacing"] == 1.0
+        assert len((out[0] / "spines.csv").read_text().splitlines()) == 1 + len(job.result["spines"])
+        assert str(tmp_path) not in (out[0] / "about.json").read_text()  # no paths of this computer
+        assert {p.name: p.stat().st_mtime_ns for p in path.parent.iterdir()} == before
+        folder = job.folder
+    finally:
+        job.close()
+    assert not folder.exists() and job._process is None
+
+
+def test_errors_are_said_and_stop_ends_the_process(tmp_path):
+    path, _ = recording(tmp_path, frames=1)
+    job = reconstruct.Reconstruction()
+    try:
+        job.start(plan_for(path, region=(0, 0, 5, 5)), False)
+        until(job, lambda: job.state == "idle")
+        assert "16 pixels" in job.error and not job.has("read")
+        job.start(plan_for(path), False)
+        process = job._process
+        job.stop()
+        assert job.state == "idle" and not process.is_alive()
+    finally:
+        job.close()
+
+
+# ---------------------------------------------------------------------- the window
+def test_the_window_in_playback(tmp_path):
+    pytest.importorskip("onnxruntime")
+    from PySide6 import QtCore, QtTest, QtWidgets
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    path, places = recording(tmp_path / "data")
+    e = TwoPhotonEngine(make(tmp_path))
+    e.cfg["stack3d"]["network"] = str(NETWORK)
+
+    def pump(done, seconds=90):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, (w.job.state, w.job.error, w.status.text()) if w else "nothing opened"
+            app.processEvents()
+            time.sleep(0.01)
+    w = None
+    page = PlaybackPage(e)
+    try:
+        page.resize(1200, 800)
+        page.show()
+        page.open(str(path))
+        pump(lambda: page._rec is not None)
+        assert page.stack_btn.isVisible()
+        page.stack_btn.click()
+        w = page.stack_window
+        pump(lambda: w.view._image is not None and w.network_um.value() > 0)
+        assert w.network_um.value() == pytest.approx(0.1) and not w.frames.isEnabled() and w.frames.value() == 6
+        assert not w.show_parts["spines"].isEnabled() and not w.table.isVisible()
+        first = w.view._data.copy()
+        QtTest.QTest.mousePress(w.view, QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(100, 100))
+        w.view.mouseMoveEvent(SimpleNamespace(position=lambda: QtCore.QPointF(180, 140), buttons=lambda: QtCore.Qt.MouseButton.LeftButton))
+        QtTest.QTest.mouseRelease(w.view, QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(180, 140))
+        pump(lambda: not np.array_equal(first, w.view._data))
+        w.find_btn.click()
+        pump(lambda: w.job.state == "idle" and w.table.rowCount() > 0)
+        assert w.table.rowCount() == len(w.job.result["spines"]) >= 10 and "on 1 dendrite." in w.status.text()
+        w.table.selectRow(2)
+        pump(lambda: not w._stale)
+        assert w._chosen == 3
+        w.save_btn.click()
+        pump(lambda: w._saving is None and "Saved" in w.status.text())
+        assert list((tmp_path / "records").rglob("spines.csv"))
+        e.player.busy = lambda: True  # a recording has started
+        w.find_btn.click()
+        app.processEvents()
+        assert w.job.state == "idle" and "being recorded" in w._note[1]
+        w.close()
+        assert w.job.folder is None and not w.timer.isActive()
+    finally:
+        page.close()
+        e.shutdown()

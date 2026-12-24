@@ -576,6 +576,7 @@ class Player:
         self._closing = False
         self._opening = None
         self._threads: list[threading.Thread] = []
+        self.beside: list = []  # what else has to end with it: each has shutdown()
 
     # ---------------- commands (return at once)
     def open(self, source) -> None:
@@ -672,6 +673,8 @@ class Player:
         self._wake_median.set()
         for t in self._threads:
             t.join(timeout=5)
+        for other in self.beside:
+            other.shutdown()
 
     # ---------------- threads
     def _start(self):

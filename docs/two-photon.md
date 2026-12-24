@@ -195,6 +195,42 @@ The table under the images has one line for each saved location.
 Each place gets its own stack ID and files. Its `.ini` (and `_acq.json`, if that is switched on) says which location it is and where it
 lies.
 
+## z series in 3D (experimental)
+
+Playback shows the button **3D (experimental)** above the images when the open recording is a z series. It opens a window of its own.
+
+1. **Images:** the frames of each depth are averaged, after they were moved into line with each other, and shown in 3D. Drag to turn, right button to
+   move, wheel to zoom. This needs nothing else. Files of Iris do not say the size of a pixel: enter it, and check the frames per depth and the step.
+2. **Region:** to look for spines choose a small region: draw an ROI in Playback, then choose it here. A whole field at the fine pixels that the
+   network needs is too much.
+3. **Dendrites and spines:** choose a network that was trained in DeepD3 (see below) and press *Find dendrites and spines*. Click a spine, or its
+   row in the table, to see which one it is. Other probabilities can be tried without waiting for the network again.
+4. **Save results** writes a new folder `<recording>_<channel>_3d` beside the other records of the recording: `stack.tif`, the tables `spines.csv` and
+   `dendrites.csv` (spines per µm), and `training_*.tif`: images and masks that can be corrected and used for more training in DeepD3.
+
+Recordings are only read. **While anything is recorded, the calculation waits** and goes on afterwards.
+
+**What to be careful about**
+
+- The network decides what a spine is. Check its spines against the images, and compare only recordings that were treated in the same way.
+- The image of a spine is several times longer in z than the spine. Volumes and lengths are those of the image.
+- All sizes depend on the size of a pixel. The value of a setup may be an estimate until it was measured.
+- Spines cannot be found in images whose pixels are much larger than those of the training: finer pixels calculated from them show nothing new.
+
+### The network
+
+pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et al., PLoS Comput. Biol. 2024) without TensorFlow, from an `.onnx` file:
+
+1. On the computer with DeepD3, in its environment: `pip install tf2onnx onnx onnxruntime`.
+2. `python tools/deepd3/export_model.py DeepD3_lab.h5 --um-per-px 0.094`, with the size of a pixel of the training (0 if it was trained with
+   several). The tool compares the new file with the network.
+3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
+
+A network that was trained further is exported in the same way and takes the place of the old one.
+
+DeepD3 looks at one plane at a time. pyRIS then joins the planes in 3D: a spine needs a clear peak of probability, two peaks that touch are divided, and
+what has no dendrite within 2 µm or does not stick out of it is left out and counted.
+
 ## Opto stimulation
 
 On the page *Stimulation*, module *Opto*, together with [all other stimulation](stimulation.md). This section is for a laser line on the scanner's

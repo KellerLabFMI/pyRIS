@@ -1,0 +1,264 @@
+"""The 3D reconstruction of a z series as a job of its own (Playback, experimental).
+
+Everything is calculated in a process at low priority, which holds back while `waits()` is true: as long as anything is recorded, raw data
+come first. The process keeps what it has in a temporary folder, so that other thresholds do not need the network again:
+
+  read     one image per depth, and the volume for the view
+  network  the two probabilities of every voxel
+  find     dendrites, spines and their measures, and the surfaces for the view
+
+Recordings are only read. save() copies the results to a folder that the user sees.
+"""
+
+from __future__ import annotations
+
+import multiprocessing as mp
+import queue
+import shutil
+import tempfile
+import time
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path
+
+import numpy as np
+
+from . import render, spines, zstack
+
+STEPS = ("read", "network", "find")
+WORDS = {"read": "Reading the images", "network": "Looking for dendrites and spines", "find": "Putting them together in 3D"}
+
+
+@dataclass(frozen=True)
+class Plan:
+    movie: str  # .bin of the channel
+    records: str  # folder with its frame list
+    layout: zstack.Layout
+    layer: int = 0
+    stack: int = 0
+    region: tuple | None = None  # x0, y0, x1, y1 in pixels of the image
+    frames_in_line: bool = True
+    depths_in_line: bool = False
+    network: str = ""
+    network_um: float = 0.0  # size of a pixel in its training; 0: any, the pixels stay as they are
+    settings: spines.Settings = field(default_factory=spines.Settings)
+
+    def same_images(self, other) -> bool:
+        return other is not None and all(getattr(self, k) == getattr(other, k) for k in (
+            "movie", "layout", "layer", "stack", "region", "frames_in_line", "depths_in_line"))
+
+    def same_network(self, other) -> bool:
+        return self.same_images(other) and (self.network, self.network_um) == (other.network, other.network_um)
+
+
+def replace_settings(plan: Plan, **changed) -> Plan:
+    return replace(plan, settings=replace(plan.settings, **changed))
+
+
+# ---------------------------------------------------------------------- in the process
+def _work(plan: Plan, steps: tuple, folder: str, say, hold) -> None:
+    from ..compression import _set_low_priority
+    _set_low_priority()
+    folder, parent = Path(folder), mp.parent_process()
+
+    def waiting(name):
+        def step(done, of):
+            told = False
+            while hold.is_set():
+                if not told:
+                    say.put(("waits", name, 0))
+                    told = True
+                if not parent.is_alive():
+                    raise SystemExit
+                time.sleep(0.1)
+            if not parent.is_alive():
+                raise SystemExit
+            say.put(("step", name, done / max(1, of)))
+        return step
+    try:
+        if "read" in steps:
+            _read(plan, folder, waiting("read"))
+            say.put(("ready", "read", None))
+        if "network" in steps:
+            _ask_network(plan, folder, waiting("network"))
+        if "find" in steps:
+            say.put(("ready", "find", _find(plan, folder, waiting("find"))))
+        say.put(("done", "", None))
+    except (Exception, MemoryError) as error:  # said in the window, never more
+        say.put(("failed", "", "There is not enough memory. Choose a region." if isinstance(error, MemoryError) else str(error) or repr(error)))
+
+
+def _read(plan: Plan, folder: Path, step) -> None:
+    from ..playback import open_movie
+    movie = open_movie(plan.movie, plan.layer, plan.records or None)
+    s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, plan.depths_in_line, step=step)
+    np.savez(folder / "images.npz", images=s.images, z_um=s.z_um, size_um=s.size_um, left_out=s.left_out)
+    scene = render.make_scene(s.images, s.size_um)
+    np.savez(folder / "scene.npz", cube_um=scene.cube_um, extent_um=scene.extent_um, points=scene.points, values=scene.values)
+
+
+def _ask_network(plan: Plan, folder: Path, step) -> None:
+    network = spines.Network(plan.network)
+    with np.load(folder / "images.npz") as f:
+        images, size = f["images"], tuple(f["size_um"])
+    images, size = spines.resampled(images, size, plan.network_um or min(size[1:]))
+    out = [np.empty(images.shape, np.uint8) for _ in range(2)]
+    for k, planes in enumerate(network.planes(images, step)):
+        for a, p in zip(out, planes):
+            a[k] = p
+    np.savez(folder / "network.npz", images=images, size_um=size, dendrite=out[0], spine=out[1])
+
+
+def _find(plan: Plan, folder: Path, step) -> dict:
+    with np.load(folder / "network.npz") as f:
+        images, size, dendrite, spine = f["images"], tuple(f["size_um"]), f["dendrite"], f["spine"]
+    with np.load(folder / "images.npz") as f:
+        z_um = f["z_um"]
+    found = spines.find(dendrite, spine, images, size, z_um, plan.settings, step)
+    with np.load(folder / "scene.npz") as f:
+        cube = float(f["cube_um"])
+    parts = {}
+    for name, labels in (("dendrites", found.dendrite_labels), ("spines", found.spine_labels)):
+        for what, a in zip(("points", "directions", "numbers"), render.surface(labels, size, cube)):
+            parts[f"{name}_{what}"] = a
+    np.savez(folder / "surfaces.npz", **parts)
+    np.savez(folder / "labels.npz", dendrites=found.dendrite_labels.astype(np.uint16), spines=found.spine_labels.astype(np.uint16))
+    return {"dendrites": found.dendrites, "spines": found.spines, "left_out": found.left_out}
+
+
+# ---------------------------------------------------------------------- in the program
+class Reconstruction:
+    """start() returns at once; poll() in a timer brings the news. Never blocks."""
+
+    def __init__(self, waits=lambda: False):
+        self.waits = waits
+        self.state, self.error = "idle", ""  # idle | working | waits
+        self.step, self.part = "", 0.0
+        self.result: dict | None = None  # of `find`
+        self.plan: Plan | None = None  # of what is in the folder
+        self.scene_number = 0  # goes up when there is another scene to load
+        self._has: set = set()
+        self._folder = self._process = self._say = None
+        self._hold = None
+
+    @property
+    def folder(self) -> Path | None:
+        return self._folder
+
+    def has(self, step: str) -> bool:
+        return step in self._has
+
+    def start(self, plan: Plan, find: bool) -> None:
+        """find: also dendrites and spines. What is there already is not calculated again."""
+        self.stop()
+        if self._folder is None:
+            self._folder = Path(tempfile.mkdtemp(prefix="pyris_3d_"))
+        if not plan.same_images(self.plan):
+            self._has.clear()
+        elif not plan.same_network(self.plan):
+            self._has.discard("network")
+        steps = tuple(k for k in STEPS[:3 if find else 1] if k == "find" or k not in self._has)
+        self._has.discard("find")
+        self.result, self.error, self.plan = None, "", plan
+        self.scene_number += "read" not in steps
+        if not steps:
+            return
+        ctx = mp.get_context("spawn")
+        self._say, self._hold = ctx.Queue(), ctx.Event()
+        if self.waits():
+            self._hold.set()
+        self.state, self.step, self.part = "working", steps[0], 0.0
+        self._process = ctx.Process(target=_work, args=(plan, steps, str(self._folder), self._say, self._hold), name="3D reconstruction", daemon=True)
+        self._process.start()
+
+    def poll(self) -> None:
+        if self._process is None:
+            return
+        self._hold.set() if self.waits() else self._hold.clear()
+        gone = not self._process.is_alive()  # asked first: then nothing more can come
+        while True:
+            try:
+                kind, step, what = self._say.get(timeout=0.2) if gone else self._say.get_nowait()
+            except queue.Empty:
+                break
+            if kind in ("step", "waits"):
+                self.state = "working" if kind == "step" else "waits"
+                if step != self.step and self.step == "network":
+                    self._has.add("network")
+                self.step, self.part = step, what
+            elif kind == "ready":
+                self._has.add(step)
+                self.result = what if step == "find" else self.result
+                self.scene_number += 1
+            else:
+                self.error = what or ""
+                self._end()
+                return
+        if gone:
+            self.error = "The calculation ended unexpectedly. The memory of the computer may have been full."
+            self._end()
+
+    def _end(self) -> None:
+        self.state = "idle"
+        process, self._process = self._process, None
+        self._say.close()
+        process.join(timeout=0.5)
+        if process.is_alive():
+            process.kill()
+
+    def stop(self) -> None:
+        """What is calculated just now is given up; finished steps stay."""
+        if self._process is not None:
+            self._process.kill()
+            self._process.join(timeout=2)
+            self._process = None
+            self._say.close()
+        self.state = "idle"
+
+    def close(self) -> None:
+        self.stop()
+        if self._folder is not None:
+            shutil.rmtree(self._folder, ignore_errors=True)
+            self._folder = None
+        self._has.clear()
+        self.plan = self.result = None
+
+    shutdown = close
+
+
+def load_scene(folder: Path, surfaces: bool) -> render.Scene:
+    with np.load(folder / "scene.npz") as f:
+        scene = render.Scene(float(f["cube_um"]), f["extent_um"], f["points"], f["values"])
+    if surfaces:
+        with np.load(folder / "surfaces.npz") as f:
+            scene.surfaces = {k: tuple(f[f"{k}_{what}"] for what in ("points", "directions", "numbers")) for k in render.SURFACES}
+    return scene
+
+
+def save(folder: Path, to: Path, plan: Plan, result: dict | None) -> Path:
+    """Writes stack.tif, and if spines were looked for: the stack at the pixel size of the network, masks as DeepD3 needs them for more
+    training, the numbers of the spines, and the tables. Gives the folder, a new one each time."""
+    for k in range(1, 1000):
+        out = to if k == 1 else to.with_name(f"{to.name}_{k}")
+        try:
+            out.mkdir(parents=True)
+            break
+        except FileExistsError:
+            continue
+    with np.load(folder / "images.npz") as f:
+        spines.save_tif(out / "stack.tif", f["images"].astype(np.float32), f["size_um"])
+        z_um = [round(float(v), 3) for v in f["z_um"]]
+    about = {"made_by": "pyRIS, experimental 3D reconstruction", "recording": Path(plan.movie).name, "z_um": z_um, **asdict(plan)}
+    about["movie"], about["network"] = Path(plan.movie).name, Path(plan.network).name
+    about.pop("records")
+    if result is not None:
+        with np.load(folder / "network.npz") as f, np.load(folder / "labels.npz") as g:
+            size, numbers, dendrites = f["size_um"], g["spines"], g["dendrites"]
+            spines.save_tif(out / "training_stack.tif", f["images"].astype(np.float32), size)
+        spines.save_tif(out / "training_dendrites.tif", (dendrites > 0).astype(np.uint8) * 255, size)
+        spines.save_tif(out / "training_spines.tif", (numbers > 0).astype(np.uint8) * 255, size)
+        spines.save_tif(out / "spine_numbers.tif", numbers, size)
+        about["left_out"] = result["left_out"]
+        spines.save_tables(out, spines.Found(result["dendrites"], result["spines"]), about)
+    else:
+        spines.save_tables(out, spines.Found(), about)
+    return out
