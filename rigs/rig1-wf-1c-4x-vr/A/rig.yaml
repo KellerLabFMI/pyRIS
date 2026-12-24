@@ -5,6 +5,6 @@ screen:
   left_monitor: null  # numbers of its displays among the screens of the PC, left and right as the mouse sees them: not known yet
   right_monitor: null
 position:
-  input: ""  # visual flow from the VR controller of setup A (../../rig1-wf-1c-4x-vrcontrol/A/rig.yaml): not known yet
+  input: Dev1/ai0  # visual flow from the VR controller of setup A (../../rig1-wf-1c-4x-vrcontrol/A/rig.yaml), a board of the PC that draws
 marker:
-  lines: []
+  lines: [Dev1/ao0]  # which grating is shown

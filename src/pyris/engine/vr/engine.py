@@ -23,22 +23,24 @@ from ..journal import commands
 from ..shutdown import Checklist, NotUsed, end_process, wait_for
 from ..startup import StartsUp
 from .display import KINDS, Shared, run
-from .settings import check
+from .settings import FOLLOWS, check
 
 WORDS = {"vr_screen": "The projector", "vr_position": "The input for the position", "vr_marker": "The marker outputs"}
-SENT = ("screen", "position", "stimulus", "tunnel", "gratings", "patches", "marker")
+SENT = ("screen", "position", "stimulus", "tunnel", "gratings", "patches", "stripes", "screen_gratings", "marker")
+SAID = {"screen_gratings": "gratings on the displays", "stripes": "stripes on the displays"}
 
 
 @commands(but=("wait_ready", "numbers", "picture"))
 class VREngine(StartsUp):
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict, position=None):
+        """position: gives the voltage of the visual flow in place of a driver, when several setups share a board (inputs.SharedInput)."""
         self.cfg = cfg
         self.words = {**WORDS, "vr_screen": "The displays"} if cfg["screen"]["shape"] == "flat" else WORDS
         self.log: list[tuple] = []
         self.labels: dict = {}  # kind: name of the open device
         self.errors: dict = {}  # kind: why it could not be opened
         self.starting = True
-        self.showing = ""  # tunnel | gratings | patches while it is on the screen
+        self.showing = ""  # one of settings.STIMULI while it is on the screen
         self.ended = False
         self._problem = ""  # of the end of the process
         self._closing = False
@@ -46,7 +48,7 @@ class VREngine(StartsUp):
         ctx = mp.get_context("spawn")
         self._commands, self._events = ctx.Queue(), ctx.Queue()
         self._shared = Shared(ctx)
-        self.process = ctx.Process(target=run, args=(copy.deepcopy(cfg), self._commands, self._events, self._shared),
+        self.process = ctx.Process(target=run, args=(copy.deepcopy(cfg), self._commands, self._events, self._shared, position),
                                    name="pyRIS virtual reality", daemon=True)
         self.process.start()
         self._listener = threading.Thread(target=self._listen, name="virtual reality: events", daemon=True)
@@ -88,13 +90,13 @@ class VREngine(StartsUp):
             raise RuntimeError("The devices are not connected yet.")
         check(self.cfg)
         kind = self.cfg["stimulus"]
-        for needed in ("vr_screen", "vr_position" if kind == "tunnel" else "vr_marker"):
+        for needed in ("vr_screen", "vr_position" if kind in FOLLOWS else "vr_marker"):
             if needed in self.errors:
                 raise RuntimeError(f"{self.words[needed]} cannot be used: {self.errors[needed]}")
         self._commands.put(("show", copy.deepcopy({k: self.cfg[k] for k in SENT})))
         self.showing = kind
-        self._msg(f"On the screen: {kind}.")
-        if kind != "tunnel" and not self.cfg["marker"]["lines"]:
+        self._msg(f"On the screen: {SAID.get(kind, kind)}.")
+        if kind not in FOLLOWS and not self.cfg["marker"]["lines"]:
             self._msg("No marker output is entered: the recording will not say which stimulus was shown.", "WARN")
 
     def stop(self) -> None:

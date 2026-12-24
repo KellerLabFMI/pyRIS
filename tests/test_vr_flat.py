@@ -15,8 +15,9 @@ from pyris import rigs
 from pyris.engine.config import load_config
 from pyris.engine.vr.engine import VREngine
 from pyris.engine.vr.settings import VR, check, flat_of
-from pyris.engine.vr.stimuli import screen_picture, tunnel_picture
-from test_vr import painter, until  # noqa: F401
+from pyris.engine.vr.inputs import Inputs
+from pyris.engine.vr.stimuli import screen_picture, stripes_picture, tunnel_picture
+from test_vr import Task, ni, painter, sequence, until  # noqa: F401
 
 RIG = "rig1-wf-1c-4x-vr"
 PLACE = {"width_cm": 50.0, "height_cm": 30.0, "angle_deg": 90.0, "distance_cm": 25.0, "eye_height_cm": 12.0, "gap_cm": 2.0}
@@ -91,6 +92,180 @@ def test_nothing_is_shown_before_the_place_is_entered():
         check(settings(distance_cm=0))
 
 
+# ------------------------------------------------------------------ on the glass, as the present program of rig1-wf-1c-4x
+def wave(half, right, up):
+    """Of a grating with so many stripes over a display, to the right and up: (contrast, phase in stripes)."""
+    h, w = half.shape
+    y, x = np.mgrid[0:h, 0:w]
+    v = 2 * ((half / 255 - 0.5) * np.exp(-2j * np.pi * (right * (x + 0.5) / w + up * (1 - (y + 0.5) / h)))).mean()
+    return abs(v), np.angle(v) / 2 / np.pi
+
+
+def turned(a, b):
+    """b after a, in stripes, -0.5 to 0.5."""
+    return (b - a + 0.5) % 1 - 0.5
+
+
+def test_stripes_are_those_of_the_present_program(painter):  # noqa: F811
+    """Measured on the pictures of its own code (GratingWindow.py, revision 608): 4 stripes over a display, phase 0.25 on the left one and -0.25 on
+    the right one, 0.1396 stripes outwards for one volt, full contrast."""
+    cfg = settings(width_cm=21.6)
+    cfg["stimulus"] = "stripes"
+    pictures = [draw(painter, cfg, **stripes_picture(VR["stripes"], volts * VR["stripes"]["cm_per_volt"])) for volts in (0, 1)]
+    assert np.ptp(pictures[1], axis=0).max() <= 1  # upright, without a floor or a ceiling
+    for side, start, way in ((slice(0, 800), 0.25, 0.1396), (slice(800, None), -0.25, -0.1396)):
+        (contrast, before), (_, after) = (wave(p[:, side], 4, 0) for p in pictures)
+        assert contrast > 0.95 / 2 and before == pytest.approx(start, abs=0.005) and turned(before, after) == pytest.approx(way, abs=0.002)
+
+
+@pytest.mark.parametrize("deg", range(0, 360, 45))
+def test_gratings_on_the_displays_move_as_in_the_present_program(painter, deg):  # noqa: F811
+    """Also measured there: 4 stripes over the width and over the height, 3.73 Hz, 0 degrees moves down, 90 to the left. The voltages are its own."""
+    cfg = settings(width_cm=21.6, gap_cm=0.08 * 21.6)
+    cfg["stimulus"] = "screen_gratings"
+    c = next(c for c in VR["screen_gratings"]["conditions"] if c["direction_deg"] == deg)
+    assert c["volts"] == {0: 3.5, 45: 4, 90: 4.5, 135: 5, 180: 1.5, 225: 2, 270: 2.5, 315: 3}[deg]
+    seq = sequence("screen_gratings", conditions=[c], gap_s=[0.0, 0.0])
+    seq(0.0), seq(0.0)
+    assert seq.on
+    a, b = (draw(painter, cfg, **seq.picture(t)) for t in (0.0, 0.05))
+    k = 4 * math.sin(math.radians(deg)), 4 * math.cos(math.radians(deg))
+    phases = []
+    for side in (slice(0, 800), slice(800, None)):
+        (contrast, before), (_, after) = wave(a[:, side], *k), wave(b[:, side], *k)
+        assert contrast > 0.44 and turned(before, after) == pytest.approx(3.73 * 0.05, abs=0.01)  # against the direction (sin, cos): 0 is down
+        phases.append(before)
+    # it goes on behind the gap: from the left to the right display 1.08 widths, as measured there
+    theirs = {0: 0.0, 45: 0.061, 90: 0.329, 135: 0.061, 180: 0.0, 225: -0.061, 270: -0.329, 315: -0.061}[deg]
+    assert abs(turned(turned(*phases), theirs)) < 0.02
+
+
+def test_what_has_to_be_measured_depends_on_the_stimulus():
+    nothing = dict.fromkeys(PLACE)
+    cfg = settings(real=True, **{**nothing, "width_cm": 21.6})
+    cfg["stimulus"] = "stripes"
+    check(cfg)
+    assert screen_picture(cfg)["display"][0] == 21.6
+    cfg["stimulus"] = "screen_gratings"
+    with pytest.raises(ValueError, match="yet: the gap where they meet. "):
+        check(cfg)
+    cfg["screen"]["flat"]["gap_cm"] = 0.5
+    check(cfg)
+    cfg["screen_gratings"]["same_over_height"] = False
+    with pytest.raises(ValueError, match="yet: the height of a display. "):
+        check(cfg)
+    cfg["screen"]["shape"] = "ring"
+    with pytest.raises(ValueError, match="flat displays only"):
+        check(cfg)
+
+
+# ------------------------------------------------------------------ inputs of several setups on one board
+@pytest.fixture
+def board(monkeypatch):
+    """Inputs whose process runs as a thread here, with a stand-in for the board. Two tasks on one board are refused, as by the driver."""
+    import threading
+
+    from pyris import drivers
+    from pyris.engine.vr import inputs
+    from pyris.engine.vr.device import PositionInput
+    state = SimpleNamespace(error="", open=[], volts={"Dev1/ai0": 1.0, "Dev1/ai1": 2.0, "Dev2/ai0": 3.0}, threads=[])
+
+    class Board(PositionInput):
+        def open(self):
+            if state.error:
+                raise RuntimeError(state.error)
+            name = self.lines[0][0].split("/")[0]
+            assert name not in [b.name for b in state.open]
+            self.name = name
+            state.open.append(self)
+            return f"NI board ({name})"
+
+        def read_all(self):
+            if state.error:
+                raise RuntimeError(state.error)
+            return [state.volts[line] for line, _ in self.lines]
+
+        def close(self):
+            state.open.remove(self)
+
+    def connect(cfg, kind, lines):
+        d = Board(cfg, lines)
+        return d, d.open(), ""
+
+    class Thread(threading.Thread):
+        def __init__(self, target, args, name, daemon):
+            super().__init__(target=target, args=args, name=name, daemon=daemon)
+            state.threads.append(self)
+    monkeypatch.setattr(drivers, "connect", connect)
+    monkeypatch.setattr(inputs, "AGAIN_S", 0.05)
+    state.inputs = Inputs()
+    state.inputs._ctx = SimpleNamespace(Queue=state.inputs._ctx.Queue, Process=Thread)
+    yield state
+    state.inputs.close()
+    assert not state.open
+
+
+def of_line(line, real=True):
+    cfg = settings()
+    cfg["position"]["input"] = line
+    if real:
+        cfg["hardware"]["vr_position"] = "ni"
+    return cfg
+
+
+def test_inputs_of_one_board_are_read_together(board):
+    a, b, c = (board.inputs.add(of_line(line)) for line in ("Dev1/ai0", "Dev1/ai1", "Dev2/ai0"))
+    assert a.open() == "NI board (Dev1) (Dev1/ai0)" and b.open() and c.open()
+    until(lambda: len(board.open) == 2)
+    assert (a.read(), b.read(), c.read()) == (1.0, 2.0, 3.0)
+    board.volts["Dev1/ai1"] = 5.0
+    until(lambda: b.read() == 5.0)
+    assert board.inputs.add(of_line("/dev1/AI0")).slot == a.slot  # the page of a setup was opened again
+    assert board.inputs.add(of_line("Dev1/ai0", real=False)) is None and board.inputs.add(of_line("")) is None
+
+
+def test_a_board_that_fails_is_told_and_opened_again(board):
+    a = board.inputs.add(of_line("Dev1/ai0"))
+    a.open()
+    board.error = "unplugged"
+
+    def failed():
+        try:
+            a.read()
+        except RuntimeError as error:
+            return "Dev1/ai0: unplugged" in str(error)
+    until(failed)  # never an old value
+    with pytest.raises(RuntimeError, match="unplugged"):
+        a.open()
+    board.error = ""
+    until(lambda: not failed() and a.read() == 1.0)
+
+
+def test_the_process_that_reads_is_started_again():
+    inputs = Inputs()
+    a = inputs.add(of_line("Dev1/ai0"))  # there is no board here
+    try:
+        with pytest.raises(RuntimeError) as error:
+            a.open()
+        assert "does not answer" not in str(error.value)
+        first = inputs.process
+        first.kill()
+        until(lambda: inputs.process is not first and inputs.process.is_alive())
+        second = inputs.process
+    finally:
+        inputs.close()
+    assert not second.is_alive()
+
+
+def test_the_ni_driver_reads_four_inputs_in_one_task(ni, monkeypatch):  # noqa: F811
+    from pyris.drivers.vr_position.ni import NiPosition
+    monkeypatch.setattr(Task, "read", lambda self: [1.0, 2.0])
+    d = NiPosition(of_line("Dev1/ai0"), lines=[("Dev1/ai0", "RSE"), ("Dev1/ai1", "RSE")])
+    assert d.open() == "NI PCIe-6321" and d.read_all() == [1.0, 2.0]
+    d.close()
+    assert len(Task.made) == 1 and [line for line, _ in Task.made[0].lines] == ["Dev1/ai0", "Dev1/ai1"] and Task.made[0].closed
+
+
 # ------------------------------------------------------------------ the driver, with a stand-in for GLFW
 @pytest.fixture
 def screens(monkeypatch):
@@ -134,11 +309,11 @@ def test_displays_that_cannot_be_used_together(screens, left, right, words):
 def test_the_four_share_nothing():
     cfgs = {n: load_config(p) for n, p in rigs.rigs()[RIG].units.items()}
     assert list(cfgs) == ["A", "B", "C", "D"] and rigs.unit_problems(cfgs) == [] and not rigs.rigs()[RIG].ready
-    assert all(c["screen"]["shape"] == "flat" and set(c["screen"]["flat"].values()) == {None} for c in cfgs.values())
+    assert all(c["screen"]["shape"] == "flat" and c["screen"]["flat"]["angle_deg"] is None for c in cfgs.values())
     cfgs["A"]["screen"].update(left_monitor=2, right_monitor=3)
     cfgs["B"]["screen"].update(left_monitor=3, right_monitor=4)
-    cfgs["C"]["position"]["input"], cfgs["D"]["position"]["input"] = "Dev9/ai0", "/dev9/ai1"
-    assert [p.split(" (")[0] for p in rigs.unit_problems(cfgs)] == ["C and D have the same board for the position", "A and B have the same screen"]
+    cfgs["C"]["position"]["input"], cfgs["D"]["position"]["input"] = "Dev9/ai0", "/dev9/ai0"
+    assert [p.split(" (")[0] for p in rigs.unit_problems(cfgs)] == ["C and D have the same input for the position", "A and B have the same screen"]
 
 
 def test_one_window_for_the_four(tmp_path, monkeypatch):
@@ -157,6 +332,7 @@ def test_one_window_for_the_four(tmp_path, monkeypatch):
     monkeypatch.setattr(units_window, "load_config", own)
     monkeypatch.setattr(units_window.profiles, "last_used", lambda path: "")
     monkeypatch.setattr(units_window.profiles, "remember", lambda *a: None)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a: QtWidgets.QMessageBox.StandardButton.Yes)
     w = units_window.window_class("vr")(rigs.rigs()[RIG], True)
     w.show()
 
@@ -169,7 +345,7 @@ def test_one_window_for_the_four(tmp_path, monkeypatch):
         w.wins["A"].place["angle_deg"].setValue(110)
         w._tick()
         w.buttons["rec_btn"].click()
-        assert [x.engine.showing for x in w.wins.values()] == ["tunnel", "tunnel", "tunnel", ""]
+        assert [x.engine.showing for x in w.wins.values()] == ["stripes", "stripes", "stripes", ""]
         wait(lambda: all(w.wins[n].engine.numbers()["units"] > 0.2 for n in "ABC"))
         w.wins["B"].engine.process.kill()
         wait(lambda: w.wins["B"].engine.ended)

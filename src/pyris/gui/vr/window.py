@@ -14,7 +14,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, icon, set_kind
 
 from ...drivers import is_simulated
-from ...engine.vr.settings import FLAT, LONGEST_S, check, flat_of
+from ...engine.vr.settings import FLAT, FOLLOWS, LONGEST_S, ON_DISPLAYS, check, flat_of
 from .. import theme
 from ..base_window import BaseWindow
 from ..devices_page import _Card
@@ -22,9 +22,13 @@ from ..settings_page import SettingsPage
 from .settings import sections
 
 PAGES, PAGE_ICONS = ("Stimulus", "Devices", "Settings"), ("play", "plug", "gear")
-KINDS = {"tunnel": "Tunnel", "gratings": "Gratings all around", "patches": "Grating patches"}
+KINDS = {"tunnel": "Tunnel", "gratings": "Gratings all around", "patches": "Grating patches",
+         "stripes": "Stripes on the displays", "screen_gratings": "Gratings on the displays"}
 STATES = {"": ("idle", "Idle, grey screen"), "tunnel": ("active", "Tunnel, not saving"),
-          "gratings": ("active", "Gratings, not saving"), "patches": ("active", "Patches, not saving")}
+          "gratings": ("active", "Gratings, not saving"), "patches": ("active", "Patches, not saving"),
+          "stripes": ("active", "Stripes, not saving"), "screen_gratings": ("active", "Gratings, not saving")}
+PER = {"gratings": "Stripes over the 270° of the wall, when they are upright", "patches": "Stripes per unit; the patch is 3 units away",
+       "screen_gratings": "Stripes over the width of one display, when they are upright"}
 # condition: heading, unit of the columns
 COLUMNS = {"direction_deg": "Direction (°)", "volts": "Marker (V)", "right_deg": "Right (°)", "up_deg": "Up (°)", "radius": "Radius"}
 
@@ -123,8 +127,7 @@ class GratingSettings(QtWidgets.QWidget):
         v = QtWidgets.QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(SIZE["gap"])
-        per = "Stripes over the 270° of the wall, when they are upright" if kind == "gratings" else "Stripes per unit; the patch is 3 units away"
-        self.sf = self._value("spatial_frequency", 0, 200, "", 1, 1, per)
+        self.sf = self._value("spatial_frequency", 0, 200, "", 1, 1, PER[kind])
         self.tf = self._value("temporal_frequency_hz", -100, 100, " Hz", 0.5, 2, "Stripes per second that pass a point; negative: the other way")
         v.addLayout(theme.side_by_side(theme.form_field("Spatial frequency", self.sf), theme.form_field("Temporal frequency", self.tf)))
         if kind == "patches":
@@ -145,8 +148,16 @@ class GratingSettings(QtWidgets.QWidget):
         standing.setChecked(bool(g["standing_between"]))
         standing.toggled.connect(lambda on: g.update(standing_between=on))
         v.addWidget(standing)
-        v.addWidget(theme.label("Conditions: one is shown each time"))
-        names = ("direction_deg", "volts") if kind == "gratings" else ("direction_deg", "volts", "right_deg", "up_deg", "radius")
+        if kind == "screen_gratings":
+            same = QtWidgets.QCheckBox("As many stripes over the height as over the width")
+            same.setToolTip("As in the program VR_HAS. Oblique gratings are then at 45° only on a square display.\n"
+                            "Off: stripes have the same distance in all directions; the height of the displays has to be entered.")
+            same.setChecked(bool(g["same_over_height"]))
+            same.toggled.connect(lambda on: g.update(same_over_height=on))
+            v.addWidget(same)
+        v.addWidget(theme.label("Conditions: one is shown each time" + (
+            ". 0° moves down, 90° left, 180° up, 270° right" if kind == "screen_gratings" else ""), wrap=True))
+        names = ("direction_deg", "volts", "right_deg", "up_deg", "radius") if kind == "patches" else ("direction_deg", "volts")
         self.table = Conditions(g, names)
         if kind == "patches":
             self.table.setToolTip("An empty cell: the value above")
@@ -189,7 +200,7 @@ class Picture(pg.GraphicsLayoutWidget):
             try:
                 f = flat_of(self.engine.cfg)
                 w = h * 2 * f["width_cm"] / f["height_cm"]
-            except ValueError:
+            except (ValueError, TypeError):
                 pass  # not all is entered yet
         if (w, h) != self._shape:
             self._shape = (w, h)
@@ -293,8 +304,9 @@ class VRWindow(BaseWindow):
         v = self._group("Stimulus").body
         self.kind = QtWidgets.QComboBox()
         self.kind.setAccessibleName("Stimulus")
-        for key, words in KINDS.items():
-            self.kind.addItem(words, key)
+        kinds = [k for k in KINDS if k not in ON_DISPLAYS or self.cfg["screen"]["shape"] == "flat"]
+        for key in kinds:
+            self.kind.addItem(KINDS[key], key)
         v.addWidget(self.kind)
         self.forms = QtWidgets.QStackedWidget()
         v.addWidget(self.forms)
@@ -313,11 +325,28 @@ class VRWindow(BaseWindow):
         self.gratings, self.patches = GratingSettings(self.cfg, "gratings"), GratingSettings(self.cfg, "patches")
         self.forms.addWidget(self.gratings)
         self.forms.addWidget(self.patches)
+        if "stripes" in kinds:
+            self.forms.addWidget(self._stripes_form())
+            self.screen_gratings = GratingSettings(self.cfg, "screen_gratings")
+            self.forms.addWidget(self.screen_gratings)
         self.kind.currentIndexChanged.connect(self._choose)
         self.kind.setCurrentIndex(self.kind.findData(self.cfg["stimulus"]))
         self._choose(self.kind.currentIndex())
         self.note = theme.Status()
         v.addWidget(self.note)
+
+    def _stripes_form(self):
+        s, form = self.cfg["stripes"], QtWidgets.QWidget()
+        t = QtWidgets.QVBoxLayout(form)
+        t.setContentsMargins(0, 0, 0, 0)
+        self.way = _spin(-1000, 1000, s["cm_per_volt"], " cm", 0.05, 3,
+                         "How far the stripes move on the glass for each volt of the visual flow signal. Negative: backwards")
+        self.way.valueChanged.connect(lambda x: s.update(cm_per_volt=x))
+        self.apart = _spin(0.01, 1000, s["period_cm"], " cm", 0.1, 2, "From one stripe to the next, on the glass")
+        self.apart.valueChanged.connect(lambda x: s.update(period_cm=x))
+        t.addLayout(theme.side_by_side(theme.form_field("Way per volt", self.way), theme.form_field("From stripe to stripe", self.apart)))
+        t.addStretch(1)
+        return form
 
     def _choose(self, i):
         self.cfg["stimulus"] = self.kind.itemData(i)
@@ -428,7 +457,7 @@ class VRWindow(BaseWindow):
                           ("Late", "Since the stimulus was started: the picture before stayed on the screen instead"),
                           ("Longest delay", "From reading the position until the screen took the picture, since the start. The time in the "
                                             "projector or display itself is not in it."),
-                          ("Position", "Of the animal in the tunnel, since the start"), ("Input", "Voltage of the visual flow, and how much it varied in the last 5 s. While the ball stands still that is "
+                          ("Position", "Of the animal in the tunnel, or of the stripes on the displays, since the start"), ("Input", "Voltage of the visual flow, and how much it varied in the last 5 s. While the ball stands still that is "
                                     "the noise: compare it with the noise on the Settings page, Tunnel."),
                           ("Shown", "Gratings since the start")):
             lay.addWidget(theme.label(name))
@@ -456,7 +485,7 @@ class VRWindow(BaseWindow):
         self.f["Pictures"].setText(f"{n['rate_hz']:.1f} Hz" if ready else "–")
         self.f["Late"].setText(f"{n['late']:.0f}" if showing else "–")
         self.f["Longest delay"].setText(f"{n['slowest_ms']:.1f} ms" if showing else "–")
-        self.f["Position"].setText(f"{n['units']:.1f} units" if showing == "tunnel" else "–")
-        self.f["Input"].setText(f"{n['volts']:.3f} V, varied by {n['spread_v']:.3f} V" if showing == "tunnel" else "–")
-        self.f["Shown"].setText(f"{n['shown']:.0f}" if showing and showing != "tunnel" else "–")
+        self.f["Position"].setText(f"{n['units']:.1f} {'units' if showing == 'tunnel' else 'cm'}" if showing in FOLLOWS else "–")
+        self.f["Input"].setText(f"{n['volts']:.3f} V, varied by {n['spread_v']:.3f} V" if showing in FOLLOWS else "–")
+        self.f["Shown"].setText(f"{n['shown']:.0f}" if showing and showing not in FOLLOWS else "–")
         self._show_profile()

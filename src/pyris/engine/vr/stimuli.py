@@ -13,7 +13,7 @@ import numpy as np
 from .settings import FLAT, flat_of, radians, volts_of
 
 RANGE_V = 20.0  # the voltage is a position that goes from +10 V on to -10 V
-GREY, TUNNEL, GRATINGS, PATCH = 0, 1, 2, 3  # scene of the shader
+GREY, TUNNEL, GRATINGS, PATCH, STRIPES, SCREEN_GRATINGS = range(6)  # scene of the shader
 
 
 class Position:
@@ -101,6 +101,8 @@ class Sequence:
         out = {"grating": (radians(c["direction_deg"]), float(c["spatial_frequency"]), phase % (2 * math.pi), 1.0)}
         if self.kind == "gratings":
             return {"scene": GRATINGS, **out}
+        if self.kind == "screen_gratings":
+            return {"scene": SCREEN_GRATINGS, "same_over_height": bool(c["same_over_height"]), **out}
         return {"scene": PATCH, **out, "patch_at": (radians(c["right_deg"]), radians(c["up_deg"]), float(c["radius"]))}
 
 
@@ -110,12 +112,18 @@ def tunnel_picture(cfg: dict, position: float) -> dict:
             "tunnel": (float(cfg["half_width"]), float(cfg["height"]), period, 0.0)}
 
 
+def stripes_picture(cfg: dict, position: float) -> dict:
+    """position: way on the glass in cm."""
+    period = float(cfg["period_cm"])
+    return {"scene": STRIPES, "position": position % period, "tunnel": (1.0, 1.0, period, 0.0)}
+
+
 def screen_picture(cfg: dict) -> dict:
     """Where the picture goes: the ring, or two flat displays."""
     if cfg["screen"]["shape"] == "ring":
         return ring_picture(cfg["screen"])
     try:
-        f = flat_of(cfg)
+        f = {k: 1.0 if v is None else v for k, v in flat_of(cfg).items()}  # None: the stimulus does not need it
     except ValueError:  # then nothing but one grey is shown (settings.check), for which their place does not matter
         f = dict.fromkeys(FLAT, 1.0)
     return {"shape": 1, "centre": (0.0, 0.0), "turn": 0.0, "background": float(cfg["screen"]["background"]) / 255,

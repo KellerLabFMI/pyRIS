@@ -111,4 +111,14 @@ the displays are, so measure at each setup, and enter on the page Stimulus:
 - the height of the eye above the lower edge of the visible part,
 - the gap: what is not visible where they meet, both frames together.
 
-Nothing is shown on real displays before all of it is entered. The stimuli are the same as on the toroidal screen, in the same units.
+Nothing is shown on real displays before what the chosen stimulus needs is entered. The tunnel, the gratings all around and the patches are the same as on the
+toroidal screen, in the same units, and need all of it.
+
+Two more stimuli are there for flat displays. They take the place of `infinite_tunnels_main.py` and `movgratings_main.py` (VR_HAS), and are drawn evenly on
+the glass, not for the eye, so they do not need the angle, the distance and the height of the eye:
+
+- **Stripes on the displays:** upright, over the whole height. They move outwards when the mouse runs forward.
+- **Gratings on the displays:** one grating over both, in eight directions, with the voltages of the present program on the marker output.
+
+**One board for the inputs of all four.** A board gives its inputs to one program only, so one process reads them and passes them on. If the board is
+unplugged, the stimuli that move stop with a message; pyRIS opens it again by itself, and *Show* goes on.

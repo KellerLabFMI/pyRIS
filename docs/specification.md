@@ -1141,4 +1141,10 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
 - **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x-vr`): the shader takes the place of each pixel in
   cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
   together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.
-- **Several on one computer**: `gui/vr/units_window.py`. Two with the same screen, input board or marker output are refused.
+- **Drawn on the glass**: `stripes` and `screen_gratings`, for flat displays only, take the place of the two stimuli of the lab's program for
+  rig1-wf-1c-4x (VR_HAS, revision 608). That code has no licence, so nothing of it was copied: its pictures were measured (4 stripes over a display, 0.754 cm
+  outwards for one volt; gratings 3.73 Hz, 0° is down, 90° left) and `tests/test_vr_flat.py` compares the shader with these numbers. Only the places that a
+  stimulus needs have to be entered (`measures_for`).
+- **Several on one computer**: `gui/vr/units_window.py`. Two with the same screen, input or marker output are refused. A board gives its inputs to one task
+  only, so one process of its own reads the inputs of all (`engine/vr/inputs.py`) about every ms and passes the newest voltage on through shared memory. A
+  value older than 0.3 s is an error, never shown as rest. The process is started again if it ends.

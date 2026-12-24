@@ -26,7 +26,8 @@ Known, from the settings files of the LabVIEW programs:
 - [ ] **Running of the played recording:** LabVIEW names Dev2/ao1 (Dev4, Dev6, Dev8) for it, but the trigger comes to the other board, and one board
       cannot start another one here. pyRIS leaves this output out. If it is needed: the trigger to a PFI input of the second board as well. Visual flow
       and perturbation are played without that
-- [ ] Which program draws on the displays now, on which computer, and which of these signals does it read?
+- [ ] The program that draws (VR_HAS, see [rig1-wf-1c-4x-vr](../rig1-wf-1c-4x-vr/TODO.md)) reads one voltage for each setup, the visual flow, on a board of
+      its own computer. Is the cable the one of the first output of each controller?
 - [ ] The auxiliary recorders of the four setups have no `rig.yaml` yet. Each has to read the settings file of its own setup (`vr_controller_file`,
       `data/A/vr_controller.json` and so on)
 

@@ -70,8 +70,10 @@ class Screen(Driver):
 class PositionInput(Driver):
     """The visual flow signal of the VR controller."""
 
-    def __init__(self, cfg: dict, **_):
+    def __init__(self, cfg: dict, lines=None, **_):
+        """lines: [(input, terminal)], when one process reads the inputs of several setups (inputs.py). None: that of the settings."""
         self.cfg = cfg
+        self.lines = lines or [(str(cfg["position"]["input"]), cfg["position"]["terminal"])]
         self.label = self.title
 
     def open(self) -> str:
@@ -80,6 +82,10 @@ class PositionInput(Driver):
     def read(self) -> float:
         """Volts, now."""
         raise NotImplementedError
+
+    def read_all(self) -> list[float]:
+        """Volts of every line, now."""
+        return [self.read()] * len(self.lines)
 
     def close(self) -> None:
         """Can be called at any time."""

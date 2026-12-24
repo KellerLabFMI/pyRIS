@@ -4,7 +4,8 @@
 // The ring is what the spherical mirror throws onto the toroidal screen. Its mapping is that of the Panda3D program
 // (VR_core.py, slice11.egg): 12 tiles of 30 degrees, each a flat view of 30 x 70 degrees, bottom of the view at the inner edge.
 // Two flat displays meet in a V ahead of the animal and open towards it. The left half of the picture is the left one. What is behind them is
-// drawn as through two windows, right for an eye at the entered place.
+// drawn as through two windows, right for an eye at the entered place. Scenes 4 and 5 are on the glass itself, as VR_HAS draws them: they are
+// evenly spaced there, and instead of a direction the place on the glass is worked out.
 // Axes of the scene: x right, y ahead, z up. The animal's eye is at (0, position, EYE).
 
 uniform vec2 size;        // of the picture in pixels
@@ -14,12 +15,13 @@ uniform vec2 vee;         // from the eye to the edge where they meet, in cm; ha
 uniform vec2 centre;      // of the ring, from the middle of the picture, in halves of its height, up is positive
 uniform vec2 ring;        // inner and outer radius, in halves of the height
 uniform float turn;       // of the ring on the picture, radians, counterclockwise
-uniform int scene;        // 0 one grey, 1 tunnel, 2 grating all around, 3 grating in a round patch
+uniform int scene;        // 0 one grey, 1 tunnel, 2 grating all around, 3 grating in a round patch, 4 stripes on the glass, 5 grating on the glass
 uniform float background; // where there is nothing: grey value 0..1
 uniform float blank;      // the grey of scene 0 and of the wall between gratings
 uniform float position;   // of the animal along the tunnel
-uniform vec4 tunnel;      // half width, height, length of one period of the stripes, 0
+uniform vec4 tunnel;      // half width, height, length of one period of the stripes (scene 4: in cm), 0
 uniform vec4 grating;     // direction in radians, spatial frequency, phase in radians, contrast
+uniform bool same_over_height; // scene 5: as many stripes over the height of a display as over its width
 uniform vec3 patch_at;    // to the right and up in radians, radius
 
 out vec4 colour;
@@ -38,7 +40,16 @@ vec3 through_display(vec2 p) {
     return vec3((p.x < 0.0 ? -1.0 : 1.0) * along * sin(vee.y), vee.x - along * cos(vee.y), 0.5 * (p.y + 1.0) * display.y - display.z);
 }
 
+// Place on the glass in widths of a display: from the middle between the two to the right, up from the middle; and from the inner edge outwards
+vec3 on_glass(vec2 p) {
+    float across = p.x * size.y / size.x;
+    float upright = same_over_height ? 1.0 : display.y / display.x;
+    return vec3(across + (p.x < 0.0 ? -1.0 : 1.0) * display.w / display.x, 0.5 * p.y * upright, abs(across));
+}
+
 vec3 direction(vec2 p) {
+    if (scene >= 4)
+        return on_glass(p);
     if (shape == 1)
         return through_display(p);
     float height = (length(p) - ring.x) / (ring.y - ring.x);
@@ -63,6 +74,10 @@ vec3 on_patch(vec3 d) {
 float phase(vec3 d) {
     if (scene == 1)
         return 2.0 * PI * (position + d.y * tunnel.x / max(abs(d.x), 1e-6)) / tunnel.z;
+    if (scene == 4)
+        return 2.0 * PI * (d.z * display.x - position) / tunnel.z;
+    if (scene == 5)
+        return 2.0 * PI * grating.y * (cos(grating.x) * d.y + sin(grating.x) * d.x) + grating.z;
     if (scene == 3) {
         vec3 q = on_patch(d);
         return 2.0 * PI * grating.y * (cos(grating.x) * q.y + sin(grating.x) * q.x) + grating.z;
@@ -79,6 +94,10 @@ float grey(vec3 d, float soften) {
         float z = EYE + d.z * tunnel.x / max(abs(d.x), 1e-6);
         return z < 0.0 || z > tunnel.y ? 0.0 : 0.5 + 0.5 * soften * sin(phase(d));
     }
+    if (scene == 4)
+        return 0.5 + 0.5 * soften * sin(phase(d));
+    if (scene == 5)
+        return 0.5 + 0.5 * soften * grating.w * sin(phase(d));
     if (scene == 3) {
         vec3 q = on_patch(d);
         if (q.z < 0.0 || length(q.xy) > patch_at.z)

@@ -17,7 +17,8 @@ import numpy as np
 
 from ... import drivers
 from .device import PREVIEW
-from .stimuli import GREY, Position, Sequence, screen_picture, tunnel_picture
+from .settings import FOLLOWS
+from .stimuli import GREY, Position, Sequence, screen_picture, stripes_picture, tunnel_picture
 
 KINDS = ("vr_screen", "vr_position", "vr_marker")
 NUMBERS = ("pictures", "late", "rate_hz", "units", "volts", "shown", "on", "condition", "showing", "slowest_ms", "spread_v")
@@ -48,10 +49,10 @@ class Shared:
         return np.frombuffer(self._picture, np.uint8).reshape(PREVIEW[::-1]).copy() if self._has.value else None
 
 
-def run(cfg: dict, commands, events, shared: Shared) -> None:
-    """The whole life of the process."""
+def run(cfg: dict, commands, events, shared: Shared, position=None) -> None:
+    """The whole life of the process. position: takes the place of the driver of the position (inputs.py)."""
     problem = ""
-    d = Display(cfg, commands, events, shared)
+    d = Display(cfg, commands, events, shared, position)
     try:
         d.loop()
     except KeyboardInterrupt:
@@ -64,11 +65,12 @@ def run(cfg: dict, commands, events, shared: Shared) -> None:
 
 
 class Display:
-    def __init__(self, cfg, commands, events, shared):
+    def __init__(self, cfg, commands, events, shared, position=None):
+        self.position_link = position
         self.cfg, self.commands, self.events, self.shared = cfg, commands, events, shared
         self.devices: dict = {}
         self.labels: dict = {}
-        self.showing = ""  # tunnel | gratings | patches, or nothing: only the grey
+        self.showing = ""  # one of settings.STIMULI, or nothing: only the grey
         self.position, self.sequence = Position(), None
         self._previewed = 0.0
         self._slowest = 0.0
@@ -80,6 +82,10 @@ class Display:
             if kind in self.devices:
                 continue
             try:
+                if kind == "vr_position" and self.position_link is not None:
+                    self.labels[kind] = self.position_link.open()
+                    self.devices[kind] = self.position_link
+                    continue
                 self.devices[kind], self.labels[kind], _ = drivers.connect(self.cfg, kind)
             except Exception as error:
                 errors[kind] = str(error) or type(error).__name__
@@ -109,7 +115,7 @@ class Display:
             self.cfg.update(args[0])
             self.showing = self.cfg["stimulus"]
             self.position = Position()
-            self.sequence = None if self.showing == "tunnel" else Sequence(self.showing, self.cfg[self.showing])
+            self.sequence = None if self.showing in FOLLOWS else Sequence(self.showing, self.cfg[self.showing])
             self._slowest = 0.0
             self.shared.put(late=0, shown=0, units=0)
         elif name == "blank":
@@ -175,17 +181,18 @@ class Display:
 
     def _what(self, now) -> tuple[dict, list | None]:
         """Values for the shader, and the voltages of the marker lines if they change with this picture."""
-        if self.showing == "tunnel":
-            volts = self.devices["vr_position"].read()
-            units = self.position(volts, self.cfg["position"])
+        if self.showing in FOLLOWS:
+            volts, stripes = self.devices["vr_position"].read(), self.showing == "stripes"
+            gain = {"units_per_volt": self.cfg["stripes"]["cm_per_volt"]} if stripes else {}
+            units = self.position(volts, {**self.cfg["position"], **gain})
             self.shared.put(units=units, volts=volts, spread_v=self.position.spread(now, volts))
-            return tunnel_picture(self.cfg["tunnel"], units), None
+            return stripes_picture(self.cfg["stripes"], units) if stripes else tunnel_picture(self.cfg["tunnel"], units), None
         if self.sequence is not None:
             s = self.sequence
             marks = s.volts(len(self.cfg["marker"]["lines"])) if s(now) else None
             self.shared.put(shown=s.shown, on=s.on, condition=s.index)
             if marks is not None and s.on:
-                self.events.put(("log", f"{s.kind[:-1].capitalize()} {s.shown}: {s.cfg['conditions'][s.index]}", "SHOWN"))
+                self.events.put(("log", f"{'Patch' if s.kind == 'patches' else 'Grating'} {s.shown}: {s.cfg['conditions'][s.index]}", "SHOWN"))
             return s.picture(now), marks
         return {"scene": GREY, "blank": float(self.cfg["screen"]["background"]) / 255}, None
 

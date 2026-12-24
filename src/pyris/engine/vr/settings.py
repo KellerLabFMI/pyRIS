@@ -6,12 +6,14 @@ import math
 
 from ...drivers import is_simulated
 
-STIMULI = ("tunnel", "gratings", "patches")
+STIMULI = ("tunnel", "gratings", "patches", "stripes", "screen_gratings")
+FOLLOWS = ("tunnel", "stripes")  # they move with the visual flow; the others come one after the other, with a marker
+ON_DISPLAYS = ("stripes", "screen_gratings")  # drawn on the glass of two flat displays, whatever the place of the eye
 LONGEST_S = 3600.0
 
 
 def _directions() -> list[dict]:
-    """The eight of movgrating_VR.py, with their voltages."""
+    """The eight of movgrating_VR.py and of movgratings_main.py (VR_HAS), with their voltages."""
     volts = {0: 3.5, 45: 4.0, 90: 4.5, 135: 5.0, 180: 1.5, 225: 2.0, 270: 2.5, 315: 3.0}
     return [{"direction_deg": d, "volts": v} for d, v in volts.items()]
 
@@ -47,7 +49,7 @@ VR: dict = {
         "dead_band_v": 0.05,  # smaller changes are noise of the input: they count once they have added up to this
     },
     "marker": {"lines": []},  # analog outputs that tell the auxiliary recorder which stimulus is shown, for example [Dev1/ao0]
-    "stimulus": "tunnel",  # tunnel | gratings | patches
+    "stimulus": "tunnel",  # tunnel | gratings | patches, and for two flat displays also stripes | screen_gratings
     "tunnel": {"half_width": 6.0, "height": 12.0, "period": 5.0},
     # Gratings on the wall of a cylinder around the animal, 270 degrees; patches: round pieces of a plane.
     # conditions: one is shown each time. Any of the values above it can be different in a condition. volts: one number, or one per marker line
@@ -74,6 +76,24 @@ VR: dict = {
         "order": "blocks",
         "conditions": [{"direction_deg": d, "volts": v} for d, v in ((0, 1.0), (90, 2.0), (180, 3.0), (270, 4.0))],
     },
+    # Two stimuli on the glass of flat displays, as VR_HAS draws them on rig1-wf-1c-4x: evenly spaced for a ruler, not for the eye. The values are
+    # those of VR_HAS, measured on the pictures that it draws.
+    # stripes: upright, over the whole height; they move away from the edge where the displays meet when the animal runs forward
+    "stripes": {"period_cm": 5.4,  # from one stripe to the next: 4 over a display 21.6 cm wide
+                "cm_per_volt": 0.754},  # way on the glass for each volt of the visual flow; negative: backwards
+    # one grating over both displays. direction_deg: 0 moves down, 90 to the left, 180 up, 270 to the right
+    "screen_gratings": {
+        "spatial_frequency": 4.0,  # stripes over the width of one display when they are upright
+        "same_over_height": True,  # as many over its height when they lie, so oblique ones are at 45 degrees only on a square display.
+                                   # False: the same distance in all directions
+        "temporal_frequency_hz": 3.73,
+        "blank": 128,
+        "standing_between": False,
+        "stimulus_s": [4.0, 8.0],
+        "gap_s": [3.0, 6.0],
+        "order": "random",
+        "conditions": _directions(),
+    },
     "session_info": {},
     "display": {"page_names": False},
     "simulation": {"refresh_hz": 60.0,
@@ -82,6 +102,7 @@ VR: dict = {
 }
 
 IN_CONDITION = {"gratings": ("direction_deg", "volts", "spatial_frequency", "temporal_frequency_hz"),
+                "screen_gratings": ("direction_deg", "volts", "spatial_frequency", "temporal_frequency_hz"),
                 "patches": ("direction_deg", "volts", "spatial_frequency", "temporal_frequency_hz", "right_deg", "up_deg", "radius")}
 
 
@@ -115,17 +136,27 @@ FLAT = {  # words, least, most
     "eye_height_cm": ("the height of the eye", 0, 500), "gap_cm": ("the gap where they meet", 0, 100)}
 
 
+def measures_for(cfg: dict) -> tuple:
+    """What has to be known of the flat displays for the chosen stimulus. On the glass the place of the eye does not matter."""
+    if cfg["stimulus"] == "stripes":
+        return ("width_cm",)
+    if cfg["stimulus"] == "screen_gratings":
+        return ("width_cm", "gap_cm") if cfg["screen_gratings"]["same_over_height"] else ("width_cm", "height_cm", "gap_cm")
+    return tuple(FLAT)
+
+
 def flat_of(cfg: dict) -> dict:
-    """The place of the flat displays. ValueError if something was not entered or cannot be."""
+    """The place of the flat displays, None for what is not entered and not needed. ValueError if something is missing or cannot be."""
     given = dict(cfg["screen"]["flat"])
     if is_simulated(cfg, "vr_screen"):
         given = {k: cfg["simulation"]["flat"][k] if v is None else v for k, v in given.items()}
-    if missing := [FLAT[k][0] for k, v in given.items() if v is None]:
+    if missing := [FLAT[k][0] for k in measures_for(cfg) if given[k] is None]:
         raise ValueError(f"Not entered yet: {', '.join(missing)}. Measure it at the setup.")
+    given = {k: v for k, v in given.items() if v is not None}
     for key, value in given.items():
         words, low, high = FLAT[key]
         _number(value, words[0].upper() + words[1:], low, high)
-    return {k: float(v) for k, v in given.items()}
+    return {k: float(given[k]) if k in given else None for k in FLAT}
 
 
 def check(cfg: dict) -> None:
@@ -146,10 +177,14 @@ def check(cfg: dict) -> None:
         _number(t[key], words, 0.01, 10000)
     if cfg["stimulus"] not in STIMULI:
         raise ValueError(f"There is no stimulus {cfg['stimulus']!r}.")
+    if cfg["stimulus"] in ON_DISPLAYS and s["shape"] != "flat":
+        raise ValueError("This stimulus is for two flat displays only.")
+    _number(cfg["stripes"]["period_cm"], "The distance of the stripes", 0.01, 1000)
+    _number(cfg["stripes"]["cm_per_volt"], "The way of the stripes per volt", -1000, 1000)
     lines = cfg["marker"]["lines"]
     if not isinstance(lines, list) or len({str(x).lower() for x in lines}) < len(lines):
         raise ValueError("The marker lines have to be a list, each line once.")
-    for kind, words in (("gratings", "Gratings"), ("patches", "Patches")):
+    for kind, words in (("gratings", "Gratings"), ("patches", "Patches"), ("screen_gratings", "Gratings on the displays")):
         g = cfg[kind]
         _grating(g, words)
         _number(g["blank"], f"{words}: the grey between two", 0, 255)
@@ -186,8 +221,8 @@ def shared_by_units(cfgs: dict) -> list[str]:
         s, mine = cfg["screen"], set()
         if not is_simulated(cfg, "vr_screen"):
             mine |= {("screen", str(n)) for n in ([s["left_monitor"], s["right_monitor"]] if s["shape"] == "flat" else [s["monitor"]]) if n}
-        if not is_simulated(cfg, "vr_position") and cfg["position"]["input"]:  # a board gives its inputs to one program only
-            mine.add(("board for the position", str(cfg["position"]["input"]).strip("/").split("/")[0].lower()))
+        if not is_simulated(cfg, "vr_position") and cfg["position"]["input"]:  # several of one board: see inputs.py
+            mine.add(("input for the position", str(cfg["position"]["input"]).strip("/").lower()))
         if not is_simulated(cfg, "vr_marker"):
             mine |= {("marker output", str(line).strip("/").lower()) for line in cfg["marker"]["lines"]}
         for what in mine:
