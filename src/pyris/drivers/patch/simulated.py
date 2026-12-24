@@ -30,7 +30,7 @@ class SimulatedPatch(PatchBoard):
         super().__init__(cfg)
         self.names = [c["name"] for c in cfg["channels"]]
         self.lead = SimulatedLeader(cfg, self.rate)
-        self.held, self._wave = 0.0, None  # (volts, values for each sample, first sample, again)
+        self.held, self._wave = self.rest, None  # (volts, values for each sample, first sample, again)
         self._armed: dict = {}
         self._pulses: dict = {}  # output: (first sample, waveform)
         self._high = False
@@ -89,7 +89,7 @@ class SimulatedPatch(PatchBoard):
         self._high = bool(high)
 
     def stop(self) -> None:
-        self.hold(0.0)
+        self.hold(self.rest)
         self.disarm()
         self._high = False
 

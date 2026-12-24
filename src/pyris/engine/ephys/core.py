@@ -59,7 +59,7 @@ from .electrical import Failed, Runner
 from .images import Images
 from .loop import Loop, command_volts, used_channels
 from .oefile import GrowingFile, StreamWriter
-from .protocol import command_hz, samples, seal_result, to_volts
+from .protocol import command_hz, holding_volts, samples, seal_result
 from .settings import COMMAND, TTL, block_of, electrodes, input_of, kind, latency_ms, reference, uses_lines
 from .sync import RandomPulses
 
@@ -342,6 +342,7 @@ class Core:
         self._begun: list[Given] = []  # and those that run
         self._count: dict = {}  # recording, module and signal: pulses in its file
         self._fell: int | None = None  # the start trigger is low since this sample
+        self._held = 0.0  # V: the command, once a waveform is over
         self._told = 0.0
         self._due = self._protocol_due = math.inf  # the next start of a train or a protocol, and of the protocol alone
         self._watches = self._soon = False  # for the start trigger, in every block; catch_up() with the next one
@@ -471,7 +472,8 @@ class Core:
             self.ring[1][0] = 0
         self._build()
         self._pace()
-        self.hold()
+        if why := self.hold():
+            raise RuntimeError(f"The command cannot be given: {why}")
         self.listening = True
         return {"rate": self.rate, "per_bit": self.per_bit.tolist(), "digital": self.device.digital}
 
@@ -579,28 +581,83 @@ class Core:
             self.cfg["channels"] = self.device.cfg["channels"] = channels
             return None
         if other:  # a waveform in the units of the old mode must not go on
-            ended = ["seal test"] * (self._seal is not None) + ["protocol"] * (self._protocol is not None or self._starts is not None)
-            self._seal = self._protocol = self._starts = None
-            self.hold()
-            self._build()
-            self._note([(name, "stopped", self.pos, 0.0, "") for name in ended])
+            waited, self._starts = ["protocol"] * (self._starts is not None and self._protocol is None), None
+            ended = self._end_waveforms() + waited
             if ended:
                 self.tell("log", (f"The amplifier was changed, so the {' and the '.join(ended)} ended.", "WARN"))
+            try:
+                self._build()
+            except Exception as error:  # the samples need their new units all the same
+                self._trouble(f"the closed loop does not work with the new settings of the amplifier: {error}")
         self._scale(channels)
         self._note([("amplifier", words, self.pos, 0.0, "")])
         return self.per_bit.tolist(), self.pos
 
-    def hold(self) -> None:
+    def _rest(self) -> float:
+        try:
+            return holding_volts(self.cfg)
+        except ValueError:
+            return 0.0
+
+    def hold(self) -> str:
+        """The command goes to its holding value, and what was given ends. Returns why the board cannot do it, empty if it can: the recording does not
+        depend on it."""
         if not self.cell:
-            return
+            return ""
         self._cut_pulses(lambda g: g.line == COMMAND)
         self._next, self._command_free = None, 0
         try:
-            volts = float(to_volts(self.cfg, np.zeros(1))[0])
+            self._held = holding_volts(self.cfg)
         except ValueError as error:
             self.tell("log", (f"No command is given: {error}", "WARN"))
-            volts = 0.0
-        self.device.hold(volts)
+            self._held = 0.0
+        try:
+            self.device.hold(self._held)
+        except Exception as error:
+            self._trouble(f"the command could not be set to its holding value, look at the amplifier: {error}")
+            return str(error) or type(error).__name__
+        return ""
+
+    def _play(self, volts, hz: float, again: bool = False) -> int:
+        """A waveform for the command, in place of the last one. If it cannot be started, the command goes to its holding value."""
+        try:
+            at = self.device.play(volts, hz, again)
+        except Exception:  # the last one may have stood in the middle of a pulse
+            self._seal = self._protocol = None
+            self.hold()
+            raise
+        if self._command_free > self.pos:
+            self._cut_pulses(lambda g: g.line == COMMAND, at)
+        self._held, self._command_free = float(volts[-1]), 0
+        return at
+
+    def _end_waveforms(self) -> list[str]:
+        """Seal test and protocol end, the command goes to its holding value. Returns what has ended."""
+        ended = ["seal test"] * (self._seal is not None) + ["protocol"] * (self._protocol is not None)
+        self._seal = self._protocol = None
+        self.hold()
+        self._note([(name, "stopped", self.pos, 0.0, "") for name in ended])
+        return ended
+
+    def _look_at_command(self) -> None:
+        """Does the board still give the waveform? When a protocol is over: is the command where it should be?"""
+        gives = self._seal is not None or self._protocol is not None or self._command_free > 0
+        if gives and (why := self.device.failed()):
+            ended = self._end_waveforms() or ["pulses of the closed loop"]
+            self._trouble(f"the {' and the '.join(ended)} ended early, because the board stopped the command: {why}")
+        elif self._protocol is not None and self.pos >= self._protocol["end"]:
+            self._protocol = None
+            try:
+                same = holding_volts(self.cfg) == self._held
+            except ValueError:
+                same = False
+            if not same:  # it was changed meanwhile
+                self.hold()
+        elif self._protocol is not None and self._protocol["with recording"] and self._over():
+            self._end_waveforms()
+            self.tell("log", (f"The protocol ended, because {ENDED}.", "INFO"))
+        elif self.pos >= self._command_free:
+            self._command_free = 0
 
     def _build(self) -> None:
         before = {id_: d for id_, _, d in self._detectors}
@@ -678,10 +735,12 @@ class Core:
             at, amount = at if self.out is self.device else self.device.now(), {}
         elif self._seal is not None or self._protocol is not None:
             raise RuntimeError("the command output is in use")
+        elif self.device.now() < self._command_free:
+            raise RuntimeError("the last pulses are still running")
         elif isinstance(self._volts[rule], ValueError):
             raise RuntimeError(str(self._volts[rule]))
         else:
-            at, amount = self.device.play(self._volts[rule], self._hz), self._amount(float(r["amplitude"]))
+            at, amount = self._play(self._volts[rule], self._hz), self._amount(float(r["amplitude"]))
             self._next, self._command_free = None, at + self._lasts(self._volts[rule], self._hz)
         delay, width, period = float(r["delay_ms"]) / 1000, float(r["width_ms"]) / 1000, 1 / float(r["frequency_hz"])  # s, as a counter keeps them
         if amount:  # whole steps of the command
@@ -710,18 +769,19 @@ class Core:
     def _plan(self, pulses) -> None:
         self._planned = sorted([*self._planned, *pulses], key=lambda g: g.on)
 
-    def _cut_pulses(self, which=lambda g: True) -> None:
-        """These end now, and those to come do not come."""
-        self._begin_pulses()
+    def _cut_pulses(self, which=lambda g: True, at: int | None = None) -> None:
+        """These end now, or at this sample, and those to come do not come."""
+        at = self.pos if at is None else at
+        self._begin_pulses(at)
         self._planned = [g for g in self._planned if not which(g)]
         cut = {(g.module, g.signal) for g in self._begun if which(g)}
-        self._begun = [g._replace(off=min(g.off, max(self.pos, g.on + 1))) if which(g) else g for g in self._begun]
+        self._begun = [g._replace(off=min(g.off, max(at, g.on + 1))) if which(g) else g for g in self._begun]
         if cut:
-            self.tell("cut", (cut, self.pos))
+            self.tell("cut", (cut, at))
 
-    def _begin_pulses(self) -> None:
-        """Those of protocols and rules that began, for the window. In the file they are once they have ended."""
-        n = next((k for k, g in enumerate(self._planned) if g.on >= self.pos), len(self._planned))
+    def _begin_pulses(self, at: int | None = None) -> None:
+        """Those of protocols and rules that began before now, or before this sample, for the window. In the file they are once they have ended."""
+        n = next((k for k, g in enumerate(self._planned) if g.on >= (self.pos if at is None else at)), len(self._planned))
         if n:
             now, self._planned = self._planned[:n], self._planned[n:]
             self._begun += now
@@ -750,13 +810,19 @@ class Core:
                 self.hold()
                 self._note([("seal test", "end", self.pos, 0.0, "")])
             return
-        at = self.device.play(volts, self.rate, again=True)
+        at = self._play(volts, self.rate, again=True)
         self._seal = {"n": len(volts), "from": at + len(volts), "mode": mode, "blocks": [], "have": 0, "result": None}
         self._note([("seal test", "start", at, 0.0, "")])
 
-    def protocol(self, volts, name: str, wait_s: float | None, pulses: list = (), hz: float | None = None) -> None:
+    def protocol(self, volts, name: str, wait_s: float | None, pulses: list = (), hz: float | None = None, instead: bool = False) -> bool:
         """Start a protocol now, or wait_s after the next start trigger. None: end it. pulses: (first sample of the inputs, first one after it, pA or
-        mV) of each pulse in it. hz: its values per second, if they are more than those of the inputs."""
+        mV) of each pulse in it. hz: its values per second, if they are more than those of the inputs. instead: of the one that waits; False if that
+        has begun, or was ended."""
+        since = self.taken
+        if instead:
+            if self._starts is None:
+                return False
+            since = self._starts["since"]
         self._next = None  # what is prepared now may be another one
         if volts is None:
             self._starts = None
@@ -764,18 +830,19 @@ class Core:
                 self._protocol = None
                 self.hold()
                 self._note([("protocol", "stopped", self.pos, 0.0, "")])
-            return
+            return True
         if self._protocol is not None:
             raise RuntimeError("A protocol is running already.")
-        self._starts = {"volts": volts, "name": name, "wait_s": wait_s, "pulses": pulses, "hz": hz or self.rate, "since": self.taken}
+        self._starts = {"volts": volts, "name": name, "wait_s": wait_s, "pulses": pulses, "hz": hz or self.rate, "since": since}
         if wait_s is None:
             self._begin_protocol()
+        return True
 
     def _begin_protocol(self) -> int:
         """Returns the sample at which the board was right after the start."""
         s, self._starts, self._seal, self._next = self._starts, None, None, None
-        at, n = self.device.play(s["volts"], s["hz"]), self._lasts(s["volts"], s["hz"])
-        self._protocol = {"at": at, "end": at + n}
+        at, n = self._play(s["volts"], s["hz"]), self._lasts(s["volts"], s["hz"])
+        self._protocol = {"at": at, "end": at + n, "with recording": s["wait_s"] is not None}
         self._plan(Given("patch", "trigger", COMMAND, at + a, at + b, **self._amount(v)) for a, b, v in s["pulses"])
         self._rows.append(("protocol", s["name"], at, float(n), "samples"))
         self.tell("protocol", (at, n))
@@ -923,8 +990,8 @@ class Core:
                 self._seal = None
                 self.hold()
                 self.tell("log", (f"The seal test ended: {error}", "ERROR"))
-        if self._protocol is not None and self.pos >= self._protocol["end"]:
-            self._protocol = None
+        if self.cell:
+            self._look_at_command()
         if self._images is not None:
             line = self._start_trigger(everything, n)
             self._line = bool(line[-1]) if n else self._line
@@ -994,8 +1061,12 @@ class Core:
             return
         if r.done:
             self._halt()  # the stimulator may still count, and would not see the next trigger
-        elif self._fell is not None and self.pos > self._fell + (0 if self._alone and not self._changes else FOLLOWS_S * self.rate):
+        elif self._over():
             self._end_current(ENDED)
+
+    def _over(self) -> bool:
+        """The start trigger is low, and no other file of the recording comes."""
+        return self._fell is not None and self.pos > self._fell + (0 if self._alone and not self._changes else FOLLOWS_S * self.rate)
 
     def _not_as_planned(self, error) -> None:
         why = str(error).rstrip(".") or type(error).__name__
@@ -1286,8 +1357,13 @@ class Core:
 
     # ------------------------------------------------------------------ end
     def stop(self, why: str = "") -> None:
-        """The outputs first, then the files."""
+        """The outputs first, then the files. why: of something that went wrong. Then the command to a cell stays at its holding value, because
+        listening begins again; otherwise it goes to 0."""
         problem = why
+        if self.cell and self.device is not None:
+            held, self.device.rest = self.device.rest, self._rest() if why else 0.0
+            if not self.listening and held:
+                self.device.hold(self.device.rest)
         if self.listening:
             self.listening = False
             try:
@@ -1310,9 +1386,11 @@ class Core:
                                  + (why or "listening was stopped")])
             self.tell("stopped", problem)
 
-    def close(self) -> None:
+    def close(self, again: bool = False) -> None:
+        """again: the board is opened again at once, and listening begins again."""
         try:
-            self.stop()
+            if not again or self.listening:
+                self.stop("the board is opened again" if again else "")
         finally:
             self.writer.close()
             errors = []
@@ -1375,7 +1453,7 @@ def run(cfg: dict, pipe, ring=None, gone=lambda: False) -> None:
                 return
     sender = threading.Thread(target=send, name="tell", daemon=True)
     sender.start()
-    core = Core(cfg, lambda kind, content=None: out.put((kind, content)), ring)
+    core, again = Core(cfg, lambda kind, content=None: out.put((kind, content)), ring), False
     alive, over = [None, threading.get_ident()], threading.Event()
     threading.Thread(target=_watch, args=(alive, over, core.tell), name="watch the reading", daemon=True).start()
     try:
@@ -1392,6 +1470,7 @@ def run(cfg: dict, pipe, ring=None, gone=lambda: False) -> None:
             while pipe.poll(0 if core.listening else 0.2):
                 number, name, args, until = pipe.recv()
                 if name == "end":
+                    again = bool(args and args[0])
                     return
                 alive[0] = None if name == "impedances" else time.monotonic()
                 if core.listening:
@@ -1422,7 +1501,7 @@ def run(cfg: dict, pipe, ring=None, gone=lambda: False) -> None:
     finally:
         over.set()
         try:
-            core.close()
+            core.close(again)
             core.tell("closed", "")
         except Exception as error:
             core.tell("closed", str(error) or type(error).__name__)

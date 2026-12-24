@@ -47,6 +47,11 @@ def to_volts(cfg: dict, values: np.ndarray, range_v: float = 10.0) -> np.ndarray
     return volts
 
 
+def holding_volts(cfg: dict) -> float:
+    """What the command is while nothing else is given."""
+    return float(to_volts(cfg, np.zeros(1))[0])
+
+
 def command_hz(cfg: dict, rate: float) -> float:
     """Values of a waveform per second, for inputs with this sampling rate: the same, or more where command.step_us asks for shorter steps."""
     us = cfg["command"].get("step_us")

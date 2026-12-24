@@ -30,6 +30,7 @@ from __future__ import annotations
 import copy
 import gc
 import json
+import math
 import multiprocessing as mp
 import queue
 import socket
@@ -57,7 +58,7 @@ from .around import KEPT, PULSES, Around, Came
 from .core import DISK, MAY_GO_ON, Given, run
 from .drawing import Drawing
 from .oefile import endings, repair
-from .protocol import command_hz, locate, protocol_volts, pulses, seal_volts, seen
+from .protocol import command_hz, holding_volts, locate, protocol_volts, pulses, seal_volts, seen
 from .series import Series
 from .settings import COMMAND, board, check, electrodes, kind, uses_lines
 from .host import needs, source_of
@@ -117,6 +118,7 @@ class EphysEngine(StartsUp):
     FIRST_S = 5.0  # a recording that this board is to start has begun within this, and the program around it follows within this
     TRIES, OPEN_S = 3, 60.0  # to open the board again after its process has died
     WAITS_S = (1.0, 5.0, 20.0)  # before each try to listen again after the board has stopped by itself
+    GOOD_S = 60.0  # a board that went on for so long afterwards gets all these tries again
     STUCK_S = 20.0  # when the program is closed: no sample was written for so long
     DISK_S = 30.0  # the free space is looked at so often during a recording
     IMPEDANCE_S = 120.0  # and the impedances, one electrode after the other, within this
@@ -141,6 +143,11 @@ class EphysEngine(StartsUp):
         self._around: Around | None = None
         self.label = self.device_error = ""
         self.starting, self.listening, self._ending = True, False, False
+        self._state = threading.Lock()  # for `listening` and _stops: the times that it has ended
+        self._again = threading.Lock()  # only one thread lets it begin again; _handled: the stops that it has taken care of
+        self._stops = self._handled = self._tried = 0  # _tried: how often it was to begin again since the board was good
+        self._came_back = -math.inf  # when it did
+        self._armed: dict | None = None  # the protocol that was started last
         self.now: dict = {}  # what the core has told last
         self.current = ""  # base name of the running recording
         if host and (records := host.records()):
@@ -206,7 +213,8 @@ class EphysEngine(StartsUp):
         name = str(self.cfg["current_stack_id_file"] or self.host and self.host.cfg.get("current_stack_id_file") or "").strip()
         return resolve_path(self.cfg, name) if name and not self.simulated else None
 
-    def _start_core(self) -> None:
+    def _start_core(self, again: bool = False) -> None:
+        """again: listening begins again after the board has stopped by itself, so the command to a cell goes to its holding value, not to 0."""
         self.starting, self.device_error, self.label = True, "", ""
         self.stim.armed.clear()  # the board forgets what it was ready for
         self._ready = threading.Event()
@@ -218,6 +226,11 @@ class EphysEngine(StartsUp):
         cfg = copy.deepcopy({k: v for k, v in self.cfg.items() if not k.startswith("_")})
         cfg.update({k: self.cfg[k] for k in ("_simulate", "_simulated") if k in self.cfg}, _led=self.host is not None)
         cfg["_folder"], cfg["_records"] = str(self.folder()), str(records_folder(self.cfg))
+        if self.cell and again:
+            try:
+                cfg["_rest"] = holding_volts(self.cfg)
+            except ValueError:  # the input for the command is off at the amplifier
+                pass
         channels = len(cfg["channels"])
         n = int(min(SHOWN_S * float(board(cfg)["sample_rate_hz"]), SHOWN_BYTES / 2 / channels))
         self._drop_memory()
@@ -293,17 +306,18 @@ class EphysEngine(StartsUp):
             answer.put((None, "The program that reads the board has ended."))
         if pipe is self._pipe and closed is None and not self._ending:
             armed, listened = bool(self.stim.armed), self.listening
-            self._halt.set()
-            self.listening, self.now, self.current = False, {}, ""
+            stop = self._no_longer()
+            self.now, self.current = {}, ""
             for number in list(self._files):
                 self._died(number)
             self._end_series()
             self._failed("The program that reads the board has ended unexpectedly." + self.LEFT * self.cell
-                         + (" Switch the external command off at the amplifier, then press Connect." if self.cell else " Press Connect."))
+                         + (" It is started again now." if listened else " Switch the external command off at the amplifier, then press Connect."
+                            if self.cell else " Press Connect."))
             if armed:
                 self._open_again()
-            if listened and not self.cell:
-                self._listen_again()
+            if listened:
+                self._listen_again(stop)
             return
         self._ready.set()
 
@@ -327,27 +341,47 @@ class EphysEngine(StartsUp):
             return
         f["look"].fell.set()
 
-    def _listen_again(self) -> None:
-        """The board of the electrodes has stopped by itself. The recording has ended there; the next one must not be lost as well. In a thread that may
-        wait."""
-        for wait in self.WAITS_S:
-            if self._over.wait(wait) or self.listening:
+    def _no_longer(self) -> int:
+        """It does not listen any more. Returns the how manieth time that is."""
+        with self._state:
+            self.listening = False
+            self._stops += 1
+            self._halt.set()
+            return self._stops
+
+    def _listen_again(self, stop: int) -> None:
+        """The board has stopped by itself. The recording has ended there; the next one must not be lost as well, and a cell needs its holding value. In a
+        thread that may wait."""
+        waits = (*[0.0] * self.cell, *self.WAITS_S)
+        with self._again:
+            if stop <= self._handled:  # it came while another thread was trying already
                 return
-            try:
-                with self._changing:
-                    if self._over.is_set() or self.listening:
-                        return
-                    self._end_core()
-                    self._start_core()
-                self._ready.wait(self.OPEN_S)
-                if self.device_error or self.starting:
-                    continue
-                self._start_listening()
-                self._msg("Listening again. Look at the last recording: it ended when the board stopped.", "WARN")
-                return
-            except (RuntimeError, ValueError) as error:
-                self._msg(f"Listening could not begin again: {error}", "WARN")
-        self._msg("The board does not come back: nothing is recorded any more. Look at its cable, then press Connect and Listen.", "ERROR")
+            if time.monotonic() - self._came_back > self.GOOD_S:
+                self._tried = 0
+            while self._tried < len(waits):
+                self._tried += 1
+                if self._over.wait(waits[self._tried - 1]) or self.listening:
+                    return
+                self._handled = self._stops
+                try:
+                    with self._changing:
+                        if self._over.is_set() or self.listening:
+                            return
+                        self._end_core(again=True)
+                        self._start_core(again=True)
+                    self._ready.wait(self.OPEN_S)
+                    if self.device_error or self.starting:
+                        continue
+                    self._start_listening()
+                    self._came_back = time.monotonic()
+                    self._msg("Listening again. Look at the last recording: it ended when the board stopped."
+                              + " The command is at its holding value; what else the cell got has ended." * self.cell, "WARN")
+                    return
+                except (RuntimeError, ValueError) as error:
+                    self._msg(f"Listening could not begin again: {error}", "WARN")
+            self._handled = self._stops
+            self._msg("The board does not come back: nothing is recorded any more. Look at its cable, then press Connect and Listen."
+                      + self.LEFT * self.cell, "ERROR")
 
     def _failed(self, why: str) -> None:
         self.device_error = why
@@ -486,16 +520,15 @@ class EphysEngine(StartsUp):
         self._finish.put(f)
 
     def _on_stopped(self, why):
-        self.listening = False
+        stop = self._no_longer()
         self._end_series()
         if not self._loading:
             self.stim.armed.clear()
-        self._halt.set()
         self.now = {}
         if why:
             self._msg(f"Not listening any more: {why}", "ERROR")
-            if not self.cell and not self._ending and DISK not in why:
-                threading.Thread(target=self._listen_again, name="listen again", daemon=True).start()
+            if not self._ending and DISK not in why:
+                threading.Thread(target=self._listen_again, args=(stop,), name="listen again", daemon=True).start()
         else:
             self._msg("Stopped listening.")
 
@@ -797,6 +830,7 @@ class EphysEngine(StartsUp):
     def listen(self) -> None:
         """Start reading the board. ValueError or RuntimeError if that is not possible."""
         self._over.clear()
+        self._tried = 0
         self._start_listening()
 
     def _start_listening(self) -> None:
@@ -828,12 +862,15 @@ class EphysEngine(StartsUp):
         self._protocols, self._leader, self.given, self._longest = [], None, [], 0
         self._last_on = {}
         self.forget_around()
+        stops = self._stops
         about = self._ask("listen", self._loading or bool(self.stim.armed), within=self.LISTEN_S)
         self.rate, self.digital = about["rate"], about["digital"]
         self._use_scale(about["per_bit"])
         self._amplified = [(0, self._amplifier_about(self.amplifier.told))] if self.amplifier else []
-        self.listening = True
-        self._halt = threading.Event()
+        with self._state:
+            if self._stops != stops:  # its message was quicker than this thread
+                raise RuntimeError("The board stopped again at once. See the log.")
+            self.listening, self._halt = True, threading.Event()
         if self.cfg["started_by"] == "trigger":
             threading.Thread(target=self._look_before, args=(self._halt,), name="leader", daemon=True).start()
         self._msg("Listening.")
@@ -969,18 +1006,29 @@ class EphysEngine(StartsUp):
             raise RuntimeError("Patch clamp is not used in this experiment. Press it on the page Stimulation.")
         with self._changing:
             self._needs_amplifier()
-            p = copy.deepcopy(self.cfg["protocol"])
+            p = self.cfg["protocol"]
             if why := self.stim.precision("patch").refused():
                 raise RuntimeError(" ".join(why))
-            hz = command_hz(self.cfg, self.rate)
-            volts, per = protocol_volts(self.cfg, hz), hz / self.rate
-            sweeps = int(p["sweeps"]) * int(p["repeats"])
-            # volts and sweep: in samples of the inputs, sweep not always a whole number of them
-            self._armed = {"settings": p, "command": copy.deepcopy(self.cfg["command"]), "volts": seen(volts, per), "sweeps": sweeps,
-                           "sweep": (len(volts) - 1) // sweeps / per, "step_us": 1e6 / hz}
-            wait = float(p["start_after_s"]) if p["start"] == "recording" else None
-            self._ask("protocol", volts, f"{p['shape']}, {sweeps} sweeps", wait, [(a / per, b / per, v) for a, b, v in pulses(p, hz)], hz)
-            self._msg(f"Protocol {'started' if wait is None else 'starts with the next recording'}: {p['shape']}, {sweeps} sweeps.")
+            self._give_protocol(self.cfg)
+            self._msg(f"Protocol {'starts with the next recording' if p['start'] == 'recording' else 'started'}: {p['shape']}, {self._armed['sweeps']} sweeps.")
+
+    def _give_protocol(self, cfg: dict, instead: bool = False) -> None:
+        """instead: of the one that waits for its start. ValueError if it is not possible."""
+        p, hz = copy.deepcopy(cfg["protocol"]), command_hz(cfg, self.rate)
+        volts, per = protocol_volts(cfg, hz), hz / self.rate
+        sweeps = int(p["sweeps"]) * int(p["repeats"])
+        # volts and sweep: in samples of the inputs, sweep not always a whole number of them
+        armed = {"settings": p, "command": copy.deepcopy(cfg["command"]), "volts": seen(volts, per), "sweeps": sweeps,
+                 "sweep": (len(volts) - 1) // sweeps / per, "step_us": 1e6 / hz}
+        wait = float(p["start_after_s"]) if p["start"] == "recording" else None
+        before, self._armed = self._armed, armed
+        try:
+            done = self._ask("protocol", volts, f"{p['shape']}, {sweeps} sweeps", wait, [(a / per, b / per, v) for a, b, v in pulses(p, hz)], hz, instead)
+        except Exception:
+            self._armed = before
+            raise
+        if not done:  # it has begun already
+            self._armed = before
 
     def stop_protocol(self) -> None:
         if self.listening:
@@ -1074,16 +1122,34 @@ class EphysEngine(StartsUp):
         if self.cell and "command" in sections and sections["command"]["mode"] != self.cfg["command"]["mode"] and \
                 (self.now.get("sealing") or self.now.get("protocol")):
             raise ValueError("End the seal test and the protocol before you change the mode.")
+        given = self._given_anew(new, set(sections))
         if self.cell and new["command"]["mode"] != self.cfg["command"]["mode"] and "closed_loop" not in sections and self.listening:
             self._loop_off()
         if not rest and not self.device_error and not self.starting:
             self._ask("settings", copy.deepcopy(sections))
+            for give in given:
+                give()
         self.cfg.update(copy.deepcopy(sections))
         if {"event_detectors", "reference"} & set(sections):
             self._came.clear()  # what the old ones found
         if rest:
             self._end_core()
             self._start_core()
+
+    def _given_anew(self, new: dict, sections: set) -> list:
+        """What the cell gets now, or soon, has the old holding value in it. ValueError if it would go beyond a limit with the new one."""
+        if not self.cell or not self.listening or not sections & {"command", "seal"}:
+            return []
+        if self.now.get("sealing"):
+            volts = seal_volts(new, self.rate)
+            return [lambda: self._ask("seal", volts, new["command"]["mode"])]
+        if "command" in sections and self.now.get("armed") and self._armed:
+            cfg = {**new, "protocol": self._armed["settings"]}  # as it was when it was started; what is entered now may be the next one
+            protocol_volts(cfg, command_hz(cfg, self.rate))
+            return [lambda: self._give_protocol(cfg, instead=True)]
+        if "command" in sections and self.now.get("protocol") and holding_volts(new) != holding_volts(self.cfg):
+            self._msg("The new holding value counts when the protocol is over.")
+        return []
 
     def settle(self) -> None:
         """Wait until all files are complete. For scripts and tests."""
@@ -1208,8 +1274,8 @@ class EphysEngine(StartsUp):
             raise NotUsed("Not connected")
         return "Closed" + (", command at 0 V" if self.cell else "")
 
-    def _end_core(self) -> str:
-        """What went wrong, or an empty text."""
+    def _end_core(self, again: bool = False) -> str:
+        """What went wrong, or an empty text. again: as in _start_core."""
         core, self._core = self._core, None
         if core is None:
             return ""
@@ -1218,7 +1284,7 @@ class EphysEngine(StartsUp):
         try:
             with self._send:
                 try:
-                    self._pipe.send((0, "end", (), float("inf")))
+                    self._pipe.send((0, "end", (again,), float("inf")))
                 except (OSError, ValueError):
                     pass
             self._heard = time.monotonic()

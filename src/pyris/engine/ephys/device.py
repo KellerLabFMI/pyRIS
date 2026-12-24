@@ -104,6 +104,7 @@ class PatchBoard(EphysBoard, Outputs):
         self.rate = float(p["sample_rate_hz"])  # start() puts the rate here that the board really has
         self.block = max(1, round(self.rate * float(p["block_ms"]) / 1000))
         self.step = float(p["range_v"]) / self.RANGE  # V for 1 in the file
+        self.rest = float(cfg.get("_rest", 0.0))  # V of the command after open() and after stop(): not 0 if a cell is held while listening begins again
         self.label = self.title
 
     def units_per_volt(self, channel: dict) -> float:
@@ -129,6 +130,10 @@ class PatchBoard(EphysBoard, Outputs):
         """Start a waveform for the command, once or again and again, while sampling. hz: its values per second, `rate` or more. Ends one that is running.
         The last value of it stays. Returns the sample of the inputs at which the board was right after the start."""
         raise NotImplementedError
+
+    def failed(self) -> str:
+        """Why the board has given up a waveform before its end, empty if it has not. The command then stays at the value that it had."""
+        return ""
 
 
 class ElectrodeBoard(EphysBoard):

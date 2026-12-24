@@ -12,6 +12,7 @@ Not yet run on a board. CHECK there:
   - finite pulses need two counters on boards of the M series (the other one is then not free), one on the X series
   - a prepared output starts again after stop() without being written anew
   - the output keeps the last value of a waveform when its task is closed, and stays there while the next waveform is prepared (committed)
+  - a waveform that the board gives up in the middle is noticed (`failed`), and the command goes to its holding value
   - how long the start of prepared pulses and of a prepared waveform takes: "Start of the output" in the panel Closed loop
   - with steps of 10 us for the command: a long protocol ends at the same sample of the recorded command as it should (no drift)
 """
@@ -63,7 +64,7 @@ class NiPatch(NiOutputs, PatchBoard):
                                    inside=INSIDE.get(ask(lambda: device.bus_type.name, ""))), \
             ask(lambda: InputLimits(name, float(device.ai_max_single_chan_rate), float(device.ai_max_multi_chan_rate),
                                     bool(device.ai_simultaneous_sampling_supported)), None)
-        self.hold(0.0)
+        self.hold(self.rest)
         if self.cfg["patch"]["start_line"]:
             self._line = nidaqmx.Task()
             self._line.do_channels.add_do_chan(f"{dev}/{self.cfg['patch']['start_line']}")
@@ -153,6 +154,15 @@ class NiPatch(NiOutputs, PatchBoard):
             self._waveform(volts, hz, again, lambda task: task.start())
         return self.now()
 
+    def failed(self) -> str:
+        if self._ao is None or self._next is not None:
+            return ""
+        try:
+            self._ao.is_task_done()
+        except Exception as error:  # for example, its memory ran empty because the USB was busy
+            return str(error)
+        return ""
+
     # ------------------------------------------------------------------ end
     def stop(self) -> None:
         if self._ni is None:
@@ -162,7 +172,7 @@ class NiPatch(NiOutputs, PatchBoard):
             task, self._ai = self._ai, None
             if task is not None:
                 task.close()
-        all_of(lambda: self.hold(0.0), self.disarm, lambda: self.start_line(False), ai)
+        all_of(lambda: self.hold(self.rest), self.disarm, lambda: self.start_line(False), ai)
 
     def close(self) -> None:
         try:
