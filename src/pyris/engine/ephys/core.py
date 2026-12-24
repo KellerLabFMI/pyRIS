@@ -613,6 +613,8 @@ class Core:
         for r in rows:
             if r[0] != "spike":
                 self.tell("event", r)
+        if spikes := [(name, sample, unit) for kind, name, sample, _, unit in rows if kind == "spike"]:
+            self.tell("spikes", spikes)
 
     def _feed_seal(self, block, start) -> None:
         s = self._seal
@@ -733,7 +735,7 @@ class Core:
             views.append(v)
         running = [p for p in self._parts if p.fall is None]
         delays = self._loop.delays_ms
-        return {"trigger": self._high, "recording": len(self._parts), "seconds": (self.pos - running[-1].rise) / self.rate if running else 0.0,
+        return {"pos": self.pos, "trigger": self._high, "recording": len(self._parts), "seconds": (self.pos - running[-1].rise) / self.rate if running else 0.0,
                 "detectors": views, "seal": self._seal["result"] if self._seal else None, "sealing": self._seal is not None,
                 "stimulation": self._runner.state() if self._runner else [],
                 "protocol": self._protocol is not None, "armed": self._starts is not None, "waiting_mb": self.writer.bytes / 1e6,

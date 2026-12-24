@@ -51,6 +51,11 @@ def choose(fields, key, value):
     box.activated.emit(box.currentIndex())
 
 
+def choose_text(box, text):
+    box.setCurrentIndex(box.findText(text))
+    box.activated.emit(box.currentIndex())
+
+
 def test_an_amplifier_that_tells_its_settings(make):
     w = make(started_by="here", hardware={"patch": "simulated", "amplifier": "simulated", "manipulator": "none"})
     cell = w.source
@@ -191,6 +196,28 @@ def test_spikes_are_shown(make):
     w.until(lambda: w.answers.left.getPlotItem().listDataItems())
     w.answers.learn_btn.click()
     w.until(lambda: "learning" in w.answers.words.text())
+
+
+def test_what_comes_around_an_event(make):
+    w = make(started_by="here")
+    a, what = w.answers, w.answers.what
+    a.tabs.setCurrentIndex(3)
+    assert what.isVisibleTo(a) and not a.sorter.isVisibleTo(a)
+    w.until(lambda: a.words.text() == "Waits for the event")
+    assert [what.boxes[k].currentText() for k in ("event", "signal", "spikes")] == ["Perturbation starts", "Vm", "Action potential"]
+    w.source.run.button.click()  # a protocol gives pulses, which are an event from now on
+    w.until(lambda: what.boxes["event"].findText("Pulses: Patch clamp") >= 0)
+    what.boxes["before_s"].setValue(0.05)
+    what.boxes["after_s"].setValue(0.1)
+    choose_text(what.boxes["event"], "Pulses: Patch clamp")
+    choose_text(what.boxes["signal"], "Im")
+    w.until(lambda: "time" in a.words.text())
+    assert a.left.getPlotItem().getAxis("left").labelText == "Im (pA)" and w.cfg["display"]["around"]["event"] == "Pulses: Patch clamp"
+    t, mean, _ = w.engine.around.mean()
+    assert abs(mean[t > 0.01].mean() - mean[t < -0.01].mean()) > 10
+    w.engine.stop()
+    a.tabs.setCurrentIndex(0)
+    assert what.isHidden()
 
 
 # ------------------------------------------------------------------ electrodes

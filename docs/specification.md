@@ -1174,6 +1174,9 @@ choices made for that.
 - **Spike sorting** (`sorting.py`): principal components of the first 500 waveforms, a mixture of normal distributions whose number is chosen by the Bayesian
   information criterion, groups without a gap between them joined. Waveforms are moved by parts of a sample first; without that, one cell made
   several units. Learning runs beside the reading, in a thread. Tested with two made-up cells on two electrodes: more than 98 % right.
+- **Around an event** (`around.py`): the sums are kept, not the stretches, in the thread of the engine that hears the process, at most 20 ms at once ten times a
+  second; what does not fit waits. A stretch is added 0.1 s after its end, because spikes are told only when their waveform is complete. If the memory no
+  longer has the signal of an event, the view says how many were left out.
 - **Not known:** an empty sensitivity (`per_volt`, `pa_per_v`, `mv_per_v`) is refused with a real board. With the simulated one a usual value is taken.
 - Not run with a real board: `rigs/rig4-ephys/TODO.md`.
 

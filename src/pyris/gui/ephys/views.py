@@ -1,4 +1,5 @@
-"""What is drawn: the signals of the last seconds, and below them the seal test, the sweeps of a protocol, the spectrum, or the spikes."""
+"""What is drawn: the signals of the last seconds, and below them the seal test, the sweeps of a protocol, the spectrum, the spikes, or what comes
+around an event."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, icon, plot_pen
 
 from ...engine.auxrec.settings import START_IN
+from ...engine.ephys.around import AROUND, PULSES
 from ...engine.ephys.settings import electrodes
 from ...engine.ephys.spectrum import spectrum
 from .. import theme
@@ -196,12 +198,71 @@ class Signals(theme.Panel):
         return v
 
 
+class AroundRow(QtWidgets.QWidget):
+    """Which signal, and how often what, is shown around which event."""
+
+    def __init__(self, engine):
+        super().__init__()
+        self.engine, self.cfg = engine, engine.cfg
+        self.now = self.cfg["display"].setdefault("around", dict(AROUND))
+        row = QtWidgets.QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SIZE["gap"])
+        self.boxes, self.names = {}, {}
+        for key, words, tip in (
+                ("event", "Around", "What a detector finds, or the pulses of a stimulation. Of a train of pulses only the first one counts: one that comes "
+                                    "after a pause that is longer than the time shown after it"),
+                ("signal", "Mean of", "The band around the mean is its standard error"),
+                ("spikes", "Rate of", "How often this detector finds something around the event")):
+            box = self.boxes[key] = theme.ShortCombo(8)
+            box.help = tip
+            box.setAccessibleName(words)
+            box.setMaximumWidth(180)
+            box.activated.connect(lambda _i, k=key: self.now.update({k: self.boxes[k].currentText()}))
+            row.addWidget(theme.label(words))
+            row.addWidget(box)
+        for key, words in (("before_s", "s before"), ("after_s", "s after")):
+            box = self.boxes[key] = QtWidgets.QDoubleSpinBox()
+            box.setRange(0.01, 10)
+            box.setDecimals(2)
+            box.setSingleStep(0.1)
+            box.setSuffix(f" {words}")
+            box.setKeyboardTracking(False)
+            box.setValue(float(self.now[key]))
+            box.valueChanged.connect(lambda v, k=key: self.now.update({k: v}))
+            row.addWidget(box)
+        row.addWidget(theme.icon_button("arrow-clockwise", "Begin the mean anew, without what has come so far", engine.forget_around, own=False))
+        row.addStretch(1)
+
+    def look(self) -> None:
+        """The choices that there are now, and what is chosen, for the engine."""
+        on, now = [d for d in self.cfg["event_detectors"] if d["on"]], self.now
+        events = self.engine.events_to_look_at()
+        if now["event"].startswith(PULSES) and now["event"] not in events:  # not given yet since listening began
+            events.append(now["event"])
+        channels = [c["name"] for c in self.cfg["channels"]]
+        found = [d["name"] for d in sorted(on, key=lambda d: d["kind"] != "spikes")]
+        answered = [r["detector"] for r in self.cfg["closed_loop"]["rules"] if r["detector"] in events]  # most likely what the experiment is about
+        first = {"event": next(iter(answered), ""), "signal": self.cfg["patch"]["vm"] if "patch" in self.cfg else ""}
+        for key, names in (("event", events), ("signal", channels), ("spikes", found)):
+            box = self.boxes[key]
+            if self.names.get(key) != names:
+                self.names[key] = names
+                box.clear()
+                box.addItems(names)
+            wanted = now[key] if now[key] in names else first.get(key) or next((n for n in names if key != "spikes" or n != now["event"]), "")
+            if box.currentText() != wanted:
+                box.setCurrentIndex(box.findText(wanted))
+            now[key] = box.currentText()
+        self.engine.look_around(now["event"], now["signal"], now["spikes"], now["before_s"], now["after_s"])
+
+
 class _Below(theme.Panel):
     """Two plots, for one view at a time. A subclass names the views, their axes and what draws them."""
 
     TITLE = ""
     VIEWS: dict = {}  # name: (method that draws it, (x, y) of the left plot, (x, y) of the right one or None if there is only one)
-    SPIKES = "Spikes"
+    SPIKES, AROUND = "Spikes", "Around an event"
 
     def __init__(self, engine, tell):
         super().__init__(self.TITLE)
@@ -226,9 +287,11 @@ class _Below(theme.Panel):
         self.learn_btn.clicked.connect(self._learn)
         top.addWidget(self.sorter)
         top.addWidget(self.learn_btn)
-        self.own = {self.SPIKES: (self.sorter, self.learn_btn)}  # view: what only it needs
+        self.what = AroundRow(engine)
+        self.own = {self.SPIKES: (self.sorter, self.learn_btn), self.AROUND: (self.what,)}  # view: what only it needs
         self.controls(top)
         self.body.addLayout(top)
+        self.body.addWidget(self.what)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.left, self.right = pg.PlotWidget(), pg.PlotWidget()
@@ -315,14 +378,49 @@ class _Below(theme.Panel):
             self.right.addItem(pg.ScatterPlotItem(points[:, 0], points[:, 1], size=4, pen=None, brush=plot_pen(u - 1).color()))
         self.right.enableAutoRange()
 
+    def _around(self) -> None:
+        self.what.look()
+        now, a = self.what.now, self.engine.around
+        if not now["event"]:
+            self.words.setText("No detector is on, and there were no pulses yet")
+            return
+        if a is None or not a.count:
+            self.words.setText("Waits for the event" if self.engine.listening else "Not listening")
+            return
+        if (a, a.count) == self._drawn:
+            return
+        self._drawn = a, a.count
+        self.words.setText(f"{a.count:,} time{'s' * (a.count > 1)}" + (f", {a.missed:,} more were too long ago" if a.missed else ""))
+        t, mean, error = a.mean()
+        units = next((c["units"] for c in self.cfg["channels"] if c["name"] == now["signal"]), "")
+        self.left.setLabel("left", f"{now['signal']} ({units})")
+        self._lines(self.left, [(t, mean, 0)])
+        color = plot_pen(0).color()
+        color.setAlpha(70)
+        ends = [pg.PlotCurveItem(t, mean + k * error, pen=None) for k in (-1, 1)]
+        self.left.addItem(pg.FillBetweenItem(*ends, brush=color))
+        low, top = float((mean - error).min()), float((mean + error).max())
+        room = max(0.05 * (top - low), 0.05)
+        self.left.setYRange(low - room, top + room, padding=0)
+        self.right.clear()
+        t, rates = a.rates()
+        edges = (np.arange(len(t) + 1) * a.n / len(t) - a.before) / a.rate
+        for unit, rate in rates.items():
+            self.right.plot(edges, rate, stepMode="center", pen=plot_pen(max(0, unit - 1)))
+        self.right.setXRange(edges[0], edges[-1], padding=0)
+        self.right.setYRange(0, 1.05 * max((float(r.max()) for r in rates.values()), default=1.0), padding=0)
+        for plot in (self.left, self.right):
+            plot.addItem(pg.InfiniteLine(0, angle=90, pen=pg.mkPen(theme.current().text2, width=1)), ignoreBounds=True)
+
 
 SPIKES = ("_spikes", ("Time (ms)", "Mean of each unit"), ("Component 1", "Component 2"))
+AROUND_EVENT = ("_around", ("Time (s)", "Mean"), ("Time (s)", "Per second"))
 MV, PA = ("Time (ms)", "Potential (mV)"), ("Time (ms)", "Current (pA)")
 
 
 class CellAnswers(_Below):
     TITLE = "Cell"
-    VIEWS = {"Seal test": ("_seal", MV, PA), "Sweeps": ("_sweeps", MV, PA), "Spikes": SPIKES}
+    VIEWS = {"Seal test": ("_seal", MV, PA), "Sweeps": ("_sweeps", MV, PA), "Spikes": SPIKES, "Around an event": AROUND_EVENT}
 
     def _seal(self) -> None:
         s = self.engine.now.get("seal")
@@ -354,7 +452,7 @@ class CellAnswers(_Below):
 
 class ElectrodeAnswers(_Below):
     TITLE = "Electrodes"
-    VIEWS = {"Spectrum": ("_spectrum", ("Frequency (Hz)", "µV / √Hz"), None), "Spikes": SPIKES}
+    VIEWS = {"Spectrum": ("_spectrum", ("Frequency (Hz)", "µV / √Hz"), None), "Spikes": SPIKES, "Around an event": AROUND_EVENT}
     OF_S = 10.0  # the spectrum is that of the last so many seconds
     NEW_S = 0.5  # and is made again this often
 

@@ -1,14 +1,14 @@
 # ePhys
 
-Electrophysiology in pyRIS: patch clamp, and electrodes (EEG, LFP, spikes). Electrical stimulation through electrodes follows (issue #116). All of
-it has only run with simulated devices, never with a real board.
+Electrophysiology in pyRIS: patch clamp, and electrodes (EEG, LFP, spikes), with stimulation through some of them. All of it has only run with
+simulated devices, never with a real board (issue #116).
 
     uv run pyris --rig rig4-ephys --simulate   # patch clamp
     uv run pyris --rig rig2-eeg --simulate     # EEG with the acquisition board of Open Ephys
     uv run pyris --rig xdaq-lfp --simulate     # electrodes with an XDAQ
 
 **On this page:** [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Micromanipulator](#micromanipulator) · [Recording](#recording) ·
-[Events](#events) · [Spike sorting](#spike-sorting) · [Closed loop](#closed-loop) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
+[Events](#events) · [Spike sorting](#spike-sorting) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
 
 ## Patch clamp
 
@@ -162,6 +162,17 @@ A rule says: when this detector finds something, give these pulses, on an output
   a real board comes on top and has not been measured. The window shows the delay; the recorded pulses tell the true one.
 - It is off whenever the program starts.
 
+## Around an event
+
+The view *Around an event*, below the signals, shows while you record whether something answers to an event: the mean of one signal, with its standard
+error as a band, and how often a detector finds something, for example action potentials or spikes, for each unit.
+
+- **The event** is what any detector finds, such as the start of a perturbation, or the pulses of a stimulation. Of a train of pulses only the first one
+  counts: a pulse that comes after a pause longer than the time shown after it.
+- **It begins with what is in the memory,** up to the last minute, so you can also choose afterwards. The arrow begins anew, and so does another choice, another
+  setting of these detectors, another reference or another mode of the amplifier.
+- **Electrodes** are shown less the reference, as in the signals above. Nothing of this is saved: the events and the raw data are, so any mean can be made later.
+
 ## In line with the images
 
 **In the ePhys window**, while it listens:
@@ -226,5 +237,5 @@ How to talk to its acquisition board is taken from the plugin of that board (GPL
 in seven settings (1 to 30 kHz, one or three headstages).
 
 The detectors, the spike sorting and the file format do the work of its plugins Crossing Detector, Ripple Detector, Phase Detector, Spike
-Detector, Spike Sorter and Record Node. The code is new. Differences: the phase is computed instead of guessed from peaks, all times are
+Detector, Spike Sorter, Online PSTH, Spectrum Viewer, Common Average Reference and Record Node. The code is new. Differences: the phase is computed instead of guessed from peaks, all times are
 counted in samples, and units are found by the program instead of drawn by hand.

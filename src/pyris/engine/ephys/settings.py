@@ -9,6 +9,7 @@ import re
 from .. import manipulator
 from . import amplifier
 from ..auxrec.settings import LONGEST_S
+from .around import AROUND
 
 EPHYS: dict = {
     "save_folder": "data",
@@ -112,7 +113,8 @@ EPHYS: dict = {
     "session_info": {},
     "display": {"page_names": False, "seconds": 5.0, "windows": [],
                 "stim_trace": True,  # the pulses below the signals
-                "over_on": False, "over_signal": ""},  # another signal, for example the injected current, over the potential of the cell
+                "over_on": False, "over_signal": "",  # another signal, for example the injected current, over the potential of the cell
+                "around": AROUND},  # mean of a signal around an event
     "simulation": {"first_s": 3.0, "high_s": 20.0, "period_s": 30.0, "speed": 1.0, "seed": 1},
 }
 

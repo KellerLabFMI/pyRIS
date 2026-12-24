@@ -31,6 +31,7 @@ import shutil
 import socket
 import threading
 import time
+from collections import deque
 from multiprocessing import shared_memory
 from pathlib import Path
 
@@ -47,6 +48,7 @@ from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
 from ..stim.rows import Row, forms_of, name_of
 from . import amplifier
+from .around import KEPT, PULSES, Around, Came
 from .core import MAY_GO_ON, Given, run
 from .oefile import endings
 from .protocol import locate, protocol_volts, pulses, seal_volts
@@ -54,6 +56,7 @@ from .settings import COMMAND, board, check, electrodes, kind, reference, uses_l
 from .stim import EphysStim
 
 SHOWN_S = 60.0  # kept for the display
+AROUND_S = 0.02  # at most so long at once for the means around an event, which are made beside everything else
 SHOWN_PULSES = 100_000
 SHOWN_BYTES = 200e6
 REACH_S = 0.25  # the true start of a waveform is looked for so far around the one that the program knows
@@ -77,7 +80,7 @@ def _views(memory, shape) -> tuple[np.ndarray, np.ndarray]:
     return np.ndarray(shape, np.int16, memory.buf, 8), np.ndarray(1, np.int64, memory.buf)
 
 
-@commands(but=("wait_ready", "leader_state", "folder", "latest", "stim_rows", "last_protocol", "settle"))
+@commands(but=("wait_ready", "leader_state", "folder", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around"))
 class EphysEngine(StartsUp):
     PROCESS = True  # False (tests): the core runs in a thread of this process
     # what ending in the middle of a recording, or a start shortly before, does to a file
@@ -99,6 +102,11 @@ class EphysEngine(StartsUp):
         self.events: list[dict] = []  # newest last, for the window
         self.given: list[Given] = []  # pulses that began since the start of listening, the last ones
         self._longest = 0  # of them, in samples
+        self._came: deque[Came] = deque(maxlen=KEPT)  # events, spikes and pulses since the start of listening
+        self._last_on: dict[str, int] = {}  # of the pulses of each line
+        self._look_at: tuple | None = None  # what look_around() wants
+        self._looked: str | None = None  # what the means are of
+        self._around: Around | None = None
         self.label = self.device_error = ""
         self.starting, self.listening, self._ending = True, False, False
         self.now: dict = {}  # what the core has told last
@@ -281,6 +289,7 @@ class EphysEngine(StartsUp):
 
     def _on_now(self, content):
         self.now = content
+        self._collect(content["pos"])
 
     def _on_scale(self, per_bit):
         """After a recording: the amplifier was changed while it ran."""
@@ -294,11 +303,21 @@ class EphysEngine(StartsUp):
         self.events.append({"kind": kind, "name": name, "sample": sample, "s": sample / self.rate, "value": value, "unit": unit})
         if len(self.events) > 2000:
             del self.events[:1000]
+        if kind == "event":
+            self._happened(Came(name, sample))
         if kind == "rule" and str(unit).startswith("failed"):
             self._msg(f"Rule {name} {unit}.", "WARN")
 
+    def _on_spikes(self, found):
+        for name, sample, unit in found:
+            self._happened(Came(name, sample, unit))
+
     def _on_given(self, began):
         self.given += began
+        for g in sorted(began, key=lambda g: g.on):
+            name = PULSES + name_of(g.module, g.signal, self.stim.modules)
+            self._happened(Came(name, g.on, pause=g.on - self._last_on.get(name, -np.inf)))
+            self._last_on[name] = g.on
         self._longest = max(self._longest, *(g.off - g.on for g in began))
         if len(self.given) > 2 * SHOWN_PULSES:
             self.given = self.given[-SHOWN_PULSES:]
@@ -484,6 +503,46 @@ class EphysEngine(StartsUp):
         k = self._columns([channel])
         return self._values(end - n, n, k)[:, 0] * self.per_bit[k[0]]
 
+    # ------------------------------------------------------------------ around an event
+    def events_to_look_at(self) -> list[str]:
+        """What look_around() takes as an event: detectors that are on, and lines that have given pulses since the start of listening."""
+        return [d["name"] for d in self.cfg["event_detectors"] if d["on"]] + sorted(dict(self._last_on))
+
+    def look_around(self, event: str, signal: str, spikes: str, before_s: float, after_s: float) -> None:
+        """From now on `around` is the mean of this signal around this event, and the spikes of this detector. It begins with what is in the memory."""
+        self._look_at = event, signal, spikes, float(before_s), float(after_s)
+
+    def forget_around(self) -> None:
+        """Begin the means anew, without what has come so far."""
+        self._came.clear()
+        self._looked = None
+
+    @property
+    def around(self) -> Around | None:
+        a, wanted = self._around, self._look_at
+        return a if a is not None and wanted and (a.event, a.spikes) == (wanted[0], wanted[2]) else None
+
+    def _happened(self, c: Came) -> None:
+        self._came.append(c)
+        if self._around is not None:
+            self._around.came(c)
+
+    def _collect(self, end: int) -> None:
+        """end: the samples before it are there, and everything that was found in them was told."""
+        if self._look_at is None:
+            return
+        event, signal, spikes, before_s, after_s = self._look_at
+        found = [d for d in self.cfg["event_detectors"] if d["name"] in (event, spikes)]
+        of = repr((self._look_at, found, self.cfg.get("reference"), self.cfg["command"]["mode"] if self.cell else ""))
+        if of != self._looked:
+            self._around, self._looked = Around(event, spikes, before_s, after_s, self.rate), of
+            for c in list(self._came):
+                self._around.came(c)
+        a, column, until = self._around, self._columns([signal]), time.monotonic() + AROUND_S
+        while column and time.monotonic() < until and (at := a.next(end)) is not None:
+            there = self._in_memory(at - a.before, end)
+            a.add(at, self._values(at - a.before, a.n, column)[:, 0] * self.per_bit[column[0]] if there else None, list(self._came))
+
     def _newest(self, seconds: float) -> tuple[int, int]:
         """(number of the next sample, how many before it can be read)"""
         end = int(self._at[0])
@@ -508,21 +567,20 @@ class EphysEngine(StartsUp):
 
     def _values(self, first: int, n: int, columns: list[int] | None = None) -> np.ndarray:
         """As in the file, electrodes less the reference. columns: only these."""
-        raw = self._read(first, n)
-        chosen = raw if columns is None else raw[:, columns]
+        raw = self._read(first, n, columns)
         if not (away := self._columns(reference(self.cfg))):
-            return chosen
-        out, amplifiers = chosen.astype(np.float32), self._columns(electrodes(self.cfg))
+            return raw
+        out, amplifiers = raw.astype(np.float32), self._columns(electrodes(self.cfg))
         less = [k for k, c in enumerate(range(raw.shape[1]) if columns is None else columns) if c in amplifiers]
-        out[:, less] -= raw[:, away].mean(axis=1, dtype=np.float32, keepdims=True)
+        out[:, less] -= (raw[:, away] if columns is None else self._read(first, n, away)).mean(axis=1, dtype=np.float32, keepdims=True)
         return out
 
-    def _read(self, first: int, n: int) -> np.ndarray:
-        size = len(self._ring)
+    def _read(self, first: int, n: int, columns: list[int] | None = None) -> np.ndarray:
+        size, which = len(self._ring), slice(None) if columns is None else columns
         i = first % size
         if i + n <= size:
-            return self._ring[i:i + n].copy()
-        return np.concatenate([self._ring[i:], self._ring[:i + n - size]])
+            return self._ring[i:i + n, which].copy()
+        return np.concatenate([self._ring[i:, which], self._ring[:i + n - size, which]])
 
     def last_protocol(self) -> dict | None:
         """{"settings", "sweeps": [(t in ms, mV, pA) of each finished sweep that is still in the memory]}"""
@@ -602,6 +660,8 @@ class EphysEngine(StartsUp):
         self._ask("settings", {**{k: self.cfg[k] for k in LIVE if k in self.cfg}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
         self.follower.restart()
         self._protocols, self._leader, self._drawn, self.given, self._longest = [], None, None, [], 0
+        self._last_on = {}
+        self.forget_around()
         about = self._ask("listen")
         self.rate, self.per_bit, self.digital = about["rate"], np.array(about["per_bit"]), about["digital"]
         self._amplified = [(0, self._amplifier_about(self.amplifier.told))] if self.amplifier else []
@@ -802,6 +862,8 @@ class EphysEngine(StartsUp):
         if not rest and not self.device_error and not self.starting:
             self._ask("settings", copy.deepcopy(sections))
         self.cfg.update(copy.deepcopy(sections))
+        if {"event_detectors", "reference"} & set(sections):
+            self._came.clear()  # what the old ones found
         if rest:
             self._end_core()
             self._start_core()
