@@ -254,9 +254,14 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
 
 - **Top bar**: what the program is doing, in words: "Idle", "Live, not saving", "Recording" with the
   file name and a counter of saved frames that goes up, then "Saved" or "Saved with N frames lost".
+  On the right how busy the computer is: CPU and RAM in %, each for pyRIS and in brackets for the whole computer,
+  then the space left on the drive of the save folder, and below it the MB/s that all programs together write there. Cameras with
+  folders on other drives add a column for each drive, up to four. A value turns red at 90 % of the whole
+  computer, a drive when it is 90 % full or busy, or cannot be reached; then its name stands before it. Rest the mouse on a number to see
+  which drive it is, and more. CPU is of all cores together, as in the Task Manager under Details.
 - **Problem strip**: every error and every data problem (lost frames, a refused start, a device
-  error, settings that could not be saved) appears here in red and stays until you press Acknowledge. Red is used for
-  nothing else.
+  error, settings that could not be saved) appears here in red and stays until you press Acknowledge. Red always means that
+  data are at risk.
 - **Main buttons**: Record (the only highlighted button; also during Live, which it ends first), Live, Stop, Snapshot.
 - **Pages**, chosen with the icons on the left (rest the mouse on one for its name; the button above them
   or Ctrl+B shows the names): Acquire, Playback, Opto stimulation, Calibration, Optics, Recordings, Devices,

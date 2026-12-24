@@ -14,7 +14,7 @@ from PySide6 import QtCore, QtWidgets
 from ..engine import profiles
 from ..engine.config import load_config
 from ..engine.engine import Engine
-from ..engine.files import camera_folder, check_disks, shared_drives
+from ..engine.files import camera_folder, check_disks, recording_folders, shared_drives
 from ..engine.timing import move_roi
 from ..rigs import unit_problems
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
@@ -23,6 +23,7 @@ from . import theme
 from .devices_page import StopDialog
 from .image_panel import ImagePanel
 from .main_window import MainWindow
+from .resources_bar import ResourcesBar
 from .shutdown_panel import shut_down
 from .startup_panel import opened, start_up
 
@@ -177,6 +178,9 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.tabs.setDrawBase(False)
         row.addWidget(self.tabs)
         row.addStretch(1)
+        self.resources = ResourcesBar(lambda: list(dict.fromkeys(f for w in self.wins.values() for f in recording_folders(w.cfg))))
+        row.addWidget(self.resources)
+        row.addSpacing(SIZE["padding"])
         row.addWidget(QtWidgets.QLabel(f"pyRIS {rig.id}" + (" (simulated)" if simulate else "")))
         outer.addWidget(bar)
         self.pages = QtWidgets.QStackedWidget()
@@ -266,6 +270,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         engine.other_needs = lambda: [n for k, w in self.wins.items() if k != name for n in w.engine.still_needs()]
         win = MainWindow(engine)
         win.setWindowFlags(QtCore.Qt.WindowType.Widget)
+        win.resources.hide()  # it is above the pages, for all setups
         at = 1 + list(self.rig.units).index(name)
         self.wins[name] = win
         self.pages.insertWidget(at, win)
