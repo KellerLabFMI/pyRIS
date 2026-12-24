@@ -91,8 +91,10 @@ def test_delete_all_rois_in_playback(window):  # noqa: F811
     from pyris.engine.playback import Region
     page = window.playback
     page.regions[:] = [Region("R1", "circle", 5, 5, radius=2), Region("R2", "circle", 9, 9, radius=2)]
-    page._regions_changed(0)
+    page._regions_changed(1)
+    assert page.names.currentText() == "R2"
+    page.names.setCurrentIndex(0)
     page.delete_one.trigger()
     assert [r.name for r in page.regions] == ["R2"]
     page.delete_btn.menu().actions()[1].trigger()
-    assert page.regions == [] and page.region_table.rowCount() == 0
+    assert page.regions == [] and page.names.count() == 0

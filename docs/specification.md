@@ -414,7 +414,8 @@ hidden while the schedule is refused. Below about 940 px window height the colum
 Panels that several windows have are one class with one title: the list of recordings (gui/recording_list.py: Recordings page, Playback,
 auxiliary recorder; each shows the columns it knows, and `part_kind` keeps the names under which profiles store detached windows), the log
 (gui/log_panel.py) and the row for a folder (`theme.folder_row`). Playback shows when a file was written ("Saved"), not when the recording
-started: only the folder is read for its list.
+started: only the folder is read for its list. Every table is set up by `tables.set_up` (gui/tables.py): no grid, text under its
+header, numbers at the right; rows are numbered only where messages name them by number.
 
 Pages (gui/main_window.py): Acquire, Opto stimulation, Calibration, Optics, Recordings
 (gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The
@@ -569,7 +570,8 @@ after a restart because devices are opened at start.
   the planned recording does not fit.
 - Playback ROIs: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
-  follows the even-odd rule.
+  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Acquire page; place and size of the selected ROI are the
+  tooltip of its name. Save writes a file of its own and never adds a saved location.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
 

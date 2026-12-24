@@ -253,14 +253,14 @@ def playback(p: Program) -> None:
     page.keep.setCurrentIndex(0)  # every frame
     traces(1)
     page._go(130)
-    page.region_table.selectRow(1)
+    page.names.setCurrentIndex(1)
     p.shot("playback")
     page.show_images.setCurrentIndex(page.show_images.findText("ΔF/F"))
     until(lambda: page.panels[0].kind == "dff" and page.player.median_progress() is None, "the median image")
     p.shot("playback_dff")
     page.show_images.setCurrentIndex(0)
     while page.regions:
-        page.region_table.selectRow(0)
+        page.names.setCurrentIndex(0)
         page.delete_one.trigger()
         pump(0.2)
 
@@ -278,7 +278,7 @@ def playback(p: Program) -> None:
     a.drag((150, 800), (300, 950))
     page.shape_btns["rect"].click()
     traces(1)
-    page.region_table.selectRow(0)
+    page.names.setCurrentIndex(0)
     p.shot("playback_polygon")
 
 
