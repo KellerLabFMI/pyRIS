@@ -181,11 +181,12 @@ class StagePanel(theme.Panel):
             for c, a in enumerate(row):
                 value = self.values[a] = theme.label("–", "numbers")
                 grid.addWidget(theme.form_field({**NAMES, "z": "z (fine + coarse)"}[a], value), r, c)
-        for c in range(3):
-            grid.setColumnStretch(c, 1)
+        for c, wide in enumerate((4, 5, 4)):  # the middle one has the words about the kept z
+            grid.setColumnStretch(c, wide)
         v.addLayout(grid)
-        self.depth = theme.ElidedLabel()
-        grid.addWidget(self.depth, 2, 1, 1, 2)  # below z
+        self.depth = theme.ElidedLabel()  # above the kept z: how far it is from here; or that there is no stage
+        if not at_z:
+            grid.addWidget(self.depth, 2, 1, 1, 2)
         if at_z:
             self.relative = theme.label("–", "numbers")
             self.relative.setToolTip("Fine + coarse z from where it was last set to 0")
@@ -197,7 +198,12 @@ class StagePanel(theme.Panel):
             self.keep = theme.icon_button("set-here", "Keep this z, to come back to it exactly: for example before the objective "
                                           "is lifted for water", lambda: self._try(engine.keep_z))
             self.back = theme.icon_button("go-to", "Go to the kept z, with fine z alone", lambda: self._try(engine.go_to_z))
-            grid.addLayout(theme.side_by_side((self.keep, 0), (self.back, 0)), 1, rows[1].index("z") + 1)  # right beside z
+            self.kept = theme.label("–", "numbers")
+            self.kept.setToolTip("The z that was kept (fine + coarse)")
+            c = rows[1].index("z")
+            grid.addWidget(theme.form_field(self.depth, self.kept), 2, c)
+            for r, b in ((1, self.keep), (2, self.back)):  # each beside the z that it is about
+                grid.addWidget(b, r, c + 1, QtCore.Qt.AlignmentFlag.AlignLeft)
         self.origin = QtWidgets.QPushButton("Set origin")
         self.origin.setIcon(theme.own_icon("origin"))
         self.origin.setToolTip("Count from here: all axes show 0 at the present location. The stage does not move, and saved "
@@ -317,12 +323,12 @@ class StagePanel(theme.Panel):
             self.zero.setEnabled(link.connected)
         if shown:
             kept = self.engine.map.kept_z
-            if kept is None:
-                self.depth.setText("No z kept")
-            else:
-                by = kept - depth(self.engine.position())
-                there = f"{number(kept - depth(self.engine.map.origin))}"
-                self.depth.setText(f"Kept z {there}, " + ("here" if abs(by) < 0.1 else f"{abs(by):,.1f} µm {'deeper' if by > 0 else 'higher'}"))
+            by = 0.0 if kept is None else kept - depth(self.engine.position())
+            far = "" if kept is None else ", here" if abs(by) < 0.1 else \
+                f", {abs(by):,.{int(abs(by) < 100)}f} µm {'deeper' if by > 0 else 'higher'}"
+            self.depth.setText(f"Kept z{far}" if "z" in self.values else "")
+            if "z" in self.values:
+                self.kept.setText("–" if kept is None else number(kept - depth(self.engine.map.origin)))
         else:
             self.depth.setText("Not connected" if link.answered else "Connecting", detail=link.error)
         free = link.connected and self.engine.state != "recording" and not self.engine.busy_with
