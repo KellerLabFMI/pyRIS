@@ -9,10 +9,12 @@ from __future__ import annotations
 import numpy as np
 
 from ...engine.auxrec.device import AnalogIn
+from ...engine.device import Wire
 
 
 class NiAnalogIn(AnalogIn):
     driver, title = "ni", "NI board"
+    wiring = (Wire("analog_in.device", "Name in NI MAX", "board"), Wire("channels.*.input", "Input", "ai"))
     task = None
 
     def open(self) -> str:

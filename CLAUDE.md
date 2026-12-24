@@ -12,9 +12,12 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 ## Rules
 
 - The GUI follows the Keller lab GUI guidelines (see `AGENTS.md`). The look comes only from `labstyle/`
-  (an unchanged copy, never edited here); no colour codes, fonts or `setStyleSheet` in `src/pyris/gui/`.
+  (an unchanged copy, never edited here) and the themes for its colour roles in `gui/themes.yaml`; read colours when something is painted,
+  never into a constant; no colour codes, fonts or `setStyleSheet` in `src/pyris/gui/`.
   Red means error, data at risk or a destructive action, nothing else. Go through the guidelines checklist
   before calling GUI work finished.
+- Whatever stands for a wavelength (LED, laser, filter, dye) is drawn in the colour of that wavelength: `wavelength_color(nm)` in
+  `engine/optics.py`, no second function and no plot colours for it.
 
 - `src/pyris/engine/` has no Qt imports (tested). The GUI only shows engine data and sends commands.
 - The board is the only clock. Never time triggers, LEDs or laser pulses with sleeps or Qt timers. Exception: a camera without a trigger input
@@ -32,6 +35,9 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
   of the PC). If the private settings are missing, the program says so and uses no hardware.
 - Do not guess hardware or wiring of a setup: what is not known goes into its `TODO.md`, and `ready` stays false.
 - Every device has a simulated version; keep them in step with the real ones.
+- All of pyRIS is under the GPL, version 3 only; files need no note about it. A file with code from elsewhere (Open Ephys, for example) names the
+  project, the file, its copyright and its licence at its top, and keeps the notice that its licence asks for. Only code whose licence fits the
+  GPL-3.0 may be taken over; the maker's libraries of a device are installed, never copied into git.
 
 ## Working in parallel
 

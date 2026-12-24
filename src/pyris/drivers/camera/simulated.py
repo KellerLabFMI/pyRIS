@@ -10,6 +10,7 @@ import time
 import numpy as np
 
 from ...engine.camera import Camera
+from ...engine.config import exposure_inputs
 from ...engine.widfile import encode_pco_timestamp
 
 
@@ -113,7 +114,7 @@ class SimulatedCamera(Camera):
         else:
             self._configure_world(x0, y0, w, h, b)
         self._expose(0.0)
-        wired = [i for i, term in enumerate(self.cfg["board"].get("camera_exposure_in") or []) if term]
+        wired = [i for i, term in enumerate(exposure_inputs(self.cfg)) if term]
         self._followed = mode == "internal" and self.index in wired and self.triggers is not None
         # simulation.camera_rate: how much faster than planned this camera runs, as no two clocks are the same (tests)
         self.period_s = 1.0 / (self.fps * float(self.cfg["simulation"].get("camera_rate", 1.0)))

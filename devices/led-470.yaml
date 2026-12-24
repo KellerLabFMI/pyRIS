@@ -1,0 +1,6 @@
+# The current is set by hand on its LED driver; the board only switches the TTL input.
+name: LED 470 nm
+what: "Blue light, for green sensors such as GCaMP; switched by TTL"
+kind: led
+entry:
+  leds: {name: LED 470, do_line: '', suffix: ch525, center_nm: 470, fwhm_nm: 25}

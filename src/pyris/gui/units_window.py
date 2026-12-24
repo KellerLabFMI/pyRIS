@@ -157,7 +157,8 @@ class _Tile(QtWidgets.QFrame):
 
 
 class UnitsWindow(QtWidgets.QMainWindow):
-    def __init__(self, rig, simulate: bool):
+    def __init__(self, rig, simulate: bool, user: str | None = None):
+        """user: each setup opens with the profile of this user ("": of no user); None: with what it had last."""
         super().__init__()
         self.rig, self.simulate = rig, simulate
         self.setWindowTitle(f"pyRIS {rig.id}")
@@ -190,7 +191,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.tabs.addTab("All setups")
         for name in rig.units:
             self.tabs.addTab(f"Setup {name}")
-            self._open_or_plain(name, profiles.last_used(rig.units[name]))
+            self._open_or_plain(name, self._profile_of(user, rig.units[name]))
         self.tabs.currentChanged.connect(self._tab_changed)
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
@@ -291,6 +292,15 @@ class UnitsWindow(QtWidgets.QMainWindow):
         profile = old.next_profile if old.next_profile is not None else old.cfg.get("_profile", "")
         self._open_or_plain(name, profile)
         start_up([self.wins[name]], self)
+
+    def _profile_of(self, user: str | None, path) -> str:
+        if user is None:
+            return profiles.last_used(path)
+        try:
+            return profiles.last_of(user, path) or (profiles.create(user, path) if user else "")
+        except (OSError, ValueError) as error:
+            self.problems.add(f"{path.parent.name}: the profile of {user} could not be made: {error}")
+            return ""
 
     def _open_or_plain(self, name: str, profile: str) -> None:
         try:
@@ -559,7 +569,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         ev.accept()
 
 
-def start(app, rig, simulate: bool, steps) -> int:
+def start(app, rig, simulate: bool, steps, user: str | None = None) -> int:
     """Check that the setups do not share a device, open them, and run until the window is closed."""
     if not simulate:
         problems = unit_problems({n: load_config(p) for n, p in rig.units.items()})
@@ -568,7 +578,7 @@ def start(app, rig, simulate: bool, steps) -> int:
                                            + f"\nEnter it in rigs/{rig.id}/<setup>/rig.yaml.")
             return 1
     steps("modules of the setups loaded")
-    win = UnitsWindow(rig, simulate)
+    win = UnitsWindow(rig, simulate, user)
     steps("windows made, processes of the devices started")
     win.show()
     start_up(win.wins.values(), win)

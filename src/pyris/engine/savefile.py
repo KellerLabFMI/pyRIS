@@ -7,6 +7,7 @@ scanner, a synchronisation, a viewer) has the old one open, mostly for a moment 
 from __future__ import annotations
 
 import os
+import socket
 import time
 from pathlib import Path
 
@@ -34,4 +35,18 @@ def write_text(file, text: str, safe: bool = True, newline: str | None = None) -
             f.flush()
             os.fsync(f.fileno())
     replace(new, file)
+    return file
+
+
+def write_bytes(file, data: bytes) -> Path:
+    """As a whole or not at all, also if several computers write the same file on a server."""
+    file = Path(file)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    new = file.with_name(f"{file.name}.{socket.gethostname()}-{os.getpid()}.tmp")
+    try:
+        new.write_bytes(data)
+        replace(new, file)
+    except OSError:
+        new.unlink(missing_ok=True)
+        raise
     return file

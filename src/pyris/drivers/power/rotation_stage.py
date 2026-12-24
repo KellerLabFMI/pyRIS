@@ -11,11 +11,14 @@ again after it was switched off (otherwise the power is wrong).
 import re
 import time
 
+from ...engine.device import Wire
 from ...engine.twophoton.devices import Power
 
 
 class RotationStage(Power):
     driver, title = "rotation_stage", "Half-wave plate on a rotation stage"
+    wiring = (Wire("power.com_port", "COM port of the rotation stage", "com"),
+              Wire("power.zero_deg", "Angle with the least light (degrees)", "number"), Wire("power.counts_per_deg", "Counts per degree", "number"))
     port, ready = None, True
 
     def open(self):

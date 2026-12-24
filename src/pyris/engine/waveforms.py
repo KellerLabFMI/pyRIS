@@ -15,7 +15,7 @@ from itertools import zip_longest
 
 import numpy as np
 
-from .config import START_OUT, camera_timed, plays_opto
+from .config import START_OUT, camera_timed, plays_opto, stands_in
 from .opto import PulseTable
 from .timing import Schedule, rest_ticks
 
@@ -92,7 +92,20 @@ class OutputLines:
     def from_config(cls, cfg: dict) -> "OutputLines":
         out = cls._from_config(cfg)
         out.check()
+        if stands_in(cfg):
+            out._stand_in(cfg)
         return out
+
+    def _stand_in(self, cfg: dict) -> None:
+        """Camera, LED or laser whose line nobody has entered take a free one, or nothing would be seen (config.stands_in)."""
+        used = {self.laser, self.marker, self.active, self.recording, *self.camera_trigger, *self.led, *(s["bit"] for s in self.shutters.values())}
+        free = (b for b in range(32) if b not in used)
+        if not camera_timed(cfg):
+            self.camera_trigger = [next(free) if b is None and c.get("installed", True) else b
+                                   for b, c in zip(self.camera_trigger, cfg["cameras"])]
+        self.led = [next(free) if b is None else b for b in self.led]
+        if self.laser is None and plays_opto(cfg):
+            self.laser = next(free)
 
     @classmethod
     def _from_config(cls, cfg: dict) -> "OutputLines":

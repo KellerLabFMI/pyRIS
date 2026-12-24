@@ -12,6 +12,7 @@ from . import theme
 from .legend import ToggleLegend
 
 FLOOR = 1e-7
+PEAKS = ("ex", "em", "2P", "activation")  # curves of a dye: their colour is that of the highest point
 ROLE = QtCore.Qt.ItemDataRole.UserRole
 
 
@@ -253,20 +254,17 @@ class SpectrumExplorer(QtWidgets.QWidget):
         self.cursor.setPen(pg.mkPen(t.text2, width=1))
         self.plot.addItem(self.cursor, ignoreBounds=True)
         self._visible = []
-        k = 0
         for key in self._checked_order:
             entry = self._curves.get(key)
             if entry is None:
                 continue
-            color = entry["color"] or theme.SET2[k % len(theme.SET2)]
-            if entry["color"] is None:
-                k += 1
+            colors = [entry["color"] or om.curve_color(y, peak=label in PEAKS) or t.text2 for label, y, _style in entry["curves"]]
             it = self._find(key)
             if it is not None:  # the list doubles as the legend
                 self.tree.blockSignals(True)
-                it.setForeground(0, QtGui.QBrush(QtGui.QColor(color)))
+                it.setForeground(0, QtGui.QBrush(QtGui.QColor(colors[-1 if key.startswith("dye:") else 0])))  # a dye: its emission
                 self.tree.blockSignals(False)
-            for label, y, style in entry["curves"]:
+            for (label, y, style), color in zip(entry["curves"], colors):
                 name = self._name(entry, label, style)
                 if style == "line":
                     line = pg.InfiniteLine(y, angle=90, pen=pg.mkPen(color, width=2))
@@ -296,7 +294,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
         if not self._checked_order:
             self.readout.setText("Tick spectra on the left to overlay them.")
         else:
-            self.readout.setText("Each ticked name is drawn in its own colour: excitation dashed, "
+            self.readout.setText("Drawn in the colour of its wavelength: excitation dashed, "
                                  "emission solid, opsins dotted, reflection of a dichroic dashed. "
                                  "Click a name in the legend to hide or show its curve. "
                                  "Move the cursor over the plot to read values.")

@@ -1,4 +1,5 @@
 name: Thorlabs MCM5000
+what: "Motorised stage of Bergamo and B-Scope microscopes: x, y, fine and coarse z, rotation"
 kind: stage
 driver: mcm5000
 automatic: false
