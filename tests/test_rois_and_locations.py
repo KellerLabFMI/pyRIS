@@ -148,3 +148,14 @@ def test_locations_without_a_mouse_have_images_too(twophoton_window):  # noqa: F
     assert [x.at["x"] - b["x"] for x, b in zip(e.map.locations, before)] == pytest.approx([7, 7], abs=0.05)
     p.delete.click()
     assert p.place() is None and e.reference is None and "Choose one of 1" in p.list.none.text()
+
+
+def test_order_of_the_laser_panel(twophoton_window):  # noqa: F811
+    """The power is on top; below it the shutter, and the wavelength to its right."""
+    from PySide6 import QtCore, QtWidgets
+    p = twophoton_window.laser
+    twophoton_window.show()
+    QtWidgets.QApplication.processEvents()
+    power, shutter, nm = (w.mapTo(p, QtCore.QPoint(0, 0)) for w in (p.power, p.shutter, p.nm))
+    assert power.y() < shutter.y() and shutter.x() + p.shutter.width() <= nm.x()
+    assert p.shutter.width() == p.pmts[0][0].width()

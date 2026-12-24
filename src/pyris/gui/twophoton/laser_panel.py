@@ -31,6 +31,12 @@ class LaserPanel(theme.Panel):
         v = self.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
 
+        # ---- power
+        self.power_words = theme.ElidedLabel("Power at the sample")
+        self.power = SliderWithBox(0, float(cfg["power"]["max_percent"]), 0, 0.5, "%")
+        self.power.value_changed.connect(self._power)
+        v.addWidget(theme.form_field(self.power_words, self.power))
+
         # ---- imaging laser
         self.nm = QtWidgets.QSpinBox()
         self.nm.setSuffix(" nm")
@@ -42,13 +48,8 @@ class LaserPanel(theme.Panel):
                                     "with Live and Record.", self.engine.set_laser_shutter, theme.LitButton())
         self.laser_state = StatusDot("idle", "Not connected")
         v.addWidget(theme.label(cfg["imaging_laser"]["name"]))
-        v.addLayout(theme.side_by_side((self.nm, 2), (self.shutter, 2), (self.laser_state, 3)))
-
-        # ---- power
-        self.power_words = theme.ElidedLabel("Power at the sample")
-        self.power = SliderWithBox(0, float(cfg["power"]["max_percent"]), 0, 0.5, "%")
-        self.power.value_changed.connect(self._power)
-        v.addWidget(theme.form_field(self.power_words, self.power))
+        self.shutter.setFixedWidth(150)  # as the PMT buttons below it
+        v.addLayout(theme.side_by_side((self.shutter, 0), (self.nm, 1), (self.laser_state, 1)))
 
         # ---- PMTs
         self.pmts = []
