@@ -32,6 +32,7 @@ from .electrode_panel import ElectrodePanel
 from .fields import Fields, Item
 from .lists import DetectorList, RuleList
 from .protocol_view import ProtocolView
+from .sites_view import SitesView
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
@@ -113,6 +114,13 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
               tip="The closed loop answers later by up to this time. Shorter blocks need more of the computer"),
             F(("electrodes", "impedance_hz"), "Impedances are measured at", "float", lo=20, hi=5000, decimals=0, suffix=" Hz"),
             F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board only. Empty: where Open Ephys has put them")]),
+        ("Stimulator", ("stimulator",), RESTART, [
+            F(("stimulator", "limit_ua"), "Highest current of an electrode, µA", "number", tip="For the electrodes that are used. More is refused. Empty: not "
+              "known, then a real headstage gives no current"),
+            F(("stimulator", "limit_nc"), "Highest charge of a phase, nC", "number", tip="The current times the length of a phase: 100 µA for 100 µs are "
+              "10 nC. It follows from the area and the material of the electrode. More is refused"),
+            F(("stimulator", "recovery_ms"), "After the pulses the electrode is grounded for", "float", lo=0, hi=100, decimals=1, suffix=" ms",
+              tip="Through a small current source, for the charge that the two phases left. 0: not")]),
         ("NI board beside it", ("hardware", "lines", "sync"), RESTART, [
             F(("hardware", "lines"), "Digital lines", "choice", choices("lines")),
             F(("lines", "sync"), "Sync pulse", tip="Goes to an input of this board and to the auxiliary recorder. " + line),
@@ -240,7 +248,8 @@ class EphysWindow(BaseWindow):
 
     def _build_stim(self):
         m = self.engine.manipulator
-        self.stim_views = {"patch": ProtocolView(self.engine, self._change, self._problem)}
+        self.stim_views = {k: ProtocolView(self.engine, self._change, self._problem) if k == "patch" else SitesView(self.engine, k)
+                           for k in self.engine.stim.keys()}
         self.tip = ManipulatorPanel(m, self._problem) if m else None
         return StimPage(self.engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
 

@@ -1180,9 +1180,29 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
 - **Impedances:** listening stops, because the headstage needs other filters for them.
 - Not run with real boards: `rigs/rig2-eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
 
+### Stimulation through electrodes
+
+Shreyas, 2026-12-24: DBS or transcranial, uni- or bipolar, while the remaining electrodes record; each electrode or pair with its own frequency, bursts (within,
+between, pulses), train on and off, number of trains, start.
+
+- **Program** (`engine/ephys/electrical.py`): a site becomes whole samples: runs of up to 256 pulses with a fixed period, which the stimulator in the FPGA
+  plays by itself. While its trigger is on, one run follows the other without a gap, so the program only has to take the trigger off some time during the
+  last run. At least 0.1 s are kept for that; what does not leave it is refused.
+- **Registers** (`drivers/stim_sequencer.py`) are written in samples. The helper of pyxdaq is not used: it cuts times off to whole samples, limits
+  currents without a word, and sets the currents of the other electrodes to 0. The file has also an imitation of the stimulator, compared in the tests
+  with a transcription of Intan's published logic, sample by sample.
+- **Currents** are written into the headstage while nothing is received, and read back. A difference is an error.
+- **Runner** (`electrical.Runner`, in the process of `core.py`): gets for each sample whether the current was on, as the stimulator reports it, compares that with
+  the plan, and switches the triggers. Anything else than planned: all triggers off, sequencers reset, nothing armed, the recording goes on.
+- **The end:** triggers off and sequencers reset while the headstage still gets the commands of the stimulator, then sampling stops. In the other
+  order the headstage could keep its last state.
+- **The program dies:** `core.py` ends by itself when the window's process is gone, and with it the current. If `core.py` dies while something is
+  armed, the engine opens the board again, which loads its FPGA anew.
+- **That the FPGA of KonteX does what Intan's does** is not known, only that the registers are the same. To check: `rigs/xdaq-lfp/TODO.md`.
+
 ### The page Stim of the ePhys program
 
-- `engine/ephys/stim.py` offers only what this program gives itself (`EphysStim`): the module Patch clamp. The lines of ECT, TMS and so on belong to
+- `engine/ephys/stim.py` offers only what this program gives itself (`EphysStim`): Patch clamp with a cell; DBS and Transcranial with a headstage that can give current. The lines of ECT, TMS and so on belong to
   other programs, and showing them here would only say so.
 - **Patch clamp is not armed.** Its protocol starts by itself or with the next recording, as before. A module that is not used cannot be started.
 - Its settings stay in `protocol`, not in `stim`: they existed before the page, and closed loop, files and profiles read them there.

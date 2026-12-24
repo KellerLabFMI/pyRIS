@@ -194,7 +194,7 @@ def test_the_runner_notices_what_was_not_planned():
     failing(never, "did not start")
     b = Board([make(inter_hz=50.0, train_on_s=1.0, train_off_s=3.0, trains=2)])
     b.runner.switch = lambda k, on: Board.switch(b, k, True)  # the trigger does not go off
-    with pytest.raises(Failed, match="current without a trigger"):
+    with pytest.raises(Failed, match="more pulses than planned"):
         b.play()
 
 

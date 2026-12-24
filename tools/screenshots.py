@@ -975,6 +975,37 @@ def ephys_electrodes(shots: Path) -> None:
         w.deleteLater()
 
 
+def ephys_dbs(shots: Path) -> None:
+    """xdaq-lfp: DBS at two places with frequencies of their own, during a recording."""
+    from pyris.engine.config import load_config
+    from pyris.engine.ephys.engine import EphysEngine
+    from pyris.gui.ephys.window import EphysWindow
+    cfg = load_config(ROOT / "rigs" / "xdaq-lfp" / "rig.yaml")
+    cfg.update(_simulate=True, save_folder=str(WORK / "lfp"), records_folder=str(WORK / "lfp_records"),
+               test_stack_id_folder=str(WORK / "lfp_ids"), _path=str(WORK / "xdaq-lfp" / "rig.yaml"))
+    cfg["simulation"].update(first_s=5, high_s=30, period_s=40)
+    w = EphysWindow(EphysEngine(cfg))
+    w.show()
+    try:
+        until(lambda: w.engine.listening, "the electrodes")
+        s = w.engine.stim
+        s.use("dbs", True)
+        s.change("dbs", sites=[
+            {"electrode": "1-7", "back": "1-8", "current_ua": 80.0, "phase_us": 100.0, "inter_hz": 130.0, "train_on_s": 2.0, "train_off_s": 1.0, "trains": 3},
+            {"electrode": "1-12", "current_ua": 40.0, "phase_us": 200.0, "gap_us": 100.0, "inter_hz": 5.0, "pulses_per_burst": 4, "intra_hz": 100.0,
+             "start_delay_s": 2.0, "train_on_s": 6.0}])
+        s.arm("dbs")
+        w.stim_views["dbs"].fill(0)
+        w.nav.setCurrentRow(w.PAGES.index("Stim"))
+        until(lambda: w.engine.state == "recording", "the recording")
+        pump(4)
+        w.grab().save(str(shots / "ephys_dbs.png"))
+    finally:
+        w._may_close = True
+        w.close()
+        w.deleteLater()
+
+
 def stim(shots: Path) -> None:
     """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; then a module with the function generator. The lines are examples."""
     from pyris.engine.auxrec.engine import AuxRecEngine
@@ -1146,7 +1177,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, stim, ephys, ephys_electrodes, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
+WINDOWS = {f.__name__: f for f in (auxrec, stim, ephys, ephys_electrodes, ephys_dbs, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
                                    twophoton_power, twophoton_psf,
                                    twophoton_scan_head, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)

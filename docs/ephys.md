@@ -52,11 +52,39 @@ Inputs, as they are entered on the page *Channels*:
 | `1-7dc` | the same, unfiltered, only with a headstage for stimulation |
 | `ADC1` | analog input 1 of the board |
 
+## Stimulation through electrodes
+
+With an XDAQ and a headstage for stimulation, any electrode can give current while the others go on recording. It is on the page
+[Stim](stimulation.md), as the modules *DBS* and *Transcranial*. They work in the same way; the name goes into the files.
+
+> **Not tried on hardware yet.** The driver was run with the maker's package against an imitated device. Before an animal is connected, measure the current
+> into a resistor: [list](../rigs/xdaq-lfp/TODO.md).
+
+1. Press the module, then *Add electrode*. Up to 8 electrodes or pairs can be used at the same time.
+2. For each one, choose:
+   - **Back through:** *Ground* is unipolar. A second electrode is bipolar: it gets the same current the other way round.
+   - **Current:** a pulse has two phases of the same length and opposite current, with a gap between them if needed. Either one can be first.
+   - **Times:** its own frequency, bursts (pulses in a burst, frequency within the burst, bursts per second), trains (on, off, how many) and
+     the first pulse after the start of the recording.
+3. Press *Arm*. Listening stops for a moment. The next recordings give the pulses, until *Disarm*, *Stop* or a new setting.
+
+- **Limits:** the highest current and the highest charge of a phase are entered in Settings, *Stimulator*. Without them a real headstage gives
+  nothing. More is refused, and so is a time that is not possible: at 30 kHz a phase is a multiple of 33.3 µs. Currents go in steps that all
+  electrodes of a headstage chip share, and are rounded down by at most 1 %; the page shows what is really given.
+- **Times:** within a train every pulse is exact to one sample of the recording. The start of a train waits for the program, some milliseconds.
+- **What was given** is read back from the stimulator, not taken from the plan: *Given* counts the pulses, and `S1-T350012_estim.csv` lists them.
+- **It is watched:** a pulse that is missing, too many or at another time ends all current. If the electrode needs more voltage than the headstage has,
+  the current is lower than set, and the recording says in how many pulses.
+- **It ends** with the recording, and with *Stop stimulation*, which leaves the recording running. If the part of the program that reads the board
+  dies while something is armed, the board is opened again at once, which ends any current. **If the whole computer hangs or the cable is
+  pulled out, switch the XDAQ off:** it may go on alone.
+- **The electrode that gives current** does not record well meanwhile, and electrodes near it see the pulses, too.
+
 ## Micromanipulator
 
 It holds the pipette or the electrodes. Known so far: the Mini 25 of Luigs & Neumann with the control box SM-5, as in the lab's
 [protocol for whole-cell recordings](https://doi.org/10.1016/j.xpro.2021.100347). It has only been tried with an imitated control box. Its panel is on
-the page *Stim*, beside the patch clamp.
+the page *Stim*, beside the patch clamp or the stimulation through electrodes.
 
 - **The hand control has it** until *Take control* is pressed, and again after *Leave to the hand*. Before that pyRIS moves nothing.
 - **Surface is here:** press it when the tip touches the brain. From then on the panel shows the depth, *Go to depth* counts from there, and nothing
@@ -127,9 +155,10 @@ the other setups:
 | `S1-T350012_patch.oebin` | sample rate, and name, `bit_volts` and unit of each channel (JSON) |
 | `S1-T350012_DIs.npy`, `S1-T350012_DIt.npy` | only with electrodes: which digital input changed (1 on, -1 off) and when, in s |
 | `S1-T350012_events.csv` | every event, spike, pulse and protocol: sample in the file, time, what it was. For a `rule`, `value` is the sample of the event that it answers |
+| `S1-T350012_estim.csv` | only with stimulation through electrodes: every pulse with its electrode, its first and last sample from the start trigger on, and the current of its first phase in µA |
 | `S1-T350012_ephys.json` | all settings, the start trigger, the protocols with the sample at which each really began |
 
-All but the last two have the format of Open Ephys and the names that the lab gives them, so `load_EEG.m` and other readers of that format can
+All but the last three have the format of Open Ephys and the names that the lab gives them, so `load_EEG.m` and other readers of that format can
 be used. Before the stack ID is known, they are called `ephys_<date>_<time>_<number>`.
 
 ```python

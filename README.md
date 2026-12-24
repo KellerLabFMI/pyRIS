@@ -10,7 +10,7 @@ Acquisition and control software across all lab setups: two-photon, widefield, e
 One program for all of them. It recognises the setup it runs on and the hardware that is there.
 
 > **State:** two-photon and widefield imaging, the auxiliary recorder, the VR controller, patch clamp and EEG work with simulated devices.
-> Nothing has run on a real setup yet. Fibre photometry, electrodes and EEG are not written yet.
+> Nothing has run on a real setup yet. Fibre photometry is not written yet.
 
 ## Try it
 

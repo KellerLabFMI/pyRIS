@@ -225,7 +225,7 @@ def test_without_an_output_there_are_no_rules(make):
 
 def test_channels_page_of_electrodes(make):
     w = make(ELECTRODES, started_by="here")
-    page = w.pages.widget(1)
+    page = w.pages.widget(w.PAGES.index("Channels"))
     assert page.table.columnCount() == 3 and page.boxes["trigger"].currentText() == "TTL1"
     page.table.item(0, 1).setText("ai0")
     page.apply()
@@ -252,3 +252,46 @@ def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
     w.stim.buttons["patch"].click()  # not used any more
     w.until(lambda: not view.isEnabled())
     assert w.tip.isEnabled() and w.problem_text() == ""  # a pipette is placed before the experiment
+
+
+def test_the_stim_page_has_dbs_and_transcranial_for_electrodes(make):
+    w = make(ELECTRODES, started_by="here", hardware={"electrodes": "simulated", "lines": "simulated", "manipulator": "simulated"},
+             recorder={"pre_s": 0.0, "post_s": 0.1, "longest_s": 0.0})
+    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    s, view = w.engine.stim, w.stim_views["dbs"]
+    assert list(w.stim.buttons) == ["dbs", "transcranial"] and w.tip.isVisible() and not view.isEnabled()
+    w.stim.buttons["dbs"].click()
+    w.until(lambda: view.isEnabled() and view.arm.status.text() == "Add an electrode or a pair.")
+    assert view.where.isHidden() and not view.remove_btn.isEnabled()
+    view.add_btn.click()
+    w.until(lambda: view.table.rowCount() == 1 and view.words.text() == "Enter the current.")
+    view.numbers.inputs["current_ua"].setValue(100)
+    w.until(lambda: "10 nC in each phase" in view.words.text())
+    assert view.words.text().startswith("130 pulses, 129.9 Hz. 100 µA") and len(view.shape.getPlotItem().listDataItems()) == 1
+    view.add_btn.click()  # with the numbers of the one before
+    w.until(lambda: view.table.rowCount() == 2 and view.at == 1)
+    choose(view.where, "back", "A1-3")
+    w.until(lambda: view.table.item(1, 1).text() == "A1-3")
+    assert [view.table.item(1, c).text() for c in range(3)] == ["A1-2", "A1-3", "100 µA"] and len(view.shape.getPlotItem().listDataItems()) == 2
+    view.numbers.inputs["pulses_per_burst"].setValue(3)
+    view.numbers.inputs["inter_hz"].setValue(4)
+    w.until(lambda: view.table.item(1, 3).text() == "3 at 50 Hz, 4 per s")
+    assert "50 Hz in a burst, 4 bursts per second" in view.words.text() and view.numbers.inputs["intra_hz"].isEnabled()
+    assert [r.name for r in view.rows] == ["DBS A1-1", "DBS A1-2"] and [len(r.on) for r in view.rows] == [130, 12]
+    view.numbers.inputs["phase_us"].setValue(90)
+    w.until(lambda: "only 66.7 or 100.0 µs" in view.words.text())
+    view.arm.arm_btn.click()
+    assert "DBS cannot be armed" in view.arm.status.text() and not s.armed
+    view.numbers.inputs["phase_us"].setValue(100)
+    w.until(lambda: view.arm.status.text().startswith("Not armed"))
+    view.arm.arm_btn.click()
+    w.until(lambda: w.stim.states["dbs"].text() == "Armed" and view.arm.status.text() == "Armed" and w.engine.listening)
+    w.engine.record()
+    w.until(lambda: view.table.item(0, 4).text() == "130 of 130" and view.table.item(1, 4).text() == "12 of 12")
+    assert not view.form.isEnabled() and view.arm.stop_btn.isVisible()
+    w.engine.end_recording()
+    w.until(lambda: w.table.rowCount() == 1)
+    w.until(lambda: view.form.isEnabled())
+    view.remove_btn.click()
+    w.until(lambda: view.table.rowCount() == 1)
+    assert not s.armed and w.problem_text() == ""  # a new list has to be armed again

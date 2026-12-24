@@ -444,13 +444,13 @@ class Core:
                 p = self._runner.programs[site]
                 self._given[site] += 1
                 rows.setdefault(part, []).append((p.module, p.electrode, p.line, self._given[site], on - part.rise, off - part.rise,
-                                                  -p.current_ua if p.first == "negative" else p.current_ua))
+                                                  p.ua))
         for part, found in rows.items():
             self.writer.put("given", self._parts[part], found)
 
     def _level(self, block, n) -> np.ndarray:
         if self.here:
-            return np.full(n, self._wanted)
+            return np.full(n, self._wanted and self.pos > n)  # not from the first sample on: a recording needs a start that can be seen
         if self._ttl:
             return (block[:, -1].view(np.uint16) >> (self._ttl - 1) & 1).astype(bool)
         if self._trigger is None:

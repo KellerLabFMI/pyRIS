@@ -45,7 +45,7 @@ def _forms(lines) -> tuple:
     for r in lines:
         if r.get("shape", "ttl") == "ttl":
             return ()
-        what = (r["shape"], float(r["volts"]))
+        what = (r["shape"], float(r["volts"] or r["current_ua"]))  # volts of a line, or µA of an electrode
         if out and out[-1][1:] == what:
             out[-1] = (out[-1][0] + 1, *what)
         else:

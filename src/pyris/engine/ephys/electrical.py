@@ -84,6 +84,11 @@ class Program:
         return run * self.length + pulse * self.period + second * (self.phase + self.gap)
 
     @property
+    def ua(self) -> float:
+        """Current of the first phase."""
+        return -self.current_ua if self.first == "negative" else self.current_ua
+
+    @property
     def busy(self) -> int:
         """From the first pulse of a train until the electrode is no longer used. The stimulator may go on counting after that."""
         return (self.runs - 1) * self.length + (self.pulses - 1) * self.period + self.width + (self.recovery + 2 if self.recovery else 0)
@@ -232,6 +237,18 @@ def _runs(t: Timing, width: int, recovery: int, rate: float) -> tuple:
     if pulses > 1 and period <= width:
         raise ValueError("The pulses do not fit into the frequency.")
     return pulses, period, length, runs, starts
+
+
+def in_words(p: Program, burst: int) -> str:
+    """What this site really gets. burst: pulses of each burst."""
+    at = p.onsets()
+    rates = []
+    if burst > 1:
+        rates.append(f"{p.rate / (at[1] - at[0]):.4g} Hz in a burst")
+    if len(at) > burst and at[burst] - at[0] < (min(np.diff(p.starts)) if p.runs > 1 and len(p.starts) > 1 else math.inf):
+        rates.append(f"{p.rate / (at[burst] - at[0]):.4g} " + ("bursts per second" if burst > 1 else "Hz"))
+    return f"{p.count:,} pulse{'s' * (p.count > 1)}" + "".join(f", {r}" for r in rates) + \
+        f". {p.current_ua:g} µA, {p.current_ua * p.phase / p.rate * 1000:.3g} nC in each phase. The last one ends after {(at[-1] + p.width) / p.rate:.4g} s."
 
 
 def chip_of(electrode: str) -> tuple[str, int]:

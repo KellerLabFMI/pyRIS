@@ -10,12 +10,13 @@ Like every page it can be [detached](window.md) into a window of its own.
 | Opto | pulses for the laser; on the imaging computer also targets, power and a sequence | on setups with an opto laser (`hardware.opto`) |
 | ECT | one trigger for the shock generator, and a relay that disconnects the EEG from 200 ms before to 200 ms after | everywhere |
 | TMS | one trigger per pulse, in bursts and trains | everywhere |
-| DBS | the same | everywhere |
-| Transcranial | the same | everywhere |
+| DBS | the same; or [current through electrodes](ephys.md#stimulation-through-electrodes) | everywhere; the current in the ePhys program with an XDAQ |
+| Transcranial | as DBS | as DBS |
 | Patch clamp | current or voltage through the pipette, in sweeps | in the [ePhys program](ephys.md#patch-clamp), which has the amplifier |
 | [Your own](#your-own-module) | what you program: square pulses on a digital line, or waves in volts on an analog output | where the line can be driven, see there |
 
-ECT, TMS, DBS and transcranial are triggers. Current, strength and shape are set at the stimulator.
+ECT, TMS, DBS and transcranial are triggers. Current, strength and shape are set at the stimulator. Only the ePhys program with an XDAQ is itself the
+stimulator for DBS and transcranial: there the page sets the current of each electrode.
 
 > **Not tried on hardware yet.** The lines and what has to be checked are in the `TODO.md` of each setup. Before an animal is connected, look at the
 > triggers with an oscilloscope.

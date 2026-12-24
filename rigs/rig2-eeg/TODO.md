@@ -20,6 +20,10 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
 - [ ] Nothing else uses Dev2/port0/line0 and line1 while pyRIS runs (HACER-MAN is closed)
 - [ ] `current_stack_id_file` in the lab's private settings: the same path as for the other programs of rig 2
 
+**Stimulation (Stim page)**
+
+- This board only records. ECT and the other stimulators are controlled on the auxiliary computer or the imaging computer.
+
 **To check with the real board**
 
 - [ ] The version of its FPGA program (shown at the bottom of the window). The driver knows 0.3 to 1.x and refuses newer ones

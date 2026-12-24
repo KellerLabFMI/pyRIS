@@ -1,7 +1,7 @@
 # xdaq-lfp: to do
 
 Recording from electrodes with the XDAQ (`engine: electrodes`). It has only run with simulated devices; the driver was tried with the maker's
-package pyxdaq against an imitation of the device. **It only records so far.** Stimulation follows as a module of the page Stim (issue #116).
+package pyxdaq against an imitation of the device.
 
 **To find out**
 
@@ -15,6 +15,24 @@ package pyxdaq against an imitation of the device. **It only records so far.** S
 
 - [ ] The micromanipulator of the electrodes: is it a Luigs & Neumann with SM-5, as in the lab's protocol for patch clamp? Then as in
       [rig4-ephys](../rig4-ephys/TODO.md#micromanipulator)
+
+**Stimulation (Stim page)**
+
+DBS and transcranial stimulation come out of the headstage itself, so there is no line to enter. ECT, TMS and opto belong to the auxiliary computer. Until the
+two limits are entered, nothing is given.
+
+- [ ] Highest current (µA) and highest charge of a phase (nC) for the electrodes that are used, from their maker or from their area and material: Settings,
+      *Stimulator* (`stimulator.limit_ua`, `stimulator.limit_nc`)
+- [ ] Where the current comes back with *Ground*: a skull screw or another large electrode at the ground of the headstage
+- [ ] 10 kΩ between an electrode and the ground, on an oscilloscope: size of both phases, direction (negative first), length, gap, frequency, bursts, trains
+- [ ] The same between the two electrodes of a pair, and nothing at an electrode that is not used
+- [ ] Eight electrodes with different frequencies at the same time: no message, `_estim.csv` as on the oscilloscope
+- [ ] 1 MΩ and 20 µA: the message that the voltage did not suffice. 10 kΩ: no message
+- [ ] *Stop stimulation* during a train, *Stop*, the end of the recording: no current any more
+- [ ] The two processes of pyRIS ended in the Task Manager during a train, one after the other: when does the current end?
+- [ ] The cable pulled out during a train: does it go on? If so, a note on the device: switch it off
+- [ ] How long an electrode beside the one with the current cannot record after a pulse
+- [ ] The time that is left after the pulses for the charge (`stimulator.recovery_ms`): is the electrode at 0 V after a train of half an hour?
 
 **To check with the real device, first without a mouse**
 

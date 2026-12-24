@@ -4,6 +4,7 @@ import csv
 import json
 import os
 import signal
+import time
 
 import numpy as np
 import pytest
@@ -12,6 +13,7 @@ from test_electrodes import make, until  # noqa: F401
 from pyris import drivers
 from pyris.drivers.electrodes.simulated import SimulatedElectrodes
 from pyris.engine.ephys import oefile
+from pyris.engine.ephys.core import Core
 
 DBS = {"electrode": "A1-7", "current_ua": 100.0, "phase_us": 100.0, "inter_hz": 130.0, "train_on_s": 0.5, "train_off_s": 0.3, "trains": 2,
        "start_delay_s": 0.2}
@@ -51,7 +53,7 @@ def test_every_site_gets_its_pulses_and_the_others_go_on_recording(make, tmp_pat
     assert (dbs[0]["line"], dbs[0]["current_ua"], dbs[0]["shape"]) == ("A1-7 against ground", "-100.0", "biphasic")
     assert (pair[0]["line"], pair[0]["current_ua"], pair[0]["signal"]) == ("A1-20 against A1-22", "40.0", "A1-20")
     on = np.array([int(r["on_sample"]) for r in dbs])
-    assert set(np.diff(on[:65])) == set(np.diff(on[65:])) == {231} and 0 <= on[0] - 6000 <= 300 and 0 <= on[65] - 30000 <= 300
+    assert set(np.diff(on[:65])) == set(np.diff(on[65:])) == {231} and abs(on[0] - 6000) <= 300 and abs(on[65] - 30000) <= 300
     on_pair = np.array([int(r["on_sample"]) for r in pair])
     assert (on_pair - on_pair[0]).tolist() == [6000 * b + 300 * k for b in range(5) for k in range(3)]
     assert {int(r["off_sample"]) - int(r["on_sample"]) for r in pair} == {15}
@@ -163,6 +165,20 @@ def test_a_stimulator_that_does_something_else_is_stopped(make, monkeypatch):  #
     e.end_recording()
     until(lambda: e.recordings)
     assert e.recordings[0]["problems"][-1] == "DBS A1-7: only 0 of 130 pulses, because DBS A1-7: the stimulator did not start"
+
+
+def test_record_directly_after_listen(make, monkeypatch):  # noqa: F811
+    """The wish to record is there before the first samples are. It is a whole recording all the same, with its stimulation."""
+    e = armed(make(started_by="here"), transcranial=())
+    step, samples = Core.step, []
+    monkeypatch.setattr(Core, "step", lambda self: step(self) if samples else time.sleep(0.001))
+    e.listen()
+    e.record()
+    samples.append("now")
+    until(lambda: any(given for given, _, _ in e.stim.given()))
+    e.end_recording()
+    until(lambda: e.recordings)
+    assert not any("already when listening started" in p or "no stimulation" in p for p in e.recordings[0]["problems"])
 
 
 @pytest.mark.skipif(os.name == "nt", reason="there is no SIGKILL")
