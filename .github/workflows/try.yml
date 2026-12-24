@@ -1,0 +1,18 @@
+name: Try
+on:
+  push:
+    branches: [playback-try]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONPATH: src;.
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx install uv
+      - run: uv sync --locked --extra twophoton
+      - run: uv run --locked --extra twophoton python try_playback.py
