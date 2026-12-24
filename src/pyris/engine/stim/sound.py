@@ -6,14 +6,17 @@ as a cosine, several repetitions, in turn or shuffled. The recorder gets the sam
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import replace
 from itertools import islice
-
-import numpy as np
+from typing import TYPE_CHECKING
 
 from .base import PULSES, Field, Module
 from .pattern import MOST_PULSES, Timing
+
+if TYPE_CHECKING:  # see pattern.py
+    import numpy as np
 
 TONES, NOISE = "tones", "noise"
 EVEN, TRAINS = "even", "trains"
@@ -31,8 +34,8 @@ def numbers(text) -> list[float]:
             try:
                 value = float(word)
             except ValueError:
-                value = np.nan
-            if not np.isfinite(value):
+                value = math.nan
+            if not math.isfinite(value):
                 raise ValueError(f"{word} is not a number.")
             out.append(value)
     return out
@@ -49,6 +52,7 @@ def noise(ramp_ms: float) -> str:
 
 def waveform(shape: str, volts: float, n: int, rate: float, which: int = 0) -> np.ndarray:
     """All n samples of one sound. which: another noise for each."""
+    import numpy as np
     m = re.fullmatch(r"(?:tone ([\d.e+-]+) Hz|noise), ramp ([\d.e+-]+) ms", shape)
     if shape == "square":
         return np.full(n, volts)
@@ -141,6 +145,7 @@ class Sound(Module):
 
     def order(self, s) -> list[tuple[float, float]]:
         """The sounds in turn: each one at equal intervals, or that of each train. The list begins again when it is through."""
+        import numpy as np
         sounds, seed = self.sounds(s), int(s["shuffle"])
         n = int(s["trains"]) if s["timed"] == TRAINS else int(s["repeats"]) * len(sounds)
 
@@ -153,6 +158,7 @@ class Sound(Module):
     def edges(self, s, rate):
         if s["timed"] == TRAINS:
             return {"trigger": self.timing(s).ticks(rate)}
+        import numpy as np
         n = int(s["repeats"]) * len(self.sounds(s))
         on = np.rint((float(s["start_delay_s"]) + np.arange(n) * float(s["gap_s"])) * rate).astype(np.int64)
         off = on + round(float(s["pulse_ms"]) / 1000 * rate)
