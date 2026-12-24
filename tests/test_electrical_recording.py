@@ -103,6 +103,24 @@ def test_a_module_that_is_used_has_to_be_armed(make):  # noqa: F811
     e.simulated = True
 
 
+def test_an_electrode_that_needs_too_much_voltage_is_refused(make):  # noqa: F811
+    e = make(started_by="here")
+    e.impedances = {"CH7": (2e5, -60.0), "CH20": (3e4, -60.0), "CH22": (3e4, -60.0)}
+    s = e.stim
+    s.use("dbs", True)
+    s.change("dbs", sites=[DBS, PAIR])
+    assert s.problems("dbs") == ["A1-7 needs about 20.9 V for 100 µA, the headstage has 7 V."]
+    with pytest.raises(ValueError, match="A1-7 needs about 20.9 V"):
+        s.arm("dbs")
+    s.change("dbs", sites=[{**DBS, "current_ua": 30.0}, PAIR])
+    assert s.problems("dbs") == []
+    e.simulated = False
+    e.cfg["stimulator"].update(limit_ua=100, limit_nc=20)
+    del e.impedances["CH22"]
+    assert s.problems("dbs") == ["Measure the impedances first: the one of A1-22 is not known."]  # also where the current goes back
+    e.simulated = True
+
+
 def test_stop_ends_what_is_armed(make):  # noqa: F811
     e = armed(make(started_by="here"), transcranial=())
     with pytest.raises(RuntimeError, match="Disarm it first"):

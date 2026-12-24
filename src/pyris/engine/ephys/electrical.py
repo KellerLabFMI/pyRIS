@@ -35,6 +35,7 @@ WINDOW_S = 0.1  # so long the program has at least for switching the trigger off
 CHIP = 16  # electrodes that share one step of the current
 STEPS_UA = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10)
 MOST_STEPS = 255
+MOST_V = 7.0  # either way: the supply of the stimulators in the headstage (Intan RHS2116)
 
 
 class Failed(RuntimeError):
@@ -237,6 +238,12 @@ def _runs(t: Timing, width: int, recovery: int, rate: float) -> tuple:
     if pulses > 1 and period <= width:
         raise ValueError("The pulses do not fit into the frequency.")
     return pulses, period, length, runs, starts
+
+
+def volts(p: Program, impedance: tuple, hz: float) -> float:
+    """What an electrode needs at the end of a phase. impedance: (ohm, degrees) at hz, taken as a resistance and a capacitance in series."""
+    ohm, angle = impedance[0], math.radians(min(max(-impedance[1], 0.0), 90.0))
+    return p.current_ua * 1e-6 * ohm * (math.cos(angle) + math.sin(angle) * 2 * math.pi * hz * p.phase / p.rate)
 
 
 def in_words(p: Program, burst: int) -> str:
