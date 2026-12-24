@@ -242,8 +242,9 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   empty. Its camera and LED run as before, so the frame rate stays the same; for more speed choose a single channel under
   Channels. The ticks cannot be changed during a recording, and all are set again when the program starts. Snapshot saves the frames on screen as 16-bit PNG in
   `snapshots` in the folder for the details of recordings.
-- **Mouse ID** on the Acquire page, one for every setup, empty at every start. Saved with a recording under `session` in its
-  `_acq.json`, if that is switched on in Settings, *Storage*, with the open user profile as experimenter. Recording without a mouse ID asks first.
+- **Mouse ID** on the Acquire page, one for every setup, empty at every start. Saved, with the open user profile as
+  experimenter, under `session` in the `_acq.json` of a recording, if that is switched on in Settings, *Storage*, and always in the file of its
+  stack ID; two-photon recordings have the mouse in their `_rois.json` too. Recording without a mouse ID asks first.
 - **Recordings**: today's recordings with their status. *Settings, Display, Session details and notes* (off by default) adds a form with
   experimenter, project, experiment, awake or anesthetized and notes, and a note for every recording on the Acquire page.
 - **ROI files of another mouse**: loading a `_rois.json` warns when its mouse is not the chosen one or either is missing, and saving

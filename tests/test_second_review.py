@@ -253,6 +253,7 @@ def test_a_session_that_cannot_be_kept_is_told(window, monkeypatch):  # noqa: F8
     window.cfg["display"]["session_details"] = True
     window.mouse.id.setText("M-7")
     s.project.setText("a project")
+    window.cfg["storage"]["save_details"] = True
     s.save()
     assert window.engine.session["mouse_id"] == "M-7" and window.engine.session["project"] == "a project" and "disk full" in s.current.text()
     monkeypatch.undo()

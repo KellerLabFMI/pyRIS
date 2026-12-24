@@ -423,7 +423,7 @@ level (INFO, WARN, ERROR) for the Devices log. The mouse ID of the Acquire page 
 `_acq.json` under `session`; it is empty at every start. Experimenter, project, experiment, state and notes (`session_info`) go there
 too when `display.session_details` is on; off (the default), the form and the note field are hidden, what was entered stays in the
 settings but is not saved with recordings, and the experimenter is the name of the open user profile (also in the stack ID files and
-the logs of PSF and laser power). A `_rois.json` whose mouse is missing or not the chosen one is loaded only after a warning; without a
+the logs of PSF and laser power). The mouse ID is in the file of every stack ID too, because `_acq.json` is off by default. A `_rois.json` whose mouse is missing or not the chosen one is loaded only after a warning; without a
 mouse ID it never offers the other recordings of its day, because they could be of another animal. Settings writes changed sections to `settings.yaml` of the setup, merged
 after `rig.yaml` and before `session.yaml` in `load_config`; device sections take effect
 after a restart because devices are opened at start.

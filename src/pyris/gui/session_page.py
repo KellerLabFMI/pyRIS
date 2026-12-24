@@ -190,7 +190,9 @@ class SessionPage(QtWidgets.QWidget):
         self.cancel_btn.setEnabled(changed)
         self.reset_btn.setEnabled(any(self._form()[k] for k in ("project", "notes")))
         s = self.engine.session
-        if s.get("mouse_id"):
+        if not self.cfg["storage"].get("save_details"):
+            self.current.set("warning", "Not saved with recordings: the file for it (_acq.json) is off. Switch it on in Settings, Storage.")
+        elif s.get("mouse_id"):
             parts = [s["mouse_id"]] + [s[k] for k in ("experimenter", "project", "experiment") if s.get(k)] + [s.get("state") or "awake"]
             self.current.set("ok", "Recordings are saved with: " + " · ".join(parts)
                              + ("  (unsaved changes)" if changed else ""))

@@ -569,10 +569,6 @@ class PlaybackPage(QtWidgets.QWidget):
         QtCore.QTimer.singleShot(0, lambda: self._regions_changed(select=i))
 
     # ---- files with ROIs (two-photon): in pixels of the full field, here in those of the frame
-    def _mouse(self) -> str:
-        """Of the open recording."""
-        return (self._rec.meta.get("session") or {}).get("mouse_id") or ""
-
     def _choose_rois(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load ROIs", str(self._rec.records), "ROIs (*_rois.json)")
         if path:
@@ -591,7 +587,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.problem.emit(f"{Path(path).name}: its field has {found['full'][0]} x {found['full'][1]} pixels, this "
                               f"recording {full[0]} x {full[1]}. The ROIs were not loaded.")
             return
-        doubt = mouse_doubt(Path(path).name, found["stage"].get("mouse", ""), self._mouse()) if ask else ""
+        doubt = mouse_doubt(Path(path).name, found["stage"].get("mouse", ""), self._rec.mouse) if ask else ""
         if doubt and not go_on(self, "Mouse of the ROIs", f"{doubt}\n\nIts ROIs may be of another animal. Load them anyway?", "Load anyway"):
             return
         here = [moved(r, -x0, -y0) for r in found["regions"]]
@@ -605,7 +601,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _save_rois(self):
         rec = self._rec
-        if not self._mouse() and not go_on(self, "No mouse", f"{rec.base} was recorded without a mouse ID, so the file will not say of which "
+        if not self._rec.mouse and not go_on(self, "No mouse", f"{rec.base} was recorded without a mouse ID, so the file will not say of which "
                                            "mouse these ROIs are. Save them anyway?", "Save anyway"):
             return
         name = time.strftime(f"{rec.base}_%Y%m%d_%H%M%S_rois.json")
@@ -621,7 +617,7 @@ class PlaybackPage(QtWidgets.QWidget):
         images = {rec.movies[k].suffix: [f] for k, f in self._frames.items() if f.dtype.kind == "i"}
         try:
             save_rois(path, regions, (x0, y0, *size), m.full_field() or size, images,
-                      {**((rec.meta.get("at_start") or {}).get("stage") or {}), "mouse": self._mouse()}, f"Drawn on {rec.base}, layer {rec.layer + 1}.")
+                      {**((rec.meta.get("at_start") or {}).get("stage") or {}), "mouse": self._rec.mouse}, f"Drawn on {rec.base}, layer {rec.layer + 1}.")
             self.hint.setText(f"Saved as {path.name}.")
         except OSError as error:
             self.problem.emit(f"The ROIs could not be saved: {error}")

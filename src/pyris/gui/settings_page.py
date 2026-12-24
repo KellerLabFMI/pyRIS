@@ -234,7 +234,8 @@ def _sections(cfg):
         ("Display", ("display",), LIVE, [
             _Field(("display", "session_details"), "Session details and notes", "bool",
               tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
-                  "Acquire page. Off: the user profile is saved as the experimenter. What was entered before is kept."),
+                  "Acquire page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
+                  "They are saved in the _acq.json of a recording, which is switched on in Storage."),
             _Field(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
             _Field(("display", "live_during_recording"), "Update the images while recording (display copies only)",
                    "bool"),
