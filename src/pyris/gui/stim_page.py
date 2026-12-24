@@ -209,12 +209,13 @@ class ModuleView(QtWidgets.QWidget):
 
 
 class StimPage(QtWidgets.QWidget):
-    def __init__(self, engine, views: dict | None = None, panels=()):
+    def __init__(self, engine, views: dict | None = None, panels=(), stim=None):
         """views: module -> widget that is shown for it when it is controlled by this program, in place of the common one.
         panels: (widget, modules): a device that belongs to these modules, such as a micromanipulator. It is on the right while one of them
-        is shown, wherever their lines are, and also while they are not used: an electrode is placed before the experiment."""
+        is shown, wherever their lines are, and also while they are not used: an electrode is placed before the experiment.
+        stim: in place of engine.stim (engine/stim/joined.py)."""
         super().__init__()
-        self.engine, self.stim = engine, engine.stim
+        self.engine, self.stim = engine, stim or engine.stim
         self.own = {k: w for k, w in (views or {}).items() if w is not None}
         self.shown = ""
         self._shown = None
@@ -365,7 +366,7 @@ class StimPage(QtWidgets.QWidget):
         """Called again and again; draws only after a change."""
         if seen(self):
             s = self.stim
-            now = repr((self.engine.state, sorted(s.armed), s.busy(), self.engine.cfg["stim"], self.engine.cfg["stim_lines"],
+            now = repr((self.engine.state, sorted(s.armed), s.busy(), [(p.cfg["stim"], p.cfg["stim_lines"]) for p in s.parts],
                         [s.state(k) for k in self.keys if k in s.armed or s.own_page(k)]))
             if now != self._shown:
                 self.refresh()

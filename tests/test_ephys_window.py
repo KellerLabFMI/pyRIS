@@ -289,7 +289,7 @@ def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
     assert w.source.protocol.text() in view.words.text()
     view.run.button.click()
     w.until(lambda: w.stim.states["patch"].text() == "Used")
-    w.stim.buttons["patch"].click()  # not used any more
+    w.stim.use_btns["patch"].click()  # not used any more
     w.until(lambda: not view.isEnabled())
     assert w.tip.isEnabled() and w.problem_text() == ""  # a pipette is placed before the experiment
 
@@ -300,7 +300,7 @@ def test_the_stim_page_has_dbs_and_transcranial_for_electrodes(make):
     w.nav.setCurrentRow(w.PAGES.index("Stim"))
     s, view = w.engine.stim, w.stim_views["dbs"]
     assert list(w.stim.buttons) == ["dbs", "transcranial"] and w.tip.isVisible() and not view.isEnabled()
-    w.stim.buttons["dbs"].click()
+    w.stim.use_btns["dbs"].click()
     w.until(lambda: view.isEnabled() and view.arm.status.text() == "Add an electrode or a pair.")
     assert view.where.isHidden() and not view.remove_btn.isEnabled()
     view.add_btn.click()

@@ -71,7 +71,7 @@ def _claim(file: Path) -> bool:
     return True
 
 
-@commands(but=("wait_ready", "leader_state", "folder", "latest", "current_name", "current_stack_id"))
+@commands(but=("wait_ready", "read_leader", "leader_state", "folder", "latest", "current_name", "current_stack_id"))
 class AuxRecEngine(StartsUp):
     QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
     # what closing in the middle of a recording, or a start shortly before, does to a file
@@ -104,7 +104,7 @@ class AuxRecEngine(StartsUp):
         self.simulated = drivers.is_simulated(cfg, "analog_in")
         self.leader_file = None if self.simulated or not str(cfg["current_stack_id_file"]).strip() \
             else resolve_path(cfg, cfg["current_stack_id_file"])
-        self.follower = Follower(self._ask_leader)
+        self.follower = Follower(self.read_leader)
         self.stim = AuxStim(self, FOLLOWS_S)  # the modules of the Stim page
         vr = str(cfg["vr_controller_file"]).strip()
         self.vr_file = status.file_for(resolve_path(cfg, vr), self.simulated) if vr else None
@@ -148,7 +148,8 @@ class AuxRecEngine(StartsUp):
             self._opener.start()
 
     # ------------------------------------------------------------------ the leader
-    def _ask_leader(self):
+    def read_leader(self) -> dict | None:
+        """The stack ID that the leader tells, also for the page ePhys of this program."""
         if self.simulated:
             return self.device.leader()
         if self.leader_file is None:

@@ -31,7 +31,6 @@ from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
 from .settings_page import SettingsPage
-from .stim_page import StimPage
 from .stim_trace import StimStrip, StimSwitch
 from labstyle import SIZE, plot_pen
 
@@ -43,8 +42,8 @@ MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
 LED_COLORS = theme.SET2
-PAGE_ICONS = ("camera", "play", "lightning", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "Playback", "Stim", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "play", "lightning", "ephys", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "Playback", "Stim", "ePhys", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -97,6 +96,7 @@ class _SettingsColumn(QtWidgets.QScrollArea):
 class MainWindow(BaseWindow):
     """One engine. In a setup with several units it is a page of their window (units_window.py)."""
 
+    HERE = "imaging"
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     LOST_TEXT = "The _frames.csv files in {folder} show where: a blank frame, or a gap in the numbers of the camera counter."
     LIVE_TIP = "Live view with the real timing (board triggers, LEDs); nothing is saved"
@@ -173,8 +173,9 @@ class MainWindow(BaseWindow):
         self.playback.opened.connect(self.detach.restore)
         self.pages.addWidget(self.playback)
         self.opto = self.calib = None  # only if this computer controls laser and galvos
-        self.stim = StimPage(engine, {"opto": self._opto_view()})
+        self.stim = self.ephys.stim_page({"opto": self._opto_view()})
         self.pages.addWidget(self.stim)
+        self.pages.addWidget(self.ephys)
         if self.opto:
             self._build_calibration()
         else:
@@ -201,6 +202,9 @@ class MainWindow(BaseWindow):
         self._update_timing()
         self._draw_targets()
         self._start()
+
+    def planned_s(self) -> float:
+        return float(self.duration.value())
 
     def _profile_optics(self):
         return self.optics.optics

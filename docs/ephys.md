@@ -7,8 +7,24 @@ simulated devices, never with a real board (issue #116).
     uv run pyris --rig rig2-eeg --simulate     # EEG with the acquisition board of Open Ephys
     uv run pyris --rig xdaq-lfp --simulate     # electrodes with an XDAQ
 
-**On this page:** [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Micromanipulator](#micromanipulator) · [Recording](#recording) ·
+It is also a page of the imaging programs and of the auxiliary recorder, see [below](#as-a-page-of-the-imaging-program).
+
+**On this page:** [As a page](#as-a-page-of-the-imaging-program) · [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Micromanipulator](#micromanipulator) · [Recording](#recording) ·
 [Events](#events) · [Spike sorting](#spike-sorting) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
+
+## As a page of the imaging program
+
+The page *ePhys* of the widefield program, the two-photon program and the auxiliary recorder has everything that the program of an ePhys setup of its own has,
+with the same settings and files.
+
+- **On either computer.** *Boards* on that page lists the ePhys setups. Choose for each if its board is on the imaging or on the auxiliary computer, or not used with
+  this setup. The program of that computer controls it; the other one says where that is. In `rig.yaml`: `ephys: {rig2-eeg: aux}`. A change needs a new start of pyRIS.
+- **One Record.** The board waits for the start trigger of the imaging, on a wire also when both are on one computer, and takes the stack ID of that
+  recording. The top bar shows on every page what it does. If the images record and the board does not, a message says so within about 2 s.
+- **Save folder:** the tab *Recording* on the page has one for this source (EEG, LFP or patch clamp). An empty one is that of the program. The space on the disk
+  is checked for images and ePhys together before a recording starts.
+- **Raw data come first.** The board is read by a process of its own, with a higher priority than the window. A slow window cannot stop it.
+- **Stimulation** with the board (patch clamp, DBS, transcranial) is on the page [Stim](stimulation.md) of the program, together with the other modules.
 
 ## Patch clamp
 
@@ -202,7 +218,7 @@ trigger came: they are shown from their first sample on, with a red note.
 > On the two-photon setups the shutter line is the start signal. It goes high up to 0.1 s before the first image that is saved. This is not
 > corrected yet.
 
-**During the recording** images and ePhys cannot be drawn over each other: they are on two computers, and each program only has its own data.
+**During the recording** images and ePhys cannot be drawn over each other: they come from two processes, often on two computers.
 
 ## Files
 

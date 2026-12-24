@@ -109,7 +109,7 @@ def main(argv=None) -> int:
         win = Window(engine)
         steps("window made")
         win.show()
-        start_up([win])
+        start_up(win.windows)
         opened(win, steps)
         code = app.exec()
         if win.next_profile is None:

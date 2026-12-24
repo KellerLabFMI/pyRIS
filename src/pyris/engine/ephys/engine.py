@@ -44,8 +44,8 @@ import numpy as np
 from ... import drivers
 from .. import journal, savefile, stackid
 from ..auxrec.follower import Follower
-from ..config import check_save_folder, resolve_path, rig_name, save_session
-from ..files import record_folder, records_folder
+from ..config import resolve_path, rig_name, save_session
+from ..files import check_folders, record_folder, records_folder
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
 from ..shutdown import Checklist, NotUsed, end_process, wait_for
@@ -57,6 +57,7 @@ from .core import DISK, MAY_GO_ON, Given, run
 from .oefile import endings, repair
 from .protocol import locate, protocol_volts, pulses, seal_volts
 from .settings import COMMAND, board, check, electrodes, kind, reference, uses_lines
+from .host import needs, source_of
 from .stim import EphysStim
 
 SHOWN_S = 60.0  # kept for the display
@@ -84,7 +85,7 @@ def _views(memory, shape) -> tuple[np.ndarray, np.ndarray]:
     return np.ndarray(shape, np.int16, memory.buf, 8), np.ndarray(1, np.int64, memory.buf)
 
 
-@commands(but=("wait_ready", "leader_state", "folder", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around"))
+@commands(but=("wait_ready", "leader_state", "folder", "folder_text", "needs", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around"))
 class EphysEngine(StartsUp):
     PROCESS = True  # False (tests): the core runs in a thread of this process
     # what ending in the middle of a recording, or a start shortly before, does to a file
@@ -99,8 +100,9 @@ class EphysEngine(StartsUp):
     IMPEDANCE_S = 120.0  # and the impedances, one electrode after the other, within this
     LEFT = " The command output may still have its last value."
 
-    def __init__(self, cfg: dict):
-        self.cfg = cfg
+    def __init__(self, cfg: dict, host=None):
+        """host: host.Host, if this is the page ePhys of another program."""
+        self.cfg, self.host, self.source = cfg, host, source_of(cfg)
         cfg["closed_loop"]["on"] = False  # each day begins with nothing on, whatever was on when the program was closed
         self.cell = kind(cfg) == "patch"
         if self.cell:
@@ -119,6 +121,8 @@ class EphysEngine(StartsUp):
         self.starting, self.listening, self._ending = True, False, False
         self.now: dict = {}  # what the core has told last
         self.current = ""  # base name of the running recording
+        if host:
+            cfg["records_folder"] = str(host.records())
         self.simulated = cfg["_simulated"] = drivers.is_simulated(cfg, kind(cfg))
         self.per_bit, self.rate, self.digital = np.ones(len(cfg["channels"])), float(board(cfg)["sample_rate_hz"]), 0
         self.about: dict = {}  # what a board for electrodes has found and set
@@ -140,6 +144,7 @@ class EphysEngine(StartsUp):
         self._halt = threading.Event()
         self._over = threading.Event()  # nothing is to be opened again: Stop was pressed, or the program is being closed
         self._disk_at, self._disk_told = 0.0, ""
+        self._saves_to = self.folder()
         self._looked_for_old = False
         self._heard = self._fewer = 0.0  # when the core has told last that it still writes, and that it has less to write than before
         self._waiting = 0
@@ -151,10 +156,26 @@ class EphysEngine(StartsUp):
         self._amplified: list[tuple] = []  # since the start of listening: (sample, what it told)
         self._changing = threading.RLock()  # it changes the settings, and so does the window
         self._start_core()
+        self._led = host is not None and self.simulated and cfg["started_by"] == "trigger"
+        if self._led:
+            threading.Thread(target=self._follow_host, name="start trigger", daemon=True).start()
         if self.cell and amplifier.has_one(cfg):
             self.amplifier = amplifier.Amplifier(cfg, self._amplifier_said, self._msg)
 
     # ------------------------------------------------------------------ the process
+    def _follow_host(self) -> None:
+        """Simulated boards have no wire with the start trigger: they get it here."""
+        told = None
+        while not self._ending:
+            now = self.host.running(), self._core
+            if now != told and not self.starting and not self.device_error:
+                try:
+                    self._ask("lead", now[0], wait=False)
+                    told = now
+                except RuntimeError:  # just closing, or opened again
+                    pass
+            time.sleep(0.01)
+
     @property
     def leader_file(self) -> Path | None:
         name = str(self.cfg["current_stack_id_file"]).strip()
@@ -170,7 +191,7 @@ class EphysEngine(StartsUp):
             self._failed(str(error))
             return
         cfg = copy.deepcopy({k: v for k, v in self.cfg.items() if not k.startswith("_")})
-        cfg.update({k: self.cfg[k] for k in ("_simulate", "_simulated") if k in self.cfg})
+        cfg.update({k: self.cfg[k] for k in ("_simulate", "_simulated") if k in self.cfg}, _led=self.host is not None)
         cfg["_folder"], cfg["_records"] = str(self.folder()), str(records_folder(self.cfg))
         channels = len(cfg["channels"])
         n = int(min(SHOWN_S * float(board(cfg)["sample_rate_hz"]), SHOWN_BYTES / 2 / channels))
@@ -496,6 +517,8 @@ class EphysEngine(StartsUp):
             raise RuntimeError(f"The mode and the gains of the amplifier are not known: {self.amplifier.error or 'it has not answered yet'}.")
 
     def _ask_leader(self):
+        if self.host:
+            return self.host.leader()
         if self.simulated:
             return self._leader
         if self.leader_file is None:
@@ -507,6 +530,8 @@ class EphysEngine(StartsUp):
         if self.cfg["started_by"] == "here":
             return ("ok", "Test stack IDs") if self.simulated else ("ok", "Takes the stack IDs") if self.cfg["stack_id_folder"] \
                 else ("warning", "No folder with the stack IDs is set")
+        if self.host:
+            return ("error", f"Its stack ID cannot be read: {self.follower.error}") if self.follower.error else ("ok", "Has the stack ID of this program's recordings")
         if self.simulated:
             return "ok", "Simulated leader, test stack IDs"
         if self.leader_file is None:
@@ -525,8 +550,18 @@ class EphysEngine(StartsUp):
         number = self.current_stack_id()
         return self.current if number is None else f"{self.cfg['file_prefix']}{number}"
 
+    def folder_text(self) -> str:
+        """The save folder as it is entered: of this kind of source, or if it has none, the one of the program."""
+        own = str((self.cfg.get("save_folders") or {}).get(self.source) or "").strip()
+        return own or str(self.host.folder(self.source) if self.host else self.cfg["save_folder"])
+
     def folder(self) -> Path:
-        return resolve_path(self.cfg, self.cfg["save_folder"])
+        """As entered now. While it listens the recordings go to the one that was tried at the start of it."""
+        return resolve_path(self.cfg, self.folder_text())
+
+    def needs(self, seconds: float) -> list[tuple]:
+        """(folder, bytes) that a recording of this length will take, for the program around this one."""
+        return [(self._saves_to, needs(self.cfg, seconds))] if self.listening else []
 
     # ------------------------------------------------------------------ for the window
     def latest(self, seconds: float, points: int = 0) -> tuple[np.ndarray, np.ndarray, int]:
@@ -703,23 +738,19 @@ class EphysEngine(StartsUp):
         if self.amplifier_wrong:
             raise RuntimeError(f"{self.amplifier_wrong}. Choose it in the program of the amplifier.")
         check(self.cfg)
-        check_save_folder(self.cfg)
+        if not str(self.folder_text()).strip():
+            raise ValueError("Enter a save folder.")
         if self.device_error:
             raise RuntimeError(self.device_error)
         folder = self.folder()
-        try:
-            for f in (folder, records_folder(self.cfg)):
-                f.mkdir(parents=True, exist_ok=True)
-                probe = f / f"ephys_test_{socket.gethostname()}.tmp"
-                probe.write_bytes(b"")
-                probe.unlink()
-        except OSError as error:
-            raise RuntimeError(f"The save folder cannot be written: {error}") from None
+        if problem := check_folders([folder, records_folder(self.cfg)]):
+            raise RuntimeError(problem)
+        self._saves_to = folder  # until the next Listen, whatever is entered meanwhile
         self._check_disk()
         if not self._looked_for_old:
             self._looked_for_old = True
             self._complete_old(folder)
-        if not self.simulated and self.cfg["started_by"] == "trigger" and self.leader_file is None:
+        if not self.simulated and self.cfg["started_by"] == "trigger" and self.leader_file is None and not self.host:
             self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
         self._ask("settings", {**{k: self.cfg[k] for k in LIVE if k in self.cfg}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
         self.follower.restart()
@@ -741,7 +772,7 @@ class EphysEngine(StartsUp):
             if not told and self.leader_file is not None:
                 told = True
                 self._msg(f"The stack ID of the leader cannot be read: {self.follower.error}", "ERROR")
-            if self.leader_file is None and not self.simulated or halt.wait(self.LOOK_S):
+            if self.leader_file is None and not self.simulated and not self.host or halt.wait(self.LOOK_S):
                 return
 
     def stop(self) -> None:
@@ -942,12 +973,12 @@ class EphysEngine(StartsUp):
     def _check_disk(self) -> None:
         self._disk_at = time.monotonic()
         try:
-            free = shutil.disk_usage(self.folder()).free
+            free = shutil.disk_usage(self._saves_to).free
         except OSError as error:
             self._msg(f"The save folder cannot be reached: {error}", "ERROR")
             return
         if free < float(self.cfg["min_free_disk_gb"]) * 1e9:
-            told = f"Only {free / 1e9:.0f} GB are free in {self.folder()}." if free > 2e9 else f"Less than 2 GB are free in {self.folder()}."
+            told = f"Only {free / 1e9:.0f} GB are free in {self._saves_to}." if free > 2e9 else f"Less than 2 GB are free in {self._saves_to}."
             if told != self._disk_told:
                 self._msg(told, "ERROR")
             self._disk_told = told
@@ -1096,7 +1127,7 @@ class EphysEngine(StartsUp):
         self._finish.task_done()
 
     def _complete(self, f):
-        raw, records, problems = self.folder(), records_folder(self.cfg), f["problems"]
+        raw, records, problems = self._saves_to, records_folder(self.cfg), f["problems"]
         if f["missing"]:
             problems.append(f"{f['missing']} samples were not saved")
         temporary, number = f["base"], f["number"]

@@ -587,6 +587,10 @@ class Core:
         self._note([("protocol", name, at, float(len(volts)), "samples")])
         self.tell("protocol", (at, len(volts)))
 
+    def lead(self, on: bool) -> None:
+        """The start trigger of simulated boards while the program around this one records."""
+        self.device.lead.led = on
+
     def record(self, on: bool) -> None:
         """started_by: here."""
         self._wanted = on

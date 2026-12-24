@@ -26,7 +26,6 @@ from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..playback_page import PlaybackPage
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
-from ..stim_page import StimPage
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import CalibrationPart
@@ -43,8 +42,8 @@ from .settings import sections
 from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "Playback", "Stim", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "play", "lightning", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "Playback", "Stim", "ePhys", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "play", "lightning", "ephys", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -92,6 +91,7 @@ class ScanPanel(ImagePanel):
 
 
 class TwoPhotonWindow(BaseWindow):
+    HERE = "imaging"
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     LOST_TEXT = ("A blank frame is in the place of each, so all others keep their time. The _frames.csv files in {folder} "
                  "say which ones.")
@@ -239,7 +239,7 @@ class TwoPhotonWindow(BaseWindow):
                 p.color_chosen.connect(self._color_chosen)
             self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
             self.opto.settings_changed.connect(self._settings_changed)
-        self.stim = StimPage(engine, {"opto": self.opto})
+        self.stim = self.ephys.stim_page({"opto": self.opto})
         self.optics = OpticsPage(engine)
         self.sample_power = PowerPage(engine, self._problem)
         self.sample_power.changed.connect(self._settings_changed)
@@ -252,7 +252,7 @@ class TwoPhotonWindow(BaseWindow):
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=sections(self.cfg), check=check_channels, before_save=self._stage_control,
                                      parts={"Stage": self.calibration})
-        for w in (self.playback, self.stim, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
+        for w in (self.playback, self.stim, self.ephys, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -261,6 +261,9 @@ class TwoPhotonWindow(BaseWindow):
         self._settings_changed()
         self.detach.changed.connect(self._apply_show)
         self._start()
+
+    def planned_s(self) -> float:
+        return self._plan.rounds / self._scan.rate_hz if self._plan and not self._plan.errors else 0.0
 
     def _profile_optics(self):
         return self.optics.optics

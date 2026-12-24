@@ -156,7 +156,7 @@ def test_detached_image_is_live_on_every_page_and_says_what_the_program_does(sta
     a, b = w.panels
     w.detach.take_out(a)
     w.detach.take_out(b)
-    w.nav.setCurrentRow(5)
+    w.nav.setCurrentRow(w.PAGES.index("Recordings"))
     w._live()
     until = time.time() + 20
     while a._frame is None or b._frame is None:
@@ -288,13 +288,13 @@ def test_light_tests_go_off_when_their_window_closes(start):
     calls = []
     w.devices.tests.all_off = lambda: calls.append(1)
     w.detach.take_out(w.devices)
-    w.nav.setCurrentRow(5)
-    w.nav.setCurrentRow(6)
+    w.nav.setCurrentRow(w.PAGES.index("Recordings"))
+    w.nav.setCurrentRow(w.PAGES.index("Devices"))
     w.nav.setCurrentRow(0)
     assert not calls and w.devices.isVisible()  # still on the screen
     w.devices.window().close()
     assert len(calls) == 1
-    w.nav.setCurrentRow(6)
+    w.nav.setCurrentRow(w.PAGES.index("Devices"))
     w.detach.take_out(w.devices)
     w.detach.put_back(w.devices)
     assert len(calls) == 1  # the page is open here

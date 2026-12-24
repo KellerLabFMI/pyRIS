@@ -17,6 +17,7 @@ from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN
 from ...engine.config import START_OUT
 from ...engine.ephys.settings import check, kind
+from ...engine.files import FolderWatch
 from ...engine.manipulator import INWARD, NAMES
 from .. import theme
 from ..base_window import BaseWindow
@@ -143,16 +144,21 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
 class EphysWindow(BaseWindow):
     DRAWN_S = 0.06
 
-    def __init__(self, engine):
-        self.PAGES = tuple(p for p in PAGES if p != "Stim" or engine.stim.keys())
+    host_state = None  # in the top bar of the window that this one is a page of
+    ALONE_S = 2.0  # so long after the start of its recording the start trigger is missing for certain
+
+    def __init__(self, engine, host=None):
+        """host: the window with the page ePhys (page.py) that shows this one. Its page Stim has the stimulation then."""
+        self.PAGES = tuple(p for p in PAGES if p != "Stim" or engine.stim.keys() and host is None)
         self.PAGE_ICONS = tuple(PAGES[p] for p in self.PAGES)
-        super().__init__(engine)
+        super().__init__(engine, host)
         self.resize(1700, 1050)
         if not self.engine.cell:
             self.DRAWN_S = 0.1  # many lines
         self._auto = True  # listen as soon as the board is connected
         self._drawn = 0.0
         self._listed = 0
+        self._alone_since = self._alone_told = None  # the recording of the window around it that this one misses
         self.here = self.cfg["started_by"] == "here"
         self.main_page = page = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(page)
@@ -193,7 +199,11 @@ class EphysWindow(BaseWindow):
         right.addWidget(self.answers, 3)
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
-        self.stim = self._build_stim() if "Stim" in self.PAGES else None
+        self.stim_views, self.tip, self.stim = {}, None, None
+        if engine.stim.keys():
+            self._build_stim_views()
+        if "Stim" in self.PAGES:
+            self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
         for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.log,
                   SettingsPage(engine, sections=sections(self.cfg), check=check)):
             self.pages.addWidget(w)
@@ -245,21 +255,36 @@ class EphysWindow(BaseWindow):
         times.show_values(r)
         times.changed.connect(lambda key, value: self._change({"recorder": {**self.cfg["recorder"], key: value}}))
         g.body.addWidget(times)
-        self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
+        self.folder_edit = theme.PathEdit(self._own_folder())
         self.folder_edit.editingFinished.connect(self._folder_changed)
         g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
+        if self.host:
+            self.folder_edit.setToolTip("Only for these recordings. Empty: the save folder of the program")
+        self.folder_watch, self.folder_free = FolderWatch(), theme.Status(short=True)
+        g.body.addWidget(self.folder_free)
         g = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first",
                             kind="Recordings since the start")
         self.table = g.table
         self.left.addWidget(g, 1)
         return w
 
-    def _build_stim(self):
+    def _build_stim_views(self):
         m = self.engine.manipulator
         self.stim_views = {k: ProtocolView(self.engine, self._change, self._problem) if k == "patch" else SitesView(self.engine, k)
                            for k in self.engine.stim.keys()}
         self.tip = ManipulatorPanel(m, self._problem) if m else None
-        return StimPage(self.engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
+
+    def as_page(self, page) -> None:
+        """Into the page ePhys of another window, which has the top bar and the list of pages."""
+        from .page import tabs_of
+        self.setWindowFlags(QtCore.Qt.WindowType.Widget)
+        self.resources.hide()
+        self.header.hide()
+        self.page_list.hide()
+        self.body.setContentsMargins(0, 0, 0, SIZE["gap"])
+        at = self.body.indexOf(self.toolbar)
+        self.body.insertWidget(at, tabs_of(self, page))
+        self.stop_btn.setText("Stop listening")  # the window around has a Stop of its own
 
     def _build_footer(self):
         f = QtWidgets.QFrame()
@@ -275,6 +300,17 @@ class EphysWindow(BaseWindow):
             lay.addWidget(value)
         lay.addStretch(1)
         return f
+
+    def _show_state(self, kind: str, words: str) -> None:
+        super()._show_state(kind, words)
+        if self.host_state is not None:
+            self.host_state.set_status(kind, f"{self.engine.cfg['file_ending']}: {words[0].lower()}{words[1:]}")
+
+    def _problem(self, message):
+        """Also where the user is, if that is another page of the window around this one."""
+        super()._problem(message)
+        if self.host is not None and not seen(self.main_page):
+            self.host._problem(f"ePhys: {message}")
 
     # ------------------------------------------------------------------ what the user does
     def _params(self):
@@ -295,11 +331,19 @@ class EphysWindow(BaseWindow):
             self.rules.fill(max(0, self.rules.at))
         return True
 
+    def _own_folder(self) -> str:
+        """As it is entered here. In the window of another program an empty one is that of the program."""
+        own = str(self.cfg["save_folders"].get(self.engine.source) or "").strip()
+        return own if self.host else own or str(self.cfg["save_folder"])
+
     def _folder_changed(self):
         folder = self.folder_edit.text().strip()
-        if folder == self.cfg["save_folder"]:
+        if folder == self._own_folder():
             return
-        self.cfg["save_folder"] = folder
+        if self.host or self.cfg["save_folders"].get(self.engine.source):
+            self.cfg["save_folders"] = {**self.cfg["save_folders"], self.engine.source: folder}
+        else:
+            self.cfg["save_folder"] = folder
         self._disk_t = 0.0
         if self.engine.listening:
             self._flash("The new save folder counts from the next Listen on.")
@@ -370,6 +414,7 @@ class EphysWindow(BaseWindow):
         elif self._auto and e.amplifier and e.amplifier.told is None:
             words["idle"] = ("idle", "Waiting for the amplifier")
         self._show_state(*words.get(state, ("error", "Board not connected") if e.device_error else ("idle", "Not listening")))
+        self._watch_host(state, now)
         last, seconds = e.recordings[-1] if e.recordings else None, e.now.get("seconds", 0.0)
         if state == "recording":
             number, name, saved = e.current_stack_id(), e.current_name(), f"{seconds:.1f} s"
@@ -384,12 +429,26 @@ class EphysWindow(BaseWindow):
             self._drawn = now
             if self.stim and seen(self.stim):
                 self.stim.update_state()
-                for w in (*self.stim_views.values(), *([self.tip] if self.tip else [])):
+            for w in (*self.stim_views.values(), *([self.tip] if self.tip else [])):
+                if w.isVisible():
                     w.update_state()
             self._draw(busy)
         if now - self._disk_t > 2:
             self._disk_t = now
             self._show_slow()
+
+    def _watch_host(self, state: str, now: float) -> None:
+        """The window around this one records and the board does not: told while that recording can still be started again."""
+        if self.host is None or self.here or state == "recording" or not self.engine.host.running():
+            self._alone_since = None
+            return
+        self._alone_since = self._alone_since or now
+        if now - self._alone_since > self.ALONE_S:
+            what = self.engine.cfg["file_ending"]
+            self.host_state.set_status("error", f"{what}: not recorded")
+            if self._alone_since != self._alone_told:
+                self._alone_told = self._alone_since
+                self.host._problem(f"{what} is not recorded: " + (f"no start trigger came on {START_IN}." if state == "live" else "it is not listening."))
 
     def _draw(self, busy):
         for w in (self.source, self.detectors, self.rules):
@@ -425,4 +484,10 @@ class EphysWindow(BaseWindow):
             self.f_disk.setText(f"{shutil.disk_usage(folder).free / 1e9:,.0f} GB")
         except OSError:
             self.f_disk.setText("–")
+        if self.host:
+            self.folder_edit.setPlaceholderText(f"As the program: {self.engine.host.folder(self.engine.source)}")
+        if e.folder_text().strip():
+            self.folder_free.set(*self.folder_watch.state(e.folder(), float(self.cfg["min_free_disk_gb"])))
+        else:
+            self.folder_free.set("error", "Enter a save folder.")
         self._show_profile()

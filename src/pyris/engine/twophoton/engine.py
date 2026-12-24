@@ -57,7 +57,7 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
          "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter"}
 
 
-@commands(but=("poll", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
+@commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
                "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "bytes_of",
                "check_depths", "check_channels", "check_space", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine(StartsUp):
@@ -66,6 +66,7 @@ class TwoPhotonEngine(StartsUp):
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
+        self.other_needs = lambda: []  # (folder, bytes) that recordings of the page ePhys will write meanwhile
         self.state = "starting"  # starting | idle | live | recording
         self.log: list[tuple] = []
         self.session: dict = {}
@@ -849,7 +850,7 @@ class TwoPhotonEngine(StartsUp):
 
     def check_space(self, need: int) -> None:
         check_save_folder(self.cfg)
-        problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need)], float(self.cfg["min_free_disk_gb"]),
+        problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need), *self.other_needs()], float(self.cfg["min_free_disk_gb"]),
                               also=[records_folder(self.cfg)])
         if problem:
             raise RuntimeError(problem)
@@ -1030,13 +1031,20 @@ class TwoPhotonEngine(StartsUp):
                         "calibration": about / f"{base}_galvo_calibration.yaml"}
             self._msg(f"{base} already exists: this stack ID is not used again.", "WARN")
 
+    def _follower_file(self, cfg) -> Path:
+        """Where those who record along read the stack ID."""
+        if self.simulated:  # an auxiliary program on a real setup must not see it
+            return records_folder(cfg) / "current_stackid_test.json"
+        return resolve_path(cfg, cfg["current_stack_id_file"])
+
+    def read_leader(self) -> dict | None:
+        """What a program that records along reads, see stackid.read_current."""
+        return stackid.read_current(self._follower_file(self.cfg))
+
     def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
-        file = resolve_path(cfg, cfg["current_stack_id_file"])
-        if self.simulated:
-            file = records_folder(cfg) / "current_stackid_test.json"
         try:
-            stackid.write_current(file, recording, rig_name(cfg), stack_ids)
-        except OSError as error:
+            stackid.write_current(self._follower_file(cfg), recording, rig_name(cfg), stack_ids)
+        except OSError as error:  # the recording does not depend on it
             self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
 
     def _add_part(self, job, names) -> dict:

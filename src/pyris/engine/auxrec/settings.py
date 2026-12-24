@@ -10,6 +10,8 @@ START_IN = "pyRIS start trigger in"
 
 AUXREC: dict = {
     "save_folder": "data",
+    # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
+    "ephys": {},
     "file_prefix": "S1-T",
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # Written by the leader (the computer that starts the recordings) before the shutter signal rises: see

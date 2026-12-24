@@ -53,3 +53,6 @@ pulse_out:
 stim_lines:
   photoconversion: {trigger: Dev2/port0/line7}  # ccls.trigger_line. CHECK which laser is there: TODO.md
   opto: {trigger: Dev2/ao3}  # rms.AO_opto, 0 or 5 V to the TTL input of the laser. CHECK: the VR controller plays with the same clock
+
+# Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ePhys, Boards
+ephys: {rig4-ephys: aux}

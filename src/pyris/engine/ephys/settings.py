@@ -13,6 +13,7 @@ from .around import AROUND
 
 EPHYS: dict = {
     "save_folder": "data",
+    "save_folders": {},  # of a kind of source (patch, eeg, lfp, tetrode) with a folder of its own, see files.raw_folder
     "file_prefix": "S1-T",
     "records_folder": "data/records",  # events, spikes and all settings of a recording; the save folder gets the raw data
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
@@ -128,7 +129,7 @@ def _electrode_channels(headstage: str, count: int) -> list[dict]:
 
 
 ANALOG_INPUTS = [{"name": f"ADC{k}", "input": f"ADC{k}", "units": UNITS["adc"]} for k in range(1, 9)]
-SAME = ("save_folder", "file_prefix", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
+SAME = ("save_folder", "save_folders", "file_prefix", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
         "stack_id_first", "current_stack_id_file", "rig", "recorder", "manipulator", "session_info", "simulation")
 
 ELECTRODES: dict = {

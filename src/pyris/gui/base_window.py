@@ -128,6 +128,7 @@ class BaseWindow(QtWidgets.QMainWindow):
     PAGES; self.left for the panels of _group), and ends with _start(). It gives _params(), _record(), _live(), _snapshot(),
     _tick() and frames_saved()."""
 
+    HERE = ""  # imaging | aux: the program of that computer, which has the page ePhys (ephys/page.py)
     PAGES: tuple = ()
     PAGE_ICONS: tuple = ()
     LIVE_TIP = LOST_TEXT = ""  # LOST_TEXT: in the warning about lost frames
@@ -135,9 +136,12 @@ class BaseWindow(QtWidgets.QMainWindow):
     closed = QtCore.Signal()  # the engine has ended
     open_windows = weakref.WeakSet()  # of this program
 
-    def __init__(self, engine):
+    def __init__(self, engine, host: "BaseWindow | None" = None):
+        """host: the window that this one is a page of."""
         super().__init__()
         self.open_windows.add(self)
+        self.host = host
+        self.guests: list[BaseWindow] = []  # windows that are pages of this one, each with its own engine
         self.engine = engine
         self.cfg = engine.cfg
         self.setWindowTitle(f"pyRIS {rig_name(self.cfg)}".strip())
@@ -162,18 +166,20 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.outer.setContentsMargins(0, 0, 0, 0)
         self.outer.setSpacing(0)
         gap = SIZE["gap"]
-        self.outer.addWidget(self._build_header())
+        self.header = self._build_header()
+        self.outer.addWidget(self.header)
         self.pages = QtWidgets.QStackedWidget()
         self.problems = ProblemStrip()  # errors and data problems stay here until acknowledged
         self.page_list = PageList(self.PAGES, self.PAGE_ICONS, bool(self.cfg["display"].get("page_names", False)))
         self.page_list.switched.connect(lambda on: self.cfg["display"].update(page_names=on))
         self.nav = self.page_list.list
         body = QtWidgets.QWidget()
-        bl = QtWidgets.QVBoxLayout(body)
+        bl = self.body = QtWidgets.QVBoxLayout(body)
         bl.setContentsMargins(gap, gap, gap, gap)
         bl.setSpacing(gap)
         bl.addWidget(self.problems)
-        bl.addWidget(self._build_toolbar())
+        self.toolbar = self._build_toolbar()
+        bl.addWidget(self.toolbar)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(gap)
         row.addWidget(self.page_list)
@@ -182,6 +188,14 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.outer.addWidget(body, 1)
         self._flash_timer = QtCore.QTimer(self, singleShot=True)  # goes with the window when a profile is changed
         self._flash_timer.timeout.connect(self.state_label.clear)
+        if self.HERE:
+            from .ephys.page import EphysPage
+            self.ephys = EphysPage(self)
+
+    @property
+    def windows(self) -> list["BaseWindow"]:
+        """This one and its guests: started, checked and closed together."""
+        return [self, *self.guests]
 
     def _start(self):
         """At the end of the subclass's __init__."""
@@ -192,8 +206,9 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._params()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
-        self.detach.place_main()
-        QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
+        if self.host is None:  # otherwise its parts are those of the window around it
+            self.detach.place_main()
+            QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
 
     def _timed_tick(self):
         self.pace.tick(self._tick)
@@ -215,7 +230,14 @@ class BaseWindow(QtWidgets.QMainWindow):
         """A page came on the screen, here or in its own window: bring it up to date."""
 
     def contextMenuEvent(self, ev):
-        self.detach.context_menu(self, ev)
+        if self.host is None:
+            self.detach.context_menu(self, ev)
+        else:
+            ev.ignore()  # the window around it gets it
+
+    def planned_s(self) -> float:
+        """Length of a recording as it is set now, for the space that the page ePhys needs meanwhile."""
+        return 0.0
 
     def _profile_optics(self):
         """The light path that is saved in a profile, None where a setup has none."""
@@ -254,6 +276,10 @@ class BaseWindow(QtWidgets.QMainWindow):
         lay.addWidget(self.rec_name)
         self.counter = theme.label("", "numbers")
         lay.addWidget(self.counter)
+        self.guest_states = QtWidgets.QHBoxLayout()  # what the page ePhys is doing, seen from every page
+        self.guest_states.setSpacing(SIZE["padding"])
+        self.guest_states.setContentsMargins(SIZE["padding"], 0, 0, 0)
+        lay.addLayout(self.guest_states)
         lay.addStretch(1)
         self.resources = ResourcesBar(lambda: recording_folders(self.cfg) if self.cfg.get("save_folder") else [])
         lay.addWidget(self.resources)
@@ -398,6 +424,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._problem(error)
 
     def _profile_changed(self) -> bool:
+        if any(g._profile_changed() for g in self.guests):
+            return True
         self.detach.store()
         # settings that a device brings along (it may have been found after the start) are no change by the user
         fixed = fixed_settings(self.cfg)
@@ -425,6 +453,8 @@ class BaseWindow(QtWidgets.QMainWindow):
             self._problem(f"Profile {name} could not be saved: {error}")
             return False
         self.cfg["_profile"] = name
+        if not all([g._store_profile(name) for g in self.guests]):
+            return False
         if hasattr(self, "session"):
             self.session.use()  # the experimenter is that of the profile
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))
@@ -485,7 +515,7 @@ class BaseWindow(QtWidgets.QMainWindow):
     def may_close(self, recording_asked=False) -> bool:
         """Ask what has to be asked before closing. False: stay open."""
         touring = getattr(getattr(self.engine, "tour", None), "busy", "")  # on the way between two recordings
-        if (self.engine.state == "recording" or touring) and not recording_asked:
+        if (any(w.engine.state == "recording" for w in self.windows) or touring) and not recording_asked:
             if QtWidgets.QMessageBox.question(self, "Recording", "A recording is running. Stop it and quit?") != \
                     QtWidgets.QMessageBox.StandardButton.Yes:
                 return False
@@ -519,8 +549,9 @@ class BaseWindow(QtWidgets.QMainWindow):
             if self.ending or not (self._may_close or self.may_close()):
                 ev.ignore()
                 return
-            shut_down([self])
+            shut_down(self.windows)
         ev.accept()
+        self.open_windows.difference_update(self.guests)
         if self in self.open_windows:
             self.open_windows.discard(self)
             self.closed.emit()

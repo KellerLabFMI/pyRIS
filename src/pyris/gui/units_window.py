@@ -290,7 +290,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         old.deleteLater()
         profile = old.next_profile if old.next_profile is not None else old.cfg.get("_profile", "")
         self._open_or_plain(name, profile)
-        start_up([self.wins[name]], self)
+        start_up(self.wins[name].windows, self)
 
     def _open_or_plain(self, name: str, profile: str) -> None:
         try:
@@ -538,7 +538,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         if self._closing or any(w.ending for w in self.wins.values()):  # one is being closed for another profile
             ev.setAccepted(self._closed_all)
             return
-        recording = [n for n, w in self.wins.items() if w.engine.state == "recording"]
+        recording = [n for n, w in self.wins.items() if any(x.engine.state == "recording" for x in w.windows)]
         if recording and QtWidgets.QMessageBox.question(
                 self, "Recording", f"Setup {', '.join(recording)}: recording. Stop and quit?") != \
                 QtWidgets.QMessageBox.StandardButton.Yes:
@@ -553,7 +553,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
             return
         self._closing = True
         self.timer.stop()
-        shut_down(list(self.wins.values()), self)
+        shut_down([x for w in self.wins.values() for x in w.windows], self)
         for w in self.wins.values():
             w.close()
         self._closed_all = True
@@ -572,6 +572,6 @@ def start(app, rig, simulate: bool, steps) -> int:
     win = UnitsWindow(rig, simulate)
     steps("windows made, processes of the devices started")
     win.show()
-    start_up(win.wins.values(), win)
+    start_up([x for w in win.wins.values() for x in w.windows], win)
     opened(win, steps)
     return app.exec()

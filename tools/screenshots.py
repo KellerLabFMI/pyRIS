@@ -962,10 +962,11 @@ def ephys_electrodes(shots: Path) -> None:
     cfg.update(_simulate=True, save_folder=str(WORK / "eeg"), records_folder=str(WORK / "eeg_records"),
                test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "rig2-eeg" / "rig.yaml"))
     cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
+    (WORK / "rig2-eeg").mkdir(parents=True, exist_ok=True)
     w = EphysWindow(EphysEngine(cfg))
     w.show()
     try:
-        until(lambda: w.engine.listening, "the electrodes")
+        until(lambda: w.engine.listening and w.source.measure_btn.isEnabled(), "the electrodes")
         w.source.measure_btn.click()
         until(lambda: w.engine.impedances and w.engine.state == "recording", "the recording")
         pump(5.5)
@@ -974,6 +975,24 @@ def ephys_electrodes(shots: Path) -> None:
         w._may_close = True
         w.close()
         w.deleteLater()
+
+
+def ephys_page(shots: Path) -> None:
+    """The page ePhys of the widefield program, with names in the list of pages, while both record."""
+    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-eeg": "imaging"}))
+    guest, = p.w.guests
+    try:
+        p.w.page_list.show_names(True)
+        until(lambda: guest.engine.listening, "the electrodes")
+        p.w.duration.setValue(12)
+        p.w._record(asked=True)
+        until(lambda: guest.engine.state == "recording", "the recording")
+        p.page("ePhys", 5.5)
+        p.shot("ephys_page")
+        p.idle()
+        until(lambda: guest.engine.state == "live", "the end of the recording of the electrodes")
+    finally:
+        p.close()
 
 
 def playback_ephys(shots: Path) -> None:
@@ -1255,7 +1274,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, stim, ephys, ephys_electrodes, ephys_dbs, playback_ephys, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
+WINDOWS = {f.__name__: f for f in (auxrec, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
                                    twophoton_power, twophoton_psf,
                                    twophoton_scan_head, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)

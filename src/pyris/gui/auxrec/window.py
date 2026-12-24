@@ -22,11 +22,10 @@ from ..detach import seen
 from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
-from ..stim_page import StimPage
 from .channels_page import ChannelsPage
 
-PAGES = ("Record", "Stim", "Channels", "Log", "Settings")
-PAGE_ICONS = ("time-series", "lightning", "channels", "log", "gear")
+PAGES = ("Record", "Stim", "ePhys", "Channels", "Log", "Settings")
+PAGE_ICONS = ("time-series", "lightning", "ephys", "channels", "log", "gear")
 
 
 def sections(cfg: dict) -> list[tuple]:
@@ -61,6 +60,7 @@ def sections(cfg: dict) -> list[tuple]:
 
 
 class AuxRecWindow(BaseWindow):
+    HERE = "aux"
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     DRAWN_S = 0.1
 
@@ -84,8 +84,8 @@ class AuxRecWindow(BaseWindow):
         row.addWidget(side)
         row.addWidget(self._build_signals(), 1)
         self.log = LogPanel(engine)
-        self.stim = StimPage(engine)
-        for w in (page, self.stim, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+        self.stim = self.ephys.stim_page()
+        for w in (page, self.stim, self.ephys, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())

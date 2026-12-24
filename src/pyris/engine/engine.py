@@ -42,7 +42,7 @@ from .waveforms import ExposureClocked, Generator, OutputLines, calibration_gene
 from .workers import Preview, board_worker, camera_worker
 
 
-@commands(but=("poll", "latest_frame", "params", "plan", "roi_from_drawing", "expand_opto", "channel_list",
+@commands(but=("poll", "read_leader", "latest_frame", "params", "plan", "roi_from_drawing", "expand_opto", "channel_list",
                "channels_by_camera", "still_needs", "finished_files", "outputs", "shutters", "light_state", "wait_ready",
                "wait_idle"))
 class Engine(StartsUp):
@@ -721,12 +721,19 @@ class Engine(StartsUp):
             if not stackid.in_time(folder.is_dir):
                 raise RuntimeError(f"The folder with the stack IDs cannot be reached: {folder}")
 
-    def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
-        file = resolve_path(cfg, cfg["current_stack_id_file"])
+    def _follower_file(self, cfg) -> Path:
+        """Where those who record along read the stack ID."""
         if self.simulated:  # an auxiliary program on a real setup must not see it
-            file = records_folder(cfg) / "current_stackid_test.json"
+            return records_folder(cfg) / "current_stackid_test.json"
+        return resolve_path(cfg, cfg["current_stack_id_file"])
+
+    def read_leader(self) -> dict | None:
+        """What a program that records along reads, see stackid.read_current."""
+        return stackid.read_current(self._follower_file(self.cfg))
+
+    def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
         try:
-            stackid.write_current(file, recording, rig_name(cfg), stack_ids)
+            stackid.write_current(self._follower_file(cfg), recording, rig_name(cfg), stack_ids)
         except OSError as error:  # the recording does not depend on it
             self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
 

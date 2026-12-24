@@ -59,6 +59,11 @@ class StimControl:
         self._find_modules()
 
     # ------------------------------------------------------------------ what there is
+    @property
+    def parts(self) -> list:
+        """See joined.py."""
+        return [self]
+
     def keys(self) -> list[str]:
         """The modules of this setup. All but opto can be moved to any setup."""
         return [k for k, m in self.modules.items() if (k != "opto" or has_opto(self.cfg)) and (m.everywhere or k in self.cfg["stim_lines"])
