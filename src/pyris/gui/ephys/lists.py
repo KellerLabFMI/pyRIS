@@ -301,7 +301,7 @@ class RuleList(_List):
             self._refused = ""
         kind_, words = ("error", self._refused) if self._refused else \
             ("error", f"{latency_ms(self.cfg):g} ms are not reached, the answers come within {d.missed:.1f} ms. See the log") if on and d.missed is not None else \
-            ("active", f"{WORDS[d.level]} during recordings, to reach this. Closed loop off and on: with the full view again") if on and d.level else ("", "")
+            ("active", f"{WORDS[d.level]}, so that this is reached. Switch the closed loop off and on for the full view") if on and d.level else ("", "")
         self.ask_note.set(kind_, words)
         self.ask_note.setVisible(bool(words))
 
