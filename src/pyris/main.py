@@ -57,6 +57,7 @@ def main(argv=None) -> int:
     apply_style(app)  # the only place where the look is set
     apply_plot_style()
     Actions(app)
+    from .gui import iris
     from .gui.base_window import free_memory_between_events, tell_unexpected_errors
     from .gui.profile_dialog import ProfileDialog
     from .gui.startup_panel import start_up
@@ -71,6 +72,7 @@ def main(argv=None) -> int:
             profiles.load(name, path)
         except ValueError as error:
             p.error(str(error))
+    iris.play()
     if name is None:
         dialog = ProfileDialog(path, rigs=offered, simulate=simulate)
         if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
@@ -83,7 +85,10 @@ def main(argv=None) -> int:
     journal.write("INFO", f"Setup {path}, profile {name or 'none'}" + (", simulated" if simulate else ""))
     if known and known[path.parent.name].units:
         from .gui.units_window import start
-        return start(app, known[path.parent.name], simulate)
+        code = start(app, known[path.parent.name], simulate)
+        if code == 0:
+            iris.play(closing=True)
+        return code
     engine_name = known[path.parent.name].engine if known else load_config(path)["rig"].get("engine", "widefield")
     Engine, Window = rigs.load_class(engine_name), rigs.load_class(engine_name, window=True)
     while True:
@@ -96,6 +101,7 @@ def main(argv=None) -> int:
         start_up([win])
         code = app.exec()
         if win.next_profile is None:
+            iris.play(closing=True)  # after the shutdown checklist has been closed, so that it hides nothing
             return code
         name = win.next_profile  # another profile was chosen: the engine has closed, start it with that one
         win.deleteLater()
