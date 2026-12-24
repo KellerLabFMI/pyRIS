@@ -110,3 +110,18 @@ date,pull request,commit,fixed version,measurement,unit,before,now,fixed
 2026-12-24,194,0e1c583,e7ebe2e,write 200 frames .bin,ms,28.71,29.98,31.24
 2026-12-24,194,0e1c583,e7ebe2e,"Playback, 20 frames",ms,16.6,15.2,16.19
 2026-12-24,194,0e1c583,e7ebe2e,"Playback, trace of a ROI",ms,2.254,2.299,2.288
+2026-12-24,190,372044f,e7ebe2e,open rig1-wf-2c,s,1.026,0.9409,0.9113
+2026-12-24,190,372044f,e7ebe2e,live images rig1-wf-2c,ms,10.48,10.13,10.73
+2026-12-24,190,372044f,e7ebe2e,memory rig1-wf-2c,MB,208.7,209.2,204.1
+2026-12-24,190,372044f,e7ebe2e,open rig2-2p,s,1.332,1.373,1.259
+2026-12-24,190,372044f,e7ebe2e,live images rig2-2p,ms,10.16,10.66,10.54
+2026-12-24,190,372044f,e7ebe2e,memory rig2-2p,MB,276.8,276.8,272.1
+2026-12-24,190,372044f,e7ebe2e,start to logo,s,0.2069,0.1992,0.3392
+2026-12-24,190,372044f,e7ebe2e,start to choice of user,s,1.57,1.555,1.719
+2026-12-24,190,372044f,e7ebe2e,start to window,s,2.198,2.18,2.308
+2026-12-24,190,372044f,e7ebe2e,open rig1-wf-1c-4x,s,2.729,2.9,2.577
+2026-12-24,190,372044f,e7ebe2e,"Find reference, one image",ms,459.5,466,462.6
+2026-12-24,190,372044f,e7ebe2e,write 100 frames .wid,ms,55.01,55.45,52.29
+2026-12-24,190,372044f,e7ebe2e,write 200 frames .bin,ms,31.66,31.58,31.59
+2026-12-24,190,372044f,e7ebe2e,"Playback, 20 frames",ms,27.04,21.3,23.11
+2026-12-24,190,372044f,e7ebe2e,"Playback, trace of a ROI",ms,1.677,1.618,1.644
