@@ -151,11 +151,11 @@ def test_locations_without_a_mouse_have_images_too(twophoton_window):  # noqa: F
 
 
 def test_order_of_the_laser_panel(twophoton_window):  # noqa: F811
-    """The power is on top; below it the shutter, and the wavelength to its right."""
+    """The wavelength, to its right the power, and the shutter below them; all sliders are one column."""
     from PySide6 import QtCore, QtWidgets
     p = twophoton_window.laser
     twophoton_window.show()
     QtWidgets.QApplication.processEvents()
-    power, shutter, nm = (w.mapTo(p, QtCore.QPoint(0, 0)) for w in (p.power, p.shutter, p.nm))
-    assert power.y() < shutter.y() and shutter.x() + p.shutter.width() <= nm.x()
-    assert p.shutter.width() == p.pmts[0][0].width()
+    power, shutter, nm, gain = (w.mapTo(p, QtCore.QPoint(0, 0)) for w in (p.power, p.shutter, p.nm, p.pmts[0][1]))
+    assert nm.x() + p.nm.width() <= power.x() == gain.x() and nm.y() < shutter.y() and power.y() < shutter.y()
+    assert p.shutter.width() == p.nm.width() == p.pmts[0][0].width()

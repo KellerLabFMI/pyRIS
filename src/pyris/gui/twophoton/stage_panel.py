@@ -14,7 +14,7 @@ from labstyle import SIZE, icon
 
 from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.stage import ABOVE, BELOW, StageMap, depth
-from .. import tables, theme
+from .. import theme
 from ..image_panel import view_flip
 
 NAMES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
