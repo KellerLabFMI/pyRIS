@@ -20,6 +20,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
 from ..engine.files import drive_use, recording_folders
+from ..engine.optics import wavelength_color
 from ..engine.timing import MODES, Roi, diagram, full_roi
 from .base_window import BaseWindow
 from .detach import mark, seen
@@ -38,7 +39,6 @@ CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "sing
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
-LED_COLORS = theme.SET2
 PAGE_ICONS = ("camera", "play", "lightning", "crosshair", "prism", "clipboard", "plug", "gear")
 PAGES = ("Acquire", "Playback", "Opto stimulation", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
@@ -750,7 +750,8 @@ class MainWindow(BaseWindow):
             self.diag.addItem(label)
             y += 1
         for led, spans in d["leds"].items():
-            color = LED_COLORS[led % len(LED_COLORS)]
+            nm = self.cfg["leds"][led].get("center_nm")
+            color = wavelength_color(nm) if nm else t.text2
             for a, b in spans:
                 r = QtWidgets.QGraphicsRectItem(a, y + 0.1, b - a, 0.6)
                 r.setBrush(pg.mkBrush(color))

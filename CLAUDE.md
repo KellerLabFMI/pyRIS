@@ -15,6 +15,8 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
   (an unchanged copy, never edited here); no colour codes, fonts or `setStyleSheet` in `src/pyris/gui/`.
   Red means error, data at risk or a destructive action, nothing else. Go through the guidelines checklist
   before calling GUI work finished.
+- Whatever stands for a wavelength (LED, laser, filter, dye) is drawn in the colour of that wavelength: `wavelength_color(nm)` in
+  `engine/optics.py`, no second function and no plot colours for it.
 
 - `src/pyris/engine/` has no Qt imports (tested). The GUI only shows engine data and sends commands.
 - The board is the only clock. Never time triggers, LEDs or laser pulses with sleeps or Qt timers. Exception: a camera without a trigger input
