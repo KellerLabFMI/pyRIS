@@ -107,6 +107,35 @@ class _DrawBox(pg.ViewBox):
         self.addItem(self._outline, ignoreBounds=True)
 
 
+def _countable(image) -> bool:
+    return image.dtype.kind in "iu" and image.dtype.itemsize <= 2 and image.size > 0
+
+
+def _counts(image) -> tuple[int, np.ndarray]:
+    """The lowest value of a _countable image, and how many pixels have it, the next one, and so on."""
+    v = image.ravel().astype(np.intp)
+    low = int(v.min())
+    return low, np.bincount(v - low)
+
+
+def limits_of(image, shares) -> tuple[float, float]:
+    """np.percentile(image, shares), which would sort the values: whole numbers are only counted."""
+    if not _countable(image):
+        return tuple(map(float, np.percentile(image, shares)))
+    low, counts = _counts(image)
+    up_to = np.cumsum(counts)
+
+    def nth(k):
+        return low + int(np.searchsorted(up_to, k, side="right"))
+    out = []
+    for share in shares:
+        at = share / 100 * (image.size - 1)
+        k = int(at)
+        a = nth(k)
+        out.append(float(a + (nth(min(k + 1, image.size - 1)) - a) * (at - k)))
+    return tuple(out)
+
+
 def part_of(roi, sensor):
     """roi as a tuple, or None when it is the whole sensor (or not known)."""
     return None if roi is None or tuple(roi) == (0, 0, *sensor) else tuple(roi)
@@ -289,8 +318,14 @@ class _LutItem(pg.HistogramLUTItem):
         first, width, n = self._bins
         v = item.image
         step = max(1, int(np.sqrt(v.size / 100_000)))
-        at = np.floor((v[::step, ::step].astype(np.float32) - first) / width).ravel()
-        h = np.bincount(at[(at >= 0) & (at < n)].astype(np.intp), minlength=n).astype(float)
+        v = v[::step, ::step]
+        if _countable(v) and isinstance(width, int):
+            low, pixels = _counts(v)
+            at = (np.arange(len(pixels)) + low - int(first)) // width
+        else:
+            at, pixels = np.floor((v.astype(np.float32) - first) / width).ravel(), None
+        inside = (at >= 0) & (at < n)
+        h = np.bincount(at[inside].astype(np.intp), None if pixels is None else pixels[inside], minlength=n).astype(float)
         self._new = h / max(h.max(), 1)
         if self._heights is None:
             self.blend(np.inf)
@@ -811,8 +846,8 @@ class ImagePanel(QtWidgets.QWidget):
 
     def _aim_at(self, frame):
         """Auto contrast: where the limits should go for this frame."""
-        lo, hi = np.percentile(frame[::4, ::4], (0.5, 99.8))
-        lo, hi = float(lo), float(max(hi, lo + self._scale.gap))
+        lo, hi = limits_of(frame[::4, ::4], (0.5, 99.8))
+        hi = max(hi, lo + self._scale.gap)
         if self._follower.aim is None:
             self._follower.start(lo, hi)
             self._set_levels(lo, hi)
