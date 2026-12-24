@@ -388,7 +388,7 @@ class AuxRecEngine(StartsUp):
             f.problems.append("the signal was high already when listening started")
         elif (short := round(float(self.cfg["recorder"]["pre_s"]) * rate) - (part.rise - part.first)) > 0:
             f.problems.append(f"{short} samples fewer before the signal than set: listening had only just started")
-        self._check_disk()
+        threading.Thread(target=self._check_disk, name="free space", daemon=True).start()  # only a message: the samples must not wait for it
         name = f"aux_{f.started:%Y%m%d_%H%M%S}"
         n = 1
         while f.writer is None and not f.failed:

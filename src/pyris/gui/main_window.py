@@ -8,7 +8,6 @@ The look comes from labstyle (see theme.py); this file has no colours, fonts or 
 from __future__ import annotations
 
 import copy
-import shutil
 import time
 from collections import deque
 from dataclasses import replace
@@ -25,7 +24,7 @@ from ..engine.timing import MODES, Roi, diagram, full_roi
 from .base_window import BaseWindow
 from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
-from ..engine.files import FolderWatch
+from ..engine.files import SPACE, FolderWatch
 from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
@@ -1128,12 +1127,8 @@ class MainWindow(BaseWindow):
         """Free space, for each drive when the cameras save to different drives."""
         free = {}
         for folder in recording_folders(self.cfg):
-            while not folder.exists() and folder != folder.parent:
-                folder = folder.parent  # is made when the recording starts
-            try:
-                free[folder.drive or str(folder)] = shutil.disk_usage(folder).free
-            except OSError:
-                free[folder.drive or str(folder)] = None
+            there, left, _ = SPACE.of(folder)
+            free[there.drive or str(there)] = left
         texts = {d: "–" if v is None else f"{v / 1e9:,.0f} GB" for d, v in free.items()}
         return next(iter(texts.values())) if len(texts) == 1 else "  ".join(f"{d} {t}" for d, t in texts.items())
 

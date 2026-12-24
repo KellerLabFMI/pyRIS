@@ -31,7 +31,6 @@ import copy
 import json
 import multiprocessing as mp
 import queue
-import shutil
 import socket
 import threading
 import time
@@ -45,7 +44,7 @@ from ... import drivers
 from .. import journal, savefile, stackid
 from ..auxrec.follower import Follower
 from ..config import resolve_path, rig_name, save_session
-from ..files import check_folders, record_folder, records_folder
+from ..files import SPACE, check_folders, record_folder, records_folder
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
 from ..shutdown import Checklist, NotUsed, end_process, wait_for
@@ -972,12 +971,13 @@ class EphysEngine(StartsUp):
 
     def _check_disk(self) -> None:
         self._disk_at = time.monotonic()
-        try:
-            free = shutil.disk_usage(self._saves_to).free
-        except OSError as error:
-            self._msg(f"The save folder cannot be reached: {error}", "ERROR")
-            return
-        if free < float(self.cfg["min_free_disk_gb"]) * 1e9:
+        free = SPACE.of(self._saves_to)[1]
+        if free is None:
+            told = f"The save folder {self._saves_to} cannot be reached. The samples wait in memory."
+            if told != self._disk_told:
+                self._msg(told, "ERROR")
+            self._disk_told = told
+        elif free < float(self.cfg["min_free_disk_gb"]) * 1e9:
             told = f"Only {free / 1e9:.0f} GB are free in {self._saves_to}." if free > 2e9 else f"Less than 2 GB are free in {self._saves_to}."
             if told != self._disk_told:
                 self._msg(told, "ERROR")

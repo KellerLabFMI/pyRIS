@@ -135,3 +135,39 @@ def test_two_recorders_in_one_folder_lose_nothing(recorder, tmp_path):
     assert len(set(bases)) == len(bases)
     for b in bases:
         assert (tmp_path / "data" / f"{b}.lvd").stat().st_size and (tmp_path / "data" / f"{b}.ach").stat().st_size
+
+
+def test_a_file_server_that_hangs_does_not_hold_the_window(tmp_path, monkeypatch):
+    """The thread of the window also looks after the recording that runs."""
+    answer, usage = threading.Event(), files.shutil.disk_usage
+    monkeypatch.setattr(files.shutil, "disk_usage", lambda folder: (answer.wait(30), usage(folder))[1])
+    space = files.DriveSpace()
+    start = time.monotonic()
+    for _ in range(50):
+        assert space.of(tmp_path)[1] is None
+    assert time.monotonic() - start < 2
+    answer.set()
+    until(lambda: space.of(tmp_path)[1])
+    monkeypatch.setattr(space, "FRESH_S", 0.0)  # and what is known is given at once, also if it hangs later
+    answer.clear()
+    start = time.monotonic()
+    for _ in range(50):
+        assert space.of(tmp_path)[1]
+    assert time.monotonic() - start < 2
+    answer.set()
+
+
+def test_other_recordings_are_looked_after_while_a_folder_is_tried(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(files, "_try_writing", lambda folder: time.sleep(0.5))
+    assert check_disks([(tmp_path, 0)], 0, meanwhile=lambda: calls.append(time.monotonic())) is None
+    assert len(calls) > 5 and max(b - a for a, b in zip(calls, calls[1:])) < 0.3
+
+
+def test_the_recorder_writes_on_while_the_free_space_is_not_known(recorder, tmp_path, monkeypatch):
+    e, answer = recorder(), threading.Event()
+    e.listen()
+    monkeypatch.setattr(e, "_check_disk", lambda: answer.wait(30))
+    until(lambda: e.recordings)
+    assert not e.recordings[0]["problems"]
+    answer.set()

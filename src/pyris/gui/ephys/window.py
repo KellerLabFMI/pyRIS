@@ -6,7 +6,6 @@ It listens as soon as the board is there. Recordings are started by the start tr
 
 from __future__ import annotations
 
-import shutil
 import time
 
 from PySide6 import QtCore, QtWidgets
@@ -17,7 +16,7 @@ from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN
 from ...engine.config import START_OUT
 from ...engine.ephys.settings import check, kind
-from ...engine.files import FolderWatch
+from ...engine.files import SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
 from .. import theme
 from ..base_window import BaseWindow
@@ -477,13 +476,8 @@ class EphysWindow(BaseWindow):
         self.leader_state.set(*e.leader_state())
         self.f_board.setText(e.label or "–")
         self.f_rate.setText(f"{e.rate:,.0f} Hz")
-        folder = e.folder()
-        while not folder.exists() and folder != folder.parent:
-            folder = folder.parent
-        try:
-            self.f_disk.setText(f"{shutil.disk_usage(folder).free / 1e9:,.0f} GB")
-        except OSError:
-            self.f_disk.setText("–")
+        free = SPACE.of(e.folder())[1]
+        self.f_disk.setText("–" if free is None else f"{free / 1e9:,.0f} GB")
         if self.host:
             self.folder_edit.setPlaceholderText(f"As the program: {self.engine.host.folder(self.engine.source)}")
         if e.folder_text().strip():
