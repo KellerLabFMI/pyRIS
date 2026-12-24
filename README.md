@@ -59,6 +59,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | rig2-2p-vrcontrol | VR controller beside rig2-2p | [list](rigs/rig2-2p-vrcontrol/TODO.md) |
 | rig2-wf-1c-vrcontrol | VR controller beside rig2-wf-1c | [list](rigs/rig2-wf-1c-vrcontrol/TODO.md) |
 | rig1-wf-2c-vrcontrol | VR controller beside rig1-wf-2c | [list](rigs/rig1-wf-2c-vrcontrol/TODO.md) |
+| rig1-wf-1c-4x-vrcontrol | four VR controllers, one for each setup of rig1-wf-1c-4x | [list](rigs/rig1-wf-1c-4x-vrcontrol/TODO.md) |
 | rig1-wf-optostim-vrcontrol | VR controller beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
 | rig8-fiber | fiber photometry | [list](rigs/rig8-fiber/TODO.md) |
 | rig1-wf-optostim-photometry | fibre photometry with a detector, beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-photometry/TODO.md) |

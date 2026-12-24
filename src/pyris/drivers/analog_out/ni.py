@@ -91,6 +91,10 @@ class NiOutputs(Outputs):
         rows = [i for i, s in enumerate(self.PLAYED) if self.line(s)]
         if not rows or not self.line("playback_trigger"):
             raise RuntimeError("playback needs its outputs and its trigger input (outputs.playback_trigger).")
+        there = self._board(self.line("playback_trigger"))
+        if away := [self.line(self.PLAYED[i]) for i in rows if self._board(self.line(self.PLAYED[i])) != there]:
+            raise RuntimeError(f"{', '.join(away)} is not on the board of the playback's trigger ({there}), so it cannot start with it. "
+                               "Leave this output empty, or wire the trigger to its board.")
         data = np.ascontiguousarray(data[rows])
         self._play = task = self._task([self.PLAYED[i] for i in rows])
         first = data[:, 0].tolist()

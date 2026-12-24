@@ -113,7 +113,9 @@ def check(cfg: dict, simulated: bool = False) -> None:
         raise ValueError("There is no light.")
     for what, words in (("name", "name"), ("output", "output"), ("channel", "recorded copy")):
         values = [str(light.get(what) or "").strip().lower() for light in lights]
-        if "" in values:
+        if what == "output" and simulated:  # an output that nobody has entered yet does not matter
+            values = [v for v in values if v]
+        elif "" in values:
             raise ValueError(f"A light has no {words}.")
         if len(set(values)) < len(values):
             raise ValueError(f"Two lights have the same {words}.")

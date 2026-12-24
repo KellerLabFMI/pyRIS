@@ -125,6 +125,9 @@ def unit_problems(cfgs: dict) -> list[str]:
     notice that two of them mean the same camera or the same board."""
     from .drivers import is_simulated
     from .engine.config import installed_cameras
+    if any("analog_out" in cfg["hardware"] for cfg in cfgs.values()):
+        from .engine.vrcontrol.settings import shared_by_units
+        return shared_by_units(cfgs)
     out, cameras, boards = [], {}, {}
     for name, cfg in cfgs.items():
         if not is_simulated(cfg, "camera"):

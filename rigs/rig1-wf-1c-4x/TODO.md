@@ -19,10 +19,8 @@ until March 2026 its name was GK_RIG02_WID.ini). Boards and LED lines are entere
 
 To do:
 
-- [ ] **VR controller of the four setups.** Each has a rotary encoder at its ball: Dev1/ai0, Dev3/ai0, Dev5/ai0, Dev7/ai0 for A to D (`rms.AI_rotary_decoder`).
-      pyRIS has the driver (`devices/rotary-encoder.yaml`), but its VR controller runs only one setup at a time, and these need four. Until then LabVIEW does
-      it. The outputs are in the table above: perturbation and visual flow on ao0 and ao1 of the first board, running and running in playback on ao0
-      and ao1 of the second; speed gain 1, mean interval 15 s
+- [ ] **VR controllers of the four setups:** [rig1-wf-1c-4x-vrcontrol](../rig1-wf-1c-4x-vrcontrol/TODO.md), one window with four independent controllers.
+      Until its list is done LabVIEW does it
 - [ ] **The camera runs without a trigger input** (told on 24 December 2026), so it runs at its own rate (`board.frames_started_by: camera`). The
       LED stays on during a recording, so nothing has to come back from the camera. Then only the computer's clock says when a frame was made. If
       the frames must be aligned to other signals: exposure output of the camera to a PFI input, entered as `board.camera_exposure_in`.

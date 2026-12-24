@@ -37,7 +37,7 @@ FEEDBACK = ("running", "visual_flow", "rotation", "perturbation")
 SHOWN = FEEDBACK
 
 
-@commands(but=("wait_ready", "latest"))
+@commands(but=("wait_ready", "latest", "rows_since"))
 class VRControlEngine(StartsUp):
     WAIT_S = 0.004  # for the ball; a perturbation starts and ends at most this late while the ball is at rest
     SHOW_HZ = 100
@@ -45,6 +45,20 @@ class VRControlEngine(StartsUp):
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
+        self._begin_values()
+        self._halt = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._told = None
+        self._told_error = ""  # why the recorder does not get the settings
+        self._not_zero = ""  # why the outputs may not be at 0 V
+        self._end = threading.Event()
+        self._teller = threading.Thread(target=self._tell_loop, name="settings for the recorder", daemon=True)
+        self._opener = threading.Thread(target=self._open, name="open devices", daemon=True)
+        self._opener.start()
+        self._teller.start()
+
+    def _begin_values(self) -> None:
+        """What the window reads."""
         self.log: list[tuple] = []
         self.ball = self.outputs = None
         self.ball_label = self.outputs_label = ""
@@ -63,16 +77,6 @@ class VRControlEngine(StartsUp):
         self._lock = threading.Lock()
         self._ring = np.full((round(self.SHOW_HZ * self.SHOWN_S), 1 + len(SHOWN)), np.nan)
         self._at = 0
-        self._halt = threading.Event()
-        self._thread: threading.Thread | None = None
-        self._told = None
-        self._told_error = ""  # why the recorder does not get the settings
-        self._not_zero = ""  # why the outputs may not be at 0 V
-        self._end = threading.Event()
-        self._teller = threading.Thread(target=self._tell_loop, name="settings for the recorder", daemon=True)
-        self._opener = threading.Thread(target=self._open, name="open devices", daemon=True)
-        self._opener.start()
-        self._teller.start()
 
     # ------------------------------------------------------------------ state
     @property
@@ -393,6 +397,12 @@ class VRControlEngine(StartsUp):
             v = self._ring[(self._at - n + np.arange(n)) % len(self._ring)]
         v = v[v[:, 0] >= now - seconds]
         return v[:, 0] - now, v[:, 1:]
+
+    def rows_since(self, at: int) -> tuple[int, np.ndarray]:
+        """(where to go on next time, what _show() has added since `at`)"""
+        with self._lock:
+            n = min(self._at - at, len(self._ring))
+            return self._at, self._ring[(self._at - n + np.arange(n)) % len(self._ring)]
 
     # ------------------------------------------------------------------ settings for the auxiliary recorder
     def _tell_loop(self):

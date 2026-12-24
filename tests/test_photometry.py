@@ -122,6 +122,15 @@ def test_settings_that_cannot_work_are_refused(change, words):
         check(cfg)
 
 
+def test_an_output_that_is_not_entered_is_refused_for_real_lights_only():
+    cfg = copy.deepcopy(PHOTOMETRY)
+    for light in cfg["lights"]:
+        light["output"] = ""
+    check(cfg, simulated=True)
+    with pytest.raises(ValueError, match="no output"):
+        check(cfg)
+
+
 # ------------------------------------------------------------------ engine
 def test_a_recording_has_the_raw_signals_and_one_trace_for_each_light(run, tmp_path):
     e = run()

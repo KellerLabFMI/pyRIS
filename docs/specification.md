@@ -1193,5 +1193,10 @@ ported; its sensor is (`drivers/ball/rotary_encoder.py`).
 - **One board, two programs**: each has its own tasks and closes only those. The device is never reset.
 - **Delay**: one thread reads the sensor and sets the outputs, in the program of the window. Measured on a cloud computer with a simulated
   sensor at 1 kHz: with the window open 99 % of the rounds took less than 5 ms, single ones 12 to 29 ms. If this shows on the setup, the
-  loop needs a process of its own.
+  loop needs a process of its own, which `process.py` gives.
+- **Several setups on one computer** (`rig1-wf-1c-4x-vrcontrol`, `gui/vrcontrol/units_window.py`): each engine runs in a process of its own
+  (`process.py`), and the window has a stand-in for it with the same commands and values. Commands and changed settings go through a pipe, the
+  values for the display come back 30 times a second. A process that has ended is told with an error on its page and is started again with
+  Connect all; the others do not notice. If the program of the window is gone, each process sets its outputs to 0 V and ends.
+  `settings.shared_by_units` refuses two setups with the same board, sensor or file.
 - Not run with a real sensor or board: `rigs/rig4-vrcontrol/TODO.md`.
