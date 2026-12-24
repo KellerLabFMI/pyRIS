@@ -7,13 +7,14 @@ for Playback more. The newest merge is at the top.
 Written by `tools/speed_note.py` after each merge. All values, also against the version just before: [history.csv](history.csv). Times
 of different merges cannot be compared, because each was measured on another computer.
 
-| Merged | Pull request | Fixed version | open rig1-wf-2c | live images rig1-wf-2c | memory rig1-wf-2c | open rig2-2p | live images rig2-2p | memory rig2-2p | open rig1-wf-1c-4x | Find reference, one image | write 100 frames .wid | write 200 frames .bin | Playback, 20 frames | Playback, trace of a ROI |
-|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2026-12-24 | #177 | e7ebe2e | +12 % | +1 % | +2 % | +19 % | +1 % | +1 % | -2 % | -2 % | -6 % | +10 % | +19 % | +4 % |
-| 2026-12-24 | #180 | e7ebe2e | +4 % | +3 % | +2 % | +2 % | -0 % | +1 % | +4 % | -1 % | -1 % | -1 % | +8 % | -0 % |
-| 2026-12-24 | #156 | e7ebe2e | +1 % | -1 % | +2 % | +2 % | +0 % | +1 % | +2 % | -1 % | +1 % | +1 % | -4 % | +20 % |
-| 2026-12-24 | #150 | e7ebe2e | +1 % | -1 % | +1 % | +1 % | -2 % | +1 % | +0 % | -1 % | +2 % | -1 % | +2 % | +1 % |
-| 2026-12-24 | #117 | – | – | – | – | – | – | – | – | – | – | – | – | – |
-| 2026-12-24 | #129 | – | – | – | – | – | – | – | – | – | – | – | – | – |
-| 2026-12-24 | #112 | – | – | – | – | – | – | – | – | – | – | – | – | – |
-| 2026-12-24 | #106 | e7ebe2e | +3 % | +1 % | +1 % | +0 % | -1 % | +1 % | +2 % | +1 % | +1 % | +2 % | -1 % | +0 % |
+| Merged | Pull request | Fixed version | open rig1-wf-2c | live images rig1-wf-2c | memory rig1-wf-2c | open rig2-2p | live images rig2-2p | memory rig2-2p | start to logo | start to choice of user | start to window | open rig1-wf-1c-4x | Find reference, one image | write 100 frames .wid | write 200 frames .bin | Playback, 20 frames | Playback, trace of a ROI |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-24 | #194 | e7ebe2e | +9 % | -0 % | +2 % | +9 % | +6 % | +1 % | -43 % | -12 % | -3 % | +7 % | +1 % | -3 % | -4 % | -6 % | +0 % |
+| 2026-12-24 | #177 | e7ebe2e | +12 % | +1 % | +2 % | +19 % | +1 % | +1 % | – | – | – | -2 % | -2 % | -6 % | +10 % | +19 % | +4 % |
+| 2026-12-24 | #180 | e7ebe2e | +4 % | +3 % | +2 % | +2 % | -0 % | +1 % | – | – | – | +4 % | -1 % | -1 % | -1 % | +8 % | -0 % |
+| 2026-12-24 | #156 | e7ebe2e | +1 % | -1 % | +2 % | +2 % | +0 % | +1 % | – | – | – | +2 % | -1 % | +1 % | +1 % | -4 % | +20 % |
+| 2026-12-24 | #150 | e7ebe2e | +1 % | -1 % | +1 % | +1 % | -2 % | +1 % | – | – | – | +0 % | -1 % | +2 % | -1 % | +2 % | +1 % |
+| 2026-12-24 | #117 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| 2026-12-24 | #129 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| 2026-12-24 | #112 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| 2026-12-24 | #106 | e7ebe2e | +3 % | +1 % | +1 % | +0 % | -1 % | +1 % | – | – | – | +2 % | +1 % | +1 % | +2 % | -1 % | +0 % |
