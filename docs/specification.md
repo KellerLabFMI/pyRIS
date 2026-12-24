@@ -795,6 +795,21 @@ now asked for problems 10 times a second, not for every frame.
 and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both
 setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
 
+**Two galvos** (`scan.mirrors: galvo_galvo`; no setup of the lab has them, `scan.mirror_types` refuses them on rig2-2p and rig4-2p). `ScanPlan` stays one of lines
+in both directions, so files, display, ROIs and Playback are the same. Never run on hardware.
+
+- *Clock.* The board is the clock: one sample of the outputs per pixel (`scan.pixel_waveforms`, `ni_galvos`), and a whole number of samples of
+  the inputs per pixel (`ni_analog`), both divided from the same clock of the board. The outputs wait for the start trigger of the inputs. A rate that
+  the board can only come near to is refused, because the image would drift.
+- *Waveforms.* x is even while pixels are recorded and turns with an even acceleration in `scan.turn_us`; it goes beyond the field by a quarter of the
+  turn, in pixels. y moves to the next line during the turn. The number of lines played is always even, so that the loop has no jump.
+- *Lag.* `scan.mirror_lag_us` takes the place of `digitizer.start_delay`, and `samples_per_pixel` and `sample_rate_mhz` follow from the time for a pixel
+  (`scan.set_timing`). Line offset, turn-round light of the opto laser and calibration of its scan head then work as with a resonant mirror.
+- *Shutter.* It opens once the board has given samples (`Scanner.moving`), during the first frame. The frames that began before are left out like those of
+  `dark_ms`, and the opto pulses are moved by as many lines.
+- *Opto pulses* have one sample per pixel on the clock of the outputs (`PixelPulseOutput`), without counters.
+- *Numbers in the file* are the mean of the samples of a pixel in steps of the board (16 bit), with the sign of `digitizer.polarity`.
+
 **The resonant scanner stays on.** The first scan turns it on; it goes off when the program closes, not between scans. So the animal does not
 hear when a scan starts, and the scanner is warm. A control of its own in the window is still to come.
 
