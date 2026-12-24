@@ -21,4 +21,4 @@ for (rig,user,tree),r in res.items():
     m=lambda k: round(st.median(x[k] for x in r))
     r0=[x["window"]-x["chosen"] for x in r]
     print(f"{rig} user {user:4d} {os.path.basename(tree):8s} logo {m('logo'):5d} dialog {m('dialog'):5d} chosen->window {round(st.median(r0)):5d} all {m('window'):5d} | pictures {m('pictures')} longest gap {[x['longest gap'] for x in r]} {r[-1]['gaps']}")
-for tree in trees: print(tree); print("\n".join(res["rig2-2p",0,tree][-1]["steps"]))
+for tree in trees: r=res["rig2-2p",0,tree][-1]; print(os.path.basename(tree), "paint median", st.median(r["paint"]), "max", max(r["paint"]), r["steps"])

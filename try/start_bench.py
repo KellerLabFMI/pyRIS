@@ -16,15 +16,19 @@ def run():
         self.accept(); self.result(); at("chosen"); return QtWidgets.QDialog.DialogCode.Accepted
     QtWidgets.QDialog.exec=exec_
     from pyris.engine import pace
+    own_call=pace.Steps.__call__; said=[]
+    def call(self,name,own=True):
+        own_call(self,name,own); said.append((name[:28],round((time.time()-T0)*1000)))
+    pace.Steps.__call__=call
     def end(self):
-        at("window"); out["steps"]=self._waiting[:]
+        at("window"); out["steps"]=said
         QtCore.QTimer.singleShot(0, lambda: QtWidgets.QApplication.exit(0))
     pace.Steps.end=end
     from pyris.gui import iris
     ticks=[]
     orig=iris.Iris.paintEvent
     def paint(self, ev):
-        orig(self, ev); ticks.append((time.perf_counter(), self.opening)); at("logo")
+        t0=time.perf_counter(); orig(self, ev); out.setdefault("paint",[]).append(round((time.perf_counter()-t0)*1000,1)); ticks.append((time.perf_counter(), self.opening)); at("logo")
     iris.Iris.paintEvent=paint
     play=iris.play
     def played(*a, **k):
