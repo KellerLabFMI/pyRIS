@@ -10,7 +10,7 @@ from ... import drivers
 from ..journal import commands
 from ..stim.control import StimControl
 from ..stim.modules import MODULES
-from .electrical import Electrical, with_steps
+from .electrical import MOST_V, Electrical, volts, with_steps
 
 ELECTRICAL = ("dbs", "transcranial")
 NO_LIMITS = "Enter the highest current and the highest charge that these electrodes may get (Settings, Stimulator)."
@@ -59,8 +59,21 @@ class EphysStim(StimControl):
         limits = self.cfg.get("stimulator", {})
         if key in ELECTRICAL and not self.e.simulated and None in (limits["limit_ua"], limits["limit_nc"]):
             return [NO_LIMITS]
-        module = self.modules[key]
-        return module.problems(self.settings(key), {}, self.rate())
+        out = self.modules[key].problems(self.settings(key), {}, self.rate())
+        return out or (self._too_high(key) if key in ELECTRICAL else [])
+
+    def _too_high(self, key) -> list[str]:
+        """Electrodes that need more voltage than there is, by the impedances as they were measured last."""
+        out, names = [], {c["input"]: c["name"] for c in self.cfg["channels"]}
+        for p in self.modules[key].programs(self.settings(key), self.rate()):
+            for electrode in filter(None, (p.electrode, p.back)):
+                impedance = self.e.impedances.get(names.get(electrode))
+                if impedance is None or not impedance[0] > 0:
+                    if not self.e.simulated:
+                        out.append(f"Measure the impedances first: the one of {electrode} is not known.")
+                elif (needs := volts(p, impedance, float(self.cfg["electrodes"]["impedance_hz"]))) > MOST_V:
+                    out.append(f"{electrode} needs about {needs:.3g} V for {p.current_ua:g} µA, the headstage has {MOST_V:g} V.")
+        return out
 
     def programs(self, keys) -> list:
         """All sites of these modules together, with the currents that the headstage can give. ValueError if that is not possible."""

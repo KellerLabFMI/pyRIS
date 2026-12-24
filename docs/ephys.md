@@ -88,6 +88,8 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
 - **Limits:** the highest current and the highest charge of a phase are entered in Settings, *Stimulator*. Without them a real headstage gives
   nothing. More is refused, and so is a time that is not possible: at 30 kHz a phase is a multiple of 33.3 µs. Currents go in steps that all
   electrodes of a headstage chip share, and are rounded down by at most 1 %; the page shows what is really given.
+- **Impedances first:** a real headstage gives nothing before *Measure* (panel *Impedances*) was pressed. A current is refused if the electrode would need
+  more than the 7 V of the headstage, as far as its impedance at one frequency can tell.
 - **Times:** within a train every pulse is exact to one sample of the recording. The start of a train waits for the program, some milliseconds.
 - **What was given** is read back from the stimulator, not taken from the plan: *Given* counts the pulses, and `S1-T350012_estim.csv` lists them.
 - **It is watched:** a pulse that is missing, too many or at another time ends all current. If the electrode needs more voltage than the headstage has,

@@ -27,7 +27,8 @@ two limits are entered, nothing is given.
 - [ ] 10 kΩ between an electrode and the ground, on an oscilloscope: size of both phases, direction (negative first), length, gap, frequency, bursts, trains
 - [ ] The same between the two electrodes of a pair, and nothing at an electrode that is not used
 - [ ] Eight electrodes with different frequencies at the same time: no message, `_estim.csv` as on the oscilloscope
-- [ ] 1 MΩ and 20 µA: the message that the voltage did not suffice. 10 kΩ: no message
+- [ ] *Measure* with 1 MΩ, then 20 µA: refused, because it needs about 20 V. Measured with 10 kΩ and then changed to 1 MΩ: the message that the
+      voltage did not suffice. 10 kΩ throughout: no message
 - [ ] *Stop stimulation* during a train, *Stop*, the end of the recording: no current any more
 - [ ] The two processes of pyRIS ended in the Task Manager during a train, one after the other: when does the current end?
 - [ ] The cable pulled out during a train: does it go on? If so, a note on the device: switch it off
