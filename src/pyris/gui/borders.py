@@ -58,6 +58,7 @@ class Borders(QtWidgets.QSplitter):
         self.border_name = name
         self.setChildrenCollapsible(False)
         self.setHandleWidth(SIZE["gap"])
+        self.setOpaqueResize(False)  # a line follows the mouse: a new layout of the window at each step takes up to 0.2 s
         self._usual = []  # of each widget: share of the rest, or 0; its size in px, or None for what it asks for
         self._moved = []  # of each widget, once dragged: size in px, or share (1 or less); 0: as usual
         self._put = {}  # number of the widget: px, as last seen

@@ -23,15 +23,15 @@ def _drag(b, i, by):
     at = h.rect().center()
     left = QtCore.Qt.MouseButton.LeftButton
     QTest.mousePress(h, left, pos=at)
-    # the border moves along with the mouse: the place is counted from the border as it is then
+    # a line follows the mouse; the panels change once it is let go
     to = h.mapToParent(at) + (QtCore.QPoint(by, 0) if b.orientation() == SIDE else QtCore.QPoint(0, by))
     QTest.mouseMove(h, h.mapFromParent(to))
     QTest.mouseRelease(h, left, pos=h.mapFromParent(to))
 
 
 def _places(w):
-    """Where every part is that is on the screen."""
-    return {k: (*p.mapTo(w, p.rect().topLeft()).toTuple(), p.width(), p.height()) for k, p in w.detach.keys.items() if p.isVisibleTo(w)}
+    """Where every part is on its page, of those on the screen. The bars above the page may change their height at any time."""
+    return {k: (*p.mapTo(p.part_page, p.rect().topLeft()).toTuple(), p.width(), p.height()) for k, p in w.detach.keys.items() if p.isVisibleTo(w)}
 
 
 def _borders(page):

@@ -137,7 +137,7 @@ page or start Live or a recording.
 
 ## Borders between panels
 
-- Drag the short line between two panels or images to change their sizes. A double click on it brings back the usual ones.
+- Drag the short line between two panels or images; they change their sizes when you let go. A double click on it brings back the usual ones.
 - A column of settings keeps the width it was given when the window gets larger; images and graphs share the rest. A column does not get
   narrower than what is in it needs.
 - The profile keeps the borders.
