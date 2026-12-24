@@ -1,11 +1,14 @@
-"""Playback page: play a finished recording and plot the mean activity of drawn regions.
+"""Playback page: play a finished recording and plot the mean activity of drawn regions, in line with everything else that was recorded: electrophysiology,
+auxiliary recorder, fibers, digital inputs, events and stimulation. A recording without images is shown with these alone.
 
-All reading is done by engine.player (engine/playback.py) in background threads; this page asks
+All reading is done by engine.player (engine/playback.py) and by engine/recorded.py in background threads; this page asks
 for frames and traces on a timer. While a recording runs, playback waits.
 """
 
 from __future__ import annotations
 
+import datetime
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -22,14 +25,40 @@ from labstyle import SIZE, icon, plot_pen
 
 from . import theme
 from .borders import SIDE, UP, Borders
-from .detach import MAX, mark, seen
+from .detach import mark, seen
+from .downsample import KEEP_PERCENT
+from .ephys_traces import DEVICES, EphysTraces
+from .files_panel import FilesPanel
 from .image_panel import ImagePanel, RoiThumbnail, view_flip
 from .recording_list import RecordingsPanel
+from .reset_view import ResetView
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
+from .stim_trace import EventSwitch, StimStrip, StimSwitch
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
-KEEP_PERCENT = (100, 50, 25, 10, 5, 2, 1)  # of the frames; 1 % is the default
+FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd);;All files of a recording (*)"
+BELOW = 100  # row under the plots of all channels
+
+
+class _Elsewhere:
+    """The recordings in folders that may be on another computer, listed in a thread: one that does not answer holds nobody."""
+
+    def __init__(self):
+        self._thread, self._new = None, None
+
+    def look(self, folders) -> None:
+        if folders and (self._thread is None or not self._thread.is_alive()):
+            self._thread = threading.Thread(target=self._run, args=(folders,), name="list recordings", daemon=True)
+            self._thread.start()
+
+    def _run(self, folders) -> None:
+        self._new = find_recordings(folders, signals=True)
+
+    def take(self) -> list[dict] | None:
+        """Once for each time that they were listed."""
+        new, self._new = self._new, None
+        return new
 
 
 class PlaybackPage(QtWidgets.QWidget):
@@ -37,10 +66,14 @@ class PlaybackPage(QtWidgets.QWidget):
     color_chosen = QtCore.Signal(str, str)  # channel, colour
     opened = QtCore.Signal()  # a recording is shown; there may be new images and plots
 
-    def __init__(self, engine, parent=None):
+    def __init__(self, engine, guests=(), parent=None):
+        """guests: windows whose programs record on this computer too (the page ePhys)."""
         super().__init__(parent)
         self.engine = engine
         self.player = engine.player
+        gentle = self.player.gentle
+        self.player.gentle = lambda: gentle() or any(g.engine.state == "recording" for g in guests)
+        self._elsewhere, self._far = _Elsewhere(), []  # recordings in folders of other computers
         self.regions: list[Region] = []
         self._other_layers: dict[int, list] = {}  # ROIs on the piezo layers that are not on screen
         self._step = 100  # every step-th frame is played and used for the traces
@@ -50,6 +83,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._newest = None
         self._index = 0
         self._play_from = None  # (time, frame) while playing
+        self._flyback = False  # its lines are shown
         self._was_busy = None
         self._was_recording = False
         self._n_files = 0  # finished files of the running recording
@@ -70,7 +104,7 @@ class PlaybackPage(QtWidgets.QWidget):
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(gap)
         columns.add(left, 400)
-        p = RecordingsPanel(("name", "saved", "channels"), "The last ones in the save folder, newest first", kind="Recent recordings",
+        p = RecordingsPanel(("name", "saved", "channels"), "The last ones in the save folders, newest first", kind="Recent recordings",
                             choose=True)
         body = theme.body_layout(p)
         self.table = p.table
@@ -78,7 +112,7 @@ class PlaybackPage(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         self.refresh_btn = QtWidgets.QPushButton("Refresh list")
         self.refresh_btn.setIcon(icon("arrow-clockwise"))
-        self.refresh_btn.clicked.connect(self.refresh)
+        self.refresh_btn.clicked.connect(lambda: self.refresh())
         self.file_btn = QtWidgets.QPushButton("Open file")
         self.file_btn.setIcon(icon("folder-open"))
         self.file_btn.clicked.connect(self._choose_file)
@@ -86,7 +120,9 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(self.file_btn)
         row.addStretch(1)
         body.addLayout(row)
-        ll.addWidget(p)
+        ll.addWidget(p, 3)
+        self.files = FilesPanel()
+        ll.addWidget(self.files, 2)
 
         # ---- right: status, images, transport, traces
         side = columns.add(QtWidgets.QWidget(), share=1)
@@ -107,11 +143,12 @@ class PlaybackPage(QtWidgets.QWidget):
         right = QtWidgets.QVBoxLayout(upper)
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(gap)
-        self.rows.add(upper, share=3)
+        self.upper = self.rows.add(upper, share=3)
         self.images = Borders(SIDE, "images")
         right.addWidget(self.images, 1)
         self.panels: list[ImagePanel] = []
-        right.addWidget(self._build_rois())
+        self.rois = self._build_rois()
+        right.addWidget(self.rois)
 
         bar = QtWidgets.QHBoxLayout()
         bar.setSpacing(gap)
@@ -123,7 +160,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self.slider.valueChanged.connect(lambda v: self._go(self._snap(v), by_hand=True))
         bar.addWidget(self.slider, 1)
-        bar.addWidget(theme.label("Frame"))
+        self.frame_label = theme.label("Frame")
+        bar.addWidget(self.frame_label)
         self.frame_box = QtWidgets.QSpinBox()
         self.frame_box.setKeyboardTracking(False)
         self.frame_box.setMinimumWidth(90)
@@ -139,7 +177,8 @@ class PlaybackPage(QtWidgets.QWidget):
         for w in (self.layer_label, self.layer):
             w.hide()
             bar.addWidget(w)
-        bar.addWidget(theme.label("Downsample to"))
+        self.keep_label = theme.label("Downsample to")
+        bar.addWidget(self.keep_label)
         self.keep = QtWidgets.QComboBox()
         for pct in KEEP_PERCENT:
             self.keep.addItem("", int(round(100 / pct)))
@@ -167,7 +206,8 @@ class PlaybackPage(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(gap)
         row.addWidget(self.trace_status, 1)
-        row.addWidget(theme.label("Images"))
+        labels = [theme.label("Images"), theme.label("Traces")]
+        row.addWidget(labels[0])
         self.show_images = QtWidgets.QComboBox()
         self.show_images.addItem("Counts", False)
         self.show_images.addItem("ΔF/F", True)
@@ -177,7 +217,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.show_images.currentIndexChanged.connect(
             lambda _i: self.player.show_dff(self.show_images.currentData()))
         row.addWidget(self.show_images)
-        row.addWidget(theme.label("Traces"))
+        row.addWidget(labels[1])
         self.show_kind = QtWidgets.QComboBox()
         for text, kinds in (("ΔF/F", ("dff",)), ("Mean", ("mean",)), ("Mean and ΔF/F", KINDS)):
             self.show_kind.addItem(text, kinds)
@@ -185,9 +225,20 @@ class PlaybackPage(QtWidgets.QWidget):
                                   "(baseline is 1), as in the metafiles")
         self.show_kind.currentIndexChanged.connect(self._show_plots)
         row.addWidget(self.show_kind)
+        self.stim_switch = StimSwitch(self.engine.cfg, self)
+        self.event_switch = EventSwitch(self.engine.cfg, self)
+        for switch in (self.stim_switch, self.event_switch):
+            row.addWidget(switch.button())
+        self.ephys = EphysTraces(self, guests)
+        self.ephys.found.connect(self._found)
+        self.player.look = self.ephys.of_recording
+        self.of_images = [self.rois, self.frame_label, self.frame_box, self.keep_label, self.keep, *labels, self.show_images, self.show_kind]
+        row.addWidget(self.ephys.below_btn)
+        row.addWidget(self.ephys.over_btn)
         right.addLayout(row)
         self.plots_box = QtWidgets.QGridLayout()  # one row per channel: mean, ΔF/F
         self.plots_box.setSpacing(4)
+        self.plots_box.addWidget(self.ephys.row, BELOW + 2, 0, 1, len(KINDS))
         lower = QtWidgets.QHBoxLayout()
         lower.setSpacing(gap)
         lower.addLayout(self.plots_box, 1)
@@ -195,7 +246,11 @@ class PlaybackPage(QtWidgets.QWidget):
         self.thumb.hide()
         lower.addWidget(self.thumb, 0, QtCore.Qt.AlignmentFlag.AlignBottom)
         right.addLayout(lower, 1)
+        self._lining = False
+        self.stim_strips: dict[str, StimStrip] = {}  # one per kind, below the plots of all channels
+        self.event_strips: dict[str, StimStrip] = {}
         self.plots: dict[tuple, pg.PlotWidget] = {}  # (channel number, kind)
+        self.reset = ResetView(self._whole_time)  # the plots move together
         self.cursors: list[pg.InfiniteLine] = []
         self.curves: dict = {}
 
@@ -265,20 +320,40 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _open_newest(self):
         """A new recording since the last visit is opened by itself."""
-        if self._entries and self._entry_key(self._entries[0]) != self._newest:
+        if self._entries and self._entry_key(self._entries[0]) != self._newest and (self._entries[0]["channels"] or self._entries[0].get("signals")):
             self._newest = self._entry_key(self._entries[0])
             self.table.selectRow(0)
 
-    def refresh(self):
-        folders = recording_folders(self.engine.cfg)
+    def refresh(self, look: bool = True):
+        """look: also in the folders of other computers. What is found there comes a moment later."""
+        folders = self.ephys.places()
         recording = self.engine.state == "recording"
         # while recording only its own finished files are offered, and no folder is searched
-        self._entries = self.engine.finished_files() if recording else find_recordings(folders)
+        self._entries = self.engine.finished_files() if recording else self._with_others(find_recordings(folders, signals=True))
+        if look and not recording:
+            self._elsewhere.look(self.ephys.others())
+        self._list(folders, recording)
+
+    def _with_others(self, entries) -> list[dict]:
+        """Also those of this program that have neither images nor signals here, only stimulation, and those in the folders of other computers."""
+        there = {e["base"]: e for e in entries}
+        for r in self.engine.recordings:
+            if not r.get("channels") and r["base"] not in there:
+                there[r["base"]] = {"base": r["base"], "folder": str(r.get("folder") or recording_folders(self.engine.cfg)[0]), "channels": {}, "meta": None,
+                                    "modified": datetime.datetime.fromisoformat(r["started"]).timestamp() + r["duration_s"], "signals": {}}
+        for e in self._far:
+            if e["base"] in there:
+                there[e["base"]]["signals"] = {**there[e["base"]]["signals"], **e["signals"]}
+            else:
+                there[e["base"]] = e
+        return sorted(there.values(), key=lambda e: e["modified"], reverse=True)[:100]
+
+    def _list(self, folders, recording):
         shown = (str(self._rec.folder), self._rec.base) if self._rec else None
         self.table.blockSignals(True)
         self.table.clearSelection()
         self.table.set_recordings([{"base": e["base"], "stack_id": stack_id_of(e["base"]), "saved": e["modified"],
-                                    "channels": e["channels"]} for e in self._entries])
+                                    "channels": [*e["channels"], *(DEVICES.get(s, s) for s in e.get("signals", ()))]} for e in self._entries])
         for i, e in enumerate(self._entries):
             if self._entry_key(e) == shown:
                 self.table.selectRow(i)
@@ -293,7 +368,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _choose_file(self):
         folder = str(resolve_path(self.engine.cfg, self.engine.cfg["save_folder"]))
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open recording", folder, "Recordings (*.wid *.h5 *.bin *.tif)")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open recording", folder, FILTER)
         if path:
             self.table.clearSelection()
             self.open(path)
@@ -331,7 +406,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.layer.blockSignals(False)
         for w in (self.layer, self.layer_label):
             w.setVisible(rec.layers > 1)
-        two_photon = rec.movies[0].full_field() is not None
+        two_photon = bool(rec.movies) and rec.movies[0].full_field() is not None
         if two_photon and rec.n / self._step < 200:  # a short one is shown with more of its frames
             fits = [i for i in range(self.keep.count()) if rec.n / self.keep.itemData(i) >= 200]
             self.keep.setCurrentIndex(max(fits, default=0))
@@ -340,16 +415,19 @@ class PlaybackPage(QtWidgets.QWidget):
         self._rec = rec
         self._show_layer(rec)
         n = len(rec.movies)
-        w, h = rec.movies[0].width, rec.movies[0].height
+        for part in self.of_images:
+            part.setVisible(n > 0)
+        w, h = (rec.movies[0].width, rec.movies[0].height) if n else (0, 0)
         while len(self.panels) < n:
             panel = ImagePanel("", (w, h))
             panel.roi_drawn.connect(self._region_drawn)
             panel.polygon_drawn.connect(self._polygon_drawn)
             panel.color_chosen.connect(self.color_chosen)
+            panel.flyback_wanted.connect(self._show_flyback)
             self.hands.add(panel)
             self.panels.append(panel)
             self.images.add(panel, share=1)
-        for k in range(n):
+        for k in range(max(1, n)):  # the first ones carry the time axis of all others, also when they are hidden
             for kind in KINDS:
                 if (k, kind) not in self.plots:
                     self._add_plot(k, kind)
@@ -360,24 +438,22 @@ class PlaybackPage(QtWidgets.QWidget):
                 panel.title.setText(channel_words(self.engine.cfg, m.suffix))
                 panel.set_channel(m.suffix, theme.channel_color(self.engine.cfg, m.suffix))
                 panel.set_aspect(m.aspect)
+                panel.offer_flyback(m.skip, self._flyback)
                 panel.set_sensor_size(m.width, m.height)
+                self._place(panel, m)
+                panel.reset.reset()
                 panel.set_flip(*view_flip(self.engine.cfg))
                 for kind, words in zip(KINDS, ("mean", "ΔF/F")):
                     self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
                     self.plots[k, kind].part_name = f"{m.suffix} {words}"
                     self.plots[k, kind].showAxis("bottom", k == n - 1)
+        for strip in (*self.stim_strips.values(), *self.event_strips.values()):
+            strip.set_rows([])
+        self.files.set_files([], "Looking for them")
+        self.ephys.open(rec)
         self._show_plots()
-        place = rec.movies[0].sensor_region()
-        full = rec.movies[0].full_field() or (self.engine.sensor.width, self.engine.sensor.height)
-        skip = getattr(rec.movies[0], "skip", 0)  # the thumbnail begins below the flyback, too
-        if place and skip:
-            place, full = (place[0], place[1] - skip, *place[2:]), (full[0], full[1] - skip)
-        self.thumb.set_flip(*view_flip(self.engine.cfg))
-        self.thumb.clear()
-        self.thumb.set_roi(place, full, rec.movies[0].aspect)
-        self.thumb.setVisible(place is not None)  # older files do not say where the region was
-        self.thumb.feed_from(self.panels[0], self.panels)
-        if any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
+        self._show_place(rec)
+        if n and any(not (0 <= r.x < w and 0 <= r.y < h) for r in self.regions):
             self.regions = []  # drawn on a recording with a larger frame
         for box, lo, hi in ((self.slider, 0, rec.n - 1), (self.frame_box, 1, rec.n)):
             box.blockSignals(True)
@@ -385,29 +461,90 @@ class PlaybackPage(QtWidgets.QWidget):
             box.blockSignals(False)
         self._set_drawing(self._drawing)  # also on new images; a polygon begun on the old ones is dropped
         self._name_keep()
+        self._keep_changed()
         self._frames = {}
         self._index = -1
         self._go(0)
-        for plot in self.plots.values():
-            plot.setXRange(0, rec.n / rec.fps, padding=0.01)
-        rate = f"{rec.fps:.5g} Hz" if rec.rate_known else "frame rate unknown, times are frame numbers"
-        text = f"{rec.n:,} frames, {rec.n / rec.fps:.1f} s, {rate}, {w} x {h} px"
-        if rec.mouse:
-            text += f", mouse {rec.mouse}"
-        if rec.problems:
-            self._say("error", text + ". Problems in this recording: " + "; ".join(rec.problems), rec.base)
-        else:
-            self._say("ok", text, rec.base)
+        self.reset.reset()
+        self._say_what()
         self._regions_changed()
         self.opened.emit()
+
+    def _show_place(self, rec):
+        """The thumbnail: where on the sensor the images are."""
+        if not rec.movies:
+            self.thumb.hide()
+            return
+        place = rec.movies[0].sensor_region()
+        full = rec.movies[0].full_field() or (self.engine.sensor.width, self.engine.sensor.height)
+        skip = rec.movies[0].skip  # the thumbnail begins below the flyback, too
+        if place and skip:
+            place, full = (place[0], place[1] - skip, *place[2:]), (full[0], full[1] - skip)
+        self.thumb.set_flip(*view_flip(self.engine.cfg))
+        self.thumb.clear()
+        self.thumb.set_roi(place, full, rec.movies[0].aspect)
+        self.thumb.setVisible(place is not None)  # older files do not say where the region was
+        self.thumb.feed_from(self.panels[0], self.panels)
+
+    def _say_what(self):
+        """The line above the images."""
+        rec = self._rec
+        if rec.movies:
+            m = rec.movies[0]
+            rate = f"{rec.fps:.5g} Hz" if rec.rate_known else "frame rate unknown, times are frame numbers"
+            text = f"{rec.n:,} frames, {rec.n / rec.fps:.1f} s, {rate}, {m.width} x {m.height + m.skip} px"  # as in the files
+        else:
+            text = f"No images, {rec.n / rec.fps:.1f} s"
+        if rec.mouse:
+            text += f", mouse {rec.mouse}"
+        if problems := [*rec.problems, *self.ephys.problems]:
+            self._say("error", text + ". Problems in this recording: " + "; ".join(problems), rec.base)
+        else:
+            self._say("ok", text, rec.base)
+
+    def kinds(self) -> tuple:
+        """Of the traces that are shown. Without images there is one column."""
+        return self.show_kind.currentData() if self._rec is None or self._rec.movies else KINDS[-1:]
+
+    def _whole_time(self):
+        for plot in self.plots.values():
+            plot.setXRange(self._rec.start_s, self._rec.time(self._rec.n), padding=0.01)
+
+    def _place(self, panel, movie):
+        """All places count from the first line of the image: the flyback lies above it, if it is shown."""
+        skip = movie.skip if self._flyback else 0
+        panel.set_field((0, -skip, movie.width, movie.height + skip))
+
+    def _show_flyback(self, on):
+        """In the images of all channels alike, until the program ends."""
+        self._flyback = on
+        self.player.show_flyback(on)
+        for panel, movie in zip(self.panels, self._rec.movies):
+            panel.flyback_btn.setChecked(on)
+            self._place(panel, movie)
+            if not panel.reset.changed:
+                panel.reset.reset()
 
     def _show_plots(self):
         n = len(self._rec.movies) if self._rec else 0
         for (k, kind), plot in self.plots.items():
-            plot.setVisible(k < n and kind in self.show_kind.currentData())
+            plot.setVisible(k < n and kind in self.kinds())
         for c, kind in enumerate(KINDS):
-            self.plots_box.setColumnStretch(c, int(kind in self.show_kind.currentData()))
-        self.below.setMaximumHeight(MAX if n else self.below.sizeHint().height())  # without a recording the images have the space
+            for strips in (self.stim_strips, self.event_strips):
+                if kind in strips:
+                    strips[kind].allowed(kind in self.kinds())
+            self.plots_box.setColumnStretch(c, int(kind in self.kinds()))
+        self.ephys.show()
+
+    def _found(self, found):
+        """More is known of what there is beside the images."""
+        for strips, rows in ((self.stim_strips, found.stim), (self.event_strips, found.events)):
+            for strip in strips.values():
+                if [r.name for r in strip.rows] != [r.name for r in rows]:
+                    strip.set_rows(rows)
+        if found.files:
+            self.files.set_files(found.files)
+        self._say_what()
 
     def _add_plot(self, k, kind):
         plot = pg.PlotWidget()
@@ -422,12 +559,48 @@ class PlaybackPage(QtWidgets.QWidget):
         cursor.sigDragged.connect(lambda line: self._go_time(line.value()))
         plot.addItem(cursor, ignoreBounds=True)
         plot.scene().sigMouseClicked.connect(lambda ev, p=plot: self._plot_clicked(ev, p))
-        if self.plots:
-            plot.setXLink(self.plots[0, KINDS[0]])
+        self.reset.add(plot)
+        self.in_line(plot)
+        column = KINDS.index(kind)
+        if k == 0:
+            below = self.ephys.add_plot(kind, plot)
+            below.scene().sigMouseClicked.connect(lambda ev, p=below: self._plot_clicked(ev, p))
+            self.cursors.append(pg.InfiniteLine(0, angle=90, movable=True, pen=cursor.pen))
+            self.cursors[-1].sigDragged.connect(lambda line: self._go_time(line.value()))
+            below.addItem(self.cursors[-1], ignoreBounds=True)
+            self.reset.add(below)
+            self.plots_box.addWidget(below, BELOW + 3, column)
         self.plots[k, kind] = mark(plot, "Traces")
         self.cursors.append(cursor)
-        self.plots_box.addWidget(plot, k, KINDS.index(kind))
-        self.plots_box.setRowStretch(k, 1)
+        if k == 0:
+            for row, (strips, switch) in enumerate(((self.stim_strips, self.stim_switch), (self.event_strips, self.event_switch))):
+                strips[kind] = StimStrip(plot, switch)
+                self.plots_box.addWidget(strips[kind], BELOW + row, column)
+        self.plots_box.addWidget(plot, k, column)
+
+    def in_line(self, plot):
+        """The same time axis for all plots. They are equally wide, so that the range is simply the same: pyqtgraph's own links go by where the plots are on
+        the screen, which is not known of one that is hidden."""
+        plot.getPlotItem().vb.sigXRangeChanged.connect(self._range_changed)
+
+    def _range_changed(self, changed, _):
+        if self._lining:
+            return
+        self._lining = True
+        first, last = changed.viewRange()[0]
+        for plot in (*self.plots.values(), *self.ephys.plots.values()):
+            if (vb := plot.getPlotItem().vb) is not changed:
+                vb.setXRange(first, last, padding=0)
+        self._lining = False
+
+    def share_room(self, signals: bool, lines: int):
+        """Between images, their traces and the other signals. signals: they are shown, as so many lines."""
+        n = len(self._rec.movies) if self._rec else 0
+        self.rows.set_share(self.upper, 3 if n or not signals else 0)
+        self.rows.set_share(self.below, (3 if signals else 2) if n or signals else 0)
+        for k in {k for k, _ in self.plots}:
+            self.plots_box.setRowStretch(k, int(k < n))
+        self.plots_box.setRowStretch(BELOW + 3, (1 if lines < 4 else 2 if lines < 12 else 3) if signals else 0)
 
     # ------------------------------------------------------------------ position
     def _go(self, index: int, by_hand: bool = False):
@@ -444,8 +617,8 @@ class PlaybackPage(QtWidgets.QWidget):
             w.blockSignals(True)
             w.setValue(v)
             w.blockSignals(False)
-        t = index / rec.fps
-        self.time_label.setText(f"{t:.2f} / {rec.n / rec.fps:.2f} s")
+        t = rec.time(index)
+        self.time_label.setText(f"{t:.2f} / {rec.time(rec.n):.2f} s")
         for c in self.cursors:
             c.setValue(t)
         self.player.request(index)
@@ -468,7 +641,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.keep.setItemText(i, text)
 
     def _keep_changed(self):
-        self._step = int(self.keep.currentData())
+        self._step = int(self.keep.currentData()) if self._rec is None or self._rec.movies else 1
         self.slider.setSingleStep(self._step)
         self.slider.setPageStep(10 * self._step)
         self.frame_box.setSingleStep(self._step)
@@ -480,7 +653,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _go_time(self, t: float):
         if self._rec is not None:
-            self._go(self._snap(t * self._rec.fps), by_hand=True)
+            self._go(self._snap(self._rec.index(t)), by_hand=True)
 
     def _plot_clicked(self, ev, plot):
         vb = plot.getPlotItem().vb
@@ -520,7 +693,9 @@ class PlaybackPage(QtWidgets.QWidget):
         self._show_hint()
 
     def _show_hint(self):
-        if self._drawing == "polygon":
+        if self._rec is not None and not self._rec.movies:
+            text = ""
+        elif self._drawing == "polygon":
             text = ("Click the corners on an image, double click the last one to finish. Right click takes back a "
                     "corner. Click the button again to stop drawing.")
         elif self._drawing:
@@ -602,6 +777,9 @@ class PlaybackPage(QtWidgets.QWidget):
         rec = self._rec
         if rec is None:
             return
+        if not rec.movies:
+            self.trace_status.set("idle", "This recording has no images. Everything else of it is below, in line with the start trigger.")
+            return
         traces = {(k, i): self.player.trace(k, r) for k in range(len(rec.movies)) for i, r in enumerate(self.regions)}
         state = tuple((key, None if t is None else (t.count, t.error)) for key, t in traces.items())
         if state == self._drawn_state:
@@ -619,6 +797,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 curve.setData(at / rec.fps, y)
         for plot in self.plots.values():
             plot.enableAutoRange(axis="y")
+        self.ephys.images_changed()
         known = [t for t in traces.values() if t is not None]
         if not self.regions:
             self.trace_status.set("idle", "Draw an ROI on the image to plot its activity.")
@@ -681,6 +860,10 @@ class PlaybackPage(QtWidgets.QWidget):
                 self.trace_status.set("idle", self._waiting_text(recording, n_files))
             if ended or (was and not busy and not recording):
                 self._open_newest()
+        if (far := self._elsewhere.take()) is not None and far != self._far:
+            self._far = far
+            if not recording:
+                self.refresh(look=False)
         rec = self.player.recording
         if rec is not None and rec is not self._rec:
             self._opened(rec)
@@ -698,7 +881,8 @@ class PlaybackPage(QtWidgets.QWidget):
             for k, frame in frames.items():
                 m = self._rec.movies[k]
                 self._frames[k] = frame
-                self.panels[k].show_frame(frame, [0, 0, m.width, m.height], 1)
+                skip = len(frame) - m.height  # lines of the flyback, if they are shown
+                self.panels[k].show_frame(frame, [0, -skip, m.width, len(frame)], 1, skip=skip)
                 self._frame_text[k] = f"frame {index + 1}" + ("  blank" if m.blank[index] else "")
         part = self.player.median_progress()
         waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f}%"
@@ -707,4 +891,5 @@ class PlaybackPage(QtWidgets.QWidget):
         now = time.perf_counter()
         if now - self._plot_t > 0.25:
             self._plot_t = now
+            self.ephys.tick()
             self._draw_traces()

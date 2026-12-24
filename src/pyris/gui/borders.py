@@ -68,16 +68,25 @@ class Borders(QtWidgets.QSplitter):
     def createHandle(self):
         return _Handle(self.orientation(), self)
 
-    def add(self, w, size: int | None = None, share: float = 0, least: int | None = None):
+    def add(self, w, size: int | None = None, share: float = 0, least: int | None = None, at: int | None = None):
         """share: of the rest, in proportion to the others. Otherwise size px, or what it asks for, and never less than least (the
-        size itself if it is not given)."""
+        size itself if it is not given). at: before which one, instead of the last."""
         if size:
             least = least or size
             w.setMinimumWidth(least) if self.orientation() == SIDE else w.setMinimumHeight(least)
-        self._usual.append((share, size))
-        self.addWidget(w)
-        w.raise_()  # Qt puts each new one below the others; then Detacher.find would count them from the last to the first
+        at = self.count() if at is None else at
+        self._usual.insert(at, (share, size))
+        self.insertWidget(at, w)
+        for i in range(at, self.count()):  # Qt puts each new one below the others; then Detacher.find would count them from the last to the first
+            self.widget(i).raise_()
         return w
+
+    def set_share(self, w, share: float) -> None:
+        """Another share from now on; 0: only what it asks for."""
+        i = self.indexOf(w)
+        if i >= 0 and self._usual[i][0] != share:
+            self._usual[i] = share, self._usual[i][1]
+            self.arrange()
 
     # ------------------------------------------------------------------ the sizes
     def _along(self, size: QtCore.QSize) -> int:

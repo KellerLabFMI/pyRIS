@@ -11,12 +11,14 @@ import weakref
 
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
+from shiboken6 import isValid
 
 from labstyle import SIZE, Panel, StatusDot, set_kind
 
 from . import theme
 from .borders import SIDE, Borders
 from .image_panel import ImagePanel
+from .page_list import page_title
 from .snapping import SnapDrag
 
 Qt = QtCore.Qt
@@ -265,7 +267,7 @@ class Detacher(QtCore.QObject):
             stack = self.window.pages
             self.page_parts = [stack.widget(i) for i in range(stack.count())]
             for page, name in zip(self.page_parts, self.window.PAGES):
-                mark(page, name)
+                mark(page, page_title(name))
                 page.part_key, page.part_page = f"{name}, page", page
                 self.keys[page.part_key] = page
                 page.installEventFilter(self)
@@ -316,8 +318,13 @@ class Detacher(QtCore.QObject):
         w = window.childAt(ev.pos())
         pages = self.window.nav
         if w is not None and (w is pages or pages.isAncestorOf(w)):
-            row = pages.indexAt(pages.viewport().mapFromGlobal(ev.globalPos())).row()
-            return self._menu(self.page_parts[row], ev.globalPos()) if row >= 0 else ev.ignore()
+            item, here = pages.itemAt(pages.viewport().mapFromGlobal(ev.globalPos())), self.window.page_list
+            if item is None:
+                return ev.ignore()
+            page = here.page_of(item)
+            if page in here.locked:
+                return self._menu(None, ev.globalPos(), lambda menu: (self.window.add_to_locked(menu, page), here.add_to(menu, page)))
+            return self._menu(self.page_parts[here.pages.index(page)], ev.globalPos(), lambda menu: here.add_to(menu, page))
         x = w
         while x is not None and not isinstance(x, pg.GraphicsView):
             x = x.parentWidget()
@@ -330,7 +337,7 @@ class Detacher(QtCore.QObject):
         name = f"page {part_name(part)}" if part in self.page_parts else part_name(part)
         return f"Put {name} back" if part in self.out else f"Detach {name}"
 
-    def _menu(self, part, at):
+    def _menu(self, part, at, more=None):
         menu = QtWidgets.QMenu(self.window)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         while part is not None:  # an image, then the panel that it is in, then the page
@@ -339,6 +346,8 @@ class Detacher(QtCore.QObject):
         if self.out:
             menu.addSeparator()
             menu.addAction("Put all windows back", self.all_back)
+        if more:
+            more(menu)
         menu.popup(at)
 
     # ------------------------------------------------------------------ out and back
@@ -349,6 +358,8 @@ class Detacher(QtCore.QObject):
         if part in self.out:
             return
         is_page = part in self.page_parts
+        if hasattr(part, "make"):  # a page that was not opened yet
+            part.make()
         limits = _limits(part)
         hidden = part.isHidden() and not is_page  # a page is hidden while another one is open
         parent = part.parentWidget()
@@ -538,24 +549,31 @@ class Detacher(QtCore.QObject):
     def place_main(self):
         """Before the main window is shown."""
         self._plan()
-        self._place_borders()
+        self.place_borders()
         for x in self._saved():
             if x["part"] == "main":
                 self._main = _Kept(self.window, x, self._at["main"])
 
-    def _place_borders(self):
-        for i, name in enumerate(self.window.PAGES):
-            page = self.window.pages.widget(i)
+    def place_borders(self):
+        """Of the pages as they are now; a page may be made only when it is opened."""
+        self.borders = {key: b for key, b in self.borders.items() if isValid(b)}
+        saved = {str(x.get("border")): x.get("sizes") for x in self.window.cfg["display"].get("borders") or [] if isinstance(x, dict)}
+        pages = self.page_parts or [self.window.pages.widget(i) for i in range(self.window.pages.count())]
+        known = set(self.borders.values())
+        for page, name in zip(pages, self.window.PAGES):
             for b in page.findChildren(Borders) + [page] * isinstance(page, Borders):
-                self.borders[f"{name}, {b.border_name}"] = b
-        for x in self.window.cfg["display"].get("borders") or []:
-            try:
-                if x["border"] in self.borders:
-                    self.borders[x["border"]].set_moved(list(x["sizes"]))
-            except (TypeError, KeyError):  # spoiled by a hand edit
-                pass
+                if b in known:
+                    continue
+                key, n = f"{name}, {b.border_name}", 1
+                while key in self.borders:
+                    n += 1
+                    key = f"{name}, {b.border_name} {n}"
+                self.borders[key] = b
+                if isinstance(saved.get(key), list):  # not spoiled by a hand edit
+                    b.set_moved(saved[key])
 
     def _store_borders(self):
+        self.place_borders()
         old = [x for x in self.window.cfg["display"].get("borders") or [] if isinstance(x, dict) and x.get("border") not in self.borders]
         now = [{"border": key, "sizes": b.moved()} for key, b in self.borders.items() if b.moved()]
         self.window.cfg["display"]["borders"] = sorted(old + now, key=lambda x: str(x.get("border")))
@@ -568,14 +586,19 @@ class Detacher(QtCore.QObject):
     def restore(self):
         """Once the main window is on the screen, and again when a page has new parts."""
         self.find()
+        self.place_borders()
         if not self._ready:
             self._ready = True
             self._plan()
             self._waiting = [x for x in self._saved() if x["part"] != "main"]
+            for page, name in zip(self.page_parts, self.window.PAGES):
+                if hasattr(page, "make") and any(x["part"].startswith(f"{name}, ") for x in self._waiting):
+                    page.make()  # it is made when it is opened, but one of its parts is open now
+            self.find()
         waiting, self._waiting = self._waiting, []
         for x in waiting:
             part = self.keys.get(x["part"])
-            if part is None:
+            if part is None or part in self.page_parts and self.window.PAGES[self.page_parts.index(part)] in self.window.page_list.locked:
                 self._waiting.append(x)
             elif part not in self.out:
                 self.take_out(part, x)

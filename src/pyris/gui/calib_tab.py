@@ -10,6 +10,7 @@ from ..drivers import is_simulated
 from ..engine.calibration import apply_map
 from . import theme
 from .borders import SIDE, Borders
+from .reset_view import ResetView
 
 
 class CalibTab(QtWidgets.QWidget):
@@ -91,6 +92,8 @@ class CalibTab(QtWidgets.QWidget):
         self.plot = pg.PlotWidget(title="Spots (sensor px): measured o, fit +")
         self.plot.invertY(True)
         self.plot.setAspectLocked(True)
+        self.reset = ResetView(self.plot.enableAutoRange)
+        self.reset.add(self.plot)
         columns.add(self.plot, share=1)
         self.show_calibration()
 

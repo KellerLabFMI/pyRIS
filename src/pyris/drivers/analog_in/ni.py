@@ -10,6 +10,7 @@ import numpy as np
 
 from ...engine.auxrec.device import AnalogIn
 from ...engine.device import Wire
+from ...engine.sampling import InputLimits
 
 
 class NiAnalogIn(AnalogIn):
@@ -27,6 +28,10 @@ class NiAnalogIn(AnalogIn):
         self.inputs = tuple(c.name.split("/")[-1] for c in board.ai_physical_chans
                             if wiring == "DEFAULT" or wiring in [t.name for t in c.ai_term_cfgs])
         self.label = f"NI {product} ({dev})"
+        try:
+            self.limits = InputLimits(self.label, float(board.ai_max_single_chan_rate), float(board.ai_max_multi_chan_rate), bool(board.ai_simultaneous_sampling_supported))
+        except Exception:  # only for the tip about short steps: recording does without it
+            self.limits = None
         return self.label
 
     def start(self) -> None:

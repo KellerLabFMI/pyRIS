@@ -54,7 +54,7 @@ def test_record_without_a_mouse_asks(window, monkeypatch):  # noqa: F811
     asked, started = [], []
     monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda box: asked.append(box.text()))
     monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton", lambda box: None)
-    monkeypatch.setattr(window.engine, "start_recording", lambda *a: started.append(a) or (_ for _ in ()).throw(RuntimeError("enough")))
+    monkeypatch.setattr(window.engine, "start_recording", lambda *a, **k: started.append(a) or (_ for _ in ()).throw(RuntimeError("enough")))
     window.nav.setCurrentRow(5)
     window._record()
     assert len(asked) == 1 and "mouse ID" in asked[0] and not started and window.nav.currentRow() == 0

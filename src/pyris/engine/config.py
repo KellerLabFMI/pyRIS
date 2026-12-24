@@ -15,6 +15,7 @@ from pathlib import Path
 import yaml
 
 from .savefile import write_text
+from .stim.settings import stim_defaults
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG_PATH = REPO_ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml"
@@ -30,6 +31,12 @@ DEFAULTS: dict = {
     "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
     # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
+    # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
+    "ephys": {},
+    "auxrec": {},  # the same for the setup of the auxiliary recorder: {rig4-aux: aux}. See streams.py
+    "vr": {},  # and for the virtual reality and the VR controller: {rig4-vr: aux, rig4-vrcontrol: aux}
+    "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
+    "ephys_folders": "",  # for Playback: where the ePhys program and the auxiliary recorder of other computers save, with ; between the folders
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
@@ -42,7 +49,7 @@ DEFAULTS: dict = {
         "usual_camera": "",  # with camera: auto, the file in devices/ that is tried first, and simulated
         "opto": True,  # False: no laser and no galvos on this rig; the board's analog outputs are not used
         # Where the stimulation line of the laser is. imaging: on the board that runs the imaging, played by pyRIS. aux: on the
-        # board of the auxiliary computer; pyRIS then leaves laser and galvos alone and its pages for them are grey.
+        # board of the auxiliary computer; pyRIS then leaves laser and galvos alone, and the Stim page says so.
         "opto_from": "imaging",
     },
     # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
@@ -124,6 +131,7 @@ DEFAULTS: dict = {
         "settle_us": 300,  # small step settle time; laser is blanked during moves
         "max_step_v": 20.0,
     },
+    **stim_defaults(),  # stim_lines, stim: the modules of the Stim page (engine/stim/settings.py)
     # Optional shutters on board DO lines (high = open). mode auto: open during live view, recording and
     # calibration (the first trigger waits open_ms), closed otherwise; manual: opened and closed by the user,
     # also during a run. covers: what the shutter blocks (led:<index> or laser).
@@ -163,6 +171,7 @@ DEFAULTS: dict = {
         "codec": "zstd",  # zstd (Blosc2) | gzip (readable by plain MATLAB h5read)
         "level": 1,  # higher levels gained 0-3 % on real recordings and are much slower
         "delete_raw_after_verify": False,
+        "limit_file": True,  # off: a recording is one file, however long it is
         "max_file_min": 5.0,  # longer recordings continue in a new file with a new stack ID, without a gap
         "disk_mb_per_s": 1000,  # what one drive can write for minutes on end; a faster recording is warned about
         "max_lost_percent": 1.0,  # a finished file with more lost frames, or any error, ends the recording
@@ -185,7 +194,12 @@ DEFAULTS: dict = {
         "channel_colors": {"ch525": "green", "ch610": "red"},  # or blue, cyan, magenta, yellow, grey, magma, "#rrggbb"
         "live_during_recording": True,  # update the images while recording (display copies only)
         "playback_after_recording": False,  # show the new recording on the Playback page when it has ended
+        "stim_trace": True,  # the stimulation in line with the traces (gui/stim_trace.py)
+        "event_trace": True,  # Playback: digital inputs, events and spikes in line with the traces
+        "signals_keep_percent": 1,  # Playback: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
+        "ephys_traces": {},  # Playback: which signals are shown, and where (gui/ephys_traces.py)
         "page_names": False,  # page list on the left: names next to the icons, or icons only
+        "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "borders": [],  # borders between panels that were dragged (gui/borders.py)
@@ -271,6 +285,15 @@ def defaults(engine: str) -> dict:
     if engine == "vrcontrol":
         from .vrcontrol.settings import VRCONTROL
         return VRCONTROL
+    if engine == "ephys":
+        from .ephys.settings import EPHYS
+        return EPHYS
+    if engine == "electrodes":
+        from .ephys.settings import ELECTRODES
+        return ELECTRODES
+    if engine == "vr":
+        from .vr.settings import VR
+        return VR
     if engine == "fiber":
         from .fiber.settings import FIBER
         return FIBER
@@ -330,12 +353,16 @@ def apply_lab(cfg: dict, path: Path) -> dict:
     return cfg
 
 
+# safe_load, written in C: ten times faster. The files of all setups are read several times when a window opens.
+YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def read_yaml(path: Path | None) -> dict:
     """Empty if there is no such file."""
     if path is None or not path.exists():
         return {}
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER) or {}
     except (UnicodeDecodeError, yaml.YAMLError) as error:
         raise ValueError(f"{path} cannot be read: {error}") from error
     if not isinstance(data, dict):
@@ -398,7 +425,8 @@ def load_config(path: str | Path | None = None, session: bool = True) -> dict:
 
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
-                "feedback", "perturbation", "playback", "fiber", "photometry")
+                "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop",
+                "fiber", "photometry")
 
 
 SESSION_KEYS += ("save_folders",)  # of the sources with a folder of their own, see files.raw_folder

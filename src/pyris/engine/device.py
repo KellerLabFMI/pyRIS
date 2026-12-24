@@ -13,7 +13,7 @@ WIRE_KINDS = {  # what a user enters for a device -> (an example, its form witho
     "do": ("port0/line2", r"port\d+/line\d+"),
     "di": ("port0/line0", r"port\d+/line\d+"),
     "ao": ("ao0", r"ao\d+"),
-    "ai": ("ai0", r"ai\d+"),
+    "ai": ("ai0", r"ai\d+|_ao\d+_vs_aognd"),  # the second one: a channel inside the board, which reads an output back
     "terminal": ("PFI0", r"PFI\d+"),
     "counter": ("ctr0", r"ctr\d+"),
     "com": ("COM3", r"COM\d+|/dev/\w+"),

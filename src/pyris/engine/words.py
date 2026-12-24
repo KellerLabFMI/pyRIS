@@ -7,7 +7,8 @@ belongs to another command, or it changes only what is on the screen. {0}, {1}: 
 from __future__ import annotations
 
 OWNERS = {"finder": "Reference", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
-          "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Playback"}
+          "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Playback",
+          "stim": "Stimulation", "manipulator": "Micromanipulator"}
 
 WORDS = {
     "start_live": "Acquisition: live view",
@@ -21,6 +22,15 @@ WORDS = {
     "listen": "Acquisition: listening for the shutter signal",
     "lights_on": None,  # photometry: it says itself what is lit
     "lights_off": None,
+    "record": "Recording: start",
+    "end_recording": "Recording: end",
+    "set_seal": "Seal test: {on:on|off}",
+    "stop_protocol": "Protocol: stop",
+    "give": "By hand: {rule}",
+    "learn": "Spike sorting: units of {detector} are learned again",
+    "set_loop": "Closed loop: {on:on|off}",
+    "set_gain": "Amplifier: gain of {channel} is {gain:g}",
+    "apply": "Settings: changed",
     "check_stack_ids": None,
     "save_snapshot": None,
     "save_settings": "Settings: kept for the next start",
@@ -34,6 +44,18 @@ WORDS = {
     "laser_pulse": "Opto laser: test pulse of {seconds:g} s, {power_mw:g} mW",
     "run_calibration": "Opto scan head: calibration",
     "set_target_mode": None,
+    # Stim page: what is armed and what was given it says itself
+    "stim.use": None,
+    "stim.change": None,
+    "stim.set_lines": "Stimulation: line of {key} set",
+    "stim.create": "Stimulation: new module",
+    "stim.edit": "Stimulation: module {key} is now {name}, {output}",
+    "stim.remove": "Stimulation: module {key} deleted",
+    "stim.arm": None,
+    "stim.disarm": None,
+    "stim.abort": None,
+    "stim.for_recording": None,
+    "stim.recorded": None,
     # VR controller: it says itself what runs
     "start": None,
     "start_playback": None,
@@ -112,6 +134,18 @@ WORDS = {
     "mouse.close": None,
     "job.cancel": None,  # also asked for when nothing is running
     "map.save": None,
+    "manipulator.connect": "Micromanipulator: connecting",
+    "manipulator.take": "Micromanipulator: pyRIS has control",
+    "manipulator.leave": "Micromanipulator: left to the hand control",
+    "manipulator.step": "Micromanipulator: {axis} by {um:g} µm",
+    "manipulator.step_in": "Micromanipulator: {um:g} µm deeper",
+    "manipulator.move_in": "Micromanipulator: {um:g} µm inwards at {speed:g} µm/s",
+    "manipulator.set_surface": None,
+    "manipulator.go_to_depth": "Micromanipulator: to a depth of {um:g} µm at {speed:g} µm/s",
+    "manipulator.take_out": "Micromanipulator: out of the brain at {speed:g} µm/s",
+    "manipulator.set_axis": "Micromanipulator: goes in with {axis}",
+    "manipulator.stop": None,
+    "manipulator.close": None,
     "playback.open": "Playback: opening a recording",
     "playback.close_recording": None,
     "playback.show_dff": "Playback: ΔF/F {on:on|off}",

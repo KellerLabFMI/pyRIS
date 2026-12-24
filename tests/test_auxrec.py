@@ -7,6 +7,7 @@ import time
 
 import numpy as np
 import pytest
+from test_recorded import found_of
 
 from pyris.engine import stackid
 from pyris.engine.auxrec.engine import AuxRecEngine
@@ -228,6 +229,8 @@ def test_recordings_are_the_samples_of_the_board_in_the_lab_format(run, tmp_path
         assert time.strptime(str(int(head[2])), "%Y%m%d%H%M%S")
         rise = 2000 + 6000 * k
         assert np.array_equal(data, e.device.signal(rise - 1000, 5000))  # 1 s before, 3 s high, 1 s after
+        source, = found_of(f"S1-T{k + 1}", tmp_path / "data").sources
+        assert source.known and source.span == (-1, 4) and np.array_equal(source.data(), data)
         a = ach(tmp_path / "data" / f"S1-T{k + 1}.ach")
         assert a["auxrec.channel0"] == '"shutter"' and a["auxrec.channel1.physical_channel"] == '"Dev1/ai1"'
         assert a["auxrec.scanrate"] == '"1000"' and a["auxrec.dynamicRange"] == '"10"'
@@ -493,3 +496,18 @@ def test_inputs_depend_on_the_board_and_its_wiring():
     assert input_problem("ai8", differential, "NI board", "DIFF") == \
         "NI board has no input ai8 with differential wiring. It has ai0 to ai7, ai16 to ai23."
     assert not input_problem("ai40") and input_problem("ai05") and input_problem("ao1")  # without a board: only the form
+
+
+def test_a_pulse_of_one_sample_is_shown_at_a_high_rate():
+    import threading
+    import types
+
+    from pyris.engine.auxrec import engine as m
+    e = types.SimpleNamespace(_lock=threading.RLock(), _bin=100, _shown_rate=2000.0, _rest=np.zeros((0, 2)), _ring=np.full((120000, 2), np.nan), _at=0, cfg={"channels": [1, 2]})
+    v = np.zeros((100000, 2))
+    v[43210, 1], v[70001, 1] = 5.0, -3.0
+    for i in range(0, len(v), 777):  # blocks that do not fit the bins
+        m.AuxRecEngine._show(e, v[i:i + 777])
+    t, shown = m.AuxRecEngine.latest(e, 10)
+    assert len(t) == 2000 and t[-1] == 0 and shown[:, 0].max() == 0
+    assert t[shown[:, 1] == 5.0] == pytest.approx(0.4321 - 1, abs=0.002) and t[shown[:, 1] == -3.0] == pytest.approx(0.70001 - 1, abs=0.002)

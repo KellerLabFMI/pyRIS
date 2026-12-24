@@ -6,12 +6,14 @@ from pathlib import Path
 import h5py
 import numpy as np
 import pytest
+from test_recorded import found_of
 
 from pyris.engine.config import REPO_ROOT, load_config
 from pyris.engine.fiber import fiberfile, protocol as p
 from pyris.engine.fiber.engine import FiberEngine
 from pyris.engine.fiber.simulation import CENTRES
 from pyris.engine.fiber.traces import Roi
+from pyris.engine.recorded import everything
 
 
 @pytest.fixture
@@ -111,6 +113,14 @@ def test_protocol_is_recorded_with_everything(engine):
     phase = rows["on_tick"] % sched.cycle_ticks
     assert (phase >= sched.exposure_ticks + sched.readout_ticks).all()
     assert (phase + rows["off_tick"] - rows["on_tick"] < sched.cycle_ticks).all()
+    # and Playback finds all of it
+    found = found_of(Path(tif).stem, Path(tif).parent, engine.cfg["records_folder"])
+    fibers, = found.sources
+    assert (fibers.kind, fibers.count, fibers.samples, fibers.rate) == ("Fibers", means.shape[1], len(movie), 50) and np.allclose(fibers.data(), means)
+    assert [(r.name, len(r.on)) for r in found.stim] == [("Opto", len(rows))] and not found.problems
+    next(Path(engine.cfg["records_folder"]).rglob("*_stim.csv")).unlink()  # as from FiberQuest: the trials say when there was light
+    row, = everything(Path(tif).stem, [Path(tif).parent]).stim
+    assert np.allclose(row.on, np.array(trials["stim_frame"]) / 50) and np.allclose(row.off - row.on, np.array(trials["stim_frames"]) / 50)
 
 
 def test_no_light_when_the_laser_fails_in_a_protocol(engine):
@@ -185,6 +195,24 @@ def test_full_frame_and_plain_recording(engine):
     engine.set_fibers([Roi("far", 100, 100, 20, number=1)])
     with pytest.raises(ValueError, match="far"):
         engine.start_recording(duration_s=0.5)
+
+
+def test_other_modules_of_the_stim_page_play_with_the_frames(engine):
+    e, s = engine, engine.stim
+    s.set_lines("tms", "imaging", trigger="port0/line9")
+    s.change("tms", start_delay_s=0.1, pulses_per_burst=2, intra_hz=20.0, train_on_s=0.1, trains=1)
+    s.use("tms", True)
+    with pytest.raises(RuntimeError, match="not armed"):
+        e.start_recording(duration_s=0.5)
+    s.arm("tms")
+    e.start_recording(duration_s=0.5)
+    e.wait_idle(30)
+    assert e.last_result["problems"] == []
+    given = np.genfromtxt(next(Path(e.cfg["records_folder"]).rglob("*_estim.csv")), delimiter=",", names=True, dtype=None, encoding="utf-8")
+    assert set(given["module"]) == {"tms"} and given["on_s"][0] == pytest.approx(0.1)
+    s.use("tms", False)
+    with pytest.raises(ValueError, match="laser"):  # the line of the laser is not free
+        s.set_lines("tms", "imaging", trigger=e.cfg["board"]["laser_line"])
 
 
 # the camera starts its frames itself, as with FiberQuest; its exposure output is wired to the board or not

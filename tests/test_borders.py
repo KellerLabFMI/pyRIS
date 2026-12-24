@@ -46,9 +46,9 @@ def test_every_part_comes_back_to_its_place_and_size(start, two_photon):
     w.detach.find()
     dragged = 0
     for i, page in enumerate(list(w.detach.page_parts)):
-        if w.nav.item(i).isHidden():
+        if w.PAGES[i] in w.page_list.locked:
             continue
-        w.nav.setCurrentRow(i)
+        w.show_page(w.PAGES[i])
         w.pump(0.4)  # some panels get other words, and with them another height
         for n, (b, k) in enumerate(_borders(page)):
             _drag(b, k, 37 if n % 2 else -29)
@@ -163,12 +163,36 @@ def test_the_profile_keeps_the_borders(start):
     assert [x["border"] for x in w.cfg["display"]["borders"]] == ["Acquire, columns", "Acquire, images", "Other, columns"]
 
 
+def test_the_profile_keeps_the_borders_of_a_page_that_is_made_when_it_is_opened(start):
+    from pyris.engine import profiles
+    w = start()
+    w.show_page("Stim")
+    w.pump(0.1)
+    usual = w.stim.columns.sizes()
+    _drag(w.stim.columns, 1, 70)
+    w.pump(0.05)
+    sizes = w.stim.columns.sizes()
+    assert sizes[0] == usual[0] + 70 == 370
+    w.detach.store()
+    profiles.save("stim", w.cfg, {})
+    w._may_close = True
+    w.close()
+    w = start("stim")
+    assert not w.stim.made
+    w.detach.store()  # not lost while the page was not opened
+    assert [x["border"] for x in w.cfg["display"]["borders"]] == ["Stim, columns"]
+    w.show_page("Stim")
+    w.pump(0.1)
+    assert w.stim.columns.sizes() == sizes
+
+
 def test_a_low_window_takes_from_the_fixed_ones_first():
     from test_detach import _app
     app = _app()
     from PySide6 import QtWidgets
     b = Borders(UP, "rows")
-    images, traces = b.add(QtWidgets.QWidget(), share=1), b.add(QtWidgets.QWidget(), 200, least=80)
+    images = b.add(QtWidgets.QWidget(), share=1)
+    b.add(QtWidgets.QWidget(), 200, least=80)
     images.setMinimumHeight(300)
     b.resize(400, 700)
     b.show()

@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from ..stim.settings import stim_defaults
+
 # Name of the trigger channel in the window. In the .ach file the channel keeps its own name ("shutter"): the analysis programs
 # of the lab look for that name.
 START_IN = "pyRIS start trigger in"
 
 AUXREC: dict = {
     "save_folder": "data",
+    # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
+    "ephys": {},
+    "vr": {},  # the same for the virtual reality and the VR controller: {rig4-vr: aux, rig4-vrcontrol: aux}
     "file_prefix": "S1-T",
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # Written by the leader (the computer that starts the recordings) before the shutter signal rises: see
@@ -16,7 +21,26 @@ AUXREC: dict = {
     "vr_controller_file": "",  # written by the VR controller on this computer (vrcontrol/status.py). Empty: there is none
     "test_stack_id_folder": "data/stackid_test",  # simulated devices take their numbers here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
-    "hardware": {"analog_in": "simulated"},  # ni | simulated
+    "hardware": {
+        "analog_in": "simulated",  # ni | simulated
+        "pulse_out": "simulated",  # ni | simulated: the lines of the stimulation. Opened only when a module of the Stim page is armed
+        "sound_out": "simulated",  # ni-pci-6738 | ni | simulated: the sound card. Opened only when sound is armed
+        "opto": False,  # True: this computer has the line of the opto laser (stim_lines.opto)
+        "opto_from": "aux",
+    },
+    "pulse_out": {
+        # Input that gets the same start trigger as the trigger channel, for example /Dev1/PFI0: its edge starts the pulses in the
+        # board. All stimulation lines are on this board. Empty: not known, nothing can be armed
+        "start_in": "",
+        "sample_rate_hz": 100000.0,  # the pulses are timed in steps of 10 us. Chosen on the Stim page: 10000 for a board that cannot
+    },
+    "sound_out": {
+        # Input of the sound card that gets the start trigger, for example /Dev4/PFI0. Empty: not known, sound cannot be armed
+        "start_in": "",
+        "sample_rate_hz": 200000.0,  # a whole multiple of pulse_out.sample_rate_hz, and more than twice the highest tone
+        "highest_v": 3.0,  # more is refused. The calibration tables of the lab need up to 3 V. CHECK what the amplifier and speaker take
+    },
+    **stim_defaults(),
     "analog_in": {
         "device": "Dev1",
         "sample_rate_hz": 1000.0,  # per channel
@@ -33,6 +57,14 @@ AUXREC: dict = {
         {"name": "Running", "input": "ai1", "values": "[-10:0.1:10]", "key": "analog",
          "description": "Running speed encoded as a virtual position - diff to get speed"},
     ],
+    # Where events for light at certain moments are seen (Stim page, Photoconversion). channel: a name of the list above; empty: not known,
+    # and light at these events is refused
+    "events": {
+        "running": {"channel": "", "gives": "position"},  # position (in volts, from 10 V on to -10 V) | speed
+        # begins when the signal enters from_v to to_v
+        "visual": {"channel": "", "from_v": 0.25, "to_v": 10.0},
+        "mismatch": {"channel": "", "from_v": 0.5, "to_v": 1.5},  # 1 V: the perturbation that halts the visual flow
+    },
     # Names that are not in devices/signal-*.yaml and were entered in the window: they stay in its list of names.
     "own_signals": [],  # {name, values, key, description}
     "trigger": {
@@ -44,9 +76,11 @@ AUXREC: dict = {
         "post_s": 1.0,  # recorded after it has fallen
     },
     "session_info": {},
-    "display": {"page_names": False, "seconds": 10.0, "windows": [], "borders": []},
+    "display": {"page_names": False, "page_order": [], "seconds": 10.0, "windows": [], "borders": []},
     "simulation": {"first_s": 3.0, "high_s": 6.0, "period_s": 14.0, "speed": 1.0},
 }
+
+AUXREC["stim"]["use"] = []  # here every module has to be armed, opto as well
 
 LONGEST_S = 60.0  # before and after the signal
 ABOUT = ("values", "key", "description")  # what a channel says about its signal

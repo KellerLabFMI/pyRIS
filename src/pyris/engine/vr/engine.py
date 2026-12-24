@@ -1,0 +1,238 @@
+"""The engine of the virtual reality: the one object that the GUI (or a script) talks to. No Qt in here.
+
+    VR controller -> voltage -> [process that draws: display.py] -> projector, and marker outputs -> auxiliary recorder
+
+Nothing is saved here. The auxiliary recorder records the visual flow signal and the marker outputs.
+
+Script use:
+    eng = VREngine(load_config("rigs/rig4-vr/rig.yaml")); eng.wait_ready()
+    eng.cfg["stimulus"] = "gratings"; eng.start(); ...; eng.stop(); eng.shutdown()
+"""
+
+from __future__ import annotations
+
+import copy
+import multiprocessing as mp
+import queue
+import threading
+import time
+
+from ...drivers import is_simulated
+from .. import journal
+from ..config import save_session
+from ..journal import commands
+from ..shutdown import Checklist, NotUsed, end_process, wait_for
+from ..startup import StartsUp
+from .display import KINDS, Shared, run
+from .replica import Replica
+from .settings import FOLLOWS, check, turned
+
+WORDS = {"vr_screen": "The projector", "vr_position": "The input for the position", "vr_marker": "The marker outputs"}
+SENT = ("screen", "position", "stimulus", "tunnel", "gratings", "patches", "stripes", "screen_gratings", "marker")
+SAID = {"screen_gratings": "gratings on the displays", "stripes": "stripes on the displays"}
+
+
+@commands(but=("wait_ready", "numbers", "picture", "screens"))
+class VREngine(StartsUp):
+    def __init__(self, cfg: dict, position=None):
+        """position: gives the voltage of the visual flow in place of a driver, when several setups share a board (inputs.SharedInput)."""
+        self.cfg = cfg
+        self.words = {**WORDS, "vr_screen": "The displays"} if cfg["screen"]["shape"] == "flat" else WORDS
+        self.log: list[tuple] = []
+        self.labels: dict = {}  # kind: name of the open device
+        self.errors: dict = {}  # kind: why it could not be opened
+        self.starting = True
+        self.showing = ""  # one of settings.STIMULI while it is on the screen
+        self.ended = False
+        self._problem = ""  # of the end of the process
+        self._closing = False
+        self._late_told = 0.0
+        self.common = lambda kind: None  # several setups in one window: (seed, start) of the sequence that all show, or RuntimeError
+        ctx = mp.get_context("spawn")
+        self._commands, self._events = ctx.Queue(), ctx.Queue()
+        self._shared = Shared(ctx)
+        self.replica = Replica(ctx, cfg["screen"]["shape"])
+        self.tried: dict = {}  # numbers of the screens on which the picture is tried with simulated devices
+        self.process = ctx.Process(target=run, args=(copy.deepcopy(cfg), self._commands, self._events, self._shared, self.replica.values, position),
+                                   name="pyRIS virtual reality", daemon=True)
+        self.process.start()
+        self._listener = threading.Thread(target=self._listen, name="virtual reality: events", daemon=True)
+        self._listener.start()
+
+    # ------------------------------------------------------------------ state
+    @property
+    def state(self) -> str:
+        """starting | idle | live"""
+        return "live" if self.showing else "starting" if self.starting else "idle"
+
+    @property
+    def device_error(self) -> str:
+        return " ".join(f"{self.words[k]} cannot be used: {e}" for k, e in self.errors.items())
+
+    def _msg(self, text: str, level: str = "INFO") -> None:
+        self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
+        journal.message(self, text, level)
+
+    def wait_ready(self, timeout: float = 30) -> None:
+        wait_for(lambda: not self.starting, timeout)
+        if self.starting or self.device_error:
+            raise RuntimeError(self.device_error or "The devices do not answer.")
+
+    def numbers(self) -> dict:
+        """See display.NUMBERS."""
+        return self._shared.get()
+
+    def picture(self, view: str = "projector"):
+        """Small, grey values, or None: what goes to the projector or the displays, or what the animal sees (view "animal")."""
+        return self.replica.picture(view)
+
+    def screens(self) -> list[dict]:
+        """The screens of this computer; the first one has the number 1. See replica.screens."""
+        return self.replica.screens()
+
+    def on_screens(self) -> dict:
+        """name of the setting: number, of the screens that the picture is on."""
+        keys = ("left_monitor", "right_monitor") if self.cfg["screen"]["shape"] == "flat" else ("monitor",)
+        return {k: int((self.tried if is_simulated(self.cfg, "vr_screen") else self.cfg["screen"]).get(k) or 0) for k in keys}
+
+    # ------------------------------------------------------------------ commands
+    def start(self) -> None:
+        """Show the stimulus of the settings. ValueError or RuntimeError if that is not possible."""
+        if self.ended:
+            raise RuntimeError("The process that draws has ended. Restart the program.")
+        if self.starting:
+            raise RuntimeError("The devices are not connected yet.")
+        check(self.cfg)
+        kind = self.cfg["stimulus"]
+        for needed in ("vr_screen", "vr_position" if kind in FOLLOWS else "vr_marker"):
+            if needed in self.errors:
+                raise RuntimeError(f"{self.words[needed]} cannot be used: {self.errors[needed]}")
+        common = None if kind in FOLLOWS else self.common(kind)
+        self._commands.put(("show", copy.deepcopy({k: self.cfg[k] for k in SENT}), common))
+        self.showing = kind
+        self._msg(f"On the screen: {SAID.get(kind, kind)}.")
+        if kind not in FOLLOWS and not self.cfg["marker"]["lines"]:
+            self._msg("No marker output is entered: the recording will not say which stimulus was shown.", "WARN")
+
+    def stop(self) -> None:
+        """Grey on the screen, marker outputs at 0 V."""
+        self._commands.put(("blank",))
+        if self.showing:
+            self.showing = ""
+            self._msg("Stopped, the screen is grey.")
+
+    def make_safe(self) -> None:
+        """stop() has done it."""
+
+    def move_ring(self) -> None:
+        """Place and size of the ring, or of the flat displays, from the settings, at once."""
+        check(self.cfg)
+        self._commands.put(("screen", copy.deepcopy(self.cfg["screen"])))
+
+    def turn(self, how: str) -> None:
+        """The picture as it is now: "left" or "right" by 90 degrees, "across" exchanges left and right, "over" top and bottom."""
+        self.cfg["screen"].update(turned(self.cfg["screen"], how))
+        self.move_ring()
+
+    def move_to(self, numbers: dict) -> None:
+        """Another screen of the computer, as on_screens(). With simulated devices only to try it: it is not kept."""
+        if self.showing:
+            raise RuntimeError("A stimulus is on the screen. Stop it before the picture is moved.")
+        if self.starting or self.ended:
+            raise RuntimeError("The devices are not connected yet.")
+        simulated = is_simulated(self.cfg, "vr_screen")
+        if simulated:
+            self.tried = dict(numbers)
+        else:
+            self.cfg["screen"].update(numbers)
+        self.starting = True
+        self.labels.pop("vr_screen", None)
+        self._commands.put(("move", {**copy.deepcopy(self.cfg["screen"]), **numbers}, simulated and any(numbers.values())))
+
+    def connect(self) -> None:
+        """Try again to open what is missing."""
+        if self.errors and not self.starting and not self.ended:
+            self.starting = True
+            self._commands.put(("open",))
+
+    def save_settings(self) -> None:
+        save_session(self.cfg)
+
+    # ------------------------------------------------------------------ events of the process
+    def _listen(self):
+        while True:
+            try:
+                name, *args = self._events.get(timeout=0.5)
+            except queue.Empty:
+                if self.process.is_alive():
+                    continue
+                name, args = "ended", ["it was ended from outside or has crashed"]
+            except (OSError, EOFError):
+                return
+            if name == "opened":
+                self._opened_devices(*args)
+            elif name == "log":
+                self._msg(*args)
+            elif name == "late":
+                self._late()
+            elif name == "stopped":
+                self.showing = ""
+                self._msg(f"The stimulus has stopped: {args[0]}", "ERROR")
+            elif name == "ended":
+                self.ended, self.starting, self.showing, self._problem = True, False, "", args[0]
+                if not self._closing:
+                    self._msg(f"The process that draws has ended: {args[0] or 'without a reason'}. Restart the program.", "ERROR")
+                return
+
+    def _late(self):
+        """At most one line in 10 s; the number is in the footer."""
+        if time.monotonic() - self._late_told > 10:
+            self._late_told = time.monotonic()
+            self._msg(f"Pictures came late, {self.numbers()['late']:.0f} since the start: the one before stayed on the screen.", "WARN")
+
+    def _opened_devices(self, labels, errors):
+        for kind in KINDS:
+            if kind in labels and kind not in self.labels:
+                self._msg(f"{labels[kind]} is connected.")
+            if kind in errors:
+                self._msg(f"{self.words[kind]} cannot be used: {errors[kind]}", "ERROR")
+        self.labels, self.errors = labels, errors
+        self.starting = False
+
+    # ------------------------------------------------------------------ start and end of the program
+    def _startup_steps(self) -> list:
+        return [(self.words["vr_screen"][4:].capitalize(), lambda item: self._there("vr_screen", "grey")),
+                ("Input for the position", lambda item: self._there("vr_position", "connected")),
+                ("Marker outputs", lambda item: self._there("vr_marker", "at 0 V"))]
+
+    def _there(self, kind, words) -> str:
+        self._await(lambda: not self.starting, self.READY_S, f"{self.words[kind]}: no answer.")
+        if kind not in self.labels:
+            raise RuntimeError(f"Not connected. {self.errors.get(kind, self._problem)}")
+        return f"{self.labels[kind]}: {words}"
+
+    def shutdown(self, checklist: Checklist | None = None) -> Checklist:
+        """The screen is black, the outputs are at 0 V and the process has ended when this returns."""
+        c = checklist if checklist is not None else Checklist()
+        if not self._closing:
+            self._end_startup()
+            self._closing = True
+            c.work(("Screen and marker outputs", self._end_display))
+            self.replica.close()
+            for item in c.failed:
+                self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
+        return c
+
+    def _end_display(self, item) -> str:
+        if self.ended and self._problem:
+            raise RuntimeError(f"The process had ended before: {self._problem}. Check that the marker outputs are at 0 V.")
+        if self.ended:
+            raise NotUsed("Had ended before")
+        self._commands.put(("end",))
+        by_itself = end_process(self.process, 20)
+        self._listener.join(timeout=5)
+        if not by_itself:
+            raise RuntimeError("The process had to be ended. Check that the marker outputs are at 0 V.")
+        if self._problem:
+            raise RuntimeError(self._problem)
+        return "Closed, marker outputs at 0 V"

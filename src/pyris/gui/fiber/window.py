@@ -1,6 +1,6 @@
 """Window of a fiber photometry setup: that of the widefield setups with one camera, whose image shows the ends of the fibers.
 
-What is new: the fibers beside the image, the laser by hand, and the pages Traces, Protocol and Fiber scan.
+What is new: the fibers beside the image, the laser by hand, the pages Traces and Fiber scan, and on the Stim page the protocols as the module opto.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from .. import theme
 from ..detach import seen
 from ..main_window import MainWindow, _MsAxis, _SettingsColumn
 from ..regions import go_on
+from ..reset_view import ResetView
 from . import settings
 from .fibers_panel import FibersPanel
 from .laser_panel import LaserPanel
@@ -27,8 +28,8 @@ from .scan_page import ScanPage
 from .traces_page import TracesPage
 
 UNITS = (("ms", 1e-3), ("s", 1.0), ("min", 60.0))
-PAGES = ("Acquire", "Traces", "Playback", "Protocol", "Fiber scan", "Optics", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "pulse", "play", "lightning", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "Traces", "ePhys", "Record", "Stim", "VR", "Playback", "Fiber scan", "Optics", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "pulse", "ephys", "time-series", "lightning", "virtual-reality", "play", "crosshair", "prism", "clipboard", "plug", "gear")
 
 
 class DurationField(QtWidgets.QWidget):
@@ -84,6 +85,7 @@ class FiberWindow(MainWindow):
         self._live_after_scan = False
         self._accepted = False  # the warnings of the protocol, for the recording that is being started
         self._slow_t = 0.0
+        self._opto_used = engine.stim.uses("opto")
         super().__init__(engine)
         self.recorded = QtWidgets.QGraphicsRectItem()
         pen = pg.mkPen(theme.current().accent, width=1, style=QtCore.Qt.PenStyle.DashLine)
@@ -128,6 +130,8 @@ class FiberWindow(MainWindow):
         self.left_scroll.diagram = self.diag
         self.diag.hideAxis("left")
         self.diag.setMouseEnabled(x=True, y=False)
+        self.reset_diag = ResetView(self._whole_diagram)
+        self.reset_diag.add(self.diag)
         v.addWidget(self.diag)
 
     def _build_channels(self):
@@ -159,8 +163,8 @@ class FiberWindow(MainWindow):
         old.deleteLater()
         self.protocol_words = theme.ElidedLabel(kind="numbers")
         self.protocol_btn = QtWidgets.QPushButton("Choose")
-        self.protocol_btn.setToolTip("To the Protocol page")
-        self.protocol_btn.clicked.connect(lambda _=False: self.nav.setCurrentRow(self.PAGES.index("Protocol")))
+        self.protocol_btn.setToolTip("To the protocols on the Stimulation page")
+        self.protocol_btn.clicked.connect(self._to_protocols)
         self.until = theme.ElidedLabel()
         self.trial_words = theme.Status(short=True)
         self.trial_words.hide()
@@ -193,13 +197,21 @@ class FiberWindow(MainWindow):
     def _build_more_pages(self):
         self.traces_page = TracesPage(self.engine)
         self.traces_page.color_picked.connect(self.fibers_panel.set_color)
-        self.traces_page.fibers_wanted.connect(lambda: self.nav.setCurrentRow(self.PAGES.index("Acquire")))
+        self.traces_page.fibers_wanted.connect(lambda: self.show_page("Acquire"))
         self.pages.addWidget(self.traces_page)
 
-    def _build_opto(self):
+    def _opto_view(self):
+        if not self.engine.has_opto:
+            return None
         self.protocol_page = ProtocolPage(self.engine)
         self.protocol_page.changed.connect(self._protocol_changed)
-        self.pages.addWidget(self.protocol_page)
+        return self.protocol_page
+
+    def _to_protocols(self, _checked=False):
+        self.stim.select("opto")
+        self.show_page("Stim")
+
+    def _build_calibration(self):
         self.scan_page = ScanPage(self.engine)
         self.scan_page.find_wanted.connect(self._find_fibers)
         self.scan_page.problem.connect(self._problem)
@@ -256,7 +268,7 @@ class FiberWindow(MainWindow):
         super()._update_timing()
         if hasattr(self, "whole"):
             self._show_region()
-        if getattr(self, "protocol_page", None) is not None and self.protocol_page.stimulates and not self._in_check:
+        if self._stimulates() and not self._in_check:
             self._in_check = True
             self.protocol_page.check()
             self._in_check = False
@@ -264,16 +276,15 @@ class FiberWindow(MainWindow):
     _in_check = False
 
     def _duration_s(self) -> float:
-        page = getattr(self, "protocol_page", None)
-        return page.expected_s() if page is not None and page.stimulates else self.duration.value()
+        return self.protocol_page.expected_s() if self._stimulates() else self.duration.value()
 
     def _protocol_changed(self):
         page = getattr(self, "protocol_page", None)
         if page is None or not hasattr(self, "protocol_words"):
             return  # the window is still being built
-        self.protocol_words.setText(page.words())
-        self.duration.setVisible(not page.stimulates)
-        self.duration.parentWidget().setVisible(not page.stimulates)
+        self.protocol_words.setText(page.words() if self._opto_used else "Opto left out on the Stimulation page")
+        self.duration.setVisible(not self._stimulates())
+        self.duration.parentWidget().setVisible(not self._stimulates())
         self._show_until()
         if not self._in_check:
             self._in_check = True
@@ -292,8 +303,9 @@ class FiberWindow(MainWindow):
         self.until.setText(f"{about}{f'{s:.1f} s' if s < 120 else f'{s / 60:.1f} min'}, {words} {end:%H:%M}")
 
     def _stimulates(self) -> bool:
+        """The next recording has a protocol."""
         page = getattr(self, "protocol_page", None)
-        return page is not None and page.stimulates
+        return page is not None and page.stimulates and self._opto_used
 
     # ------------------------------------------------------------------ fibers
     def _fibers_changed(self):
@@ -392,32 +404,34 @@ class FiberWindow(MainWindow):
             QtCore.QTimer.singleShot(300, self, self._live_again)
 
     # ------------------------------------------------------------------ recording
-    def _record(self, _checked=False, *, asked=False):
-        if not self._accepted and not self._protocol_accepted():
+    def _record(self, _checked=False, *, asked=False, stack=None):
+        if not self._accepted and not self._protocol_accepted(ask=stack is None):
             return
         self._accepted = True  # once for this recording: from Live it comes here twice
-        super()._record(asked=asked)
-        self._accepted = self._record_pending
+        super()._record(asked=asked, stack=stack)
+        self._accepted = bool(self._record_pending)
         self._show_region()
 
-    def _protocol_accepted(self) -> bool:
-        page = self.protocol_page if self._pages_built() else None
-        if page is None or not page.stimulates:
+    def _protocol_accepted(self, ask: bool = True) -> bool:
+        """ask=False: the ePhys on the other computer has started already, so no question may hold the images up."""
+        self._look_at_use()
+        if not self._stimulates():
             return True
+        page = self.protocol_page
         page.check()
-        if page.modified or not page.name:
-            self._error("The protocol has changes that are not saved. Save it on the Protocol page first.")
+        if ask and (page.modified or not page.name):
+            self._error("The protocol has changes that are not saved. Save it on the Stimulation page first.")
         elif page.errors:
             self._error("The protocol cannot run: " + " ".join(page.errors))
         else:
-            return not page.warnings or go_on(self, "Protocol", "\n".join(page.warnings), "Record anyway")
+            return not ask or not page.warnings or go_on(self, "Protocol", "\n".join(page.warnings), "Record anyway")
         return False
 
-    def _start_recording(self):
+    def _start_recording(self, stack):
         if self._stimulates():
-            return self.engine.start_protocol(self.protocol_page.read(), notes=self.note())
+            return self.engine.start_protocol(self.protocol_page.read(), notes=self.note(), stack=stack)
         self._params()
-        return self.engine.start_recording(duration_s=self.duration.value(), notes=self.note())
+        return self.engine.start_recording(duration_s=self.duration.value(), notes=self.note(), stack=stack)
 
     def _fixed_while_recording(self):
         return self.exp, self.fps, self.binning, self.draw_btn, self.duration, self.whole
@@ -430,7 +444,7 @@ class FiberWindow(MainWindow):
     def _tick(self):
         super()._tick()
         e = self.engine
-        self.traces_page.add(*e.new_samples(), e.new_stim_events())
+        self.traces_page.add(*e.new_samples(), e.new_stim_events(), draw=e.state != "recording" or self.live_view.due("fibers"))
         if self._after_live is not None and e.state == "idle":
             what, self._after_live = self._after_live, None
             what()
@@ -439,6 +453,7 @@ class FiberWindow(MainWindow):
             return
         self._slow_t = now
         busy = e.state in ("recording", "calibrating", "starting")
+        self._look_at_use()
         self.fibers_panel.set_running(busy)
         self.laser_panel.update_state()
         self._show_until()
@@ -448,9 +463,21 @@ class FiberWindow(MainWindow):
         if words:
             self.trial_words.set("error" if e.stim_error else "active", words)
         if self._pages_built():
-            self.protocol_page.setEnabled(not busy)
+            self.protocol_page.setEnabled(not busy and self._opto_used)
             if seen(self.scan_page):
                 self.scan_page.update_state()
+
+    def _look_at_use(self):
+        """Opto was used or left out on the Stim page: that changes what the next recording does."""
+        used = self.engine.stim.uses("opto")
+        if used != self._opto_used:
+            self._opto_used = used
+            self._protocol_changed()
+
+    def _stim_rows(self):
+        """The plot of the fibers counts frames, not seconds."""
+        s = self._frame_s()
+        return [r._replace(on=r.on / s + 1, off=r.off / s + 1) for r in super()._stim_rows()]
 
     def _update_colors(self):
         super()._update_colors()

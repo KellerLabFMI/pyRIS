@@ -16,12 +16,18 @@
 | rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig4-2p/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](../rigs/rig8-wf-2c/TODO.md) |
 | rig4-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs to be checked | [list](../rigs/rig4-aux/TODO.md) |
+| rig1-wf-2cx | auxiliary inputs beside rig1-wf-2c, NI board, on a computer of its own | auxiliary recorder | simulated only | [list](../rigs/rig1-wf-2cx/TODO.md) |
 | rig4-vrcontrol | sensor at the ball and analog outputs beside rig4-2p, on the computer of rig4-aux | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-vrcontrol/TODO.md) |
+| rig4-vr | projector for the toroidal screen of rig4-2p, on the computer of rig4-aux | virtual reality | simulated only, projector and board to be checked | [list](../rigs/rig4-vr/TODO.md) |
 | rig2-2p-vrcontrol | optical mouse at the ball and analog outputs beside rig2-2p, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-2p-vrcontrol/TODO.md) |
 | rig2-wf-1c-vrcontrol | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-vrcontrol/TODO.md) |
 | rig1-wf-2c-vrcontrol | optical mouse at the ball and analog outputs beside rig1-wf-2c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-2c-vrcontrol/TODO.md) |
 | rig1-wf-1c-4x-vrcontrol | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../rigs/rig1-wf-1c-4x-vrcontrol/TODO.md) |
 | rig1-wf-optostim-vrcontrol | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
+| rig1-wf-1c-4x-vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../rigs/rig1-wf-1c-4x-vr/TODO.md) |
+| rig4-ephys | patch clamp beside rig4-2p, NI board of its own | ePhys | simulated only, board not known yet, amplifier to be confirmed | [list](../rigs/rig4-ephys/TODO.md) |
+| rig2-eeg | EEG beside rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-eeg/TODO.md) |
+| xdaq-lfp | electrodes with an XDAQ, 16-channel headstage, not tied to a rig | ePhys | simulated only, records only so far | [list](../rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | [fiber photometry](fiber.md), one Photometrics Prime 95B, 595 nm LED, Coherent OBIS 473 nm with Thorlabs galvos | fiber | simulated only, wiring to be entered | [list](../rigs/rig8-fiber/TODO.md) |
 | rig1-wf-optostim-photometry | fibre photometry beside rig1-wf-optostim: OBIS 405 and 561 nm in turn, one detector (Newport 2151) | fibre photometry with a detector | simulated only, inputs and timing not known | [list](../rigs/rig1-wf-optostim-photometry/TODO.md) |
 
@@ -33,6 +39,9 @@
 | pco cameras | `uv sync --extra hardware` | pco.sdk with the Silicon Software (Basler) ME4 Camera Link runtime |
 | Photometrics camera | `uv sync --extra photometrics` | PVCAM runtime |
 | two-photon | `uv sync --extra twophoton` (adds nifpga) | |
+| Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
+| Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
+| XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
 Python packages come from PyPI through uv, not conda.
@@ -48,6 +57,20 @@ On the PC of a setup, the program selects this setup and its hardware. It knows 
 settings. On any other PC it offers all setups, with simulated devices.
 
 ![Start](screenshots/start.png)
+
+### Pages and computers
+
+A setup can be spread over two computers. *Imaging*, *Electrophysiology*, *Auxiliary recorder* and *VR controller* are in the list of pages on both, and each can be
+opened only on the computer that has its device. On a locked page the mouse shows which device it expects, on which computer, and which one this is.
+
+- **Which setups belong together** is in the `rig.yaml` of the imaging setup, or chosen in *Settings, Computers*: `auxrec: {rig4-aux: aux}`,
+  `ephys: {rig4-ephys: aux}`, `vr: {rig4-vr: aux, rig4-vrcontrol: aux}`. `aux` and `imaging` say which computer has the board. The auxiliary recorder finds its images from there.
+- **If the private settings name the computers** of a setup (`rig.computers`), these names decide.
+- **A board on the imaging computer** makes the auxiliary recorder a page of the imaging program. It has its own settings and save folder, and takes the
+  stack ID of the images.
+- **A device that is on this computer but does not answer** locks its page as well. *Connect all* on the page Devices, or a right click on the page, looks
+  for it again; a right click also opens the page without the device, to change its settings. A device that fails later locks nothing.
+- With simulated devices the names of the computers do not count, so that every setup can be tried anywhere.
 
 ### Log files
 
@@ -128,6 +151,9 @@ the devices in `devices/` one after the other at the start, takes the first that
   an `entry`, which a setup gets in this list of its `rig.yaml`.
 
 What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-hardware.md).
+
+**Two-photon scan heads:** the scanner says which mirrors it has (`scan.mirrors` in its file), and the digitizer has to fit it. See
+[Scan mirrors](two-photon.md#scan-mirrors).
 
 In each file, `what` says in one sentence what the device is for, and `tried: true` that pyRIS has been used with a real one.
 

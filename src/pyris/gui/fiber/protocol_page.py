@@ -1,4 +1,4 @@
-"""Protocol page: what a recording does. Without stimulation it lasts as long as the duration on the Acquire page; with a protocol
+"""The protocols, on the Stim page as the module opto: what a recording does. Without stimulation it lasts as long as the duration on the Acquire page; with a protocol
 chosen fibers are stimulated at chosen powers, trial by trial. The page only edits protocol files (engine/fiber/protocol.py).
 """
 
@@ -41,7 +41,7 @@ class ProtocolPage(QtWidgets.QWidget):
         lay.addWidget(columns)
         self.table_panel = self._build_table()
         self.no_table = theme.Panel("Conditions")
-        self.no_table.body.addWidget(theme.label("No stimulation: a recording lasts as long as the duration on the Acquire page. "
+        self.no_table.body.addWidget(theme.label("No stimulation: a recording lasts as long as the duration on the Imaging page. "
                                                  "Press New to write a stimulation protocol.", wrap=True))
         self.no_table.body.addStretch(1)
         columns.add(self.table_panel, share=1)

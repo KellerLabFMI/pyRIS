@@ -12,6 +12,7 @@ from .. import theme
 from ..borders import SIDE, Borders
 from ..detach import mark, seen
 from ..image_panel import ImagePanel
+from ..reset_view import ResetView
 from .roi_table import color_of, square
 
 
@@ -36,7 +37,6 @@ class ScanPage(QtWidgets.QWidget):
         self.map = pg.PlotWidget()
         self.map.setAspectLocked(True)
         self.map.setMenuEnabled(False)
-        self.map.hideButtons()
         self.map.setLabel("bottom", "Galvo X (V)")
         self.map.setLabel("left", "Galvo Y (V)")
         for side in ("bottom", "left"):
@@ -48,7 +48,9 @@ class ScanPage(QtWidgets.QWidget):
         self.map.addItem(self.crosses)
         self.map.addItem(self.now)
         self.names: list = []
-        self.map.setRange(xRange=(-1, 1), yRange=(-1, 1))
+        self.reset = ResetView(self._whole)
+        self.reset.add(self.map)
+        self._whole()
         columns.add(mark(self.map, "Map of the fiber scan"), share=1)
         side = QtWidgets.QWidget()
         sl = QtWidgets.QVBoxLayout(side)
@@ -190,6 +192,12 @@ class ScanPage(QtWidgets.QWidget):
             self.names.append(item)
         if self._drawn is not scan:
             self._drawn = scan
+            self.reset.reset()
+
+    def _whole(self):
+        if self._drawn is None:
+            self.map.setRange(xRange=(-1, 1), yRange=(-1, 1))
+        else:
             self.map.autoRange()
 
     def _color(self, f, i) -> str:

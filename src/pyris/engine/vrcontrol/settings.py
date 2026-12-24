@@ -55,7 +55,7 @@ VRCONTROL: dict = {
     },
     "vr_controller_file": "data/vr_controller.json",  # for the auxiliary recorder: see status.py
     "session_info": {},
-    "display": {"page_names": False, "seconds": 10.0},
+    "display": {"page_names": False, "page_order": [], "seconds": 10.0},
     "simulation": {"trigger_after_s": 2.0},
 }
 

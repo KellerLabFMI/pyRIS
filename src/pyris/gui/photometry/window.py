@@ -35,12 +35,12 @@ def sections(cfg: dict) -> list[tuple]:
                      tip="Only if a shutter switches this light: from the edge of the output until the light is full"),
                    F(("lights", k, "shutter_close_ms"), f"{name}: closing time of its shutter", "float", lo=0, hi=1000, suffix=" ms",
                      tip="From the edge of the output until the light is gone")]
-    general, (name, keys, note, fields) = auxrec.sections(cfg)
+    *others, (name, keys, note, fields) = auxrec.sections(cfg)
     # both boards on one page: they can only be changed together from simulated to real
     board = name, (*keys, "modulation"), note, [
         *fields, F(("hardware", "modulation"), "Board of the lights", "choice", choices("modulation")),
         F(("modulation", "device"), "Board of the lights: name in NI MAX")]
-    return [general, board, ("Lights", ("lights", "modulation", "photometry"), RESTART, [
+    return [*others, board, ("Lights", ("lights", "modulation", "photometry"), RESTART, [
         F(("modulation", "high_v"), "Voltage while a light is on", "float", lo=0.1, hi=HIGHEST_V, suffix=" V"),
         F(("photometry", "detector"), "Channel of the detector"),
         F(("photometry", "settle_ms"), "Left out after each change of the light", "float", lo=0, hi=1000, suffix=" ms",

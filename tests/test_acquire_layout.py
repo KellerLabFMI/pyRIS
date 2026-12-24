@@ -89,19 +89,75 @@ def test_a_long_text_ends_in_an_ellipsis_with_the_whole_text_as_tooltip(window):
 def test_page_list_shows_icons_and_can_show_names(window):
     from pyris.engine import profiles
     from pyris.gui.main_window import PAGES
+    from pyris.gui.page_list import page_title
+    titles = [page_title(p) for p in PAGES]
+    assert titles[:6] == ["Imaging", "Electrophysiology", "Auxiliary recorder", "Stimulation", "VR controller", "Playback"]
     w = window
+    w.elsewhere.clear()  # as if the devices of all pages were on this computer
+    for page in w.PAGES:
+        w.page_list.lock(page, "")
     items = [w.nav.item(i) for i in range(w.nav.count())]
     assert len(items) == len(PAGES) and not any(i.icon().isNull() for i in items)
-    assert [i.text() for i in items] == [""] * len(PAGES) and [i.toolTip() for i in items] == list(PAGES)
+    assert [i.text() for i in items] == [""] * len(PAGES) and [i.toolTip() for i in items] == titles
     narrow, before = w.page_list.width(), profiles.comparable(profiles.snapshot(w.cfg))
     w.page_list.button.click()
     w.pump()
-    assert [i.text() for i in items] == list(PAGES) and w.page_list.width() > 2 * narrow
+    assert [i.text() for i in items] == titles and w.page_list.width() > 2 * narrow
     assert w.cfg["display"]["page_names"] is True
     assert profiles.comparable(profiles.snapshot(w.cfg)) == before
     w.nav.setCurrentRow(3)
     w.page_list.button.click()
     assert w.pages.currentIndex() == 3 and w.cfg["display"]["page_names"] is False
+
+
+def test_pages_can_be_dragged_into_another_order_which_the_profile_keeps(window):
+    from PySide6 import QtCore, QtTest
+
+    from pyris.engine import profiles
+    from pyris.gui.page_list import PageList
+    w, usual = window, list(window.PAGES)
+    w.elsewhere.clear()  # as if the devices of all pages were on this computer
+    for page in w.PAGES:
+        w.page_list.lock(page, "")
+    left = QtCore.Qt.MouseButton.LeftButton
+
+    def middle(page):
+        return w.nav.visualItemRect(w.page_list.item(page)).center()
+
+    def drag(page, to):
+        port = w.nav.viewport()
+        start, end = middle(page), middle(to)
+        QtTest.QTest.mousePress(port, left, pos=start)
+        for k in range(1, 9):
+            QtTest.QTest.mouseMove(port, start + (end - start) * k / 8)
+        w.pump(0.05)
+        QtTest.QTest.mouseRelease(port, left, pos=end)
+        w.pump(0.05)
+    before = profiles.comparable(profiles.snapshot(w.cfg))
+    drag("Playback", "ePhys")
+    order = ["Acquire", "Playback", "ePhys", "Record", "Stim", "VR", *usual[6:]]
+    assert w.page_list.order() == order == w.cfg["display"]["page_order"]
+    assert w.pages.currentWidget() is w.playback and w.nav.currentRow() == 1  # pressing the mouse opened it, and it stays open
+    assert profiles.comparable(profiles.snapshot(w.cfg)) != before  # so the profile says that it can be updated
+    for page in usual:
+        QtTest.QTest.mouseClick(w.nav.viewport(), left, pos=middle(page))
+        assert w.pages.currentIndex() == usual.index(page)
+    w.show_page("Stim")
+    assert w.pages.currentWidget() is w.stim and w.nav.currentRow() == 4
+    again = PageList(w.PAGES, w.PAGE_ICONS, True, w.cfg["display"]["page_order"])  # at the next start
+    assert [again.list.item(k).text() for k in range(3)] == ["Imaging", "Playback", "Electrophysiology"]
+    w.page_list.item("Calibration").setHidden(True)
+    w.page_list.move("Optics", -1)  # over the hidden one as well
+    assert w.page_list.order()[5:8] == ["Optics", "VR", "Calibration"] and w.page_list.item("Calibration").isHidden()
+    w.page_list.usual_order()
+    assert w.page_list.order() == usual and w.cfg["display"]["page_order"] == [] and w.page_list.item("Calibration").isHidden()
+
+
+def test_a_page_that_the_kept_order_does_not_know_stands_after_its_usual_neighbour():
+    from pyris.gui.page_list import in_order
+    pages = ("Acquire", "ePhys", "Stim", "Playback", "Settings")
+    assert in_order(pages, []) == list(pages)
+    assert in_order(pages, ["Settings", "Playback", "Old", "Acquire", "Playback"]) == ["Settings", "Playback", "Acquire", "ePhys", "Stim"]
 
 
 def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(window):

@@ -17,7 +17,7 @@ From top to bottom:
 | Top bar, right | how busy the computer is, see below |
 | Problem strip | every error and every data problem, in red, until you press Acknowledge: lost frames, a refused start, a device error, settings that could not be saved |
 | Main buttons | Record (also possible during Live, which it ends first), Live, Stop, Snapshot |
-| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names |
+| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names. Drag a page up or down to put it elsewhere (or right click, *Move up*, *Move down*, *Usual order*); the order is kept in your profile |
 | Footer | frames, rate, write queue, dropped frames (counted while recording), free disk |
 
 Red means an error or data at risk, nothing else. A text that ends in "…" is shown in full when the mouse rests on it.
@@ -50,7 +50,7 @@ Choose the user first, then the setup. That opens the profile this user has on t
 | Belongs to | What |
 |---|---|
 | the user, on every setup | the theme |
-| the user on one setup (the profile) | everything else: imaging, channels, folders, colours, devices, optics, detached windows |
+| the user on one setup (the profile) | everything else: imaging, channels, folders, colours, devices, optics, order of the pages, detached windows |
 | the animal or experiment, in no profile | mouse ID, notes, stimulation plan |
 
 - **New user:** enter a name and choose a theme: Graphite (default, the look of the lab), Carbon or Chalk.
@@ -80,6 +80,9 @@ and copies them later. If a profile was changed on two PCs meanwhile, the one sa
 - **Auto contrast** (on at the start): the image follows its brightness all the time. The limits drawn in the histogram move only when they
   are off by more than 8 % of its axis. Dragging a limit switches it off.
 
+- **Back after a zoom:** the mouse wheel zooms an image or graph, dragging moves it. Then a small house appears in its upper left corner;
+  it shows everything again and goes away. It is the same in every image and graph that can be zoomed.
+
 All of this is display only and never changes the files.
 
 ## Which channels are saved
@@ -89,12 +92,22 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - A channel without its tick stays on screen, with "Not saving" in grey above its image, and gets no file.
 - It shows only what its camera or PMT gives now. Without live view or recording, its image, histogram and trace are empty.
 - The ticks cannot be changed during a recording. All are set again when the program starts.
+- **No tick at all: a recording without images.** *Record without images* gives everything else as usual: the start trigger, the stack ID, the stimulation,
+  and with them the auxiliary recorder and the [ePhys](ephys.md). Use it to record ePhys alone, or to try the other programs.
+  - Widefield: cameras and LEDs run for the live view. Untick *Live view during recording* too, and they stay off.
+  - Two-photon: the scanner runs, because its shutter line is the start trigger. Laser and PMTs are as you set them.
+  - *Recordings* lists it as "No images".
+  - If the [ePhys starts the recordings](ephys.md#who-starts-a-recording), the button says *Record EEG only*: the imaging does nothing then, and *Live* can go on.
 
 ## Recording
 
 - *Stop* during a recording asks first: Keep recording, or Stop recording.
 - **Long recordings** are split into files of 5 min, each with its own stack ID, without a gap between them. If a finished file has an
   error or more than 1 % lost frames, the recording ends.
+- **The limit** is in Settings, Storage, *Limit the length of a file*, for widefield, two-photon and fiber photometry. It is on unless you
+  switch it off, and the page says how long and how large such a file is. Off: a recording is one file. The formats have no largest size, but
+  the lab's MATLAB reader for `.wid` refuses a file that is larger than the memory of the PC less 5 GB, and lost frames are then only judged
+  at the end. The auxiliary recorder has no limit of its own: it begins a new file with each file of the leader.
 - **Playback while recording:** finished files can be played while the next ones are recorded. Playback pauses whenever the recording needs
   the time.
 - **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in Playback): copies the
@@ -102,7 +115,11 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - **Recordings page:** today's recordings with their status.
 - **Playback page:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
   every pixel divided by its median over the recording (baseline 1). Settings, Display can open it whenever a recording has ended (off by
-  default).
+  default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers,
+  the channels of the auxiliary recorder, digital inputs, events, spikes and stimulation. See [In line with the
+  images](ephys.md#in-line-with-the-images). *Files of this recording* lists every file with this stack ID, and what it is.
+- **Playback without images:** a recording of ePhys or auxiliary channels alone is in the list too, with what it has under *Channels*. Its signals
+  then stand under each other on the whole page. One with stimulation alone is in the list until pyRIS is closed, afterwards use *Open file* with any of its files.
 
 ![Recordings](screenshots/recordings.png)
 ![Playback with regions and traces](screenshots/playback.png)
@@ -114,7 +131,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - It is saved under `session` in the `_acq.json` of a recording, if that file is switched on in Settings, *Storage*, with the open user
   profile as experimenter. Two-photon recordings have the mouse in their `_rois.json` too.
 - *Settings, Display, Session details and notes* (off by default) adds a form with experimenter, project, experiment, awake or
-  anesthetized and notes, and a note for every recording on the Acquire page.
+  anesthetized and notes, and a note for every recording on the Imaging page.
 
 ## Devices and test outputs
 

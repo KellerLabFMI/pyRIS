@@ -366,7 +366,7 @@ def test_window_shows_the_lights_and_their_traces(tmp_path):
         assert len(w.traces) == 3 and 0.9 < np.median(dff) < 1.1
         w.off_btn.click()
         wait(lambda: w.light_state.text() == "All off" and w.on_ms.isEnabled())
-        page = w.pages.widget(1)
+        page = w.pages.widget(w.PAGES.index("Channels"))
         save = [page.table.cellWidget(r, 1).tick for r in range(page.table.rowCount())]
         assert len(save) == 4 and all(t.isChecked() and not t.isEnabled() for t in save)
         page.table.cellWidget(0, 0).tick.setChecked(False)

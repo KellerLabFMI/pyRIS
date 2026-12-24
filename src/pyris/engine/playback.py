@@ -15,6 +15,9 @@ Regions are in frame pixels (column x, row y of the frame as stored), the same f
 The 14 pixels of the pco time stamp (start of the first line) are left out of the means. Frames
 marked 'blank' in the _frames.csv (a trigger without a frame) have no value (NaN) in the traces.
 
+A recording can be without movies: ePhys, auxiliary recorder or stimulation alone (recorded.py finds what there is). It is then played on
+a clock of its own, RATE_HZ, from the first to the last thing in it.
+
 Beside the movies there is an _acq.json if that was chosen. _frames.csv and _rois.json are in records_folder, or beside the movie in
 older recordings: see files.py.
 """
@@ -33,12 +36,15 @@ import numpy as np
 
 from .files import record_folder
 from .journal import commands
+from .recorded import base_of
 from .widfile import HEADER, WidReader, read_wii
 
 STAMP_PIXELS = 14
 FIBER_CHANNEL = "fibers"  # a fiber recording has one movie, without a channel in its name, and two files that are no movies
 FIBER_H5 = ("_config.h5", "_aux.h5")
+SIGNALS = {".oebin": None, ".lvd": "Aux"}  # files that make a recording without movies one. None: what it is, is in the name
 FIRST_PASS = 500
+RATE_HZ = 100.0  # positions per second in a recording without movies
 GENTLE_BYTES_S = 80e6
 MEDIAN_FRAMES = 101  # enough for the median of a pixel, and read in seconds from a long recording
 
@@ -59,12 +65,13 @@ def _movie_at(path) -> Path | None:
     return None
 
 
-def find_recordings(folders, limit: int = 100, base: str = "") -> list[dict]:
+def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = False) -> list[dict]:
     """Recordings in one or several folders, newest first; also those made by the older LabVIEW
     program (only .wid and .wii files). Channels in different folders are put together: by the file
     list in _acq.json (also when the folder settings have changed since), otherwise by name.
     Each: base, folder, modified (s), channels {suffix: movie path}, meta (path of _acq.json or None).
-    Two-photon (.bin) and fiber recordings (.tif) are listed in the same way. base: only this one."""
+    Two-photon (.bin) and fiber recordings (.tif) are listed in the same way. base: only this one.
+    signals: also those without movies, and signals {EEG, LFP, patch, Aux (auxiliary recorder): file} for each."""
     if isinstance(folders, (str, Path)):
         folders = [folders]
     found: dict[str, dict] = {}
@@ -75,19 +82,22 @@ def find_recordings(folders, limit: int = 100, base: str = "") -> list[dict]:
             continue
         for e in entries:
             stem, ext = os.path.splitext(e.name)
-            if ext not in (".wid", ".h5", ".bin", ".tif") and not e.name.endswith("_acq.json") or e.name.endswith(FIBER_H5):
+            beside = signals and ext in SIGNALS
+            if ext not in (".wid", ".h5", ".bin", ".tif") and not e.name.endswith("_acq.json") and not beside or e.name.endswith(FIBER_H5):
                 continue
             try:
                 modified = e.stat().st_mtime
             except OSError:  # deleted since: the raw file of one that was compressed
                 continue
-            name, suffix = (stem, FIBER_CHANNEL) if ext == ".tif" else _split_name(stem)
+            name, suffix = (stem, FIBER_CHANNEL) if ext == ".tif" else (stem, SIGNALS[ext]) if beside and SIGNALS[ext] else _split_name(stem)
             if base and name != base:
                 continue
             r = found.setdefault(name, {"base": name, "folder": str(folder), "modified": 0.0, "channels": {},
-                                        "meta": None})
+                                        "meta": None, **({"signals": {}} if signals else {})})
             r["modified"] = max(r["modified"], modified)
-            if ext == ".json":
+            if beside:
+                r["signals"].setdefault(suffix, str(folder / e.name))
+            elif ext == ".json":
                 if r["meta"] is None:
                     r["meta"], r["folder"] = str(folder / e.name), str(folder)
             elif suffix not in r["channels"] or (ext != ".h5" and Path(r["channels"][suffix]).parent == folder):
@@ -105,7 +115,7 @@ def find_recordings(folders, limit: int = 100, base: str = "") -> list[dict]:
                 movie = _movie_at(path)
                 if movie is not None:
                     r["channels"][suffix] = str(movie)
-        if r["channels"]:
+        if r["channels"] or r.get("signals") or signals:
             r["channels"] = dict(sorted(r["channels"].items()))
             out.append(r)
     return out
@@ -115,6 +125,7 @@ class Movie:
     """One channel of a recording (.wid, or the lossless .h5 copy), read-only."""
 
     stamp, dtype = STAMP_PIXELS, np.uint16
+    skip = 0  # first lines of every frame that are not part of the image (two-photon: flyback)
     aspect = 1.0  # width / height of a pixel on the screen
 
     def full_field(self) -> list[int] | None:
@@ -182,7 +193,8 @@ class Movie:
             return None
         return roi if min(roi) >= 0 and roi[2] > 0 and roi[3] > 0 else None
 
-    def frame(self, i: int) -> np.ndarray:
+    def frame(self, i: int, whole: bool = False) -> np.ndarray:
+        """whole: with its first skip lines, which are not part of the image."""
         if self._wid is not None:
             return self._wid.frame(i)
         import h5py
@@ -227,7 +239,8 @@ class BinMovie(Movie):
             self.layers = 1
         self.layer = min(int(layer), self.layers - 1)
         self._bin = BinReader(self.path, self.layers, self.layer)
-        self.skip = (self._region("flyback_lines") or [0])[0]  # first lines, not part of the image. Older files do not say it
+        # first lines, not part of the image. Older files do not say it
+        self.skip = (self._region("flyback_lines") or [0])[0]
         self.height, self.width = self._bin.shape
         if not 0 <= self.skip < self.height:
             self.skip = 0
@@ -268,8 +281,8 @@ class BinMovie(Movie):
         w, h = self.full_field() or (self.width, self.height + self.skip)
         return h / w
 
-    def frame(self, i: int) -> np.ndarray:
-        return self._bin.frame(i)[self.skip:]
+    def frame(self, i: int, whole: bool = False) -> np.ndarray:
+        return self._bin.frame(i)[0 if whole else self.skip:]
 
     def rows(self, indices, y0: int, y1: int):
         yield from self._bin.rows(indices, y0 + self.skip, y1 + self.skip)
@@ -317,7 +330,7 @@ class TifMovie(Movie):
         name = f"{self.path.stem}_{self.suffix}_frames.csv"
         return next((p for f in (self.path.parent, self.records) if f and (p := Path(f) / name).exists()), None)
 
-    def frame(self, i: int) -> np.ndarray:
+    def frame(self, i: int, whole: bool = False) -> np.ndarray:
         return next(self.rows([i], 0, self.height))
 
     def rows(self, indices, y0: int, y1: int):
@@ -337,10 +350,11 @@ def open_movie(path, layer: int = 0, records=None) -> Movie:
 
 
 class Recording:
-    """All channels of one recording with what is known about it."""
+    """All channels of one recording with what is known about it. A recording without movies has n positions, RATE_HZ of them per second; time() and
+    index() say when each is, in s from the start trigger."""
 
-    def __init__(self, entry: dict, records=None):
-        """records: the records_folder."""
+    def __init__(self, entry: dict, records=None, look=None):
+        """records: the records_folder. look: gives recorded.Found for a recording without movies."""
         self.base = entry["base"]
         self.folder = Path(entry["folder"])
         self.layer = int(entry.get("layer", 0))
@@ -349,7 +363,8 @@ class Recording:
         self.movies = [open_movie(p, self.layer, self.records) for p in entry["channels"].values()]
         self.layers = max((getattr(m, "layers", 1) for m in self.movies), default=1)
         self.entry = entry
-        if not self.movies:
+        self.start_s, self.found = 0.0, None
+        if not self.movies and look is None:
             raise ValueError(f"{self.base} has no movie files.")
         self.problems = [p for m in self.movies for p in m.problems]
         self.meta = {}
@@ -365,6 +380,9 @@ class Recording:
                 self.meta = {"session": {"mouse_id": stage.get("mouse", "")}, "at_start": {"stage": stage}}
             except (OSError, ValueError):
                 pass
+        if not self.movies:
+            self._without_movies(look)
+            return
         absent = set(self.meta.get("files") or {}) - set(entry["channels"])
         if absent:
             self.problems.append("no movie file found for " + ", ".join(sorted(absent)))
@@ -379,6 +397,20 @@ class Recording:
         self.fps = self.movies[0].fps or 1.0  # without a rate one frame counts as one second
         self.rate_known = self.movies[0].fps is not None
 
+    def _without_movies(self, look) -> None:
+        self.found = look(self)
+        first, last = self.found.span()
+        if last <= first:
+            raise ValueError(f"no images, no signals and no stimulation of {self.base} were found.")
+        self.start_s, self.fps, self.rate_known = first, RATE_HZ, True
+        self.n = max(1, round((last - first) * RATE_HZ))
+
+    def time(self, index: float) -> float:
+        return self.start_s + index / self.fps
+
+    def index(self, t: float) -> float:
+        return (t - self.start_s) * self.fps
+
     @property
     def own_rois(self) -> Path | None:
         """The ROIs that were saved with it."""
@@ -389,9 +421,13 @@ class Recording:
         return (self.meta.get("session") or {}).get("mouse_id") or ""
 
     @classmethod
-    def from_file(cls, path, folders=(), records=None) -> "Recording":
-        """The recording that a chosen .wid or .h5 file belongs to; its other channels may be in folders."""
+    def from_file(cls, path, folders=(), records=None, look=None) -> "Recording":
+        """The recording that a chosen file belongs to; its other channels may be in folders. Of any other file than a movie: look has to be given."""
         path = Path(path)
+        if look is not None and (path.suffix not in (".wid", ".h5", ".bin", ".tif") or path.name.endswith(FIBER_H5)):
+            base = base_of(path.name)
+            found = find_recordings([path.parent, *folders], base=base, signals=True)
+            return cls({**(found[0] if found else {"base": base, "folder": str(path.parent), "channels": {}}), "beside": str(path.parent)}, records, look)
         if path.name.endswith(FIBER_H5):  # chosen for its movie
             path = path.with_name(path.stem.rpartition("_")[0] + ".tif")
         base = path.stem if path.suffix == ".tif" else _split_name(path.stem)[0]
@@ -514,8 +550,10 @@ class _Shown:
 @commands(name="playback", but=("median_progress", "request", "take_frames", "trace", "take_errors"))
 class Player:
     def __init__(self, busy=None, folders=None, gentle=None, records=None):
+        """look: set by who shows it, for recordings without movies: see Recording."""
+        self.look = None
         self.busy = busy or (lambda: False)
-        self.gentle = gentle or (lambda: False)
+        self.gentle = gentle or (lambda: False)  # something is recorded, here or by another program that the window has as a page
         self.folders = folders or (lambda: [])  # where the other channels of a chosen file may be
         self.records = records or (lambda: None)  # the records_folder
         self.recording: Recording | None = None
@@ -527,8 +565,8 @@ class Player:
         self._want: int | None = None
         self._shown: _Shown | None = None
         self._traces: dict[tuple, Trace] = {}  # (channel number, region key) -> Trace
-        self._dff = False
-        self._medians: dict[int, np.ndarray] = {}  # channel number -> median image, of this recording
+        self._dff = self._whole = False
+        self._medians: dict[int, np.ndarray] = {}  # channel number -> median image with the lines of the flyback, of this recording
         self._median_part = 0.0  # share that is computed
         self._last_index = 0  # frame on screen
         self._wake_median = threading.Event()
@@ -567,6 +605,11 @@ class Player:
         """Give the frames as ΔF/F. Until the median image is ready they still come as counts."""
         self._dff = bool(on)
         self._wake_median.set()
+        self._again()
+
+    def show_flyback(self, on: bool) -> None:
+        """Give the frames with their first movie.skip lines."""
+        self._whole = bool(on)
         self._again()
 
     def _again(self) -> None:
@@ -657,8 +700,11 @@ class Player:
             with self._lock:
                 source, gen = self._opening, self._generation
             if source is not None:
+                if isinstance(source, dict) and not source["channels"] and self.gentle():
+                    continue  # its signals are read when nothing is recorded any more
                 try:
-                    rec = Recording(source, self.records()) if isinstance(source, dict) else Recording.from_file(source, self.folders(), self.records())
+                    rec = Recording(source, self.records(), self.look) if isinstance(source, dict) else \
+                        Recording.from_file(source, self.folders(), self.records(), self.look)
                     with self._lock:
                         if gen == self._generation:
                             self.recording, self._opening, self._want = rec, None, 0
@@ -675,14 +721,14 @@ class Player:
                 self._want = None
                 if want is not None:
                     self._last_index = want
-                medians = dict(self._medians) if self._dff else {}
-            if rec is None or want is None:
+                medians, whole = dict(self._medians) if self._dff else {}, self._whole
+            if rec is None or want is None or not rec.movies:
                 continue
             try:
-                frames = {k: m.frame(want) for k, m in enumerate(rec.movies) if want < m.n}
+                frames = {k: m.frame(want, whole) for k, m in enumerate(rec.movies) if want < m.n}
                 n_read = sum(f.nbytes for f in frames.values())
                 if len(medians) == len(rec.movies):  # all channels change together
-                    frames = {k: dff_image(f, medians[k], rec.movies[k].stamp) for k, f in frames.items()}
+                    frames = {k: dff_image(f, medians[k][-len(f):], rec.movies[k].stamp) for k, f in frames.items()}
             except Exception as error:
                 self._error(f"Cannot read frame {want} of {rec.base}: {error}")
                 continue
@@ -722,10 +768,11 @@ class Player:
         use = use[np.unique(np.linspace(0, len(use) - 1, min(len(use), MEDIAN_FRAMES)).round().astype(int))]
         # a strip of lines from all frames at a time, so that little memory is needed; the compressed copy can
         # only be read in whole frames
+        skip = movie.skip
         lines = movie.height if movie.path.suffix == ".h5" else \
             int(np.clip(64e6 // (2 * movie.width * len(use)), 1, movie.height))
-        out = np.empty((movie.height, movie.width), dtype=np.float32)
-        for y0 in range(0, movie.height, lines):
+        out = np.empty((skip + movie.height, movie.width), dtype=np.float32)
+        for y0 in range(-skip, movie.height, lines):  # lines before 0: flyback
             y1 = min(movie.height, y0 + lines)
             stack = np.empty((len(use), y1 - y0, movie.width), dtype=movie.dtype)
             for j, part in enumerate(movie.rows(use, y0, y1)):
@@ -733,7 +780,7 @@ class Player:
                     return None
                 stack[j] = part
                 self._pace(part.nbytes)
-            out[y0:y1] = np.median(stack, axis=0, overwrite_input=True)
+            out[y0 + skip:y1 + skip] = np.median(stack, axis=0, overwrite_input=True)
             self._median_part = done + share * y1 / movie.height
         return out
 
