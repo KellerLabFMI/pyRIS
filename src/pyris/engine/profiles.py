@@ -24,7 +24,7 @@ from .savefile import replace, write_text
 DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "laser", "galvo", "shutters",
                "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "detectors", "detector",
                 "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs", "stim_modules", "stim_lines",
-                "pulse_out", "patch", "pulse_outputs", "electrodes", "lines", "manipulator",
+                "pulse_out", "sound_out", "patch", "pulse_outputs", "electrodes", "lines", "manipulator",
                 "stimulator")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 _NAME = re.compile(r"^\w[\w .\-]{0,39}$")

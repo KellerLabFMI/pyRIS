@@ -14,7 +14,7 @@ from labstyle import SIZE, set_kind
 
 from ..engine.stim.control import PLACES
 from ..engine.stim.modules import MODULES
-from ..engine.stim.rows import Row, line_name
+from ..engine.stim.rows import Row, line_name, source_nm
 from . import theme
 from .detach import seen
 from .stim_generator import ArmRow, GeneratorView, number_box
@@ -45,16 +45,19 @@ class ModuleView(QtWidgets.QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(SIZE["gap"])
         v.addWidget(theme.label(m.about, wrap=True))
-        grid = QtWidgets.QGridLayout()
+        self.fields = grid = QtWidgets.QGridLayout()
         grid.setSpacing(SIZE["gap"])
-        self.boxes = {}
-        for n, f in enumerate(m.fields):
-            box = number_box(f)
+        self.boxes, self.form = {}, {}
+        self._needs = None
+        for f in m.fields:
+            box = self._choice(f) if f.choices else self._text(f) if f.text else number_box(f)
             if f.key == "pulse_ms":
                 box.setSpecialValueText("Not entered")
-            box.valueChanged.connect(lambda value, k=f.key: self._changed(k, value))
-            self.boxes[f.key] = box
-            grid.addWidget(theme.form_field(f.name, box), n // 4, n % 4)
+            if not f.choices and not f.text:
+                box.valueChanged.connect(lambda value, k=f.key: self._changed(k, value))
+            if f.key == "cm_per_v":
+                box.setSpecialValueText("Not entered")
+            self.boxes[f.key], self.form[f.key] = box, theme.form_field(f.name, box)
         for c in range(4):
             grid.setColumnStretch(c, 1)
         v.addLayout(grid)
@@ -80,7 +83,7 @@ class ModuleView(QtWidgets.QWidget):
         fields.setSpacing(SIZE["gap"])
         for signal, words in m.signals.items():
             e = self.edits[signal] = QtWidgets.QLineEdit()
-            e.setPlaceholderText("not set, for example " + ("port0/line8" if stim.here == "imaging" else "Dev1/port0/line8 or Dev1/ao3"))
+            e.setPlaceholderText("not set, for example " + ("port0/line8" if stim.here == "imaging" else "Dev4/ao14" if m.board == "sound_out" else "Dev1/port0/line8 or Dev1/ao3"))
             e.textEdited.connect(lambda _: self._edited())
             fields.addWidget(theme.form_field(words, e))
         b.addWidget(self.line_fields)
@@ -92,6 +95,37 @@ class ModuleView(QtWidgets.QWidget):
         b.addStretch(1)
         self.place.activated.connect(lambda _: self._moved())
         self.load()
+
+    def _choice(self, f):
+        box = QtWidgets.QComboBox()
+        for value, words in f.choices.items():
+            box.addItem(words, value)
+        box.setToolTip(f.tip)
+        box.activated.connect(lambda _: self._changed(f.key, box.currentData()))
+        return box
+
+    def _text(self, f):
+        box = QtWidgets.QLineEdit()
+        box.setToolTip(f.tip)
+        box.setPlaceholderText("Not entered")
+        box.editingFinished.connect(lambda: box.text() != str(self.stim.settings(self.key)[f.key]) and self._changed(f.key, box.text().strip()))
+        return box
+
+    def _show_fields(self, needs) -> None:
+        """Only the settings that count, without gaps."""
+        if needs != self._needs:
+            self._needs = needs
+            shown = [k for k in self.form if k in needs]
+            for w in self.form.values():
+                self.fields.removeWidget(w)
+                w.hide()
+            n = 0
+            for k in shown:
+                wide = 2 if isinstance(self.boxes[k], QtWidgets.QLineEdit) else 1
+                n += n % 4 == 3 and wide == 2  # it does not fit into this row
+                self.fields.addWidget(self.form[k], n // 4, n % 4, 1, wide)
+                self.form[k].show()
+                n += wide
 
     # ------------------------------------------------------------------ lines
     def load(self) -> None:
@@ -131,7 +165,7 @@ class ModuleView(QtWidgets.QWidget):
     def _changed(self, key, value):
         self._do(self.stim.change, self.key, **{key: value})
 
-    def _do(self, what, *args, **kw):
+    def _do(self, what, /, *args, **kw):
         try:
             what(*args, **kw)
             self._refused = ""
@@ -153,10 +187,17 @@ class ModuleView(QtWidgets.QWidget):
                 text += " " + ", ".join(f"{self.module.signals[k]} {line}" for k, line in lines.items()) + " of that computer."
             self.elsewhere.set("idle", text + (" To change this: Settings, General." if key == "opto" else ""))
         self.wiring.setVisible(here or key != "opto")
+        self._show_fields(self.module.needs(s.settings(key), s.lines(key)))
         for k, value in s.settings(key).items():
             box = self.boxes[k]
             box.blockSignals(True)
-            box.setValue(int(value) if isinstance(box, QtWidgets.QSpinBox) else float(value))
+            if isinstance(box, QtWidgets.QComboBox):
+                box.setCurrentIndex(box.findData(value))
+            elif isinstance(box, QtWidgets.QLineEdit):
+                if not box.hasFocus():
+                    box.setText(str(value))
+            else:
+                box.setValue(int(value) if isinstance(box, QtWidgets.QSpinBox) else float(value))
             box.blockSignals(False)
             box.setEnabled(not armed and not busy)
         if self.apply_btn.isHidden():  # nothing half typed
@@ -347,9 +388,9 @@ class StimPage(QtWidgets.QWidget):
         m = self.stim.modules[key]
         if key in self.own:
             give = getattr(self.own[key], "pulses", None)
-            return [Row(m.name, *give())] if give else []
+            return [Row(m.name, *give(), nm=source_nm(self.engine.cfg, key, m.name))] if give else []
         rate, lines, forms = self.stim.rate(), self.stim.lines(key), m.forms(self.stim.settings(key))
-        return [Row(line_name(m, signal), on / rate, off / rate, forms.get(signal, ()))
+        return [Row(line_name(m, signal), on / rate, off / rate, forms.get(signal, ()), source_nm(self.engine.cfg, key, m.name))
                 for signal, (on, off) in self.stim.edges(key).items() if signal == "trigger" or signal in lines]
 
     def _draw(self) -> None:
@@ -357,8 +398,9 @@ class StimPage(QtWidgets.QWidget):
         if self.shown in self.keys and self.shown not in MODULES and self.shown not in keys:
             keys.append(self.shown)  # what is programmed is seen before it is used
         rows = [row for key in keys for row in self._pulses(key) if len(row.on)]
-        self.plan.setVisible(bool(keys))
-        self.space.setVisible(not keys)
+        known = any(not self.stim.modules[k].on_events(self.stim.settings(k)) for k in keys)  # light at events is not known before
+        self.plan.setVisible(known)
+        self.space.setVisible(not known)
         axis = self.plot.getAxis("left")
         axis.setTicks([[(-k - 0.6, row.name) for k, row in enumerate(rows)]])
         end = max([1.0, *(float(row.off[-1]) for row in rows)]) * 1.02

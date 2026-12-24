@@ -289,7 +289,7 @@ class AuxRecEngine(StartsUp):
         try:
             while not halt.is_set():
                 block = self.device.read()
-                self.stim.feed(block[:, k] > float(trigger["threshold_v"]), self.device.rate)  # before the disk, which may be slow
+                self.stim.feed(block[:, k] > float(trigger["threshold_v"]), self.device.rate, block)  # before the disk, which may be slow
                 blocks.put(block, timeout=5)
                 self._show(block)
         except queue.Full:

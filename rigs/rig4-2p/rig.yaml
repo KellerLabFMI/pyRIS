@@ -84,4 +84,5 @@ laser:
 
 # The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
 stim_lines:
+  photoconversion: {from: aux, trigger: Dev2/port0/line7}  # of the auxiliary computer (rig4-aux): ccls.trigger_line in its LabVIEW settings
   opto: {trigger: Dev2/ao3}  # of the auxiliary computer (rig4-aux): rms.AO_opto in its LabVIEW settings. Where it is: hardware.opto_from

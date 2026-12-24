@@ -73,6 +73,9 @@ To do:
 Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is
 enough, started by the start trigger of the recording; then the times are exact to a sample of that board.
 
+- [ ] Photoconversion: `Dev1/port0/line5` of the auxiliary computer (`ccls.trigger_line` in GK_RIG02_WFX.ini, the laser trigger of another program). Still in use?
+- [ ] Photoconversion: which laser is on this line, is it 405 nm, does its TTL input switch it, and how many mW reach the brain? In the lab's paper
+      (O'Toole, Oyibo and Keller 2023): 405 nm, 100 mW, spot of 3 mm, 1 s of light. pyRIS does not set the power
 - [ ] ECT: `Dev1/port0/line8` of the **auxiliary computer**, and `Dev1/port0/line12` for the relay that disconnects the EEG (`ect.trigger_line` and
       `ect.disconnection_line` in GK_RIG02_WFX.ini). Recommended place: there, with the start trigger, because the EEG and the relay are there too
 - [ ] EEG relay: is high = disconnected? pyRIS sets it from 200 ms before to 200 ms after the shock, as in the settings file
@@ -86,3 +89,8 @@ enough, started by the start trigger of the recording; then the times are exact 
       the pulses there (`pulse_out.start_in`)
 - [ ] The auxiliary computer has no setup in pyRIS yet (like `rig4-aux`): its inputs, stack ID file and stimulation lines have to be entered before
       its Stim page can be used
+- [ ] Sound: on which computer is the sound card (NI PCI-6738, amplifier TDT SA1, speaker TDT MF1)? The LabVIEW programs name `Dev4/ao14` and, for the copy to the
+      recorder, `Dev4/ao17` or `ao18`, but no setup. **Placeholder** until then. It needs a start trigger on a PFI input of the card (`sound_out.start_in`)
+- [ ] Sound: volts of each tone at the wanted level. The calibration tables (`FIR_tonotopy.csv`, 2022) have three levels, but do not say which. Calibrate with the
+      microphone (PCB 378C01), and set `sound_out.highest_v` to what amplifier and speaker take
+- [ ] Sound: the recorder has the channel `TonotopyID` in its settings file. Which output goes to it?
