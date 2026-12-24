@@ -20,10 +20,10 @@ class Projector(Screen):
     CHECKED = 40  # pictures at the start, to see that they come at the projector's rate
 
     def open(self) -> str:
-        import glfw
         number = int(self.cfg["screen"]["monitor"] or 0)
         if number < 1:
             raise RuntimeError("the screen number of the projector is not entered (screen.monitor).")
+        import glfw
         self._glfw = glfw
         monitor, name = self._screen(number)
         mode = glfw.get_video_mode(monitor)
