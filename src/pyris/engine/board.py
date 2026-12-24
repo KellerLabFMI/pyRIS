@@ -11,17 +11,12 @@ from __future__ import annotations
 import threading
 import time
 
+from .config import exposure_inputs
 from .device import Driver
 from .exposure_log import ExposureFollower, ExposureMatcher
 from .waveforms import Generator, OutputLines, SineGenerator
 
 SINE_MAX_HZ = 100.0  # galvo test
-
-
-def exposure_inputs(cfg: dict) -> list[str]:
-    """Counter input terminal of each camera's exposure output ('' = not wired)."""
-    ins = list(cfg["board"].get("camera_exposure_in") or [])
-    return [str(ins[i]).strip() if i < len(ins) and ins[i] else "" for i in range(len(cfg["cameras"]))]
 
 
 def hand_outputs(lines: OutputLines) -> dict:
@@ -288,6 +283,23 @@ class Board(Driver):
                 [n for n, o in self.static["shutters"].items() if o])
         else:
             self._apply_static()
+
+    def set_hand(self, galvo, laser: bool) -> None:
+        """Aim and light by hand while a run plays (fiber photometry, live view): with the next samples written."""
+        x, y = float(galvo[0]), float(galvo[1])
+        if not (abs(x) <= self.limit and abs(y) <= self.limit):
+            raise ValueError(f"Galvo position {x:.3f}, {y:.3f} V is outside ±{self.limit} V.")
+        gen = self._gen
+        if gen is None or self.sweeping:
+            raise RuntimeError("Nothing is running.")
+        if len(gen.table.laser_on):
+            raise RuntimeError("The stimulation of this run moves the galvos.")
+        gen.by_hand = (x, y, bool(laser))
+
+    def block_laser(self) -> None:
+        """No laser light for the rest of the run that plays; everything else goes on."""
+        if self._gen is not None:
+            self._gen.laser_blocked = True
 
     def make_safe(self, keep_shutters: bool = False) -> None:
         """All TTLs low (LEDs and laser off, shutters closed unless kept), galvos parked."""

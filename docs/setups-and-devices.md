@@ -1,7 +1,7 @@
 # Setups and devices
 
 **On this page:** [The setups](#the-setups) · [Installing and starting](#installing-and-starting) · [Private settings](#private-settings) ·
-[Where the settings are](#where-the-settings-are) · [Swapping a device](#swapping-a-device) · [Adding a device](#adding-a-device) ·
+[Where the settings are](#where-the-settings-are) · [Cooling](#cooling-of-the-cameras) · [Swapping a device](#swapping-a-device) · [Adding a device](#adding-a-device) ·
 [Adding a setup](#adding-a-setup)
 
 ## The setups
@@ -21,7 +21,7 @@
 | rig2-wf-1c-vrcontrol | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-vrcontrol/TODO.md) |
 | rig1-wf-2c-vrcontrol | optical mouse at the ball and analog outputs beside rig1-wf-2c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-2c-vrcontrol/TODO.md) |
 | rig1-wf-optostim-vrcontrol | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
-| rig8-fiber | fibre photometry | not written yet | cannot start | [list](../rigs/rig8-fiber/TODO.md) |
+| rig8-fiber | [fiber photometry](fiber.md), one Photometrics Prime 95B, 595 nm LED, Coherent OBIS 473 nm with Thorlabs galvos | fiber | simulated only, wiring to be entered | [list](../rigs/rig8-fiber/TODO.md) |
 
 ## Installing and starting
 
@@ -68,6 +68,9 @@ It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the 
 | Windows names of the PCs (`rig.computers`) | wiring and ports |
 | save folders | limits, `ready` |
 
+- **For all setups together** there is `pyris/rigs/lab.yaml`. To do: enter `user_folder` there, the folder on the NAS for the users with their
+  profiles. It must exist and be writable from the PCs of the setups. Until then `rigs/lab.yaml` here names a dummy on the same PC
+  (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
   so does `--config`, which reads only the file it names.
 - **The three network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
@@ -81,10 +84,21 @@ It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the 
 | `rigs/<setup>/rig.yaml` | which kinds of devices the setup has, how they are wired, start values | LED 470 is on port0/line2 |
 | `devices/<device>.yaml` | one device of the lab: its driver, how to recognise it, the settings that belong to it | pco.edge 4.2: 2048 x 2048, 9.76 µs per line |
 | `src/pyris/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco.py`, `photometrics.py`, `ni.py`, `obis.py` |
-| `src/pyris/rigs.py` | which engine and window a setup type uses | widefield, two-photon |
+| `src/pyris/rigs.py` | which engine and window a setup type uses | widefield, two-photon, fiber |
 
 Settings, profiles, session and galvo calibration made on a setup are kept in its folder and not in git. The filters entered on the Optics page
 are in `optics.yaml` of the setup. This file is made at the first change and can be committed.
+
+## Cooling of the cameras
+
+**Devices**, *Camera cooling*: the fan and the temperature of the sensor, for every camera that can be set. The page offers what the camera itself says it can do.
+
+- *As the camera has it* leaves it alone. This is the start value of all setups.
+- *Set* sends it to the camera and keeps it for the next start (`cameras`: `fan_speed`, `temperature_c`).
+- Only while neither Live nor a recording runs.
+- If a camera refuses it, the page says why; the camera records all the same.
+
+Not tried on a real camera yet.
 
 ## Swapping a device
 
@@ -116,6 +130,24 @@ What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-har
 In each file, `what` says in one sentence what the device is for, and `tried: true` that pyRIS has been used with a real one.
 
 ## Adding a setup
+
+**In the start window:** choose the user, press Next, then New setup beside the list of setups.
+
+1. Choose what it does (widefield, two-photon, ...), a short name and a title.
+2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
+   another wavelength and enter it.
+3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
+4. Save. The setup is in the list at once, with simulated devices.
+
+- **A line that nobody has entered is empty** and pyRIS does not use it. It is never filled with a line of another setup.
+- **The hardware is used** once everything needed is entered and somebody has ticked in Change setup that it was checked at the setup. After a
+  change of a device or line it has to be ticked again.
+- **Saved as** `rigs/<short name>/rig.yaml` and `TODO.md`, on this computer only. Commit the folder and open a pull request to give it to the lab.
+- **The name of the computer** goes into the clone of the [private settings](#private-settings), never into the setup. Commit it there.
+- **User profiles** made before a line was entered take it over, except where the user has set something else.
+- Only setups made in this window can be changed there. pyRIS writes their `rig.yaml` anew, so comments in it are lost.
+
+**By hand:**
 
 - **New setup:** make a folder in `rigs/` with `rig.yaml` and `TODO.md`. With `ready: false` it only runs simulated, so outputs whose wiring
   nobody has entered are never switched.

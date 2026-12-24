@@ -12,7 +12,7 @@ from functools import lru_cache
 
 from ..engine.config import defaults, has_opto
 from ..engine.device import Wire
-from . import KIND_NAMES, KINDS, SIMULATED, Device, _candidates, devices, drivers, kinds, load
+from . import KIND_NAMES, KINDS, SIMULATED, Device, _candidates, devices, drivers, expected, kinds, load
 
 
 @dataclass(frozen=True)
@@ -120,6 +120,11 @@ def _drivers_of(cfg: dict):
             yield "led", name
 
 
+def notes(cfg: dict, kind: str) -> list[str]:
+    """What has to be known before the devices of this kind are plugged in."""
+    return [n for k, d in _drivers_of(cfg) if k == kind and (n := load(k, d).note)]
+
+
 def places(cfg: dict) -> list[Place]:
     """Everything that has to be, or can be, entered for the devices of this setup."""
     out = {}
@@ -191,3 +196,16 @@ def entry(device: Device) -> tuple[str, dict]:
     """(list of the rig file, a new entry for it)."""
     (name, values), = device.entry.items()
     return name, copy.deepcopy(values)
+
+
+def light(led: dict) -> str:
+    """The device in devices/ that an LED of the rig file is: the one with its wavelength and driver, else the one for any wavelength."""
+    known = {i: entry(d)[1] for i, d in devices("led").items()}
+    nm, driver = float(led.get("center_nm") or 0), led.get("driver") or ""
+    same = [i for i, e in known.items() if e["center_nm"] == nm and (e.get("driver") or "") == driver]
+    return next(iter(same or [i for i, e in known.items() if e["center_nm"] is None]), "")
+
+
+def in_use(cfg: dict, kind: str) -> str:
+    """The device of this kind that has answered, or else the one that is expected. Empty: not known."""
+    return (cfg.get("_devices") or {}).get("camera 0" if kind == "camera" else kind) or expected(cfg, kind)

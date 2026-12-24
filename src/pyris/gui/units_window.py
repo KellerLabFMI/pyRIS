@@ -14,7 +14,7 @@ from PySide6 import QtCore, QtWidgets
 from ..engine import profiles
 from ..engine.config import load_config
 from ..engine.engine import Engine
-from ..engine.files import camera_folder, check_disks, recording_folders, shared_drives
+from ..engine.files import camera_folder, check_disks, recording_folders, records_folder, shared_drives
 from ..engine.timing import move_roi
 from ..rigs import unit_problems
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
@@ -157,7 +157,8 @@ class _Tile(QtWidgets.QFrame):
 
 
 class UnitsWindow(QtWidgets.QMainWindow):
-    def __init__(self, rig, simulate: bool):
+    def __init__(self, rig, simulate: bool, user: str | None = None):
+        """user: each setup opens with the profile of this user ("": of no user); None: with what it had last."""
         super().__init__()
         self.rig, self.simulate = rig, simulate
         self.setWindowTitle(f"pyRIS {rig.id}")
@@ -190,7 +191,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.tabs.addTab("All setups")
         for name in rig.units:
             self.tabs.addTab(f"Setup {name}")
-            self._open_or_plain(name, profiles.last_used(rig.units[name]))
+            self._open_or_plain(name, self._profile_of(user, rig.units[name]))
         self.tabs.currentChanged.connect(self._tab_changed)
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
@@ -292,6 +293,15 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self._open_or_plain(name, profile)
         start_up([self.wins[name]], self)
 
+    def _profile_of(self, user: str | None, path) -> str:
+        if user is None:
+            return profiles.last_used(path)
+        try:
+            return profiles.last_of(user, path) or (profiles.create(user, path) if user else "")
+        except (OSError, ValueError) as error:
+            self.problems.add(f"{path.parent.name}: the profile of {user} could not be made: {error}")
+            return ""
+
     def _open_or_plain(self, name: str, profile: str) -> None:
         try:
             self._open(name, profile)
@@ -370,7 +380,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
             next(iter(wins.values())).engine.check_stack_ids()
         except (RuntimeError, OSError) as error:
             problems.append(str(error))
-        full = check_disks(needs, max(float(w.cfg["min_free_disk_gb"]) for w in wins.values()))
+        full = check_disks(needs, max(float(w.cfg["min_free_disk_gb"]) for w in wins.values()),
+                           also=[records_folder(w.cfg) for w in wins.values()])
         if full:
             problems.append(full)
         if problems:
@@ -559,7 +570,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         ev.accept()
 
 
-def start(app, rig, simulate: bool, steps) -> int:
+def start(app, rig, simulate: bool, steps, user: str | None = None) -> int:
     """Check that the setups do not share a device, open them, and run until the window is closed."""
     if not simulate:
         problems = unit_problems({n: load_config(p) for n, p in rig.units.items()})
@@ -568,7 +579,7 @@ def start(app, rig, simulate: bool, steps) -> int:
                                            + f"\nEnter it in rigs/{rig.id}/<setup>/rig.yaml.")
             return 1
     steps("modules of the setups loaded")
-    win = UnitsWindow(rig, simulate)
+    win = UnitsWindow(rig, simulate, user)
     steps("windows made, processes of the devices started")
     win.show()
     start_up(win.wins.values(), win)

@@ -35,6 +35,7 @@ from ..mousefolder import SUB, Found, MouseFolders
 from ..savefile import write_text
 from . import irislist
 from .finder import Anchor, deeper
+from .placeimage import check_place
 from .rois import load_rois, read_png16
 from .stage import Location, StageMap, depth
 from .stagejob import pixel_um
@@ -107,8 +108,11 @@ class MousePlaces:
         else:
             server = resolve_path(cfg, cfg["mouse_folder"]) if str(cfg["mouse_folder"]).strip() else None
             local = resolve_path(cfg, str(cfg["mouse_folder_local"]).strip() or "data/mice")
-        self.test, self.folders = test, MouseFolders(server, local, cfg["mouse_folder_keep_days"], engine._msg)
-        if not test:
+        # a relative path is a folder of pyRIS: a dummy until the one of the server is known. The files here are all there is: none is deleted
+        self.dummy = not test and server is not None and not Path(str(cfg["mouse_folder"]).strip()).is_absolute()
+        keep = float("inf") if self.dummy else cfg["mouse_folder_keep_days"]
+        self.test, self.folders = test, MouseFolders(server, local, keep, engine._msg)
+        if not test and (not self.dummy or server.is_dir()):
             self.folders.start()  # what could not be copied last time
 
     @property
@@ -121,7 +125,7 @@ class MousePlaces:
 
     # ------------------------------------------------------------------ choosing a mouse. look and read can take seconds
     def look(self, text: str) -> Found:
-        if self.test:
+        if self.test or self.dummy:
             self.folders.server.mkdir(parents=True, exist_ok=True)
             self.folders.start()
         return self.folders.look(text)
@@ -322,7 +326,7 @@ class MousePlaces:
         return max(abs(p.at.get("x", 0.0) - now.get("x", 0.0)), abs(p.at.get("y", 0.0) - now.get("y", 0.0)), abs(depth(p.at) - depth(now)))
 
     def store(self, place: Location, images: dict | None) -> None:
-        """The images on screen belong to this place from now on. Does not write the list."""
+        """These images belong to this place from now on. Does not write the list."""
         e, stamp = self.e, time.strftime("%Y%m%d_%H%M%S")
         scan, _ = e.plan()
         roi, full = (scan.shown, scan.full) if scan else ((0, 0, 0, 0), (0, 0))
@@ -358,6 +362,7 @@ class MousePlaces:
         at = {a: round(float(v), 3) for a, v in self.e.position().items()}
         if not at:
             raise RuntimeError("The stage gives no position.")
+        check_place(images, at)
         with self._lock:
             m, o = self.map, self.origin
             if o is None:
@@ -374,6 +379,7 @@ class MousePlaces:
         """A new origin while the old places are not found: they are not known from there, so the list begins anew. The file with the
         old ones stays."""
         self._free()
+        check_place(images, self.e.position())
         with self._lock:
             self._file, self.hold, self.note, self.map.locations = None, "", "", []
             self.map.kept_z = self.map.zero_z = None

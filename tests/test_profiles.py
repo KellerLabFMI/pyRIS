@@ -43,7 +43,7 @@ def test_an_open_profile_leaves_the_rig_and_other_profiles_alone(path):
     cfg = _cfg(path)
     for name in ("A", "B"):
         profiles.save(name, cfg, om.load_optics(cfg))
-    b = (profiles.folder(path) / "B.yaml").read_bytes()
+    b = (profiles.folder("B", path) / "Standard.yaml").read_bytes()
     a = profiles.load("A", path)
     a["session_info"]["mouse_id"] = "M-2"
     a["session_info"]["experimenter"] = "me"
@@ -55,8 +55,8 @@ def test_an_open_profile_leaves_the_rig_and_other_profiles_alone(path):
     assert again["laser"]["max_power_mw"] == 5 and again["acquisition"]["exposure_ms"] != 3.0
     assert again["session_info"]["experimenter"] == "me" and again["session_info"]["mouse_id"] == ""
     assert om.load_optics(again)["current"] == "other"
-    assert (profiles.folder(path) / "B.yaml").read_bytes() == b
-    assert sorted(p.name for p in path.parent.iterdir()) == ["profiles", "widefield.yaml"]
+    assert (profiles.folder("B", path) / "Standard.yaml").read_bytes() == b
+    assert sorted(p.name for p in path.parent.iterdir()) == ["users", "widefield.yaml"]
     assert profiles.device_differences("A", path) == [("laser max power mw", 20, 5)]
     assert profiles.device_differences("B", path) == []
 
@@ -83,11 +83,11 @@ def test_names_damaged_files_and_delete(path):
         assert profiles.check_name(bad), bad
     for good in ("Anna", "Anna M. 2", "p-012_widefield"):
         assert not profiles.check_name(good), good
-    profiles.folder(path).mkdir()
+    profiles.folder("Bad", path).mkdir(parents=True)
     for i, text in enumerate(("a: [", "just text", "config: {laser: 3}")):
-        (profiles.folder(path) / f"bad{i}.yaml").write_text(text, encoding="utf-8")
+        (profiles.folder("Bad", path) / f"bad{i}.yaml").write_text(text, encoding="utf-8")
         with pytest.raises(ValueError):
-            profiles.load(f"bad{i}", path)
+            profiles.load(f"Bad/bad{i}", path)
     profiles.save("A", _cfg(path), None)
     profiles.remember("A", path)
     assert profiles.last_used(path) == "A"

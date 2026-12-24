@@ -234,3 +234,15 @@ def test_what_is_shown_and_saved_is_no_difference_of_the_devices(tmp_path):
     cfg["channels"][1]["input"] = "ai9"
     profiles.save("Ada", cfg, None)
     assert profiles.device_differences("Ada", path) == [("channels 1 input", "ai1", "ai9")]
+
+
+def test_the_line_under_the_save_folder_says_if_it_cannot_be_used(window, tmp_path):
+    w = window
+    w.until(lambda: "GB free" in w.folder_free.text())
+    (tmp_path / "file").write_text("x")
+    w.folder_edit.setText(str(tmp_path / "file" / "in it"))
+    w._folder_changed()
+    w.until(lambda: "cannot be" in w.folder_free.text())
+    w.folder_edit.setText("")
+    w._folder_changed()
+    w.until(lambda: w.folder_free.text() == "Enter a save folder.")

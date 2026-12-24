@@ -9,6 +9,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 
 from ...engine.auxrec.settings import ABOUT, START_IN, known_signals, saves, with_new_names
+from ...engine import profiles
 from ...engine.config import save_overrides
 from .. import tables, theme
 
@@ -201,4 +202,4 @@ class ChannelsPage(QtWidgets.QWidget):
         self.changed(sections)
         self.load()
         profile = self.cfg.get("_profile")
-        self.msg.set("ok", f"In use, and saved in {f'the profile {profile}' if profile else path.name}.")
+        self.msg.set("ok", f"In use, and saved in {f'the profile {profiles.title(profile)}' if profile else path.name}.")

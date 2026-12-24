@@ -7,8 +7,10 @@ import time
 import numpy as np
 import pytest
 
+from pyris.engine import config
 from pyris.engine.mousefolder import SUB, MouseFolders, check_mouse, initials
 from pyris.engine.twophoton import irislist
+from pyris.engine.twophoton.mouse import MousePlaces
 
 
 @pytest.fixture
@@ -133,6 +135,37 @@ def test_without_a_server_nothing_is_deleted(tmp_path):
     p = write(f, "annab", "AB_261224_001", "a.json")
     os.utime(p, (0, 0))
     assert f.send() and f.clear() == 0 and p.exists() and f.waiting() == [] and f.close() == 0
+
+
+def test_another_server_gets_everything(folders, tmp_path):
+    p = write(folders, "tomasnow", "TS_261020_007", "a.json")
+    assert folders.send() and MouseFolders(folders.server, folders.local).waiting() == []
+    (tmp_path / "new").mkdir()
+    f = MouseFolders(tmp_path / "new", folders.local)
+    assert f.waiting() == [f.rel(p)] and f.send() and (f.server / f.rel(p)).exists()
+    (folders.local / "on_server.json").write_text('{"tomasnow/TS_261020_007/pyRIS/a.json": [1, 2]}', encoding="utf-8")  # as it was before
+    assert MouseFolders(f.server, f.local).waiting() == [f.rel(p)]
+
+
+@pytest.mark.parametrize("rig", ["rig2-2p", "rig4-2p"])
+def test_a_dummy_until_the_server_is_known(rig, tmp_path, monkeypatch):
+    class Engine:
+        simulated, _msg = False, lambda *a: None
+        cfg = config.defaults("twophoton")
+    given = config.read_yaml(config.REPO_ROOT / "rigs" / rig / "rig.yaml")
+    Engine.cfg.update(mouse_folder=given["mouse_folder"], _path="", hardware={**Engine.cfg["hardware"], **given["hardware"]})
+    monkeypatch.setattr(config, "REPO_ROOT", tmp_path)
+    m = MousePlaces(Engine(), None)
+    assert m.dummy and not m.test and not m.folders.server.exists() and m.folders._thread is None  # nothing before a mouse is typed in
+    found = m.look("AB_261224_001")
+    m.folders.make(found, "annab")
+    p = write(m.folders, "annab", "AB_261224_001", "a.json")
+    os.utime(p, (0, 0))
+    assert m.folders.send() and (tmp_path / "data" / "mice_dummy_server" / m.folders.rel(p)).exists()
+    assert m.folders.clear() == 0 and p.exists()  # the only computer that has it
+    m.folders.close()
+    Engine.cfg["mouse_folder"] = str(tmp_path)
+    assert not MousePlaces(Engine(), None).dummy
 
 
 def test_copying_in_the_background(folders):

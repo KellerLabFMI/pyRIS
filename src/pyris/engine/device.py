@@ -80,6 +80,7 @@ class Driver:
     title = ""  # name shown in the settings
     simulated = False
     wiring: tuple = ()  # of Wire: what has to be entered for this device
+    note = ""  # what somebody has to know before anything is plugged in
     match = ""  # from the device definition: text that the device's own name must contain
 
     def check_identity(self, name: str) -> None:
