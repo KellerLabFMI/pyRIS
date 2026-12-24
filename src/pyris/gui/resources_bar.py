@@ -55,14 +55,14 @@ def drives_of(free: dict) -> dict:
 def cells(use: Use | None, folders) -> dict[str, list[tuple[str, bool, str]]]:
     """name: [(value, red, tooltip)]. Of the disks one for each drive. A drive says its name only in the tooltip, and when it is red."""
     if use is None:
-        return {name: [("–", False, "")] for name in ("CPU", "RAM", *(["Disk write", "Disk free"] if folders else []))}
+        return {name: [("–", False, "")] for name in ("CPU", "RAM", *(["Disk free", "Disk write"] if folders else []))}
     out = {"CPU": [(f"{percent(use.cpu_own)} {in_all(percent(use.cpu))}", use.cpu >= ALARM,
                     f"CPU: {percent(use.cpu_own).strip(GAP)} by pyRIS, {percent(use.cpu).strip(GAP)} in all, of all {use.cores} cores together")],
            "RAM": [(f"{percent(use.ram_own / use.ram[1])} {in_all(percent(use.ram[0] / use.ram[1]))}", use.ram[0] >= ALARM * use.ram[1],
                     f"RAM: {gb(use.ram_own)} by pyRIS, {gb(use.ram[0])} in all, of {gb(use.ram[1])}")]}
     if not folders:
         return out
-    out["Disk write"], out["Disk free"] = [], []
+    out["Disk free"], out["Disk write"] = [], []
     free = {f: use.free.get(f) for f in dict.fromkeys(map(str, folders))}
     for d, (name, space) in drives_of(free).items():
         here = name if len(name) <= 8 else name[:7] + "…"
@@ -87,7 +87,7 @@ def cells(use: Use | None, folders) -> dict[str, list[tuple[str, bool, str]]]:
 class ResourcesBar(QtWidgets.QWidget):
     """folders(): where the recordings go now. What has no room is left out, from the right; the tooltip beside the values has all."""
 
-    PARTS = (("CPU", "RAM"), ("Disk write",), ("Disk free",))  # what stands in one part is one above the other
+    PARTS = (("CPU", "RAM"), ("Disk free", "Disk write"))  # what stands in one part is one above the other; a column for each drive
 
     def __init__(self, folders):
         super().__init__()
@@ -97,23 +97,22 @@ class ResourcesBar(QtWidgets.QWidget):
         lay.setSpacing(SIZE["padding"])
         lay.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetNoConstraint)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Preferred)
-        self.parts, self.values, self._wanted, self._alone = {}, {}, [], {}
+        self.parts, self.values, self._wanted = {}, {}, []
         for names in self.PARTS:
             part = QtWidgets.QWidget()
             grid = QtWidgets.QGridLayout(part)
             grid.setContentsMargins(0, 0, 0, 0)
             grid.setHorizontalSpacing(SIZE["padding"])
             grid.setVerticalSpacing(0)
-            alone = len(names) == 1
             for row, name in enumerate(names):
-                grid.addWidget(theme.label(name), row, 0, 2 if alone else 1, 1)
+                grid.addWidget(theme.label(name), row, 0)
                 self.values[name] = []
-                for i in range(4 if alone else 1):  # two rows, then a second column
+                for i in range(4 if name.startswith("Disk") else 1):
                     value = theme.label("", "numbers")
                     value.setTextFormat(QtCore.Qt.TextFormat.RichText)
                     value.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
                     value.setVisible(False)
-                    grid.addWidget(value, row + i % 2, 1 + i // 2)
+                    grid.addWidget(value, row, 1 + i)
                     self.values[name].append(value)
             lay.addWidget(part)
             self.parts[names] = part
@@ -132,10 +131,6 @@ class ResourcesBar(QtWidgets.QWidget):
     def show_use(self, use: Use | None, folders) -> None:
         shown = cells(use, folders)
         for name, values in self.values.items():
-            alone = len(shown.get(name, ())) == 1
-            if len(values) > 1 and alone != self._alone.get(name):  # one number stands in the middle of the two rows
-                self._alone[name] = alone
-                values[0].parentWidget().layout().addWidget(values[0], 0, 1, 2 if alone else 1, 1)
             for i, value in enumerate(values):
                 text, red, tip = shown[name][i] if i < len(shown.get(name, ())) else ("", False, "")
                 text = theme.alarm(escape(text)) if red else escape(text)

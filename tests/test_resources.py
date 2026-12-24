@@ -193,12 +193,11 @@ def test_each_number_has_its_place_and_its_tooltip(app, monkeypatch):
         app.processEvents()
         assert [v.isVisible() for v in bar.values["Disk free"]] == [i < n for i in range(4)]
         if n == 4:
-            at = [(v.x(), v.y()) for v in bar.values["Disk free"]]
-            assert at[0][1] == at[2][1] < at[1][1] == at[3][1] and at[0][0] < at[2][0]
+            for a, b in zip(bar.values["Disk free"], bar.values["Disk write"]):  # of the same drive, one above the other
+                assert a.y() < b.y() and a.geometry().right() == b.geometry().right()
+            assert len({v.y() for v in bar.values["Disk free"]}) == 1 and len({v.x() for v in bar.values["Disk free"]}) == 4
             assert bar.values["Disk free"][3].toolTip().startswith("Disk G: 50 of 1,000 GB free, 95 % full")
             assert "span" in bar.values["Disk free"][3].text() and "Disk F:" in bar.toolTip()
-    label, value = bar.parts["Disk free",].layout().itemAtPosition(0, 0).widget(), bar.values["Disk free"][0]
-    assert abs(label.geometry().center().y() - value.geometry().center().y()) <= 1  # one number is in the middle
     bar.close()
     bar.deleteLater()
 
@@ -215,7 +214,7 @@ def test_what_has_no_room_is_left_out_whole(app, monkeypatch):
         bar.resize(width, 30)
         app.processEvents()
         seen.append([n[0] for n, p in bar.parts.items() if p.isVisible()])
-    assert seen == [["CPU", "Disk write", "Disk free"], ["CPU", "Disk write"], []]
+    assert seen == [["CPU", "Disk free"], ["CPU"], []]
     bar.close()
     bar.deleteLater()
 
@@ -257,7 +256,7 @@ def test_every_kind_of_window_has_it_once(app, rig, monkeypatch, tmp_path):
             time.sleep(0.01)
         assert [b for b in w.findChildren(ResourcesBar) if b.isVisible()] == [w.resources]
         assert "%" in w.resources.values["CPU"][0].text() and w.resources.toolTip().startswith("The part of pyRIS")
-        assert (("Disk free",) in w.resources._wanted) == (rig != "rig4-vrcontrol")
+        assert (("Disk free", "Disk write") in w.resources._wanted) == (rig != "rig4-vrcontrol")
     finally:
         for t in timers:
             t.stop()

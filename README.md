@@ -255,8 +255,8 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
 - **Top bar**: what the program is doing, in words: "Idle", "Live, not saving", "Recording" with the
   file name and a counter of saved frames that goes up, then "Saved" or "Saved with N frames lost".
   On the right how busy the computer is: CPU and RAM in %, each for pyRIS and in brackets for the whole computer,
-  MB/s that all programs together write to the drive of the save folder, and the space left there. Drives of cameras with
-  folders of their own stand in two rows, from the third on in two columns, at most four. A value turns red at 90 % of the whole
+  then the space left on the drive of the save folder, and below it the MB/s that all programs together write there. Cameras with
+  folders on other drives add a column for each drive, up to four. A value turns red at 90 % of the whole
   computer, a drive when it is 90 % full or busy, or cannot be reached; then its name stands before it. Rest the mouse on a number to see
   which drive it is, and more. CPU is of all cores together, as in the Task Manager under Details.
 - **Problem strip**: every error and every data problem (lost frames, a refused start, a device
