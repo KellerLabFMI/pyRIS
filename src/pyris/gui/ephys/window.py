@@ -41,7 +41,7 @@ from .starter import ask_to_end, called
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = {"ePhys": "time-series", "Stim": "lightning", "Channels": "channels", "Log": "log", "Settings": "gear"}  # name: icon
+PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "channels", "Log": "log", "Settings": "gear"}  # name: icon
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
