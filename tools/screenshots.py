@@ -883,7 +883,7 @@ def auxrec(shots: Path) -> None:
 
 
 def stim(shots: Path) -> None:
-    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; then a module with the function generator. The lines are examples."""
+    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; then a module with the function generator. The lines are examples."""
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import PAGES, AuxRecWindow
@@ -909,10 +909,19 @@ def stim(shots: Path) -> None:
         w.grab().save(str(shots / "stim.png"))
         for key in ("ect", "tms"):
             s.use(key, False)
+        s.use("photoconversion", True)
+        s.set_lines("photoconversion", "aux", trigger="Dev2/port0/line7", galvo_x="Dev2/ao0", galvo_y="Dev2/ao1")
+        s.change("photoconversion", when="running", cm_per_v=10.0, x1_v=-0.8, x2_v=0.8)  # the calibration and the places are examples
+        s.arm("photoconversion")
+        w.stim.select("photoconversion")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_photoconversion.png"))
+        s.use("photoconversion", False)
         w.stim.new_module()
         key = w.stim.shown
         s.edit(key, "LED ramp", "analog", 0, 5)
-        s.set_lines(key, "aux", trigger="Dev2/ao1")
+        s.set_lines(key, "aux", trigger="Dev2/ao2")
         s.change(key, steps=[{"start_delay_s": 1.0, "shape": "ramp_up", "volts": 4.0, "pulse_ms": 500.0, "inter_hz": 2.0, "train_on_s": 1.5},
                              {"start_delay_s": 1.0, "shape": "raised_sine", "volts": 3.0, "pulse_ms": 100.0, "inter_hz": 10.0, "train_on_s": 2.0}])
         s.use(key, True)

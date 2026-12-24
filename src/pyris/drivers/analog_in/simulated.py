@@ -46,6 +46,12 @@ class SimulatedAnalogIn(AnalogIn):
                 out[:, c] = 20 * ((i / self.rate / period) % 1) - 10
             else:
                 out[:, c] = 5.0 * ((i / self.rate) % (4 + c) < 0.8)
+        t, names, e = i / self.rate, [c["name"] for c in self.cfg["channels"]], self.cfg["events"]
+        if e["running"]["channel"] in names:  # rest for 5 s, then 3 s of running at 1 V per s
+            way = 3.0 * (t // 8) + np.maximum(0, t % 8 - 5)
+            out[:, names.index(e["running"]["channel"])] = (way + 10) % 20 - 10 if e["running"]["gives"] == "position" else 1.0 * (t % 8 >= 5)
+        if e["mismatch"]["channel"] in names:  # 1 s of halted visual flow, now and then while it runs
+            out[:, names.index(e["mismatch"]["channel"])] = 1.0 * ((t % 8 >= 6.5) & (t % 8 < 7.5))
         out[:, self._trigger] = 5.0 * self.high(i)
         return out
 

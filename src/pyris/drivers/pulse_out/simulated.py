@@ -19,13 +19,18 @@ class SimulatedPulseOut(PulseOut):
     def open(self) -> str:
         return self.label
 
-    def load(self, plays) -> None:
+    def load(self, plays, at_once=False) -> None:
         self.end()
+        self.fired = 0
         self.plays, self._data = list(plays), self.samples(plays)
 
     def saw_start(self) -> None:
         if self._data is not None and self._t0 is None:
             self._t0 = time.perf_counter()
+
+    def fire(self) -> None:
+        self._t0 = time.perf_counter()
+        self.fired += 1
 
     def played(self) -> int:
         if self._data is None or self._t0 is None:

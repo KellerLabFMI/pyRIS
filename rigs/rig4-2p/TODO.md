@@ -142,6 +142,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is
 enough, started by the start trigger of the recording; then the times are exact to a sample of that board.
 
+- [ ] Photoconversion: `Dev2/port0/line7` of the auxiliary computer (`ccls.trigger_line`), so it is controlled on the Stim page of `rig4-aux`; open points there.
+      Violet light also reaches the detectors: is there a shutter, or are the PMTs off while it is on?
 - [ ] Opto: stays on the auxiliary computer (`rig4-aux`), where it is now controlled on the Stim page. Better on the scanner's board only if single pulses
       have to begin at a known line of a frame (`hardware.opto_from: imaging`, see above)
 - [ ] ECT and TMS: no line in the LabVIEW settings of this setup, so both are **placeholders** ("line not set", never driven). Recommended: `rig4-aux`

@@ -65,6 +65,12 @@ To do:
 Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is
 enough, started by the start trigger of the recording; then the times are exact to a sample of that board.
 
+- [ ] Photoconversion: this setup has the laser with mirrors of the LabVIEW program (`cameraControlledLaserStim_photoConversion.vi`), but on two boards of the
+      imaging computer: mirrors Dev2/ao0 and ao1, laser trigger Dev3/ao1, power Dev3/ao0. pyRIS needs all lines on one board, and light at events needs
+      the inputs of the auxiliary recorder. So it is a **placeholder** on the auxiliary computer: bring the three lines to its board, then enter them
+- [ ] Photoconversion: is the OBIS 405 nm (`Dev4/ao0`, now fibre photometry) the laser for it, and does it go through the mirrors? Power at the brain; in the lab's
+      paper (O'Toole, Oyibo and Keller 2023) 100 mW, spot of 3 mm, 1 s of light
+- [ ] Photoconversion: volts of the two places. The LabVIEW program had them from clicks in the camera image; pyRIS takes them as numbers for now
 - [ ] Opto: on the imaging computer, where it has to be (aimed by galvos, in time with the frames). Not possible in pyRIS yet: issue #52
 - [ ] ECT and TMS: no line in the LabVIEW settings of this setup, so both are **placeholders** ("line not set", never driven). They can be brought here:
       ECT to an auxiliary computer with the start trigger; TMS as well, or to the imaging board if its pulses have to fall between frames

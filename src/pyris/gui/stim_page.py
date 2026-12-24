@@ -45,16 +45,19 @@ class ModuleView(QtWidgets.QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(SIZE["gap"])
         v.addWidget(theme.label(m.about, wrap=True))
-        grid = QtWidgets.QGridLayout()
+        self.fields = grid = QtWidgets.QGridLayout()
         grid.setSpacing(SIZE["gap"])
-        self.boxes = {}
-        for n, f in enumerate(m.fields):
-            box = number_box(f)
+        self.boxes, self.form = {}, {}
+        self._needs = None
+        for f in m.fields:
+            box = self._choice(f) if f.choices else number_box(f)
             if f.key == "pulse_ms":
                 box.setSpecialValueText("Not entered")
-            box.valueChanged.connect(lambda value, k=f.key: self._changed(k, value))
-            self.boxes[f.key] = box
-            grid.addWidget(theme.form_field(f.name, box), n // 4, n % 4)
+            if not f.choices:
+                box.valueChanged.connect(lambda value, k=f.key: self._changed(k, value))
+            if f.key == "cm_per_v":
+                box.setSpecialValueText("Not entered")
+            self.boxes[f.key], self.form[f.key] = box, theme.form_field(f.name, box)
         for c in range(4):
             grid.setColumnStretch(c, 1)
         v.addLayout(grid)
@@ -92,6 +95,26 @@ class ModuleView(QtWidgets.QWidget):
         b.addStretch(1)
         self.place.activated.connect(lambda _: self._moved())
         self.load()
+
+    def _choice(self, f):
+        box = QtWidgets.QComboBox()
+        for value, words in f.choices.items():
+            box.addItem(words, value)
+        box.setToolTip(f.tip)
+        box.activated.connect(lambda _: self._changed(f.key, box.currentData()))
+        return box
+
+    def _show_fields(self, needs) -> None:
+        """Only the settings that count, without gaps."""
+        if needs != self._needs:
+            self._needs = needs
+            shown = [k for k in self.form if k in needs]
+            for w in self.form.values():
+                self.fields.removeWidget(w)
+                w.hide()
+            for n, k in enumerate(shown):
+                self.fields.addWidget(self.form[k], n // 4, n % 4)
+                self.form[k].show()
 
     # ------------------------------------------------------------------ lines
     def load(self) -> None:
@@ -153,10 +176,14 @@ class ModuleView(QtWidgets.QWidget):
                 text += " " + ", ".join(f"{self.module.signals[k]} {line}" for k, line in lines.items()) + " of that computer."
             self.elsewhere.set("idle", text + (" To change this: Settings, General." if key == "opto" else ""))
         self.wiring.setVisible(here or key != "opto")
+        self._show_fields(self.module.needs(s.settings(key), s.lines(key)))
         for k, value in s.settings(key).items():
             box = self.boxes[k]
             box.blockSignals(True)
-            box.setValue(int(value) if isinstance(box, QtWidgets.QSpinBox) else float(value))
+            if isinstance(box, QtWidgets.QComboBox):
+                box.setCurrentIndex(box.findData(value))
+            else:
+                box.setValue(int(value) if isinstance(box, QtWidgets.QSpinBox) else float(value))
             box.blockSignals(False)
             box.setEnabled(not armed and not busy)
         if self.apply_btn.isHidden():  # nothing half typed
@@ -357,8 +384,9 @@ class StimPage(QtWidgets.QWidget):
         if self.shown in self.keys and self.shown not in MODULES and self.shown not in keys:
             keys.append(self.shown)  # what is programmed is seen before it is used
         rows = [row for key in keys for row in self._pulses(key) if len(row.on)]
-        self.plan.setVisible(bool(keys))
-        self.space.setVisible(not keys)
+        known = any(not self.stim.modules[k].on_events(self.stim.settings(k)) for k in keys)  # light at events is not known before
+        self.plan.setVisible(known)
+        self.space.setVisible(not known)
         axis = self.plot.getAxis("left")
         axis.setTicks([[(-k - 0.6, row.name) for k, row in enumerate(rows)]])
         end = max([1.0, *(float(row.off[-1]) for row in rows)]) * 1.02

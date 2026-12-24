@@ -22,7 +22,7 @@ HEADERS = ("Step", "Begin", "Shape", "Volts", "Pulses", "End")
 
 
 def number_box(f):
-    """The box for a Field of engine/stim/modules.py."""
+    """The box for a Field of engine/stim/base.py that is a number."""
     box = QtWidgets.QSpinBox() if f.decimals == 0 else QtWidgets.QDoubleSpinBox()
     if f.decimals:
         box.setDecimals(f.decimals)

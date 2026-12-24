@@ -27,6 +27,8 @@ def source_nm(cfg: dict, key: str, name: str = "") -> float | None:
     """The wavelength of the light that a module gives: of opto that of the laser on the Optics page, of an own module the one in its name (LED 595)."""
     if key == "opto":
         return laser_nm(cfg, microscope(load_optics(cfg))) if cfg.get("laser") else None
+    if key in MODULES and MODULES[key].nm:
+        return MODULES[key].nm
     light = re.search(r"\b([3-7]\d\d) ?nm\b|\b(?:led|laser|light|obis|solis) ?([3-7]\d\d)\b", name, re.IGNORECASE)
     return float(light[1] or light[2]) if light else None
 

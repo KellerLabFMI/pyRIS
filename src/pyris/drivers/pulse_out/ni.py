@@ -57,7 +57,7 @@ class NiPulseOut(PulseOut):
             raise
         return task
 
-    def load(self, plays) -> None:
+    def load(self, plays, at_once=False) -> None:
         from nidaqmx.constants import AcquisitionType, Edge
         self.end()
         digital = [i for i, p in enumerate(plays) if split_line(p.line)[1].startswith("port")]
@@ -72,16 +72,27 @@ class NiPulseOut(PulseOut):
                     task = make([plays[i].line for i in rows])
                     self._tasks.append(task)
                     task.timing.cfg_samp_clk_timing(self.rate, sample_mode=AcquisitionType.FINITE, samps_per_chan=data.shape[1])
-                    task.triggers.start_trigger.cfg_dig_edge_start_trig(self.start_in, Edge.RISING)
+                    if not at_once:
+                        task.triggers.start_trigger.cfg_dig_edge_start_trig(self.start_in, Edge.RISING)
+                    elif rows is digital and analog:  # started by software, the digital lines together with the analog ones
+                        device = split_line(plays[rows[0]].line)[0]
+                        task.triggers.start_trigger.cfg_dig_edge_start_trig(f"/{device}/ao/StartTrigger", Edge.RISING)
                     values = data[rows] if rows is digital else np.stack([self.volts(plays[i], data.shape[1]) for i in rows])
                     task.write(values if len(rows) > 1 else values[0], auto_start=False)
             if any(abs(float(t.timing.samp_clk_rate) - self.rate) > 1e-6 * self.rate for t in self._tasks):
                 raise RuntimeError(f"the board cannot give {self.rate:g} samples per second.")
-            for task in self._tasks:
-                task.start()
+            if not at_once:
+                for task in self._tasks:
+                    task.start()
         except Exception:
             self.end()
             raise
+
+    def fire(self) -> None:
+        for task in self._tasks:
+            task.stop()  # over since the last call; the samples stay in the board's buffer
+        for task in self._tasks:  # digital first: it waits for the analog one
+            task.start()
 
     def played(self) -> int:
         return max((int(t.out_stream.total_samp_per_chan_generated) for t in self._tasks), default=0)

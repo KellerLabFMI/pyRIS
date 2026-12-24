@@ -9,13 +9,15 @@ This runs in the thread that reads the inputs: a slow disk must not hold it up.
 from __future__ import annotations
 
 import threading
+from bisect import bisect_right
 from pathlib import Path
 
 import numpy as np
 
 from ... import drivers
-from ..stim.control import StimControl, write_given
+from ..stim.control import Play, StimControl, write_given
 from ..stim.modules import MODULES
+from ..stim.photoconversion import Events
 from .pulse_out import split_line
 
 LONGEST_S = 1800.0  # all samples are in the memory of the driver
@@ -28,6 +30,8 @@ class Run:
         self.rises = [rise]  # start triggers of its files, in samples of the inputs
         self.plays, self.settings = plays, settings
         self.played: int | None = None  # samples of the board, once it is over
+        self.events = False  # plays is one stimulus, given again and again
+        self.fired: list[tuple[int, float]] = []  # light at events: (sample of the board at which it was told to play, s of the event)
         self.files: dict[int, Path] = {}  # start trigger -> path of the file without its ending
         self.saved = False
 
@@ -41,6 +45,8 @@ class AuxStim(StimControl):
         self.board = None
         self.run: Run | None = None
         self.runs: list[Run] = []  # until their files are written
+        self._on_events = ""  # the module whose stimulus is loaded and waits for events
+        self._finder: Events | None = None
         self._loaded: tuple = ([], {})  # what the board waits with: pulses, settings of their modules
         self._lock = threading.RLock()  # the window arms, the reading thread follows the signal
         self._forget_signal()
@@ -75,6 +81,9 @@ class AuxStim(StimControl):
 
     def problems(self, key):
         out = super().problems(key)
+        module, s = self.modules[key], self.settings(key)
+        if not out and module.on_events(s):
+            return module.event_problems(s, self.cfg)
         if not out:
             end = max(int(off.max()) for _, off in self.edges(key).values()) / self.rate()
             if end > LONGEST_S:
@@ -96,8 +105,12 @@ class AuxStim(StimControl):
 
     def _load(self, keys):
         with self._lock:
-            plays, settings = self.plays(sorted(keys)), {k: self._in_words(k) for k in keys}
-            self._loaded = ([], {})
+            waits = [k for k in keys if self.modules[k].on_events(self.settings(k))]
+            if waits and len(keys) > 1:
+                raise ValueError(f"The board can wait for the events of {self.modules[waits[0]].name} or play other pulses, not both. "
+                                 "Arm it alone, or give its light at fixed times.")
+            plays, settings = self._one(waits[0]) if waits else self.plays(sorted(keys)), {k: self._in_words(k) for k in keys}
+            self._loaded, self._on_events, self._finder = ([], {}), "", None
             if not plays:
                 if self.board is not None:
                     self.board.end()
@@ -105,8 +118,14 @@ class AuxStim(StimControl):
             if self.board is None:
                 self.board, label, _ = drivers.connect(self.cfg, "pulse_out")
                 self.e._msg(f"Stimulation: {label} is connected.")
-            self.board.load(plays)
-            self._loaded = (plays, settings)
+            self.board.load(plays, **({"at_once": True} if waits else {}))
+            self._loaded, self._on_events = (plays, settings), waits[0] if waits else ""
+
+    def _one(self, key) -> list[Play]:
+        """The stimulus of one event."""
+        module, s, lines = self.modules[key], self.settings(key), self.lines(key)
+        forms = module.forms(s, self.rate())
+        return [Play(key, signal, lines[signal], on, off, forms.get(signal, ())) for signal, (on, off) in module.one(s, self.rate()).items() if signal in lines]
 
     def _in_words(self, key) -> str:
         m, own = self.modules[key], key not in MODULES
@@ -116,11 +135,12 @@ class AuxStim(StimControl):
         """No more pulses, at once: all lines low, nothing armed. The recording goes on."""
         with self._lock:
             armed, self.armed = bool(self.armed), set()
+            self._on_events, self._finder = "", None
             self._loaded = ([], {})
             if self.board is None:
                 return
             if self.run is not None and self.run.played is None:
-                self.run.played = self.board.played()
+                self.run.played = self._now(self.run) if self.run.events else self.board.played()
             self.board.end()
             if armed:
                 self.e._msg("The stimulation was stopped, all its lines are low.", "WARN")
@@ -134,6 +154,8 @@ class AuxStim(StimControl):
 
     def state(self, key):
         if self.run is not None and key in self.run.settings and key in self.armed:
+            if self.run.played is None and key == self._on_events:
+                return "active", f"Waits for events, {len(self.run.fired)} of {int(self.settings(key)['number'])} stimuli given"
             return "active", "Runs with the recording" if self.run.played is None else "Stopped"
         return super().state(key)
 
@@ -145,13 +167,16 @@ class AuxStim(StimControl):
     def listen(self) -> None:
         self._forget_signal()
 
-    def feed(self, level: np.ndarray, rate: float) -> None:
-        """The start trigger, high or not, in all samples in turn. Never raises: the recording goes on whatever happens here."""
+    def feed(self, level: np.ndarray, rate: float, block: np.ndarray | None = None) -> None:
+        """The start trigger, high or not, in all samples in turn; block: all inputs, for light at events. Never raises: the recording goes on whatever happens here."""
         if not len(level):
             return
         with self._lock:
             try:
+                self._input_rate = rate
                 self._follow(level, round(self.follows_s * rate))
+                if self._on_events and block is not None:
+                    self._at_events(block, rate)
             except Exception as error:
                 self._failed(error)
             self._pos += len(level)
@@ -172,12 +197,36 @@ class AuxStim(StimControl):
         if self.run is not None and not self.high and self._pos + len(level) - self._fell > gap:
             self._over()
 
+    def _now(self, run) -> int:
+        """Samples of the board since the start trigger, by the inputs that were read until now."""
+        return max(0, round((self._pos - run.rises[0]) / self._input_rate * self.rate()))
+
+    def _at_events(self, block, rate):
+        """Light for the events in this block. It is late by the time until the block was read (analog_in.block_ms) and a little more."""
+        s, run = self.settings(self._on_events), self.run
+        if self._finder is None:
+            self._finder = Events(s, self.cfg, rate)
+        for i in self._finder.feed(block).tolist():
+            if run is None or run.played is not None or self._on_events not in run.settings or not self.high or self._pos + i < run.rises[0]:
+                continue
+            event = (self._pos + i - run.rises[0]) / rate
+            now = round((self._pos + len(block) - run.rises[0]) / rate * self.rate())
+            if event < float(s["start_delay_s"]) or len(run.fired) >= int(s["number"]) or \
+                    run.fired and now - run.fired[-1][0] < float(s["gap_s"]) * self.rate():
+                continue
+            self.board.fire()
+            run.fired.append((now, event))
+            if len(run.fired) == int(s["number"]):
+                self.e._msg(f"{self.modules[self._on_events].name}: all {len(run.fired)} stimuli of this recording are given.")
+
     def _begin(self, rise, late, whole):
         plays, settings = ([], {}) if late else self._loaded
         self.run = Run(rise, plays, settings)
         self.runs.append(self.run)
+        self.run.events = bool(plays and self._on_events)
         if plays:
-            self.board.saw_start()
+            if not self.run.events:
+                self.board.saw_start()
             self.e._msg(f"Stimulation runs with this recording: {', '.join(self.modules[k].name for k in settings)}.")
         missing = [self.modules[k].name for k in self.chosen() if k not in settings]
         if missing and whole:
@@ -190,8 +239,8 @@ class AuxStim(StimControl):
             return
         try:
             if run.played is None:
-                run.played = self.board.played() if run.plays else 0
-            if run.plays and run.played == 0:
+                run.played = 0 if not run.plays else self._now(run) if run.events else self.board.played()
+            if run.plays and not run.events and run.played == 0:
                 self.e._msg("The stimulation was armed, but its board has not seen the start trigger: no pulses were given.", "ERROR")
             if self.board is not None:
                 self.board.end()
@@ -243,7 +292,15 @@ class AuxStim(StimControl):
             return
         run.saved = True
         self.runs.remove(run)
+        plays, event_of = (self._all(run), lambda on: run.fired[bisect_right(told, on) - 1][1]) if run.events else (run.plays, None)
+        told = [tick for tick, _ in run.fired]
         starts = [round((r - run.rises[0]) / self._input_rate * self.rate()) for r in run.rises]
         for rise, first, before in zip(run.rises, starts, [*starts[1:], None]):
             path = run.files[rise]
-            write_given(path.with_name(f"{path.name}_estim.csv"), run.plays, self.rate(), first, before, run.played)
+            write_given(path.with_name(f"{path.name}_estim.csv"), plays, self.rate(), first, before, run.played, event_of=event_of)
+
+    @staticmethod
+    def _all(run) -> list[Play]:
+        """The stimuli of all events."""
+        ticks = np.array([tick for tick, _ in run.fired], np.int64)[:, None]
+        return [Play(p.module, p.signal, p.line, (ticks + p.on).ravel(), (ticks + p.off).ravel(), p.forms * len(ticks)) for p in run.plays]

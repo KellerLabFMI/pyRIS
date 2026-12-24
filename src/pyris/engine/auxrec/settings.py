@@ -46,6 +46,14 @@ AUXREC: dict = {
         {"name": "Running", "input": "ai1", "values": "[-10:0.1:10]", "key": "analog",
          "description": "Running speed encoded as a virtual position - diff to get speed"},
     ],
+    # Where events for light at certain moments are seen (Stim page, Photoconversion). channel: a name of the list above; empty: not known,
+    # and light at these events is refused
+    "events": {
+        "running": {"channel": "", "gives": "position"},  # position (in volts, from 10 V on to -10 V) | speed
+        # begins when the signal enters from_v to to_v
+        "visual": {"channel": "", "from_v": 0.25, "to_v": 10.0},
+        "mismatch": {"channel": "", "from_v": 0.5, "to_v": 1.5},  # 1 V: the perturbation that halts the visual flow
+    },
     "trigger": {
         "channel": "shutter",  # name in the file of the channel whose signal starts and ends a recording
         "threshold_v": 2.0,  # above: high
