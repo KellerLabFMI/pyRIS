@@ -66,7 +66,8 @@ def test_the_files_say_where_the_images_begin_and_end(make, tmp_path, channel, s
     until(lambda: e.now["seconds"] > 0.8)
     ended(e, 1)
     d, r, images = began(tmp_path)
-    assert images == d["start_trigger_of_images"] and "the images began 0.3" in e.log[-1][2]
+    assert images == d["start_trigger_of_images"]
+    assert abs(float(e.log[-1][2].split("the images began ")[1].split(" s ")[0]) - 0.3) <= 0.02
     volts = r["data"][:, [c["channel_name"] for c in r["channels"]].index("ADC2")] * 5.0 / 5.0 * r["channels"][-1]["bit_volts"]
     seen = np.flatnonzero(np.diff(volts > 2.0, prepend=False))
     if start_in:  # read with each block

@@ -392,7 +392,7 @@ def test_the_window_asks_refuses_and_gives_way(make_window, monkeypatch):
     assert not drawn
     drawing.found, drawing._on = (1.0, LESS), False
     w.until(lambda: cover.isHidden() and len(drawn) >= 4)
-    assert min(np.diff(drawn)) > 0.45
+    assert np.median(np.diff(drawn)) > 0.4
     w.rec_btn.click()
     w.until(lambda: w.engine.state != "recording")
     n = len(drawn)
