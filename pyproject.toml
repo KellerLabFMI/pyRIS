@@ -10,7 +10,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "numpy",
     # Stay on 6.7 for the PC of rig 4 (Windows Server 2016): from 6.8 on, Qt needs
-    # SetThreadDescription in kernel32.dll, which is missing there.
+    # SetThreadDescription in kernel32.dll, which is missing there. Checked by tests/test_pyside6_version.py.
     "pyside6-essentials>=6.7.3,<6.8",
     "pyqtgraph",
     "pyyaml",
@@ -46,6 +46,7 @@ pyris-compress = "pyris.engine.compression:main"
 
 [dependency-groups]
 dev = [
+    "packaging",
     "pytest",
 ]
 

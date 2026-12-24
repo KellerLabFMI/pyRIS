@@ -1,0 +1,15 @@
+# Only limits what Dependabot may propose. Whether it proposes security updates at all is set on GitHub (Settings, Advanced Security).
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:  # GitHub wants one, but with the limit below it is not used
+      interval: weekly
+    open-pull-requests-limit: 0  # no routine updates; security updates do not count here
+    ignore:
+      # From 6.8 on, Qt does not run on Windows Server 2016, which the PC of rig 4 has (tests/test_pyside6_version.py).
+      # With "versions" this holds for security updates too; "update-types" would not.
+      - dependency-name: "pyside6*"
+        versions: [">=6.8"]
+      - dependency-name: "shiboken6*"
+        versions: [">=6.8"]
