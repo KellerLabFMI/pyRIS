@@ -28,6 +28,9 @@ DEFAULTS: dict = {
     "test_stack_id_folder": "data/stackid_test",
     "stack_id_first": 350000,  # where an empty folder starts
     "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
+    # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
+    "records_folder": "data/records",
+    "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
@@ -96,6 +99,7 @@ DEFAULTS: dict = {
         # (also low after Stop, an error or closing the program). Empty = not used.
         "acquisition_active_line": "port0/line5",
         "acquisition_active_in_live": False,  # also high during Live view
+        # START_OUT, "pyRIS start trigger out" in the window.
         # For an auxiliary program that records along: high from the first camera trigger of a recording to its
         # end. Between two files of one recording it is low for the last gap_ms of the old file and rises with
         # the first trigger of the new one: one rising edge per stack ID. Only in recordings. Empty = not used.
@@ -150,6 +154,7 @@ DEFAULTS: dict = {
         "blank_laser_during_led": False,
     },
     "storage": {
+        "save_details": False,  # an _acq.json with all details beside each recording
         "online_compression": False,  # compress in a background process that follows the raw file
         "codec": "zstd",  # zstd (Blosc2) | gzip (readable by plain MATLAB h5read)
         "level": 1,  # higher levels gained 0-3 % on real recordings and are much slower
@@ -169,7 +174,7 @@ DEFAULTS: dict = {
         "min_snr": 8.0,
         "model": "poly2",  # affine | poly2
     },
-    # Session page: saved into every recording's _acq.json
+    # Recordings page, if display.session_details is on: saved into every recording's _acq.json
     "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},
     "display": {
@@ -177,6 +182,7 @@ DEFAULTS: dict = {
         "live_during_recording": True,  # update the images while recording (display copies only)
         "playback_after_recording": False,  # show the new recording on the Playback page when it has ended
         "page_names": False,  # page list on the left: names next to the icons, or icons only
+        "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "live_rate_hz": 10,  # at most, per channel while recording; lowered when the recording is behind
     },
@@ -264,6 +270,7 @@ def whole_setup(path: Path) -> Path | None:
 
 
 LAB_REPO = "lab-config"  # the lab's private repository on GitHub, and the folder of its clone. Also named in README.md
+START_OUT = "pyRIS start trigger out"  # name of board.recording_trigger_line in the window
 
 
 def private_file(path: Path) -> Path | None:
@@ -283,7 +290,7 @@ def private_missing(path: Path) -> str:
             "folder, or name its folder in the environment variable LAB_CONFIG. Without them no hardware is used.")
 
 
-LAB_KEYS = ("stack_id_folder", "current_stack_id_file")  # not the user's choice once the private settings have them
+LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not the user's choice once the private settings have them
 
 
 def apply_lab(cfg: dict, path: Path) -> dict:

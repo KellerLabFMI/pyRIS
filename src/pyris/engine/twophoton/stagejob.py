@@ -52,6 +52,7 @@ class StageJob:
         e._not_finding()
         e._not_calibrating()
         e._need("scanner", "digitizer", "stage")
+        e.need_stage_control()
         if e.state not in ("idle", "live"):
             raise RuntimeError(f"Not possible now ({e.state}).")
 
@@ -78,7 +79,7 @@ class StageJob:
 
     def _halt(self) -> None:
         """After Stop."""
-        self.e.links["stage"].do(lambda d: d.stop())
+        self.e.halt_stage()
 
     def _cancelled(self) -> bool:
         return self._cancel.is_set() or self._job["stop"].is_set()
@@ -148,7 +149,7 @@ class StageJob:
         while True:
             if self._cancelled():
                 raise Cancelled
-            at = self.e.links["stage"].do(lambda d: d.position(), quiet=True).result(timeout=10)
+            at = self.e.links["stage"].do(lambda d: d.follow(), quiet=True).result(timeout=10)
             seen.append((time.monotonic(), at))
             if (all(abs(at[a] - v) < 0.1 for a, v in target.items()) and rests(0.1)) or rests(0.5):
                 return at
@@ -156,12 +157,12 @@ class StageJob:
             if late > 2 and rests(0.5, within=0.5):  # its readings vary a little, or it holds its place by small corrections
                 return at
             if late > float(self.e.cfg["stage"]["timeout_s"]):
-                raise RuntimeError("the stage does not come to rest")
+                self.e.give_up_stage("It does not come to rest.")
             time.sleep(0.02)
 
     def _go_home(self, home, axes) -> None:
         try:
-            self.e.links["stage"].do(lambda d: d.move_to({a: home[a] for a in axes if a in home}))
+            self.e.order_stage({a: home[a] for a in axes if a in home}, quiet=True)
         except Exception:
             pass  # the first error is the one that is told
 

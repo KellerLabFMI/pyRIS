@@ -17,10 +17,12 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import fixed_settings
 from ..engine import journal, profiles
 from ..engine.config import rig_name
+from ..engine.files import records_folder
 from ..engine.shutdown import Checklist
 from .detach import Detacher
 from .devices_page import StopDialog
 from .profile_dialog import ProfileDialog, ask_name
+from .session_page import details_on
 from .shutdown_panel import shut_down
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
 
@@ -126,7 +128,7 @@ class BaseWindow(QtWidgets.QMainWindow):
 
     PAGES: tuple = ()
     PAGE_ICONS: tuple = ()
-    LIVE_TIP = ""
+    LIVE_TIP = LOST_TEXT = ""  # LOST_TEXT: in the warning about lost frames
 
     closed = QtCore.Signal()  # the engine has ended
     open_windows = weakref.WeakSet()  # of this program
@@ -142,8 +144,10 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._final = None  # (status, words) of the last finished recording, for the top bar
         self._may_close = False  # everything has been asked before closing
         self._profile_told = "Not changed"
+        self.startup_panel = None  # while it is open (startup_panel.py)
         self.ending = self.ended = False  # the checklist of shutdown_panel.py is being worked through, is finished
         self._problems_shown = set()
+        self._lost_box = None  # the warning about lost frames
         self._last_problem = ""
         self._n_msgs = 0
         self.next_profile = None  # set when the program is to start again with another profile
@@ -265,7 +269,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.stop_btn.setIcon(icon("stop"))
         self.snap_btn = QtWidgets.QPushButton("Snapshot")
         self.snap_btn.setIcon(icon("camera"))
-        self.snap_btn.setToolTip("Save the frames on screen as 16-bit PNG (save folder / snapshots)")
+        self.snap_btn.setToolTip("Save the frames on screen as 16-bit PNG (folder for the details of recordings / snapshots)")
         self.rec_btn.clicked.connect(self._record)
         self.live_btn.clicked.connect(self._live)
         self.stop_btn.clicked.connect(self._stop)
@@ -329,6 +333,22 @@ class BaseWindow(QtWidgets.QMainWindow):
             self._last_problem = message
             self.problems.add(message)
 
+    def _warn_lost(self, lost: dict):
+        """A window that holds up nothing: the next recording, also of a series of locations, starts all the same. Recordings that
+        lose frames while it is still open are added to it. lost: {file: frames}."""
+        if self._lost_box is None:
+            self._lost_box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Frames lost", "",
+                                                   QtWidgets.QMessageBox.StandardButton.Ok, self)
+            self._lost_box.setModal(False)
+            self._lost_box.setInformativeText(self.LOST_TEXT.format(folder=records_folder(self.cfg)))
+        box, new = self._lost_box, "\n".join(f"{base}: {n:,} {'frame was' if n == 1 else 'frames were'} lost" for base, n in lost.items())
+        box.setText(f"{box.text()}\n{new}" if box.isVisible() else new)
+        box.show()
+
+    def _save_folder_tip(self, movie, settings):
+        return (f"Gets only the movies ({movie}) with their settings ({settings}).\nEverything else about a recording is in "
+                f"{records_folder(self.cfg)} (Settings, General).")
+
     def _group(self, title):
         g = theme.Panel(title)
         g.body.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
@@ -373,6 +393,8 @@ class BaseWindow(QtWidgets.QMainWindow):
             self._problem(f"Profile {name} could not be saved: {error}")
             return False
         self.cfg["_profile"] = name
+        if hasattr(self, "session"):
+            self.session.use()  # the experimenter is that of the profile
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))
         self._show_profile()
         return True
@@ -419,6 +441,15 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._profile_told = "Left as it was, as chosen"
         return box.clickedButton() is leave
 
+    # ------------------------------------------------------------------ session details, notes (Settings, Display)
+    def _show_details(self) -> None:
+        self.note_field.setVisible(details_on(self.cfg))
+        self.session.show_details()
+
+    def note(self) -> str:
+        """For the next recording. A note that is not shown is not saved."""
+        return self.notes.text() if details_on(self.cfg) else ""
+
     def may_close(self, recording_asked=False) -> bool:
         """Ask what has to be asked before closing. False: stay open."""
         touring = getattr(getattr(self.engine, "tour", None), "busy", "")  # on the way between two recordings
@@ -432,6 +463,8 @@ class BaseWindow(QtWidgets.QMainWindow):
     def begin_end(self) -> Checklist:
         """First part of closing, in the thread of the window. The rest is done by the engine with the checklist."""
         self.ending = True
+        if self.startup_panel is not None:
+            self.startup_panel.leave(self)
         self.setEnabled(False)
         self.timer.stop()
         self.detach.store()

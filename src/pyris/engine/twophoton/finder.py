@@ -11,11 +11,13 @@ the last part of every move here comes from the same side.
 
 from __future__ import annotations
 
+import datetime
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
+from ..files import records_folder, records_of_day
 from ..journal import commands
 from .register import ANGLES, Comparer, Match, Picture, best_depth, move_for, turned
 from .rois import load_rois
@@ -77,8 +79,8 @@ class Finder(StageJob):
         self.cancel()
         self.file = {**found, "path": Path(path)}
         self.result, self.error = None, ""
-        if self.anchor is not None and self.anchor.key != self._key(found):
-            self.anchor = None  # another mouse or day
+        if self.anchor is not None and (not self._key(found)[0] or self.anchor.key != self._key(found) or found.get("place") is not None):
+            self.anchor = None  # another mouse or day, or nobody knows which mouse
         self._others = self._other_files()
 
     @staticmethod
@@ -113,9 +115,14 @@ class Finder(StageJob):
 
     # ------------------------------------------------------------------ places of the file
     def _other_files(self) -> list:
-        """Other recordings of the same mouse and day in the same folder. (name, position)"""
+        """Other recordings of the same mouse and day, in the same folder or in records_folder. (name, position)"""
+        if self.file.get("place") is not None or not self._key(self.file)[0]:
+            return []  # without a mouse ID they could be of any mouse
         path, out = self.file["path"], []
-        for p in sorted(path.parent.glob("*_rois.json")):
+        found = set(records_of_day(records_folder(self.e.cfg), datetime.date.fromisoformat(self.file["saved"][:10]), "*_rois.json"))
+        if not path.is_relative_to(records_folder(self.e.cfg)):  # from before, beside its recording
+            found |= set(path.parent.glob("*_rois.json"))
+        for p in sorted(found, key=lambda p: p.name):
             if p == path or len(out) >= 200:
                 continue
             try:
@@ -129,8 +136,8 @@ class Finder(StageJob):
     def places(self) -> list[Location]:
         """Everything that was saved with the loaded file. Where it is now, once the reference was found; as saved before."""
         f = self.file
-        if f is None or not f["stage"].get("position"):
-            return []
+        if f is None or not f["stage"].get("position") or f.get("place") is not None:
+            return []  # the places of a mouse are the saved locations themselves
         at = f["stage"]["position"]
         out = [Location(f["path"].name.removesuffix("_rois.json"), at, f["saved"][:16])]
         out += [Location(d["name"], d["at"], d.get("saved", ""), d.get("mouse", ""), None, d.get("record") or {}) for d in f["stage"].get("locations") or []]
@@ -153,10 +160,17 @@ class Finder(StageJob):
 
     def here_it_is(self) -> None:
         """Found by eye: the present location is that of the reference."""
-        self._set_anchor(self.e.position(), 0.0)
+        self._set_anchor(self.e.position(), None)
 
     def _set_anchor(self, now, angle) -> None:
+        """angle None: not measured."""
         saved = (self.file or {}).get("stage", {}).get("position")
+        if saved and now and self.file.get("place") is not None:  # of a mouse: all its places move with this one
+            self.e.mouse.found(self.file["place"], now, angle)
+            self.file["stage"]["position"] = dict(now)
+            self.anchor = Anchor(dict(now), dict(now), 0.0, self._key(self.file))
+            return
+        angle = angle or 0.0
         if saved and now:
             self.anchor = Anchor(dict(saved), dict(now), float(angle), self._key(self.file))
 
@@ -250,7 +264,7 @@ class Finder(StageJob):
                 match, xy_error = self._shift(compare, m, 4 * few)
             finally:
                 if not self._cancelled():
-                    e.links["stage"].do(lambda d: d.move_to({"z_fine": home["z_fine"]}))
+                    e.order_stage({"z_fine": home["z_fine"]}, quiet=True)
         else:
             match, xy_error = self._shift(compare, m, 4 * few)
         x, y = move_for(match.shift, m)

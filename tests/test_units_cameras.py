@@ -14,6 +14,7 @@ import yaml
 
 from pyris import drivers, rigs
 from pyris.engine.config import DEFAULTS, complete, load_config
+from pyris.engine.files import recordings_today
 from pyris.engine.timing import AcqParams, SensorModel, solve
 
 
@@ -221,7 +222,8 @@ def four(tmp_path):
     shutil.copytree(rigs.rigs()["rig1-wf-1c-4x"].path.parent, folder,
                     ignore=shutil.ignore_patterns("session.yaml", "settings.yaml", "profiles", "optics.yaml"))
     shared = yaml.safe_load((folder / "rig.yaml").read_text(encoding="utf-8"))
-    shared.update(test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, simulation={"prerendered": True})
+    shared.update(test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0, simulation={"prerendered": True})
+    shared.setdefault("storage", {})["save_details"] = True
     shared["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0, duration_s=1.0)
     (folder / "rig.yaml").write_text(yaml.safe_dump(shared), encoding="utf-8")
     for n in "ABCD":
@@ -265,6 +267,7 @@ def test_chosen_units_record_together_each_with_its_own_stack_id(four):
     for n in "ABCD":
         (acq,) = (folder / n).glob("*_acq.json")
         meta = json.loads(acq.read_text(encoding="utf-8"))
+        assert [r["base"] for r in recordings_today(w.wins[n].cfg)] == [meta["base"]]  # only its own
         assert meta["rig"] == f"rig1-wf-1c-4x {n}" and meta["session"]["mouse_id"] == f"M-{n}"
         assert w.wins[n].engine.last_result["problems"] == [] and len(list((folder / n).glob("*.wid"))) == 1
         stacks[n] = meta["stack_id"]
@@ -303,8 +306,6 @@ def test_settings_of_one_unit_are_copied_to_the_ticked_ones(four):
     a.fps.setValue(50)
     a.binning.setCurrentIndex(1)
     a.duration.setValue(2.5)
-    a.codec.setCurrentIndex(1)
-    a.online.setChecked(not a.online.isChecked())
     a.cfg["acquisition"]["roi"] = [512, 768, 512, 512]
     a._update_timing()
     b.notes.setText("mine")
@@ -468,6 +469,11 @@ def test_overview_shows_progress_and_lost_frames(four):
     assert done == planned and a.progress.value() == a.progress.maximum()
     assert b.dropped.text() == "3 dropped" and "3 frames lost" in win.state_shown()[1]
     assert win.f_dropped.text() == "3 frames"
+    box = win._lost_box  # a warning that holds up nothing, only from the camera that lost some
+    assert box.isVisible() and not box.isModal() and box.text().endswith(": 3 frames were lost") and w.wins["A"]._lost_box is None
+    folder = path.parents[2]
+    (listed,) = folder.rglob("*_frames.csv")
+    assert listed.parent == folder / "records" / "0" and (folder / "B" / listed.name.replace("_frames.csv", ".wid")).exists() and not list((folder / "lost").iterdir())
     w.wins["A"]._live()
     w._tick()
     assert a.frames.text() == "–" and a.progress.value() == 0 and a.name_label.text() == ""

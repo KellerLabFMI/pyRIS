@@ -61,7 +61,7 @@ def take(folder, first: int, info: dict | None = None) -> int:
         return number
 
 
-def in_time(do, seconds: float = ANSWER_S):
+def in_time(do, seconds: float = ANSWER_S, what: str = "The folder with the stack IDs"):
     """do() in a thread, so that a file server that does not answer cannot stop the program."""
     out = {}
 
@@ -70,13 +70,13 @@ def in_time(do, seconds: float = ANSWER_S):
             out["value"] = do()
         except Exception as error:
             out["error"] = error
-    t = threading.Thread(target=run, name="stack ID", daemon=True)
+    t = threading.Thread(target=run, name="file server", daemon=True)
     t.start()
     t.join(seconds)
     if "error" in out:
         raise out["error"]
     if "value" not in out:
-        raise RuntimeError(f"The folder with the stack IDs did not answer within {seconds:g} s.")
+        raise RuntimeError(f"{what} did not answer within {seconds:g} s.")
     return out["value"]
 
 

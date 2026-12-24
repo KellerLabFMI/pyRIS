@@ -12,7 +12,7 @@ from pyris.engine.widfile import WidReader
 
 
 def _part(tmp_path, index, n_out=1):
-    return {"index": index, "outputs": [{"wid": str(tmp_path / f"p{index}_c{k}.wid"),
+    return {"index": index, "lost_file": str(tmp_path / f"lost{index}.txt"), "outputs": [{"wid": str(tmp_path / f"p{index}_c{k}.wid"),
                                          "wii": str(tmp_path / f"p{index}_c{k}.wii"),
                                          "frames_csv": str(tmp_path / f"p{index}_c{k}_frames.csv")}
                                         for k in range(n_out)]}
@@ -42,15 +42,45 @@ def test_files_follow_without_a_gap(tmp_path, n_out):
     assert [d["written_per_channel"] for d in done] == [[10] * n_out, [10] * n_out, [5] * n_out]
     assert all(d["lost"] == 0 and d["gaps"] == 0 for d in done)
     for k in range(n_out):
-        values, frames = [], []
+        values = []
         for i in range(3):
             w = WidReader(tmp_path / f"p{i}_c{k}.wid")
             values += [int(w.frame(j)[2, 2]) for j in range(len(w))]
             assert (tmp_path / f"p{i}_c{k}.wid.done").read_text() == str(len(w))
-            with open(tmp_path / f"p{i}_c{k}_frames.csv", newline="") as f:
-                frames.append([int(x["frame"]) for x in csv.DictReader(f)])
         assert values == list(range(k, 25 * n_out, n_out))
-        assert frames == [list(range(10)), list(range(10)), list(range(5))]
+    assert not list(tmp_path.glob("*_frames.csv")) and not list(tmp_path.glob("lost*.txt"))  # nothing was lost
+
+
+def test_frames_csv_only_of_the_file_that_lost_some(tmp_path):
+    r, sent, _ = _recorder(tmp_path, 10, 2)
+    r.add_part(_part(tmp_path, 1, 2))
+    r.add_part(_part(tmp_path, 2, 2))
+    counter = 0
+    for c in range(60):
+        i, k = c // 2, c % 2
+        blank = (i, k) == (13, 1)
+        counter += 2 if (i, k) == (15, 0) else 0 if blank else 1  # one is missing before frame 15
+        r.put(k, _frame(c), {"frame": i, "counter": "" if blank else counter, "arrival": "" if blank else c * 0.01,
+                             "status": BLANK if blank else "ok"})
+    r.close()
+    assert r.error is None and [d["lost"] for kind, d in sent if kind == "part_done"] == [0, 1, 0]
+    assert sorted(p.name for p in tmp_path.glob("*_frames.csv")) == ["p1_c0_frames.csv", "p1_c1_frames.csv"]
+    with open(tmp_path / "p1_c1_frames.csv", newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert [int(x["frame"]) for x in rows] == list(range(10)) and [x["status"] for x in rows].index("blank") == 3
+    assert not list(tmp_path.glob("lost*.txt"))
+
+
+def test_lost_frames_are_on_the_disk_while_it_runs(tmp_path):
+    r, *_ = _recorder(tmp_path, 100)
+    for i in range(20):
+        r.put(0, _frame(i), {"frame": i, "counter": i + (i > 7), "arrival": i * 0.01, "status": "ok"})
+    end = time.time() + 5
+    while (tmp_path / "lost0.txt").read_text() != "8\n" and time.time() < end:
+        time.sleep(0.01)
+    assert (tmp_path / "lost0.txt").read_text() == "8\n"
+    r.close()
+    assert not (tmp_path / "lost0.txt").exists() and (tmp_path / "p0_c0_frames.csv").exists()
 
 
 @pytest.mark.parametrize("saved", [0, 1])

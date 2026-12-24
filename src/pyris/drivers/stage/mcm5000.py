@@ -6,6 +6,10 @@ goes to a position, /<motor>?8R asks for the encoder (answer /0<counts>R), /<mot
 Motor number, counts per µm (rotation: per degree) and the allowed travel of every axis are in the rig file. An axis
 without them is not used, and without any the driver refuses to open.
 
+The commands have no checksum. The control box beside the microscope moves the same motors: Stage in
+engine/twophoton/devices.py watches for movement that was not ordered. If the box shares the serial line of this PC, no
+program can keep the two from garbling each other, so the driver refuses to open (stage.shared_line).
+
 Not yet run on a rig. CHECK there with small moves, first of all the direction of z.
 """
 
@@ -20,7 +24,10 @@ class Mcm5000(Stage):
 
     def open(self):
         import serial
-        self.need(self.d, "stage", "com_port")
+        self.need(self.d, "stage", "com_port", "shared_line")
+        if self.d["shared_line"] is not False:
+            raise RuntimeError("not used: the control box sends on the same serial line as this PC, so commands can be garbled and move the "
+                               "stage anywhere. Change the wiring first, see TODO.md of the setup (stage.shared_line)")
         entered = {a: x for a, x in self.d["axes"].items() if x.get("motor") is not None}
         for a, x in entered.items():
             self.need(x, f"stage.axes.{a}", "counts", "min", "max")
@@ -65,8 +72,15 @@ class Mcm5000(Stage):
             if "ok" not in answer:
                 raise RuntimeError(f"the stage answered {answer!r} to a move of {a}")
 
-    def stop(self):
-        do_all(*(lambda a=a: self._ask(a, "TR") for a in self.axes))
+    def _stop(self):
+        do_all(*(lambda a=a: self._stop_axis(a) for a in self.axes))
+
+    def _stop_axis(self, axis):
+        for _ in range(3):  # a command can be lost if something else is on the line
+            answer = self._ask(axis, "TR")
+            if "ok" in answer:
+                return
+        raise RuntimeError(f"the stage did not confirm Stop of {axis} (its answer: {answer!r}). If it moves, switch the controller off")
 
     def close(self):
         try:

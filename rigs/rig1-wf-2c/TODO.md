@@ -9,12 +9,12 @@ shutter. The lines of LED 470 and of the camera triggers are a proposal.
 
 | Line | Now | Planned (`rig.yaml`) |
 |---|---|---|
-| Dev1/port0/line0 | output that starts an experiment (`loSt.trigger_line`) | not used |
+| Dev1/port0/line0 | output, start signal of a recording (`loSt.trigger_line`) | pyRIS start trigger out: the same signal, sent by pyRIS |
 | Dev1/port0/line1 | shutter of the 561 nm laser (`wid.561laser_shutter`) | LED 565 |
 | Dev1/port0/line2 | **input**, the shutter signal that starts a recording (`wid.trigger`) | LED 470 |
 | Dev1/port0/line3 | not in the settings file: check | trigger of camera 1 (ch525) |
 | Dev1/port0/line4 | not in the settings file: check | trigger of camera 2 (ch610) |
-| Dev1/port0/line5, line6 | not in the settings file: check | acquisition active, recording trigger |
+| Dev1/port0/line5 | not in the settings file: check | acquisition active |
 | Dev1/port0/line7 | LED on before a recording (`wid.pre_recording_LEDon`) | not used |
 | Dev2/PFI1 | source of that trigger (`wid.trigger_source`) | not used |
 
@@ -25,6 +25,8 @@ The LEDs are on an Arduino on COM5 now (its sketch has 470 nm on pin 3 and 565 n
 - [ ] Unplug the shutter signal from line2, and the 561 nm laser shutter from line1. pyRIS sets all lines of port0 as outputs, also those it
   does not use: nothing that sends a signal may stay plugged into port0
 - [ ] LED 470 to line2, the TTL input of the DC22 (LED 565) to line1, camera triggers to line3 and line4
+- [ ] pyRIS start trigger out: pyRIS sends it on line0, high during a recording, and the auxiliary recorder follows (told on 24 December 2026). The cable from
+  line0 to line2 goes, the one to the auxiliary computer stays
 - [ ] `ready: true` in `rig.yaml` once it is rewired; until then only simulated devices
 - [ ] The settings file names two boards, Dev1 and Dev2. Which one can play port0 from a hardware clock?
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings
@@ -46,7 +48,7 @@ The LEDs are on an Arduino on COM5 now (its sketch has 470 nm on pin 3 and 565 n
 - [ ] LED rise and fall times against the 1 ms guard (3)
 - [ ] Write speed of the data drive (6)
 - [ ] Camera exposure outputs to PFI0 and PFI1, then `board.camera_exposure_in` (8)
-- [ ] Does the auxiliary program see the 10 ms drop of the recording trigger between files? (9)
+- [ ] Does the auxiliary program see the 10 ms drop of the start trigger between files? (9)
 - [ ] A long recording at full rate: no lost frames
 - [ ] Same scene with the LabVIEW program: compare the `.wid` and `.wii` files (7)
 

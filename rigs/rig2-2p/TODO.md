@@ -16,8 +16,12 @@ refuses to guess: the device then stays "not found", with the missing setting in
       **that computer**, a second one on `Dev2/ao1` (`rms.AO_opto`, `rms.AO_opto2` in its settings file of March 2026). Not the Dev2 of this PC, whose ao0 is the y galvo.
       The gate that keeps its light out of the pixels is there already, as far as is known. The items about opto pulses from the scanner's board below only
       matter if the line is moved to it (`imaging`); its `ao1` is in neither the settings file of Iris nor `rig.yaml`
-- [ ] The gate of the opto laser: with an oscilloscope, light only in the turn-round while pyRIS scans instead of Iris. Iris has a second flicker output for it,
-      or so its name says (`monitor.flickerer.DO2`, `Dev2/port0/line12` of this PC); **pyRIS does not play that line**
+- [ ] **Confirm the second flicker line**, `Dev2/port0/line12` of this PC (`flicker.second_line`). It is `monitor.flickerer.DO2` in the settings file of
+      Iris of May 2020, which does not say what it is for; most likely it is the gate of the opto laser. Is it still in the settings file on
+      the PC, and does the cable go to the laser's gate?
+- [ ] With an oscilloscope at the laser's TTL input, while the auxiliary computer gives a long pulse: light only in the turn-round with *Flicker*
+      and with *Dark*. Is high = light allowed? Without either of them pyRIS leaves the line high, so the gate is open all the time, and before the first use
+      of the flicker it does not touch the line
 - [ ] Power of the opto laser: pyRIS neither sets nor records it now. Which program does?
 - [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
       Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
@@ -42,6 +46,10 @@ refuses to guess: the device then stays "not found", with the missing setting in
       counter 2, lines 10 to 12; the present auxiliary program gives its opto signal on Dev2/ao0
 - [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Is the amplitude of the present
       program (9 V) the way from the first to the last layer, as pyRIS takes it? Its code does not say. It has no offset
+- [ ] **MCM5000: the control box sends on the same serial line as this PC** (confirmed 2026-12-24). Two that send at once garble each other's
+      commands, which have no checksum. pyRIS therefore does not open the stage (`stage.shared_line: true`), and the lab's present program
+      must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
+      which pins the box uses and whether it needs the controller's answers. Then `shared_line: false`
 - [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
       (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
@@ -65,6 +73,14 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Opto pulses with an oscilloscope and a power meter: first pulse at the right line, light only in the turn-round (from
       `digitizer.start_delay` and `scanner.turn_margin_us`), dark after Stop, after an error and when the program is closed; the
       mean power that the page shows
+- [ ] `mouse_folder` (the lab's folder with the mice on the NAS), in the lab's private settings. It has one folder per user, and in it one per mouse
+- [ ] Lists of Iris: do x, y and z count in the same direction in Iris and in pyRIS? Needed only for reading these lists; until it is entered, none is read.
+      Nothing under the objective. In Iris, move one axis by a small step; note which way the stage goes and if its number gets larger. Close Iris (one
+      program at a time can use the stage), move it the same way in pyRIS, and enter *same* or *opposite* in Settings, *Mouse folder*.
+  - [ ] x
+  - [ ] y
+  - [ ] z (fine)
+- [ ] A mouse on two setups: do both show the tissue the same way round, not mirrored? Places are converted from one to the other assuming this
 - [ ] *Find reference* in real tissue: move the stage by a known way and compare. It was only tested on simulated tissue
 - [ ] Zoom for the PSF: does the field get smaller in proportion to `scanner.resonant_amplitude_v` (8 x zoom is 0.56 V)? Compare the measured size of
       a pixel on the PSF page with that of the full field divided by the zoom, at zoom 4 and 8
@@ -84,11 +100,14 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] `scanner.shutter_open_ms` (20, a guess): how long the blade needs to open and to close
 - [ ] NI board: a digital line set by software (shutter) works while another line of the same port is clocked (opto pulses)
 - [ ] MCM5000: a new target while an axis still moves is accepted
+- [ ] MCM5000: does it still count from the same zero after it was off? If not, saved places and `min`/`max` are wrong by as much
+- [ ] MCM5000: movement that pyRIS did not order stops the stage (`stage.unexpected_um`, 10 µm). By how much does it overshoot, and how much
+      do readings vary? Try it with the control box, with the objective off
 
 **Not in the program yet**
 
-- [ ] Monitor flicker together with opto pulses: the NI board has only one timing for digital outputs, so pyRIS refuses it. Iris has a variant
-      for it (`monitor_flickerer_optoctrl.vi`, a second line `monitor.flickerer.DO2`), whose code was not readable
+- [ ] Monitor flicker together with opto pulses: the NI board has only one timing for digital outputs, so pyRIS refuses it. This only
+      matters with `opto_from: imaging`; pulses of the auxiliary computer go through the gate (`flicker.second_line`)
 - [ ] Monitor flicker: the monitor turned dark by an external signal, with a probability and for a set time (`monitor.flickerer.dark.trigger`)
 - [ ] A scan head for the opto laser (none now). The page, the plan, the files and the simulated scanner know it
       (`hardware.opto_scan_head: true`); its driver is not written. The calibration to the two-photon field is, but was only tried in the

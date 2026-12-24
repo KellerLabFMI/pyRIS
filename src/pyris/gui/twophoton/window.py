@@ -1,7 +1,7 @@
 """The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
 
 Acquire: laser, detectors, acquisition, region and recording on the left; images, ROIs and traces in the middle; stage and
-saved locations on the right. Then Playback, Opto stimulation, Optics, PSF, Session, Devices and Settings.
+saved locations on the right. Then Playback, Opto stimulation, Optics, PSF, Recordings, Devices and Settings.
 """
 
 from __future__ import annotations
@@ -21,13 +21,14 @@ from ..base_window import BaseWindow
 from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..playback_page import PlaybackPage
-from ..session_page import SessionPage
+from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import FindPanel
 from .flicker_panel import FlickerPanel
 from .laser_panel import LaserPanel
+from .mouse_panel import MousePanel
 from .optics_page import OpticsPage
 from .opto_page import OptoPage
 from .piezo_panel import PiezoPanel
@@ -38,7 +39,7 @@ from .settings import sections
 from .stage_panel import LocationsPanel, StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Laser power", "PSF", "Session", "Devices", "Settings")
+PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
 PAGE_ICONS = ("camera", "play", "lightning", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
@@ -61,6 +62,8 @@ class ScanPanel(ImagePanel):
 
 class TwoPhotonWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    LOST_TEXT = ("A blank frame is in the place of each, so all others keep their time. The _frames.csv files in {folder} "
+                 "say which ones.")
     LIVE_TIP = "Live view: the scanner runs and the shutter opens; nothing is saved"
 
     def __init__(self, engine):
@@ -72,7 +75,6 @@ class TwoPhotonWindow(BaseWindow):
         self._rec_base = "Recording"
         self._files_done = 0
         self._last_lost = None
-        self._lost_box = None  # the warning about lost frames
         self._slow_t = self._trace_t = 0.0
 
         page = QtWidgets.QWidget()
@@ -162,8 +164,9 @@ class TwoPhotonWindow(BaseWindow):
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 4, 0)
         rl.setSpacing(SIZE["gap"])
-        self.stage = StagePanel(engine, self._problem)
-        self.locations = LocationsPanel(engine, self._problem)
+        self.mouse = MousePanel(engine, self._problem)
+        self.stage = StagePanel(engine, self._problem, self.rois.on_screen)
+        self.locations = LocationsPanel(engine, self._problem, self.rois.on_screen)
         self.find = FindPanel(engine, self.panels, self._problem)
         self.rois.loaded.connect(self.locations.file_loaded)
         self.find.found.connect(self.locations.file_loaded)
@@ -171,6 +174,11 @@ class TwoPhotonWindow(BaseWindow):
         self.stage.origin_changed.connect(self.acq.show_places)
         self.locations.edited.connect(self._locations_edited)
         self.stage.origin_changed.connect(self._locations_edited)
+        self.find.found.connect(self._locations_edited)
+        self.locations.show_place.connect(self.rois.show_place)
+        self.rois.placed.connect(self._mouse_places)
+        self.mouse.changed.connect(self._mouse_changed)
+        rl.addWidget(self.mouse)
         rl.addWidget(self.stage)
         rl.addWidget(self.find)
         rl.addWidget(self.locations, 1)
@@ -261,6 +269,7 @@ class TwoPhotonWindow(BaseWindow):
     def _build_recording(self):
         v = self._group("Recording").body
         self.folder = theme.PathEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
+        self.folder.setToolTip(self._save_folder_tip(".bin", ".ini"))
         self.folder.editingFinished.connect(self._folder_changed)
         browse = QtWidgets.QPushButton()
         browse.setIcon(icon("folder-open"))
@@ -279,7 +288,9 @@ class TwoPhotonWindow(BaseWindow):
                                  "either way, and the images wait while the recording is behind. Can be changed during a "
                                  "recording.")
         self.live_rec.toggled.connect(self.engine.set_live_during_recording)
-        v.addLayout(theme.side_by_side((theme.form_field("Note", self.notes), 1), (self.live_rec, 0)))
+        self.note_field = theme.form_field("Note", self.notes)
+        self.note_field.setVisible(details_on(self.cfg))
+        v.addLayout(theme.side_by_side((self.note_field, 1), (self.live_rec, 0)))
         self.size_label = theme.ElidedLabel()
         v.addWidget(self.size_label)
         self.power_note = theme.Status(short=True)
@@ -347,6 +358,18 @@ class TwoPhotonWindow(BaseWindow):
             self.tour.fill()
         self._settings_changed()
 
+    def _mouse_places(self):
+        self.locations.fill()
+        self._locations_edited()
+
+    def _mouse_changed(self):
+        """Its origin is shown first: with it the places are found again."""
+        mouse = self.engine.mouse
+        self.rois.show_place((mouse.origin or next(iter(self.engine.map.locations), None)) if mouse.mouse else None)
+        self.acq.show_places()
+        self.session.refresh()
+        self._mouse_places()
+
     def _locations_edited(self):
         if self.acq.across.isChecked():
             self.tour.fill()
@@ -395,6 +418,7 @@ class TwoPhotonWindow(BaseWindow):
         self._update_colors()
         self._update_flip()
         self.live_rec.setChecked(bool(self.cfg["display"]["live_during_recording"]))
+        self._show_details()
 
     def _update_flip(self):
         """All images of the PMTs mirrored alike, or none; no file changes."""
@@ -479,7 +503,7 @@ class TwoPhotonWindow(BaseWindow):
             self.sample_power.refresh()
         elif PAGES[i] == "PSF":
             self.psf.refresh()
-        elif PAGES[i] == "Session":
+        elif PAGES[i] == "Recordings":
             self.session.refresh()
         elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
             self.playback.look()
@@ -507,20 +531,20 @@ class TwoPhotonWindow(BaseWindow):
                 self._record_pending = True
                 return
             if not self.engine.session.get("mouse_id"):
-                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No session",
-                                            "No session is saved, so this recording will have no animal ID. Record anyway?",
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
+                                            "No mouse is chosen, so this recording will have no animal ID. Record anyway?",
                                             parent=self)
                 go = box.addButton("Record anyway", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-                box.addButton("Open Session", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+                box.addButton("Choose a mouse", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
-                    self.nav.setCurrentRow(PAGES.index("Session"))
+                    self.mouse.id.setFocus()
                     return
             if self.acq.across.isChecked():
-                self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.notes.text())  # _tick sees each recording begin
+                self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.note())  # _tick sees each recording begin
                 self._final = None
             else:
-                self._recording_started(self.engine.start_recording(self.notes.text()))
+                self._recording_started(self.engine.start_recording(self.note()))
         except Exception as error:
             if self.engine.state == "idle":
                 self.session.add_failed(str(error))
@@ -541,7 +565,7 @@ class TwoPhotonWindow(BaseWindow):
             self._flash("No image yet: start Live or a recording.")
             return
         try:
-            names = ", ".join(self.engine.save_snapshot(frames, self.folder.text()))
+            names = ", ".join(self.engine.save_snapshot(frames))
             self._flash(f"Snapshot saved{' as scanned, not flipped' if any(view_flip(self.cfg)) else ''}: {names}")
         except Exception as error:
             self._error(error)
@@ -564,7 +588,7 @@ class TwoPhotonWindow(BaseWindow):
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
-            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.stage, self.find, self.locations, self.rois, self.tour):
+            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.mouse, self.stage, self.find, self.locations, self.rois, self.tour):
                 w.update_state()
             if self.opto:
                 self.opto.update_state()
@@ -646,20 +670,6 @@ class TwoPhotonWindow(BaseWindow):
             else ("ok", "Saved")
         if self.cfg["display"].get("playback_after_recording") and not self.engine.tour.busy:
             self.nav.setCurrentRow(PAGES.index("Playback"))
-
-    def _warn_lost(self, lost: dict):
-        """A window that holds up nothing: the next recording, also of a series of locations, starts all the same. Recordings that
-        lose frames while it is still open are added to it. lost: {file: frames}."""
-        if self._lost_box is None:
-            self._lost_box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Frames lost", "",
-                                                   QtWidgets.QMessageBox.StandardButton.Ok, self)
-            self._lost_box.setModal(False)
-            self._lost_box.setInformativeText(
-                "A blank frame is in the place of each, so all others keep their time. The _frames.csv files beside the "
-                "recording say which ones.")
-        box, new = self._lost_box, "\n".join(f"{base}: {n:,} {'frame was' if n == 1 else 'frames were'} lost" for base, n in lost.items())
-        box.setText(f"{box.text()}\n{new}" if box.isVisible() else new)
-        box.show()
 
     def _update_header(self, state):
         kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"), "starting": ("idle", "Starting"),

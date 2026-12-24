@@ -69,18 +69,19 @@ class ObisLaser(Laser):
         return found[0]
 
     def close(self) -> None:
-        """The laser itself has to say that its emission is off. CHECK on the rig: the answer is OFF."""
         try:
-            asked = self.connected
             super().close()
-            if asked:
-                answer = self._query(self.COMMANDS["emission"])
-                if answer.upper() != "OFF":
-                    raise RuntimeError(f"asked for its emission it said {answer!r}")
         finally:
             if self.port is not None:
                 self.port.close()
                 self.port = None
+
+    def off(self) -> None:
+        """The laser itself has to say that its emission is off. CHECK on the rig: the answer is OFF."""
+        super().off()
+        answer = self._query(self.COMMANDS["emission"])
+        if answer.upper() != "OFF":
+            raise RuntimeError(f"asked for its emission it said {answer!r}")
 
     def _write(self, text: str) -> None:
         self.port.write((text + "\r\n").encode("ascii"))

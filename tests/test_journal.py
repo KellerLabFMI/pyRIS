@@ -144,11 +144,11 @@ def test_words_belong_to_commands():
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.engine import Engine
     from pyris.engine.playback import Player
-    from pyris.engine.twophoton import finder, head, powerlog, psf, stage, stagejob, tour
+    from pyris.engine.twophoton import finder, head, mouse, powerlog, psf, stage, stagejob, tour
     from pyris.engine.twophoton.engine import TwoPhotonEngine
     owners = {"": (Engine, TwoPhotonEngine, AuxRecEngine), "finder": (finder.Finder,), "psf": (psf.PsfMeasurement,),
               "tour": (tour.Tour,), "sample_power": (powerlog.PowerMeasurement,), "head": (head.HeadCalibration,),
-              "map": (stage.StageMap,), "job": (stagejob.StageJob,), "playback": (Player,)}
+              "map": (stage.StageMap,), "mouse": (mouse.MousePlaces,), "job": (stagejob.StageJob,), "playback": (Player,)}
     for title in words.WORDS:
         owner, _, method = title.rpartition(".")
         assert any(hasattr(c, method) for c in owners[owner]), title

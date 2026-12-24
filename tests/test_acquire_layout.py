@@ -24,6 +24,8 @@ def window(tmp_path, monkeypatch):
     cfg = load_config(str(tmp_path / "none.yaml"))
     cfg["save_folder"] = str(tmp_path)
     cfg["test_stack_id_folder"] = str(tmp_path / "ids")
+    cfg["lost_frames_folder"] = str(tmp_path / "lost")
+    cfg["records_folder"] = str(tmp_path / "records")
     cfg["min_free_disk_gb"] = 0
     cfg["_path"] = str(tmp_path / "widefield.yaml")
     cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
@@ -272,3 +274,18 @@ def test_dff_images_have_their_own_limits(window):
 def test_playback_starts_with_the_dff_traces(window):
     page = window.playback
     assert page.show_kind.currentText() == "ΔF/F" and page.show_kind.currentData() == ("dff",)
+
+
+def test_the_compressed_copy_is_only_mentioned_when_it_is_on(window):
+    """It is switched on in Settings."""
+    w = window
+    st = w.cfg["storage"]
+    assert not st["online_compression"] and w.compression_note.isHidden()
+    st["online_compression"] = True
+    w._storage_settings_changed()
+    assert not w.compression_note.isHidden() and "Compressed copy" in w.compression_note.text()
+    w._params()  # the Acquire page does not change it
+    assert st["online_compression"]
+    st["online_compression"] = False
+    w._storage_settings_changed()
+    assert w.compression_note.isHidden()

@@ -111,6 +111,7 @@ class Tour(StageJob):
     def start(self, places, rounds: int = 1, notes: str = "") -> None:
         """places: Location. Everything that can be known before is checked now, not at the third place."""
         e, places, rounds = self.e, list(places), int(rounds)
+        e.mouse.check()
         e._require_idle()
         e._stage_free()
         e._need("scanner", "digitizer", *(["power"] if any(p.record["power"] for p in places) else []),
@@ -166,7 +167,7 @@ class Tour(StageJob):
                 time.sleep(0.02)
             self._light(place.record["power"] and place.record["power"][0], [g and g[0] for g in place.record["gains"]], self._cancel)
         except Cancelled:
-            e.links["stage"].do(lambda d: d.stop())
+            e.halt_stage()
         except Exception as error:
             self._failed = str(error) or "the stage did not answer"
 

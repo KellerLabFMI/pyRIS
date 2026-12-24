@@ -27,13 +27,14 @@ from . import journal, opto as opto_mod, stackid
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
-from .config import (camera_timed, check_save_folder, installed_cameras, on_aux, plays_opto, resolve_path, rig_name,
+from .config import (START_OUT, camera_timed, check_save_folder, installed_cameras, on_aux, plays_opto, resolve_path, rig_name,
                      save_session)
 from .journal import commands
-from .files import camera_folder, check_disks, recording_folders, recording_names
+from .files import camera_folder, check_disks, recording_folders, recording_names, records_folder
 from .laser import MissingLaser, NoLaser
 from .playback import Player
 from .shutdown import Checklist, NotUsed, end_process, files_told, wait_for
+from .startup import StartsUp
 from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, channels_from_config, full_roi,
                      snap_roi, solve)
 from .waveforms import ExposureClocked, Generator, OutputLines, calibration_generator, pulse_generator
@@ -43,7 +44,7 @@ from .workers import Preview, board_worker, camera_worker
 @commands(but=("poll", "latest_frame", "params", "plan", "roi_from_drawing", "expand_opto", "channel_list",
                "channels_by_camera", "still_needs", "finished_files", "outputs", "shutters", "light_state", "wait_ready",
                "wait_idle"))
-class Engine:
+class Engine(StartsUp):
     CLOSING_S = 10  # at the end of the program: for a process to close its device
 
     def __init__(self, cfg: dict):
@@ -80,7 +81,7 @@ class Engine:
         # cameras and the disk keep up
         self._no_reading_until = 0.0
         self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
-                             folders=lambda: recording_folders(self.cfg))
+                             folders=lambda: recording_folders(self.cfg), records=lambda: records_folder(self.cfg))
         self.other_needs = lambda: []  # (folder, bytes) that recordings of other engines will still write
         self.opto_plan = opto_mod.OptoPlan()
         self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"])) if self.has_opto \
@@ -91,6 +92,7 @@ class Engine:
         self._preview_seq = [-1] * self.n_slots
         self.led_sources: dict = {}  # LED number: its current source, for LEDs that name a driver
         self._led_lock = threading.Lock()
+        self.led_answers: dict[int, tuple] = {}  # LED number: ("answer" | "failed", words) of its source, the last one
         self._open_laser()  # before the board process starts, which reads the laser's settings
         sim = drivers.is_simulated(cfg, "camera") or drivers.is_simulated(cfg, "board")
         self.trigger_queues = [self.ctx.Queue() for _ in range(self.n_cams)] if sim else [None] * self.n_cams
@@ -173,6 +175,7 @@ class Engine:
                 source = drivers.led_source(self.cfg, j)
             except ValueError as error:
                 self._msg(f"{led['name']}: {error}", "ERROR")
+                self.led_answers[j] = ("failed", str(error))
                 continue
             if source is not None:
                 self.led_sources[j] = source
@@ -209,19 +212,24 @@ class Engine:
 
     def _check_lines(self) -> None:
         """Line assignments that cannot work are told at the start, not at the first recording."""
+        for problem in self._line_problems():
+            self._msg(problem, "ERROR")
+
+    def _line_problems(self) -> list[str]:
         try:
             lines = OutputLines.from_config(self.cfg)
         except ValueError as error:
-            self._msg(str(error), "ERROR")
-            return
+            return [str(error)]
+        problems = []
         for i in self.installed:
             if lines.camera_trigger[i] is None and not self.camera_timed:
-                self._msg(f"Camera {i} has no trigger line (Settings, Cameras).", "ERROR")
+                problems.append(f"Camera {i} has no trigger line (Settings, Cameras).")
         serials = [int(self.cfg["cameras"][i].get("serial") or 0) for i in self.installed]
         if len(serials) > 1 and not drivers.is_simulated(self.cfg, "camera") and (
                 0 in serials or len(set(serials)) < len(serials)):
-            self._msg("Two cameras and no serial numbers: the program cannot know which one is which channel. "
-                      "Enter them in Settings, Cameras.", "ERROR")
+            problems.append("Two cameras and no serial numbers: the program cannot know which one is which channel. "
+                            "Enter them in Settings, Cameras.")
+        return problems
 
     # ------------------------------------------------------------------ status
     def _msg(self, text: str, level: str = "INFO") -> None:
@@ -323,6 +331,7 @@ class Engine:
                     self.job["armed"].add(i)  # nothing of it is saved: the recording goes on without its image
         elif src.startswith("led"):
             name = self.cfg["leds"][int(src[3:])]["name"]
+            self.led_answers[int(src[3:])] = (kind, data)
             if kind == "failed":
                 self._msg(f"{name}: its current source could not be set: {data}. Set it by hand to TTL mode, or connect "
                           "it and press Connect all on the Devices page.", "ERROR")
@@ -685,8 +694,10 @@ class Engine:
                 stack = stackid.take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info)
             names = recording_names(cfg, stack, [e["suffix"] for e in chans], [e["camera"] for e in chans])
             movies = [names[f"wid{i}"] for i in range(len(chans))]
-            if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"))) and not names["json"].exists():
+            if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"))) and not names["json"].exists() \
+                    and not any(names["records"].glob(f"{names['base']}_*")):
                 names["folder"].mkdir(parents=True, exist_ok=True)
+                names["records"].mkdir(parents=True, exist_ok=True)
                 return stack, names
             self._msg(f"{names['base']} already exists: this stack ID is not used again.", "WARN")
 
@@ -709,7 +720,7 @@ class Engine:
     def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
         file = resolve_path(cfg, cfg["current_stack_id_file"])
         if self.simulated:  # an auxiliary program on a real setup must not see it
-            file = resolve_path(cfg, cfg["save_folder"]) / "current_stackid_test.json"
+            file = records_folder(cfg) / "current_stackid_test.json"
         try:
             stackid.write_current(file, recording, rig_name(cfg), stack_ids)
         except OSError as error:  # the recording does not depend on it
@@ -752,7 +763,8 @@ class Engine:
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])
                 outputs.append({"wid": str(names[f"wid{k}"]), "wii": str(names[f"wii{k}"]),
                                 "frames_csv": str(names[f"frames{k}"]), "wii_extra": extra})
-            out[c] = {"index": part["index"], "outputs": outputs}
+            out[c] = {"index": part["index"], "outputs": outputs,
+                      "lost_file": str(resolve_path(self.cfg, self.cfg["lost_frames_folder"]) / f"{names['base']}_camera{c}.txt")}
         return out
 
     def _next_file(self, job) -> None:
@@ -1020,11 +1032,14 @@ class Engine:
                     failed = f"{part['names']['base']}: its details could not be saved: {error}"
                     self._msg(failed, "ERROR")
         total = {"stack": job["parts"][0]["stack"], "frames_planned": job["n_frames"], "cameras": {},
-                 "channels": {}, "problems": [], "files": [p["names"]["base"] for p in started]}
+                 "channels": {}, "problems": [], "files": [p["names"]["base"] for p in started], "lost_in": {}}
         for part in started:
             summary = part.get("summary") or {}
             tag = f"{part['names']['base']}: " if len(started) > 1 else ""
             total["problems"] += [tag + p for p in summary.get("problems", [])]
+            lost = sum(int(r.get("lost", 0)) for r in summary.get("cameras", {}).values())
+            if lost:
+                total["lost_in"][part["names"]["base"]] = lost
             for name, ch in summary.get("channels", {}).items():
                 t = total["channels"].setdefault(name, {**ch, "written": 0, "gaps": 0, "missing": 0})
                 for key in ("written", "gaps", "missing"):
@@ -1146,8 +1161,9 @@ class Engine:
             "calibration": self.calibration.summary() if self.calibration else None,
             "result": summary,
         }
-        with open(names["json"], "w", encoding="utf-8") as f:
-            json.dump(meta, f, indent=2, default=str)
+        if cfg["storage"]["save_details"]:
+            with open(names["json"], "w", encoding="utf-8") as f:
+                json.dump(meta, f, indent=2, default=str)
         self._msg(f"Saved {names['base']}" + (": " + "; ".join(problems) if problems else ": all frames saved"),
                   "WARN" if problems else "INFO")
         self.recordings.append({
@@ -1172,7 +1188,7 @@ class Engine:
                         "kind": "light", "on": bool(st.get("laser"))})
         out += [{"key": f"shutter:{n}", "name": n, "bit": sh["line"], "kind": "shutter", "on": sh["open"]}
                 for n, sh in self.shutters().items()]
-        names = {"recording": "Recording trigger", "active": "Acquisition active", "marker": "Frame marker",
+        names = {"recording": START_OUT, "active": "Acquisition active", "marker": "Frame marker",
                  **{f"camera:{i}": f"Camera {i} trigger" for i in self.installed}}
         out += [{"key": k, "name": names[k], "bit": b, "kind": "trigger", "on": bool(tests.get(k))}
                 for k, b in hand_outputs(lines).items() if k in names]
@@ -1480,11 +1496,11 @@ class Engine:
         if self._open_laser():
             self._msg(f"Laser connected: {self.laser.status()['label']}")
 
-    def save_snapshot(self, frames: dict, folder) -> list[str]:
-        """Save display frames {name: 2-D array} as 16-bit PNG files in folder/snapshots.
+    def save_snapshot(self, frames: dict) -> list[str]:
+        """Save display frames {name: 2-D array} as 16-bit PNG files in records_folder/snapshots.
         These are copies of what is on screen; the recording is not touched."""
         from .files import write_png16
-        folder = resolve_path(self.cfg, folder) / "snapshots"
+        folder = records_folder(self.cfg) / "snapshots"
         folder.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%d_%H%M%S")
         saved = []
@@ -1497,12 +1513,74 @@ class Engine:
     def save_settings(self) -> None:
         save_session(self.cfg)
 
+    # ------------------------------------------------------------------ the check at the start (startup.py)
+    def _startup_steps(self) -> list:
+        steps = [("Line assignments", self._start_lines), ("Lights, shutters and board", self._start_board)]
+        if any(led.get("driver") for led in self.cfg["leds"]):
+            steps.append(("LED drivers", self._start_leds))
+        if self.has_opto or self.opto_on_aux:
+            steps.append(("Opto laser", self._start_laser))
+        return steps + [(f"Camera {i} ({self.cfg['cameras'][i]['suffix']})", lambda item, i=i: self._start_camera(i))
+                        for i in self.installed]
+
+    def _start_lines(self, item) -> str:
+        problems = self._line_problems()
+        if problems:
+            raise RuntimeError(" ".join(problems))
+        return "Complete"
+
+    def _start_board(self, item) -> str:
+        look = "Check that LEDs and laser are off."
+        self._await(lambda: self.board_ok or self.board_error, self.READY_S, f"The board does not answer. {look}")
+        if self.board_error:
+            raise RuntimeError(f"Not connected: {self.board_error}. {look}")
+        told, before = len(self.log), self.board_static
+
+        def refused():
+            return [text for _, level, text in self.log[told:] if level == "ERROR" and text.startswith("Board: ")]
+        self.board_cmd.put(("safe",))
+        self._await(lambda: self.board_static is not before or refused() or not self.board_proc.is_alive(), self.ANSWER_S,
+                    f"The board did not confirm that its outputs are off. {look}")
+        if self.board_static is before:
+            raise RuntimeError(f"{'; '.join(refused()) or 'The process of the board has ended'}. {look}")
+        return f"{self.board_label}: all lines low, shutters closed" + (", galvo parked" if self.has_opto else "")
+
+    def _start_leds(self, item) -> str:
+        leds = {j: led["name"] for j, led in enumerate(self.cfg["leds"]) if led.get("driver")}
+        if not self.board_ok:
+            raise RuntimeError(f"{', '.join(leds.values())}: not set, because the board is not connected. Check that the output is off.")
+        self._await(lambda: all(j in self.led_answers for j in leds), self.READY_S,
+                    f"{', '.join(leds.values())}: no answer. Check that it is in TTL mode.")
+        failed = [f"{name}: {self.led_answers[j][1]}" for j, name in leds.items() if self.led_answers[j][0] == "failed"]
+        if failed:
+            raise RuntimeError("; ".join(failed) + ". Set it by hand to TTL mode, or connect it.")
+        return "; ".join(f"{name}: {self.led_answers[j][1]}" for j, name in leds.items())
+
+    def _start_laser(self, item) -> str:
+        if self.opto_on_aux:
+            raise NotUsed("Switched by the auxiliary computer, pyRIS leaves it alone")
+        if not self.laser.connected:
+            raise RuntimeError(self.laser.message or "Not connected")
+        try:
+            self.laser.off()
+        except Exception as error:
+            raise RuntimeError(f"It did not confirm that its emission is off: {error}. Check the laser.") from error
+        return f"{self.laser.label}: emission off"
+
+    def _start_camera(self, i: int) -> str:
+        self._await(lambda: self.cam_info[i] or i in self.cam_error, self.READY_S,
+                    "It does not answer. Check that it is switched on and connected.")
+        if i in self.cam_error:
+            raise RuntimeError(f"Not connected: {self.cam_error[i]}")
+        return str(self.cam_info[i]["model"])
+
     def shutdown(self, checklist: Checklist | None = None) -> Checklist:
         """Everything off, closed and ended, step by step (shutdown.py). Light first; what takes long comes last."""
         c = checklist if checklist is not None else Checklist()
         if self._ending:
             return c
         self._ending = True  # nothing is opened any more
+        self._end_startup()
         steps = [("Recording", self._end_run), ("Lights, shutters and board", self._end_board)]
         if self.has_opto:
             steps.append(("Opto laser", self._end_laser))

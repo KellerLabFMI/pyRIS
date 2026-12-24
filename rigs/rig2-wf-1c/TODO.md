@@ -18,6 +18,7 @@ auxiliary recorder keeps recording the traces.
 | LED 470 | auxiliary computer, output Dev1/port0/line2 | imaging computer, output Dev3/port0/line1; copy to the auxiliary recorder (channel `470_LED`) |
 | LED 405 | auxiliary computer, output Dev1/port0/line4 | imaging computer, output Dev3/port0/line2; copy to the auxiliary recorder (channel `HR_LED`) |
 | Exposure output of the camera | auxiliary computer, input Dev1/port0/line6 | stays there; copy to the imaging computer, input Dev3/PFI0 |
+| Start signal of a recording | auxiliary computer, output Dev1/port0/line1; the imaging computer reads it on Dev3/port0/line0 (`wid.trigger`) | imaging computer, output Dev3/port0/line0; the auxiliary recorder follows |
 
 The lines on Dev3 are those that GK_RIG02_WFI.ini already names for these signals (`wid.470LED_out`, `wid.HR_LED_out`,
 `wid.cam_exp_cntEdges`). Whether they are wired is not known.
@@ -31,7 +32,7 @@ Other lines of the auxiliary computer's board Dev1, which stay as they are:
 |---|---|
 | LED on before a recording | port0/line11 |
 | Air puff | port0/line0 |
-| Start of an experiment, liquid reward | port0/line1 |
+| Liquid reward (until now also the start signal) | port0/line1 |
 | Eye camera triggers | port0/line9 (also screen off), line3 (also `twr.trigger_output`, `twp.reward_output`) |
 | Laser trigger of another program (`ccls.trigger_line`) | port0/line5 |
 | ECT trigger and disconnection, EEG trigger | port0/line8, line12, line10 |
@@ -47,6 +48,12 @@ To do:
       so two outputs would drive one LED. The copies go to the inputs of the auxiliary recorder, not to line2 and line4
 - [ ] pyRIS sets all lines of port0 as outputs, also those it does not use: nothing that sends a signal may stay plugged into port0 of Dev3. The
       exposure output must not go to line0, only to PFI0
+- [ ] **Check: is it on purpose that the auxiliary computer sends the start signal?** Today it comes from its Dev1/port0/line1 (`loSt.trigger_line`
+      in GK_RIG02_WFX.ini; the file of the imaging computer names no such output, only the input `wid.trigger`). Find out why, and whether
+      anything else on that computer depends on it, before the cable is moved
+- [ ] **pyRIS start trigger out**, after that check: pyRIS sends it, high during a recording, and the auxiliary recorder follows (told on
+      24 December 2026; `board.recording_trigger_line`). Take the cable off line1 of the auxiliary computer first, otherwise two outputs drive
+      one line. Line0 of Dev3 was chosen here, because the shared line seems to end there: check
 - [ ] Is the 561 nm laser shutter still on Dev3/port0/line3, and what does the Arduino on COM3 do? Until March 2026 the file
       was called GK_RIG01_WID1.ini, so parts of it may be from an earlier setup
 - [ ] The file of the auxiliary computer also lists a 565 nm LED and the exposure of a second camera: from another time, or still there?

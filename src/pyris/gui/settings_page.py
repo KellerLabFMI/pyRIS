@@ -9,7 +9,7 @@ import copy
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import choices, drivers, fixed_settings
-from ..engine.config import LAB_REPO, complete, defaults, has_opto, installed_cameras, save_overrides
+from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, save_overrides
 from . import theme
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
@@ -153,12 +153,15 @@ def _sections(cfg):
              _Field(("led_limits", "min_off_us"), "Shortest off time", "float", lo=0, hi=100000, decimals=0,
                     suffix=" µs")]
     sections = [
-        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "records_folder", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
                    tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             _Field(("current_stack_id_file",), "File with the running stack ID",
                    tip="Written before each recording starts, for an auxiliary program that records along."),
+            _Field(("records_folder",), "Folder for the details of recordings",
+                   tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
+                       "Recordings made before a change are then found only without these."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             _Field(("hardware", "camera"), "Cameras", "choice", choices("camera")),
             _Field(("hardware", "board"), "Board", "choice", choices("board")),
@@ -195,10 +198,10 @@ def _sections(cfg):
                    suffix=" µs"),
             _Field(("board", "acquisition_active_line"), "Acquisition-active output (empty: none)"),
             _Field(("board", "acquisition_active_in_live"), "Acquisition-active also during live view", "bool"),
-            _Field(("board", "recording_trigger_line"), "Recording trigger output (empty: none)",
-                   tip="For an auxiliary program that records along: high from the first camera trigger of a "
+            _Field(("board", "recording_trigger_line"), f"{START_OUT} (empty: none)",
+                   tip="To the auxiliary computer, which records along: high from the first camera trigger of a "
                        "recording to its end, with a short drop before each new file. Not during live view."),
-            _Field(("board", "recording_trigger_gap_ms"), "Recording trigger: low before a new file", "float",
+            _Field(("board", "recording_trigger_gap_ms"), f"{START_OUT}: low before a new file", "float",
                    lo=0.01, hi=1000, suffix=" ms"),
             _Field(("board", "frame_marker_line"), "Frame marker output (empty: none)"),
             _Field(("board", "camera_exposure_in"), "Camera exposure outputs in (counter inputs, e.g. PFI0, PFI1)",
@@ -217,14 +220,22 @@ def _sections(cfg):
             _Field(("storage", "disk_mb_per_s"), "Speed of one drive", "int", lo=10, hi=100000, suffix=" MB/s",
                    tip="What the drive writes for minutes on end. A recording that is faster gets a warning, because "
                        "the difference waits in memory."),
-            _Field(("storage", "online_compression"), "Compress online (lossless, from the raw file)", "bool"),
-            _Field(("storage", "codec"), "Codec", "choice",
+            _Field(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",
+                   tip="A text file with everything pyRIS knows about a recording. Only in this file: session details and notes, devices, "
+                       "start time, timing of cameras and LEDs, calibration, and the full result of the frame check.\n"
+                       "Off: only the movies and their .wii files are saved."),
+            _Field(("storage", "online_compression"), "Make a compressed copy while recording (lossless .h5 beside the .wid)", "bool"),
+            _Field(("storage", "codec"), "Codec of the compressed copy", "choice",
                    [("zstd", "zstd (fast, needs the HDF5 plugin in MATLAB)"), ("gzip", "gzip (plain MATLAB h5read)")]),
             _Field(("storage", "level"), "Compression level", "int", lo=1, hi=9),
             _Field(("storage", "delete_raw_after_verify"), "Delete raw .wid after a byte-for-byte verified copy",
                    "bool"),
         ]),
         ("Display", ("display",), LIVE, [
+            _Field(("display", "session_details"), "Session details and notes", "bool",
+              tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
+                  "Acquire page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
+                  "They are saved in the _acq.json of a recording, which is switched on in Storage."),
             _Field(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
             _Field(("display", "live_during_recording"), "Update the images while recording (display copies only)",
                    "bool"),

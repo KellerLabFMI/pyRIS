@@ -14,6 +14,9 @@ only while cameras and disk keep up; gentle() is then True and reading is held t
 Regions are in frame pixels (column x, row y of the frame as stored), the same for every channel.
 The 14 pixels of the pco time stamp (start of the first line) are left out of the means. Frames
 marked 'blank' in the _frames.csv (a trigger without a frame) have no value (NaN) in the traces.
+
+Beside the movies there is an _acq.json if that was chosen. _frames.csv and _rois.json are in records_folder, or beside the movie in
+older recordings: see files.py.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .files import record_folder
 from .journal import commands
 from .widfile import HEADER, WidReader, read_wii
 
@@ -53,12 +57,12 @@ def _movie_at(path) -> Path | None:
     return None
 
 
-def find_recordings(folders, limit: int = 100) -> list[dict]:
+def find_recordings(folders, limit: int = 100, base: str = "") -> list[dict]:
     """Recordings in one or several folders, newest first; also those made by the older LabVIEW
     program (only .wid and .wii files). Channels in different folders are put together: by the file
     list in _acq.json (also when the folder settings have changed since), otherwise by name.
     Each: base, folder, modified (s), channels {suffix: movie path}, meta (path of _acq.json or None).
-    Two-photon recordings (.bin) are listed in the same way."""
+    Two-photon recordings (.bin) are listed in the same way. base: only this one."""
     if isinstance(folders, (str, Path)):
         folders = [folders]
     found: dict[str, dict] = {}
@@ -75,8 +79,10 @@ def find_recordings(folders, limit: int = 100) -> list[dict]:
                 modified = e.stat().st_mtime
             except OSError:  # deleted since: the raw file of one that was compressed
                 continue
-            base, suffix = _split_name(stem)
-            r = found.setdefault(base, {"base": base, "folder": str(folder), "modified": 0.0, "channels": {},
+            name, suffix = _split_name(stem)
+            if base and name != base:
+                continue
+            r = found.setdefault(name, {"base": name, "folder": str(folder), "modified": 0.0, "channels": {},
                                         "meta": None})
             r["modified"] = max(r["modified"], modified)
             if ext == ".json":
@@ -113,8 +119,9 @@ class Movie:
         """Two-photon: width and height of the whole field."""
         return None
 
-    def __init__(self, path):
-        self.path = Path(path)
+    def __init__(self, path, records=None):
+        """records: the folder with its _frames.csv, if that is not beside it."""
+        self.path, self.records = Path(path), records
         self.suffix = _split_name(self.path.stem)[1] or self.path.stem
         self.problems: list[str] = []
         if self.path.suffix == ".h5":
@@ -148,14 +155,21 @@ class Movie:
             self.problems.append(f"{self.path.name}: no frame rate in the .wii file")
         self.blank = self._blank_frames()
 
+    def _frames_csv(self) -> Path | None:
+        own = self.path.with_name(self.path.stem + "_frames.csv")
+        return next((p for p in (own, *([Path(self.records) / own.name] if self.records else [])) if p.exists()), None)
+
     def _blank_frames(self) -> np.ndarray:
-        blank = np.zeros(self.n, dtype=bool)
-        p = self.path.with_name(self.path.stem + "_frames.csv")
-        if p.exists():
+        return self._read_blank(self.n)
+
+    def _read_blank(self, n: int) -> np.ndarray:
+        blank = np.zeros(n, dtype=bool)
+        p = self._frames_csv()
+        if p is not None:
             with open(p, encoding="utf-8", newline="") as f:
-                for i, row in enumerate(csv.DictReader(f)):
-                    if i < self.n and row.get("status") == "blank":
-                        blank[i] = True
+                rows = [row.get("status") == "blank" for row in csv.DictReader(f)]
+            if p.parent == self.path.parent or len(rows) == n:  # otherwise of another recording with the same test number
+                blank[:len(rows)] = rows[:n]
         return blank
 
     def sensor_region(self) -> list[int] | None:
@@ -198,9 +212,9 @@ class BinMovie(Movie):
 
     stamp, dtype = 0, np.int16
 
-    def __init__(self, path, layer: int = 0):
+    def __init__(self, path, layer: int = 0, records=None):
         from .twophoton.binfile import BinReader, read_ini
-        self.path = Path(path)
+        self.path, self.records = Path(path), records
         self.suffix = _split_name(self.path.stem)[1] or self.path.stem
         self.problems = []
         ini = self.path.with_suffix(".ini")
@@ -230,14 +244,7 @@ class BinMovie(Movie):
         self.blank = self._blank_frames()
 
     def _blank_frames(self) -> np.ndarray:
-        blank = np.zeros(self._bin.total, dtype=bool)
-        p = self.path.with_name(self.path.stem + "_frames.csv")
-        if p.exists():
-            with open(p, encoding="utf-8", newline="") as f:
-                for i, row in enumerate(csv.DictReader(f)):
-                    if i < len(blank) and row.get("status") == "blank":
-                        blank[i] = True
-        return blank[self.layer::self.layers][:self.n]
+        return self._read_blank(self._bin.total)[self.layer::self.layers][:self.n]
 
     def _region(self, *names) -> list[int] | None:
         try:
@@ -269,11 +276,14 @@ class BinMovie(Movie):
 class Recording:
     """All channels of one recording with what is known about it."""
 
-    def __init__(self, entry: dict):
+    def __init__(self, entry: dict, records=None):
+        """records: the records_folder."""
         self.base = entry["base"]
         self.folder = Path(entry["folder"])
         self.layer = int(entry.get("layer", 0))
-        self.movies = [BinMovie(p, self.layer) if str(p).endswith(".bin") else Movie(p)
+        meta = Path(entry.get("meta") or self.folder / f"{self.base}_acq.json")
+        self.records = record_folder(records, self.base) if records else self.folder  # its frame lists and ROIs
+        self.movies = [BinMovie(p, self.layer, self.records) if str(p).endswith(".bin") else Movie(p, self.records)
                        for p in entry["channels"].values()]
         self.layers = max((getattr(m, "layers", 1) for m in self.movies), default=1)
         self.entry = entry
@@ -281,12 +291,18 @@ class Recording:
             raise ValueError(f"{self.base} has no movie files.")
         self.problems = [p for m in self.movies for p in m.problems]
         self.meta = {}
-        meta = Path(entry.get("meta") or self.folder / f"{self.base}_acq.json")
         if meta.exists():
             try:
                 self.meta = json.loads(meta.read_text(encoding="utf-8"))
             except (OSError, ValueError) as error:
                 self.problems.append(f"{meta.name} cannot be read: {error}")
+        rois = self.own_rois
+        if not self.meta and rois is not None:  # of a two-photon recording: they also say the mouse and where the stage was
+            try:
+                stage = json.loads(rois.read_text(encoding="utf-8")).get("stage") or {}
+                self.meta = {"session": {"mouse_id": stage.get("mouse", "")}, "at_start": {"stage": stage}}
+            except (OSError, ValueError):
+                pass
         absent = set(self.meta.get("files") or {}) - set(entry["channels"])
         if absent:
             self.problems.append("no movie file found for " + ", ".join(sorted(absent)))
@@ -301,16 +317,24 @@ class Recording:
         self.fps = self.movies[0].fps or 1.0  # without a rate one frame counts as one second
         self.rate_known = self.movies[0].fps is not None
 
+    @property
+    def own_rois(self) -> Path | None:
+        """The ROIs that were saved with it."""
+        return next((p for f in (self.folder, self.records) if (p := f / f"{self.base}_rois.json").exists()), None)
+
+    @property
+    def mouse(self) -> str:
+        return (self.meta.get("session") or {}).get("mouse_id") or ""
+
     @classmethod
-    def from_file(cls, path, folders=()) -> "Recording":
+    def from_file(cls, path, folders=(), records=None) -> "Recording":
         """The recording that a chosen .wid or .h5 file belongs to; its other channels may be in folders."""
         path = Path(path)
         base = _split_name(path.stem)[0]
-        for r in find_recordings([path.parent, *folders], limit=10 ** 9):
-            if r["base"] == base:
-                if path not in map(Path, r["channels"].values()):  # another recording with this name
-                    r = next(x for x in find_recordings(path.parent, limit=10 ** 9) if x["base"] == base)
-                return cls(r)
+        for r in find_recordings([path.parent, *folders], base=base):
+            if path not in map(Path, r["channels"].values()):  # another recording with this name
+                r = find_recordings(path.parent, base=base)[0]
+            return cls(r, records)
         raise ValueError(f"{path} is not a .wid, .h5 or .bin recording.")
 
 
@@ -425,10 +449,11 @@ class _Shown:
 
 @commands(name="playback", but=("median_progress", "request", "take_frames", "trace", "take_errors"))
 class Player:
-    def __init__(self, busy=None, folders=None, gentle=None):
+    def __init__(self, busy=None, folders=None, gentle=None, records=None):
         self.busy = busy or (lambda: False)
         self.gentle = gentle or (lambda: False)
         self.folders = folders or (lambda: [])  # where the other channels of a chosen file may be
+        self.records = records or (lambda: None)  # the records_folder
         self.recording: Recording | None = None
         self.regions: list[Region] = []
         self.step = 1  # traces use every step-th frame
@@ -569,7 +594,7 @@ class Player:
                 source, gen = self._opening, self._generation
             if source is not None:
                 try:
-                    rec = Recording(source) if isinstance(source, dict) else Recording.from_file(source, self.folders())
+                    rec = Recording(source, self.records()) if isinstance(source, dict) else Recording.from_file(source, self.folders(), self.records())
                     with self._lock:
                         if gen == self._generation:
                             self.recording, self._opening, self._want = rec, None, 0

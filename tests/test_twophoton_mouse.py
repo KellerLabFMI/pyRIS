@@ -1,0 +1,396 @@
+"""Places, ROIs and reference images of a mouse: from one day to the next, and from one setup to another (simulated devices)."""
+
+import json
+import os
+import time
+
+import numpy as np
+import pytest
+import yaml
+from test_mousefolder import iris_list
+from test_twophoton_engine import about, e_folder, light, make
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from pyris.engine.playback import Region
+from pyris.engine.twophoton.engine import TwoPhotonEngine
+from pyris.engine.twophoton.mouse import between, rescaled
+from pyris.engine.twophoton.rois import load_rois
+from pyris.engine.twophoton.stage import depth
+from pyris.gui.twophoton.mouse_panel import MousePanel, OwnerDialog
+from pyris.gui.twophoton.window import TwoPhotonWindow
+
+MOUSE, USER = "ME_261224_020", "marieque"
+
+
+@pytest.fixture
+def start(tmp_path):
+    engines = []
+
+    def begin(name, rig="rig2-2p", um=None, **simulation):
+        (tmp_path / name).mkdir()
+        cfg = make(tmp_path / name, rig, **simulation)
+        cfg["test_mouse_folder"] = str(tmp_path / f"pc {rig}")
+        cfg["acquisition"].update(roi=None, average=20)
+        if um:
+            cfg["scan"]["um_per_px"] = um
+        e = TwoPhotonEngine(cfg)
+        engines.append(e)
+        e.mouse.folders.server = tmp_path / "nas"  # the same for all setups
+        e.wait_ready()
+        light(e)
+        return e
+    yield begin
+    for e in engines:
+        e.shutdown()
+
+
+def until(e, done, seconds=90):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, e.log
+        e.poll()
+        time.sleep(0.005)
+
+
+def to(e, **at):
+    e.go(at)
+    until(e, lambda: all(abs(e.position()[a] - v) < 0.01 for a, v in at.items()))
+
+
+def screen(e):
+    """The images of the live view, as the window gives them."""
+    if e.state != "live":
+        e.start_live()
+    end = time.monotonic() + 0.8  # the running average is of this place
+    until(e, lambda: time.monotonic() > end)
+    out = {}
+    for i, s in enumerate(e.channels):
+        got = None
+        while got is None:
+            e.poll()
+            got = e.latest_frame(i)
+        out[s] = [got[0][e.job["scan"].flyback_lines:].copy()]
+    return out
+
+
+def choose(e, mouse=MOUSE, user=USER, keep=False):
+    found = e.mouse.look(mouse)
+    if not found.owners:
+        e.mouse.folders.make(found, user)
+    e.mouse.use(e.mouse.read(found, found.owners[0]), keep)
+
+
+def show(e, place):
+    found = e.mouse.shown(place)
+    e.reference = {"images": found["images"], "roi": found["roi"], "name": place.name}
+    e.finder.set_file(place.name, found)
+    e.set_regions(found["regions"])
+
+
+def find(e, um):
+    e.finder.measure(um)
+    until(e, lambda: not e.finder.busy)
+    r = e.finder.result
+    assert r is not None and r.sure, (e.finder.error, r)
+    return r
+
+
+def first_day(e):
+    """An origin and a place B with two ROIs."""
+    e.finder.calibrate()
+    until(e, lambda: not e.finder.busy)
+    choose(e)
+    to(e, x=100.0, y=50.0, z_fine=150.0)
+    e.set_origin(screen(e))
+    to(e, x=250.0, y=-60.0, z_fine=165.0)
+    e.set_regions([Region("R1", "circle", 250, 130, radius=8), Region("R2", "rect", 500, 300, width=20, height=10)])
+    b = e.save_location("B", screen(e))
+    e.keep_z()
+    return b
+
+
+def files(tmp_path):
+    return sorted((tmp_path / "nas" / USER / MOUSE / "pyRIS").glob("*_rois.json"))
+
+
+def turned(x, y, degrees, by):
+    a = np.deg2rad(degrees)
+    return np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]) @ [x, y] + by
+
+
+def test_the_places_of_a_mouse_from_one_day_to_the_next(start, tmp_path):
+    e = start("one")
+    own = e.map
+    b = first_day(e)
+    assert [x.name for x in e.map.locations] == ["Origin", "B"] and own.locations == [] and e.map is not own
+    assert own.calibration == e.map.calibration  # that belongs to the setup
+    with pytest.raises(ValueError, match="origin"):
+        e.map.remove(0)
+    with pytest.raises(ValueError, match="origin"):
+        e.map.rename(0, "x")
+    e.stop()
+    e.wait_idle(10)
+    e.start_recording()
+    e.wait_idle(20)
+    assert b.kept["site_id"] == 1  # the first stack ID that was recorded here
+    assert load_rois(next(about(e).glob("*_rois.json")))["stage"]["mouse"] == MOUSE
+    e.shutdown()
+    [first] = files(tmp_path)  # all on the server, in one file for the session
+    d = json.loads(first.read_text(encoding="utf-8"))
+    o, p = d["places"]
+    assert (d["mouse"], d["user"], d["rig"], o["name"], o["origin"]) == (MOUSE, USER, "rig2-2p", "Origin", True)
+    assert [p[k] for k in ("x_um", "y_um", "z_um")] == pytest.approx([150, -110, 15], abs=0.05)
+    assert len(p["rois"]) == 2 and p["site_id"] == 1 and set(p["reference"]) == {"ch525", "ch610"}
+    assert all((first.parent / n[0]).is_file() for x in (o, p) for n in x["reference"].values())
+    s = yaml.safe_load((first.parent / "stage_rig2-2p.yaml").read_text(encoding="utf-8"))
+    assert s["origin"]["x"] == pytest.approx(100, abs=0.05) and s["kept_z_um"] == pytest.approx(15, abs=0.05) and s["calibration"]["px_per_um"]
+    assert "x" not in p  # positions of the controller are only in the file of the setup
+    before = first.read_bytes()
+
+    # a later day: the mouse is mounted a little differently
+    e = start("two", tissue_at=[21.4, -12.6, 5.3, 2.0])
+    choose(e)
+    assert e.map.calibration == s["calibration"] == e.mouse.own.calibration  # this computer had lost it
+    origin, b = e.map.locations
+    assert e.mouse.hold and b.at["x"] == pytest.approx(250, abs=0.05) and len(b.kept["rois"]) == 2
+    for refused in (e.go_to_z, e.keep_z, e.save_location, e.set_origin, lambda: e.tour.start([b]), lambda: e.save_here({})):
+        with pytest.raises(RuntimeError, match="not known yet"):
+            refused()
+    assert len(files(tmp_path)) == 1  # looking changes nothing
+    to(e, x=260.0, y=-50.0, z_fine=165.0)
+    show(e, b)  # any place will do, it need not be the origin
+    assert [r.name for r in e.regions] == ["R1", "R2"]
+    deeper = find(e, 12).target["z_fine"] - 165
+    assert not e.mouse.hold and b.kept["turned"] == pytest.approx(2, abs=0.1) == origin.kept["turned"]
+    assert [b.at["x"], b.at["y"]] == pytest.approx(turned(250, -60, 2, [21.4, -12.6]), abs=0.5)
+    assert [origin.at["x"], origin.at["y"]] == pytest.approx(turned(100, 50, 2, [21.4, -12.6]), abs=0.8)
+    assert deeper == pytest.approx(5.3, abs=4)  # how exactly a depth is found differs from place to place: see the specification
+    assert [depth(b.at), depth(origin.at), e.map.kept_z] == pytest.approx([165 + deeper, 150 + deeper, 165 + deeper], abs=0.05)
+    assert e.map.origin == origin.at
+    e.finder.move()
+    until(e, lambda: not e.finder.busy)
+    assert b.kept["turned"] == pytest.approx(2, abs=0.1)  # not turned twice
+    assert max(abs(v) for v in e.finder.result.move.values()) < 0.3
+    e.go_to(origin.at)
+    until(e, lambda: e._way is None and abs(e.position()["x"] - origin.at["x"]) < 0.1)
+    show(e, origin)
+    screen(e)
+    r = find(e, 0)
+    assert np.hypot(r.move["x"], r.move["y"]) < 1 and r.angle == pytest.approx(2, abs=0.1)  # the other one is where it should be
+    # new ROIs at a place that is there: it keeps its name, and its image is of today
+    e.set_regions([Region("R1", "circle", 300, 130, radius=8)])
+    place, new = e.save_here(screen(e))
+    assert place is origin and not new and origin.kept["turned"] == 0 and b.kept["turned"] == pytest.approx(2, abs=0.1)
+    with pytest.raises(RuntimeError):
+        e.mouse.take_iris([], "")
+    e.shutdown()
+    one, two = files(tmp_path)
+    assert one.read_bytes() == before and json.loads(two.read_text(encoding="utf-8"))["before"] == one.name
+
+    # the program was started again, the mouse is still there
+    e = start("three", tissue_at=[21.4, -12.6, 5.3, 2.0])
+    choose(e)
+    assert e.mouse.hold
+    e.mouse.not_moved()
+    e.mouse.check()
+    assert e.map.locations[1].at == pytest.approx(b.at, abs=0.01)
+    e.mouse.leave()
+    assert e.map is e.mouse.own and e.session["mouse_id"] == "" and e.go_to  # as before a mouse was chosen
+
+
+def test_on_another_setup(start, tmp_path):
+    e = start("one")
+    first_day(e)
+    e.shutdown()
+    e = start("other", "rig4-2p", um=[0.6, 0.8], tissue_at=[300.0, 40.0, -8.0, 0.0])
+    choose(e)
+    assert "Calibrate" in e.mouse.hold and e.mouse._convert_first
+    with pytest.raises(RuntimeError):
+        e.mouse.not_moved()
+    e.finder.calibrate()
+    until(e, lambda: not e.finder.busy)
+    origin, b = e.map.locations
+    assert "Calibrate" not in e.mouse.hold and not e.mouse._convert_first
+    assert b.record == {} and b.kept["rig"] == "rig2-2p"  # power and gain are those of the other setup
+    to(e, x=395.0, y=95.0, z_fine=140.0)
+    show(e, origin)
+    assert e.reference["roi"][2] == pytest.approx(750 * 0.5 / 0.6, abs=2)
+    z = find(e, 12).target["z_fine"]
+    assert not e.mouse.hold and z == pytest.approx(142, abs=4)
+    assert [b.at["x"], b.at["y"]] == pytest.approx([550, -20], abs=1.0) and depth(b.at) == pytest.approx(z + 15, abs=0.05)
+    show(e, b)
+    assert e.regions[0].radius == pytest.approx(8 * 0.5 / 0.6, rel=0.02)
+    e.shutdown()
+    folder = files(tmp_path)[0].parent
+    assert {p.name for p in folder.glob("stage_*.yaml")} == {"stage_rig2-2p.yaml", "stage_rig4-2p.yaml"}
+    assert files(tmp_path)[-1].name.endswith("_rig4-2p_rois.json") and len(files(tmp_path)) == 2
+
+
+def test_conversion_between_setups():
+    a, b = [[2.0, 0.0], [0.0, 1.0]], [[0.0, 1.0], [-1.0, 0.0]]  # another pixel size, and the axes the other way
+    move = np.array([10.0, 4.0])
+    assert np.allclose(np.array(b) @ between(a, b) @ move, [10.0, 4.0])  # the image moves by as many µm
+    image = np.zeros((40, 60), np.uint16)
+    image[10:20, 20:40] = 1000
+    found = {"regions": [Region("R", "rect", 30, 15, width=20, height=10)], "images": {"c": [image]}, "roi": (0, 0, 60, 40), "full": (60, 40)}
+    out = rescaled(found, [0.5, 0.5], (60, 40))
+    r, (x, y, w, h) = out["regions"][0], out["roi"]
+    assert (r.width, r.height) == (10, 5) and out["images"]["c"][0].shape == (h, w)
+    ys, xs = np.nonzero(out["images"]["c"][0] > 500)
+    assert abs(xs.mean() + x - r.x) < 1 and abs(ys.mean() + y - r.y) < 1
+
+
+def test_new_origin_and_another_setup_meanwhile(start, tmp_path):
+    e = start("one")
+    first_day(e)
+    images = screen(e)
+    to(e, x=0.0)
+    e.set_origin(images)
+    b = e.map.locations[1]
+    assert b.at["x"] == pytest.approx(250, abs=0.05) and e.map.relative(b.at)["x"] == pytest.approx(250, abs=0.05)  # it stays where it is
+    assert e.mouse.folders.send()
+    file = files(tmp_path)[0]
+    newer = file.with_name("29991231_235959_rig4-2p_rois.json")
+    newer.write_bytes(file.read_bytes())
+    e.mouse.look_for_newer()
+    assert "another setup" in e.mouse.note
+    e.map.rename(1, "C")
+    assert e.mouse._file.name > newer.name and newer.read_bytes() == file.read_bytes()  # both are kept, the last change counts
+    # a new origin while nothing was found: the list begins again, the old one stays in its file
+    choose(e)
+    assert e.mouse.hold and len(e.map.locations) == 2
+    e.mouse.start_again(images)
+    assert [x.name for x in e.map.locations] == ["Origin"] and not e.mouse.hold and len(files(tmp_path)) >= 2
+    # a damaged file is passed over
+    assert e.mouse.folders.send()
+    bad = file.with_name("30001231_000000_x_rois.json")
+    bad.write_text("{", encoding="utf-8")
+    choose(e)
+    assert [x.name for x in e.map.locations] == ["Origin"] and any("cannot be read" in m for _, _, m in e.log)
+
+
+def test_places_saved_before_the_mouse_and_lists_of_iris(start, tmp_path):
+    e = start("one")
+    to(e, x=10.0, y=20.0)
+    e.set_origin()
+    e.save_location("V1")
+    choose(e, keep=True)
+    assert [x.name for x in e.map.locations] == ["Origin", "V1"] and not e.mouse.hold and e.mouse.own.locations == []
+    found = e.mouse.shown(e.map.locations[1])
+    assert found["images"] == {} and found["regions"] == []
+    # a mouse that Iris knows
+    folder = tmp_path / "nas" / "tomasnow" / "TS_261020_007"
+    folder.mkdir(parents=True)
+    path = iris_list(folder)
+    opened = e.mouse.read(e.mouse.look("TS_261020_007"), "tomasnow")
+    assert opened.data is None and [p.name for p in opened.iris] == [path.name]
+    e.mouse.use(opened)
+    with pytest.raises(RuntimeError, match="Settings"):
+        e.mouse.read_iris(path)
+    e.cfg["iris"].update(x="same", y="same", z="same")
+    before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    e.mouse.take_iris(e.mouse.read_iris(path), path.name)
+    origin, a, _ = e.map.locations
+    assert e.mouse.hold and origin.kept["origin"] and origin.kept["reference"].keys() == {"ch525"} and a.kept["from_iris"] == "261113"
+    to(e, x=70.0, y=0.0)
+    show(e, origin)
+    assert len(e.finder.reference.images) == 1  # a list of Iris has only one channel
+    e.finder.here_it_is()
+    assert not e.mouse.hold and a.at["x"] == pytest.approx(29.5) and origin.at["x"] == pytest.approx(70)
+    e.mouse.folders.send()
+    assert all(p.read_bytes() == d for p, d in before.items()) and list((folder / "pyRIS").glob("*_rois.json"))
+
+
+# ---------------------------------------------------------------------- window
+@pytest.fixture
+def app():
+    from PySide6 import QtWidgets
+
+    from labstyle import apply_style
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    return app
+
+
+def test_window(start, app, monkeypatch, tmp_path):
+    e = start("one")
+    e.cfg["session_info"]["mouse_id"] = "ME_250101_001"  # of the last time: never taken over
+    w = TwoPhotonWindow(e)
+    w.show()
+    asked, said = [], []
+
+    def exec_(dialog):
+        asked.append(dialog)
+        if dialog.user.count() > 1:
+            assert not dialog.ok.isEnabled()  # nobody is chosen for the user
+            dialog.user.setCurrentIndex(1)
+        elif not dialog.user.count():
+            dialog.user.setCurrentText(USER)
+        assert dialog.ok.isEnabled()
+        return dialog.DialogCode.Accepted
+    monkeypatch.setattr(OwnerDialog, "exec", exec_)
+    monkeypatch.setattr(MousePanel, "_ask", lambda self, *words: said.append(words) or True)
+
+    def wait(done, seconds=25):
+        end = time.monotonic() + seconds
+        while not done():
+            assert time.monotonic() < end, (e.log, w.problem_text())
+            app.processEvents()
+            time.sleep(0.005)
+
+    def enter(mouse):
+        w.mouse.id.setText(mouse)
+        w.mouse.enter()
+        wait(lambda: w.mouse._work is None)
+    try:
+        wait(lambda: e.state == "idle")
+        assert e.session["mouse_id"] == "" and w.mouse.id.text() == ""
+        w.locations.save.click()
+        enter("me_261224_020")
+        assert len(asked) == len(said) == 1 and e.session["mouse_id"] == MOUSE == w.mouse.id.text() and e.mouse.user == USER
+        assert e.map.locations[0].name == "L1"
+        w.find.update_state()
+        assert "without an image" in w.find.file.text() and not w.find.overlay.isVisible()
+        w.locations.save.click()
+        assert "Start Live first" in w.problem_text() and len(e.map.locations) == 1
+        w.live_btn.click()
+        wait(lambda: e.state == "live" and all(p.live is not None for p in w.panels))
+        w.stage.origin.click()
+        assert [x.name for x in e.map.locations] == ["Origin", "L1"] and w.locations.table.item(0, 0).text() == "Origin"
+        w.locations.table.selectRow(0)
+        w.locations.update_state()
+        assert not w.locations.delete.isEnabled()
+        w.rois._drawn("rect", 210, 110, 230, 130)
+        w.rois.save_btn.click()  # the origin and L1 are the same place: one of them gets it
+        assert sum(len(x.kept.get("rois") or []) for x in e.map.locations) == 1
+        w.stage._step("x", 1)
+        w.stage._step("x", 1)
+        wait(lambda: abs(e.position()["x"] - e.map.origin["x"] - 20) < 0.1)
+        w.rois.save_btn.click()
+        assert len(e.map.locations) == 3 and w.locations.table.rowCount() == 3
+        # opened again: held back until something was found
+        enter(MOUSE)
+        assert len(asked) == 1 and e.mouse.hold and w.mouse.same.isVisible() and not w.find.isHidden()
+        w.locations.table.selectRow(2)
+        w.locations.update_state()
+        assert w.locations.go.text() == "Show" and w.locations.go.isEnabled() and not w.locations.go_z.isEnabled()
+        w.locations.go.click()
+        assert e.finder.file["place"] is e.map.locations[2] and [r.name for r in e.regions] == ["R1"]
+        w.mouse.same.click()
+        assert not e.mouse.hold and not w.mouse.same.isVisible()
+        w.locations.table.selectRow(2)
+        w.locations.go.click()
+        assert w.locations.go.text() == "Go to"
+        # two users with the same initials
+        for user in ("mariexyz", "marieque"):
+            (tmp_path / "nas" / user).mkdir(exist_ok=True)
+        enter("ME_261224_021")
+        assert len(asked) == 2 and e.mouse.user == "mariexyz" and e.map.locations == [] and e.regions
+        assert (tmp_path / "nas" / "mariexyz" / "ME_261224_021").is_dir()
+        enter("")
+        assert e.map is e.mouse.own and e.session["mouse_id"] == ""
+        enter("a/b")
+        assert "only letters" in w.problem_text()
+    finally:
+        w.close()

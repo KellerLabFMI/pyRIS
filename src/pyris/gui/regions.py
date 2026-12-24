@@ -11,6 +11,15 @@ from . import theme
 SHAPES = {"rect": "Rectangle", "circle": "Circle", "polygon": "Polygon"}
 
 
+def go_on(parent, title: str, words: str, yes: str) -> bool:
+    """A warning that the user can pass over. Cancel is the default."""
+    box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, title, words, parent=parent)
+    go = box.addButton(yes, QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+    box.setDefaultButton(box.addButton(QtWidgets.QMessageBox.StandardButton.Cancel))
+    box.exec()
+    return box.clickedButton() is go
+
+
 def dragged(name: str, shape: str, x0, y0, x1, y1, layer: int = 0, aspect: float = 1.0) -> Region:
     """From a drag: a rectangle from corner to corner, a circle from its centre outwards. aspect: of the panel."""
     if shape == "circle":

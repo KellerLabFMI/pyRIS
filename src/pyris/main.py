@@ -59,6 +59,7 @@ def main(argv=None) -> int:
     Actions(app)
     from .gui.base_window import free_memory_between_events, tell_unexpected_errors
     from .gui.profile_dialog import ProfileDialog
+    from .gui.startup_panel import start_up
     tell_unexpected_errors()
     memory = free_memory_between_events()  # noqa: F841, has to live as long as the program
 
@@ -92,6 +93,7 @@ def main(argv=None) -> int:
         profiles.remember(name, path)
         win = Window(engine)
         win.show()
+        start_up([win])
         code = app.exec()
         if win.next_profile is None:
             return code

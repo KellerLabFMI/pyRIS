@@ -7,6 +7,7 @@ array in which the simulated devices tell the simulated digitizer what it would 
 from __future__ import annotations
 
 import math
+import time
 
 import numpy as np
 
@@ -154,8 +155,12 @@ class Detector(Device):
         self._write_on(k, bool(on))
         self.on[k] = bool(on)
 
+    def dark(self) -> None:
+        """All off, the gains stay."""
+        do_all(*(lambda k=k: self.set_on(k, False) for k in range(len(self.d))))
+
     def all_off(self) -> None:
-        do_all(*(lambda k=k: self.set_on(k, False) for k in range(len(self.d))),
+        do_all(self.dark,
                *(lambda k=k: self.set_gain(k, 0.0) for k in range(len(self.d))))
 
     def _write_gain(self, k, percent):
@@ -253,12 +258,89 @@ class Power(Device):
 
 
 class Stage(Device):
-    """Positions in µm (rotation: degrees) as the controller counts them. z is depth: larger is deeper."""
+    """Positions in µm (rotation: degrees) as the controller counts them. z is depth: larger is deeper.
+
+    The control box beside the microscope moves the same stage. So each reading is compared with what was ordered here: an axis
+    has to stay where it rests, or on its way to the target. If it does not, the stage is stopped and `released` says why; from then on
+    nothing is moved from here until take(). A program cannot rule out a wrong movement, only notice it and stop.
+
+    Drivers implement _move, position and _stop. All methods but check() are called in the thread of the device."""
+
+    SETTLE_S = 2.0  # after Stop: the time to come to rest
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)
         self.d = cfg["stage"]
         self.axes = tuple(a for a in AXES if a in self.d["axes"])
+        self.released = ""  # why the control box has the stage; empty: it is moved from here
+        self._ways = {}  # axis: (low, high, target), where it may be now
+        self._settling = None  # since when it is coming to rest: where that is, is not known yet
+        self._last = None  # reading before this one, while settling
+
+    def _margin(self, a) -> float:
+        return float(self.d["unexpected_deg" if a == "rotation" else "unexpected_um"])
+
+    def _astray(self, at) -> list:
+        return [a for a, (low, high, _) in self._ways.items() if not low - self._margin(a) <= at[a] <= high + self._margin(a)]
+
+    def read(self) -> dict:
+        """The position, compared with what was ordered."""
+        at = self.position()
+        if self.released:
+            return at
+        if self._settling is None and not self._ways:
+            self._settling = time.monotonic()
+        if self._settling is not None:
+            if self._last is not None and all(abs(at[a] - self._last[a]) <= self._margin(a) / 10 for a in at):
+                self._rest(at)
+            elif time.monotonic() - self._settling > self.SETTLE_S:
+                self.release("It does not come to rest.")
+            else:
+                self._last = at
+            return at
+        if self._astray(at):
+            at = self.position()  # one garbled answer is no movement
+            astray = self._astray(at)
+            if astray:
+                names = ", ".join(a.replace("_", " ") for a in astray)
+                self.release(f"It moved without an order from pyRIS ({names}).")
+                return at
+        for a, (_, _, v) in self._ways.items():
+            if abs(at[a] - v) <= float(self.d["tolerance_deg" if a == "rotation" else "tolerance"]):
+                self._ways[a] = (v, v, v)  # arrived: here it has to stay
+        return at
+
+    def follow(self) -> dict:
+        """As read(), for somebody who waits for a move: an error if the stage is no longer moved from here."""
+        at = self.read()
+        self._mine()
+        return at
+
+    def _rest(self, at) -> None:
+        self._ways, self._settling, self._last = {a: (v, v, v) for a, v in at.items()}, None, None
+
+    def _mine(self) -> None:
+        if self.released:
+            raise RuntimeError(f"The control box has the stage. {self.released} Look at the microscope, then press Take control.")
+
+    def release(self, why: str) -> None:
+        """Stops, and leaves the stage to the control box. Does not fail: that Stop was not confirmed is part of `released`."""
+        self.released = why
+        self._ways, self._settling, self._last = {}, None, None
+        try:
+            self._stop()
+        except Exception as error:
+            self.released = f"{why} And {error}."
+
+    def take(self) -> None:
+        """Moved from here again. Refused while the stage moves."""
+        first = self.position()
+        time.sleep(0.15)
+        at = self.position()
+        if any(abs(at[a] - first[a]) > self._margin(a) / 10 for a in at):
+            raise RuntimeError("The stage is moving: wait until it stands still, then take control.")
+        self._rest(at)
+        self.released = ""
 
     def check(self, target: dict) -> None:
         for a, v in target.items():
@@ -270,7 +352,21 @@ class Stage(Device):
     def move_to(self, target: dict) -> None:
         """Starts the move and returns."""
         self.check(target)
-        self._move(target)
+        self._mine()
+        at = self.follow()  # nothing is ordered to a stage that somebody else has just moved
+        for a, v in target.items():
+            low, high, _ = self._ways.get(a, (at[a],) * 3)
+            if low == high:
+                low = high = at[a]
+            self._ways[a] = (min(low, at[a], v), max(high, at[a], v), v)
+        for a in at:  # Stop was a moment ago
+            self._ways.setdefault(a, (at[a],) * 3)
+        self._settling = self._last = None
+        try:
+            self._move(target)
+        except Exception:
+            self.stop()  # one axis may be on its way already
+            raise
 
     def _move(self, target):
         raise NotImplementedError
@@ -279,6 +375,11 @@ class Stage(Device):
         raise NotImplementedError
 
     def stop(self) -> None:
+        self._ways, self._settling, self._last = {}, time.monotonic(), None
+        self._stop()
+
+    def _stop(self) -> None:
+        """Every axis. An error if the controller did not confirm it."""
         raise NotImplementedError
 
     def close(self) -> None:

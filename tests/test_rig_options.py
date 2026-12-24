@@ -25,6 +25,8 @@ def config(tmp_path, **hardware):
     cfg = load_config(str(tmp_path / "none.yaml"))
     cfg["save_folder"] = str(tmp_path)
     cfg["test_stack_id_folder"] = str(tmp_path / "ids")
+    cfg["lost_frames_folder"] = str(tmp_path / "lost")
+    cfg["records_folder"] = str(tmp_path / "records")
     cfg["min_free_disk_gb"] = 0
     cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
     cfg["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0)
@@ -173,6 +175,7 @@ def test_every_output_can_be_switched_and_a_run_switches_them_off(tmp_path, star
     keys = [o["key"] for o in e.outputs()]
     assert keys == ["led:0", "led:1", "laser", "shutter:Laser shutter", "camera:0", "camera:1", "recording", "active",
                     "galvo:x", "galvo:y"]
+    assert next(o["name"] for o in e.outputs() if o["key"] == "recording") == "pyRIS start trigger out"
     for k in keys:
         e.set_output(k, True, 2.0)
     settle(e)

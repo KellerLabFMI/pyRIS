@@ -15,7 +15,7 @@ from itertools import zip_longest
 
 import numpy as np
 
-from .config import camera_timed, plays_opto
+from .config import START_OUT, camera_timed, plays_opto
 from .opto import PulseTable
 from .timing import Schedule, rest_ticks
 
@@ -50,7 +50,7 @@ class OutputLines:
     laser: int | None
     marker: int | None = None
     active: int | None = None
-    recording: int | None = None  # recording trigger for auxiliary programs
+    recording: int | None = None  # start trigger for the auxiliary recorder
     # shutters: name -> {"bit", "mode" (auto | manual), "covers" [led:j | laser], "open_ms"}
     shutters: dict = field(default_factory=dict)
 
@@ -77,7 +77,7 @@ class OutputLines:
         named = [(f"camera {i} trigger", b) for i, b in enumerate(self.camera_trigger)]
         named += [(f"LED {j}", b) for j, b in enumerate(self.led)]
         named += [("laser", self.laser), ("frame marker", self.marker), ("acquisition active", self.active),
-                  ("recording trigger", self.recording)]
+                  (START_OUT, self.recording)]
         named += [(f"shutter {n}", sh["bit"]) for n, sh in self.shutters.items()]
         for name, bit in named:
             if bit is None:

@@ -7,7 +7,7 @@ belongs to another command, or it changes only what is on the screen. {0}, {1}: 
 from __future__ import annotations
 
 OWNERS = {"finder": "Reference", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
-          "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "job": "Stage", "playback": "Playback"}
+          "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Playback"}
 
 WORDS = {
     "start_live": "Acquisition: live view",
@@ -21,6 +21,7 @@ WORDS = {
     "check_stack_ids": None,
     "save_snapshot": None,
     "save_settings": "Settings: kept for the next start",
+    "startup": None,
     "shutdown": "Program: closing is finished",
     "set_live_during_recording": "Display: live view during recordings {0:on|off}",
     "set_output": "Board: output {key} {on:on|off}",
@@ -49,9 +50,15 @@ WORDS = {
     "keep_z": "Stage: z kept",
     "step_stage": "Stage: {axis} by {by:g}",
     "stop_stage": "Stage: stop",
+    "order_stage": "Stage: moving",
+    "halt_stage": "Stage: stop",
+    "leave_stage": "Stage: left to the control box",
+    "take_stage": "Stage: taking control",
+    "give_up_stage": "Stage: stopped",
     "set_origin": "Stage: origin set",
     "save_location": "Stage: location saved",
     "keep_location": "Stage: location saved",
+    "save_here": "Stage: ROIs and images saved with the location",
     "set_regions": None,
     "save_rois": "ROIs: saved",
     "finder.set_file": "Reference: loaded",
@@ -69,6 +76,20 @@ WORDS = {
     "sample_power.start": "Laser power: measuring at the sample",
     "head.calibrate": "Opto scan head: calibration",
     "head.check": "Opto scan head: checking the calibration",
+    "mouse.read": "Mouse: opening its places",
+    "mouse.use": "Mouse: its places are in use",
+    "mouse.leave": "Mouse: none chosen",
+    "mouse.store": "Mouse: place saved",
+    "mouse.set_origin": "Mouse: origin set",
+    "mouse.start_again": "Mouse: starting again with a new origin",
+    "mouse.origin_as_before": "Mouse: origin as before",
+    "mouse.calibrated": None,
+    "mouse.found": None,
+    "mouse.recorded": None,
+    "mouse.look_for_newer": None,
+    "mouse.read_iris": "Mouse: reading a list of Iris",
+    "mouse.take_iris": "Mouse: places taken from Iris",
+    "mouse.close": None,
     "job.cancel": None,  # also asked for when nothing is running
     "map.save": None,
     "playback.open": "Playback: opening a recording",

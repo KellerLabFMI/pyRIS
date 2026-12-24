@@ -34,6 +34,6 @@ class SimulatedStage(Stage):
         self._go_on()
         return dict(self.at)
 
-    def stop(self):
+    def _stop(self):
         self._go_on()
         self.to = dict(self.at)

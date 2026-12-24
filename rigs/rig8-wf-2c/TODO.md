@@ -19,6 +19,8 @@ To do:
 - [ ] Opto stimulation or not (`hardware.opto`)
 - [ ] LEDs: which line switches which one (TTL), highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
+- [ ] pyRIS start trigger out, to the auxiliary recorder: pyRIS sends it on port0/line6 (the program's default, `board.recording_trigger_line`), high during
+      a recording
 - [ ] NI board: exact model, name in NI MAX, and the wiring: which line goes to camera, LEDs, shutter and trigger
 - [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page

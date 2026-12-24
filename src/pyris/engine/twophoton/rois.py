@@ -1,4 +1,4 @@
-"""ROIs with a reference image, saved beside the data and loaded again; and their live traces.
+"""ROIs with a reference image, saved with each recording (in records_folder) and loaded again; and their live traces.
 
 <recording>_rois.json and one picture per channel and piezo layer, <recording>_ref_ch525.png (16 bit, the mean of the file;
 negative values are 0). ROIs are in pixels of the full field, so they fit whatever region is imaged later.
@@ -25,6 +25,28 @@ def moved(region: Region, dx: float, dy: float) -> Region:
     return replace(region, x=region.x + dx, y=region.y + dy, corners=tuple((x + dx, y + dy) for x, y in region.corners))
 
 
+def mouse_doubt(name: str, saved: str, chosen: str) -> str:
+    """Why it is not certain that a file with ROIs is of the chosen mouse; empty: it is."""
+    if saved and saved == chosen:
+        return ""
+    if saved and chosen:
+        return f"{name} was saved for mouse {saved}, but the mouse is {chosen}."
+    if saved:
+        return f"{name} was saved for mouse {saved}, but there is no mouse ID here to compare it with."
+    return f"{name} does not say of which mouse it is" + (f". The mouse here is {chosen}." if chosen else ", and there is no mouse ID here.")
+
+
+def region_dict(r: Region) -> dict:
+    return {"name": r.name, "shape": r.shape, "layer": r.layer + 1, "x": r.x, "y": r.y, "radius": r.radius, "aspect": r.aspect,
+            "width": r.width, "height": r.height, "corners": [list(c) for c in r.corners]}
+
+
+def region_from(r: dict) -> Region:
+    return Region(r["name"], r["shape"], float(r["x"]), float(r["y"]), float(r["radius"]), float(r["width"]),
+                  float(r["height"]), tuple((float(x), float(y)) for x, y in r["corners"]), int(r["layer"]) - 1,
+                  float(r.get("aspect", 1.0)))
+
+
 def save_rois(path, regions, roi, full, images: dict | None = None, stage: dict | None = None, note: str = "") -> list[Path]:
     """images: {"ch525": [layer, line, pixel]} of the region `roi`. Nothing is written over."""
     path = Path(path)
@@ -41,9 +63,7 @@ def save_rois(path, regions, roi, full, images: dict | None = None, stage: dict 
             out.append(p)
     data = {"saved": time.strftime("%Y-%m-%d %H:%M:%S"), "coordinates": "pixels of the full field", "note": note,
             "full_field": list(full), "imaged_region": list(roi), "stage": stage or {}, "reference": refs,
-            "rois": [{"name": r.name, "shape": r.shape, "layer": r.layer + 1, "x": r.x, "y": r.y, "radius": r.radius,
-                      "aspect": r.aspect,
-                      "width": r.width, "height": r.height, "corners": [list(c) for c in r.corners]} for r in regions]}
+            "rois": [region_dict(r) for r in regions]}
     with open(path, "x", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
     return [path, *out]
@@ -54,10 +74,9 @@ def load_rois(path, images: bool = True) -> dict:
     path = Path(path)
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
-        regions = [Region(r["name"], r["shape"], float(r["x"]), float(r["y"]), float(r["radius"]), float(r["width"]),
-                          float(r["height"]), tuple((float(x), float(y)) for x, y in r["corners"]), int(r["layer"]) - 1,
-                          float(r.get("aspect", 1.0)))
-                   for r in d["rois"]]
+        if "places" in d:
+            raise ValueError(f"it holds all places of mouse {d.get('mouse')}. Enter the mouse ID on the Acquire page instead")
+        regions = [region_from(r) for r in d["rois"]]
         roi, full = tuple(d["imaged_region"]), tuple(d["full_field"])
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise ValueError(f"{path.name} is not a file with ROIs: {error}") from None

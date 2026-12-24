@@ -28,6 +28,10 @@ def sections(cfg: dict) -> list[tuple]:
              F(("stage", "plane_um"), "Counts as the present plane within", "float", lo=0, hi=1000, suffix=" µm"),
              F(("stage", "max_goto_um"), "Go-to with fine z, at most", "float", lo=0, hi=100000, suffix=" µm",
                tip="A go-to never moves coarse z. A depth farther away than this is refused: bring coarse z nearer at the microscope."),
+             F(("stage", "max_goto_xy_um"), "Go-to in x and y, at most", "float", lo=0, hi=100000, suffix=" µm",
+               tip="A saved place farther away than this is refused: perhaps the controller counts from another zero since it was off"),
+             F(("stage", "unexpected_um"), "Stop if it moves without an order by", "float", lo=1, hi=1000, suffix=" µm",
+               tip="Moved by the control box or by a garbled command. More than its readings vary and than it overshoots"),
              F(("stage", "backlash_um"), "Last part of a go-to, always from above", "float", lo=0, hi=1000, suffix=" µm",
                tip="More than the play of the stage, so that the same z is the same place again"),
              F(("stage", "calibration_um"), "Calibrate: move by", "float", lo=1, hi=1000, suffix=" µm")]
@@ -40,12 +44,15 @@ def sections(cfg: dict) -> list[tuple]:
                   F(("stage", "axes", a, "max"), f"{AXES[a]}: highest position", "number"),
                   F(("stage", "axes", a, "invert"), f"{AXES[a]}: other direction", "bool")]
     return [
-        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "records_folder", "min_free_disk_gb", "hardware"), RESTART, [
             F(("file_prefix",), "File name prefix"),
             F(("stack_id_folder",), "Folder with the lab's stack IDs",
               tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
             F(("current_stack_id_file",), "File with the running stack ID",
               tip="Written before each recording starts, for an auxiliary program that records along."),
+            F(("records_folder",), "Folder for the details of recordings",
+              tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
+                  "Recordings made before a change are then found only without these."),
             F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             *(F(("hardware", k), NAMES[k], "choice", choices(k)) for k in kinds(cfg)),
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
@@ -54,6 +61,17 @@ def sections(cfg: dict) -> list[tuple]:
               tip="On the auxiliary board: pyRIS leaves the laser alone, and its opto pages are grey."),
             F(("hardware", "opto_scan_head"), "The optogenetic laser has a scan head of its own", "bool",
               tip="Then the Opto stimulation page has targets. Without one the laser lights the whole field.")]),
+        ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days", "iris"), RESTART, [
+            F(("mouse_folder",), "Folder of the mice on the server",
+              tip="It has a folder for each user, and in it one for each mouse. The same for all setups. Empty: the places, ROIs and reference "
+                  "images of the mice stay on this computer."),
+            F(("mouse_folder_local",), "Folder on this computer",
+              tip="Everything is written here first and then copied to the server"),
+            F(("mouse_folder_keep_days",), "Delete on this computer when not used for", "int", lo=1, hi=3650, suffix=" days",
+              tip="Only what is on the server with the same content"),
+            *(F(("iris", a), f"Iris lists: {a} counts", "choice", [("", "not known"), ("same", "in the same direction"), ("opposite", "in the "
+                "opposite direction")], tip=f"Move the stage in {a} and compare the numbers of Iris and pyRIS. Needed to read the lists of "
+                "Iris; they do not say it.") for a in ("x", "y", "z"))]),
         ("Scanner", ("scan", "scanner", "piezo"), RESTART, [
             F(("scan", "resonance_hz"), "Resonant scanner", "choice", [(8000, "8 kHz"), (12000, "12 kHz")],
               tip="Lines are recorded in both directions: 16,000 or 24,000 lines per second"),
@@ -75,6 +93,8 @@ def sections(cfg: dict) -> list[tuple]:
         ("Monitor flicker", ("flicker",), RESTART, [
             F(("flicker", "line"), "Digital line of the monitor (high = lit)", tip="On the board of the scanner, for example port0/line10"),
             F(("flicker", "inverted_line"), "Line with the opposite, for a projector"),
+            F(("flicker", "second_line"), "Second line, for a gate of the opto laser",
+              tip="It flickers with the monitor, and goes on when the monitor is dark. High while the monitor is lit all the time."),
             F(("flicker", "clock_in"), "Pulses of the resonant scanner, one per period", tip="Terminal of the board, for example /Dev2/PFI2"),
             F(("flicker", "counter"), "Counter", tip="A free one of the board, for example ctr2. Not one of the opto laser's"),
             F(("flicker", "margin_us"), "Calculated times: dark before and after the pixels for", "float", lo=0, hi=20, suffix=" µs")]),
@@ -123,8 +143,16 @@ def sections(cfg: dict) -> list[tuple]:
             F(("storage", "max_file_min"), "Longest file (longer recordings continue in a new file and stack ID)", "float",
               lo=0.1, hi=1440, decimals=1, suffix=" min"),
             F(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost", "float", lo=0,
-              hi=100, suffix=" %")]),
+              hi=100, suffix=" %"),
+            F(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",
+              tip="A text file with everything pyRIS knows about a recording. Only in this file: session details and notes, devices, "
+                  "changes made during the recording, which frames are of which depth, and the result of the frame check.\n"
+                  "Off: only the movies and their .ini files are saved.")]),
         ("Display", ("display",), LIVE, [
+            F(("display", "session_details"), "Session details and notes", "bool",
+              tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
+                  "Acquire page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
+                  "They are saved in the _acq.json of a recording, which is switched on in Storage."),
             F(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
             F(("display", "live_during_recording"), "Update the images while recording (display copies only)", "bool"),
             F(("display", "live_rate_hz"), "Live images while recording, at most", "int", lo=1, hi=30, suffix=" per second")]),
