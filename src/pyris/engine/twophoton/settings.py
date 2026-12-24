@@ -136,8 +136,9 @@ TWOPHOTON: dict = {
         "name": "Stage",
         "com_port": "",
         "baud": 9600,
-        # Does something else (the control box) send to the controller on the serial line of this PC? A real stage is not opened while
-        # this is true, or while nobody has said it: two senders garble each other's commands. false: only one can ever send
+        # Does something else (the control box) send to the controller on the serial line of this PC? While this is true, or nobody has said
+        # it, pyRIS moves nothing and does not even open a real stage: two senders garble each other's commands. false: only one can
+        # ever send. Settings, Stage: "Move the stage with pyRIS"
         "shared_line": None,
         # counts_per_um (rotation: per degree), and the travel that is allowed. z is depth: larger is deeper.
         "axes": {a: {"motor": None, "counts": None, "invert": False, "min": None, "max": None}

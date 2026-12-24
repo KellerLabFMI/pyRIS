@@ -848,8 +848,13 @@ its way to the target, within `stage.unexpected_um`. If two readings in a row sa
 stopped and left to the box: pyRIS moves nothing until *Take control*, which is refused while the stage moves. *Leave to box* does the same by
 hand. Jobs and z series that are under way end with an error. Stop goes before everything that waits, drops the moves that wait, and has to be
 confirmed by the controller (three tries). All this lowers the risk; it cannot rule out a collision. The commands of the MCM5000 have no
-checksum, so two senders on one serial line can garble a move into another valid one. A real stage is therefore opened only with
-`stage.shared_line: false` in the rig file. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
+checksum, so two senders on one serial line can garble a move into another valid one. So as long as `stage.shared_line` is
+not `false`, moving the stage with pyRIS is locked (`devices.locked`), and that is how every setup starts. It is one lock for everything that moves the stage
+(arrows, *Go to*, *Move there*, *Calibrate*, a search in depth, z series, recordings at several locations): their buttons are grey and say on hover to use only
+the physical controller, and the engine and the device refuse too. A real stage is not even opened, because asking for the position is sending as well; it
+then gives no positions. The simulated stage shows them. What moves nothing still works: *Set origin*, the relative z, *Compare*, and *Measure shift* in x and y.
+Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a window that says why it is dangerous, for the next start; taking the tick away
+stops and locks the stage at once. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
 
 **Finding a reference again** (`register.py`, `finder.py`).
 

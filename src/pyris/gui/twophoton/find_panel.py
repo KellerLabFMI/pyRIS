@@ -12,6 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE
 
+from ...engine.twophoton.devices import LOCKED
 from .. import theme
 from ..image_panel import view_flip
 
@@ -93,16 +94,15 @@ class FindPanel(theme.Panel):
         v = self.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.file = theme.ElidedLabel()
-        v.addWidget(self.file)
         self.overlay = Overlay()
-        v.addWidget(self.overlay)
         self.over = QtWidgets.QPushButton("Lay over live image")
         self.over.setCheckable(True)
         self.over.setIcon(theme.own_icon("overlay"))
         self.over.setToolTip("Show the reference over the large live images, in the colour opposite to that of the channel: magenta over "
                              "green, cyan over red. Where they agree it is white. Display only.")
         self.over.toggled.connect(self.lay_over)
-        v.addWidget(self.over)
+        v.addLayout(theme.side_by_side((self.file, 1), (self.over, 0)))
+        v.addWidget(self.overlay)
         self.range = QtWidgets.QSpinBox()
         self.range.setRange(0, 200)
         self.range.setValue(30)
@@ -116,7 +116,7 @@ class FindPanel(theme.Panel):
         self.measure.setToolTip("Compare the live image with the reference, also at other depths, and suggest a move. "
                                 "The stage is in the end where it was. The saved locations of a mouse move with it only while "
                                 "they are not found yet; later this is a check that changes nothing.")
-        self.measure.clicked.connect(lambda: self._try(self.finder.measure, self.range.value()))
+        self.measure.clicked.connect(self.check)
         self.status = theme.Status(short=True)
         v.addWidget(self.status)
         grid = QtWidgets.QGridLayout()
@@ -146,8 +146,8 @@ class FindPanel(theme.Panel):
                                   f"{engine.cfg['stage']['calibration_um']:g} µm in x and y and returns. Needed once, and after the "
                                   "stage was rotated or the optics were changed.")
         self.calibrate.clicked.connect(lambda: self._try(self.finder.calibrate))
-        v.addLayout(theme.side_by_side((self.range, 1), (self.calibrate, 1), (self.here, 1)))
         v.addLayout(theme.side_by_side((self.measure, 1), (self.move, 1)))
+        v.addLayout(theme.side_by_side((self.range, 1), (self.calibrate, 1), (self.here, 1)))
         self._anchor, self._t = None, 0.0
         self.setVisible(False)
 
@@ -164,8 +164,8 @@ class FindPanel(theme.Panel):
         return f"{far:,.1f} µm from here" if far >= SMALL_UM else "here"
 
     def check(self):
-        """After a go-to: compares, as if Measure shift had been pressed."""
-        self._try(self.finder.measure, self.range.value())
+        """Compares: Measure shift, and after a go-to. In x and y only while pyRIS may not move the stage."""
+        self._try(self.finder.measure, 0 if self.engine.stage_locked else self.range.value())
 
     def _here(self):
         self._try(self.finder.here_it_is)
@@ -178,8 +178,8 @@ class FindPanel(theme.Panel):
         if self.isHidden():
             return
         self.file.setText(ref["name"] if ref["images"] else f"{ref['name']}, saved without an image")
-        for w in (self.overlay, self.over):
-            w.setVisible(bool(ref["images"]))
+        self.over.setVisible(bool(ref["images"]))
+        self.overlay.setVisible(bool(ref["images"]) and not self.over.isChecked())  # else it is there, larger
         r, e = f.result, self.engine
         free = not f.busy and e.state in ("idle", "live") and e.links["stage"].connected
         calibrated = f.px_per_um is not None
@@ -188,6 +188,9 @@ class FindPanel(theme.Panel):
         self.calibrate.setEnabled(free)
         self.here.setEnabled(free and bool(f.file and f.file["stage"].get("position")))
         self.move.setEnabled(free and r is not None and r.clear and bool(r.target))
+        locked = e.stage_locked
+        theme.lock([self.move, self.calibrate], LOCKED if locked else "")
+        theme.lock([self.range], f"Compared in x and y only, at the present depth. {LOCKED}" if locked else "")
         to_go = f.to_go()
         flip = view_flip(e.cfg)
         for a, name, _ in AXES:
@@ -208,7 +211,8 @@ class FindPanel(theme.Panel):
             self.status.set("ok", f"{'Checked in x and y' if r.remaining else 'Found'}: {self._far(to_go)}, similarity {100 * r.score:.0f} %, "
                                   f"turned {signed(r.angle)}°")
         elif not calibrated:
-            self.status.set("warning", "First press Calibrate, once for this stage")
+            self.status.set("warning", "Never calibrated, and that moves the stage: locked" if locked else
+                            "First press Calibrate, once for this stage")
         elif f.anchor is not None or (f.file and f.file.get("place") is not None and not e.mouse.hold):
             self.status.set("idle", f"Not measured. Saved {self._far(f.away())}")
         else:
@@ -217,7 +221,7 @@ class FindPanel(theme.Panel):
             self._anchor = f.anchor
             self.found.emit()
         now = time.time()
-        if now - self._t > 0.3:
+        if now - self._t > 0.3 and not self.overlay.isHidden():
             self._t = now
             p = next((x for x in self.panels if not x.isHidden() and ref["images"].get(x.channel)), None)
             if p is not None:

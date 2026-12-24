@@ -39,6 +39,7 @@ def make(tmp_path, **simulation):
     cfg["hardware"]["opto_from"] = "imaging"  # the setup itself has it on the auxiliary board: test_twophoton_opto.py
     cfg["scan"]["resonance_hz"] = 8000
     cfg["storage"]["save_details"] = True
+    cfg["stage"]["shared_line"] = False
     return cfg
 
 

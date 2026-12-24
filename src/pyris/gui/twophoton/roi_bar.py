@@ -13,6 +13,7 @@ from labstyle import SIZE, icon, plot_pen
 
 from ...engine.files import records_folder
 from ...engine.playback import Region
+from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.rois import WINDOW_S, load_rois, mouse_doubt, region_dict
 from .. import theme
 from ..regions import delete_button, dragged, go_on, next_name, reshaped, shape_buttons
@@ -23,6 +24,7 @@ class RoiBar(QtWidgets.QWidget):
 
     reference_switched = QtCore.Signal(bool)
     loaded = QtCore.Signal()
+    file_read = QtCore.Signal()  # chosen by the user
     placed = QtCore.Signal()  # a location of the mouse is new or changed
 
     def __init__(self, engine, panels, flash, problem):
@@ -198,6 +200,7 @@ class RoiBar(QtWidgets.QWidget):
             return
         self._use(found, path)
         self.stage_at = (found["stage"].get("position") or None)
+        self.file_read.emit()
         self.flash(f"{len(found['regions'])} ROIs loaded from {Path(path).name}.")
 
     def _use(self, found, path, keep=False):
@@ -300,6 +303,7 @@ class RoiBar(QtWidgets.QWidget):
         self.save_btn.setEnabled(bool(self.engine.regions) or bool(self.engine.mouse.mouse and not self.engine.mouse.hold))
         self.ref_btn.setEnabled(bool(ref and ref["images"]))
         self.there.setEnabled(bool(self.stage_at) and self.engine.links["stage"].connected and self.engine.state != "recording" and not self.engine.busy_with)
+        theme.lock([self.there], LOCKED if self.engine.stage_locked else "")
 
 
 class TracePlot(pg.PlotWidget):

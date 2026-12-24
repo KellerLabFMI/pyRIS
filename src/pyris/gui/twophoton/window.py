@@ -16,6 +16,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import SIZE
 
 from ...engine.config import resolve_path
+from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import theme
 from ..base_window import BaseWindow
@@ -184,11 +185,11 @@ class TwoPhotonWindow(BaseWindow):
 
         # ---- right: stage
         right = QtWidgets.QWidget()
-        right_scroll = QtWidgets.QScrollArea()
-        right_scroll.setWidgetResizable(True)
-        right_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        right_scroll.setFixedWidth(368)
-        right_scroll.setWidget(right)
+        self.right_scroll = QtWidgets.QScrollArea()
+        self.right_scroll.setWidgetResizable(True)
+        self.right_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.right_scroll.setFixedWidth(368)
+        self.right_scroll.setWidget(right)
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 4, 0)
         rl.setSpacing(SIZE["gap"])
@@ -212,9 +213,12 @@ class TwoPhotonWindow(BaseWindow):
         self.mouse.changed.connect(self._mouse_changed)
         rl.addWidget(self.mouse)
         rl.addWidget(self.stage)
-        rl.addWidget(self.find)
-        rl.addWidget(self.locations, 1)
-        row.addWidget(right_scroll)
+        rl.addWidget(self.locations, 1000)
+        rl.addWidget(self.find)  # last: it comes and goes, and the locations stay where they are
+        rl.addStretch(1)
+        self._look_at_find = 0
+        self.rois.file_read.connect(lambda: setattr(self, "_look_at_find", 2))
+        row.addWidget(self.right_scroll)
 
         self.save_boxes = {}
         self._marked = None  # what the images say about channels that are not recorded
@@ -261,7 +265,7 @@ class TwoPhotonWindow(BaseWindow):
         self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                                     sections=sections(self.cfg), check=check_channels)
+                                     sections=sections(self.cfg), check=check_channels, before_save=self._stage_control)
         for w in (self.playback, self.opto or QtWidgets.QWidget(), self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
@@ -508,12 +512,41 @@ class TwoPhotonWindow(BaseWindow):
         self.cfg["display"].setdefault("channel_colors", {})[suffix] = color
         self._update_colors()
 
+    def _stage_control(self, old, new) -> bool:
+        """Before settings are saved: pyRIS moves the stage only if somebody has read why that is dangerous. Locked again: at once."""
+        if locked(new) and not locked(old):
+            self.engine.lock_stage()
+        if locked(new) or not locked(old):
+            return True
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Move the stage with pyRIS?", "The physical controller and pyRIS "
+                                    "share one RS232 line to the stage. If both send at the same time, a command can be garbled.", parent=self)
+        box.setInformativeText(
+            "The commands have no checksum: a garbled one can be another valid command and drive the objective into the animal. pyRIS stops a "
+            "stage that moves without its order, but it cannot prevent the movement.\n\nAllow this only if one of the two is "
+            "unplugged, or a switch lets only one of them send. It also lets pyRIS ask for the position all the time, which is sending "
+            "too.\n\nIt holds from the next start of the program, for all that moves the stage: arrows, Go to, Move there, Calibrate, z series and "
+            "recordings at several locations.")
+        yes = box.addButton("Only one can send: allow", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton(QtWidgets.QMessageBox.StandardButton.Cancel))
+        box.exec()
+        return box.clickedButton() is yes
+
     def _lay_over(self, on):
         """The reference over the live images, each channel over its own: side by side meanwhile."""
         if on:
             self.rois.ref_btn.setChecked(False)
         self._apply_show()
         self._update_laid()
+
+    def _share_right(self):
+        """While the reference is shown, the locations take only the height they need. After ROIs were loaded the reference comes into view."""
+        there = not self.find.isHidden() and not self.detach.is_out(self.find) and not self.detach.is_out(self.locations)
+        high = self.locations.minimumSizeHint().height() if there else 16777215  # Qt: no limit
+        if self.locations.maximumHeight() != high:
+            self.locations.setMaximumHeight(high)
+        if self._look_at_find and not self.find.isHidden():
+            self._look_at_find -= 1  # twice: only then has everything its place
+            self.right_scroll.ensureWidgetVisible(self.find, 0, 0)
 
     def _update_laid(self):
         """Another reference or layer: that one lies over the images now."""
@@ -643,6 +676,7 @@ class TwoPhotonWindow(BaseWindow):
             for w in (self.laser, self.scan_box, self.flicker, self.acq, self.mouse, self.stage, self.find, self.locations, self.rois, self.tour):
                 w.update_state()
             self._update_laid()
+            self._share_right()
             if self.opto:
                 self.opto.update_state()
             self.psf.update_state()

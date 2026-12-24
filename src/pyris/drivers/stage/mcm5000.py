@@ -27,7 +27,8 @@ class Mcm5000(Stage):
         self.need(self.d, "stage", "com_port", "shared_line")
         if self.d["shared_line"] is not False:
             raise RuntimeError("not used: the control box sends on the same serial line as this PC, so commands can be garbled and move the "
-                               "stage anywhere. Change the wiring first, see TODO.md of the setup (stage.shared_line)")
+                               "stage anywhere. Change the wiring first, see TODO.md of the setup, then allow it in Settings, Stage "
+                               "(stage.shared_line)")
         entered = {a: x for a, x in self.d["axes"].items() if x.get("motor") is not None}
         for a, x in entered.items():
             self.need(x, f"stage.axes.{a}", "counts", "min", "max")

@@ -45,14 +45,16 @@ class StageJob:
             self._thread.join(timeout)
 
     # ------------------------------------------------------------------ run
-    def _possible(self) -> None:
+    def _possible(self, moves: bool = True) -> None:
+        """moves: the job moves the stage."""
         e = self.e
         if e.state == "recording":
             raise RuntimeError("Not possible during a recording.")
         e._not_finding()
         e._not_calibrating()
         e._need("scanner", "digitizer", "stage")
-        e.need_stage_control()
+        if moves:
+            e.need_stage_control()
         if e.state not in ("idle", "live"):
             raise RuntimeError(f"Not possible now ({e.state}).")
 

@@ -36,7 +36,7 @@ from ..savefile import replace as replace_file
 from . import flicker
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import ini_values, scan_block, write_frames_csv
-from .devices import AXES, WORLD, check_power, measured_nm, mw_at
+from .devices import AXES, LOCKED, WORLD, check_power, locked, measured_nm, mw_at
 from .finder import Finder
 from .link import Link
 from .mouse import MousePlaces
@@ -147,7 +147,7 @@ class TwoPhotonEngine(StartsUp):
             dev, _, found = drivers.connect(self.cfg, kind, **links)
             drivers.apply(self.cfg, found)
             if kind == "stage":  # connected again: whoever had it still has it
-                dev.released = self._released
+                dev.released = dev.released or self._released
             if kind == "imaging_laser":  # the range that the laser itself gave
                 self.nm_range = (float(dev.d["min_nm"]), float(dev.d["max_nm"]))
             return dev
@@ -158,7 +158,7 @@ class TwoPhotonEngine(StartsUp):
         try:
             at = d.read()
         finally:
-            if d.released and d.released != self._released:
+            if d.released and d.released not in (self._released, LOCKED):
                 self._way = self._target = None
                 self._msg(f"Stage: {d.released} The control box has it now: pyRIS moves nothing until you press Take control.",
                           "INFO" if d.released == HANDED_OVER else "ERROR")
@@ -454,6 +454,20 @@ class TwoPhotonEngine(StartsUp):
         """Why the control box has the stage; empty: pyRIS moves it."""
         return self.links["stage"].state.get("released", "")
 
+    @property
+    def stage_locked(self) -> bool:
+        """pyRIS moves the stage at no time, see devices.locked. Changed in the settings, for the next start."""
+        return locked(self.cfg)
+
+    def lock_stage(self) -> None:
+        """At once: stops, and moves nothing until it was allowed in the settings and the program was started again."""
+        self.cfg["stage"]["shared_line"] = True
+        self._cancel_jobs()
+        self._way = self._target = None
+        self._stops += 1
+        if self.links["stage"].connected:
+            self.links["stage"].do(lambda d: d.release(LOCKED), first=True)
+
     def leave_stage(self) -> None:
         """To the control box: stops, and moves nothing until take_stage()."""
         self._cancel_jobs()
@@ -468,11 +482,15 @@ class TwoPhotonEngine(StartsUp):
         self._not_recording("The stage position")
         self._not_finding()
         self._not_calibrating()
+        if self.stage_locked:
+            raise RuntimeError(LOCKED)
         if not self.links["stage"].connected:
             raise RuntimeError(f"Stage: not connected. {self.links['stage'].error}")
         self.need_stage_control()
 
     def need_stage_control(self) -> None:
+        if self.stage_locked:
+            raise RuntimeError(LOCKED)
         if self.stage_released:
             raise RuntimeError("The control box has the stage: press Take control on the Stage panel first.")
 
@@ -1464,7 +1482,7 @@ class TwoPhotonEngine(StartsUp):
         return f"{label}: emission off"
 
     def _start_stage(self, item) -> str:
-        return f"{self._opened('stage')}: connected, it was not moved"
+        return f"{self._opened('stage')}: connected, it was not moved" + (". Moving it with pyRIS is locked" if self.stage_locked else "")
 
     def shutdown(self, checklist: Checklist | None = None) -> Checklist:
         """Everything off, step by step (../shutdown.py): shutters closed, PMTs off, laser power 0, galvo parked, stage

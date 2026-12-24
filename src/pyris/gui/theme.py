@@ -341,6 +341,63 @@ def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.Q
     return b
 
 
+class Fold(QtWidgets.QWidget):
+    """A part of a panel that a click on its heading opens and closes. Closed at first. Add its content with body.addWidget(...) or addLayout(...)."""
+
+    def __init__(self, title: str):
+        super().__init__()
+        self.caret = QtWidgets.QPushButton()
+        set_kind(self.caret, "quiet")
+        self.caret.setCheckable(True)
+        self.caret.setFixedWidth(28)
+        self.caret.setAccessibleName(title)
+        self.title = label(title, "")
+        self.mark = QtWidgets.QLabel()
+        self.head = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(self.head)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        row.addWidget(self.caret)
+        row.addWidget(self.title, 1)
+        row.addWidget(self.mark)
+        self.content = QtWidgets.QWidget()
+        self.body = QtWidgets.QVBoxLayout(self.content)
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(SIZE["gap"])
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        lay.addWidget(self.head)
+        lay.addWidget(self.content)
+        self.caret.toggled.connect(self._open)
+        self._open(False)
+
+    def _open(self, on):
+        self.content.setVisible(on)
+        self.caret.setIcon(icon("caret-down" if on else "caret-right"))
+
+    def set_mark(self, name: str) -> None:
+        """An own icon at the end of the heading; empty: none."""
+        self.mark.setPixmap(own_icon(name, "text_secondary").pixmap(SIZE["icon"], SIZE["icon"]) if name else QtGui.QPixmap())
+
+    def mousePressEvent(self, ev):
+        if self.head.geometry().contains(ev.position().toPoint()):
+            self.caret.toggle()
+
+
+def lock(widgets, why: str) -> None:
+    """While there is a reason these cannot be used, and the mouse finds it on each. Empty: they say again what they do."""
+    for w in widgets:
+        if why and w.toolTip() != why:
+            w.setProperty("own_tip", w.toolTip())
+            w.setToolTip(why)
+        elif not why and w.property("own_tip") is not None:
+            w.setToolTip(w.property("own_tip"))
+            w.setProperty("own_tip", None)
+        if why:
+            w.setEnabled(False)
+
+
 class CopyIds(QtWidgets.QToolButton):
     """Copies stack IDs, the numbers alone, for the notes of the user. A tick shows for a moment that it was done.
     Not there while there is no ID."""

@@ -13,6 +13,7 @@ from test_twophoton_engine import about, e_folder, light, make
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.playback import Region
+from pyris.engine.twophoton.devices import LOCKED
 from pyris.engine.twophoton.engine import TwoPhotonEngine
 from pyris.engine.twophoton.mouse import between, rescaled
 from pyris.engine.twophoton.rois import load_rois
@@ -226,6 +227,25 @@ def test_any_place_is_checked_and_only_told(start):
     assert [x.at["x"] - v["x"] for x, v in zip(e.map.locations, before)] == pytest.approx([6, 6], abs=0.1)
 
 
+def test_shift_is_measured_in_x_and_y_while_the_stage_is_locked(start):
+    """Somebody then moves it with the control box: the values say how far."""
+    e = start("one")
+    b = first_day(e)
+    to(e, x=b.at["x"] + 12, y=b.at["y"] - 7, z_fine=b.at["z_fine"])
+    show(e, b)
+    e.lock_stage()
+    until(e, lambda: e.stage_released == LOCKED)
+    at = e.position()
+    with pytest.raises(RuntimeError, match="physical controller"):
+        e.finder.measure(10)
+    e.finder.measure(0)
+    until(e, lambda: not e.finder.busy)
+    assert not e.finder.error and e.finder.result.clear and e.position() == at
+    assert [e.finder.to_go()[a] for a in ("x", "y")] == pytest.approx([-12, 7], abs=0.4)
+    with pytest.raises(RuntimeError, match="physical controller"):
+        e.finder.move()
+
+
 def test_window_compares_and_lays_the_reference_over(start, app):
     e = start("one")
     w = TwoPhotonWindow(e)
@@ -256,6 +276,9 @@ def test_window_compares_and_lays_the_reference_over(start, app):
         w.find.update_state()
         assert e.finder.file["place"] is origin and w.find.file.text() == "Origin" and [r.name for r in e.regions] == ["mine"]
         assert e.position() == at and w.locations.selected() == 0
+        wait(lambda: w.find.isVisible() and w.locations.height() == w.locations.minimumSizeHint().height())
+        bottom = w.locations.mapTo(w.right_scroll.viewport(), w.locations.rect().bottomLeft()).y()
+        assert 0 < bottom <= w.right_scroll.viewport().height() and w.right_scroll.verticalScrollBar().value() == 0  # in view without scrolling
         assert "from here" in w.find.status.text()
         # over the live image
         wait(lambda: all(p.live is not None for p in w.panels))

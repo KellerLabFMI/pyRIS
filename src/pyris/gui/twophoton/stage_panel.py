@@ -12,6 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, icon
 
+from ...engine.twophoton.devices import LOCKED
 from ...engine.twophoton.stage import ABOVE, BELOW, StageMap, depth
 from .. import tables, theme
 from ..image_panel import view_flip
@@ -35,7 +36,7 @@ class StageMapView(QtWidgets.QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setMinimumHeight(150)
+        self.setMinimumHeight(100)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
         self.map, self.now, self.field, self.selected, self.plane = StageMap(), {}, (100.0, 100.0), None, 5.0
         self.flip = (False, False)
@@ -184,19 +185,25 @@ class StagePanel(theme.Panel):
         if at_z:
             self.relative = theme.label("–", "numbers")
             self.relative.setToolTip("Fine + coarse z from where it was last set to 0")
-            self.zero = QtWidgets.QPushButton("Zero")
-            self.zero.setToolTip("Count the relative z from the present position. The stage does not move; the origin, saved locations "
-                                 "and the kept z stay as they are.")
-            self.zero.clicked.connect(lambda: self._try(engine.zero_z))
-            v.addLayout(theme.side_by_side((theme.form_field("Relative z", self.relative), 2), (self.zero, 1)))
+            self.zero = theme.icon_button("arrow-clockwise", "Set the relative z to 0: count it from the present position. The stage does not "
+                                          "move; the origin, saved locations and the kept z stay as they are.",
+                                          lambda: self._try(engine.zero_z), own=False)
             self.values["z"].setToolTip("Fine and coarse z together. Saved locations and the depths of a z series are counted "
                                         "in this z.")
             self.keep = theme.icon_button("set-here", "Keep this z, to come back to it exactly: for example before the objective "
                                           "is lifted for water", lambda: self._try(engine.keep_z))
             self.back = theme.icon_button("go-to", "Go to the kept z, with fine z alone", lambda: self._try(engine.go_to_z))
+        self.origin = QtWidgets.QPushButton("Set origin")
+        self.origin.setIcon(theme.own_icon("origin"))
+        self.origin.setToolTip("Count from here: all axes show 0 at the present location. The stage does not move, and saved "
+                               "locations stay where they are.")
+        self.origin.clicked.connect(self._set_origin)
+        v.addLayout(theme.side_by_side(*(((theme.form_field("Relative z", self.relative), 3), (self.zero, 0)) if at_z else ()), (self.origin, 5)))
         self.depth = theme.ElidedLabel()
         v.addLayout(theme.side_by_side((self.depth, 1), *(((self.keep, 0), (self.back, 0)) if at_z else ())))
 
+        self.fold = theme.Fold("Move with pyRIS")
+        v.addWidget(self.fold)
         # arrows as on a keyboard, with the turns at the sides of "up"; then a pair for fine z. None for coarse z: it is only shown
         keys = QtWidgets.QGridLayout()
         keys.setHorizontalSpacing(4)
@@ -218,7 +225,7 @@ class StagePanel(theme.Panel):
             keys.addWidget(theme.label(words), 0, c, 1, span, QtCore.Qt.AlignmentFlag.AlignHCenter)
         keys.setColumnMinimumWidth(3, 2 * SIZE["padding"])
         keys.setColumnStretch(5, 1)
-        v.addLayout(keys)
+        self.fold.body.addLayout(keys)
         self.step = QtWidgets.QComboBox()
         for s in engine.cfg["stage"]["steps_um"]:
             self.step.addItem(f"{s:g} µm", float(s))
@@ -231,21 +238,16 @@ class StagePanel(theme.Panel):
         self.turn.setValue(float(engine.cfg["stage"]["turn_deg"]))
         self.turn.setSuffix(" °")
         self.turn.setAccessibleName("Turn by")
-        self.origin = QtWidgets.QPushButton("Set origin")
-        self.origin.setIcon(theme.own_icon("origin"))
-        self.origin.setToolTip("Count from here: all axes show 0 at the present location. The stage does not move, and saved "
-                               "locations stay where they are.")
-        self.origin.clicked.connect(self._set_origin)
         self.stop = QtWidgets.QPushButton("Stop stage")
         self.stop.setIcon(icon("stop"))
         self.stop.setToolTip("Stop every axis of the stage now")
         self.stop.clicked.connect(lambda: self._try(engine.stop_stage))
-        v.addLayout(theme.side_by_side(theme.form_field("Step", self.step), theme.form_field("Turn by", self.turn)))
-        v.addLayout(theme.side_by_side(self.origin, self.stop))
+        self.fold.body.addLayout(theme.side_by_side(theme.form_field("Step", self.step), theme.form_field("Turn by", self.turn)))
         self.control = QtWidgets.QPushButton("Take control")
         self.control.clicked.connect(self._change_control)
         self.who = theme.ElidedLabel()
-        v.addLayout(theme.side_by_side((self.who, 1), (self.control, 0)))
+        v.addWidget(self.who)
+        v.addLayout(theme.side_by_side(self.stop, self.control))  # in view also while the rest is closed: Go to moves the stage too
 
     def _try(self, do):
         try:
@@ -323,7 +325,12 @@ class StagePanel(theme.Panel):
         free = link.connected and self.engine.state != "recording" and not self.engine.busy_with
         mouse = self.engine.mouse
         released = self.engine.stage_released
-        self.who.setText(("Moved by the control box" if released else "Moved by pyRIS") if link.connected else "", detail=released)
+        locked = self.engine.stage_locked
+        self.fold.set_mark("lock" if locked else "")
+        for w in (self.stop, self.control):
+            w.setVisible(not locked)
+        self.who.setVisible(bool(released) and not locked)
+        self.who.setText("Moved by the control box", detail=released)
         self.control.setText("Take control" if released else "Leave to box")
         self.control.setToolTip("Let pyRIS move the stage again. Look at the microscope first" if released else
                                 "Stop the stage and leave it to the control box: pyRIS moves nothing until you take control again")
@@ -336,6 +343,10 @@ class StagePanel(theme.Panel):
             self.keep.setEnabled(free and not mouse.hold)
             self.back.setEnabled(can_move and not mouse.hold and self.engine.map.kept_z is not None)
         self.stop.setEnabled(link.connected)
+        for w in (self.step, self.turn):
+            w.setEnabled(not locked)
+        theme.lock([*self.buttons, self.step, self.turn, *((self.back,) if "z" in self.values else ())], LOCKED if locked else "")
+        self.fold.setToolTip(LOCKED if locked else "")
 
 
 class LocationsPanel(theme.Panel):
@@ -545,8 +556,9 @@ class LocationsPanel(theme.Panel):
         self.save.setEnabled(ready and known)
         for b in (self.go, self.go_z):
             b.setEnabled(ready and not e.stage_released and known and i is not None and e.state != "recording")
+        theme.lock([self.go_z], LOCKED if e.stage_locked else "")
         self.go.setText("Show" if held else "Go to")
-        self.go.setToolTip("Show the ROIs and the reference image of the selected location, to find it" if held else GO_TIP)
+        self.go.setToolTip("Show the ROIs and the reference image of the selected location, to find it" if held else LOCKED if e.stage_locked else GO_TIP)
         if held:
             self.go.setEnabled(i is not None and not e.busy_with and e.state != "recording")
         place = self.place()
