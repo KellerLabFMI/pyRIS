@@ -126,7 +126,7 @@ storage:
   level: 1
   delete_raw_after_verify: false
   max_file_min: 5.0  # longer recordings continue in a new file with a new stack ID, without a gap
-  disk_mb_per_s: 1000  # what one drive writes for minutes on end (measured on this PC's D: 1000); see README, Disk speed
+  disk_mb_per_s: 1000  # what one drive writes for minutes on end (measured on this PC's D: 1000); see docs/widefield.md, Disk speed
   max_lost_percent: 1.0  # a finished file with more lost frames than this, or any error, ends the recording
 calibration:
   camera: 0

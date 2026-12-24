@@ -50,7 +50,7 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 
 ## 2a. Setups, devices and drivers (rigs.py, drivers/)
 
-- Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the same file in the lab's private settings (see README) → `settings.yaml` and `session.yaml` (or the
+- Merged in this order, later wins: `DEFAULTS` → `rigs/<setup>/rig.yaml` → the same file in the lab's private settings (see `setups-and-devices.md`) → `settings.yaml` and `session.yaml` (or the
   profile) → the settings of the device in use from `devices/`. Exception: `laser.max_power_mw` is the lower one.
 - `drivers.connect` opens a device where it lives (camera and board in their processes, the laser in the engine) and
   reports which one it is; the engine then applies the same settings, so both sides plan with the same numbers.
@@ -203,7 +203,7 @@ it. It is the exception to "the board is the only clock": the light within a fra
 
 ## 4. Files
 
-See the README table. The `.wid` layout was checked on the existing recordings in
+See the tables in `files.md`. The `.wid` layout was checked on the existing recordings in
 the lab's recordings `SM_*` and `MH_*` (read only): no file header; per frame `uint16 line_length,
 uint16 n_lines` then the pixels line by line (1200, 1107 → 2,656,804 bytes per record); pco BCD time
 stamp in the first 14 pixels (counter, date, time with µs). The `.wii` keeps the existing first lines

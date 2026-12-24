@@ -4,7 +4,7 @@
 
 Run it after every visible change of the GUI. It uses the real window with simulated devices, in the
 folder data/_screenshots (removed at the end): no device, no setting of this PC and no recording is touched.
-All pictures go to data/screenshots, which is not in git; those that the README shows also to docs/screenshots.
+All pictures go to data/screenshots, which is not in git; those that the README or a page in docs shows also to docs/screenshots.
 Takes about 8 minutes; --parts makes only some of the pictures (see PARTS), in a folder of its own, so that two runs can
 go side by side. QT_SCALE_FACTOR=2 gives pictures with twice as many pixels.
 """
@@ -1024,7 +1024,7 @@ def main() -> None:
         WORK = WORK.with_name(f"_screenshots_{parts[0]}")
     docs = ROOT / "docs" / "screenshots"
     if getpass.getuser().lower() in str(ROOT).lower():
-        print(f"The pictures show the path {ROOT} with your user name. For the README take them from a clone in another folder.")
+        print(f"The pictures show the path {ROOT} with your user name. For the pages in docs take them from a clone in another folder.")
     out = Path(a.folder).resolve() if a.folder else ROOT / "data" / "screenshots"
     from pyris.gui.base_window import free_memory_between_events
     app = QtWidgets.QApplication([])
@@ -1053,7 +1053,8 @@ def main() -> None:
         new = {f.name for f in shots.glob("*.png")}
         for f in shots.glob("*.png"):
             shutil.copy(f, out / f.name)
-        shown = set(re.findall(r"docs/screenshots/(\w+\.png)", (ROOT / "README.md").read_text(encoding="utf-8")))
+        pages = [ROOT / "README.md", *(ROOT / "docs").glob("*.md")]
+        shown = {name for f in pages for name in re.findall(r"\]\((?:docs/)?screenshots/(\w+\.png)\)", f.read_text(encoding="utf-8"))}
         for name in shown if not (a.folder or a.parts) else ():
             shutil.copy(shots / name, docs / name)
         print(len(new), "pictures in", out)
