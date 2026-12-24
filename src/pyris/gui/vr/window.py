@@ -20,6 +20,7 @@ from ...engine.vr.replica import LOOKS
 from ...engine.vr.settings import FLAT, FOLLOWS, LONGEST_S, ON_DISPLAYS, check, flat_of, sees
 from .. import theme
 from ..base_window import BaseWindow
+from ..borders import SIDE, UP, Borders
 from ..devices_page import _Card
 from ..settings_page import SettingsPage
 from .page import problem_to_host, tell_host
@@ -306,9 +307,9 @@ class DevicesPage(QtWidgets.QWidget):
         self.engine, cfg = engine, engine.cfg
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(SIZE["gap"])
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
         p = theme.Panel("Devices")
-        p.setFixedWidth(520)
         v = theme.body_layout(p)
         s, flat = cfg["screen"], cfg["screen"]["shape"] == "flat"
         number = " and ".join(str(n) for n in ((s["left_monitor"], s["right_monitor"]) if flat else (s["monitor"],)) if n)
@@ -324,14 +325,14 @@ class DevicesPage(QtWidgets.QWidget):
         self.connect_btn.clicked.connect(engine.connect)
         v.addWidget(self.connect_btn, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         v.addStretch(1)
-        lay.addWidget(p)
+        columns.add(p, 520)
         p = theme.Panel("Log")
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(5000)
         set_kind(self.log, "log")
         theme.body_layout(p).addWidget(self.log)
-        lay.addWidget(p, 1)
+        columns.add(p, share=1)
         self._n = 0
 
     def update_status(self):
@@ -366,22 +367,18 @@ class VRWindow(BaseWindow):
         self.live_btn.hide()
         self.snap_btn.hide()
 
-        page = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SIZE["gap"])
+        page = Borders(SIDE, "columns")
         self.pages.addWidget(page)
         left = QtWidgets.QWidget()
-        left.setFixedWidth(480)
         self.left = QtWidgets.QVBoxLayout(left)
         self.left.setContentsMargins(0, 0, 0, 0)
         self.left.setSpacing(SIZE["gap"])
-        row.addWidget(left)
+        page.add(left, 480)
         self._build_stimulus()
         self.flat = self.cfg["screen"]["shape"] == "flat"
         (self._build_flat if self.flat else self._build_ring)()
         self.left.addStretch(1)
-        row.addWidget(self._build_picture(), 1)
+        page.add(self._build_picture(), share=1)
 
         self.devices = DevicesPage(engine)
         self.settings = SettingsPage(engine, sections=sections(self.cfg), check=check)
@@ -523,17 +520,14 @@ class VRWindow(BaseWindow):
             self._flash(str(error))
 
     def _build_picture(self):
-        right = QtWidgets.QWidget()
-        v = QtWidgets.QVBoxLayout(right)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(SIZE["gap"])
+        rows = Borders(UP, "rows")
         p = theme.Panel("What the mouse sees")
         self.seen = Picture(self.engine, "animal")
         body = theme.body_layout(p)
         body.addWidget(self.seen, 1)
         self.seen_words = theme.label(wrap=True)
         body.addWidget(self.seen_words)
-        v.addWidget(p, 3)
+        rows.add(p, share=3)
         p = theme.Panel("On the displays" if self.flat else "On the projector")
         self.picture = Picture(self.engine)
         body = theme.body_layout(p)
@@ -541,13 +535,10 @@ class VRWindow(BaseWindow):
         body.addWidget(theme.label("Left half: left display, right half: right display. They meet in the middle, ahead of the mouse." if self.flat else
                                    "Ahead of the mouse is at the bottom of the ring, up is outside, unless the picture is turned.", wrap=True))
         self.screen_panel = ScreenPanel(self.engine, self._flash)
-        self.screen_panel.setFixedWidth(330)
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(SIZE["gap"])
-        row.addWidget(p, 1)
-        row.addWidget(self.screen_panel)
-        v.addLayout(row, 2)
-        return right
+        below = rows.add(Borders(SIDE, "picture and screen"), share=2)
+        below.add(p, share=1)
+        below.add(self.screen_panel, 330)
+        return rows
 
     def _show_replica(self):
         """Drawn by a process of its own (engine/vr/replica.py), never by the one that draws for the mouse."""

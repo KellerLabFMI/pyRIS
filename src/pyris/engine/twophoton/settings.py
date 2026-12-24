@@ -280,6 +280,7 @@ TWOPHOTON: dict = {
         "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
+        "borders": [],  # borders between panels that were dragged (gui/borders.py)
         "live_rate_hz": 10,
         "trace": "dff",  # dff | mean
     },

@@ -183,6 +183,8 @@ class VRPage(QtWidgets.QWidget):
             whole.host_state = StatusDot("idle", "")
             self.win.guest_states.addWidget(whole.host_state)
         part.show_setup(name, whole, windows)
+        if hasattr(self.win, "detach"):
+            self.win.detach.place_borders()
         self.win.guests.extend(windows)
         start_up(windows, self.window())
 

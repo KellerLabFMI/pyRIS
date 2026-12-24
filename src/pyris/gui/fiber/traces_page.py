@@ -13,6 +13,7 @@ from ...engine.fiber.aligned import TrialStore, trial_dff
 from labstyle import SIZE
 
 from .. import theme
+from ..borders import SIDE, UP, Borders
 from ..detach import mark, seen
 from ..reset_view import ResetView
 from .roi_table import RoiTable, color_of
@@ -166,17 +167,16 @@ class TracesPage(QtWidgets.QWidget):
         self.stack.addWidget(none)
         self.stack.addWidget(mark(self.plot, "Fiber traces"))
         self.aligned = AlignedPanel(engine)
-        split = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
-        split.addWidget(self.stack)
-        split.addWidget(self.aligned)
-        split.setSizes([600, 300])
-        lay.addWidget(split, 1)
-        lay.addWidget(self._build_side())
+        columns, rows = Borders(SIDE, "columns"), Borders(UP, "rows")
+        rows.add(self.stack, share=2)
+        rows.add(self.aligned, share=1)
+        columns.add(rows, share=1)
+        columns.add(self._build_side(), 310)
+        lay.addWidget(columns)
         self.set_rois(engine.fibers)
 
     def _build_side(self):
         side = QtWidgets.QWidget()
-        side.setFixedWidth(310)
         lay = QtWidgets.QVBoxLayout(side)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])

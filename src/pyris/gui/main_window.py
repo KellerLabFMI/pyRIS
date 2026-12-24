@@ -25,6 +25,7 @@ from ..engine.timing import MODES, Roi, diagram, full_roi
 from . import computers
 from .auxrec.page import AuxRecPage
 from .base_window import BaseWindow
+from .borders import SIDE, UP, Borders
 from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from ..engine.files import SPACE, FolderWatch
@@ -120,16 +121,15 @@ class MainWindow(BaseWindow):
         self._record_pending = None  # Record was pressed during Live: with these arguments, once Live has stopped
 
         # ---- Acquire: settings panels on the left, toolbar, images and traces on the right
-        split = QtWidgets.QSplitter()
+        split = Borders(SIDE, "columns")
         self.pages.addWidget(split)
         scroll = _SettingsColumn()
         scroll.setWidgetResizable(True)
         left = QtWidgets.QWidget()
         scroll.setWidget(left)
-        scroll.setMinimumWidth(490)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.left_scroll = scroll
-        split.addWidget(scroll)
+        split.add(scroll, 490)
         self.left = QtWidgets.QVBoxLayout(left)
         self.left.setContentsMargins(0, 0, 4, 0)
         self.left.setSpacing(8)
@@ -139,27 +139,23 @@ class MainWindow(BaseWindow):
         self._build_recording()
         self.left.addStretch(1)
 
-        right = QtWidgets.QWidget()
+        right = split.add(QtWidgets.QWidget(), share=1)
         rl = QtWidgets.QVBoxLayout(right)
-        rl.setContentsMargins(4, 0, 0, 0)
-        rl.setSpacing(8)
-        split.addWidget(right)
-        split.setStretchFactor(1, 3)
-        split.setSizes([490, 1350])
-        cams = QtWidgets.QWidget()
-        cl = QtWidgets.QHBoxLayout(cams)
-        cl.setContentsMargins(0, 0, 0, 0)
-        cl.setSpacing(8)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rows = Borders(UP, "rows")
+        rl.addWidget(rows)
+        images = rows.add(Borders(SIDE, "images"), share=1)
         sensor = (self.engine.sensor.width, self.engine.sensor.height)
         self.panels = [ImagePanel("", sensor) for _ in range(self.engine.n_slots)]  # see _label_panels
         self.ref = self.engine.installed[0]  # the camera on which regions and targets are drawn
         for p in self.panels:
-            cl.addWidget(p)
+            images.add(p, share=1)
             p.color_chosen.connect(self._color_chosen)
-        self._build_beside_images(cl)
+        self._build_beside_images(images)
         self.panels[self.ref].clicked.connect(self._image_clicked)
-        rl.addWidget(cams, 1)
-        strip = QtWidgets.QHBoxLayout()
+        below = QtWidgets.QWidget()
+        strip = QtWidgets.QHBoxLayout(below)
+        strip.setContentsMargins(0, 0, 0, 0)
         strip.setSpacing(8)
         traces = QtWidgets.QWidget()
         col = QtWidgets.QGridLayout(traces)
@@ -170,11 +166,11 @@ class MainWindow(BaseWindow):
         self.stim_strip = StimStrip(self.traces, self.stim_switch)
         col.addWidget(self.stim_strip, 1, 0)
         col.addWidget(self.stim_switch.button(), 0, 1, QtCore.Qt.AlignmentFlag.AlignTop)
-        strip.addWidget(mark(traces, "Traces"), 1, QtCore.Qt.AlignmentFlag.AlignTop)
+        strip.addWidget(mark(traces, "Traces"), 1)
         self.thumb = RoiThumbnail(sensor)  # the recording region is the same for all channels: shown once
         strip.addWidget(mark(self.thumb, "Region on the sensor", stretch=False))
-        rl.addLayout(strip)
-        self.live_view.cover = NoView(right, (cams, traces, self.thumb))
+        rows.add(below, 130, least=80)
+        self.live_view.cover = NoView(right, (images, traces, self.thumb))
         self._build_more_pages()
         self.playback = PlaybackPage(engine, self.guests)
         self.playback.problem.connect(self._problem)
@@ -217,8 +213,8 @@ class MainWindow(BaseWindow):
     def planned_s(self) -> float:
         return float(self._duration_s())
 
-    def _build_beside_images(self, row) -> None:
-        """For what a subclass has at the right of the images of the Acquire page."""
+    def _build_beside_images(self, images) -> None:
+        """For what a subclass has at the right of the images of the Acquire page (Borders)."""
 
     def _build_more_pages(self) -> None:
         """For pages that a subclass has between Acquire and ePhys in its PAGES."""
@@ -257,7 +253,7 @@ class MainWindow(BaseWindow):
     def _build_traces(self):
         """Mean intensity of each channel over the last minute (display only, from the preview frames)."""
         self.traces = pg.PlotWidget()
-        self.traces.setFixedHeight(130)
+        self.traces.setMinimumHeight(80)
         self.traces.hideAxis("bottom")
         self.traces.getPlotItem().getAxis("left").setWidth(48)
         self.traces.setMouseEnabled(x=False, y=False)

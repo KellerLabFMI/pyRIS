@@ -201,7 +201,7 @@ class LiveTraces(QtWidgets.QWidget):
         self.switch = StimSwitch(engine.cfg, self)
         for name in engine.channels:
             p = TracePlot()
-            p.setFixedHeight(172)
+            p.setMinimumHeight(80)
             p.setLabel("left", name)
             p.setLabel("bottom", "Time (s)")
             p.getPlotItem().getAxis("left").setWidth(62)

@@ -10,6 +10,7 @@ from ...engine.fiber import protocol as protocols
 from labstyle import SIZE, icon, set_kind
 
 from .. import tables, theme
+from ..borders import SIDE, Borders
 from ..regions import go_on
 
 NONE, NEW = "No stimulation", "(new protocol)"
@@ -36,23 +37,23 @@ class ProtocolPage(QtWidgets.QWidget):
         self._filling = True
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(SIZE["gap"])
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
         self.table_panel = self._build_table()
         self.no_table = theme.Panel("Conditions")
         self.no_table.body.addWidget(theme.label("No stimulation: a recording lasts as long as the duration on the Imaging page. "
                                                  "Press New to write a stimulation protocol.", wrap=True))
         self.no_table.body.addStretch(1)
-        lay.addWidget(self.table_panel, 1)
-        lay.addWidget(self.no_table, 1)
+        columns.add(self.table_panel, share=1)
+        columns.add(self.no_table, share=1)  # one of the two is shown
         side = QtWidgets.QWidget()
-        side.setFixedWidth(400)
         sl = QtWidgets.QVBoxLayout(side)
         sl.setContentsMargins(0, 0, 0, 0)
         sl.setSpacing(SIZE["gap"])
         sl.addWidget(self._build_settings())
         sl.addWidget(self._build_checks())
         sl.addStretch(1)
-        lay.addWidget(side)
+        columns.add(side, 400)
         self._filling = False
         name = engine.cfg["fiber"]["protocol"]
         if not (name in self._saved() and self._open(name)):

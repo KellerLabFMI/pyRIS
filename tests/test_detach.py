@@ -129,8 +129,11 @@ def start(tmp_path):
 
 
 def _slot(w, part):
-    """The layout that holds a part, and its number there."""
+    """The layout or the splitter that holds a part, and its number there."""
+    from pyris.gui.borders import Borders
     from pyris.gui.detach import Detacher
+    if isinstance(part.parentWidget(), Borders):
+        return part.parentWidget(), part.parentWidget().indexOf(part)
     lay = Detacher._row_of(part.parentWidget().layout(), part)
     return lay, lay.indexOf(part)
 

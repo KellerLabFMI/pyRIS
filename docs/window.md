@@ -5,7 +5,7 @@ What the two-photon and the widefield window have in common. The auxiliary recor
 **On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
-[Windows of their own](#windows-of-their-own) · [Look](#look)
+[Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
 
 ## Parts of the window
 
@@ -152,11 +152,18 @@ page or start Live or a recording.
 
 ![Settings](screenshots/settings_1_cameras.png)
 
+## Borders between panels
+
+- Drag the short line between two panels or images; they change their sizes when you let go. A double click on it brings back the usual ones.
+- A column of settings keeps the width it was given when the window gets larger; images and graphs share the rest. A column does not get
+  narrower than what is in it needs.
+- The profile keeps the borders.
+
 ## Windows of their own
 
 - Right click on an image, a plot, a panel, or a page in the list on the left, and choose *Detach*.
 - Any number of them can be out, in any size, maximised or full screen (F11, Esc goes back), on any monitor.
-- The arrow into the frame, or closing the window, returns it to its place.
+- The arrow into the frame, or closing the window, returns it to its place, in its old size.
 - Windows that come close snap to each other or to the main window.
 - The profile keeps which ones are out, where and on which monitor, and opens them there again. If that monitor is missing, they open on
   one that is there.

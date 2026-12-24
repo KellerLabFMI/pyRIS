@@ -24,6 +24,7 @@ from ..engine.twophoton.settings import channel_words
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
+from .borders import SIDE, UP, Borders
 from .detach import mark, seen
 from .downsample import KEEP_PERCENT
 from .ephys_traces import DEVICES, EphysTraces
@@ -94,15 +95,15 @@ class PlaybackPage(QtWidgets.QWidget):
         gap = SIZE["gap"]
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(gap)
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
 
         # ---- left: recordings
         left = QtWidgets.QWidget()
-        left.setFixedWidth(400)
         ll = QtWidgets.QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(gap)
-        lay.addWidget(left)
+        columns.add(left, 400)
         p = RecordingsPanel(("name", "saved", "channels"), "The last ones in the save folders, newest first", kind="Recent recordings",
                             choose=True)
         body = theme.body_layout(p)
@@ -124,9 +125,10 @@ class PlaybackPage(QtWidgets.QWidget):
         ll.addWidget(self.files, 2)
 
         # ---- right: status, images, transport, traces
-        right = self.right = QtWidgets.QVBoxLayout()
+        side = columns.add(QtWidgets.QWidget(), share=1)
+        right = QtWidgets.QVBoxLayout(side)
+        right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(gap)
-        lay.addLayout(right, 1)
         self.status = theme.Status()
         self.name = theme.RecordingName()
         row = QtWidgets.QHBoxLayout()
@@ -135,9 +137,15 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(self.status, 1)
         right.addLayout(row)
         self._say("idle", "No recording open. Choose one in the list, or use Open file.")
-        self.images = QtWidgets.QHBoxLayout()
-        self.images.setSpacing(gap)
-        right.addLayout(self.images, 3)
+        self.rows = Borders(UP, "rows")
+        right.addWidget(self.rows, 1)
+        upper = QtWidgets.QWidget()
+        right = QtWidgets.QVBoxLayout(upper)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(gap)
+        self.upper = self.rows.add(upper, share=3)
+        self.images = Borders(SIDE, "images")
+        right.addWidget(self.images, 1)
         self.panels: list[ImagePanel] = []
         self.rois = self._build_rois()
         right.addWidget(self.rois)
@@ -188,6 +196,11 @@ class PlaybackPage(QtWidgets.QWidget):
         bar.addWidget(self.speed)
         right.addLayout(bar)
 
+        self.below = QtWidgets.QWidget()
+        right = QtWidgets.QVBoxLayout(self.below)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(gap)
+        self.rows.add(self.below, share=2)
         self.trace_status = theme.Status()
         self.trace_status.set("idle", "Draw an ROI on the image to plot its activity.")
         row = QtWidgets.QHBoxLayout()
@@ -232,8 +245,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.thumb = RoiThumbnail()  # one for all channels
         self.thumb.hide()
         lower.addWidget(self.thumb, 0, QtCore.Qt.AlignmentFlag.AlignBottom)
-        right.addLayout(lower, 2)
-        self.lower = lower
+        right.addLayout(lower, 1)
         self._lining = False
         self.stim_strips: dict[str, StimStrip] = {}  # one per kind, below the plots of all channels
         self.event_strips: dict[str, StimStrip] = {}
@@ -244,6 +256,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
+        self._show_plots()
         self._name_keep()
         self.keep.setCurrentIndex(KEEP_PERCENT.index(1))
         self._keep_changed()
@@ -413,7 +426,7 @@ class PlaybackPage(QtWidgets.QWidget):
             panel.flyback_wanted.connect(self._show_flyback)
             self.hands.add(panel)
             self.panels.append(panel)
-            self.images.addWidget(panel, 1)
+            self.images.add(panel, share=1)
         for k in range(max(1, n)):  # the first ones carry the time axis of all others, also when they are hidden
             for kind in KINDS:
                 if (k, kind) not in self.plots:
@@ -583,8 +596,8 @@ class PlaybackPage(QtWidgets.QWidget):
     def share_room(self, signals: bool, lines: int):
         """Between images, their traces and the other signals. signals: they are shown, as so many lines."""
         n = len(self._rec.movies) if self._rec else 0
-        self.right.setStretchFactor(self.images, 3 if n else 0)
-        self.right.setStretchFactor(self.lower, 3 if signals else 2)
+        self.rows.set_share(self.upper, 3 if n or not signals else 0)
+        self.rows.set_share(self.below, (3 if signals else 2) if n or signals else 0)
         for k in {k for k, _ in self.plots}:
             self.plots_box.setRowStretch(k, int(k < n))
         self.plots_box.setRowStretch(BELOW + 3, (1 if lines < 4 else 2 if lines < 12 else 3) if signals else 0)

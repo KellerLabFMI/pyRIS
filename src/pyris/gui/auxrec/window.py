@@ -19,6 +19,7 @@ from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from ...engine.sampling import SHORT_US, n_channels, what_to_know, whole
 from .. import computers, theme
 from ..base_window import BaseWindow
+from ..borders import SIDE, Borders
 from ..detach import seen
 from ..limit_tip import LimitTip
 from ..log_panel import LogPanel
@@ -100,19 +101,15 @@ class AuxRecWindow(BaseWindow):
         self._auto = True  # listen as soon as the board is connected
         self._drawn = 0.0
         self._listed = 0
-        self.record_page = page = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SIZE["gap"])
+        self.record_page = page = Borders(SIDE, "columns")
         side = QtWidgets.QWidget()
-        side.setFixedWidth(440)
         self.left = QtWidgets.QVBoxLayout(side)
         self.left.setContentsMargins(0, 0, 0, 0)
         self.left.setSpacing(SIZE["gap"])
         self._build_recording()
         self._build_list()
-        row.addWidget(side)
-        row.addWidget(self._build_signals(), 1)
+        page.add(side, 440)
+        page.add(self._build_signals(), share=1)
         self.log = LogPanel(engine)
         self.stim = self.ephys.stim_page() if host is None else StimPage(engine)
         self.stim.parts_made.connect(self.detach.restore)
