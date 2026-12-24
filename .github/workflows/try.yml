@@ -1,0 +1,21 @@
+name: Time of the start (throwaway)
+on: {push: {branches: [start-try]}}
+jobs:
+  measure:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env: {QT_QPA_FONTDIR: C:/Windows/Fonts}
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - run: pipx install uv
+      - run: uv sync --locked --extra twophoton
+      - shell: bash
+        run: |
+          mkdir ../t
+          git worktree add -q --detach ../t/before 415d203afe633170b1733e23b2b46d60e6e8b889
+          git worktree add -q --detach ../t/load dbaab8263c5a77eddbb9497af791def73ab915f9
+          git worktree add -q --detach ../t/swi dbaab8263c5a77eddbb9497af791def73ab915f9
+          sed -i 's/    gc.disable()/    sys.setswitchinterval(0.0005); gc.disable()/' ../t/swi/src/pyris/main.py
+          T=$(cygpath -m "$(cd ../t && pwd)")
+          uv run --locked --extra twophoton python try/bench_all.py $T/before,$T/load,$T/swi 5
