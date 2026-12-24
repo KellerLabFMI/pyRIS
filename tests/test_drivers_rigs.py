@@ -65,7 +65,7 @@ def test_every_driver_and_device_file_can_be_used():
         if d.kind in drivers.ENTRY_KINDS:
             continue  # an entry of a list: test_catalogue.py
         # its settings go into sections that exist; the opto lasers are on both kinds of setups
-        engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol") if all(k == "camera" or k in defaults(e) for k in d.settings)
+        engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol", "vr") if all(k == "camera" or k in defaults(e) for k in d.settings)
                    and d.kind in defaults(e)["hardware"]]
         assert engines, d.id
         have = {}
@@ -135,7 +135,7 @@ def test_every_setup(name):
     rig = rigs.rigs()[name]
     assert rig.title and (rig.path.parent / "TODO.md").exists()
     cfg = load_config(rig.path)
-    if rig.engine not in ("twophoton", "auxrec", "vrcontrol"):
+    if rig.engine not in ("twophoton", "auxrec", "vrcontrol", "vr"):
         assert cfg["optics_file"] == f"rigs/{name}/optics.yaml"
         assert cfg["calibration"]["file"] == f"rigs/{name}/galvo_calibration.yaml"
     if not rig.available:

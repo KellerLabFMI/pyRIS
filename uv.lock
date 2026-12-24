@@ -101,6 +101,41 @@ wheels = [
 ]
 
 [[package]]
+name = "glcontext"
+version = "3.3.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c2/75/e83c77da721dc70ecbfb83912c15845371796987fcc7e0ef08c75b81df4b/glcontext-3.3.0.tar.gz", hash = "sha256:ccc71fd1a3a5b931994af2175eca05e703f7a48ef44fe6327db841848d35659b", size = 16596, upload-time = "2026-12-18T11:28:13.457Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b5/fa/2357c0438a27dd7ba29cda4d5c1d29a2e12539df53f584c0876a76907580/glcontext-3.3.0-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:0607254f7f805b8f2eaf9bff93e16c7a7e3e53f9440bd351612c81a7d192bdb3", size = 9471, upload-time = "2026-12-18T11:28:42.015Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/46/1dfa3d710b35043608578ddd3b7cea3797a68784550f01eb6400489ac5e3/glcontext-3.3.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:c72d1e0bc1b7ec5998650f2cb788432e7cfb47669ce95fc56628e7c4405d317c", size = 9936, upload-time = "2026-12-18T11:28:42.837Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/6b/196948f5fa8aa8a6cba4604a8d773ec0ea4ea9952cbe1f03e091ecfaea25/glcontext-3.3.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:14f63bca751a1fe69245f6d887c414a46cf525317cab145d80b2b544cadcf087", size = 47474, upload-time = "2026-12-18T11:28:43.744Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/08/5f6f68813f2b08ac3837de95e950554d83583ce70da08ec099a3f0978327/glcontext-3.3.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:c9a1df7d0cee8a13d3f6d584487becd222d5f3ab4aa38435c9ca44fcbbbff26c", size = 49943, upload-time = "2026-12-18T11:28:44.825Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/cf/06978b3f4be01c20a4aa220e209dd2b8c094e03abed1513a2f474d6895c8/glcontext-3.3.0-cp312-cp312-manylinux_2_34_riscv64.manylinux_2_39_riscv64.whl", hash = "sha256:4fab1a6eadaa7be4fdc037e5d2eb335e5b3705aea7c60c7f9cfa99709915f263", size = 48096, upload-time = "2026-12-18T11:28:45.989Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/0d/d1d14f4337fb551ab614c4eb5f88232cd0d3ddeb9507a5b2ddc89eb487a8/glcontext-3.3.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:e55ba118447be6c72dbe75aeb8fbf7ceb3579cb1e2a68f34d17c7d6916b4a019", size = 47904, upload-time = "2026-12-18T11:28:47.237Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/0c/6db3a7463ee41a9d824dc8e71c5bca4830e45fc406305582e6f4aefeb060/glcontext-3.3.0-cp312-cp312-musllinux_1_2_riscv64.whl", hash = "sha256:c8f3ecc86010590ec4bc8d0bf3017b6de40638e988db5f4a43fdfc7a372376c5", size = 46336, upload-time = "2026-12-18T11:28:48.443Z" },
+    { url = "https://files.pythonhosted.org/packages/b7/15/851457726ef619b2b76b2a3fc36253bf4d1ad1aff2f89f3d9af6fb654146/glcontext-3.3.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:8b069a9af36bde9f361eb11ab6dcb69f4bba13c636fac1d51c2cb5985021b953", size = 46573, upload-time = "2026-12-18T11:28:49.674Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/57/620ad902125772796af75ada2d02cab08fc7f10c147e066122012752694a/glcontext-3.3.0-cp312-cp312-win32.whl", hash = "sha256:066fe67af27c8edaecc611f501cedcc4a54be1fc67aa24ff87e281cc94253dcb", size = 11846, upload-time = "2026-12-18T11:28:51.022Z" },
+    { url = "https://files.pythonhosted.org/packages/63/61/fc16aff9d8ecb8c2a8a4b9bedeecd2bba9b56f68c3eae3541cf1ec09f08a/glcontext-3.3.0-cp312-cp312-win_amd64.whl", hash = "sha256:a8fe8b995e2128257d4c8e0898b2828b343fe6858fcd8b1c69e746e5d84690d9", size = 12684, upload-time = "2026-12-18T11:28:52.024Z" },
+    { url = "https://files.pythonhosted.org/packages/ee/3e/d6a847430820b01f52bee1ab98d62339e6982a71217569e7856ac82f1ac4/glcontext-3.3.0-cp312-cp312-win_arm64.whl", hash = "sha256:b42d02a8874f1f682316a6ecaa3407ac1c2f4ff255493208f8ab7bc358f47b8a", size = 12410, upload-time = "2026-12-18T11:28:53.049Z" },
+]
+
+[[package]]
+name = "glfw"
+version = "2.11.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/cd/26/126cc7ca4ec7ce5e843b3a2f44f2f71b676e1a571cb2470f9a231d11e64e/glfw-2.11.1.tar.gz", hash = "sha256:2f5ed28b393f01437af3a1c105c8746ef08e2d6081c9f017c7e1c17439ab2592", size = 36448, upload-time = "2026-12-09T14:59:04.012Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/80/fb/4c5a25a698868f412d5c521b2a13b231d34756651c0cbe28163a96c27024/glfw-2.11.1-py2.py3-none-macosx_10_6_intel.whl", hash = "sha256:c97010d769ffca5934c25a4ea0f6ae8a4242b4ad7da750965252cbc09e18bde5", size = 110372, upload-time = "2026-12-09T14:58:53.17Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/55/d3e159fd49b6377d9cfb72f8d4a1c2061769cda4017d5288d9894d8ddacb/glfw-2.11.1-py2.py3-none-macosx_11_0_arm64.whl", hash = "sha256:664b45deedd4eceba6999a2f2dbec53fb76cb49b3c6291fb6413eead0e748356", size = 107226, upload-time = "2026-12-09T14:58:54.341Z" },
+    { url = "https://files.pythonhosted.org/packages/85/a2/0a9bca7e0a5cab3f10797998d8b248e1724d982b285a66b570bc8cc62026/glfw-2.11.1-py2.py3-none-manylinux2014_aarch64.whl", hash = "sha256:958303e747a344c676a25d11e37bbd089fdcad9b4d811039ab27e6726c85ee54", size = 235085, upload-time = "2026-12-09T14:58:57.967Z" },
+    { url = "https://files.pythonhosted.org/packages/94/29/2c1d7552a634295ce854f51ffd290de0975424579f797be697bc1ff88402/glfw-2.11.1-py2.py3-none-manylinux2014_x86_64.whl", hash = "sha256:39618e598aabff473c73bc30519da489f0d1f7fd8f78dc8a898ee598045fc1f4", size = 247031, upload-time = "2026-12-09T14:58:59.255Z" },
+    { url = "https://files.pythonhosted.org/packages/65/fe/48291fa9f8ca5f160a5688116b47f028354395f8f6965cf966f9b3d5eec5/glfw-2.11.1-py2.py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:b063ca20fdf608007c86cb311b3c5706934b6db708e270806b1fd200f5fc9ba2", size = 236099, upload-time = "2026-12-09T14:58:55.447Z" },
+    { url = "https://files.pythonhosted.org/packages/01/6c/834a108d51491480553a08a61d15578c39d1bb20f1c104768d7394da98a4/glfw-2.11.1-py2.py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:25c36cb963f3d476566d711333a9766fc99a9bd06eb329022098cf9fae3b95ec", size = 248571, upload-time = "2026-12-09T14:58:56.647Z" },
+    { url = "https://files.pythonhosted.org/packages/0c/8d/556909d13c089f03038b45d4746e46d1fd0385fcb150d218fedf92838f93/glfw-2.11.1-py2.py3-none-win32.whl", hash = "sha256:1645c154913f208b484296aafe22d836b2e5d99134b412ad501122d0300730db", size = 557736, upload-time = "2026-12-09T14:59:02.691Z" },
+    { url = "https://files.pythonhosted.org/packages/8a/f7/ae7ede9fdeb304a5f41451657eb4352da8e2d18d5755a8f387a7b3176aa6/glfw-2.11.1-py2.py3-none-win_amd64.whl", hash = "sha256:a2b6b94de754b8358949b701af4f3ee19a3387906456d7d55252c32b9e500863", size = 564514, upload-time = "2026-12-09T14:59:01.223Z" },
+]
+
+[[package]]
 name = "h5py"
 version = "3.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -161,6 +196,22 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/01/e1/2069291243c926a2ff1cd706c7f3eeb9b62144bf60f77c9fb9ff2fb26bd3/iniconfig-2.3.1.tar.gz", hash = "sha256:67f4b9c50da0dedf52af349e7749a80a9057a5031199791b906c3bb3ae878960", size = 21209, upload-time = "2026-10-06T22:48:38.076Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl", hash = "sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7", size = 7552, upload-time = "2026-10-06T22:48:36.959Z" },
+]
+
+[[package]]
+name = "moderngl"
+version = "5.13.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "glcontext" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/92/8a/c39cf051226c51105aac20bbe613a0ef05d006c2f2b2403fad25ca80a23c/moderngl-5.13.0.tar.gz", hash = "sha256:7e8b39e85702e097c4d680f6cc0c51aabf0c1eac741719a159ac405d37c95404", size = 204155, upload-time = "2026-10-07T11:56:26.639Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bd/bd/32c67061d42bace3d3ae2af449d857ab16a4b91e5e836c27fc851b545ada/moderngl-5.13.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:16c403575ef4a654e6b063f8475df693d4e0ec8ae188ce22bfe27ccd1ed84e77", size = 113605, upload-time = "2026-10-07T11:55:25.096Z" },
+    { url = "https://files.pythonhosted.org/packages/08/26/a1d82541c8d7601222df0ab2aeb6574911d9d56ff206e930fe06909b05a8/moderngl-5.13.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:99a3b90929f11a2311328e6edac08fc70f1d6fe73f0f42ce222e1adfcaebd484", size = 305422, upload-time = "2026-10-07T11:55:26.727Z" },
+    { url = "https://files.pythonhosted.org/packages/cc/28/bcdf1f518afc81a84667df9824eec33d6377bff1489c86f5e83707dd0bd5/moderngl-5.13.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:e328b8465635de39e133bd3069a9ce4b0e230845f6b279e5bd9d3392b7bf1575", size = 1331172, upload-time = "2026-10-07T11:55:28.98Z" },
+    { url = "https://files.pythonhosted.org/packages/43/67/bb1e4e43b85dc1eb3b04172a02e3f8f499ab76303ecc9483fe0bc5bf3b45/moderngl-5.13.0-cp312-cp312-win32.whl", hash = "sha256:4d715f876b1cd430d76ca12aa2744ff2e120a6ef9e89446777bd8e1cddb96fce", size = 103266, upload-time = "2026-10-07T11:55:30.724Z" },
+    { url = "https://files.pythonhosted.org/packages/50/c2/36775568c48af98997d8abfdcc3ea0af254af1ef2d1128b152f948207ea6/moderngl-5.13.0-cp312-cp312-win_amd64.whl", hash = "sha256:9fa18165d2e1d4c2e7587540fb7938b45f576c66cf14dc2ca672dc63dd124d64", size = 110202, upload-time = "2026-10-07T11:55:32.259Z" },
 ]
 
 [[package]]
@@ -307,6 +358,10 @@ photometrics = [
 twophoton = [
     { name = "nifpga" },
 ]
+vr = [
+    { name = "glfw" },
+    { name = "moderngl" },
+]
 vrcontrol = [
     { name = "pyvisa" },
 ]
@@ -319,8 +374,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "glfw", marker = "extra == 'vr'" },
     { name = "h5py" },
     { name = "hdf5plugin" },
+    { name = "moderngl", marker = "extra == 'vr'" },
     { name = "nidaqmx" },
     { name = "nifpga", marker = "extra == 'twophoton'" },
     { name = "numpy" },
@@ -333,7 +390,7 @@ requires-dist = [
     { name = "pyyaml" },
     { name = "tifffile", specifier = ">=2026.12.12" },
 ]
-provides-extras = ["hardware", "photometrics", "twophoton", "vrcontrol"]
+provides-extras = ["hardware", "photometrics", "twophoton", "vrcontrol", "vr"]
 
 [package.metadata.requires-dev]
 dev = [

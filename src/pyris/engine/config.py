@@ -255,6 +255,9 @@ def defaults(engine: str) -> dict:
     if engine == "vrcontrol":
         from .vrcontrol.settings import VRCONTROL
         return VRCONTROL
+    if engine == "vr":
+        from .vr.settings import VR
+        return VR
     return DEFAULTS
 
 

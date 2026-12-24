@@ -1,0 +1,142 @@
+"""Defaults of a setup with the virtual reality, each with its explanation, and what makes settings unusable."""
+
+from __future__ import annotations
+
+import math
+
+STIMULI = ("tunnel", "gratings", "patches")
+LONGEST_S = 3600.0
+
+
+def _directions() -> list[dict]:
+    """The eight of movgrating_VR.py, with their voltages."""
+    volts = {0: 3.5, 45: 4.0, 90: 4.5, 135: 5.0, 180: 1.5, 225: 2.0, 270: 2.5, 315: 3.0}
+    return [{"direction_deg": d, "volts": v} for d, v in volts.items()]
+
+
+VR: dict = {
+    "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
+    "hardware": {"vr_screen": "simulated", "vr_position": "simulated", "vr_marker": "simulated"},
+    # The picture on the projector. The ring in it is what the spherical mirror throws onto the toroidal screen.
+    "screen": {
+        "monitor": 0,  # number of the projector among the screens of the PC, 1 is the first; 0: not entered
+        "inner_radius": 0.245,  # of the ring, in halves of the picture's height. These two as in VR_core.py
+        "outer_radius": 0.98,
+        "centre_x": 0.0,  # of the ring, from the middle of the picture, in halves of its height; right and up are positive
+        "centre_y": 0.0,
+        "turn_deg": 0.0,  # counterclockwise
+        "background": 105,  # grey value (0..255) where a stimulus has nothing, for example behind the animal
+        "margin_ms": 5.0,  # the position is read this long before the projector takes the next picture
+    },
+    "position": {
+        "input": "",  # visual flow from the VR controller, for example Dev1/ai0
+        "terminal": "RSE",
+        "units_per_volt": 0.4,  # the tunnel is 12 units wide, its stripes repeat every 5
+        "dead_band_v": 0.05,  # smaller changes are noise of the input: they count once they have added up to this
+    },
+    "marker": {"lines": []},  # analog outputs that tell the auxiliary recorder which stimulus is shown, for example [Dev1/ao0]
+    "stimulus": "tunnel",  # tunnel | gratings | patches
+    "tunnel": {"half_width": 6.0, "height": 12.0, "period": 5.0},
+    # Gratings on the wall of a cylinder around the animal, 270 degrees; patches: round pieces of a plane.
+    # conditions: one is shown each time. Any of the values above it can be different in a condition. volts: one number, or one per marker line
+    "gratings": {
+        "spatial_frequency": 15.0,  # stripes along the 270 degrees when they are upright
+        "temporal_frequency_hz": 2.23,
+        "blank": 157,  # grey value between two gratings
+        "standing_between": False,  # the next grating stands still between two, instead of the grey
+        "stimulus_s": [4.0, 8.0],  # drawn between these two
+        "gap_s": [3.0, 6.0],
+        "order": "random",  # random | blocks: each condition once before any comes again
+        "conditions": _directions(),
+    },
+    "patches": {
+        "spatial_frequency": 2.0,  # stripes per unit; the plane is 3 units away
+        "temporal_frequency_hz": 5.0,
+        "right_deg": -45.0,  # where the patch is; left is negative
+        "up_deg": 0.0,
+        "radius": 1.0,  # in units: 1 is 18 degrees
+        "blank": 105,
+        "standing_between": False,
+        "stimulus_s": [2.0, 3.0],
+        "gap_s": [2.0, 3.0],
+        "order": "blocks",
+        "conditions": [{"direction_deg": d, "volts": v} for d, v in ((0, 1.0), (90, 2.0), (180, 3.0), (270, 4.0))],
+    },
+    "session_info": {},
+    "display": {"page_names": False},
+    "simulation": {"refresh_hz": 60.0},
+}
+
+IN_CONDITION = {"gratings": ("direction_deg", "volts", "spatial_frequency", "temporal_frequency_hz"),
+                "patches": ("direction_deg", "volts", "spatial_frequency", "temporal_frequency_hz", "right_deg", "up_deg", "radius")}
+
+
+def volts_of(condition: dict, lines: int) -> list[float]:
+    """For each marker line."""
+    v = condition.get("volts", 0.0)
+    return [float(x) for x in v] if isinstance(v, list) else [float(v)] * lines
+
+
+def _number(value, what: str, low: float, high: float) -> None:
+    try:
+        ok = low <= float(value) <= high
+    except (TypeError, ValueError):
+        ok = False
+    if not ok:
+        raise ValueError(f"{what} has to be between {low:g} and {high:g}.")
+
+
+def _grating(c: dict, words: str) -> None:
+    _number(c["spatial_frequency"], f"{words}: the spatial frequency", 0, 200)
+    _number(c["temporal_frequency_hz"], f"{words}: the temporal frequency", -100, 100)
+    if "radius" in c:
+        _number(c["radius"], f"{words}: the radius", 0.01, 100)
+        _number(c["right_deg"], f"{words}: the place to the right", -180, 180)
+        _number(c["up_deg"], f"{words}: the place upwards", -90, 90)
+
+
+def check(cfg: dict) -> None:
+    """ValueError with the reason when these settings cannot be used."""
+    s, p, t = cfg["screen"], cfg["position"], cfg["tunnel"]
+    _number(s["inner_radius"], "The inner radius of the ring", 0, 3)
+    _number(s["outer_radius"], "The outer radius of the ring", float(s["inner_radius"]) + 0.01, 4)
+    _number(s["background"], "The grey of the background", 0, 255)
+    _number(s["margin_ms"], "The time before the next picture", 1, 50)
+    _number(p["units_per_volt"], "The distance per volt", -1000, 1000)
+    _number(p["dead_band_v"], "The noise of the input", 0, 1)
+    for key, words in (("half_width", "Half the width of the tunnel"), ("height", "The height of the tunnel"),
+                       ("period", "The length of a stripe in the tunnel")):
+        _number(t[key], words, 0.01, 10000)
+    if cfg["stimulus"] not in STIMULI:
+        raise ValueError(f"There is no stimulus {cfg['stimulus']!r}.")
+    lines = cfg["marker"]["lines"]
+    if not isinstance(lines, list) or len({str(x).lower() for x in lines}) < len(lines):
+        raise ValueError("The marker lines have to be a list, each line once.")
+    for kind, words in (("gratings", "Gratings"), ("patches", "Patches")):
+        g = cfg[kind]
+        _grating(g, words)
+        _number(g["blank"], f"{words}: the grey between two", 0, 255)
+        if g["order"] not in ("random", "blocks"):
+            raise ValueError(f"{words}: the order is random or blocks.")
+        for key, what, least in (("stimulus_s", "the duration", 0.05), ("gap_s", "the time between two", 0.0)):
+            if not isinstance(g[key], list) or len(g[key]) != 2:
+                raise ValueError(f"{words}: {what} needs a shortest and a longest value.")
+            _number(g[key][0], f"{words}: {what}", least, LONGEST_S)
+            _number(g[key][1], f"{words}: {what}, longest", float(g[key][0]), LONGEST_S)
+        if not isinstance(g["conditions"], list) or not g["conditions"]:
+            raise ValueError(f"{words}: there is no condition.")
+        for n, c in enumerate(g["conditions"], 1):
+            unknown = set(c) - set(IN_CONDITION[kind])
+            if unknown:
+                raise ValueError(f"{words}, condition {n}: {', '.join(sorted(unknown))} is not known.")
+            _number(c.get("direction_deg"), f"{words}, condition {n}: the direction", -360, 360)
+            _grating({**g, **c}, f"{words}, condition {n}")
+            volts = volts_of(c, len(lines))
+            if lines and len(volts) != len(lines):
+                raise ValueError(f"{words}, condition {n}: it needs one voltage, or one for each of the {len(lines)} marker lines.")
+            for v in volts:
+                _number(v, f"{words}, condition {n}: the voltage", 0, 5)
+
+
+def radians(degrees) -> float:
+    return math.radians(float(degrees))

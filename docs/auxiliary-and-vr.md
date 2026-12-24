@@ -1,6 +1,7 @@
-# Auxiliary recorder and VR controller
+# Auxiliary recorder, VR controller and virtual reality
 
-Two programs that run beside the imaging, usually on the same auxiliary computer. Neither has run with a real board or sensor yet.
+Three programs that run beside the imaging, on the auxiliary computer or, for the virtual reality, on one of its own. None has run with a real
+board, sensor or projector yet.
 
 ## Auxiliary recorder
 
@@ -77,3 +78,19 @@ speed the sensor is right at least: a report of the mouse holds no more than 127
 
   The same goes for `pyris_rotation_deg_per_V`. Both are empty without a calibration. The recorded signal counts sudden values of the mouse half, as in
   LabVIEW, so it can show a little less than the ball moved at the very start of a run.
+
+## Virtual reality
+
+It draws the picture for the projector, which a spherical mirror throws onto the toroidal screen. It takes the place of the Panda3D programs
+`infinite_tunnel.py`, `movgrating_VR.py` and `localGratings_VR.py`.
+
+    uv run pyris --rig rig4-vr --simulate
+
+![Virtual reality](screenshots/vr.png)
+
+- **Tunnel:** has no end. It moves with the visual flow signal of the VR controller.
+- **Gratings all around** and **grating patches:** one of the conditions in the table is shown at a time, with grey or the next grating
+  standing still in between. Each condition has a voltage on the marker outputs, so that the recording says what was shown.
+- **Own settings:** save them as a profile. That replaces the sections with initials in the settings files of the present programs.
+- **Ring on the projector:** place and size of the ring, changed on the projector at once.
+- **Late pictures** are counted in the footer. More than a few: see `margin_ms` on the Settings page.
