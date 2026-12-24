@@ -80,8 +80,6 @@ def main(argv=None) -> int:
     gc.disable()  # else the loading thread may delete Qt objects of this one; free_memory_between_events takes over below
     loader = Loader()
     windows = loader.load(*WINDOWS)
-    if rig:
-        loader.load(*rigs.modules(known[rig]))  # most likely the one that will be opened
     dialog = None
 
     def prepare():
@@ -99,6 +97,8 @@ def main(argv=None) -> int:
             from .gui.profile_dialog import ProfileDialog
             users.wait_first(1)
             dialog = ProfileDialog(path, rigs=offered, simulate=simulate, on_rig=lambda r: loader.load(*rigs.modules(r)))
+        elif rig:
+            loader.load(*rigs.modules(known[rig]))
         steps("dialog for the profile made" if name is None else "ready for the window")
     iris.play(ready=windows.is_set, prepare=prepare)
     steps("rest of the logo", own=False)

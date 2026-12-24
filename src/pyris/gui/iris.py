@@ -9,6 +9,8 @@ a lid or a valve. Nothing changes its length or shape. Open it is the logo. Clos
 from __future__ import annotations
 
 import math
+import sys
+from contextlib import contextmanager
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -28,7 +30,6 @@ TRANSIENTS = ((0.02, 1), (0.27, 0.62), (0.42, 0.95), (0.68, 0.75), (0.84, 0.45))
 TURN = 45  # degrees that the ring turns
 SIDE = 320  # px on the screen
 FADE, SHUT, OPENING, OPEN = 120, 100, 700, 300  # ms: comes up closed, stays so, opens, stays open, goes
-OPENED = FADE + SHUT + OPENING
 
 
 def lines() -> list[tuple[float, float, bool]]:
@@ -149,27 +150,39 @@ class Iris(QtWidgets.QWidget):
         paint_logo(p, self.opening)
 
 
+@contextmanager
+def _smooth():
+    """Another thread that is busy in Python gives way after 0.5 ms instead of 5 ms. On Windows it otherwise costs about five pictures in
+    a row now and then."""
+    usual = sys.getswitchinterval()
+    sys.setswitchinterval(0.0005)
+    try:
+        yield
+    finally:
+        sys.setswitchinterval(usual)
+
+
 def play(closing: bool = False, ready=None, prepare=lambda: None) -> None:
     """Show the film and return when it is over.
 
     ready: the logo stays open until this gives True. Then prepare() is called, which may take a moment: the logo stands still. If the
     film was ended by a click, both are still waited for."""
     iris, loop = Iris(closing), QtCore.QEventLoop()
+    iris.waiting = ready is not None
+    iris.play()
     if ready:
-        iris.waiting = True
         look = QtCore.QTimer()
         look.timeout.connect(lambda: ready() and (iris.opening >= 1 or iris.isHidden()) and loop.quit())
         look.start(5)
-        iris.play()
-        loop.exec()
+        with _smooth():
+            loop.exec()
         look.stop()
         iris.repaint()
         prepare()
         iris.hold()
         iris.waiting = False
-    else:
-        iris.play()
     if not iris.isHidden():
         iris.finished.connect(loop.quit)
-        loop.exec()
+        with _smooth():
+            loop.exec()
     iris.deleteLater()

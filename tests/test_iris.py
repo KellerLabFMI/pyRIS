@@ -122,7 +122,7 @@ def test_it_stays_open_until_the_program_is_loaded(app, monkeypatch, loading, cl
         time.sleep(0.4)  # the dialog is made; the film must not jump over its end
     iris.play(ready=lambda: time.monotonic() - start > loading, prepare=prepare)
     whole = time.monotonic() - start
-    (film, (at, opening, hidden)), opened = seen, iris.OPENED / 1000
+    (film, (at, opening, hidden)), opened = seen, (iris.FADE + iris.SHUT + iris.OPENING) / 1000
     if click:  # nothing to see any more, but what comes next needs the modules
         assert hidden and loading < at < loading + 0.5 and whole < at + 0.4 + 0.3
         return
