@@ -32,7 +32,7 @@ from .marks import mark_icon, mark_of, words_of
 from .points import PointsWindow, TrainingState
 
 PAGES = ("Behaviour camera", "Log", "Settings")
-PAGE_ICONS = ("mouse-on-wheel", "log", "gear")
+PAGE_ICONS = ("mouse", "log", "gear")
 CHANNEL = "behaviour camera"  # in display.channel_colors
 REGIONS = {"save": ("Saved part", "Whole image"), "look": ("Tracked part", "Whole image"), "pad": ("Whisker pad", "Not followed")}  # words, and without a region
 
