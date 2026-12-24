@@ -113,7 +113,8 @@ def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(wind
     p.show_frame(frame, (0, 0, 2048, 2048), 8)
     w.pump()
     assert p.hist_view.geometry().top() >= p.glw.geometry().bottom()
-    strip, column = p.hist_view.geometry(), [b.geometry() for b in (p.color_btn, p.full_btn, p.auto)]
+    strip, column = p.hist_view.geometry(), [
+        g for g in (p.color_btn.geometry(), p.full_btn.geometry().united(p.zoom_btn.geometry()), p.auto.geometry())]
     assert strip.height() < 0.2 * p.glw.height()
     assert all(g.left() > strip.right() for g in column)
     assert len({(g.left(), g.width()) for g in column}) == 1  # one column
@@ -134,11 +135,73 @@ def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(wind
     w.pump()
     lo, hi = p._levels
     assert lo == 0 and abs(hi - 20000) < 800
-    assert p.hist.getHistogramRange()[1] < 30000  # zoomed to the chosen limits
+    assert p.hist.getHistogramRange()[1] > MAX_COUNTS  # still the whole range
+    p.zoom_btn.click()
+    assert 20000 < p.hist.getHistogramRange()[1] < 30000  # around the chosen limits
+    p.zoom_btn.click()
+    assert p.hist.getHistogramRange()[1] > MAX_COUNTS
     p.auto.click()
     assert 190 < p._levels[0] < 250 and 850 < p._levels[1] < 910
     p.full_btn.click()
     assert p._levels == (0.0, MAX_COUNTS) and not p.auto.isChecked()
+
+
+def noisy(rng, top):
+    import numpy as np
+    return rng.normal(top / 2, top / 8, (256, 256)).clip(0, 65535).astype(np.uint16)
+
+
+def test_auto_contrast_stands_still_for_noise_and_glides_to_another_brightness(window):
+    import numpy as np
+    w, rng = window, np.random.default_rng(1)
+    p, roi = w.panels[0], (0, 0, 2048, 2048)
+    p.show_frame(noisy(rng, 4000), roi, 8)
+    p.auto.click()
+    first, axis = p.levels(), p.hist.getHistogramRange()
+    for k in range(30):  # activity of a few percent
+        p.show_frame(noisy(rng, 4000 * (1 + 0.04 * np.sin(k))), roi, 8)
+        w.pump(0.02)
+    assert p.levels() == first and p.hist.getHistogramRange() == axis
+    bright = noisy(rng, 20000)
+    p.show_frame(bright, roi, 8)
+    seen = [p.levels()[1]]
+    for _ in range(300):  # no more frames, as in a paused playback: it still gets there
+        w.pump(0.02)
+        seen.append(p.levels()[1])
+        if not p._settle.isActive():
+            break
+    goal = np.percentile(bright[::4, ::4], 99.8)
+    assert abs(seen[-1] - goal) < 0.05 * goal
+    assert np.all(np.diff(seen) >= 0) and np.diff(seen).max() < 0.5 * goal  # no jump
+    assert p.hist.getHistogramRange() == axis
+
+
+def test_dragging_a_limit_switches_auto_contrast_off_while_frames_come(window):
+    import numpy as np
+    from PySide6 import QtCore, QtTest
+    w, rng = window, np.random.default_rng(2)
+    p, roi = w.panels[0], (0, 0, 2048, 2048)
+    p.show_frame(noisy(rng, 40000), roi, 8)
+    p.auto.click()
+    w.pump()
+    assert p.hist.region.brush.style() == QtCore.Qt.BrushStyle.NoBrush
+    port, left = p.hist_view.viewport(), QtCore.Qt.MouseButton.LeftButton
+    lo, hi = p.levels()
+
+    def at(counts):
+        return p.hist_view.mapFromScene(p.hist.vb.mapViewToScene(QtCore.QPointF(counts, 0.5)))
+    start, end = at(hi), at(50000)
+    QtTest.QTest.mouseMove(port, start)
+    QtTest.QTest.mousePress(port, left, pos=start)
+    for k in range(1, 11):
+        QtTest.QTest.mouseMove(port, start + (end - start) * k / 10)
+        p.show_frame(noisy(rng, 10000), roi, 8)
+        w.pump(0.03)
+    QtTest.QTest.mouseRelease(port, left, pos=end)
+    for _ in range(5):
+        p.show_frame(noisy(rng, 10000), roi, 8)
+        w.pump(0.03)
+    assert not p.auto.isChecked() and p.levels()[0] == lo and abs(p.levels()[1] - 50000) < 1500
 
 
 def test_gamma_handle_bends_the_curve_and_the_colours_follow(window):
