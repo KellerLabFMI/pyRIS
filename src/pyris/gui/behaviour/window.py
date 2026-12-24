@@ -32,6 +32,7 @@ from ..settings_page import RESTART, SettingsPage, _Field as F
 PAGES = ("Behaviour camera", "Log", "Settings")
 PAGE_ICONS = ("camera", "log", "gear")
 SYMBOLS = ("o", "s", "t", "d", "star")  # after the last colour the next symbol
+CHANNEL = "behaviour camera"  # in display.channel_colors
 REGIONS = {"save": ("Saved part", "Whole image"), "look": ("Tracked part", "Whole image"), "pad": ("Whisker pad", "Not followed")}  # words, and without a region
 
 
@@ -185,7 +186,7 @@ class BehaviourWindow(BaseWindow):
         self.hand_btn.setIcon(icon("record"))
         self.hand_btn.setToolTip("A recording without the start signal, for example to have images for the training of a network. It gets no stack ID.\n"
                                  "If the signal rises meanwhile, this recording ends and that of the signal begins.")
-        self.hand_btn.clicked.connect(lambda: self._try(self.engine.record_by_hand, not self.engine.now["by_hand"]))
+        self.hand_btn.clicked.connect(lambda: self._try(self.engine.record_by_hand, not (self.engine.current() or {}).get("by_hand")))  # as its words say
         for b in (self.listen_btn, self.stop_btn, self.hand_btn):
             lay.addWidget(b)
         self.state_label = theme.label("")
@@ -238,7 +239,7 @@ class BehaviourWindow(BaseWindow):
         self.every_field = theme.form_field("One every", self.every)
         self.format = theme.ShortCombo()
         self.format.help = ("Motion JPEG: each image is compressed by itself, with small losses. The time of every image is in a .csv file beside the video.\n"
-                            "Coarse is enough for pupil, nose, ears and paws. Thin whiskers in dark images vanish in it.\n"
+                            "Finest is for very faint whiskers. Coarse is enough for pupil, nose, ears and paws, but faint whiskers are lost in it.\n"
                             "The live tracking always gets the images as they come from the camera.")
         for key, words in FORMATS.items():
             self.format.addItem(words, key)
@@ -326,6 +327,8 @@ class BehaviourWindow(BaseWindow):
         self.image = ImagePanel("Image", (640, 480), vertical_lut=True, kind="bytes")
         self.image.detachable = False  # the whole panel is
         self.image.roi_drawn.connect(self._region_drawn)
+        self.image.set_channel(CHANNEL, theme.channel_color(self.cfg, CHANNEL))
+        self.image.color_chosen.connect(self._color_chosen)
         g.body.addWidget(self.image)
         self.boxes = {}
         for key, (words, _none) in REGIONS.items():
@@ -654,6 +657,11 @@ class BehaviourWindow(BaseWindow):
             followed = frame is not None and frame.points is not None and len(frame.points) == len(self._parts)
             self.parts_table.set_values(frame.points if followed else None)
             self._draw_traces(*e.values(self.seconds.value()))
+
+    def _color_chosen(self, channel, color):
+        """Kept with the other settings, as in the windows of the imaging."""
+        self.cfg["display"].setdefault("channel_colors", {})[channel] = color
+        self.image.set_color(color)
 
     def _show_image(self, frame):
         h, w = frame.image.shape

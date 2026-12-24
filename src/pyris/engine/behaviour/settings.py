@@ -28,7 +28,7 @@ BEHAVIOUR: dict = {
         "some_every_s": 10.0,
         "region": None,  # [x, y, width, height] in pixels of the camera image. None: the whole image
         "format": "avi",  # avi: Motion JPEG, see video.py | eye: uncompressed, the file of LabVIEW's eye_monitor, about 10 times larger
-        "quality": 2,  # of the JPEG images: 1 is the best, 31 the smallest. From 5 on, thin whiskers vanish in dark images
+        "quality": 2,  # of the JPEG images: 1 is the best, 31 the smallest. From 5 on, faint whiskers are lost
         "ending": "eye",  # in the names of the files. As in LabVIEW: eye, and eyeR for the right eye. Any other word for other views
     },
     # Body parts are followed live. This never holds up the recording: an image is saved first, and images are left out here when the
@@ -51,13 +51,13 @@ BEHAVIOUR: dict = {
         },
     },
     "session_info": {},
-    "display": {"page_names": False, "seconds": 20.0, "windows": []},
+    "display": {"page_names": False, "seconds": 20.0, "windows": [], "channel_colors": {"behaviour camera": "grey"}},  # or magma, green, "#rrggbb"
     "simulation": {"first_s": 3.0, "high_s": 8.0, "period_s": 14.0, "speed": 1.0, "fps": 30.0, "width": 744, "height": 480,
                    "lose_frames": [], "file": ""},  # file: play this .avi or .eye file of a real recording
 }
 
-FORMATS = {"avi 2": "Motion JPEG (.avi), about 10 times smaller", "avi 5": "Motion JPEG (.avi), coarse, about 20 times smaller",
-           "eye": "Uncompressed (.eye), as from LabVIEW"}  # format and quality
+FORMATS = {"avi 1": "Motion JPEG (.avi), finest, about 4 times smaller", "avi 2": "Motion JPEG (.avi), about 10 times smaller",
+           "avi 5": "Motion JPEG (.avi), coarse, about 20 times smaller", "eye": "Uncompressed (.eye), as from LabVIEW"}  # format and quality
 METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network"}
 SMALLEST = 32  # pixels of a region, after binning
 

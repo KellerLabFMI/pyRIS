@@ -74,6 +74,16 @@ def test_a_body_part_can_be_hidden(make):
     w.until(lambda: len(w.points.data) == 1)
 
 
+def test_contrast_and_colour_of_the_image_as_in_the_other_windows(make, tmp_path):
+    w = make(first_s=60)
+    w.until(lambda: 0 < w.image.levels()[0] < w.image.levels()[1] < 255)  # Auto contrast, of an image with 8 bits
+    assert w.image.auto.isChecked() and w.image.color == "grey"
+    next(a for a in w.image.color_btn.menu().actions() if a.text() == "Magma").trigger()
+    assert w.image.color == "magma" and w.cfg["display"]["channel_colors"] == {"behaviour camera": "magma"}
+    w.image.full_btn.click()
+    assert w.image.levels() == (0, 255) and not w.image.auto.isChecked()
+
+
 def test_by_hand(make):
     w = make(first_s=60)
     w.until(lambda: w.state_shown()[1] == "Listening, not saving")

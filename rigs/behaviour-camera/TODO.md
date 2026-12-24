@@ -21,5 +21,5 @@ program eye_monitor stays in use until this list is done. How it works: `docs/be
 - [ ] With the tracking on, nothing changes in the recording of this computer (auxiliary recorder: no lost samples)
 - [ ] calliopy reads the .eye files (`load_eye_monitor_data`), also one that was made of a video (`--to-eye`)
 - [ ] MATLAB reads the videos (`VideoReader`), with the same grey values as pyRIS
-- [ ] Enough light that thin whiskers are still seen in the videos, if they are to be followed
+- [ ] A bright background behind the whiskers, if they are to be followed: in front of a dark one they are hardly seen
 - [ ] The stack ID is that of the leader, for several recordings in a row, and for one with several files

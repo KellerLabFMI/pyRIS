@@ -36,6 +36,8 @@ To play one of your own recordings instead of the simulated camera, enter it in 
   followed in all of them, and saved.
 - The camera is used as it is set in NI MAX: size, kind of image, images per second. Only the exposure time can be changed here.
 - **The images follow the clock of the camera**, as it has no trigger input. Each has the time at which it arrived, counted from the start signal.
+- **Contrast, gamma and colour** of the picture are set at its right, with the same histogram as for all other images ([how](window.md#images-and-contrast)).
+  They change the picture only, neither the files nor what the tracking gets.
 
 ## Files
 
@@ -66,15 +68,21 @@ In MATLAB: `v = VideoReader("S1-T350000_eye.avi"); im = read(v, n);`
 
 Measured with the lab's recordings of the side of a mouse, 565 x 393 pixels, 30 images per second:
 
-| Saved as | Per hour | Followed points move by (median, largest) | Thin whiskers in front of a dark background |
+| Saved as | Per hour | Followed points move by (median, largest) | Whiskers found that are 2 and 3 grey values brighter than their background |
 |---|---|---|---|
-| Motion JPEG | 2.5 GB | 0.02 to 0.04, 0.35 pixels | visible, with 60 % of their contrast |
-| Motion JPEG, coarse | 1.1 GB | 0.07 to 0.09, 1.2 pixels | mostly gone |
-| Uncompressed | 24 GB | | as from the camera |
+| Motion JPEG, finest | 5.5 GB | 0.02 to 0.04, 0.5 pixels | 100 %, 100 % |
+| Motion JPEG | 2.5 GB | 0.02 to 0.04, 0.35 pixels | 98 %, 100 % |
+| Motion JPEG, coarse | 1.1 GB | 0.07 to 0.09, 1.2 pixels | 48 %, 84 % |
+| Uncompressed | 24 GB | | 100 %, 100 % |
 
 - For comparison: from one image to the next, with the mouse at rest, the same points move by 0.06 to 0.25 pixels.
-- Pupil position and diameter of a simulated eye change by less than 0.02 pixels, also with *coarse*.
-- **More light makes the losses smaller.** Those images were dark: the whiskers were 3 grey values of 255 brighter than their background.
+- **Faint whiskers** were drawn into an uncompressed recording, whose noise is 2.7 of 255 grey values, and searched again. From 5 grey values on, all are found in
+  every format.
+- **A real whisker**, in a recording that the network had not seen, with the noise of a camera added: its points move by 0.22 pixels with *finest*, 0.26 with
+  Motion JPEG and 0.32 with *coarse* (median; at most 1.6, 2.7 and 10.5). The noise alone moves them by 0.4 (at most 3.3).
+- **A bright pupil**, in three two-photon recordings of an eye (366 x 325 pixels, 6 to 20 times smaller files): its place moves by 0.01 to 0.13 pixels
+  (median, at most 0.4), its diameter by 0.03 to 0.11 of about 60 pixels (at most 0.5). With *coarse*: 0.03 to 0.16 and 0.06 to 0.14.
+- **More light makes the losses smaller.** Whiskers need a bright background behind them, or they are hardly seen in any format.
 - The live tracking is not touched by this. It gets the images as they come from the camera.
 - calliopy reads only `.eye` files so far. Choose *Uncompressed*, or make one of a video. The losses of the video stay in it:
 
@@ -112,7 +120,8 @@ uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye
 
 On a computer with a graphics card and DeepLabCut 3 (PyTorch), in its environment. `tools/deeplabcut/` is from a copy of pyRIS.
 
-1. **Record** some minutes of several mice and sessions, by hand or with the imaging.
+1. **Record** some minutes of several mice and sessions, by hand or with the imaging. Take images of every brightness that will occur: a network that
+   was trained on bright images only did not find the same eye in a darker recording.
 2. **Make small videos**, with the same binning and part of the image as later live:
    `python training_video.py S1-T350000_eye.avi --binning 2`
 3. **Label and train** in DeepLabCut as always, for one animal. Take a small network: `cspnext_s`. 100 to 200 labelled images are a good start.
@@ -138,8 +147,23 @@ Time for one image of 256 x 256 pixels, measured on a lab PC with processors fro
 So with `cspnext_s` every image of a camera with 30 images per second is followed. `resnet_50`, which DeepLabCut takes by default, reaches 6 to 10
 per second.
 
+The whole program on the same PC, with a recording of 565 x 393 pixels in place of the camera, binning 2 and `cspnext_s`. All images were saved:
+
+| Camera | Cores | Images followed | Points known after (median, longest) |
+|---|---|---|---|
+| 30 per second | 2 | all | 21 ms, 28 ms |
+| 30 per second | 4 | all | 16 ms, 23 ms |
+| 100 per second | 4 | 82 per second | 21 ms, 28 ms |
+
+**The tracking gives way to everything else.** When other programs keep all cores busy, it gets no time: images are left out, and the line below the tick
+box says so. The images are saved all the same, and can be followed afterwards.
+
 ## Pupil without a network
 
 *Pupil and whisker pad, without a network* finds a bright pupil (its place and diameter), and the shift of the whisker pad in a rectangle that you draw.
 It needs no training and is much faster than a network. The pupil has to be brighter than its surround, as in two-photon imaging, where the light
 of the laser comes out of it. A dark pupil needs a network.
+
+**For a bright pupil, take this one.** In three two-photon recordings of an eye, one of them dark, it found the pupil in every image, in 3 ms. In 95 % of them
+its diameter was within 1.5 pixels of that of the area brighter than half height (pupils of 47 to 81 pixels). A small network, trained on 150 images of the same
+recordings, found the pupil in every image too, in 8 ms, with a place 1.5 to 2 pixels off and a diameter 0.6 to 1.8 pixels off (median).
