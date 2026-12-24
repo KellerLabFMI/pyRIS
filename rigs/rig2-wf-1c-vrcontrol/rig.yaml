@@ -9,13 +9,11 @@ rig:
   ready: false  # true once everything is checked; until then only simulated devices
 
 hardware:
-  ball: visa_mouse
+  ball: rotary_encoder  # told on 24 December 2026
   analog_out: ni
 
 ball:
-  resource: ""  # VISA name of the sensor. Not in the settings file: chosen in the window of VR_controller.vi
-  forward_byte: 2
-  rotation_byte: 4
+  input: Dev3/ai0  # rms.AI_rotary_decoder
 
 outputs:
   running: Dev1/ao2

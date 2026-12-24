@@ -18,7 +18,7 @@
 | rig4-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs to be checked | [list](../rigs/rig4-aux/TODO.md) |
 | rig4-vrcontrol | sensor at the ball and analog outputs beside rig4-2p, on the computer of rig4-aux | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-vrcontrol/TODO.md) |
 | rig2-2p-vrcontrol | optical mouse at the ball and analog outputs beside rig2-2p, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-2p-vrcontrol/TODO.md) |
-| rig2-wf-1c-vrcontrol | optical mouse (or encoder: to be checked) at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-vrcontrol/TODO.md) |
+| rig2-wf-1c-vrcontrol | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-vrcontrol/TODO.md) |
 | rig1-wf-2c-vrcontrol | optical mouse at the ball and analog outputs beside rig1-wf-2c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-2c-vrcontrol/TODO.md) |
 | rig1-wf-optostim-vrcontrol | rotary encoder at the ball and analog outputs beside rig1-wf-optostim, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
 | rig8-fiber | fibre photometry | not written yet | cannot start | [list](../rigs/rig8-fiber/TODO.md) |

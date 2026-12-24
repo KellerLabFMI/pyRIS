@@ -13,8 +13,8 @@ with the real device yet.
 
 | Device | File | Found at | Notes |
 |---|---|---|---|
-| Optical mouse at the ball | `usb-mouse` | rig4, rig2 (both), rig1-wf-2c | [calibrated](auxiliary-and-vr.md#calibrating-the-ball) by turning the ball |
-| Rotary encoder at the ball | `rotary-encoder` | rig1-wf-optostim, rig1-wf-1c-4x, perhaps rig2-wf-1c | speed as a voltage; calibrated in the same way |
+| Optical mouse at the ball | `usb-mouse` | rig4-2p, rig2-2p, rig1-wf-2c | [calibrated](auxiliary-and-vr.md#calibrating-the-ball) by turning the ball |
+| Rotary encoder at the ball | `rotary-encoder` | rig1-wf-optostim, rig1-wf-1c-4x, rig2-wf-1c | speed as a voltage; calibrated in the same way |
 | Cobolt 561 nm laser | `cobolt-561` | rig1-wf-2c and rig2-wf-1c, earlier | power over a COM port, light through a shutter |
 | Coherent OBIS 405 and 561 nm | `obis-405`, `obis-561` | rig1-wf-optostim, fibre photometry | 405 nm also for photoconversion |
 | Coherent Chameleon | `chameleon` | papers; setup not known | two-photon laser |
@@ -29,7 +29,7 @@ Cameras, boards, scanners, PMTs, stage, power control and the other lasers and L
 |---|---|---|
 | rig4-2p | optical mouse | [rig4-vrcontrol](../rigs/rig4-vrcontrol/TODO.md) |
 | rig2-2p | optical mouse | [rig2-2p-vrcontrol](../rigs/rig2-2p-vrcontrol/TODO.md) |
-| rig2-wf-1c | optical mouse or rotary encoder: the settings file names both | [rig2-wf-1c-vrcontrol](../rigs/rig2-wf-1c-vrcontrol/TODO.md) |
+| rig2-wf-1c | rotary encoder | [rig2-wf-1c-vrcontrol](../rigs/rig2-wf-1c-vrcontrol/TODO.md) |
 | rig1-wf-2c | optical mouse | [rig1-wf-2c-vrcontrol](../rigs/rig1-wf-2c-vrcontrol/TODO.md) |
 | rig1-wf-optostim | rotary encoder | [rig1-wf-optostim-vrcontrol](../rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
 | rig1-wf-1c-4x | four rotary encoders | none yet: it would have to run four setups at once ([list](../rigs/rig1-wf-1c-4x/TODO.md)) |
