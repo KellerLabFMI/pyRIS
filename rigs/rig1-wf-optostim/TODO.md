@@ -44,7 +44,8 @@ To do:
 - [ ] Measure the laser power at the sample for a few settings
 - [ ] LEDs: is port0/line2 the 470 or the 530 nm one, and what switches the other (the Arduino on COM4?); highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
-- [ ] NI boards: exact models of Dev2, Dev3 and Dev6
+- [ ] **NI boards: exact models of Dev2, Dev3 and Dev6**, as NI MAX shows them under "Devices and Interfaces". They follow later
+      (told on 24 December 2026). They decide whether the three boards can share one clock (see "One board for all")
 - [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now
