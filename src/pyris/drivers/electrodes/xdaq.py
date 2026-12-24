@@ -7,6 +7,8 @@ electrode without the filters, with coarse steps, to see what stimulation does t
   unfiltered      19.23 mV for 1
   analog inputs   0.3125 mV for 1
 
+Headstages that only record (chips RHD2000) are not found: the XDAQ is opened in the mode of the others, and has only one mode at a time.
+
 The filter that takes out slow signals after the numbers are made (dsp_hz) is set here, because pyxdaq has no function for it and leaves it at 1.2 Hz.
 Stimulation: load() writes the registers of the stimulator (../stim_sequencer.py) and the currents into the headstage, switch() turns the triggers. pyxdaq's
 own function for it is not used: it cuts times off, limits currents without a word, and each electrode that it sets up sets the currents of the
@@ -100,7 +102,7 @@ class Xdaq(CountedBoard):
         """(column of its chip in the data, number of the chip, electrode there)"""
         chip = port, (number - 1) // CHIP
         if chip not in self._places:
-            raise RuntimeError(f"There is no electrode {port}-{number}. " + (f"Headstages found: {there}." if there else ""))
+            raise RuntimeError(f"There is no electrode {port}-{number}. " + (f"Headstages for stimulation and recording found: {there}." if there else ""))
         return *self._places[chip], (number - 1) % CHIP
 
     def _chip(self):
