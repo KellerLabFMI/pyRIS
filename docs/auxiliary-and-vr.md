@@ -24,6 +24,8 @@ run on the same computer or on another one.
   stays until it is acknowledged.
 - **Channels** are on the Channels page. In the `.ach` file the trigger channel keeps its name (`shutter`), because the analysis programs look
   for it.
+- **Sampling rate:** in Settings, *Board*. Above 10,000 Hz per channel a tip works out for your board and channels what that means: the fastest possible rate, the time between two
+  inputs, crosstalk, and the size of the file.
 
 - **Stimulation:** the page *Stim* gives the pulses for ECT, TMS, opto and so on, started by the start trigger: see [Stimulation](stimulation.md).
 

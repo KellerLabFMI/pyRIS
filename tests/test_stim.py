@@ -270,7 +270,7 @@ def test_the_next_file_does_not_start_the_pulses_again(still, tmp_path):
     loads = []
     load = s.board.load
     s.board.load = lambda plays: (loads.append(1), load(plays))
-    s.board.played = lambda: 10000  # the simulated board goes by the clock on the wall, which stands still here
+    s.board.played = lambda: 100000  # the simulated board goes by the clock on the wall, which stands still here
     s.feed(np.ones(500, bool), 1000.0)
     run = s.run
     s.feed(np.zeros(10, bool), 1000.0)
@@ -281,21 +281,21 @@ def test_the_next_file_does_not_start_the_pulses_again(still, tmp_path):
     s.feed(np.zeros(200, bool), 1000.0)
     assert s.run is None and loads == [1] and s.armed == {"opto"}
     # a pulse is in the file in which it began
-    run.plays[0] = type(run.plays[0])("opto", "trigger", "Dev2/ao3", np.array([1000, 6000]), np.array([1050, 6050]))
-    run.played = 10000
+    run.plays[0] = type(run.plays[0])("opto", "trigger", "Dev2/ao3", np.array([10000, 60000]), np.array([10500, 60500]))
+    run.played = 100000
     s.file_saved(run.rises[0], tmp_path / "a", 1000.0)
     assert not list(tmp_path.glob("*_estim.csv"))
     s.file_saved(run.rises[1], tmp_path / "b", 1000.0)
     a, b = rows(tmp_path / "a_estim.csv"), rows(tmp_path / "b_estim.csv")
-    assert [r["on_sample"] for r in a] == ["1000"] and [r["on_sample"] for r in b] == [str(6000 - 5100)]
+    assert [r["on_sample"] for r in a] == ["10000"] and [r["on_sample"] for r in b] == [str(60000 - 51000)]
 
 
 def test_stop_stimulation_ends_the_pulses_and_keeps_what_was_given(still, tmp_path):
     s = still.stim
     s.feed(np.ones(100, bool), 1000.0)
-    s.board.played = lambda: 10600  # 1.06 s: two pulses, at 1.0 and 1.05 s
+    s.board.played = lambda: 106000  # 1.06 s: two pulses, at 1.0 and 1.05 s
     s.abort()
-    assert not s.armed and s.board._data is None
+    assert not s.armed and not s.board.levels()
     s.feed(np.zeros(1100, bool), 1000.0)
     s.file_saved(s.runs[0].rises[0], tmp_path / "a", 1000.0)
     assert [r["on_s"] for r in rows(tmp_path / "a_estim.csv")] == ["1.000000", "1.050000"]

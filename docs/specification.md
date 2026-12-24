@@ -323,7 +323,14 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 - **Auxiliary computer** (`auxrec/stim.py`, `drivers/pulse_out/`): the pulses of all armed modules are loaded into the board, which waits for the edge at
   `pulse_out.start_in` and plays them on its own clock. The program only watches the start trigger to know what was given: it loads the board again once
   the signal has been low for more than 1 s, so the next file of the same recording (10 ms low) does not start the pulses anew. Lines are port0 (digital) or
-  ao (0 or 5 V) of the board with the start trigger. At most 30 min.
+  ao (0 or 5 V) of the board with the start trigger. At most 4 h.
+- **Steps** (`precision.py`, `gui/stim_timing.py`): `precision(key)` of every `StimControl` says the step, the delay after the start trigger and after an event, and the requirements
+  (`Need`: met, not met, not known). On the auxiliary computer `set_step` chooses 10 µs (preset) or 0.1 ms for all modules of the board (`pulse_out.sample_rate_hz`), and
+  `PulseOut.limits()` is what the connected board says it can do; what is not met refuses to be armed. Digital lines need a board with a clock and a start trigger for them (NI X Series).
+- The samples are made in pieces of 1 s (`PulseOut.samples`, `volts`), at 10 µs an hour of them would be gigabytes. The board has 20 s in advance, before the start trigger as well, and does not play its
+  buffer twice (no regeneration). A piece ends where all lines are low (`PulseOut.whole`): a board that runs dry holds its last sample, so it stops between two pulses. The thread that supplies it then sets
+  the lines low and `problem()` becomes an error; the recording goes on.
+- The tip about recording at such steps (`engine/sampling.py`, `gui/limit_tip.py`) is worked out from the board's own limits (`AnalogIn.limits`), the number of channels and the rate.
 - ECT is armed for one recording, has no preset for the duration of the shock, and gives one pulse. Its relay disconnects the EEG 200 ms before and after.
 - Photoconversion (`photoconversion.py`) is offered only on setups that name it in `stim_lines` (`Module.everywhere`). At fixed times it is played like the others.
   At events (`Module.on_events`) the board has one stimulus loaded, and `fire()` starts it: its length is timed by the board, its beginning by the program,

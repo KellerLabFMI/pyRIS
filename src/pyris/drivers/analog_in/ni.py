@@ -10,6 +10,7 @@ import numpy as np
 
 from ...engine.auxrec.device import AnalogIn
 from ...engine.device import Wire
+from ...engine.sampling import InputLimits
 
 
 class NiAnalogIn(AnalogIn):
@@ -20,9 +21,14 @@ class NiAnalogIn(AnalogIn):
     def open(self) -> str:
         import nidaqmx.system
         dev = str(self.cfg["analog_in"]["device"])
-        product = nidaqmx.system.Device(dev).product_type
+        board = nidaqmx.system.Device(dev)
+        product = board.product_type
         self.check_identity(product)
         self.label = f"NI {product} ({dev})"
+        try:
+            self.limits = InputLimits(self.label, float(board.ai_max_single_chan_rate), float(board.ai_max_multi_chan_rate), bool(board.ai_simultaneous_sampling_supported))
+        except Exception:  # only for the tip about short steps: recording does without it
+            self.limits = None
         return self.label
 
     def start(self) -> None:

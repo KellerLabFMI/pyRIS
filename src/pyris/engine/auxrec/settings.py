@@ -29,7 +29,7 @@ AUXREC: dict = {
         # Input that gets the same start trigger as the trigger channel, for example /Dev1/PFI0: its edge starts the pulses in the
         # board. All stimulation lines are on this board. Empty: not known, nothing can be armed
         "start_in": "",
-        "sample_rate_hz": 10000.0,  # the pulses are timed in steps of 0.1 ms
+        "sample_rate_hz": 100000.0,  # the pulses are timed in steps of 10 us. Chosen on the Stim page: 10000 for a board that cannot
     },
     "sound_out": {
         # Input of the sound card that gets the start trigger, for example /Dev4/PFI0. Empty: not known, sound cannot be armed

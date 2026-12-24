@@ -13,6 +13,7 @@ import numpy as np
 from ...engine import stackid
 from ...engine.auxrec.device import AnalogIn
 from ...engine.config import resolve_path
+from ...engine.sampling import InputLimits
 
 
 class SimulatedAnalogIn(AnalogIn):
@@ -25,6 +26,7 @@ class SimulatedAnalogIn(AnalogIn):
         self._trigger = names.index(cfg["trigger"]["channel"])
 
     def open(self) -> str:
+        self.limits = InputLimits(self.label, 2e6, 1e6)  # as a fast board that reads its inputs in turn
         return self.label
 
     def start(self) -> None:

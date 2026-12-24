@@ -15,9 +15,11 @@ from labstyle import SIZE, icon, plot_pen, set_kind
 
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check
+from ...engine.sampling import SHORT_US, what_to_know
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen
+from ..limit_tip import LimitTip
 from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
@@ -26,6 +28,23 @@ from .channels_page import ChannelsPage
 
 PAGES = ("Record", "Stim", "Channels", "Log", "Settings")
 PAGE_ICONS = ("time-series", "lightning", "channels", "log", "gear")
+
+
+RATE = ("analog_in", "sample_rate_hz")
+
+
+class RateTip(LimitTip):
+    """Below the rate of the recorder in the settings, while it is above 10,000 Hz: what to know there, worked out for the board and its channels."""
+
+    def __init__(self, engine, field):
+        super().__init__()
+        self.engine, self.rate = engine, field.widget
+        self.rate.valueChanged.connect(self.work_out)
+
+    def work_out(self, *_) -> None:
+        """Again whenever the page is opened: the board may have been connected since."""
+        hz, limits = self.rate.value(), getattr(self.engine.device, "limits", None)
+        self.set(what_to_know(len(self.engine.cfg["channels"]), hz, limits) if hz > 1e6 / SHORT_US else ())
 
 
 def sections(cfg: dict) -> list[tuple]:
@@ -41,8 +60,6 @@ def sections(cfg: dict) -> list[tuple]:
             F(("hardware", "pulse_out"), "Board with the stimulation lines", "choice", choices("pulse_out")),
             F(("pulse_out", "start_in"), "Input of the start trigger",
               tip=f"The same signal as {START_IN}, on a PFI input of the board with the stimulation lines, for example /Dev1/PFI0."),
-            F(("pulse_out", "sample_rate_hz"), "Samples per second", "float", lo=1000, hi=100000, decimals=0, suffix=" Hz",
-              tip="Pulses are timed in steps of one sample."),
             F(("hardware", "sound_out"), "Sound card", "choice", choices("sound_out")),
             F(("sound_out", "start_in"), "Input of the start trigger at the sound card", tip="A PFI input of the sound card, for example /Dev4/PFI0."),
             F(("sound_out", "highest_v"), "Highest voltage of a sound", "float", lo=0, hi=10, suffix=" V",
@@ -51,7 +68,7 @@ def sections(cfg: dict) -> list[tuple]:
         ("Board", ("hardware", "analog_in"), RESTART, [
             F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),
             F(("analog_in", "device"), "Name in NI MAX"),
-            F(("analog_in", "sample_rate_hz"), "Sampling rate per channel", "float", lo=1, hi=1e6, suffix=" Hz"),
+            F(RATE, "Sampling rate per channel", "float", lo=1, hi=1e6, suffix=" Hz"),
             F(("analog_in", "range_v"), "Input range (plus and minus)", "float", lo=0.1, hi=10, suffix=" V"),
             F(("analog_in", "terminal"), "Wiring of the inputs", "choice",
               [("RSE", "Against ground (RSE)"), ("NRSE", "Against AI SENSE (NRSE)"), ("DIFF", "Differential"),
@@ -85,7 +102,12 @@ class AuxRecWindow(BaseWindow):
         self.log = LogPanel(engine)
         self.stim = StimPage(engine)
         self.stim.parts_made.connect(self.detach.restore)
-        for w in (page, self.stim, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+        parts = sections(self.cfg)
+        self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
+        self.settings = SettingsPage(engine, sections=parts, check=check, parts={"Board": self.rate_tip})
+        for changed in (self.settings.nav.currentRowChanged, self.nav.currentRowChanged):
+            changed.connect(self.rate_tip.work_out)
+        for w in (page, self.stim, ChannelsPage(engine), self.log, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())

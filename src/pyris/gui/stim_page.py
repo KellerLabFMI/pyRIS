@@ -3,7 +3,7 @@
 On the left the modules (engine/stim/modules.py). The button with the name only shows the module; it is lit while the experiment uses it. The button
 beside it uses the module or leaves it out. On the right the shown one: its times, its lines, arming, and below them the pulses of all modules that
 are used. A module that has a page of its own (opto on an
-imaging computer) is shown with that. Of a module whose line is on another computer there are no controls here, only where they are.
+imaging computer) is shown with that. At the bottom is how exactly the shown module is timed (stim_timing.py). Of a module whose line is on another computer there are no controls here, only where they are.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from ..engine.stim.rows import Row, line_name, source_nm
 from . import theme
 from .detach import seen
 from .stim_generator import ArmRow, GeneratorView, number_box
+from .stim_timing import TimingBar
 from .stim_trace import draw
 
 
@@ -229,7 +230,10 @@ class StimPage(QtWidgets.QWidget):
         self.stack = QtWidgets.QStackedWidget()
         for w in self.own.values():
             self.stack.addWidget(w)
-        lay.addWidget(self.stack, 1)
+        self.right = QtWidgets.QVBoxLayout()
+        self.right.setSpacing(SIZE["gap"])
+        self.right.addWidget(self.stack, 1)
+        lay.addLayout(self.right, 1)
         self.panels = [(w, tuple(modules)) for w, modules in panels if w is not None]
         for w, modules in self.panels:
             unknown = set(modules) - set(self.stim.modules)
@@ -290,6 +294,9 @@ class StimPage(QtWidgets.QWidget):
         self.space = QtWidgets.QWidget()  # in its place while no module is used
         right.addWidget(self.space, 1)
         self.stack.insertWidget(0, common)
+        self.timing = TimingBar(self.stim)
+        self.timing.changed.connect(self.refresh)
+        self.right.addWidget(self.timing)
         self.select(self.keys[0])
         self.refresh()
         self.parts_made.emit()
@@ -350,6 +357,7 @@ class StimPage(QtWidgets.QWidget):
                 ignored = QtWidgets.QSizePolicy.Policy.Preferred if v is shown else QtWidgets.QSizePolicy.Policy.Ignored
                 v.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, ignored)
             self._draw()
+        self.timing.refresh(key)
 
     def _use(self, key: str) -> None:
         """Use this module, and show it to be set; or leave it out."""
@@ -382,7 +390,7 @@ class StimPage(QtWidgets.QWidget):
         """Called again and again; draws only after a change."""
         if seen(self):
             s = self.stim
-            now = repr((self.engine.state, sorted(s.armed), s.busy(), self.engine.cfg["stim"], self.engine.cfg["stim_lines"],
+            now = repr((self.engine.state, s.rate(), sorted(s.armed), s.busy(), self.engine.cfg["stim"], self.engine.cfg["stim_lines"],
                         [s.state(k) for k in self.keys if k in s.armed]))
             if now != self._shown:
                 self.refresh()
@@ -402,6 +410,8 @@ class StimPage(QtWidgets.QWidget):
             v.refresh()
         if self.generator.key:
             self.generator.refresh()
+        if self.shown in self.keys:
+            self.timing.refresh(self.shown)
         why = s.own_refused()
         self.new_btn.setVisible(not why)
         self.new_btn.setEnabled(not s.busy())

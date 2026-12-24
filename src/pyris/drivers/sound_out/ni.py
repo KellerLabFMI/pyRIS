@@ -106,7 +106,7 @@ class NiSoundOut(SoundOut):
         thread, self._thread = self._thread, None
         if thread is not None:
             thread.join(timeout=10)
-        task, self._task = self._task, None
+        task, self._task, self._problem = self._task, None, ""
         try:
             if task is not None:
                 task.close()
