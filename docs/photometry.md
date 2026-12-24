@@ -19,6 +19,10 @@ it. In addition it switches the lights and shows one trace for each.
 - **The copies are needed:** by them the program knows which light was on. If one shows no pulses for 2 s, the lights go off with a message.
 - **Laser power** is set by hand, or by pyRIS if the light names a laser from `devices/`. A power above the limit is refused.
 
+- **A laser behind a shutter,** such as the Cobolt 561, is slower than one that is switched directly. Measure how long after its output the light is full, and gone, and
+  enter both times (Settings, Lights). They are left out of each value, and a timing that is too short for the shutter is refused. Look up how often per second the
+  shutter may move all the time: most are not made for the 33 rounds per second of the start values.
+
 ## For another setup
 
 Copy `rigs/rig1-wf-optostim-photometry/rig.yaml`. Each light is one entry in `lights`: name, wavelength, output, channel of its copy, and whether it is the control.

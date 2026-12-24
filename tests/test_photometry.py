@@ -343,3 +343,42 @@ def test_from_file_reads_what_the_recorder_writes(tmp_path):
     for block in (13, 1_000_000):
         p = from_file(path, 0, [1, 2], 2.5, 2, block=block)
         assert np.allclose(p.volts, values.ravel())
+
+
+# ------------------------------------------------------------------ a light behind a shutter
+def test_a_shutter_needs_its_times_and_slows_the_lights_down():
+    cfg = copy.deepcopy(PHOTOMETRY)
+    cfg["lights"][1]["device"] = "cobolt-561"
+    with pytest.raises(ValueError, match="561 nm is switched by a shutter: measure and enter"):
+        check(cfg)
+    cfg["lights"][1].update(shutter_open_ms=12, shutter_close_ms=20)
+    with pytest.raises(ValueError, match="Light on: at least 17 ms"):
+        check(cfg)
+    cfg["photometry"]["on_ms"] = 20
+    with pytest.raises(ValueError, match="Dark gap: at least 25 ms"):
+        check(cfg)
+    cfg["photometry"]["gap_ms"] = 25
+    check(cfg)
+    cfg["lights"][1]["device"] = ""  # the same shutter before a laser that is set by hand
+    check(cfg)
+    cfg["photometry"]["gap_ms"] = 24
+    with pytest.raises(ValueError, match="Dark gap"):
+        check(cfg)
+
+
+def test_what_a_shutter_lets_through_is_not_taken_for_the_dark_value(run, tmp_path):
+    cfg = config(tmp_path)
+    cfg["lights"][1].update(shutter_open_ms=12, shutter_close_ms=20)
+    cfg["photometry"].update(on_ms=25, gap_ms=30)
+    e = run(cfg)
+    e.lights_on()
+    until(lambda: e.recordings)
+    assert not e.recordings[0]["problems"]
+    rows = list(csv.DictReader((tmp_path / "data" / "S1-T1_photometry.csv").open()))
+    assert np.allclose([float(r["dark_volts"]) for r in rows], 0.05, atol=1e-6)
+    for name, control in (("405 nm", True), ("561 nm", False)):
+        t, v = (np.array([float(r[k]) for r in rows if r["light"] == name]) for k in ("time_s", "volts"))
+        assert len(t) > 40 and np.sum(np.abs(v - e.lights.board.emission(control, t + 5.0)) > 0.02) <= 2
+    data = read_lvd(tmp_path / "data" / "S1-T1.lvd")[1]  # and it does come later than its signal
+    rise = np.flatnonzero(np.diff(data[:, 3]) > 1)[2] + 1
+    assert data[rise + 5, 1] < 0.1 < 1 < data[rise + 15, 1] and data[rise + 25 + 10, 1] > 1

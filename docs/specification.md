@@ -1092,6 +1092,8 @@ Lights in turn through one fibre, one detector: the 405 and 561 nm lasers of rig
 - **Separating** goes by the recorded copies of the light signals, as in the lab until now (`Laser405`, `Laser561`), not by the pattern. So the boards
   of the outputs and the inputs need no common clock, and a recording of LabVIEW can be separated as well (`from_file`). The value of a pulse is the
   mean of the detector without the first `settle_ms` and the last sample, minus the mean of the dark gap before it. Samples with two lights on are not used.
+- **Shutter**: a light that a shutter switches has `shutter_open_ms` and `shutter_close_ms`. They are left out at the start of its pulses and of every gap, and the
+  shortest times allowed grow with them. A device that is switched by a shutter (`cobolt-561`) is refused without them.
 - **Files**: `.lvd` and `.ach` as before, with `pyris.photometry.` lines (timing, lights, power); new is `<name>_photometry.csv`, one line for each pulse.
 - **ΔF/F in the window**: the trace divided by the straight-line fit of the control light to it over the time shown, baseline 1. Only for looking, not saved.
 - **Lights** go on only by the button and stay on between recordings, so that the seconds before a trigger have light too. They go off with Lights off, Stop

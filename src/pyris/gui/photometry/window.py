@@ -10,7 +10,7 @@ from labstyle import SIZE, plot_pen
 from ...drivers import choices, devices
 from ...engine import optics as om
 from ...engine.photometry.demultiplex import corrected
-from ...engine.photometry.settings import HIGHEST_V, shortest_ms
+from ...engine.photometry.settings import HIGHEST_V, least_ms
 from ...engine.playback import divide_by_median
 from .. import theme
 from ..auxrec import window as auxrec
@@ -23,13 +23,17 @@ def sections(cfg: dict) -> list[tuple]:
     lights = []
     for k, light in enumerate(cfg["lights"]):
         name = light["name"]
-        for key, value in (("device", ""), ("com_port", ""), ("max_power_mw", 50.0)):
+        for key, value in (("device", ""), ("com_port", ""), ("max_power_mw", 50.0), ("shutter_open_ms", 0.0), ("shutter_close_ms", 0.0)):
             light.setdefault(key, value)
         lights += [F(("lights", k, "output"), f"{name}: output to its modulation input"),
                    F(("lights", k, "channel"), f"{name}: channel of its recorded copy"),
                    F(("lights", k, "device"), f"{name}: laser whose power pyRIS sets", "choice", lasers),
                    F(("lights", k, "com_port"), f"{name}: COM port of this laser"),
-                   F(("lights", k, "max_power_mw"), f"{name}: highest power", "float", lo=0, hi=500, decimals=1, suffix=" mW")]
+                   F(("lights", k, "max_power_mw"), f"{name}: highest power", "float", lo=0, hi=500, decimals=1, suffix=" mW"),
+                   F(("lights", k, "shutter_open_ms"), f"{name}: opening time of its shutter", "float", lo=0, hi=1000, suffix=" ms",
+                     tip="Only if a shutter switches this light: from the edge of the output until the light is full"),
+                   F(("lights", k, "shutter_close_ms"), f"{name}: closing time of its shutter", "float", lo=0, hi=1000, suffix=" ms",
+                     tip="From the edge of the output until the light is gone")]
     general, (name, keys, note, fields) = auxrec.sections(cfg)
     # both boards on one page: they can only be changed together from simulated to real
     board = name, (*keys, "modulation"), note, [
@@ -70,9 +74,13 @@ class PhotometryWindow(auxrec.AuxRecWindow):
         g.body.addLayout(row)
         self.light_inputs = []
         cells = []
+        try:
+            least = least_ms(self.cfg, float(self.cfg["analog_in"]["sample_rate_hz"]))
+        except ValueError:  # a shutter that is not measured: the engine says so and refuses the lights
+            least = {"on_ms": 0.1, "gap_ms": 0.1}
         for key, words in (("on_ms", "Each light on"), ("gap_ms", "Dark after each")):
             box = QtWidgets.QDoubleSpinBox()
-            box.setRange(shortest_ms(self.cfg, float(self.cfg["analog_in"]["sample_rate_hz"])), 1000)
+            box.setRange(least[key], 1000)
             box.setSuffix(" ms")
             box.setValue(float(p[key]))
             box.valueChanged.connect(lambda v, key=key: self._timing(key, v))

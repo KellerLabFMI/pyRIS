@@ -8,7 +8,10 @@ from __future__ import annotations
 import copy
 import math
 
+from ... import drivers
 from ..auxrec import settings as auxrec
+from ..config import DEFAULTS
+from ..laser import shutter_ms
 
 PHOTOMETRY: dict = {
     **copy.deepcopy(auxrec.AUXREC),
@@ -22,7 +25,10 @@ PHOTOMETRY: dict = {
          "channel": "Laser405",  # the recorded copy of this output, one of the channels
          "device": "",  # a laser in devices/ whose power pyRIS sets. Empty: its power is set by hand
          "com_port": "",
-         "max_power_mw": 50.0},  # more is refused
+         "max_power_mw": 50.0,  # more is refused
+         # Only if a shutter in its beam switches it, not the light itself: from the edge of the output until the light is full, or gone.
+         # Measured at the setup. Needed for a `device` that is switched by a shutter (Cobolt 561).
+         "shutter_open_ms": 0.0, "shutter_close_ms": 0.0},
         {"name": "561 nm", "wavelength_nm": 561, "control": False, "output": "ao1", "channel": "Laser561", "device": "", "com_port": "",
          "max_power_mw": 50.0},
     ],
@@ -47,13 +53,42 @@ PHOTOMETRY: dict = {
         {"name": "Laser561", "input": "ai3", "values": "[0 5]", "key": "[off,on]", "description": "561 nm digital modulation command (excitation)"},
     ],
 }
-LIGHT = {"name": "", "wavelength_nm": 0, "control": False, "output": "", "channel": "", "device": "", "com_port": "", "max_power_mw": 50.0}
+LIGHT = {"shutter_open_ms": 0.0, "shutter_close_ms": 0.0, "name": "", "wavelength_nm": 0, "control": False, "output": "", "channel": "", "device": "", "com_port": "", "max_power_mw": 50.0}
 USED = 1  # sample that has to be left of each pulse and gap in the worst case, usually it is one more
 HIGHEST_V = 5.0  # what a digital modulation input takes
 
 
 def settle_samples(cfg: dict, rate: float) -> int:
     return max(1, math.ceil(float(cfg["photometry"]["settle_ms"]) * rate / 1000 - 1e-9))
+
+
+def laser_settings(light: dict) -> dict:
+    """The `laser` section for this light, as the drivers of lasers want it, with what its device says."""
+    laser = {**copy.deepcopy(DEFAULTS["laser"]), **{k: light.get(k, LIGHT[k]) for k in
+                                                   ("name", "com_port", "max_power_mw", "shutter_open_ms", "shutter_close_ms")}}
+    cfg = {"laser": laser, "hardware": {"laser": light.get("device")}}
+    drivers.apply(cfg, str(light.get("device") or ""))
+    return {**cfg["laser"], "name": light.get("name") or laser["name"]}
+
+
+def lags_ms(light: dict) -> tuple[float, float]:
+    """How long after its output the light is full, and gone. (0, 0) without a shutter; ValueError if one was not measured."""
+    laser = laser_settings(light)
+    if laser["shutter_open_ms"] or laser["shutter_close_ms"]:
+        laser["switched_by"] = "shutter"
+    return shutter_ms(laser)
+
+
+def lags(cfg: dict, rate: float) -> list[tuple[int, int]]:
+    """lags_ms of each light in samples."""
+    return [tuple(math.ceil(ms * rate / 1000 - 1e-9) for ms in lags_ms(light)) for light in cfg["lights"]]
+
+
+def least_ms(cfg: dict, rate: float) -> dict:
+    """Shortest time on and dark that every light can do."""
+    least, times = shortest_ms(cfg, rate), [lags_ms(light) for light in cfg["lights"]]
+    own = [laser_settings(light)["min_pulse_us"] / 1000 for light in cfg["lights"] if light.get("device")]
+    return {"on_ms": max(least + max(t[0] for t in times), *own, 0.0), "gap_ms": least + max(t[1] for t in times)}
 
 
 def shortest_ms(cfg: dict, rate: float) -> float:
@@ -96,7 +131,8 @@ def check(cfg: dict) -> None:
     if float(m["sample_rate_hz"]) <= 0 or float(p["settle_ms"]) < 0:
         raise ValueError("The sampling rate of the lights has to be above 0, and the time to settle not below 0.")
     rate = float(cfg["analog_in"]["sample_rate_hz"])
-    least = shortest_ms(cfg, rate)
+    least = least_ms(cfg, rate)
     for key, words in (("on_ms", "Light on"), ("gap_ms", "Dark gap")):
-        if float(p[key]) < least:
-            raise ValueError(f"{words}: at least {least:g} ms, so that the detector can settle and enough samples are left at {rate:g} Hz.")
+        if float(p[key]) < least[key]:
+            raise ValueError(f"{words}: at least {least[key]:g} ms, so that the lights can switch, the detector can settle and enough samples are "
+                             f"left at {rate:g} Hz.")

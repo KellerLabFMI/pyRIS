@@ -30,7 +30,7 @@ from ..savefile import write_text
 from ..shutdown import NotUsed
 from .demultiplex import Demultiplexer, Pulses, from_file
 from .lights import Lights
-from .settings import check, places, settle_samples
+from .settings import check, lags, places, settle_samples
 
 
 @commands(but=("traces", "clipped"))
@@ -142,7 +142,8 @@ class PhotometryEngine(AuxRecEngine):
             rate = self.rate
             check(self.cfg)
             detector, copies = places(self.cfg)
-            self._demux = Demultiplexer(detector, copies, float(self.cfg["photometry"]["threshold_v"]), settle_samples(self.cfg, rate))
+            self._demux = Demultiplexer(detector, copies, float(self.cfg["photometry"]["threshold_v"]), settle_samples(self.cfg, rate),
+                                        lags(self.cfg, rate))
             self._seen = [deque() for _ in copies]
             self._last = [0] * len(copies)
             self._clipped_at = -np.inf
@@ -215,7 +216,8 @@ class PhotometryEngine(AuxRecEngine):
         if f.switched_later:
             f.problems.append("the lights were switched during the recording")
         used = {**self.cfg, "photometry": f.photometry}
-        pulses = from_file(folder / f"{f.base}.lvd", *places(used), float(f.photometry["threshold_v"]), settle_samples(used, f.rate))
+        pulses = from_file(folder / f"{f.base}.lvd", *places(used), float(f.photometry["threshold_v"]), settle_samples(used, f.rate),
+                           lags(used, f.rate))
         if not len(pulses):
             return f.lit
         path = folder / f"{f.base}_photometry.csv"

@@ -6,13 +6,11 @@ emission switched off whenever the lights are off.
 
 from __future__ import annotations
 
-import copy
 import threading
 
 from ... import drivers
-from ..config import DEFAULTS
 from .pattern import Pattern
-from .settings import LIGHT, check
+from .settings import LIGHT, check, laser_settings
 
 
 class Lights:
@@ -35,9 +33,7 @@ class Lights:
 
     def _laser_cfg(self, light: dict) -> dict:
         """As the drivers of lasers want it."""
-        laser = {**copy.deepcopy(DEFAULTS["laser"]), "name": light["name"], "com_port": light["com_port"],
-                 "max_power_mw": float(light["max_power_mw"])}
-        return {"laser": laser, "hardware": {"laser": light["device"]}, "_simulate": self.simulated}
+        return {"laser": laser_settings(light), "hardware": {"laser": light["device"]}, "_simulate": self.simulated}
 
     def open(self) -> str:
         """All of them or none. Everything is dark afterwards."""
@@ -101,7 +97,8 @@ class Lights:
             for k, light in enumerate(self.entries()):
                 here = f"photometry.light{k}"
                 said.update({here: light["name"], f"{here}.channel": light["channel"], f"{here}.wavelength_nm": light["wavelength_nm"],
-                             f"{here}.control": int(bool(light["control"])), f"{here}.power_mw": powers.get(light["name"], "set by hand")})
+                             f"{here}.control": int(bool(light["control"])), f"{here}.shutter_open_ms": light["shutter_open_ms"],
+                             f"{here}.shutter_close_ms": light["shutter_close_ms"], f"{here}.power_mw": powers.get(light["name"], "set by hand")})
             return said
 
     def check(self) -> None:

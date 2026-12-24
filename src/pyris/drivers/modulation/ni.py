@@ -25,6 +25,8 @@ class NiModulation(Modulation):
         Wire("modulation.device", "Name in NI MAX", "board"),
         Wire("lights.*.output", "Modulation input of the light", "ao"),
         Wire("lights.*.com_port", "COM port of the laser", "com", needed=_several_lasers, hint="Only for a laser whose power pyRIS sets"),
+        Wire("lights.*.shutter_open_ms", "Opening time of its shutter (ms)", "number", needed=False, hint="Only for a light that a shutter switches"),
+        Wire("lights.*.shutter_close_ms", "Closing time of its shutter (ms)", "number", needed=False, hint="Only for a light that a shutter switches"),
     )
     task = None
     found = False
