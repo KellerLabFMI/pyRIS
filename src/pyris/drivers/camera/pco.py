@@ -110,9 +110,23 @@ class PcoCamera(Camera):
                 self.cam.configureHWIO_1_exposureTrigger(True, "rising edge")
             except Exception:
                 pass  # CHECK on the rig: older firmware may not offer HWIO configuration
-        if mode == "internal":
-            # free running: delay sets the frame period when exposure is shorter than readout
-            pass
+        self.period_s = self._set_period(1.0 / self.fps) if mode == "internal" else None
+
+    def _set_period(self, wanted_s: float) -> float:
+        """Free running (auto sequence): the camera starts the next frame as soon as it can, after a delay that is set
+        here so that the planned rate comes out. Returns the period that the camera says it has.
+        CHECK on the rig: that it is the one between two edges of the exposure output."""
+        def period():
+            return float(self.cam.sdk.get_coc_runtime()["coc runtime"])
+        delay = max(0.0, wanted_s - self.exposure_s)  # a part of it can vanish in the readout, so what it gives is looked at
+        for _ in range(4):
+            self.cam.delay_time = delay
+            self.cam.sdk.arm_camera()
+            missing = wanted_s - period()
+            if abs(missing) < 2e-6 or delay + missing <= 0:
+                break
+            delay += missing
+        return period()
 
     def start(self) -> None:
         self._last_counter = None

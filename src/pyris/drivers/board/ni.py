@@ -10,6 +10,9 @@
   - optional: one counter per camera counts the rising edges of the camera's exposure output
     (board.camera_exposure_in), sampled on the same clock, so every exposure gets a board tick
     and is matched to the trigger that started it (exposure_log.py)
+  - with a camera that runs at its own rate (board.frames_started_by: camera) the digital task is clocked by a counter
+    instead: each rising edge of the camera's exposure output makes it give as many ticks as a frame's LED pattern has
+    samples (NiBoard._hw_follow). The same way as the monitor flicker of the two-photon engine
 """
 
 from __future__ import annotations
@@ -182,6 +185,7 @@ class NiBoard(Board):
             if ao is not None:
                 do.start()  # waits for the AO sample clock
             master.start()
+            self.playing.set()
             while not self._stop.is_set():
                 generated = master.out_stream.total_samp_per_chan_generated
                 self.ticks_done = min(generated, total) if total is not None else generated
@@ -204,3 +208,90 @@ class NiBoard(Board):
                 except Exception:
                     pass
                 task.close()
+
+    def _hw_follow(self, gen) -> None:
+        """No software is between an exposure and its light: the counter starts by itself at each edge of the exposure
+        output, and the digital task takes its next samples from the buffer at the counter's ticks. This loop only
+        fills the buffer and looks at what has happened.
+
+        CHECK on the rig with an oscilloscope: the first sample one tick after the edge (ExposureClocked.FIRST), and
+        that the lines keep their state between the bursts and when the task starts."""
+        nidaqmx = self.nidaqmx
+        from nidaqmx.constants import AcquisitionType, Edge, LineGrouping, RegenerationMode
+        from nidaqmx.stream_writers import DigitalSingleChannelWriter
+
+        b = self.cfg["board"]
+        exposure = f"/{self.dev}/{exposure_inputs(self.cfg)[gen.follows]}"
+        ctr_names = list(b.get("exposure_counters") or [])
+        if len(ctr_names) < 2:
+            raise RuntimeError("Two counters are needed to follow a camera (board.exposure_counters).")
+        n, tick = gen.burst_ticks, 1.0 / self.rate
+        per_chunk = max(1, int(float(b["chunk_s"]) * self.rate / gen.period_ticks))
+        buf = n * max(4 * per_chunk, int(float(b["buffer_s"]) * self.rate / gen.period_ticks))
+        self._hw_static(gen.waiting_word(), self.park)
+        self._stop.wait(gen.lines.shutter_preroll_s())
+        tasks = []
+
+        def task(name):
+            tasks.append(nidaqmx.Task(name))
+            return tasks[-1]
+        try:
+            # the time of each exposure: its edge takes the count of the board's own 100 kHz clock
+            times = task("pyris_exposures")
+            ch = times.ci_channels.add_ci_count_edges_chan(f"{self.dev}/{ctr_names[1]}", edge=Edge.RISING, initial_count=0)
+            ch.ci_count_edges_term = f"/{self.dev}/100kHzTimebase"
+            times.timing.cfg_samp_clk_timing(1000.0, source=exposure, sample_mode=AcquisitionType.CONTINUOUS,
+                                             samps_per_chan=10000)
+            # the clock of the LED patterns: n ticks for each edge
+            clock = task("pyris_burst")
+            ch = clock.co_channels.add_co_pulse_chan_time(f"{self.dev}/{ctr_names[0]}", initial_delay=tick,
+                                                          low_time=tick / 2, high_time=tick / 2)
+            ch.co_enable_initial_delay_on_retrigger = True
+            clock.timing.cfg_implicit_timing(sample_mode=AcquisitionType.FINITE, samps_per_chan=n)
+            clock.triggers.start_trigger.cfg_dig_edge_start_trig(exposure)
+            clock.triggers.start_trigger.retriggerable = True
+
+            do = task("pyris_do")
+            do.do_channels.add_do_chan(f"{self.dev}/port0", line_grouping=LineGrouping.CHAN_FOR_ALL_LINES)
+            do.timing.cfg_samp_clk_timing(self.rate, source=f"/{self.dev}/{ctr_names[0].capitalize()}InternalOutput",
+                                          sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=buf)
+            do.out_stream.regen_mode = RegenerationMode.DONT_ALLOW_REGENERATION
+            do.out_stream.output_buf_size = buf
+            dw = DigitalSingleChannelWriter(do.out_stream, auto_start=False)
+
+            written = 0
+
+            def write(k):
+                nonlocal written
+                dw.write_many_sample_port_uint32(np.ascontiguousarray(gen.bursts(written, k), dtype=np.uint32), timeout=10.0)
+                written += k
+
+            write(buf // n)
+            do.start()
+            times.start()
+            clock.start()  # last: the first exposure finds the lines ready
+            self.playing.set()
+            behind = 0
+            while not self._stop.is_set():
+                got = times.in_stream.avail_samp_per_chan
+                counts = times.read(number_of_samples_per_channel=got) if got else []
+                played = int(do.out_stream.total_samp_per_chan_generated)
+                self._follow(gen, [round(c * self.rate / 1e5) for c in counts], played // n)
+                if gen.total_ticks is not None and played >= gen.total_ticks:
+                    break
+                # as many patterns as exposures, or the channels would no longer be known
+                behind = behind + 1 if self._follower.bursts != -(-played // n) else 0
+                if behind > 50:
+                    raise RuntimeError(f"{self._follower.bursts} exposures came in, but {-(-played // n)} LED patterns were "
+                                       "played: the counters do not agree about the exposure output")
+                if do.out_stream.space_avail >= per_chunk * n:
+                    write(per_chunk)
+                else:
+                    self._stop.wait(0.01)
+        finally:
+            for t in reversed(tasks):
+                try:
+                    t.stop()
+                except Exception:
+                    pass
+                t.close()

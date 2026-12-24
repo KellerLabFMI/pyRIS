@@ -15,9 +15,9 @@ from itertools import zip_longest
 
 import numpy as np
 
-from .config import has_opto
+from .config import camera_timed, has_opto
 from .opto import PulseTable
-from .timing import Schedule
+from .timing import Schedule, rest_ticks
 
 
 def line_bit(line: str) -> int | None:
@@ -98,7 +98,7 @@ class OutputLines:
     def _from_config(cls, cfg: dict) -> "OutputLines":
         b = cfg["board"]
         return cls(
-            camera_trigger=[line_bit(x) if c.get("installed", True) else None
+            camera_trigger=[line_bit(x) if c.get("installed", True) and not camera_timed(cfg) else None
                             for c, x in zip_longest(cfg["cameras"], b["camera_trigger_lines"][:len(cfg["cameras"])],
                                                     fillvalue="")],
             led=[line_bit(x["do_line"]) for x in cfg["leds"]],
@@ -115,14 +115,18 @@ class Generator:
 
     Tick 0 is the start of the board task; the first camera trigger is at `preroll`.
     n_cycles=None plays forever (live view). Analog rows: galvo x, galvo y[, laser power].
+    until_stopped: a recording whose end the camera decides, because it runs at its own rate (n_cycles is None).
     """
+
+    follows: int | None = None  # number of the camera whose exposures clock the samples (ExposureClocked)
+    camera_waits = False  # the camera starts only when this is playing, and not the other way round
 
     def __init__(self, schedule: Schedule, lines: OutputLines, n_cycles: int | None,
                  table: PulseTable | None = None, park_v=(0.0, 0.0), preroll_s: float = 0.02,
                  tail_s: float = 0.02, leds_enabled: bool = True, blank_laser_during_led: bool = False,
                  power_analog: dict | None = None, laser_static_on: bool = False, active_signal: bool = False,
                  manual_shutters_open=(), recording_signal: bool = False, cycles_per_file: int | None = None,
-                 file_gap_s: float = 0.01):
+                 file_gap_s: float = 0.01, until_stopped: bool = False):
         self.s = schedule
         # auto shutters: open for the whole run (the preroll covers their opening time);
         # manual shutters: as set by the user, may be changed while the run plays
@@ -137,7 +141,7 @@ class Generator:
         rate = schedule.sample_rate_hz
         self.preroll = int(round(preroll_s * rate))
         self.active_signal = active_signal
-        self.recording_signal = recording_signal and n_cycles is not None
+        self.recording_signal = recording_signal and (n_cycles is not None or until_stopped)
         self.file_ticks = int(cycles_per_file or n_cycles or 1) * schedule.cycle_ticks
         # low before the next file: at least one tick, never more than half a file
         self.file_gap = min(max(1, int(round(file_gap_s * rate))), max(1, self.file_ticks // 2))
@@ -224,9 +228,13 @@ class Generator:
 
         if self.recording_signal and self.lines.recording is not None:
             # up with the first trigger of every file, down shortly before the next file or at the very end
-            rec = (t >= 0) & (t < self.active_end)
-            left = self.n_cycles * s.cycle_ticks - (t - t % self.file_ticks)  # from the start of this file
-            rec &= (left <= self.file_ticks) | (t % self.file_ticks < self.file_ticks - self.file_gap)
+            rec = t >= 0
+            before_gap = t % self.file_ticks < self.file_ticks - self.file_gap
+            if self.n_cycles is not None:
+                rec &= t < self.active_end
+                left = self.n_cycles * s.cycle_ticks - (t - t % self.file_ticks)  # from the start of this file
+                before_gap |= left <= self.file_ticks
+            rec &= before_gap
             do |= rec.astype(np.uint32) << np.uint32(self.lines.recording)
 
         # Laser TTL and galvo from the pulse table (ticks counted from the first trigger).
@@ -272,6 +280,54 @@ class Generator:
         return do, ao
 
 
+class ExposureClocked(Generator):
+    """For a camera that runs at its own rate: the samples are played in bursts, one for each exposure of the camera.
+
+    The rising edge of the camera's exposure output starts a burst: `burst_ticks` samples at the board's sample rate.
+    After it the lines hold the last sample until the next exposure. Burst k holds the samples that the Generator has
+    for the k-th frame of the camera, so the LEDs go from channel to channel with the exposures, and nothing drifts,
+    however exact the camera's clock is. Digital lines only: laser and galvos stay off (see engine.py)."""
+
+    FIRST = 1  # the first sample is out one tick after the edge
+
+    def __init__(self, schedule: Schedule, lines: OutputLines, n_cycles: int | None, camera: int, **kw):
+        super().__init__(schedule, lines, n_cycles, **kw)
+        self.follows = int(camera)
+        self.camera_waits = True
+        self.starts = [c["trigger"] for c in schedule.cameras]
+        self.period_ticks = float(schedule.cycle_ticks / len(self.starts))  # the engine enters what the camera says
+        planned = schedule.cycle_ticks // len(self.starts)
+        self.burst_ticks = planned - rest_ticks(schedule.sample_rate_hz, planned)
+        if any(sum(b - a for a, b in w) < schedule.cycle_ticks for w in schedule.led_windows.values()):
+            self.burst_ticks = max(self.burst_ticks, schedule.exposure_ticks)  # up to the LED's falling edge
+        # the drop before the next file must reach into the last burst of the file
+        self.file_gap = max(self.file_gap, planned - self.burst_ticks + 2)
+
+    @property
+    def n_bursts(self) -> int | None:
+        return None if self.n_cycles is None else self.n_cycles * len(self.starts)
+
+    @property
+    def total_ticks(self) -> int | None:
+        return None if self.n_cycles is None else self.n_bursts * self.burst_ticks
+
+    def burst(self, k: int) -> np.ndarray:
+        """Digital samples of the k-th exposure (from 0)."""
+        cycle, j = divmod(k, len(self.starts))
+        return self.chunk(self.preroll + cycle * self.s.cycle_ticks + self.starts[j] + self.FIRST, self.burst_ticks)[0]
+
+    def bursts(self, first: int, n: int) -> np.ndarray:
+        return np.concatenate([self.burst(k) for k in range(first, first + n)])
+
+    def waiting_word(self) -> int:
+        """Lines before the first exposure: shutters are open, and an LED that is never switched is on already."""
+        word = self.auto_shutter_word | self.manual_shutter_word
+        for led, wins in self.s.led_windows.items():
+            if self.leds_enabled and self.lines.led[led] is not None and sum(b - a for a, b in wins) >= self.s.cycle_ticks:
+                word |= 1 << self.lines.led[led]
+        return word
+
+
 def pulse_generator(cfg: dict, lines: OutputLines, seconds: float, galvo_v=None, power_mw: float = 0.0,
                     power_analog: dict | None = None) -> Generator:
     """One laser pulse timed by the board, without cameras: the galvos go to galvo_v, then the laser opens."""
@@ -292,6 +348,7 @@ class SineGenerator:
     An axis that is not tested waits at the centre."""
 
     total_ticks = None
+    follows, camera_waits = None, False
     preroll = 0
     manual_shutter_word = 0  # part of word
 

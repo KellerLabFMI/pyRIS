@@ -165,6 +165,32 @@ exact rate played.
 ROI: drawn in sensor pixels, then grown to the pco steps (x step 4, y step 2, times binning) and kept
 symmetric about the sensor middle (dual readout on Camera Link). Binning does not shorten the readout.
 
+### Cameras without a trigger input (`board.frames_started_by: camera`)
+
+Everywhere except on rig1-wf-2c the cameras have no trigger cable and run at their own rate (told on 24 December 2026).
+Two clocks that are not the same cannot be kept together by a plan, so here the camera starts each frame and the board follows
+it. It is the exception to "the board is the only clock": the light within a frame is still timed by the board, in hardware.
+
+- Each rising edge of the camera's exposure output (`board.camera_exposure_in`, a PFI input) starts a counter that gives as many
+  ticks as the LED pattern of one frame has samples. They clock the digital lines; between two bursts the lines hold their state.
+  No software is between an exposure and its light. Burst k has the pattern of the k-th frame (`waveforms.ExposureClocked`), so
+  LEDs that take turns do so from exposure to exposure. A pattern ends at least 0.1 ms and 1 % of the period before the next exposure is due.
+- The board gets ready first, then the camera starts (`Engine._start_run`): exposure 0 meets the pattern of channel 0.
+- A second counter notes the time of every exposure on the board's 100 kHz clock. `exposure_log.ExposureFollower` says from it which
+  LED each exposure of the camera had. An exposure that the board did not see is dark: its frame is left out and a blank one stands
+  in its place. After it the LEDs are one frame late, and the log says so: the channels do not swap. The same for frames lost on the
+  way (the image counter of the camera, which starts at 1) and for a pulse before the camera runs.
+- The last column of the frames csv, `exposure_tick`, is the start of the exposure on the board's clock. The frame rate in the .wii is
+  the one that the camera says it has; the planned, the told and the measured period are in `_acq.json` (`board.camera_period_s`).
+- The run ends with an error if the camera is faster than the patterns, if patterns and exposures do not agree in number, or if frames
+  come but no exposure signal does (then no LED was on).
+- pco: auto sequence; the delay is set until the camera's own frame period is the planned one. Prime 95B: it cannot wait between
+  frames, so its exposure fills the rest of the period, which does not change the light.
+- One LED that stays on (simultaneous, continuous) also works without the exposure output. The time of a frame on the board's clock is
+  then not known, and the drop of the recording trigger between two files is only as exact as the two clocks agree.
+- Refused, with the reason: sequential (its LED must be on before the exposure starts), two cameras, a switched LED without the exposure
+  output, opto stimulation and galvo calibration (timed by the board's triggers).
+
 ## 4. Files
 
 See the README table. The `.wid` layout was checked on the existing recordings in
@@ -444,6 +470,9 @@ after a restart because devices are opened at start.
     PyVCAM reports while it waits for a trigger (`drivers/camera/photometrics.py`).
 13. pco.panda: its name as the camera gives it, trigger delay, shortest time between triggers for small regions.
 14. NI boards on USB: that `do_max_rate` is given, and that streaming on four of them at once has no underflow.
+15. Cameras that run at their own rate, with an oscilloscope on the exposure output and the LED line: the LED goes on after the readout and
+    off before the exposure of the first row ends; it keeps its state between the bursts and at the start; no pulse comes out of the camera
+    before its first exposure; the first image has the number 1; the frame period that the pco says is the one on the oscilloscope.
 
 ## Live view during a recording, and playback
 

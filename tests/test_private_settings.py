@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -14,8 +15,20 @@ from pyris.engine.config import REPO_ROOT, load_config, read_rig
 from pyris.gui.profile_dialog import ProfileDialog
 from pyris.gui.settings_page import SettingsPage
 
-RIG = "rig1-wf-2c"  # ready, so it may use its hardware
+RIG = "rig1-wf-2c"
 PATH = REPO_ROOT / "rigs" / RIG / "rig.yaml"
+
+
+# The program with RIG ready for its hardware, whatever its file says at present
+READY = f"""
+import sys
+from dataclasses import replace
+from pyris import main, rigs
+known = rigs.rigs()
+known[{RIG!r}] = replace(known[{RIG!r}], ready=True)
+rigs.rigs = lambda: known
+sys.exit(main.main(sys.argv[1:]))
+"""
 
 
 @pytest.fixture(scope="module")
@@ -67,6 +80,7 @@ def test_saved_settings_and_profiles_do_not_hide_the_folder_of_the_lab(private_s
 
 def test_missing_private_settings_are_said_and_stop_the_hardware(app, private_settings):
     known = rigs.rigs()
+    known[RIG] = replace(known[RIG], ready=True)  # so it may use its hardware
     assert all("LAB_CONFIG" in r.missing for r in known.values())
     d = ProfileDialog(PATH, rigs=known.values(), simulate=False)
     assert not d.open_btn.isEnabled() and str(private_settings) in d.private.text() and not d.private.isHidden()
@@ -74,8 +88,7 @@ def test_missing_private_settings_are_said_and_stop_the_hardware(app, private_se
     d.sim_box.click()
     assert d.open_btn.isEnabled() and d.simulate
     d.deleteLater()
-    start = subprocess.run([sys.executable, "-m", "pyris.main", "--rig", RIG, "--profile", ""], capture_output=True, text=True,
-                           timeout=60)
+    start = subprocess.run([sys.executable, "-c", READY, "--rig", RIG, "--profile", ""], capture_output=True, text=True, timeout=60)
     assert start.returncode == 2 and config.LAB_REPO in start.stderr
 
 
