@@ -78,12 +78,9 @@ work plan. `uv run pytest` runs the tests.
 
 ## Licence
 
-Copyright (C) 2026 Keller Lab, FMI. pyRIS is free software: all of it, every file in this repository, is distributed under the GNU General
-Public License, version 3 or later ([LICENSE](LICENSE)), without any warranty. What keeps its own licence within it:
+Copyright (C) 2026 Keller Lab, FMI. All of pyRIS is free software under the GNU General Public License, version 3 or later
+([LICENSE](LICENSE)), without any warranty. Versions up to pull request 117 (December 2026) were published under the MIT licence.
 
-- **Code from before:** everything that was in `master` until pull request 117 (December 2026) was published under the MIT licence and stays under
-  it ([LICENSES/MIT.txt](LICENSES/MIT.txt)). Those versions can still be taken and used under the MIT licence; what came later cannot.
-- **Parts of other projects:** the fonts Source Sans 3 and JetBrains Mono (SIL Open Font License 1.1) and the icons of Phosphor (MIT) in
-  `labstyle/`, with their licences beside them. A file with code from elsewhere names its source, copyright and licence at its top.
-
-PySide6 (LGPL v3) and the drivers of the devices are not part of this repository.
+Parts of other projects keep their own licence: in `labstyle/` the fonts Source Sans 3 and JetBrains Mono (SIL Open Font License 1.1) and the icons
+of Phosphor (MIT), with their licences beside them. A file with code from elsewhere names its source, copyright and licence at its top. PySide6
+(LGPL v3) and the drivers of the devices are not part of this repository.
