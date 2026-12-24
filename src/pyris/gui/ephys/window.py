@@ -17,12 +17,13 @@ from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN
 from ...engine.config import START_OUT
 from ...engine.ephys.engine import ARMED
-from ...engine.ephys.settings import check, kind
+from ...engine.ephys.settings import LOWEST_MS, check, kind
 from ...engine.files import SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen
+from ..live_view import NoView
 from ..log_panel import LogPanel
 from ..manipulator_panel import ManipulatorPanel
 from ..recording_list import RecordingsPanel
@@ -32,7 +33,7 @@ from .cell_panel import CellPanel
 from .channels_page import ChannelsPage
 from .electrode_panel import ElectrodePanel
 from .fields import Fields, Item
-from .lists import DetectorList, RuleList
+from .lists import ACCEPTABLE, DetectorList, RuleList
 from .protocol_view import ProtocolView
 from .sites_view import SitesView
 from .starter import ask_to_end, called
@@ -54,6 +55,9 @@ def sections(cfg: dict) -> list[tuple]:
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         *(_patch_sections() if kind(cfg) == "patch" else _electrode_sections(cfg)),
+        ("Closed loop", ("closed_loop",), "The same field is on the page Electrophysiology, beside the rules.", [
+            F(("closed_loop", "latency_ms"), "Acceptable delay", "float", lo=0.01, hi=1000, decimals=2, suffix=" ms",
+              tip=f"{ACCEPTABLE}. The shortest possible is {LOWEST_MS:g} ms")]),
         _manipulator_section(),
         *([("Pulse outputs", ("pulse_outputs",), RESTART, [
             F(("pulse_outputs", k, key), words, tip=tip) for k in range(len(cfg["pulse_outputs"])) for key, words, tip in (
@@ -72,7 +76,7 @@ def _patch_sections() -> list[tuple]:
             F(("patch", "terminal"), "Wiring of the inputs", "choice",
               [("DIFF", "Differential"), ("RSE", "Against ground (RSE)"), ("NRSE", "Against AI SENSE (NRSE)"), ("DEFAULT", "Default of the board")]),
             F(("patch", "block_ms"), "Read at once", "float", lo=0.5, hi=1000, decimals=1, suffix=" ms",
-              tip="The closed loop answers later by up to this time. Shorter blocks need more of the computer"),
+              tip="While the closed loop is on, less is read at once: see its acceptable delay"),
             F(("patch", "buffer_s"), "Memory of the driver", "float", lo=1, hi=600, decimals=0, suffix=" s"),
             F(("patch", "start_line"), START_OUT, tip="For example port0/line0. High while a recording runs that was started here. Empty: none")]),
         ("Amplifier", ("hardware", "amplifier", "command"), RESTART, [
@@ -120,7 +124,7 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
             F(("electrodes", "dsp_hz"), "Offset filter of the headstage", "float", lo=0, hi=10000, decimals=4, suffix=" Hz",
               tip="It takes out what is slower than this. 0: off. All three get the nearest value that the headstage can"),
             F(("electrodes", "block_ms"), "Read at once", "float", lo=0.5, hi=1000, decimals=1, suffix=" ms",
-              tip="The closed loop answers later by up to this time. Shorter blocks need more of the computer"),
+              tip="While the closed loop is on, less is read at once: see its acceptable delay"),
             F(("electrodes", "impedance_hz"), "Impedances are measured at", "float", lo=20, hi=5000, decimals=0, suffix=" Hz"),
             F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board only. Empty: where Open Ephys has put them")]),
         ("Stimulator", ("stimulator",), RESTART, [
@@ -203,6 +207,7 @@ class EphysWindow(BaseWindow):
         right.addWidget(self.signals, 5)
         right.addWidget(self.answers, 3)
         row.addLayout(right, 1)
+        self.live_view.cover = NoView(page, (self.signals, self.answers))
         self.log = LogPanel(engine)
         self.stim_views, self.tip, self.stim = {}, None, None
         if engine.stim.keys():
@@ -211,7 +216,7 @@ class EphysWindow(BaseWindow):
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
         for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.log,
-                  SettingsPage(engine, sections=sections(self.cfg), check=check)):
+                  SettingsPage(engine, sections=sections(self.cfg), check=check, on_applied=self._applied)):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -369,6 +374,12 @@ class EphysWindow(BaseWindow):
             self.rules.fill(max(0, self.rules.at))
         return True
 
+    def _applied(self, changed: set) -> None:
+        """On the page Settings, for something that needs no restart."""
+        if "closed_loop" in changed:
+            self._change({"closed_loop": self.cfg["closed_loop"]})
+            self.rules.show_acceptable()
+
     def _own_folder(self) -> str:
         """The folder of this source alone, empty without one."""
         return str(self.cfg["save_folders"].get(self.engine.source) or "").strip()
@@ -458,6 +469,7 @@ class EphysWindow(BaseWindow):
             if not e.device_error:
                 self._listen()
         busy = state in ("live", "recording")
+        e.drawing.look(state == "recording", e.now.get("loop", {}))
         self.listen_btn.setEnabled(state == "idle" and not e.measuring)
         self.listen_btn.setText("Connect" if e.device_error else "Listen")
         self.rec_btn.setEnabled(state == "live" or e.alone)
@@ -487,6 +499,8 @@ class EphysWindow(BaseWindow):
         self.rec_name.set(name, () if number is None else (number,))
         self.counter.setText(saved)
         self._show_clock(seconds if state == "recording" else 0)
+        longest = float(self.cfg["recorder"]["longest_s"]) if e.alone else 0
+        self.live_view.instead(state == "recording", min(1.0, seconds / longest) if longest else self.host.done_share() if self.host else None, saved)
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
             if self.stim and seen(self.stim):
@@ -527,7 +541,7 @@ class EphysWindow(BaseWindow):
         if not self.here:
             high = bool(self.engine.now.get("trigger"))
             self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
-        if seen(self.main_page):
+        if seen(self.main_page) and self.live_view.due("signals"):
             self.signals.draw()
             self.answers.draw()
 

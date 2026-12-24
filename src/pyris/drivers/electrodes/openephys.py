@@ -15,6 +15,8 @@ compared register by register with the plugin's code against an imitation of the
   - the same signal recorded with Open Ephys and with pyRIS, electrodes and analog inputs
   - after Stop and Listen again, and after the program was ended in the Task Manager, the board can be opened
   - the USB cable pulled out while listening: an error, not a program that stands still
+  - the closed loop, with a rule in the list: the board then sends at least USB_LEAST at once instead of USB_BLOCK. Does its driver take that, does
+    nothing get lost in an hour, and how late is a pulse that comes back to a digital input
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import time
 
 import numpy as np
 
+from ...engine.ephys.settings import at_once
 from .. import oni
 from ..counted import CountedBoard
 from ..rhd2000 import CHIPS, MISO_A, Registers
@@ -36,7 +39,8 @@ MODE, MAX_STEP, DELAY, BANK, LENGTH, LOOP, SOURCE, STREAMS, FAST_SETTLE, DIGITAL
 COMMANDS = 0x4000  # the lists of commands, 1024 for each of 16 banks, in each of 3 slots
 CONTINUOUS = 1 << 1  # of MODE. DSP settle, comparators at the digital outputs and the LEDs are the next bits, all off
 MAGIC = 0xC691199927021942
-USB_BLOCK = 24 * 1024
+USB_BLOCK, USB_LEAST = 24 * 1024, 1024  # bytes that it sends at once: as the plugin sets it, 5 ms or more; a packet of USB 3
+FRAME_HEAD = 16  # bytes before each sample there
 HEADSTAGES = ("A1", "A2", "B1", "B2", "C1", "C2", "D1", "D2")
 SECOND = 8  # added to the source for the second half of a chip with 64 electrodes
 OFFSET = 32768
@@ -216,22 +220,35 @@ class OpenEphys(CountedBoard):
         return ADC_BIT if channel["units"] == "V" else float(np.float32(0.195))
 
     # ------------------------------------------------------------------ samples
+    def _usb_block(self) -> int:
+        """A sample waits until so many bytes are there. More than what is read at once would only make it late."""
+        if not self.cfg["closed_loop"]["rules"]:
+            return USB_BLOCK
+        size = at_once(self.cfg, self.rate) * (FRAME_HEAD + self._size())
+        return min(USB_BLOCK, max(1, -(-size // USB_LEAST)) * USB_LEAST)
+
     def start(self) -> None:
+        size = self._usb_block()
+        self.sends = size // (FRAME_HEAD + self._size())
+        self.board.set_option(oni.BLOCK_READ, size)
         self.board.write(RHYTHM, DAC, 0)
         self._bank(1)
         self._run(True)
         self.begin(first=0)
 
+    def _size(self) -> int:
+        """Bytes of a sample."""
+        return 8 + 2 * (4 + 2 + 36 * len(self.streams) + 8 + 2)
+
     def _frames(self, n: int) -> tuple[np.ndarray, np.ndarray]:
         """(number of each sample, its words [n x words]): answers of the chips, electrodes, analog and digital inputs."""
-        size = 8 + 2 * (4 + 2 + 36 * len(self.streams) + 8 + 2)
-        raw = self.board.frames(RHYTHM, n, size)[:, 8:]  # without the clock of ONI
+        raw = self.board.frames(RHYTHM, n, self._size())[:, 8:]  # without the clock of ONI
         if not (raw[:, :8].copy().view("<u8") == MAGIC).all():
             raise RuntimeError("What the board sends cannot be read: a sample does not begin as it should.")
         return raw[:, 8:12].copy().view("<u4")[:, 0].astype(np.int64), raw[:, 12:].copy().view("<u2")
 
     def read(self) -> np.ndarray:
-        at, words = self._frames(self.block)
+        at, words = self._frames(self.due(self.now() - self._taken))
         chosen = words[:, self._columns]
         out = np.empty(chosen.shape, np.int16)
         out[:, :-1] = np.clip(chosen[:, :-1].astype(np.int32) - self._zero, -32767, 32767)  # as Open Ephys: never -32768

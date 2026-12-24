@@ -18,6 +18,7 @@ import numpy as np
 from ..savefile import write_text
 
 BIG = np.dtype(">f8")
+HEAD = 32  # bytes before the samples
 
 
 class LvdWriter:
@@ -47,7 +48,7 @@ class LvdWriter:
 
 def write_ach(path, cfg: dict, rate: float, stack_id: int | None, computer: str, extra: dict,
               vr: dict | None = None) -> None:
-    """extra: new lines, their names begin with pyris. vr: lines of the VR controller, with their names."""
+    """cfg: "channels" are those in the .lvd file, in its order. extra: new lines, their names begin with pyris. vr: lines of the VR controller, with their names."""
     a = cfg["analog_in"]
     lines = ["[main]"]
 
@@ -71,3 +72,21 @@ def write_ach(path, cfg: dict, rate: float, stack_id: int | None, computer: str,
 
 def _plain(value) -> str:
     return " ".join(str(value).replace('"', "'").split())
+
+
+def read_head(path) -> tuple[float, int]:
+    """(samples per second, number of channels). OSError or ValueError if it is no such file."""
+    head = np.fromfile(path, BIG, 4)
+    if len(head) < 4 or not (0 < head[0] < 1e7 and 1 <= head[1] <= 1000 and head[1] == int(head[1])):
+        raise ValueError(f"{Path(path).name} is not a recording of the auxiliary recorder")
+    return float(head[0]), int(head[1])
+
+
+def read_ach(path) -> dict[str, str]:
+    """All lines of the text file, by their names."""
+    out = {}
+    for line in Path(path).read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        name, sign, value = line.partition("=")
+        if sign:
+            out[name.strip()] = value.strip().strip('"')
+    return out

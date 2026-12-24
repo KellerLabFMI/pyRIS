@@ -3,7 +3,8 @@
 The auxiliary recorder of rig1-wf-2c, on the auxiliary computer. It has only run with simulated devices. The LabVIEW program AuxRec stays in use until
 this list is done.
 
-**Inputs** (from the `.ach` file of a recording that AuxRec made on this computer in autumn 2026, 10 kHz per channel)
+**Inputs** (from the `.ach` file of a recording that AuxRec made on this computer in autumn 2026, 10 kHz per channel;
+ai16 and ai19 as told on 24 December 2026)
 
 | Input of Dev1 | Signal | After the rewiring of [rig1-wf-2c](../rig1-wf-2c/TODO.md) |
 |---|---|---|
@@ -16,15 +17,18 @@ this list is done.
 | ai8 | 470_LED | copy of line2 of the imaging board |
 | ai9 | 565_LED | copy of line1 of the imaging board, no longer of the 561 nm laser |
 | ai13 | Sync_LED | the same |
+| ai16 | rTMS_stim | the same |
+| ai19 | hallEffect_sensor | the same |
 
 **To find out**
 
-- [ ] rTMS_stim, ECT_stim and hallEffect_sensor are named in GK_RIG01_2CX.ini, but not recorded in that file: on which inputs are they?
+- [ ] **ECT_stim: on which input is it?** It is named in GK_RIG01_2CX.ini, but was not recorded in that file. Then enter it on the page *Channels* or in `rig.yaml`
 - [ ] Is it wired like this today? Compare the cables with the table
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings. The page *Auxiliary recorder* is then open on this computer only, and
       the page *Imaging* only on the one of rig1-wf-2c
 - [ ] Model of the board Dev1
-- [ ] `terminal: RSE` for all inputs? The file does not say it. ai8, ai9 and ai13 have signals of their own, so ai0, ai1 and ai5 cannot be differential
+- [ ] `terminal: RSE` for all inputs? The file does not say it. ai8, ai9 and ai13 have signals of their own, so ai0, ai1 and ai5 cannot be differential.
+      hallEffect_sensor (ai19): with RSE its second wire must not be on ai27, but on the ground of the board
 - [ ] StimulusID: the key begins with 0 V for the direction 0, which cannot be told from no grating. Which volts does the present program send?
 - [ ] `current_stack_id_file` in the lab's private settings: the file that rig1-wf-2c writes, in a folder that both computers reach
 

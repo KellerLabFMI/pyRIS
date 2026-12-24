@@ -6,12 +6,14 @@ from pathlib import Path
 import h5py
 import numpy as np
 import pytest
+from test_recorded import found_of
 
 from pyris.engine.config import REPO_ROOT, load_config
 from pyris.engine.fiber import fiberfile, protocol as p
 from pyris.engine.fiber.engine import FiberEngine
 from pyris.engine.fiber.simulation import CENTRES
 from pyris.engine.fiber.traces import Roi
+from pyris.engine.recorded import everything
 
 
 @pytest.fixture
@@ -111,6 +113,14 @@ def test_protocol_is_recorded_with_everything(engine):
     phase = rows["on_tick"] % sched.cycle_ticks
     assert (phase >= sched.exposure_ticks + sched.readout_ticks).all()
     assert (phase + rows["off_tick"] - rows["on_tick"] < sched.cycle_ticks).all()
+    # and Playback finds all of it
+    found = found_of(Path(tif).stem, Path(tif).parent, engine.cfg["records_folder"])
+    fibers, = found.sources
+    assert (fibers.kind, fibers.count, fibers.samples, fibers.rate) == ("Fibers", means.shape[1], len(movie), 50) and np.allclose(fibers.data(), means)
+    assert [(r.name, len(r.on)) for r in found.stim] == [("Opto", len(rows))] and not found.problems
+    next(Path(engine.cfg["records_folder"]).rglob("*_stim.csv")).unlink()  # as from FiberQuest: the trials say when there was light
+    row, = everything(Path(tif).stem, [Path(tif).parent]).stim
+    assert np.allclose(row.on, np.array(trials["stim_frame"]) / 50) and np.allclose(row.off - row.on, np.array(trials["stim_frames"]) / 50)
 
 
 def test_no_light_when_the_laser_fails_in_a_protocol(engine):

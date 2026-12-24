@@ -60,8 +60,8 @@ def sections(cfg: dict) -> list[tuple]:
               tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                   "Recordings made before a change are then found only without these."),
             F(("ephys_folders",), EPHYS_FOLDERS,
-              tip="Where the ePhys program saves: its save folder, and its folder for events and settings, with ; between them. Playback then "
-                  "shows EEG, LFP and patch clamp in line with the images."),
+              tip="Where the ePhys program and the auxiliary recorder of other computers save: their save folders, and the folder of the ePhys program for "
+                  "events and settings, with ; between them. Playback then shows EEG, LFP, patch clamp and the auxiliary channels in line with the images."),
             F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             *(F(("hardware", k), NAMES[k], "choice", choices(k)) for k in kinds(cfg)),
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
@@ -73,7 +73,8 @@ def sections(cfg: dict) -> list[tuple]:
         ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days", "iris"), RESTART, [
             F(("mouse_folder",), "Folder of the mice on the server",
               tip="It has a folder for each user, and in it one for each mouse. The same for all setups. Empty: the places, ROIs and reference "
-                  "images of the mice stay on this computer."),
+                  "images of the mice stay on this computer. A path without drive or server, like data/mice_dummy_server, is a dummy on this "
+                  "computer."),
             F(("mouse_folder_local",), "Folder on this computer",
               tip="Everything is written here first and then copied to the server"),
             F(("mouse_folder_keep_days",), "Delete on this computer when not used for", "int", lo=1, hi=3650, suffix=" days",

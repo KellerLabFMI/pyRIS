@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import yaml
+from test_recorded import found_of
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -89,6 +90,7 @@ def test_time_series_in_several_files(engine):
         mean = np.mean([BinReader(m["files"]["ch525"]).frame(i) for i in range(m["frames_per_channel"])], axis=0)
         assert "regions" not in back and back["roi"] == (200, 114, 128, 66)  # without the flyback
         assert np.abs(back["images"]["ch525"][0].astype(float) - np.clip(mean[14:], 0, None)).max() < 1  # the reference
+        assert not found_of(m["base"], e_folder(e), about(e)).problems
     assert e.world[WORLD.index("shutter")] == 0
 
 

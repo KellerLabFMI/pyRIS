@@ -106,7 +106,7 @@ class EphysPage(QtWidgets.QWidget):
         super().__init__()
         self.win = win
         self.names: list[str] = []  # of the setups that are open here
-        self.guests: list = []  # and their windows
+        self.guests: list[EphysWindow] = []  # their windows
         self.refused: dict[str, str] = {}  # and of those that could not be opened, why
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)

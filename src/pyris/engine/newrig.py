@@ -20,7 +20,7 @@ import yaml
 
 from ..drivers import NONE, SIMULATED, catalogue
 from . import profiles, users
-from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, load_config, private_file, read_yaml
+from .config import LAB_KEYS, LAB_REPO, _merge, camera_timed, complete, defaults, installed_cameras, load_config, private_file, read_rig, read_yaml
 from .savefile import write_text
 
 MOST_LIGHTS = 2  # that the widefield engine can switch in turn
@@ -115,19 +115,30 @@ def asks_wavelength(device) -> bool:
     return device.entry.get("leds", {"center_nm": 0})["center_nm"] is None
 
 
-def add(cfg: dict, device, nm: int | None = None) -> None:
-    """An LED or a signal, with a name of its own. nm: wavelength of an LED whose file has none."""
+def new_entry(device, nm: int | None = None) -> tuple[str, dict]:
+    """(list of the rig file, the entry of an LED or a signal). nm: wavelength of an LED whose file has none."""
     place, entry = catalogue.entry(device)
     if asks_wavelength(device):
         if nm is None or not 300 <= nm <= 1100:
             raise ValueError("Enter a wavelength between 300 and 1100 nm.")
         entry.update(name=f"LED {nm}", suffix=f"led{nm}", center_nm=nm)
-    if device.kind == "led" and len(cfg[place]) >= MOST_LIGHTS:
-        raise ValueError(f"pyRIS can switch {MOST_LIGHTS} light sources.")
+    return place, entry
+
+
+def tell_apart(entry: dict, others: list) -> None:
+    """A name and a file suffix that none of the others has: "LED 470 2"."""
     for key in ("name", "suffix"):
-        taken, first, k = [e.get(key) for e in cfg[place]], entry.get(key), 2
+        taken, first, k = [e.get(key) for e in others], entry.get(key), 2
         while entry.get(key) and entry[key] in taken:
             entry[key], k = f"{first}{' ' if key == 'name' else '-'}{k}", k + 1
+
+
+def add(cfg: dict, device, nm: int | None = None) -> None:
+    """An LED or a signal, with a name of its own."""
+    place, entry = new_entry(device, nm)
+    if device.kind == "led" and len(cfg[place]) >= MOST_LIGHTS:
+        raise ValueError(f"pyRIS can switch {MOST_LIGHTS} light sources.")
+    tell_apart(entry, cfg[place])
     cfg[place].append(entry)
     complete(cfg)
     arrange(cfg)
@@ -175,6 +186,26 @@ def not_ready(cfg: dict) -> list[str]:
     """Why the hardware of this setup cannot be used yet, as far as it can be seen here."""
     out = [] if cfg.get("leds") or "leds" not in cfg else ["Light source: not chosen yet"]
     return out + catalogue.missing(cfg) + catalogue.problems(cfg)
+
+
+def refusal(cfg: dict) -> str:
+    """Why this setup must not open its hardware with these settings, or an empty text. A user can have chosen another device in Settings
+    than the one in the rig file, for which the wiring was entered and checked."""
+    if cfg.get("_simulate") or not cfg["rig"].get("made_in_pyris"):
+        return ""
+    open_ = not_ready(cfg)
+    return "" if not open_ else ("The devices of this setup cannot be used with these settings:\n- " + "\n- ".join(open_) +
+                                "\nStart it with simulated devices and enter this in Settings, or choose the other device again.")
+
+
+def not_checked(cfg: dict) -> list[str]:
+    """Devices of the user's settings that are not those of the rig file, for which somebody has checked the wiring."""
+    if cfg.get("_simulate") or not cfg["rig"].get("made_in_pyris"):
+        return []
+    checked = complete(read_rig(Path(cfg["_path"])))
+    out = [catalogue.kind_name(k) for k in catalogue.present(cfg) if cfg["hardware"][k] != checked["hardware"].get(k)]
+    return out + [led["name"] for led, other in zip(cfg.get("leds") or [], checked.get("leds") or [])
+                  if catalogue.light(led) != catalogue.light(other)]
 
 
 # ------------------------------------------------------------------ the files

@@ -26,7 +26,7 @@ trigger:
   channel: Shutter
   threshold_v: 2.0  # preset of AuxRec
 
-channels:  # ai10 to ai12 were not recorded: TODO.md
+channels:  # ECT_stim is missing, its input is not known: TODO.md
   - {name: Shutter, input: ai0, values: "[0 1]", key: "[closed,open]", description: "Digital shutter signal, triggers 2P and aux recording"}
   - {name: CamExp, input: ai1, values: "[0 5]", key: "[off, on]", description: Output from pco4.2 edge camera reporting the exposure of a single image frame}
   - {name: PerturbationLFM, input: ai2, values: "[0:1:5]", key: "[off, full field, top right, bottom right, top left, bottom left]", description: "Halts visual flow to induce mismatch either locally in four quarters of the visual field, or full field"}
@@ -39,6 +39,9 @@ channels:  # ai10 to ai12 were not recorded: TODO.md
   # AuxRec's description names the 561 nm laser, whose place the LED takes (rigs/rig1-wf-2c/TODO.md)
   - {name: 565_LED, input: ai9, values: "[0 5]", key: "[off, on]", description: Reports the timing at which the 565 nm LED was switched on for widefield imaging}
   - {name: Sync_LED, input: ai13, values: "[0 5]", key: "[off, on]", description: Reports the timing of a IR LED that will be used to sync webcams to general DAQ}
+  # these two were not in that file; their inputs are as told on 24 December 2026
+  - {name: rTMS_stim, input: ai16, values: "[0 5]", key: "[off, on]", description: Reports the rTMS stimulus}
+  - {name: hallEffect_sensor, input: ai19, values: "[-5:0.01:5]", key: analog, description: Reports the magnetic field strength}
 
 # Stimulation: the modules of the Stimulation page whose lines are on this computer. A line that is not here is a placeholder: never driven.
 pulse_out:

@@ -48,13 +48,14 @@ def command_volts(cfg: dict, rule: dict, rate: float) -> np.ndarray:
 class Loop:
     """fire(output) starts what was prepared there and gives the sample at which the board was then, or raises."""
 
-    def __init__(self, rules: list[dict], rate: float, fire, rng=None):
-        self.rules, self.rate, self.fire = [r for r in rules if r["on"]], rate, fire
+    def __init__(self, rules: list[dict], rate: float, fire, rng=None, latency_ms: float = np.inf):
+        """latency_ms: an answer that begins later than this after its event is counted as late."""
+        self.rules, self.rate, self.fire, self.latency_ms = [r for r in rules if r["on"]], rate, fire, latency_ms
         self.rng = rng or np.random.default_rng()
         self._last: dict = {}
         self._count: dict = {}
         self.delays_ms: list[float] = []  # from the event to the start, of the last ones
-        self.done = self.sham = self.failed = 0
+        self.done = self.sham = self.failed = self.late = 0
 
     def new_recording(self) -> None:
         self._count = {}
@@ -64,11 +65,12 @@ class Loop:
         return {r["gate"] for r in self.rules if r["gate"]}
 
     def event(self, detector: str, sample: int, unit: int, levels: dict, recording: bool) -> list[tuple]:
-        """[(rule, "started" | "sham" | "failed: why", sample of the start or of the decision)]. levels: newest value of the gates."""
+        """[(rule, "started" | "sham" | "failed: why", sample of the start or of the decision)]. unit: of a spike, 0 for all other events and for a
+        spike that has only begun. levels: newest value of the gates."""
         out = []
         for r in self.rules:
             name = r["name"]
-            if r["detector"] != detector or int(r["spike_unit"]) and int(r["spike_unit"]) != unit:
+            if r["detector"] != detector or int(r["spike_unit"]) != unit:
                 continue
             if r["recording_only"] and not recording or r["gate"] and not levels[r["gate"]] > float(r["gate_above"]):
                 continue
@@ -90,6 +92,7 @@ class Loop:
                 continue
             self.done += 1
             self.delays_ms = [*self.delays_ms[-199:], 1000 * (at - sample) / self.rate]
+            self.late += self.delays_ms[-1] > self.latency_ms
             out.append((name, "started", at))
         return out
 

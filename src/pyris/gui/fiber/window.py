@@ -117,7 +117,7 @@ class FiberWindow(MainWindow):
         self.binning.setCurrentIndex([1, 2, 4].index(int(a["binning"])))
         self.binning.currentIndexChanged.connect(self._timing_changed)
         v.addLayout(theme.side_by_side(theme.form_field("Exposure", self.exp), theme.form_field("Frame rate", self.fps),
-                                       theme.form_field("Binning", self.binning)))
+                                       theme.form_field("Binning", self.binning), (self._device_menu(), 0)))
         self.timing_text = theme.ElidedLabel()
         v.addWidget(self.timing_text)
         self.pulse_text = theme.ElidedLabel()
@@ -135,6 +135,7 @@ class FiberWindow(MainWindow):
         """There is one camera and one light: here is the laser instead."""
         self.laser_panel = LaserPanel(self.engine)
         self.laser_panel.problem.connect(self._problem)
+        self.laser_panel.choice_wanted.connect(lambda: self._choose_device(("hardware", "laser")))
         self.left.addWidget(self.laser_panel)
         self.laser_panel.setVisible(self.engine.has_opto)
 
@@ -159,7 +160,7 @@ class FiberWindow(MainWindow):
         old.deleteLater()
         self.protocol_words = theme.ElidedLabel(kind="numbers")
         self.protocol_btn = QtWidgets.QPushButton("Choose")
-        self.protocol_btn.setToolTip("To the protocols on the Stim page")
+        self.protocol_btn.setToolTip("To the protocols on the Stimulation page")
         self.protocol_btn.clicked.connect(self._to_protocols)
         self.until = theme.ElidedLabel()
         self.trial_words = theme.Status(short=True)
@@ -244,7 +245,7 @@ class FiberWindow(MainWindow):
             self.pulse_text.setText("")
         else:
             wrong = stimulation.problems(sched, self.cfg)
-            self.pulse_text.setText(wrong[0] if wrong else stimulation.budget(sched, self.cfg["fiber"]))
+            self.pulse_text.setText(wrong[0] if wrong else stimulation.budget(sched, self.cfg))
         self.pulse_text.setVisible(bool(self.pulse_text.text()))
         self.timing_text.setVisible(self.pulse_text.isHidden())  # one line, so that the column stays in view
 
@@ -278,7 +279,7 @@ class FiberWindow(MainWindow):
         page = getattr(self, "protocol_page", None)
         if page is None or not hasattr(self, "protocol_words"):
             return  # the window is still being built
-        self.protocol_words.setText(page.words() if self._opto_used else "Opto left out on the Stim page")
+        self.protocol_words.setText(page.words() if self._opto_used else "Opto left out on the Stimulation page")
         self.duration.setVisible(not self._stimulates())
         self.duration.parentWidget().setVisible(not self._stimulates())
         self._show_until()
@@ -416,7 +417,7 @@ class FiberWindow(MainWindow):
         page = self.protocol_page
         page.check()
         if ask and (page.modified or not page.name):
-            self._error("The protocol has changes that are not saved. Save it on the Stim page first.")
+            self._error("The protocol has changes that are not saved. Save it on the Stimulation page first.")
         elif page.errors:
             self._error("The protocol cannot run: " + " ".join(page.errors))
         else:
@@ -440,7 +441,7 @@ class FiberWindow(MainWindow):
     def _tick(self):
         super()._tick()
         e = self.engine
-        self.traces_page.add(*e.new_samples(), e.new_stim_events())
+        self.traces_page.add(*e.new_samples(), e.new_stim_events(), draw=e.state != "recording" or self.live_view.due("fibers"))
         if self._after_live is not None and e.state == "idle":
             what, self._after_live = self._after_live, None
             what()

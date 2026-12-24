@@ -39,7 +39,7 @@ class ProtocolPage(QtWidgets.QWidget):
         lay.setSpacing(SIZE["gap"])
         self.table_panel = self._build_table()
         self.no_table = theme.Panel("Conditions")
-        self.no_table.body.addWidget(theme.label("No stimulation: a recording lasts as long as the duration on the Acquire page. "
+        self.no_table.body.addWidget(theme.label("No stimulation: a recording lasts as long as the duration on the Imaging page. "
                                                  "Press New to write a stimulation protocol.", wrap=True))
         self.no_table.body.addStretch(1)
         lay.addWidget(self.table_panel, 1)

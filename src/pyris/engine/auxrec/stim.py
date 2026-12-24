@@ -9,19 +9,24 @@ This runs in the thread that reads the inputs: a slow disk must not hold it up.
 from __future__ import annotations
 
 import threading
+import time
 from bisect import bisect_right
 from pathlib import Path
 
 import numpy as np
 
 from ... import drivers
+from ..config import save_overrides
+from ..sampling import SHORT_US, what_to_know
 from ..stim.control import Play, StimControl, write_given
+from ..stim.events import Events
 from ..stim.modules import MODULES
-from ..stim.photoconversion import Events
-from .pulse_out import split_line
+from ..stim.precision import COARSE_US, FINE_US, STIMULATOR, BoardLimits, Need, Precision, in_words
+from ..vrcontrol import status
+from .pulse_out import is_digital, split_line
 from .sound_out import split_output
 
-LONGEST_S = 1800.0  # all samples are in the memory of the driver
+LONGEST_S = 4 * 3600.0  # the boards count their samples up to 2 ** 32: 6 h at the 200 kHz of the sound card
 
 
 class Run:
@@ -46,10 +51,12 @@ class AuxStim(StimControl):
         self.follows_s = follows_s  # low for longer: the recording is over
         self.board = None
         self.sound = None  # the sound card
+        self.limits: BoardLimits | None = None  # of the board of the pulses, once it was asked
         self.run: Run | None = None
         self.runs: list[Run] = []  # until their files are written
         self._on_events = ""  # the module whose stimulus is loaded and waits for events
         self._finder: Events | None = None
+        self.ball_cm_per_v, self._ball_asked = 0.0, float("-inf")  # calibration of the ball, from the VR controller; 0: none
         self._loaded: tuple = ([], {})  # what the board waits with: pulses, settings of their modules
         self._lock = threading.RLock()  # the window arms, the reading thread follows the signal
         self._forget_signal()
@@ -57,6 +64,84 @@ class AuxStim(StimControl):
     # ------------------------------------------------------------------ the board
     def rate(self) -> float:
         return float(self.cfg["pulse_out"]["sample_rate_hz"])
+
+    def set_step(self, key, us):
+        """For all modules of the board. Kept for the next start; what is armed has to be armed again."""
+        with self._lock:
+            if us not in self.precision(key).choices:
+                raise ValueError(f"Steps of {in_words(us)} cannot be chosen.")
+            if self.busy():
+                raise RuntimeError("Not while a recording runs.")
+            if self.runs:
+                raise RuntimeError("The last recording is still being written. Try again in a moment.")
+            for k in list(self.armed):
+                self._disarm(k)
+            for board in self._boards():  # they were made for the other step
+                board.close()
+            self.board = self.sound = None
+            self.cfg["pulse_out"]["sample_rate_hz"] = 1e6 / us
+            save_overrides(self.cfg, {"pulse_out": {"sample_rate_hz": 1e6 / us}})
+            self.e._msg(f"The pulses are timed in steps of {in_words(us)}.")
+
+    def ask_board(self, key):
+        """Connects to it, if that was not done yet."""
+        if self.modules[key].board != "pulse_out" or not self._device() or self.limits is not None:
+            return
+        with self._lock:
+            if self.busy():
+                raise RuntimeError("Not while a recording runs.")
+            self.limits = self._connect("board").limits()
+
+    def precision(self, key, us=None):
+        module, s, now = self.modules[key], self.settings(key), 1e6 / self.rate()
+        us = us or now
+        rate = 1e6 / us
+        sound = module.board == "sound_out"
+        start = str(self.cfg[module.board]["start_in"]).strip()
+        needs = [Need(f"Start trigger at an input of the {'sound card' if sound else 'board'}", bool(start) or self.simulated,
+                      start or ("simulated" if self.simulated else "not entered (Settings, Stimulation)."))]
+        needs += [self._sound_rate(rate)] if sound else self._board_needs(key, rate)
+        if not sound:
+            needs.append(STIMULATOR)
+        recorder = float(self.cfg["analog_in"]["sample_rate_hz"])
+        needs.append(Need(f"To see each of these steps in the recording, {rate:,.0f} samples per second at its inputs", recorder >= rate or None,
+                          f"now {recorder:,.0f}. The pulses do not need this, their times are in _estim.csv."))
+        block = float(self.cfg["analog_in"]["block_ms"])
+        return Precision(us, tuple(sorted({FINE_US, COARSE_US, now})), after_start="less than one step, the trigger starts the board itself",
+                         after_event=f"up to about {2 * block:.0f} ms: the program looks for the event in the inputs, {block:.0f} ms at a time"
+                         if module.on_events(s) else "", needs=tuple(needs),
+                         tip=what_to_know(len(self.cfg["channels"]), rate, getattr(getattr(self.e, "device", None), "limits", None)) if us < SHORT_US else ())
+
+    def _sound_rate(self, rate) -> Need:
+        hz = float(self.cfg["sound_out"]["sample_rate_hz"])
+        return Need(f"A sound card with a whole multiple of {rate:,.0f} samples per second", hz % rate == 0, f"it is set to {hz:,.0f}.")
+
+    def _board_needs(self, key, rate) -> list[Need]:
+        """What the board has to do for the lines of this module, or for the kind of lines that it will have."""
+        lines = list(self.lines(key).values())
+        used = {line for k in (*self.chosen(), key) if self.modules[k].board == "pulse_out" for line in self.lines(k).values()}
+        try:
+            digital = [is_digital(line) for line in lines] or [not self.modules[key].forms(self.settings(key))]
+            count = {d: sum(is_digital(line) == d for line in used) for d in (True, False)}
+        except ValueError as error:
+            return [Need("Lines with a clock", False, str(error))]
+        out, limits = [], self.limits
+        for d in sorted(set(digital), reverse=True):
+            what, hz, there = ("digital lines", limits and limits.digital_hz, limits and limits.digital_lines) if d else \
+                ("analog outputs", limits and limits.analog_hz, limits and limits.analog_lines)
+            words = f"{what.capitalize()} with a clock of their own, {rate:,.0f} samples per second or more"
+            if limits is None:
+                out.append(Need(words, None, "the board has not been asked yet."))
+            elif hz == 0:
+                out.append(Need(words, False, f"{limits.name} has none." + (" X Series boards (63xx) have one." if d else "") + (" Its analog outputs may do: enter one as the line, for example "
+                                                                           f"{self._device() or 'Dev1'}/ao0." if d and limits.analog_hz >= rate else "")))
+            else:
+                out.append(Need(words, hz >= rate, f"{limits.name} gives up to {hz:,.0f}." + ("" if hz >= rate else " Choose the longer step.")))
+            if limits is not None and hz:
+                out.append(Need(f"{count[d]} {what if count[d] != 1 else what[:-1]} at the same time", count[d] <= there, f"the board has {there}."))
+            if not d:
+                out.append(Need("No other program uses the analog outputs of this board", None, "the VR controller does, if its outputs are on the same board."))
+        return out
 
     def _device(self, kind: str = "pulse_out") -> str:
         """The board with the start trigger; empty: not entered."""
@@ -86,6 +171,24 @@ class AuxStim(StimControl):
     def busy(self) -> bool:
         return self.run is not None or self.e.state == "recording"
 
+    def look_around(self, at_once: bool = False) -> None:
+        """What one volt of the running signal means, as the VR controller says for its present gain. While a module waits for events it stays as it
+        was. Reads a small file, so never in the thread that reads the inputs."""
+        file, now = getattr(self.e, "vr_file", None), time.monotonic()
+        if file is None or self._on_events or not at_once and now < self._ball_asked + 2:
+            return
+        self._ball_asked = now
+        try:
+            self.ball_cm_per_v = float(status.read(file).get("VR_controller.pyris_running_cm_per_V") or 0)
+        except (RuntimeError, ValueError):
+            self.ball_cm_per_v = 0.0
+
+    def settings(self, key):
+        s = super().settings(key)
+        if key == "photoconversion" and not float(s["cm_per_v"]) and self.cfg["events"]["running"]["gives"] == "position":
+            s["cm_per_v"] = self.ball_cm_per_v
+        return s
+
     def problems(self, key):
         out = super().problems(key)
         module, s = self.modules[key], self.settings(key)
@@ -94,9 +197,11 @@ class AuxStim(StimControl):
         if not out and module.board == "sound_out":
             out = self._sound_problems(module.sounds(s))
         if not out:
+            out = self.precision(key).refused()
+        if not out:
             end = max(int(off.max()) for _, off in self.edges(key).values()) / self.rate()
             if end > LONGEST_S:
-                out.append(f"The last pulse ends after {end / 60:.1f} min; {LONGEST_S / 60:g} min are possible.")
+                out.append(f"The last pulse ends after {end / 3600:.2f} h; {LONGEST_S / 3600:g} h are possible.")
         return out
 
     def _sound_problems(self, sounds) -> list[str]:
@@ -112,11 +217,13 @@ class AuxStim(StimControl):
 
     # ------------------------------------------------------------------ arming
     def arm(self, key):
+        self.look_around(at_once=True)
         with self._lock:
             if not self.e.listening:
                 raise RuntimeError("Listen first: the pulses follow the start trigger, which is not watched now.")
             if self.high is not False:
                 raise RuntimeError("The start trigger is not low. Arm between two recordings.")
+            self.ask_board(key)
             super().arm(key)
 
     def disarm(self, key):
@@ -137,16 +244,21 @@ class AuxStim(StimControl):
                     if board is not None:
                         board.end()
                     continue
-                if board is None:
-                    board, label, _ = drivers.connect(self.cfg, self._KINDS[name])
-                    setattr(self, name, board)
-                    self.e._msg(f"Stimulation: {label} is connected.")
+                board = self._connect(name)
                 board.load(its, **({"at_once": True} if waits else {}))
             if not plays:
                 return
             self._loaded, self._on_events = (plays, settings), waits[0] if waits else ""
 
     _KINDS = {"board": "pulse_out", "sound": "sound_out"}
+
+    def _connect(self, name):
+        board = getattr(self, name)
+        if board is None:
+            board, label, _ = drivers.connect(self.cfg, self._KINDS[name])
+            setattr(self, name, board)
+            self.e._msg(f"Stimulation: {label} is connected.")
+        return board
 
     def _by_board(self, plays) -> dict:
         return {name: [p for p in plays if self.modules[p.module].board == kind] for name, kind in self._KINDS.items()}
@@ -169,7 +281,9 @@ class AuxStim(StimControl):
         """Samples of pulse_out since the start trigger."""
         if run.events:
             return self._now(run)
-        return max((getattr(self, name).played() for name, its in self._by_board(run.plays).items() if its), default=0)
+        boards = [getattr(self, name) for name, its in self._by_board(run.plays).items() if its]
+        given = max((b.played() for b in boards), default=0)
+        return min(given, self._now(run)) if any(b.problem() for b in boards) else given  # one that failed does not know it well
 
     def _one(self, key) -> list[Play]:
         """The stimulus of one event."""
@@ -215,7 +329,13 @@ class AuxStim(StimControl):
         self._pos = self._fell = 0
 
     def listen(self) -> None:
-        self._forget_signal()
+        with self._lock:
+            self._forget_signal()
+            self._finder = None  # the channels may be others now
+            waits = self._on_events
+            if waits and (why := self.problems(waits)):
+                self.abort()
+                self.e._msg(f"{self.modules[waits].name}: {why[0]}", "WARN")
 
     def feed(self, level: np.ndarray, rate: float, block: np.ndarray | None = None) -> None:
         """The start trigger, high or not, in all samples in turn; block: all inputs, for light at events. Never raises: the recording goes on whatever happens here."""
@@ -229,8 +349,9 @@ class AuxStim(StimControl):
                     self._at_events(block, rate)
                 if block is not None and self.run is not None:
                     self._see_vr(block)
-                if self.sound is not None and self.sound.problem():
-                    raise RuntimeError(self.sound.problem())
+                for b in self._boards():
+                    if b.problem():
+                        raise RuntimeError(b.problem())
             except Exception as error:
                 self._failed(error)
             self._pos += len(level)

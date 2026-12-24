@@ -174,6 +174,9 @@ A detector looks at one channel while the samples come in. There can be any numb
 
 Detectors that need to know what is usual learn it during the first seconds of listening.
 
+**Downsample to**, above the signals here and in *Playback*, says how many of the samples are drawn; 1 % at first, which is the least work for the
+computer. The lowest and the highest value of each stretch are kept, so no spike is left out. Files, events and the closed loop have every sample.
+
 ## Spike sorting
 
 The units are found by the program from the first spikes (500, *Learns from*); the user only says how many there may be at most. Each spike after
@@ -188,10 +191,32 @@ A rule says: when this detector finds something, give these pulses, on an output
 - **Control trials:** with a probability below 1, some events are left out by chance. They are written down as `sham`.
 - **Virtual reality:** with the signals of the [VR controller](auxiliary-and-vr.md#vr-controller) on inputs of the board, a perturbation can
   start the light or a current.
-- **Delay:** the pulses run on the clock of the board, but their start waits for the program: the block that is being read (5 ms) and the time to look
-  at it. Measured with the simulated cell on a cloud computer: 376 answers, half of them within 2.5 ms, all within 5.4 ms. The time inside
-  a real board comes on top and has not been measured. The window shows the delay; the recorded pulses tell the true one.
 - It is off whenever the program starts.
+
+### How quickly it answers
+
+The pulses run on the clock of the board, but their start waits for the program, which has to read the samples and look at them first.
+
+- **Acceptable delay** (*Closed loop*, also in the *Settings* of the page) is the longest delay that your experiment accepts, 1 ms at first. The shorter it
+  is, the fewer samples are read at once. **The shortest possible is 0.5 ms:** less is refused, because every sample goes through the computer.
+- **The live view gives way.** From 1 ms on a recording has the full live view, below it is drawn twice per second. If the computer does not reach the
+  delay, pyRIS draws less and less, for the images as well: twice per second, then only a progress bar. A line below the field tells it. If that is not
+  enough either, it says what is reached. All raw data are saved in any case. Switch the closed loop off and on to begin with the full view again.
+- **The values below the field:** *Delay* and *Longest delay* of the answers that were given, *Too late* counts those beyond the acceptable delay, *Reached* is
+  measured all the time, also without events, and *Start of the output* is the part that the board of the output needs.
+- **Measured** on a cloud computer with 4 processors, simulated boards, two cameras (170 MB/s) and 40 channels of EEG at 30 kHz, all recorded: half of the
+  answers within 0.4 ms, 99 of 100 within about 1 ms. Asked for 0.5 ms, that computer said that it does not reach it. **No real board has been measured.**
+  The time that the samples need to come from the board is not in these values. To know it, connect the output to an input of the same board: the recorded
+  pulses tell the true delay.
+
+What a short delay needs:
+
+- The board of the output in a slot of the computer. At a USB port each start takes longer.
+- The EEG board at a USB 3 port of the computer itself, not at a hub.
+- A rule in the list before you press *Listen*: boards for electrodes get told then to send few samples at once. If one was added later, the log says so.
+- A detector that does not wait itself. The panel says how long the chosen one waits: *Has to stay so for* comes before the delay, and the unit of a spike is
+  known only 1.5 ms after it. A rule for unit 0, every spike, answers as soon as a spike begins.
+- Nothing else that needs the computer, and in Windows the power plan for high performance.
 
 ## Around an event
 
@@ -212,23 +237,36 @@ error as a band, and how often a detector finds something, for example action po
 - **Two circles** (patch clamp): another signal over the potential of the cell, for example the injected current. In voltage clamp it is drawn over
   the current of the cell.
 
-**On the page Playback** of the imaging program, once a recording has ended. In Settings, *General*, enter *Folders with the ePhys recordings*: the
-save folder of the ePhys program and its folder for events and settings, with `;` between them. The files with the same stack ID are then found by
-themselves. EEG, LFP and patch clamp are shown in the same way; the injected current is the channel `Im`.
+**On the page Playback** of the imaging program, once a recording has ended. What was recorded on this computer is found by itself. For the ePhys and the
+auxiliary recorder of other computers enter *Folders with ePhys and auxiliary recordings* in Settings, *General*: their save folders, and the folder of the
+ePhys program for events and settings, with `;` between them.
+
+| Signals | From |
+|---|---|
+| EEG, LFP, patch clamp | the ePhys program, or Open Ephys. The injected current is the channel `Im` |
+| Fibers | the traces that were saved with a fiber recording |
+| Auxiliary recorder | the `.lvd` file, with the names in the `.ach` file. Also of the LabVIEW program AuxRec |
 
 | Button | Shows |
 |---|---|
-| Lightning | all pulses below the image traces, also those of the ePhys program |
-| Spike | the chosen ePhys channel below the image traces |
-| Two circles, beside *Traces* | the chosen ePhys channel over the image traces |
-| Two circles, beside *Over it* | the image traces of the ROIs, or another ePhys channel, over the chosen one |
+| Lightning | all pulses below the image traces, whichever program gave them |
+| Wave | digital inputs, events and spikes below the image traces |
+| Spike | the chosen signals below the image traces |
+| Two circles, beside *Traces* | the first chosen signal over the image traces |
+| Two circles, beside *Over it* | the image traces of the ROIs, or another signal, over the chosen one, if that is one alone |
+
+*Signals* opens the list of all of them. A tick at a device chooses all of its signals. One alone has its axis; several stand under each other: electrodes on one
+scale, which the line beside them says, all others each on a scale of its own. **A recording without images** begins with all signals.
 
 What lies over a plot has its axis at the right. Drag and turn the wheel to zoom: from the whole recording down to single samples.
 
 **How the times are lined up:** 0 s is the start trigger, which the ePhys board records. The clocks of two boards differ a little, by about 0.1 s after an
-hour, so the end of the trigger is used too: the ePhys trace is stretched until both ends fit. The line beside the channel says so. If the trigger was high
+hour, so the end of the trigger is used too: the signals are stretched until both ends fit. Without images the first board is the clock for the others. The line
+beside the signals says so. If the trigger was high
 for another time than the images last, only its start is used, and the line says that. Files that Open Ephys wrote do not say when the start
-trigger came: they are shown from their first sample on, with a red note.
+trigger came: they are shown from their first sample on, with a red note. In a file of AuxRec the trigger is the channel `shutter`.
+
+**While anything is recorded** on this computer, Playback reads no signals: the raw data need the disk.
 
 > On the two-photon setups the shutter line is the start signal. It goes high up to 0.1 s before the first image that is saved. This is not
 > corrected yet.

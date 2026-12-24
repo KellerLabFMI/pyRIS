@@ -22,7 +22,7 @@ All files of one recording share the name `S1-T<stackID>`.
 - Several programs may save to one folder: their files differ in the ending, and none writes over a file that is there.
 - The folder for the details is `data/records` in the pyRIS folder unless you change it. **It is on this computer only: include it in the
   backup**, or enter one on the file server.
-- Playback finds the details from the name of the movie.
+- Playback finds the details from the name of the recording, and lists all of its files, also those in the folders of other computers.
 - Older recordings have these files beside the movies and are read as they are.
 
 ## Widefield

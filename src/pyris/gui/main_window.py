@@ -29,9 +29,11 @@ from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
 from ..engine.files import SPACE, FolderWatch
 from .image_panel import ImagePanel, RoiThumbnail
+from .live_view import NoView
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
+from .device_menu import DeviceMenu
 from .settings_page import SettingsPage, default_sections
 from .vr.page import VRPlace
 from .stim_trace import StimStrip, StimSwitch
@@ -171,8 +173,9 @@ class MainWindow(BaseWindow):
         self.thumb = RoiThumbnail(sensor)  # the recording region is the same for all channels: shown once
         strip.addWidget(mark(self.thumb, "Region on the sensor", stretch=False))
         rl.addLayout(strip)
+        self.live_view.cover = NoView(right, (cams, traces, self.thumb))
         self._build_more_pages()
-        self.playback = PlaybackPage(engine)
+        self.playback = PlaybackPage(engine, self.guests)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
         self.playback.opened.connect(self.detach.restore)
@@ -219,9 +222,9 @@ class MainWindow(BaseWindow):
     def _build_more_pages(self) -> None:
         """For pages that a subclass has between Acquire and ePhys in its PAGES."""
 
-    def _settings_page(self, **more) -> SettingsPage:
-        sections = [*more.pop("sections", default_sections(self.cfg)), computers.SECTION]
-        return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed, sections=sections,
+    def _settings_page(self, sections=None, **more) -> SettingsPage:
+        return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
+                            sections=[*(sections or default_sections(self.cfg)), computers.SECTION],
                             parts={"Computers": computers.ComputersPart(self.cfg, self.HERE)}, **more)
 
     def _profile_optics(self):
@@ -425,11 +428,21 @@ class MainWindow(BaseWindow):
         self._led_cell = theme.form_field("LED", self.ch_led)
         self._leds_cell = theme.form_field("LEDs", row)
         v.addLayout(theme.side_by_side((theme.form_field("Recorded", self.ch_mode), 3), (self._cam_cell, 3),
-                                       (self._led_cell, 3), (self._leds_cell, 4)))
+                                       (self._led_cell, 3), (self._leds_cell, 4),
+                                       (self._device_menu(), 0)))
         for w in (self.ch_mode, self.ch_cam, self.ch_led):
             w.currentIndexChanged.connect(self._channels_changed)
         for w in self.ch_leds:
             w.toggled.connect(self._channels_changed)
+
+    def _device_menu(self) -> DeviceMenu:
+        self.device_menu = DeviceMenu(self.engine)
+        self.device_menu.wanted.connect(self._choose_device)
+        return self.device_menu
+
+    def _choose_device(self, path):
+        self.show_page("Settings")
+        self.settings.show_field(path)
 
     def _channels_changed(self, *_):
         self._update_timing()
@@ -1037,6 +1050,8 @@ class MainWindow(BaseWindow):
             self._stim_rows_changed()
         self._trace_running = running
         for i, p in enumerate(self.panels):
+            if state == "recording" and not self.live_view.due(i):
+                continue
             got = self.engine.latest_frame(i)
             if got is not None:
                 frame, info = got
@@ -1054,7 +1069,9 @@ class MainWindow(BaseWindow):
         self._clear_unsaved()
         if now - self._trace_t > 0.2:
             self._trace_t = now
-            self._draw_traces()
+            if state != "recording" or self.live_view.due("traces"):
+                self._draw_traces()
+            self.live_view.instead(state == "recording", self.done_share(), self.counter.text())
             self.stim.update_state()
         busy = state != "idle"
         self.live_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))

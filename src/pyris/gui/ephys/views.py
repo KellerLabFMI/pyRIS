@@ -16,6 +16,7 @@ from ...engine.ephys.around import AROUND, PULSES
 from ...engine.ephys.settings import electrodes
 from ...engine.ephys.spectrum import spectrum
 from .. import theme
+from ..downsample import Downsample
 from ..overlay import Overlay, reserve
 from ..stim_trace import ROW_PX, StimSwitch, draw
 
@@ -92,6 +93,8 @@ class Signals(theme.Panel):
         self.seconds.setValue(float(self.cfg["display"]["seconds"]))
         self.seconds.valueChanged.connect(lambda v: self.cfg["display"].update(seconds=v))
         top.addWidget(self.seconds)
+        self.keep = Downsample(shown)
+        top.addWidget(self.keep)
         top.addWidget(theme.label("Over the cell"))
         self.over = theme.ShortCombo(8)
         self.over.setMaximumWidth(150)
@@ -128,7 +131,7 @@ class Signals(theme.Panel):
                 p.setMinimumHeight(24 + 42)
                 p.setPreferredHeight(40 * share + 42)
             self.graphs.ci.layout.setRowStretchFactor(k, share)
-            line = p.plot(pen=plot_pen(k), skipFiniteCheck=True)
+            line = p.plot(pen=theme.signal_pen(k), skipFiniteCheck=True)
             line.curve.setSegmentedLineMode("on")
             self.lines.append((p, line, []))
         self.overlays = {}  # number of the plot: Overlay
@@ -162,7 +165,7 @@ class Signals(theme.Panel):
         if below not in self.overlays:
             self.overlays[below] = Overlay(self.lines[below][0])
         c = self.cfg["channels"][over]
-        self.overlays[below].show([(t, v[:, over], plot_pen(over))], f"{c['name']} ({c['units']})")
+        self.overlays[below].show([(t, v[:, over], theme.signal_pen(over))], f"{c['name']} ({c['units']})")
 
     def thresholds(self) -> None:
         """A line for each detector that waits for a signal to cross a fixed value."""
@@ -180,7 +183,8 @@ class Signals(theme.Panel):
     def draw(self) -> np.ndarray:
         """Returns what was drawn."""
         seconds = self.seconds.value()
-        t, v, end = self.engine.latest(seconds, points=max(400, self.graphs.width()))
+        self.keep.name(self.engine.rate)
+        t, v, end = self.engine.latest(seconds, points=self.keep.points(seconds * self.engine.rate, self.graphs.width()))
         if not len(t):
             return v
         self.stim.draw(end, seconds)

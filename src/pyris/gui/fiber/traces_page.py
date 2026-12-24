@@ -245,8 +245,8 @@ class TracesPage(QtWidgets.QWidget):
         self.aligned.reset(self.rois)
         self._dragged = False
 
-    def add(self, numbers, means, events) -> None:
-        """What came since the last time (FiberEngine.new_samples, new_stim_events)."""
+    def add(self, numbers, means, events, draw: bool = True) -> None:
+        """What came since the last time (FiberEngine.new_samples, new_stim_events). draw: False keeps it for the next picture."""
         if len(numbers) and means.shape[1] == len(self.rois):
             if len(self.numbers) and numbers[0] <= self.numbers[-1]:  # the camera was started again
                 self._forget()
@@ -254,7 +254,7 @@ class TracesPage(QtWidgets.QWidget):
             self.means = np.concatenate([self.means, means])[-KEPT:]
             self._stale = True
         self.aligned.add(numbers, means, events)
-        if self._stale and seen(self):
+        if self._stale and draw and seen(self):
             self.redraw()
 
     # ------------------------------------------------------------------ plot

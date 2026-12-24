@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-import pyqtgraph as pg
 import yaml
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -330,8 +329,9 @@ def over_colors(name: str) -> tuple[str, str]:
     return name, next((k for k, (_, c) in PSEUDOCOLORS.items() if c == other), QtGui.QColor(*other).name())
 
 
-def colormap(name: str) -> pg.ColorMap:
+def colormap(name: str) -> "pyqtgraph.ColorMap":  # noqa: F821
     """Image colour map: a pseudocolour, an own colour ("#rrggbb"), grey or magma."""
+    import pyqtgraph as pg  # not above: the logo is shown before pyqtgraph is loaded (main.py)
     if name == IMAGE_COLORMAP_ALTERNATIVE:
         return pg.colormap.get("magma")
     if name == IMAGE_COLORMAP_DEFAULT:
@@ -575,6 +575,14 @@ def add_trace(plot, pen):
     return line
 
 
+def signal_pen(index: int) -> QtGui.QPen:
+    """plot_pen for signals of many thousand points, as those of the electrodes: one pixel wide. Qt has a way of its own for such lines, and draws
+    40 of them in 20 ms instead of 400 ms. The window stood still that long for each picture, and a processor had nothing else to do."""
+    pen = labstyle.apply.plot_pen(index)
+    pen.setWidthF(1.0)
+    return pen
+
+
 def page_icon(name: str) -> QtGui.QIcon:
     """An icon of the page list: from labstyle, or one of gui/icons that labstyle does not have (drawn for
     this program in the same line style). Secondary colour, normal text colour while its page is open; with a lock while it cannot be opened."""
@@ -602,8 +610,8 @@ def shape_icon(shape: str) -> QtGui.QIcon:
         pix.fill(QtCore.Qt.GlobalColor.transparent)
         paint = QtGui.QPainter(pix)
         paint.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        paint.setPen(pg.mkPen(COLOR[role], width=6))
-        paint.setBrush(pg.mkBrush(COLOR[role]) if fill else pg.mkBrush(None))
+        paint.setPen(QtGui.QPen(QtGui.QColor(COLOR[role]), 6))
+        paint.setBrush(QtGui.QColor(COLOR[role]) if fill else QtCore.Qt.BrushStyle.NoBrush)
         if shape == "circle":
             paint.drawEllipse(P(32, 32), 24, 24)
         elif shape == "rect":

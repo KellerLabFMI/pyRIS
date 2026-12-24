@@ -1,0 +1,189 @@
+"""Every file of a finished recording, and what Playback shows beside its images: signals, stimulation, digital inputs, events. Read only, no Qt.
+
+    look = Look("S1-T350012", folders, modules, cfg)      # returns at once, reads in a thread
+    look.take()                                           # Found, once for each thing that was found, else None
+
+The files of one recording can be in several folders, also on another computer: movies in the save folder, details in the records folder, electrophysiology
+and the auxiliary recorder where those programs save. A folder that does not answer holds only the thread that looks there.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from .stim.modules import MODULES
+from .stim.rows import Row, rows_of_files
+
+# How the names of the files go on after the stack ID, and what they are. {0}: the channel or the kind of electrodes in the name. The first that fits counts.
+WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
+    (r"_([^_.]+)\.(?:wid|bin)", "Images, {0}"),
+    (r"_config\.h5", "Fibers: settings, ROIs and trials"),
+    (r"_aux\.h5", "Fibers: traces, and the time of every image"),
+    (r"_([^_.]+)\.h5", "Images, {0}, compressed copy"),
+    (r"\.tif", "Images of the fibers"),
+    (r"_([^_.]+)\.(?:wii|ini)", "Settings of the images, {0}"),
+    (r"_acq\.json", "All details of the recording"),
+    (r"(?:_([^_.]+))?_frames\.csv", "Lost and blank images"),
+    (r"_ref_([^_.]+)\.png", "Reference image, {0}"),
+    (r"_rois\.json", "ROIs, and where the stage was"),
+    (r"_stim\.csv", "Laser pulses"),
+    (r"_opto\.yaml", "Protocol of the laser pulses"),
+    (r"_galvo_calibration\.yaml", "Calibration of the mirrors"),
+    (r"_([^_.]+)_estim\.csv", "Pulses given with the {0}"),
+    (r"_estim\.csv", "Pulses of the stimulation"),
+    (r"_([^_.]+)_events\.csv", "Events and spikes, {0}"),
+    (r"_([^_.]+)_ephys\.json", "Settings of the {0}"),
+    (r"(?:_([^_.]+))?_DI[st]\.npy", "Digital inputs, {0}"),
+    (r"_([^_.]+)\.dat", "Raw data, {0}"),
+    (r"_([^_.]+)\.npy", "Time of every sample, {0}"),
+    (r"_([^_.]+)\.oebin", "Channels and start trigger, {0}"),
+    (r"\.lvd", "Raw data, auxiliary recorder"),
+    (r"\.ach", "Channels and settings, auxiliary recorder"),
+)]
+OTHER = "Another file"
+
+
+def base_of(name: str) -> str:
+    """The name of the recording (S1-T350012) from that of any of its files."""
+    for ending, _ in WHAT:
+        if m := ending.search(name):
+            return name[:m.start()]
+    return Path(name).stem
+
+
+def what_is(name: str) -> str:
+    """What a file is, in words."""
+    for ending, words in WHAT:
+        if m := ending.search(name):
+            return words.format(*(g or "EEG" for g in m.groups()))
+    return OTHER
+
+
+def files_of(base: str, folders) -> list[Path]:
+    """All files of a recording in these folders and in the subfolders of its stack ID, in the order of WHAT."""
+    from .ephys.trace import places_of
+    out: dict = {}
+    for folder in places_of(base, folders):
+        try:
+            names = [e.name for e in os.scandir(folder) if e.name.startswith((f"{base}_", f"{base}."))]
+        except OSError:
+            continue
+        for name in names:
+            if base_of(name) == base or what_is(name) == OTHER:
+                out.setdefault(folder / name)
+    return sorted(out, key=lambda path: (next((k for k, (ending, _) in enumerate(WHAT) if ending.search(path.name)), len(WHAT)), path.name))
+
+
+@dataclass
+class Found:
+    """What there is of a recording beside its images. Times are s from the start trigger."""
+    sources: list = field(default_factory=list)  # of ephys/trace.py
+    problems: list[str] = field(default_factory=list)
+    stim: list[Row] = field(default_factory=list)
+    events: list[Row] = field(default_factory=list)  # digital inputs, events, spikes
+    files: list[Path] = field(default_factory=list)
+
+    def span(self) -> tuple[float, float]:
+        """From the first to the last of it. (0, 0): there is nothing."""
+        ends = [t for s in self.sources if s.samples for t in s.span] + [t for r in self.stim if len(r.on) for t in (r.on[0], np.max(r.off))]
+        return (min(0.0, *ends), max(ends)) if ends else (0.0, 0.0)
+
+
+def _same(a: Row, b: Row) -> bool:
+    return a.name == b.name and len(a.on) == len(b.on) and np.allclose(a.on, b.on)
+
+
+def _trials(path) -> list[Row]:
+    """The stimulation of a fiber recording by its trials: from FiberQuest, which has no list of the pulses."""
+    from .fiber.fiberfile import read_h5
+    config = read_h5(path)
+    trials, fps = (config.get("protocol") or {}).get("trials"), float(config.get("fps") or 0)
+    if not trials or not fps:
+        return []
+    on, n = np.asarray(trials["stim_frame"], float), np.asarray(trials["stim_frames"], float)
+    return [Row(MODULES["opto"].name, on / fps, (on + n) / fps)] if len(on) else []
+
+
+def stimulation(base: str, folders, sources, modules=MODULES, cfg=None) -> list[Row]:
+    """All pulses of the recording, whichever program gave them, by the clock of the images."""
+    from .ephys.trace import places_of
+    out, places = [], places_of(base, folders)
+    clocks = {s.path.parent: s.stretch for s in sources if s.kind == "Aux"}
+
+    def add(rows, stretch=1.0):
+        for r in rows:
+            r = r._replace(on=r.on * stretch, off=r.off * stretch)
+            if not any(_same(r, other) for other in out):
+                out.append(r)
+    for folder in places:
+        add(rows_of_files([folder], base, modules, cfg), clocks.get(folder, 1.0))
+    for s in sources:
+        for folder in places if s.kind != "Aux" else ():
+            add(rows_of_files([folder], f"{base}_{s.kind}", modules, cfg), s.stretch)
+    if not any(r.name == MODULES["opto"].name for r in out):
+        for path in (p for f in places if (p := f / f"{base}_config.h5").exists()):
+            add(_trials(path))
+    return out
+
+
+def everything(base: str, folders, modules=MODULES, cfg=None, seconds: float | None = None, tell=lambda found: None) -> Found:
+    """seconds: how long the images lasted, None if there are none. tell: called with what is there already, before the slow parts."""
+    from .ephys.trace import find
+    out = Found()
+    out.sources, out.problems = find(base, folders)
+    leading = next((s for s in out.sources if s.high_s), None) if seconds is None else None
+    for s in out.sources:
+        if seconds is not None:
+            s.line_up(seconds)
+        elif leading is not None and s is not leading:  # without images the first board is the clock
+            s.line_up(leading.high_s, f"with the {leading.kind} it was")
+    try:
+        out.stim = stimulation(base, folders, out.sources, modules, cfg)
+    except (OSError, ValueError, KeyError) as error:
+        out.problems.append(f"the stimulation cannot be read: {error}")
+    tell(Found(out.sources, list(out.problems), out.stim))
+    out.files = files_of(base, folders)
+    for s in out.sources:
+        try:
+            out.events += s.events(folders)
+        except (OSError, ValueError, IndexError) as error:
+            out.problems.append(f"the events of the {s.kind} cannot be read: {error}")
+    return out
+
+
+class Look:
+    """everything() in a thread. Nothing is begun while busy() is True."""
+
+    def __init__(self, *args, busy=lambda: False, **more):
+        self._new: Found | None = None
+        self.done = self._closed = False
+        threading.Thread(target=self._run, args=(args, more, busy), name="look for signals", daemon=True).start()
+
+    def _run(self, args, more, busy) -> None:
+        while busy() and not self._closed:
+            time.sleep(0.2)
+        if self._closed:
+            return
+        try:
+            self._tell(everything(*args, tell=self._tell, **more))
+        except Exception as error:
+            self._tell(Found(problems=[f"looking for its signals failed: {type(error).__name__} {error}"]))
+        self.done = True
+
+    def _tell(self, found: Found) -> None:
+        self._new = found
+
+    def take(self) -> Found | None:
+        """What was found, once for each time that there is more."""
+        found, self._new = self._new, None
+        return found
+
+    def close(self) -> None:
+        self._closed = True

@@ -896,6 +896,9 @@ def auxrec(shots: Path) -> None:
         w.folder_edit.setText("D:/RawData")  # shown only
         pump(0.3)
         w.grab().save(str(shots / "auxrec_record.png"))
+        w.show_page("Channels")
+        pump(0.5)
+        w.grab().save(str(shots / "auxrec_channels.png"))
     finally:
         w._may_close = True
         for k, one in enumerate((w, *w.guests)):
@@ -1127,6 +1130,12 @@ def stim(shots: Path) -> None:
         w.stim.select("tms")
         pump(6)  # the top bar has its first numbers after a few seconds
         w.grab().save(str(shots / "stim.png"))
+        from pyris.gui.stim_timing import Requirements
+        box = Requirements(s, "tms", 10.0, True, w)
+        box.show()
+        pump(0.5)
+        box.grab().save(str(shots / "stim_timing.png"))
+        box.close()
         for key in ("ect", "tms"):
             s.use(key, False)
         s.use("photoconversion", True)
@@ -1348,6 +1357,9 @@ def main() -> None:
     apply_style(app)
     apply_plot_style()
     shutil.rmtree(WORK, ignore_errors=True)  # of a run that was interrupted
+    from pyris.engine.ephys import host
+    own = host.own_settings  # of the ePhys setups that are pages of other programs: their details and settings would go into the folders of this PC
+    host.own_settings = lambda *setup: {**own(*setup), "records_folder": str(WORK / "page_records"), "_path": str(WORK / "page.yaml")}
     try:
         shots = WORK / "shots"
         shots.mkdir(parents=True)
@@ -1363,7 +1375,7 @@ def main() -> None:
             if name in WINDOWS:
                 print(name, flush=True)
                 WINDOWS[name](shots)
-                for of_one in ("rig2-2p", "rig2-wf-1c"):
+                for of_one in ("rig2-2p", "rig2-wf-1c", "page_records"):
                     shutil.rmtree(WORK / of_one, ignore_errors=True)  # each starts without the files of the one before
         # only now, when every picture was made
         out.mkdir(parents=True, exist_ok=True)

@@ -11,21 +11,31 @@ import numpy as np
 from ..opto import PulseTable
 
 
-def gap(sched, fiber_cfg) -> tuple[int, int, int]:
-    """(start of the pulse after the trigger, its length, what is left of the frame period after pulse and margin), in ticks."""
+def by_shutter(cfg) -> bool:
+    return cfg["laser"].get("switched_by") == "shutter"
+
+
+def closing_ms(cfg) -> float:
+    """How long light still comes out after the laser line has gone low: a shutter closes slowly. 0: not measured, or no shutter."""
+    return float(cfg["laser"].get("shutter_close_ms") or 0) if by_shutter(cfg) else 0.0
+
+
+def gap(sched, cfg) -> tuple[int, int, int]:
+    """(start of the pulse after the trigger, its length, what is left of the frame period after pulse, shutter and margin), in ticks."""
     rate = sched.sample_rate_hz
-    margin = int(round(float(fiber_cfg["margin_ms"]) * 1e-3 * rate))
-    pulse = int(round(float(fiber_cfg["pulse_ms"]) * 1e-3 * rate))
+    margin, pulse, closing = (int(round(float(ms) * 1e-3 * rate))
+                              for ms in (cfg["fiber"]["margin_ms"], cfg["fiber"]["pulse_ms"], closing_ms(cfg)))
     dark = sched.exposure_ticks + sched.readout_ticks
-    return dark + margin // 2, pulse, sched.cycle_ticks - dark - pulse - margin
+    return dark + margin // 2, pulse, sched.cycle_ticks - dark - pulse - closing - margin
 
 
-def budget(sched, fiber_cfg) -> str:
+def budget(sched, cfg) -> str:
     """How the frame period is used, in words."""
     r = sched.sample_rate_hz / 1000
-    _, pulse, spare = gap(sched, fiber_cfg)
+    _, pulse, spare = gap(sched, cfg)
+    closing = f"shutter closing {closing_ms(cfg):g} ms + " if closing_ms(cfg) else ""
     used = (f"Exposure {sched.exposure_ticks / r:g} ms + readout {sched.readout_ticks / r:.1f} ms + laser pulse {pulse / r:g} ms + "
-            f"margin {float(fiber_cfg['margin_ms']):g} ms")
+            f"{closing}margin {float(cfg['fiber']['margin_ms']):g} ms")
     longest = (sched.exposure_ticks + spare) / r
     if spare < 0:
         return f"{used} is {-spare / r:.1f} ms longer than a frame of {sched.cycle_ticks / r:g} ms. Longest exposure that fits: {longest:.1f} ms."
@@ -33,21 +43,23 @@ def budget(sched, fiber_cfg) -> str:
 
 
 def problems(sched, cfg) -> list[str]:
-    start, pulse, spare = gap(sched, cfg["fiber"])
+    _, pulse, spare = gap(sched, cfg)
     out = []
+    if by_shutter(cfg) and not closing_ms(cfg):
+        out.append("How long the shutter of the laser takes to close is not known (laser.shutter_close_ms): its light could fall into the frames.")
     if pulse < max(1, float(cfg["laser"].get("min_pulse_us", 20)) * 1e-6 * sched.sample_rate_hz):
         out.append("The laser pulse is shorter than the laser allows.")
     if spare < 0:
-        out.append(budget(sched, cfg["fiber"]))
+        out.append(budget(sched, cfg))
     return out
 
 
 def pulse_table(schedule, fiber_volts: dict, fiber_px: dict, sched, cfg) -> PulseTable:
     """schedule: of protocol.make_schedule. fiber_volts, fiber_px: {fiber number: (x, y)}. Ticks count from the first trigger.
     The mirrors go to the fiber at the start of the pre time and are parked after the last pulse."""
-    start, pulse, spare = gap(sched, cfg["fiber"])
+    start, pulse, spare = gap(sched, cfg)
     if spare < 0:
-        raise ValueError(budget(sched, cfg["fiber"]))
+        raise ValueError(budget(sched, cfg))
     limit, cycle, park = float(cfg["galvo"]["limit_v"]), sched.cycle_ticks, tuple(float(v) for v in cfg["galvo"]["park_v"])
     on, move_t, move_v, power_t, power, log = [], [], [], [], [], []
     for trial in schedule.trials:

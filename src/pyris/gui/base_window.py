@@ -24,6 +24,7 @@ from ..engine.streams import STREAMS, device_words, lock_reasons, this_computer
 from ..engine.stim.control import PLACES
 from .detach import Detacher
 from .devices_page import StopDialog
+from .live_view import LiveView
 from .page_list import PageList
 from .profile_dialog import NewUser, ProfileDialog, ask_name
 from .resources_bar import ResourcesBar
@@ -110,6 +111,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.next_profile = None  # set when the program is to start again with another profile
         self.cfg.setdefault("display", {})
         self.detach = Detacher(self)  # parts in windows of their own
+        self.live_view = LiveView(self)  # what may be drawn while the closed loop needs the computer
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -141,11 +143,11 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.outer.addWidget(body, 1)
         self._flash_timer = QtCore.QTimer(self, singleShot=True)  # goes with the window when a profile is changed
         self._flash_timer.timeout.connect(self.state_label.clear)
-        self.starter = None  # of an imaging program: does it start the recordings, or a board of the page ePhys?
         self.elsewhere: dict[str, str] = {}  # page: why its device is not on this computer (streams.py)
         self._answered = set()  # pages whose device has answered since the start: they stay open, also if it fails later
         self._open_anyway = set()  # pages that the user wants to open without the device
         self._locks_t = 0.0
+        self.starter = None  # of an imaging program: does it start the recordings, or a board of the page ePhys?
         if self.HERE and host is None:
             from .ephys.page import EphysPage
             from .ephys.starter import Starter
@@ -256,6 +258,10 @@ class BaseWindow(QtWidgets.QMainWindow):
             self.detach.context_menu(self, ev)
         else:
             ev.ignore()  # the window around it gets it
+
+    def done_share(self) -> float | None:
+        """How much of the running recording is over, 0 to 1. None: nobody knows."""
+        return self.progress.value() / self.progress.maximum() if self.engine.state == "recording" and self.progress.maximum() > 0 else None
 
     def planned_s(self) -> float:
         """Length of a recording as it is set now, for the space that the page ePhys needs meanwhile."""

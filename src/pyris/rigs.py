@@ -30,9 +30,11 @@ ENGINES = {
     "electrodes": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # EEG, LFP: the same, with headstages
     "vr": ("pyris.engine.vr.engine:VREngine", "pyris.gui.vr.window:VRWindow"),
     "fiber": ("pyris.engine.fiber.engine:FiberEngine", "pyris.gui.fiber.window:FiberWindow"),
+    "photometry": ("pyris.engine.photometry.engine:PhotometryEngine", "pyris.gui.photometry.window:PhotometryWindow"),
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
-                "vrcontrol": "VR controller", "vr": "virtual reality", "ephys": "patch clamp", "electrodes": "EEG, LFP and other electrodes",
+                "vrcontrol": "VR controller", "vr": "virtual reality", "photometry": "fibre photometry with a detector",
+                "ephys": "patch clamp", "electrodes": "EEG, LFP and other electrodes",
                 "fiber": "fibre photometry"}
 
 
@@ -149,6 +151,11 @@ def unit_problems(cfgs: dict) -> list[str]:
     out += [f"{' and '.join(n)} have the same camera (serial {s})." for s, n in cameras.items() if len(n) > 1]
     out += [f"{' and '.join(n)} have the same board ({b})." for b, n in boards.items() if len(n) > 1]
     return out
+
+
+def modules(rig: Rig) -> list[str]:
+    """What load_class and the window of this setup need, to be loaded in advance (loader.py)."""
+    return [name.split(":")[0] for name in ENGINES[rig.engine]] + (["pyris.gui.units_window"] if rig.units else [])
 
 
 def load_class(engine: str, window: bool = False):

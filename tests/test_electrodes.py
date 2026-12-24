@@ -7,6 +7,7 @@ import time
 
 import numpy as np
 import pytest
+from test_recorded import found_of
 
 from pyris import rigs
 from pyris.engine.config import load_config
@@ -104,6 +105,7 @@ def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
     assert found == [os.path.join(*p.split("/")) for p in (
         "raw/S1-T1_DIs.npy", "raw/S1-T1_DIt.npy", "raw/S1-T1_EEG.dat", "raw/S1-T1_EEG.npy", "raw/S1-T1_EEG.oebin", "records/0/S1-T1_EEG_ephys.json",
         "records/0/S1-T1_EEG_events.csv")]
+    assert [s.kind for s in found_of("S1-T1", tmp_path / "raw", tmp_path / "records").sources] == ["EEG"]
     r = oefile.read(tmp_path / "raw" / "S1-T1_EEG")
     assert [c["channel_name"] for c in r["channels"]] == [f"CH{k}" for k in range(1, 33)] + [f"ADC{k}" for k in range(1, 9)]
     assert [c["units"] for c in r["channels"]] == ["uV"] * 32 + ["V"] * 8 and r["rate"] == 30000
@@ -204,3 +206,12 @@ def test_the_spectrum_has_the_right_height():
     assert f[0] == 0.5 and f[-1] == 100 and f[np.argmax(density)] == 8
     assert np.median(density) == pytest.approx(2 / np.sqrt(rate / 2), rel=0.1)  # white noise, spread evenly up to half the rate
     assert len(spectrum(np.zeros(100), rate, 100)[0]) == 0
+
+
+@pytest.mark.parametrize("n, length", [(1000, 5400), (1001, 5000), (2000, 2000)])
+def test_the_spectrum_is_that_of_scipy(n, length):
+    from scipy.signal import welch
+
+    from pyris.engine.ephys.spectrum import _welch
+    x = np.random.default_rng(1).normal(size=length) * 30 + 4
+    np.testing.assert_allclose(_welch(x, 500.0, n), welch(x, 500.0, nperseg=n)[1], rtol=1e-9)

@@ -34,11 +34,12 @@ class Stream:
 STREAMS = {
     "imaging": Stream("Acquire", ("widefield", "twophoton", "fiber"), "images"),
     "ephys": Stream("ePhys", ("ephys", "electrodes"), "electrophysiology"),
-    "auxrec": Stream("Record", ("auxrec",), "auxiliary inputs"),
+    "auxrec": Stream("Record", ("auxrec", "photometry"), "auxiliary inputs"),
     "vr": Stream("VR", ("vr", "vrcontrol"), "virtual reality", False),
 }
 # engine -> (kind of device that takes the data, section with its name in NI MAX)
 DEVICE = {"widefield": ("camera", ""), "fiber": ("camera", ""), "twophoton": ("scanner", "scanner"), "auxrec": ("analog_in", "analog_in"),
+          "photometry": ("analog_in", "analog_in"),
           "ephys": ("patch", "patch"), "electrodes": ("electrodes", ""), "vr": ("vr_screen", ""), "vrcontrol": ("analog_out", "")}
 KIND_WORDS = {"camera": "a camera", "scanner": "a scanner", "analog_in": "a board with analog inputs", "patch": "a board for patch clamp",
               "electrodes": "a board for electrodes", "vr_screen": "a projector or displays for the mouse", "analog_out": "a board with analog outputs"}

@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, fields
+from typing import TYPE_CHECKING
 
-import numpy as np
+if TYPE_CHECKING:  # numpy is loaded where it is used: the settings are read before the logo is shown
+    import numpy as np
 
 MOST_PULSES = 1_000_000
 
@@ -51,6 +53,9 @@ class Timing:
             out.append("Enter the length of a pulse.")
         elif self.pulse_ms * rate < 999.999:
             out.append(f"A pulse of {self.pulse_ms:g} ms is shorter than one sample of the board ({1000 / rate:g} ms).")
+        elif abs((steps := self.pulse_ms * rate / 1000) - round(steps)) > 1e-3:
+            below, above = (f"{1000 * f(steps) / rate:.6g}" for f in (math.floor, math.ceil))
+            out.append(f"A pulse of {self.pulse_ms:g} ms is not a whole number of steps of the board ({1000 / rate:.3g} ms). Possible: {below} or {above} ms.")
         if self.trains < 1 or self.pulses_per_burst < 1:
             out.append("At least one train and one pulse per burst.")
         if self.train_on_s <= 0 or self.inter_hz <= 0 or self.train_off_s < 0 or self.pulses_per_burst > 1 and self.intra_hz <= 0:
@@ -73,6 +78,7 @@ class Timing:
 
     def onsets(self) -> np.ndarray:
         """Start of every pulse in s after the start trigger."""
+        import numpy as np
         trains = np.arange(self.trains) * (self.train_on_s + self.train_off_s)
         bursts = np.arange(self.bursts_per_train) / self.inter_hz
         pulses = np.arange(self.pulses_per_burst) / self.intra_hz if self.pulses_per_burst > 1 else np.zeros(1)
@@ -80,5 +86,6 @@ class Timing:
 
     def ticks(self, rate: float) -> tuple[np.ndarray, np.ndarray]:
         """(on, off) of every pulse in samples after the start trigger; off is the first sample without it. All have the same length."""
+        import numpy as np
         on = np.rint(self.onsets() * rate).astype(np.int64)
         return on, on + int(round(self.pulse_ms / 1000 * rate))

@@ -10,6 +10,7 @@
   drivers/pulse_out/  its stimulation lines: classes of engine.auxrec.pulse_out.PulseOut
   drivers/sound_out/  its sound card: classes of engine.auxrec.sound_out.SoundOut
   drivers/ball/, analog_out/  of the VR controller: classes of engine.vrcontrol.device
+  drivers/modulation/  of the fibre photometry with a detector: classes of engine.photometry.device.Modulation
   drivers/patch/, electrodes/, lines/
                     of the ePhys page: classes of engine.ephys.device
   drivers/amplifier/  amplifiers for patch clamp that tell their settings: classes of engine.ephys.amplifier.AmplifierDevice
@@ -52,13 +53,13 @@ from ..engine.config import REPO_ROOT
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
-         "analog_in", "ball", "analog_out", "pulse_out", "sound_out", "patch", "amplifier", "electrodes", "lines", "manipulator",
+         "analog_in", "ball", "analog_out", "modulation", "pulse_out", "sound_out", "patch", "amplifier", "electrodes", "lines", "manipulator",
          "vr_screen", "vr_position", "vr_marker")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
               "power_meter": "Power meter", "analog_in": "Board for the inputs", "ball": "Sensor at the ball",
-              "analog_out": "Board for the outputs", "pulse_out": "Board for the stimulation",
+              "analog_out": "Board for the outputs", "modulation": "Board for lights in turn", "pulse_out": "Board for the stimulation",
               "sound_out": "Sound card for the stimulation", "patch": "Board for the patch clamp",
               "amplifier": "Patch clamp amplifier", "electrodes": "Board for the electrodes", "lines": "Board for the sync pulses",
               "manipulator": "Micromanipulator", "vr_screen": "Screen of the virtual reality",

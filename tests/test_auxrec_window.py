@@ -7,10 +7,11 @@ import pytest
 
 from pyris.engine.auxrec.engine import AuxRecEngine
 from pyris.engine.auxrec.settings import AUXREC
+from pyris.gui.auxrec.window import PAGES
 
 
 @pytest.fixture
-def window(tmp_path):
+def window(tmp_path, request):
     from PySide6 import QtWidgets
 
     from pyris.gui.auxrec.window import AuxRecWindow
@@ -18,7 +19,7 @@ def window(tmp_path):
     cfg = copy.deepcopy(AUXREC)
     cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
                _path=str(tmp_path / "rig.yaml"))
-    cfg["simulation"].update(first_s=1.5, high_s=6.0, period_s=12.0, speed=4.0)
+    cfg["simulation"].update(first_s=getattr(request, "param", 1.5), high_s=6.0, period_s=12.0, speed=4.0)
     w = AuxRecWindow(AuxRecEngine(cfg))
     w.show()
 
@@ -34,6 +35,9 @@ def window(tmp_path):
     w.close()
     w.deleteLater()
     app.processEvents()
+
+
+no_recording = pytest.mark.parametrize("window", [1e5], indirect=True, ids=["no recording"])  # none begins while a test types and clicks
 
 
 def test_it_listens_by_itself_and_says_whether_it_saves(window):
@@ -64,26 +68,27 @@ def test_stop_asks_first_and_a_problem_stays_on_screen(window, monkeypatch):
     w.until(lambda: "before the signal went low" in w.problem_text())
 
 
+@no_recording
 def test_channels_are_kept_for_the_next_start(window, tmp_path):
     from pyris.engine.config import load_config
-    from pyris.gui.auxrec.window import PAGES
     (tmp_path / "rig.yaml").write_text("rig: {engine: auxrec}\n")
     w = window
+    w.until(lambda: w.engine.listening)
     page = w.pages.widget(PAGES.index("Channels"))
     page._add()
     page.apply()
     assert "no name" in page.msg.text()
-    page.table.item(2, 0).setText("Lick")
-    page.table.item(2, 1).setText("ai5")
+    page.table.cellWidget(2, 2).setEditText("Lick")
+    page.table.item(2, 3).setText("ai5")
     page.trigger.setCurrentText("Lick")
     page.apply()
-    assert "Restart" in page.msg.text()
+    assert "settings.yaml" in page.msg.text()
     w.pre_s.setValue(2.5)
     w.engine.save_settings()  # as when the window is closed: must not bring the old trigger back
     cfg = load_config(tmp_path / "rig.yaml")
     assert [c["name"] for c in cfg["channels"]] == ["shutter", "Running", "Lick"] and cfg["trigger"]["channel"] == "Lick"
     assert cfg["recorder"] == {"pre_s": 2.5, "post_s": 1.0}
-    assert len(w.cfg["channels"]) == 2  # the running program keeps what it opened
+    assert len(w.cfg["channels"]) == len(w.lines) == 3 and w.engine.listening  # at once, without a restart
 
 
 def test_the_trigger_channel_is_called_start_trigger_in_and_keeps_its_name_in_the_file(window):
@@ -117,6 +122,128 @@ def test_signals_go_on_in_a_window_of_their_own(window):
     assert called == [w.record_page]
 
 
+def table(page):
+    """Shorthand for what the user does in a row."""
+    t = page.table
+    return (lambda r, col, on: t.cellWidget(r, col).tick.setChecked(on)), (lambda r: t.cellWidget(r, 2)), (lambda r, c: t.item(r, c).text())
+
+
+def test_show_and_save_are_chosen_for_each_channel(window):
+    w, page = window, window.pages.widget(PAGES.index("Channels"))
+    tick, _, _ = table(page)
+    assert not page.table.cellWidget(0, 1).tick.isEnabled()  # the trigger is always saved
+    tick(0, 0, False)
+    tick(1, 1, False)
+    page.apply()
+    assert w.cfg["channels"][0]["show"] is False and w.cfg["channels"][1]["save"] is False
+    assert w.shown == [1] and len(w.lines) == 1
+    w.until(lambda: w.engine.recordings and not w.engine.recordings[-1]["problems"])
+    raw = (w.engine.folder() / f"{w.engine.recordings[-1]['base']}.lvd").read_bytes()
+    import struct
+    assert struct.unpack(">4d", raw[:32])[1] == 1
+    w.until(lambda: w.lines[0][1].yData is not None and max(w.lines[0][1].yData) > 6)  # the sawtooth, not the trigger
+    tick(1, 0, False)
+    page.apply()
+    assert not w.lines and not w.none_shown.isHidden()
+
+
+def test_only_show_can_be_changed_during_a_recording(window):
+    w, page = window, window.pages.widget(PAGES.index("Channels"))
+    tick, _, _ = table(page)
+    w.until(lambda: w.engine.state == "recording")
+    tick(1, 0, False)
+    page.apply()
+    assert w.engine.state == "recording" and w.shown == [0]
+    tick(1, 1, False)
+    page.apply()
+    assert "Not during a recording" in page.msg.text() and w.cfg["channels"][1]["save"] is True
+    w.until(lambda: w.engine.recordings)
+    assert not w.engine.recordings[0]["problems"]
+
+
+@no_recording
+def test_a_name_is_chosen_from_the_known_signals_or_typed(window):
+    from PySide6 import QtTest
+    w, page = window, window.pages.widget(PAGES.index("Channels"))
+    _, name, text = table(page)
+    page._add()
+    box = name(2)
+    k = box.findText("Reward")
+    assert k >= 0 and box.findText("My sensor") < 0
+    box.setCurrentIndex(k)
+    box.activated.emit(k)
+    assert text(2, 6) and text(2, 5)  # what the lab knows about it
+    page.table.item(2, 3).setText("ai5")
+    page._add()
+    edit = name(3).lineEdit()
+    QtTest.QTest.keyClicks(edit, "Laser")  # the beginning of a known name stays as it was typed
+    QtTest.QTest.keyClick(edit, "\r")
+    edit.editingFinished.emit()
+    assert name(3).currentText() == "Laser"
+    page.table.item(3, 3).setText("ai6")
+    page.table.item(3, 6).setText("a new one")
+    page.apply()
+    assert [c["name"] for c in w.cfg["channels"]] == ["shutter", "Running", "Reward", "Laser"], page.msg.text()
+    page.table.selectRow(3)
+    page._remove()
+    page.apply()
+    assert len(w.cfg["channels"]) == 3
+    page._add()
+    assert name(3).findText("Laser") >= 0  # stays in the list, with what was said about it
+    assert w.cfg["own_signals"] == [{"name": "Laser", "values": "", "key": "", "description": "a new one"}]
+
+
+@no_recording
+def test_the_trigger_follows_a_new_name_and_has_to_be_chosen_when_it_is_removed(window):
+    page = window.pages.widget(PAGES.index("Channels"))
+    _, name, _ = table(page)
+    name(0).setEditText("start")
+    assert page.trigger.currentText() == "start"
+    name(1).setEditText("start")
+    assert page.trigger.currentIndex() == 0
+    page.load()
+    page.table.selectRow(0)
+    page._remove()
+    page.apply()
+    assert "Choose the channel" in page.msg.text()
+
+
+@no_recording
+def test_channels_and_names_are_in_the_open_profile(window, tmp_path):
+    from pyris.engine import profiles
+    (tmp_path / "rig.yaml").write_text("rig: {engine: auxrec}\n")
+    w, page = window, window.pages.widget(PAGES.index("Channels"))
+    tick, name, _ = table(page)
+    assert w._store_profile("Ada")
+    page._add()
+    name(2).setEditText("My sensor")
+    page.table.item(2, 3).setText("ai7")
+    tick(1, 0, False)
+    tick(2, 1, False)
+    page.apply()
+    assert "Ada" in page.msg.text() and not w._profile_changed()
+    got = profiles.load("Ada", tmp_path / "rig.yaml")
+    assert got["channels"] == w.cfg["channels"] and got["trigger"] == w.cfg["trigger"]
+    assert [(c["name"], c["show"], c["save"]) for c in got["channels"]] == [
+        ("shutter", True, True), ("Running", False, True), ("My sensor", True, False)]
+    assert [s["name"] for s in got["own_signals"]] == ["My sensor"]
+    assert not (tmp_path / "settings.yaml").exists()
+
+
+def test_what_is_shown_and_saved_is_no_difference_of_the_devices(tmp_path):
+    from pyris.engine import profiles
+    from pyris.engine.config import load_config
+    path = tmp_path / "rig.yaml"
+    path.write_text("rig: {engine: auxrec}\n")
+    cfg = load_config(path)
+    cfg["channels"][1].update(show=False, save=False)
+    profiles.save("Ada", cfg, None)
+    assert profiles.device_differences("Ada", path) == []
+    cfg["channels"][1]["input"] = "ai9"
+    profiles.save("Ada", cfg, None)
+    assert profiles.device_differences("Ada", path) == [("channels 1 input", "ai1", "ai9")]
+
+
 def test_the_line_under_the_save_folder_says_if_it_cannot_be_used(window, tmp_path):
     w = window
     w.until(lambda: "GB free" in w.folder_free.text())
@@ -127,3 +254,109 @@ def test_the_line_under_the_save_folder_says_if_it_cannot_be_used(window, tmp_pa
     w.folder_edit.setText("")
     w._folder_changed()
     w.until(lambda: w.folder_free.text() == "Enter a save folder.")
+
+
+@no_recording
+def test_a_field_is_opened_with_the_pencil_beside_it(window):
+    from PySide6 import QtCore, QtTest, QtWidgets
+    w, page = window, window.pages.widget(PAGES.index("Channels"))
+    w.until(lambda: w.engine.listening)
+    w.nav.setCurrentRow(PAGES.index("Channels"))
+    table = page.table
+
+    def press(r, c, on_pencil=True):
+        option, index = QtWidgets.QStyleOptionViewItem(), table.model().index(r, c)
+        option.rect, option.fontMetrics = table.visualRect(index), table.fontMetrics()
+        at = page.typed.pencil_at(option, index)
+        QtTest.QTest.mouseClick(table.viewport(), QtCore.Qt.MouseButton.LeftButton,
+                                pos=at.center() if on_pencil else at.topLeft() - QtCore.QPoint(8, 0))
+        w.until(lambda: True)
+        QtWidgets.QApplication.processEvents()
+        return table.viewport().findChild(QtWidgets.QLineEdit, "qt_spinbox_lineedit") or next(
+            (e for e in table.viewport().findChildren(QtWidgets.QLineEdit) if not isinstance(e.parent(), QtWidgets.QComboBox)), None)
+    assert press(1, 6, on_pencil=False) is None  # the text alone only chooses the row
+    for c, words in ((3, " AI12"), (6, "at the wheel")):
+        field = press(1, c)
+        assert field is not None
+        field.selectAll()
+        QtTest.QTest.keyClicks(field, words)
+        QtTest.QTest.keyClick(field, QtCore.Qt.Key.Key_Return)
+        QtWidgets.QApplication.processEvents()
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    page.apply()
+    c = w.cfg["channels"][1]
+    assert (c["name"], c["input"], c["description"]) == ("Running", "ai12", "at the wheel"), page.msg.text()
+    assert w.engine.device.cfg["channels"][1]["input"] == "ai12" and w.engine.listening
+
+
+@no_recording
+def test_an_input_that_the_board_does_not_have_is_refused(window):
+    w, page = window, window.pages.widget(PAGES.index("Channels"))
+    w.until(lambda: w.engine.listening)
+    before = [dict(c) for c in w.cfg["channels"]]
+    for words, why in (("ai99", "ai0 to ai31"), ("5", "for example ai5"), ("Dev1/ai5", "for example ai5"), ("", "no input")):
+        page.table.item(1, 3).setText(words)
+        assert why in page.msg.text()  # as soon as it is typed
+        page.apply()
+        assert "input" in page.msg.text() and w.cfg["channels"] == before and w.engine.listening
+    page.table.item(1, 3).setText("ai31")
+    assert not page.msg.text()
+
+
+@no_recording
+def test_the_row_that_is_being_changed_is_the_one_to_remove(window):
+    from PySide6 import QtCore, QtGui, QtWidgets
+    page = window.pages.widget(PAGES.index("Channels"))
+    page.table.selectRow(0)
+    QtWidgets.QApplication.sendEvent(page.table.cellWidget(1, 1).tick, QtGui.QFocusEvent(QtCore.QEvent.Type.FocusIn))
+    page._remove()
+    assert page.table.rowCount() == 1 and page._text(0, 2) == "shutter"
+
+
+@no_recording
+def test_the_highest_rate_follows_the_channels_in_the_table(window, tmp_path):
+    from pyris.engine.sampling import InputLimits
+    w, page = window, window.pages.widget(PAGES.index("Channels"))
+    w.until(lambda: w.engine.listening)
+    w.engine.device.limits = InputLimits("NI board", 2e6, 1e6)
+    w.nav.setCurrentRow(PAGES.index("Channels"))
+    n = page.table.rowCount()
+
+    def words():
+        w.until(lambda: True)
+        return page.fastest._label.text()
+    assert f"with {n} channels: {int(1e6 / n):,} Hz for each" in words()
+    page._add()  # before Apply, and whether it is saved or shown does not matter
+    page.table.cellWidget(n, 0).tick.setChecked(False)
+    page.table.cellWidget(n, 1).tick.setChecked(False)
+    assert f"with {n + 1} channels: {int(1e6 / (n + 1)):,} Hz" in words()
+    page.table.selectRow(n)
+    page._remove()
+    assert f"with {n} channels" in words()
+    # a board that cannot do what is set
+    w.engine.device.limits = InputLimits("NI board", 2e4, w.engine.rate * (n + 0.5))
+    page.table.cellWidget(0, 0).tick.setFocus()
+    page._add({"name": "one more", "input": "ai30"})
+    assert "too fast" in words()
+    before = [c["name"] for c in w.engine.cfg["channels"]]
+    page.apply()
+    assert "too fast" in page.msg.text() and before == [c["name"] for c in w.engine.cfg["channels"]] and w.engine.listening
+
+
+@no_recording
+def test_the_highest_rate_is_beside_the_sampling_rate(window, tmp_path):
+    from pyris.engine.sampling import InputLimits
+    w = window
+    w.until(lambda: w.engine.listening)
+    w.engine.device.limits = InputLimits("NI board", 2e6, 1e6)
+    w.nav.setCurrentRow(PAGES.index("Settings"))
+    w.settings.nav.setCurrentRow([s[0] for s in w.settings.sections].index("Board"))
+    n = len(w.engine.cfg["channels"])
+    label = w.rate_tip.field.box.layout().itemAt(0).widget()
+    assert f"up to {int(1e6 / n):,} Hz with {n} channels" in label.toolTip() + label.text()
+    w.rate_tip.rate.setValue(1e6 / n + 1000)
+    w.settings.apply()
+    assert "too fast" in w.settings.msg.text() and "_pending" not in w.engine.cfg
+    w.rate_tip.rate.setValue(1000 + w.rate_tip.rate.value() // 100)
+    w.settings.apply()
+    assert "Restart" in w.settings.msg.text()

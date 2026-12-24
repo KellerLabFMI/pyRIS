@@ -36,7 +36,7 @@ DEFAULTS: dict = {
     "auxrec": {},  # the same for the setup of the auxiliary recorder: {rig4-aux: aux}. See streams.py
     "vr": {},  # and for the virtual reality and the VR controller: {rig4-vr: aux, rig4-vrcontrol: aux}
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
-    "ephys_folders": "",  # where the recordings of the ePhys program are, for Playback; several with ; between them
+    "ephys_folders": "",  # for Playback: where the ePhys program and the auxiliary recorder of other computers save, with ; between the folders
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
@@ -194,7 +194,9 @@ DEFAULTS: dict = {
         "live_during_recording": True,  # update the images while recording (display copies only)
         "playback_after_recording": False,  # show the new recording on the Playback page when it has ended
         "stim_trace": True,  # the stimulation in line with the traces (gui/stim_trace.py)
-        "ephys_traces": {},  # Playback: which of them are shown, and where (gui/ephys_traces.py)
+        "event_trace": True,  # Playback: digital inputs, events and spikes in line with the traces
+        "signals_keep_percent": 1,  # Playback: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
+        "ephys_traces": {},  # Playback: which signals are shown, and where (gui/ephys_traces.py)
         "page_names": False,  # page list on the left: names next to the icons, or icons only
         "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
@@ -293,6 +295,9 @@ def defaults(engine: str) -> dict:
     if engine == "fiber":
         from .fiber.settings import FIBER
         return FIBER
+    if engine == "photometry":
+        from .photometry.settings import PHOTOMETRY
+        return PHOTOMETRY
     return DEFAULTS
 
 
@@ -346,12 +351,16 @@ def apply_lab(cfg: dict, path: Path) -> dict:
     return cfg
 
 
+# safe_load, written in C: ten times faster. The files of all setups are read several times when a window opens.
+YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def read_yaml(path: Path | None) -> dict:
     """Empty if there is no such file."""
     if path is None or not path.exists():
         return {}
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER) or {}
     except (UnicodeDecodeError, yaml.YAMLError) as error:
         raise ValueError(f"{path} cannot be read: {error}") from error
     if not isinstance(data, dict):
@@ -415,7 +424,7 @@ def load_config(path: str | Path | None = None, session: bool = True) -> dict:
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
                 "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop",
-                "fiber")
+                "fiber", "photometry")
 
 
 SESSION_KEYS += ("save_folders",)  # of the sources with a folder of their own, see files.raw_folder

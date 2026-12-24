@@ -499,7 +499,7 @@ class FakeTask:
             setattr(self, name, Note(name))
         self.timing = types.SimpleNamespace(samp_clk_rate=20000.0, cfg_samp_clk_timing=lambda *a, **k: self.calls.append(("clock", a, k)),
                                             cfg_implicit_timing=lambda **k: self.calls.append(("count", (), k)))
-        self.in_stream = types.SimpleNamespace(total_samp_per_chan_acquired=1234)
+        self.in_stream = types.SimpleNamespace(total_samp_per_chan_acquired=1234, avail_samp_per_chan=0)
 
     def write(self, value, auto_start=False):
         self.calls.append(("write", value, auto_start))

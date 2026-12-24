@@ -58,6 +58,12 @@ class NiOutputs(Outputs):
         entry[1] = True
         return self.now()
 
+    def ready(self) -> None:
+        for entry in self._pulses.values():
+            if entry[1] and entry[0].is_task_done():
+                entry[0].stop()  # back to what was prepared, so that fire() has only to start it
+                entry[1] = False
+
     def _drop(self, output) -> None:
         entry = self._pulses.pop(output, None)
         if entry is not None:

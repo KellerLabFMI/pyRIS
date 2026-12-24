@@ -118,9 +118,10 @@ class ProfileDialog(QtWidgets.QDialog):
     At the start of the program also the setup (rigs: those to offer) and whether its devices are simulated:
     cfg_path and simulate have the choice. While the program runs (current: the open profile) it begins with the second step."""
 
-    def __init__(self, cfg_path=None, current: str | None = None, parent=None, rigs=(), simulate: bool = False):
+    def __init__(self, cfg_path=None, current: str | None = None, parent=None, rigs=(), simulate: bool = False,
+                 on_rig=lambda rig: None):
         super().__init__(parent)
-        self.cfg_path = cfg_path
+        self.cfg_path, self.on_rig = cfg_path, on_rig  # on_rig is told which setup is selected
         self.open_now = current  # the profile in use ("": none); None at the start of the program
         self.chosen = ""
         self.starting = current is None
@@ -345,6 +346,7 @@ class ProfileDialog(QtWidgets.QDialog):
 
     def _rig_chosen(self, *_):
         rig = self.rigs[self.rig_box.currentData()]
+        self.on_rig(rig)
         self.change_rig_btn.setEnabled(rig.made)
         self.change_rig_btn.setToolTip("Devices, lines and ports of this setup" if rig.made else
                                        f"This setup was written by hand: change rigs/{rig.id}/rig.yaml")

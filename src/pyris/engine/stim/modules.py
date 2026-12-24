@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import numpy as np
-
 from .base import PULSES, START, Field, Module  # noqa: F401
 from .photoconversion import Photoconversion
 from .sound import Sound
@@ -46,7 +44,7 @@ class Ect(Module):
     def edges(self, s, rate):
         on, off = self.timing(s).ticks(rate)
         room = int(round(self.EEG_OFF_S * rate))
-        return {"trigger": (on, off), "eeg_off": (np.maximum(0, on - room), off + room)}
+        return {"trigger": (on, off), "eeg_off": ((on - room).clip(0), off + room)}
 
 
 class Tms(Module):

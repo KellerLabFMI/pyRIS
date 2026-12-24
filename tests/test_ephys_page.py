@@ -57,8 +57,10 @@ def start(tmp_path, monkeypatch, copied_ephys_setups):
         cfg = copy.deepcopy(KINDS[kind])
         path = tmp_path / "rig.yaml"
         path.write_text(f"rig: {{engine: {kind}}}\n", encoding="utf-8")
-        cfg.update(save_folder=str(tmp_path / "raw"), records_folder=str(tmp_path / "records"), test_stack_id_folder=str(tmp_path / "ids"),
+        cfg.update(save_folder=str(tmp_path / "raw"), test_stack_id_folder=str(tmp_path / "ids"),
                    min_free_disk_gb=0, _path=str(path), _simulate=True, ephys=ephys or {}, **changes)
+        if "records_folder" in cfg:  # the auxiliary recorder has none
+            cfg.update(records_folder=str(tmp_path / "records"))
         if "optics_file" in cfg:
             cfg.update(optics_file=str(tmp_path / "optics.yaml"))
         if kind == "widefield":
@@ -107,6 +109,10 @@ def test_one_recording_of_images_and_electrodes(start, tmp_path):
     assert {p.name for p in (tmp_path / "raw").iterdir()} == {"S1-T1_ch525.wid", "S1-T1_ch525.wii", "S1-T1_ch610.wid", "S1-T1_ch610.wii"}
     times = np.load(tmp_path / "eeg" / "S1-T1_EEG.npy")
     assert len(times) * 2 * 40 == (tmp_path / "eeg" / "S1-T1_EEG.dat").stat().st_size and np.allclose(np.diff(times), 1 / 30000)
+    # Playback finds the EEG in its own folder, with the images
+    w.show_page("Playback")
+    w.until(lambda: w.playback._rec is not None and w.playback.files.paths and w.playback.ephys.data)
+    assert len(w.playback.files.paths) == 11 and w.playback.table.text(0, "channels") == "ch525, ch610, EEG"
     # its longer recording holds the whole one of the images
     details = json.loads(next((tmp_path / "records").rglob("S1-T1_EEG_ephys.json")).read_text(encoding="utf-8"))
     assert details["stack_id"] == 1 and len(times) / 30000 >= 1.4

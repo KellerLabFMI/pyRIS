@@ -260,6 +260,7 @@ def test_dragging_a_limit_switches_auto_contrast_off_while_frames_come(window):
         return p.hist_view.mapFromScene(p.hist.vb.mapViewToScene(QtCore.QPointF(counts, 0.5)))
     start, end = at(drawn[1]), at(50000)
     QtTest.QTest.mouseMove(port, start)
+    lower = p.levels()[0]  # if the first move begins the drag already
     QtTest.QTest.mousePress(port, left, pos=start)
     for k in range(1, 11):
         QtTest.QTest.mouseMove(port, start + (end - start) * k / 10)
