@@ -1,6 +1,10 @@
-# Setups, devices and drivers
+# Setups and devices
 
-## Setups
+**On this page:** [The setups](#the-setups) · [Installing and starting](#installing-and-starting) · [Private settings](#private-settings) ·
+[Where the settings are](#where-the-settings-are) · [Swapping a device](#swapping-a-device) · [Adding a device](#adding-a-device) ·
+[Adding a setup](#adding-a-setup)
+
+## The setups
 
 | Setup | What | Engine | State | To do |
 |---|---|---|---|---|
@@ -17,32 +21,54 @@
 
 ## Installing and starting
 
+| Setup | Install pyRIS with | Also needed on the PC |
+|---|---|---|
+| none (simulated devices) | `uv sync` | |
+| pco cameras | `uv sync --extra hardware` | pco.sdk with the Silicon Software (Basler) ME4 Camera Link runtime |
+| Photometrics camera | `uv sync --extra photometrics` | PVCAM runtime |
+| two-photon | `uv sync --extra twophoton` (adds nifpga) | |
+| every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
+
+Python packages come from PyPI through uv, not conda.
+
 ```
-uv sync                    # development PC (simulated devices)
-uv sync --extra hardware   # rig PC: adds the pco package
-uv sync --extra twophoton  # two-photon PC: adds nifpga
-uv run pyris               # the program
+uv run pyris                               # the program
 uv run pyris --rig rig2-wf-1c --simulate   # a certain setup, without hardware
-uv run pyris --debug       # every action and command also on the command line
-uv run pytest              # tests
+uv run pyris --debug                       # every action and command also on the command line
+uv run pytest                              # tests
 ```
 
-The command line shows in short what is done (`Stage: moving to a location`); with `--debug` it shows everything that goes into the log file.
-Each start of the program writes one in `logs/` of the pyRIS folder: what was pressed, each command with its result or error, what was sent to
-the devices, and all messages. Send it along when something went wrong. Old files are deleted.
-
-Python packages come from PyPI through uv (no conda). On a pco setup you also need the pco.sdk with the Silicon Software
-(Basler) ME4 Camera Link runtime, and on every setup the NI-DAQmx driver. A setup with a Photometrics camera needs
-`uv sync --extra photometrics` and the PVCAM runtime.
-
-A rig PC also needs the lab's private settings: clone the private repository [lab-config](https://github.com/KellerLabFMI/lab-config) beside
-the pyRIS folder, or name its folder in the environment variable `LAB_CONFIG`. Its README says how to do that without a login.
-Without it the program says so and only runs with simulated devices. See [Private settings](#private-settings).
-
-On the PC of a setup (its Windows name is under `computers` in the setup's file in the lab's private settings) the program selects this setup and
-its hardware. On any other PC it offers all setups, with simulated devices.
+On the PC of a setup, the program selects this setup and its hardware. It knows the PC by its Windows name, under `computers` in the private
+settings. On any other PC it offers all setups, with simulated devices.
 
 ![Start](screenshots/start.png)
+
+### Log files
+
+Each start of the program writes a file in `logs/` of the pyRIS folder: what was pressed, each command with its result or error, what was sent
+to the devices, and all messages. **Send it along when something went wrong.** Old files are deleted.
+
+The command line shows in short what is done (`Stage: moving to a location`). With `--debug` it shows everything that goes into the log file.
+
+## Private settings
+
+pyRIS holds nothing that could not be public. What belongs to the lab is in the private repository
+[lab-config](https://github.com/KellerLabFMI/lab-config). Clone it beside the pyRIS folder, or name its folder in the environment variable
+`LAB_CONFIG`. Its README says how to do that without a login.
+
+It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the file of the same name here and may have any of its settings.
+
+| Private repository | Here |
+|---|---|
+| network folders (`stack_id_folder`, `current_stack_id_file`, `mouse_folder`) | devices |
+| Windows names of the PCs (`rig.computers`) | wiring and ports |
+| save folders | limits, `ready` |
+
+- **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
+  so does `--config`, which reads only the file it names.
+- **The three network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
+  new address there reaches every user.
+- **Passwords and tokens** go into neither repository, but into environment variables of the PC. pyRIS needs none today.
 
 ## Where the settings are
 
@@ -53,38 +79,34 @@ its hardware. On any other PC it offers all setups, with simulated devices.
 | `src/pyris/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco.py`, `photometrics.py`, `ni.py`, `obis.py` |
 | `src/pyris/rigs.py` | which engine and window a setup type uses | widefield, two-photon |
 
-**Swapping a camera, board or laser** for another one of the lab needs no change: with `hardware: {camera: auto, ...}` the
-program tries the devices in `devices/` one after the other at the start, takes the first that answers with the right
-name, and uses its settings. If none answers it says so; it never uses a simulated device instead. The highest laser power
-is always the lower one of device and setup.
+Settings, profiles, session and galvo calibration made on a setup are kept in its folder and not in git. The filters entered on the Optics page
+are in `optics.yaml` of the setup. This file is made at the first change and can be committed.
 
-### Private settings
+## Swapping a device
 
-pyRIS holds nothing that could not be public. What belongs to the lab is in its private repository, which has a
-`pyris/rigs/<setup>/rig.yaml` for each setup. It is merged over the file of the same name here and may have any of its settings:
+**A camera, board or laser** can be swapped for another one of the lab without any change. With `hardware: {camera: auto, ...}` the program tries
+the devices in `devices/` one after the other at the start, takes the first that answers with the right name, and uses its settings.
 
-| Goes into the private repository | Stays here |
-|---|---|
-| network folders (`stack_id_folder`, `current_stack_id_file`, `mouse_folder`), Windows names of the PCs (`rig.computers`), save folders | devices, wiring, ports, limits, `ready` |
+- If none answers it says so. It never uses a simulated device instead.
+- `usual_camera` names the camera a setup normally has. It is tried first, and it is the one that is simulated when the program runs without
+  hardware.
+- The highest laser power is always the lower one of device and setup.
 
-- `stack_id_folder`, `current_stack_id_file` and `mouse_folder` cannot be changed on the Settings page, and no profile keeps them, once
-  the private settings have them. So a new address there reaches every user.
-- If the file of a setup is missing, its hardware is not used: the start dialog says what to do. `--simulate` works without it,
-  and so does `--config`, which reads only the file it names.
-- Passwords and tokens go into neither repository, but into environment variables of the PC. pyRIS needs none today.
+**What cannot say who it is** has to be entered in `rig.yaml`: LEDs, galvos, shutters and filters, and the serial numbers of two equal cameras
+(otherwise nothing tells which one sees which channel).
 
-`usual_camera` names the camera a setup normally has: it is tried first, and simulated when there is no hardware.
+## Adding a device
 
-What cannot say who it is has to be entered in `rig.yaml` when it is swapped: LEDs, galvos, shutters and filters, and the
-serial numbers of two equal cameras (otherwise nothing tells which one sees which channel).
+- **Known maker:** copy a file in `devices/` and change it.
+- **New maker:**
+  1. Write one file in `src/pyris/drivers/<kind>/`, with a class that has its own `driver` name and the methods of `engine/camera.py`,
+     `engine/board.py` or `engine/laser.py`.
+  2. Add its file in `devices/`. Nothing else has to be changed.
 
-- **New device of a known maker**: copy a file in `devices/`.
-- **New maker**: one file in `src/pyris/drivers/<kind>/` with a class that has its own `driver` name and the methods of
-  `engine/camera.py`, `engine/board.py` or `engine/laser.py`; then its file in `devices/`. Nothing else has to be changed.
-- **Several setups on one computer** (rig1-wf-1c-4x): a folder for each in the setup's folder, `A/rig.yaml` and so on,
-  that says only what is different: camera serial number, board, save folder. See [Several setups in one window](widefield.md#several-setups-in-one-window).
-- **New setup**: a folder in `rigs/` with `rig.yaml` and `TODO.md`. With `ready: false` it only runs simulated, so outputs
-  whose wiring nobody has entered are never switched.
+## Adding a setup
 
-Settings, profiles, session and galvo calibration made on a setup are kept in its folder and not in git. The filters entered on the
-Optics page are in `optics.yaml` of the setup. This file is made at the first change and can be committed.
+- **New setup:** make a folder in `rigs/` with `rig.yaml` and `TODO.md`. With `ready: false` it only runs simulated, so outputs whose wiring
+  nobody has entered are never switched.
+- **Several setups on one computer** (rig1-wf-1c-4x): make a folder for each in the setup's folder, `A/rig.yaml` and so on, that says only
+  what is different: camera serial number, board, save folder. See
+  [Several setups in one window](widefield.md#several-setups-in-one-window).

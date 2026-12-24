@@ -63,9 +63,10 @@ If something goes wrong, send the newest file in `logs/` along.
 | Page | What is in it |
 |---|---|
 | [Two-photon](docs/two-photon.md) | the two-photon window: scanning, stage, saved locations, opto stimulation, laser power, PSF |
-| [Widefield](docs/widefield.md) | the widefield window and what all windows share, imaging modes, several setups in one window |
+| [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
+| [The window](docs/window.md) | what both share: contrast, profiles, playback, settings, detached windows |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
-| [Files](docs/files.md) | stack IDs, every output file, compression |
+| [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |
 | [Specification](docs/specification.md) | design and the reasons for it |
 | [Screenshot library](https://claude.ai/artifact/5m3kWZwCQPbDZN8vHnHeM8) | pictures of every page and feature |
