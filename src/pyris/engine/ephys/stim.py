@@ -21,7 +21,7 @@ class EphysStim(StimControl):
     here = "aux"
 
     def __init__(self, engine):
-        self.electrical = not engine.cell and drivers.load("electrodes", engine.cfg["hardware"]["electrodes"]).can_stimulate
+        self.electrical = not engine.cell and drivers.named(engine.cfg, "electrodes").can_stimulate
         super().__init__(engine)
 
     def _find_modules(self):

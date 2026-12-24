@@ -1,5 +1,7 @@
 # FPGA card PXIe-7975R with an NI 5772, as rig4 has it. The bitfile is on the setup's PC (digitizer.bitfile in rig.yaml).
 name: NI 5772 on PXIe-7975R
+what: "Reads two PMTs of a resonant scanner, with the FPGA program of rig 4"
+tried: true  # rig4, 2026-12-23: loaded and read out
 kind: digitizer
 driver: iris_fpga
 automatic: false  # used only where a rig file names it

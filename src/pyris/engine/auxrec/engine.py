@@ -130,7 +130,7 @@ class AuxRecEngine(StartsUp):
 
     def _open(self):
         try:
-            check(self.cfg)
+            check(self.cfg, self.simulated)
             self.device, self.label, _ = drivers.connect(self.cfg, "analog_in")
             self.device_error = ""
             self._msg(f"{self.label} is connected.")
@@ -184,7 +184,7 @@ class AuxRecEngine(StartsUp):
             raise RuntimeError(self.device_error or "The board is not connected yet.")
         for t in self._threads:
             t.join(timeout=5)
-        check(self.cfg)
+        check(self.cfg, self.simulated)
         check_save_folder(self.cfg)
         folder = self.folder()
         if problem := check_folders([folder]):

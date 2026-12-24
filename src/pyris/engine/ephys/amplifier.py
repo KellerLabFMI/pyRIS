@@ -71,10 +71,11 @@ def check(cfg: dict) -> None:
         return
     a, p = cfg["amplifier"], cfg["patch"]
     wired = {str(a[k]).strip() for k in ("primary", "secondary")}
-    if len(wired) < 2 or "" in wired:
-        raise ValueError("The primary and the secondary output of the amplifier need an input of the board each.")
     used = {str(c["input"]).strip() for c in cfg["channels"] if c["name"] in (p["vm"], p["im"])}
-    if used != wired:
+    entered = "" not in wired | used  # if not, a real board is not opened (device.missing)
+    if entered and len(wired) < 2:
+        raise ValueError("The primary and the secondary output of the amplifier need an input of the board each.")
+    if entered and used != wired:
         raise ValueError(f"The channels {p['vm']} and {p['im']} need the two inputs to which the amplifier is wired: {' and '.join(sorted(wired))}.")
     if not isinstance(a["channel"], int) or not 1 <= a["channel"] <= 15:
         raise ValueError("The channel of the amplifier is a whole number from 1 on.")
@@ -82,7 +83,8 @@ def check(cfg: dict) -> None:
 
 def fit(cfg: dict, told: Told) -> tuple[list, dict, list]:
     """(channels, command, what is wrong): the settings with what the amplifier tells."""
-    outputs = {str(cfg["amplifier"][k]).strip(): getattr(told, k) for k in ("primary", "secondary")}
+    entered = all(str(cfg["amplifier"][k]).strip() for k in ("primary", "secondary"))
+    outputs = {str(cfg["amplifier"][k]).strip() if entered else k: getattr(told, k) for k in ("primary", "secondary")}
     at, wrong = {}, []
     for key, (units, signals) in SIGNALS.items():
         at[key] = next((i for s in signals for i, o in outputs.items() if o.signal == s and o.units == units), None)
@@ -96,6 +98,9 @@ def fit(cfg: dict, told: Told) -> tuple[list, dict, list]:
             new[name] = {"input": i}
         else:
             new[name] = {"input": i, "per_volt": outputs[i].per_volt, "gain": outputs[i].gain}
+    for n in new.values():
+        if not entered:
+            n["input"] = ""
     channels = [{**c, **new.get(c["name"], {})} for c in cfg["channels"]]
     return channels, {**cfg["command"], "mode": told.mode, PER_V[told.mode][1]: told.command}, wrong
 

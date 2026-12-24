@@ -17,12 +17,23 @@ from __future__ import annotations
 
 import numpy as np
 
+from ...engine.device import Wire
+from ...engine.ephys import amplifier
 from ...engine.ephys.device import PatchBoard, missing
 from ..ni_outputs import NiOutputs, all_of
 
 
 class NiPatch(NiOutputs, PatchBoard):
     driver, title = "ni", "NI board"
+    wiring = (Wire("patch.device", "Name in NI MAX", "board"),
+              Wire("channels.*.input", "Input", "ai"),
+              Wire("channels.*.per_volt", "Units for 1 V, without the gain", "number", start=True, needed=lambda cfg: not amplifier.has_one(cfg)),
+              Wire("command.output", "Output for the command", "ao"),
+              Wire("command.pa_per_v", "Command in current clamp: pA for 1 V", "number", start=True, needed=lambda cfg: not amplifier.has_one(cfg)),
+              Wire("command.mv_per_v", "Command in voltage clamp: mV for 1 V", "number", start=True, needed=lambda cfg: not amplifier.has_one(cfg)),
+              Wire("pulse_outputs.*.counter", "Counter of the pulses", "counter", needed=False),
+              Wire("pulse_outputs.*.terminal", "Terminal of the pulses", "terminal", needed=False),
+              Wire("patch.start_line", "pyRIS start trigger out", "do", needed=False, applies=lambda cfg: cfg["started_by"] == "here"))
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)

@@ -1,0 +1,7 @@
+# Acquisition board of Open Ephys with its own FPGA (USB 3), read through liboni. As used for the EEG recordings of the lab.
+name: Open Ephys acquisition board
+what: Records EEG, LFP and units from up to eight headstages, and eight analog inputs
+kind: electrodes
+driver: openephys
+automatic: false
+settings: {}

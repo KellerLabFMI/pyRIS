@@ -33,6 +33,7 @@ def make(tmp_path, monkeypatch):
         cfg = copy.deepcopy(cfg or ELECTRODES)
         cfg.update(save_folder=str(tmp_path / "raw"), records_folder=str(tmp_path / "records"), test_stack_id_folder=str(tmp_path / "ids"),
                    min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"), _simulate=True)
+        cfg["hardware"]["lines"] = "simulated"
         cfg["simulation"].update(first_s=1.0, high_s=3.0, period_s=50.0)
         cfg["recorder"].update(pre_s=0.5, post_s=0.25)
         for k, v in changes.items():
@@ -54,7 +55,8 @@ def make(tmp_path, monkeypatch):
     (lambda c: c.update(reference="ADC1"), "ADC1 is not one of the electrodes"),
     (lambda c: c["trigger"].update(channel=""), "not entered where the start trigger comes in"),
     (lambda c: c["lines"].update(sync="PFI3"), "PFI3 is not a line"),
-    (lambda c: c["lines"].update(sync="Dev1/port0/line1", start_in="dev1/port0/line1"), "same line"),
+    (lambda c: c["lines"].update(sync="Dev1/port0/line1"), "no NI board is chosen"),
+    (lambda c: (c["hardware"].update(lines="ni"), c["lines"].update(sync="Dev1/port0/line1", start_in="dev1/port0/line1")), "same line"),
     (lambda c: c["electrodes"].update(high_hz=50.0), "upper end of the band"),
     (lambda c: c["sync"].update(longest_s=0.1), "longest time of the sync pulse"),
 ])

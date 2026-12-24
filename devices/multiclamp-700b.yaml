@@ -1,6 +1,7 @@
 # Amplifier for patch clamp, as in the lab's protocol for whole-cell recordings (Jordan 2021, https://doi.org/10.1016/j.xpro.2021.100347), with
 # the headstage CV-7B. Mode, gains and the sensitivity of the command come from its program MultiClamp Commander, which has to run on the same computer.
 name: Molecular Devices MultiClamp 700B
+what: Patch clamp amplifier that tells its mode, gains and command sensitivity itself
 kind: amplifier
 driver: multiclamp
 automatic: false

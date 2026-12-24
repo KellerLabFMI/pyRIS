@@ -1076,7 +1076,7 @@ class EphysEngine(StartsUp):
         return f"{m.label}: connected, left to the hand control"
 
     def _start_board(self, item) -> str:
-        seconds = self.READY_S if self.cell or self.simulated else drivers.load("electrodes", self.cfg["hardware"]["electrodes"]).opens_s
+        seconds = self.READY_S if self.cell or self.simulated else drivers.named(self.cfg, "electrodes").opens_s
         self._await(lambda: not self.starting, seconds, "The board does not answer.")
         if self.device_error:
             raise RuntimeError(f"Not connected: {self.device_error}")

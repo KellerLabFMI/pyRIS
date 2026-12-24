@@ -1,0 +1,6 @@
+# The window for a new setup asks for the wavelength, and names the LED after it.
+name: LED of another wavelength
+what: "Any other LED with a TTL input; its current is set by hand"
+kind: led
+entry:
+  leds: {name: LED, do_line: '', suffix: led, center_nm: null, fwhm_nm: 25}

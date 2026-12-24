@@ -23,7 +23,7 @@ from .find_panel import FindPanel
 from .mouse_field import MouseId
 from .stage_panel import StageMapView
 
-SAVE_TIP = ("Save the present location of the stage (all axes) with the images of the live view, to find it again, and with the present "
+SAVE_TIP = ("Save the present location of the stage (all axes) with an image taken now, to find it again, and with the present "
             "settings for a recording there")
 GO_TIP = ("Move the stage to the chosen location. Its z is reached with fine z alone; coarse z and the rotation never move by themselves. "
           "Upward moves come first and downward moves last.")
@@ -87,9 +87,10 @@ class LocationList(QtWidgets.QWidget):
 class LocationsPanel(theme.Panel):
     edited = QtCore.Signal()  # a location is new, renamed or gone
 
-    def __init__(self, engine, panels, flash, problem):
+    def __init__(self, engine, flash, problem):
         super().__init__("Saved locations")
-        self.engine, self.panels, self.flash, self.problem = engine, panels, flash, problem
+        self.engine, self.flash, self.problem = engine, flash, problem
+        self._then = None  # what is done with the image that is being taken
         v = self.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.mouse = MouseId(engine, problem)
@@ -306,12 +307,29 @@ class LocationsPanel(theme.Panel):
         self.fill(select)
 
     # ------------------------------------------------------------------ saving
-    def on_screen(self) -> dict:
-        """The images of the running live view, all channels. Without one there are none: the stage may have moved since."""
-        job = self.engine.job
-        if self.engine.state != "live" or job is None or job["scan"].zoom != 1 or any(p.live is None for p in self.panels):
-            return {}
-        return {p.channel: [p.live[0]] for p in self.panels}
+    def with_image(self, do):
+        """do(images), with an image of this place. It takes a moment, because its frames are all from after the stage came to rest.
+        Without Live at once, and without images: none is taken then."""
+        job = self.engine.place_image
+        if not job.possible:
+            return do({})
+        job.take()
+        self._then = do
+        self.flash("Taking the image of this place")
+        self.update_state()
+
+    def image_taken(self):
+        """Asked for with every image on screen."""
+        job, do = self.engine.place_image, self._then
+        if do is None or job.busy:
+            return
+        self._then = None
+        try:
+            if job.images is None:
+                raise RuntimeError(f"No image was taken: {job.error}")
+            do(job.images)
+        except Exception as error:
+            self.problem(f"Not saved: {error}")
 
     def _at_chosen(self) -> bool:
         """The stage is at the chosen location: saving gives that one a new image."""
@@ -320,29 +338,40 @@ class LocationsPanel(theme.Panel):
 
     def _save(self):
         """In the list of a file: its chosen place, or all of them, become locations of the mouse or of this setup."""
-        e, place, images = self.engine, self.place(), self.on_screen()
+        e, place = self.engine, self.place()
         try:
             if not self.own:
                 for p in self.map.locations if place is None else [place]:
                     e.keep_location(p)
+                self._saved()
             elif self._at_chosen():
-                if not images:
-                    raise RuntimeError(f"Start Live first: {place.name} gets the image on screen.")
-                e.save_image(place, images)
-                self.flash(f"{place.name} has a new reference image.")
+                if not e.place_image.possible:
+                    raise RuntimeError(f"Start Live first: {place.name} gets an image of what is there now.")
+                self.with_image(lambda images: self._new_image(place, images))
             else:
-                if e.mouse.mouse and not images:
+                if e.mouse.mouse and not e.place_image.possible:
                     raise RuntimeError("Start Live first: a location of a mouse is saved with its image.")
-                new = e.save_location(images=images)
-                self.flash(f"{new.name} saved" + (" with its reference image." if images else ", without an image: Live is off."))
-                place = None
+                self.with_image(self._new_place)
         except Exception as error:
-            return self.problem(f"Not saved: {error}")
+            self.problem(f"Not saved: {error}")
+
+    def _new_image(self, place, images):
+        self.engine.save_image(place, images)
+        self.flash(f"{place.name} has a new reference image.")
+        self._saved(place)
+
+    def _new_place(self, images):
+        new = self.engine.save_location(images=images)
+        self.flash(f"{new.name} saved" + (" with its reference image." if images else ", without an image: Live is off."))
+        self._saved()
+
+    def _saved(self, place=None):
+        """place: one that was there before."""
         if self.own and place is not None:
             self._refer_to(place, again=True)
             self.fill()
         else:
-            self.show_own(select=len(e.map.locations) - 1)
+            self.show_own(select=len(self.engine.map.locations) - 1)
         self.edited.emit()
 
     # ------------------------------------------------------------------ going there
@@ -389,7 +418,7 @@ class LocationsPanel(theme.Panel):
             b.setEnabled(free)
         here = connected and known and self._at_chosen()
         self.save.setText("New image" if here else "Save here" if self.own else "Keep" if i is not None else "Keep all")
-        self.save.setToolTip(f"The stage is at {place.name}: give it the images of the live view as its new reference" if here else
+        self.save.setToolTip(f"The stage is at {place.name}: give it an image taken now as its new reference" if here else
                              SAVE_TIP if self.own else "Add the chosen place (or all of them) to the own saved locations, for example to "
                              "record at them again")
         self.save.setEnabled(connected and free and known)

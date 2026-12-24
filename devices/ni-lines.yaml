@@ -1,0 +1,6 @@
+name: NI board, start trigger and sync pulses
+what: Any NI board with digital lines, beside a board for electrodes that has no input for the start trigger or needs sync pulses
+kind: lines
+driver: ni
+automatic: false
+settings: {}

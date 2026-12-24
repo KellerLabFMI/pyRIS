@@ -49,6 +49,7 @@ LOOK = 64  # samples to find a headstage
 
 class OpenEphys(CountedBoard):
     driver, title = "openephys", "Open Ephys acquisition board"
+    note = "Which electrodes and analog inputs are recorded, and under which names, is chosen on the page Channels: A1-7 is electrode 7 of headstage A1."
     digital = 8
     source, stream = "OE FPGA Acquisition Board", "Rhythm Data"
 

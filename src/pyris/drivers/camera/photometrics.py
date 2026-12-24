@@ -12,9 +12,10 @@ import time
 import numpy as np
 
 from ...engine.camera import Camera
+from ...engine.config import installed_cameras
+from ...engine.device import Wire
 from ...engine.timing import SensorModel
 
-# pl_fan_speeds etc. are not touched: cooling stays as the camera has it
 PORT, SPEED, GAIN = 0, 1, 1  # the only combination with 16 bit on the Prime 95B (measured)
 FAILED_AFTER_S = 3.0  # free running: "not active" this long after the last frame is an error
 
@@ -28,6 +29,8 @@ class PhotometricsCamera(Camera):
     """
 
     driver, title = "photometrics", "Photometrics camera"
+    wiring = (Wire("cameras.*.serial", "Serial number", "serial", needed=lambda cfg: len(installed_cameras(cfg)) > 1,
+                   hint="With two cameras it tells which one sees which channel"),)
     name = "Photometrics"
 
     def __init__(self, cfg: dict, index: int, **_):
@@ -59,6 +62,7 @@ class PhotometricsCamera(Camera):
                 # never asked from the camera: before a start its readout time is wrong, during a run the question
                 # ends the run (measured)
                 "line_time_s": float(self.cfg["sensor"]["line_time_us"]) * 1e-6, "serial": str(self.cam.serial_no)}
+        info.update(self._asked(offset_counts=lambda: float(self.cam.adc_offset)))  # only shown
         ins = self.cfg["board"].get("camera_exposure_in") or []
         if self.index < len(ins) and ins[self.index]:
             info["exposure_output"] = "expose out = Any Row (up when the first row starts)"
@@ -109,6 +113,29 @@ class PhotometricsCamera(Camera):
         cam.exp_res = self.const.EXP_RES_ONE_MICROSEC
         cam.metadata_enabled = True  # the camera's own frame number
 
+    FANS = {"High": 0, "Medium": 1, "Low": 2}  # 3 is off, only for liquid cooling: not offered
+
+    def cooling(self) -> dict:
+        """CHECK on the rig (from FiberQuest, not tried there either). A question during an acquisition can end it."""
+        def limits():
+            c = self.const
+            return tuple(self.cam.get_param(c.PARAM_TEMP_SETPOINT, which) / 100 for which in (c.ATTR_MIN, c.ATTR_MAX))
+
+        def fan():
+            now = int(self.cam.fan_speed)
+            return next((word for word, n in self.FANS.items() if n == now), "Off")
+        out = self._asked(fan=fan, range_c=limits, setpoint_c=lambda: float(self.cam.temp_setpoint),
+                          sensor_c=lambda: float(self.cam.temp))
+        return {"fans": list(self.FANS), **out} if "fan" in out else out
+
+    def set_fan(self, word) -> None:
+        if word not in self.FANS:
+            raise ValueError(f"choose {', '.join(self.FANS)}")
+        self.cam.fan_speed = self.FANS[word]
+
+    def set_temperature(self, setpoint_c) -> None:
+        self.cam.temp_setpoint = float(setpoint_c)  # refused by PyVCAM outside the range of the camera
+
     def start(self) -> None:
         frame_bytes = 2 * self.frame_shape[0] * self.frame_shape[1]
         n = int(max(16, min(int(self.cfg["sensor"]["fifo_frames"]), 1e9 // frame_bytes)))
@@ -136,6 +163,8 @@ class PhotometricsCamera(Camera):
         # PyVCAM throws the oldest frames away when its buffer is full: a jump in the number shows that.
         # CHECK: with metadata the number is the camera's own, so a frame lost on the way is seen too
         counter = int(meta["frame_header"]["frameNr"]) if meta else int(count)
+        ps = meta["frame_header"].get("timestampBofPs") if meta else None  # as FiberQuest reads it
+        self.frame_time_s = None if ps is None else ps * 1e-12
         return np.asarray(frame["pixel_data"], dtype=np.uint16), counter
 
     def stop(self) -> None:

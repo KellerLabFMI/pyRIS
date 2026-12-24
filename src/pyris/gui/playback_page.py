@@ -290,7 +290,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _choose_file(self):
         folder = str(resolve_path(self.engine.cfg, self.engine.cfg["save_folder"]))
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open recording", folder, "Recordings (*.wid *.h5 *.bin)")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open recording", folder, "Recordings (*.wid *.h5 *.bin *.tif)")
         if path:
             self.table.clearSelection()
             self.open(path)
