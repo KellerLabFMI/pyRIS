@@ -30,7 +30,6 @@ from .devices_page import DevicesPage
 from .flicker_panel import FlickerPanel
 from .laser_panel import LaserPanel
 from .locations_panel import LocationsPanel
-from .mouse_panel import MousePanel
 from .optics_page import OpticsPage
 from .opto_page import OptoPage
 from .piezo_panel import PiezoPanel
@@ -190,9 +189,8 @@ class TwoPhotonWindow(BaseWindow):
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 4, 0)
         rl.setSpacing(SIZE["gap"])
-        self.mouse = MousePanel(engine, self._problem)
         self.locations = LocationsPanel(engine, self.panels, self._flash, self._problem)
-        self.find = self.locations.find
+        self.find, self.mouse = self.locations.find, self.locations.mouse
         self.stage = StagePanel(engine, self._problem, self.locations.on_screen)
         self.stage.origin_changed.connect(self.locations.fill)
         self.stage.origin_changed.connect(self.acq.show_places)
@@ -202,7 +200,6 @@ class TwoPhotonWindow(BaseWindow):
         self.find.lay_over.connect(self._lay_over)
         self.find.alone_switched.connect(self._show_reference)
         self.mouse.changed.connect(self._mouse_changed)
-        rl.addWidget(self.mouse)
         rl.addWidget(self.stage)
         rl.addWidget(self.locations, 1)
         row.addWidget(self.right_scroll)
@@ -651,7 +648,7 @@ class TwoPhotonWindow(BaseWindow):
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
-            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.mouse, self.stage, self.locations, self.tour):
+            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.stage, self.locations, self.tour):
                 w.update_state()
             self._update_laid()
             if self.opto:

@@ -1,4 +1,4 @@
-"""The saved locations of the stage: a map, a list that opens to choose one, and, for the chosen one, how to find it again (find_panel.py).
+"""The saved locations of the stage: whose they are (mouse_field.py), a map, a list that opens to choose one, and, for the chosen one, how to find it again (find_panel.py).
 
 The chosen location is the reference: its image is what Find reference compares with. The list shows the locations of the mouse or,
 without one, of this setup; after Load everything that was saved with a recording. ROIs drawn on the images have nothing to do with this
@@ -20,6 +20,7 @@ from .. import tables, theme
 from ..image_panel import view_flip
 from ..regions import go_on
 from .find_panel import FindPanel
+from .mouse_field import MouseId
 from .stage_panel import StageMapView
 
 SAVE_TIP = ("Save the present location of the stage (all axes) with the images of the live view, to find it again, and with the present "
@@ -91,6 +92,8 @@ class LocationsPanel(theme.Panel):
         self.engine, self.panels, self.flash, self.problem = engine, panels, flash, problem
         v = self.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
+        self.mouse = MouseId(engine, problem)
+        v.addWidget(self.mouse)
         self.own = True  # else everything that was saved with the loaded file
         self.source = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(self.source)
@@ -368,15 +371,15 @@ class LocationsPanel(theme.Panel):
     # ------------------------------------------------------------------ state
     def update_state(self):
         e = self.engine
+        self.mouse.update_state()
         self._look_after_go_to()
         self.source.setVisible(not self.own)
         scan = e.cfg["scan"]
         um = e.finder.um_per_px() or scan["um_per_px"]
         field = (round(scan["pixels"] * um[0]), round(scan["lines"] * um[1]))
         known = not e.mouse.hold if self.own else e.finder.anchor is not None
-        self.hint.setVisible(not known)
-        if not known:
-            self.hint.set("warning", "Not found yet: choose one, then find it below" if self.own else "As saved. First find the reference")
+        self.hint.setVisible(not known and not self.own)  # of a mouse its field says it
+        self.hint.set("warning", "As saved. First find the reference")
         i, place = self.selected(), self.place()
         self.view.show_map(self.map, e.position(), field, i, float(e.cfg["stage"]["plane_um"]), view_flip(e.cfg))
         connected, free = e.links["stage"].connected, not e.busy_with

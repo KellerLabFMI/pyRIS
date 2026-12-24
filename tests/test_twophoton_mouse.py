@@ -20,7 +20,7 @@ from pyris.engine.twophoton.rois import load_rois
 from pyris.engine.twophoton.stage import depth
 from pyris.gui.image_panel import view_flip
 from pyris.gui.twophoton.find_panel import direction
-from pyris.gui.twophoton.mouse_panel import MousePanel, OwnerDialog
+from pyris.gui.twophoton.mouse_field import MouseId, OwnerDialog
 from pyris.gui.twophoton.window import TwoPhotonWindow
 
 MOUSE, USER = "ME_261224_020", "marieque"
@@ -454,7 +454,7 @@ def test_window(start, app, monkeypatch, tmp_path):
         assert dialog.ok.isEnabled()
         return dialog.DialogCode.Accepted
     monkeypatch.setattr(OwnerDialog, "exec", exec_)
-    monkeypatch.setattr(MousePanel, "_ask", lambda self, *words: said.append(words) or True)
+    monkeypatch.setattr(MouseId, "_ask", lambda self, *words: said.append(words) or True)
 
     def wait(done, seconds=25):
         end = time.monotonic() + seconds
@@ -470,6 +470,10 @@ def test_window(start, app, monkeypatch, tmp_path):
     try:
         wait(lambda: e.state == "idle")
         assert e.session["mouse_id"] == "" and w.mouse.id.text() == ""
+        assert not w.mouse.status.isVisible() and not w.mouse.held.isVisible()  # only the field
+        w.mouse.id.setText("x")
+        w.locations.update_state()
+        assert "Press Enter" in w.mouse.status.text()
         w.locations.save.click()
         enter("me_261224_020")
         assert len(asked) == len(said) == 1 and e.session["mouse_id"] == MOUSE == w.mouse.id.text() and e.mouse.user == USER

@@ -173,7 +173,7 @@ What differs from the widefield window:
   each other's commands. This holds for the arrows, *Go to*, *Move there*, *Calibrate*, z series and recordings at several locations, and a real stage is then not
   connected at all, so its position is not shown. Settings, Stage, *Move the stage with pyRIS* allows it from the next start, once only one of the two can send.
   If the stage moves without an order from pyRIS (control box), it is stopped, and pyRIS moves it again only after *Take control*.
-- **Mouse**: with a mouse ID the origin, the saved locations and their reference images come from the folder of the mouse on the
+- **Mouse ID** (in Saved locations, then Enter): with it the origin, the saved locations and their reference images come from the folder of the mouse on the
   file server and are saved there, for all setups. pyRIS finds the user's folder; for a new mouse it asks first and then makes one. After the mouse
   was mounted again, find one location with its reference image: all others are then known too. If the mouse was not moved, press *Not moved*.
 - **ROIs** drawn on the images (Acquire and Playback) show the activity of cells and are not saved. Click one to select it, move it with the mouse or

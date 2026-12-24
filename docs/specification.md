@@ -905,8 +905,8 @@ not hit the button that comes in its place. Its image is what *Find reference*, 
   channel keeps its colour and the reference gets the opposite one (magenta over green, cyan over red), so that it is white where they agree; for grey, magma and
   pale or dark colours it is magenta over green. The channels are side by side meanwhile. It works while the stage is moved by hand. Display only.
 
-**Places of a mouse** (`engine/mousefolder.py`, `mouse.py`, `irislist.py`, `gui/twophoton/mouse_panel.py`). Origin, saved locations and
-reference images belong to the mouse, not to the setup. With a mouse ID in the *Mouse* field of the Acquire page they come from the folder of
+**Places of a mouse** (`engine/mousefolder.py`, `mouse.py`, `irislist.py`, `gui/twophoton/mouse_field.py`). Origin, saved locations and
+reference images belong to the mouse, not to the setup. With a mouse ID in the field *Mouse ID* of Saved locations they come from the folder of
 the mouse and are saved there. Without one everything is as before: the locations are those of the setup, in its `stage.yaml`. The field is empty
 at every start, so that no mouse is taken over from the last user.
 
@@ -936,10 +936,10 @@ nobody is preselected, and the last mouse of each is shown to tell them apart. N
 two users have a folder of the same mouse, it asks which one is meant.
 
 *Server and this computer.* Every save goes to `mouse_folder_local` first; a thread copies it to `mouse_folder`, the images before the file that names
-them. Nothing waits for the server, and a recording never does. If it does not answer, the panel says so and the files are copied later, also after a
+them. Nothing waits for the server, and a recording never does. If it does not answer, a line under the mouse ID says so and the files are copied later, also after a
 restart. Files that were not used for `mouse_folder_keep_days` (30) are deleted on this computer, but only if the server has them with the same content,
 and never those of the mouse that is open. `mouse_folder` itself is never made: a wrong path would look like an empty lab. Simulated devices use
-`test_mouse_folder`. If another setup saves the same mouse meanwhile, the panel says so; both files stay.
+`test_mouse_folder`. If another setup saves the same mouse meanwhile, that line says so; both files stay.
 
 *Lists of Iris.* A mouse without places of pyRIS, but with lists of the POI navigator in its folder, can start with the newest one. Only the absolute
 positions are used: the relative ones of a row count from an origin that may have been set later. Its images have one

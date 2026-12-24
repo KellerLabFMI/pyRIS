@@ -41,7 +41,7 @@ from .stagejob import pixel_um
 
 ORIGIN = "Origin"
 SAME_PLACE_UM = 5.0  # saving here changes the place that is there, instead of making a new one
-HOLD = "First find one of the places: show its reference image, go there by hand, then Measure shift or Here it is"
+HOLD = "First find one of the places: choose it, go there by hand, then Measure shift or Here it is"
 
 
 @commands(name="map", but=("save",))
