@@ -18,4 +18,4 @@ jobs:
           git worktree add -q --detach ../t/usual be4e3a3e541f98e9a5d25e3b904640f767c8e1ab
           sed -i 's/setswitchinterval(0.0005)/setswitchinterval(0.005)/' ../t/usual/src/pyris/gui/iris.py
           T=$(cygpath -m "$(cd ../t && pwd)")
-          uv run --locked --extra twophoton python try/bench_all.py $T/before,$T/load 4
+          uv run --locked --extra twophoton python try/bench_all.py $T/before,$T/load,$T/usual 5
