@@ -16,6 +16,7 @@ from labstyle import SIZE, Panel, StatusDot, set_kind
 
 from . import theme
 from .image_panel import ImagePanel
+from .page_list import page_title
 from .snapping import SnapDrag
 
 Qt = QtCore.Qt
@@ -257,7 +258,7 @@ class Detacher(QtCore.QObject):
             stack = self.window.pages
             self.page_parts = [stack.widget(i) for i in range(stack.count())]
             for page, name in zip(self.page_parts, self.window.PAGES):
-                mark(page, name)
+                mark(page, page_title(name))
                 page.part_key, page.part_page = f"{name}, page", page
                 self.keys[page.part_key] = page
                 page.installEventFilter(self)
@@ -308,8 +309,11 @@ class Detacher(QtCore.QObject):
         w = window.childAt(ev.pos())
         pages = self.window.nav
         if w is not None and (w is pages or pages.isAncestorOf(w)):
-            row = pages.indexAt(pages.viewport().mapFromGlobal(ev.globalPos())).row()
-            return self._menu(self.page_parts[row], ev.globalPos()) if row >= 0 else ev.ignore()
+            item, here = pages.itemAt(pages.viewport().mapFromGlobal(ev.globalPos())), self.window.page_list
+            if item is None:
+                return ev.ignore()
+            page = here.page_of(item)
+            return self._menu(self.page_parts[here.pages.index(page)], ev.globalPos(), lambda menu: here.add_to(menu, page))
         x = w
         while x is not None and not isinstance(x, pg.GraphicsView):
             x = x.parentWidget()
@@ -322,7 +326,7 @@ class Detacher(QtCore.QObject):
         name = f"page {part_name(part)}" if part in self.page_parts else part_name(part)
         return f"Put {name} back" if part in self.out else f"Detach {name}"
 
-    def _menu(self, part, at):
+    def _menu(self, part, at, more=None):
         menu = QtWidgets.QMenu(self.window)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         while part is not None:  # an image, then the panel that it is in, then the page
@@ -331,6 +335,8 @@ class Detacher(QtCore.QObject):
         if self.out:
             menu.addSeparator()
             menu.addAction("Put all windows back", self.all_back)
+        if more:
+            more(menu)
         menu.popup(at)
 
     # ------------------------------------------------------------------ out and back

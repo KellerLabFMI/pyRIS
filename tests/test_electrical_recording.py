@@ -81,7 +81,7 @@ def test_a_module_that_is_used_has_to_be_armed(make):  # noqa: F811
     with pytest.raises(ValueError, match="DBS cannot be armed. A1-7: Enter"):
         s.arm("dbs")
     e.listen()
-    with pytest.raises(RuntimeError, match="DBS is chosen on the Stim page, but not armed"):
+    with pytest.raises(RuntimeError, match="DBS is chosen on the Stimulation page, but not armed"):
         e.record()
     s.change("dbs", sites=[DBS])
     s.arm("dbs")

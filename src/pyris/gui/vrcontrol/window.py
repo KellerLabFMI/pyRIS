@@ -190,7 +190,7 @@ class VRControlWindow(BaseWindow):
         self.settings = SettingsPage(engine, sections=sections(self.cfg), check=check)
         self.pages.addWidget(self.devices)
         self.pages.addWidget(self.settings)
-        self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.page_list.opened.connect(self.pages.setCurrentIndex)
         self.outer.addWidget(self._build_footer())
         self._start()
         self._tick()  # the buttons are right from the start

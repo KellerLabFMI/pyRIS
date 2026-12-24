@@ -210,10 +210,10 @@ def test_right_click_offers_to_detach(start):
         group = group.parentWidget()
     at = QtCore.QPoint(5, group.height() - 3)
     app.sendEvent(group, QtGui.QContextMenuEvent(QtGui.QContextMenuEvent.Reason.Mouse, at, group.mapToGlobal(at)))
-    assert words() == ["Detach Imaging timing", "Detach page Acquire"]
+    assert words() == ["Detach Imaging timing", "Detach page Imaging"]
     right = QtCore.Qt.MouseButton.RightButton
     QtTest.QTest.mouseClick(w.traces.viewport(), right, pos=QtCore.QPoint(300, 60))
-    assert words() == ["Detach Traces", "Detach page Acquire"]
+    assert words() == ["Detach Traces", "Detach page Imaging"]
     p = w.panels[0]
     QtTest.QTest.mouseClick(p.glw.viewport(), right, pos=QtCore.QPoint(200, 200))
     texts = words()
@@ -236,20 +236,22 @@ def _click_page(w, name, button):
 @pytest.mark.parametrize("two_photon", [False, True])
 def test_every_page_goes_into_its_own_window_from_the_list(start, two_photon):
     from PySide6 import QtCore, QtWidgets
+
+    from pyris.gui.page_list import page_title
     w = start(two_photon=two_photon)
     names = [n for i, n in enumerate(w.PAGES) if not w.nav.item(i).isHidden()]
     pages = {n: w.pages.widget(w.PAGES.index(n)) for n in names}
     for name in names:
         _click_page(w, name, QtCore.Qt.MouseButton.RightButton)
         menu = QtWidgets.QApplication.activePopupWidget()
-        assert menu.actions()[0].text() == f"Detach page {name}"
+        assert menu.actions()[0].text() == f"Detach page {page_title(name)}"
         assert w.nav.currentRow() == 0  # a right click opens no page
         menu.actions()[0].trigger()
         menu.close()
         w.pump(0.1)
         page = pages[name]
         assert page.window() is not w and page.window().isVisible() and page.isVisible(), name
-        assert page.window().windowTitle().startswith(name)
+        assert page.window().windowTitle().startswith(page_title(name))
         assert w.pages.count() == len(w.PAGES) and w.pages.indexOf(page) < 0
     for name in names:  # the list goes on working: it shows the note and brings the window to the front
         _click_page(w, name, QtCore.Qt.MouseButton.LeftButton)
@@ -388,7 +390,7 @@ def test_playback_goes_on_in_its_own_window(start):
     while not (w.engine.last_result and w.engine.state == "idle"):
         assert time.time() < until
         w.pump(0.05)
-    w.nav.setCurrentRow(1)
+    w.show_page("Playback")
     while not w.playback.panels or w.playback.panels[0]._frame is None:
         assert time.time() < until
         w.pump(0.05)

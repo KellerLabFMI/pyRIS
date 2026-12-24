@@ -1,9 +1,9 @@
 # Stimulation
 
-All stimulation is on one page, **Stim**. It is made of modules. Use one, or several together, for your experiment.
+All stimulation is on one page, **Stimulation**. It is made of modules. Use one, or several together, for your experiment.
 Like every page it can be [detached](window.md) into a window of its own.
 
-![The Stim page of the auxiliary recorder](screenshots/stim.png)
+![The Stimulation page of the auxiliary recorder](screenshots/stim.png)
 
 | Module | What pyRIS gives | Offered |
 |---|---|---|
@@ -70,7 +70,7 @@ Violet light turns CaMPARI2 from green to red in neurons that are active at that
 LabVIEW programs for photoconversion. The presets are those of
 [O'Toole, Oyibo and Keller 2023](https://doi.org/10.1016/j.neuron.2023.08.015) (read in the preprint): 1 s of light, at most 50 times.
 
-![Photoconversion on the Stim page](screenshots/stim_photoconversion.png)
+![Photoconversion on the Stimulation page](screenshots/stim_photoconversion.png)
 
 | Light | Given when | Condition (preset) |
 |---|---|---|
@@ -98,7 +98,7 @@ times is [your own module](#your-own-module).
 Tones or white noise from a sound card of its own, through an amplifier to a speaker (in the lab an NI PCI-6738, TDT SA1 and MF1). The card is on the auxiliary
 computer; choose it in Settings, *Stimulation*, with the input that gets the start trigger.
 
-![Sound on the Stim page](screenshots/stim_sound.png)
+![Sound on the Stimulation page](screenshots/stim_sound.png)
 
 The same page with bursts and trains:
 
@@ -165,7 +165,7 @@ user profile. *Delete module…* removes it for good.
 
 The stimulation is shown in line with the traces of the images, below them, with the same time axis:
 
-- **Acquire:** during a recording, for everything that this computer gives. What the auxiliary computer gives is not known here.
+- **Imaging:** during a recording, for everything that this computer gives. What the auxiliary computer gives is not known here.
 - **Playback:** what was given, from `_stim.csv` and `_estim.csv` of the recording. Also what the [ePhys program](ephys.md#in-line-with-the-images) gave, if its folder
   is entered.
 - **ePhys window:** the pulses of the last seconds, below the signals.

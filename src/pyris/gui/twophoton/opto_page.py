@@ -106,13 +106,13 @@ class OptoPage(OptoTab):
         self.channel.setToolTip("Both channels on top of each other, each in its own colour, or one of them")
         self.channel.currentIndexChanged.connect(self._other_channel)
         self.image_bar.insertWidget(1, self.channel)
-        self.live_btn.setToolTip("Start or stop Live view (the same as Live on the Acquire page). Nothing is saved.")
+        self.live_btn.setToolTip("Start or stop Live view (the same as Live on the Imaging page). Nothing is saved.")
 
         # ---- targets: what needs the galvos right now is not possible while the scanner is parked
         for b in (self.aim_btn, self.test_btn):
             b.hide()
         self.from_rois = QtWidgets.QPushButton("From ROIs")
-        self.from_rois.setToolTip("Make a target of every ROI on the Acquire page")
+        self.from_rois.setToolTip("Make a target of every ROI on the Imaging page")
         self.from_rois.clicked.connect(self._from_rois)
         self.target_row.insertWidget(3, self.from_rois)
         self.calib_btn = QtWidgets.QPushButton("Calibrate…")
@@ -214,7 +214,7 @@ class OptoPage(OptoTab):
 
     def _from_rois(self):
         if not self.engine.regions:
-            self.problem("There are no ROIs. Draw them on the Acquire page first.")
+            self.problem("There are no ROIs. Draw them on the Imaging page first.")
             return
         self.plan.targets += targets_from(self.engine.regions, self.aspect, [t.name for t in self.plan.targets])
         self.refresh()

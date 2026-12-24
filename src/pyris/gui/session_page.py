@@ -185,7 +185,7 @@ class SessionPage(QtWidgets.QWidget):
             self.current.set("ok", "Recordings are saved with: " + " · ".join(parts)
                              + ("  (unsaved changes)" if changed else ""))
         else:
-            self.current.set("warning", "No mouse ID on the Acquire page: recordings will have no animal ID.")
+            self.current.set("warning", "No mouse ID on the Imaging page: recordings will have no animal ID.")
 
     def save(self):
         info = self._form()

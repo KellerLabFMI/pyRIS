@@ -254,6 +254,7 @@ TWOPHOTON: dict = {
         "stim_trace": True,  # the stimulation in line with the traces
         "ephys_traces": {},  # Playback: which of them are shown, and where (gui/ephys_traces.py)
         "page_names": False,
+        "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)
         "live_rate_hz": 10,

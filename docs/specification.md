@@ -243,7 +243,7 @@ to arrival order and says so.
 
 ## 5. Compression
 
-The `.wid` is always written. Online compression (off by default, switched on in Settings, *Storage*; the Acquire page only says that it is on) is a separate low-priority process that reads the
+The `.wid` is always written. Online compression (off by default, switched on in Settings, *Storage*; the Imaging page only says that it is on) is a separate low-priority process that reads the
 growing file from disk; if the CPU cannot keep up it simply finishes later, so it can never drop
 frames. Output HDF5, one chunk per frame, Blosc2-zstd with bit shuffle (about 2x on simulated data;
 real data will differ) or gzip (readable by plain MATLAB). Each copy is verified byte for byte
@@ -293,12 +293,12 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 
 ## 6c. Rigs without opto stimulation or a second camera
 
-- `hardware.opto: false`: no laser is opened (`NoLaser`), the stimulation plan is ignored, the module Opto of the Stim page
+- `hardware.opto: false`: no laser is opened (`NoLaser`), the stimulation plan is ignored, the module Opto of the Stimulation page
   and the page Calibration are hidden, and the board uses no analog output: the digital outputs run on their own sample clock
   (`do/SampleClock`), which the exposure counters then use too. A board without analog outputs is enough.
 - `hardware.opto_from`: where the stimulation line of the laser is. `imaging` (preset): on the board that runs the imaging, played by pyRIS. `aux`:
   on the board of the auxiliary computer. pyRIS then does the same as with `opto: false`, also in the two-photon engine: it opens neither
-  laser nor galvos, drives no line of theirs, and plays no pulses. The controls of the laser are hidden and only the Stim page says where to control it; the Optics page
+  laser nor galvos, drives no line of theirs, and plays no pulses. The controls of the laser are hidden and only the Stimulation page says where to control it; the Optics page
   still counts the laser. `opto_from` is in `_acq.json`; the times of the pulses are only in the file of the auxiliary recorder. The
   other modules have the same choice in `stim_lines` (6d).
 - `cameras[i].installed: false`: no process is started for that camera and no channel offers it. Camera numbers stay
@@ -306,7 +306,7 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 - An installed device that does not open is not fatal: it is reported, the rest is usable, Connect all on the Devices
   page tries again, and a run that needs it is refused with its name.
 
-## 6d. The Stim page and its modules (engine/stim/, gui/stim_page.py)
+## 6d. The Stimulation page and its modules (engine/stim/, gui/stim_page.py)
 
 - One page for all stimulation. A module (`modules.py`) knows its lines, its settings and the pulses they give, as (on, off) in samples after the start
   trigger. `Timing` (`pattern.py`) makes pulses, bursts and trains, and refuses what does not fit.
@@ -429,7 +429,7 @@ Window, top to bottom (guidelines 5.4):
 | Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, a tick per channel: save it or not |
 | Program icon | the pyRIS logo, for every window and the taskbar: `theme.set_program_icon`, picture in `gui/logo/pyris.ico` (its small sizes are drawn with fewer, thicker lines). The logo for documents is in `docs/logo/` |
 | Opening and closing film | the logo as an iris (`gui/iris.py`, about 1.3 s): its lines are straight, stiff blades, each on a pin on a ring. Before the first window they swing aside from the closed pupil until they are the logo, while the ring turns counter-clockwise; after the shutdown checklist has been closed the same film runs backwards, clockwise. Not when only the profile is changed. A click ends it. No device is open while it plays. The guidelines (5.6) want no animations: this is the only one, a deliberate exception (2026-12-24) |
-| Pages | `PageList` (eight pages) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
+| Pages | `PageList` (gui/page_list.py) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. An entry can be dragged, or moved with its menu; `display.page_order` keeps the order, empty for the usual one (that of `PAGES`). A page keeps its name in `PAGES` in code and settings; `TITLES` has what the screen says (Acquire: Imaging, ePhys: Electrophysiology, Stim: Stimulation). So the row in the list is not the number of the page: `show_page(name)`, `page_list.item(name)`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 
 Colour meaning (guidelines 4): blue = main action, selection, an activity running; green = as
@@ -443,7 +443,7 @@ display timer once the engine is idle; snapshots and the laser connection are en
 (`save_snapshot`, `connect_laser`). On closing the engine ends in a thread of its own while the
 shutdown panel shows its checklist (section 8).
 
-Settings of the Acquire page: all in view without scrolling in a window of 1920 x 1010 px (a maximised
+Settings of the Imaging page: all in view without scrolling in a window of 1920 x 1010 px (a maximised
 window on a 1080p screen), in every mode and with messages shown (`tests/test_acquire_layout.py`). Short
 fields share a row; the button above Exposure or Frame rate chooses which one is set by hand; fields that
 do not apply to the mode are hidden. Long texts end in an ellipsis with the whole text as tooltip
@@ -457,9 +457,9 @@ auxiliary recorder; each shows the columns it knows, and `part_kind` keeps the n
 started: only the folder is read for its list. Every table is set up by `tables.set_up` (gui/tables.py): no grid, text under its
 header, numbers at the right; rows are numbered only where messages name them by number.
 
-Pages (gui/main_window.py): Acquire, Stim (gui/stim_page.py), Calibration, Optics, Recordings
-(gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The
-intensity strip and Snapshot on Acquire use only the preview frames the
+Pages (gui/main_window.py): Imaging, Electrophysiology (gui/ephys/page.py), Stimulation (gui/stim_page.py), Playback
+(gui/playback_page.py), Calibration, Optics, Recordings (gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The
+intensity strip and Snapshot on Imaging use only the preview frames the
 display already gets; they never touch the camera queues or the files.
 The channel ticks set `Engine.unsaved` (suffixes), which `start_recording` reads once. The board runs the same plan whatever is
 ticked. A camera of which nothing is saved (`job["shown"]`) runs as in the live view until the recording ends, and an error of it does
@@ -469,7 +469,7 @@ without images (`job["saved"]` empty). It has one file, so one stack ID, whateve
 board plan, or by the clock if the board follows the images. Without the live view during recordings (`job["dark"]`) the cameras are not
 started, and their lines, those of the LEDs, marker and acquisition active stay low; start trigger, stimulation and stack ID are given on the
 board's own clock. Engine messages carry a
-level (INFO, WARN, ERROR) for the Devices log. The mouse ID of the Acquire page goes into
+level (INFO, WARN, ERROR) for the Devices log. The mouse ID of the Imaging page goes into
 `_acq.json` under `session`; it is empty at every start. Experimenter, project, experiment, state and notes (`session_info`) go there
 too when `display.session_details` is on; off (the default), the form and the note field are hidden, what was entered stays in the
 settings but is not saved with recordings, and the experimenter is the name of the open user profile (also in the stack ID files and
@@ -520,7 +520,7 @@ after a restart because devices are opened at start.
   - It never moves a stage, never homes anything and never opens a shutter. The check itself sends nothing to the stage;
     its position is read all the time, as before.
   - The gain of the PMTs goes to the start value of the profile (`default_percent`), as before; the PMTs stay off.
-  - An opto laser on the auxiliary board is not in the list: pyRIS does not connect to it, and only the Stim page speaks of it.
+  - An opto laser on the auxiliary board is not in the list: pyRIS does not connect to it, and only the Stimulation page speaks of it.
   - The main window takes no clicks until the check is over; "Stop checking" goes on without it. If a step failed the panel stays, and the
     main window can be used beside it: Connect all on its Devices page tries the missing devices again (auxiliary recorder: Connect).
   - Closing the program ends the check first, so that two checklists never switch the same devices.
@@ -565,7 +565,7 @@ after a restart because devices are opened at start.
   window. While recording the live view runs at `display.live_rate_hz` (default 10) at most. When more than
   6 frames wait in the camera driver or for the disk, it pauses for at least 5 s and continues at half the rate
   (0.5 per second at least), then speeds up again after 10 s without delay. An error in the display copy only
-  ends the live view. `display.live_during_recording` (Acquire, Recording) switches it off, also
+  ends the live view. `display.live_during_recording` (Imaging, Recording) switches it off, also
   during a recording.
 - Camera and board processes run at Windows high priority, compression below normal.
 - Measured with two simulated cameras (not the rig), full frame, 99.8 Hz each, window in heavy use: all
@@ -604,18 +604,18 @@ after a restart because devices are opened at start.
   them, else grey), black to that colour, also in the bar under the histogram. One choice for every page. Files
   and snapshot PNGs keep the grey counts.
 - The recording region fills the view. One thumbnail for all channels, in grey because the region is common, shows it
-  on the whole sensor: at the bottom right of Acquire and Playback, beside the traces, with the first channel shown and
+  on the whole sensor: at the bottom right of Imaging and Playback, beside the traces, with the first channel shown and
   the last full-frame image since the program was started dimmed around it, if there is one. While a region is drawn the whole
   sensor is shown. Playback takes the place from the .wii file; older recordings without it have no thumbnail.
 - Only as many image pixels as the screen can show are coloured and drawn (every n-th; all of them when zoomed
   in), so that drawing does not take processor time from a recording.
-- Under the save folder, or under each camera's folder, Acquire shows the free space of its drive and how long it
+- Under the save folder, or under each camera's folder, Imaging shows the free space of its drive and how long it
   lasts at the present data rate (less the `min_free_disk_gb` reserve). Cameras on one drive are added up. Red when
   the planned recording does not fit.
 - Playback ROIs: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
-  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Acquire page.
-- ROIs are a view for the moment, on Acquire and in Playback, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
+  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page.
+- ROIs are a view for the moment, on Imaging and in Playback, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
   there are several; its line is thicker. The arrow keys move it by a pixel, with Shift by ten, to where they point on the screen, also in a flipped view; Delete
   deletes it. The keys belong to the image that was clicked last, so they do nothing while something is typed. An ROI cannot be moved off the image.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
@@ -767,7 +767,7 @@ frames of the first `digitizer.dark_ms` (rig4: 100 ms, in whole rounds of layers
 moved by as many lines, so that their times count from the first frame of the file. (Iris opens the shutter 1.5 s after the start.) How to shorten the 1.9 s is open: a smaller `startup_delay`, or a card that runs on between scans.
 
 **Full field only.** With `scan.regions: false` (rig2-2p and rig4-2p) `make_plan` gives the full field whatever `acquisition.roi` says, so an old
-region in a user profile has no effect, and the Acquire page has no Region panel. Everything below about regions holds for
+region in a user profile has no effect, and the Imaging page has no Region panel. Everything below about regions holds for
 `scan.regions: true`. ROIs drawn for the traces, and playback of older recordings of a region, do not depend on it.
 
 **Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
@@ -1015,7 +1015,7 @@ place by eye, then *Here it is*. Whether x, y and z count in the same direction 
 compared them; until then no list is read.
 
 **Several locations** (`tour.py`, `gui/twophoton/tour_panel.py`). Each saved location has a `record` in `stage.yaml`: whether it is ticked, the
-kind of recording, duration or depths, laser power and gains. A new location gets the settings of the Acquire page; if its depth lies outside
+kind of recording, duration or depths, laser power and gains. A new location gets the settings of the Imaging page; if its depth lies outside
 the z range, the range is moved so that this depth is its middle. Imaging region, piezo layers, line offset and the drawn ROIs are the same for all.
 
 z start and z stop of a place are taken from the present depth with a button, not typed. If the stage is more than 5 µm away from the place in x and y, or
@@ -1264,7 +1264,7 @@ icon buttons for each.
   keep the room free, so that they stay in line.
 - **Not live:** the two programs run on two computers and exchange only the stack ID and the start trigger.
 
-### The page Stim of the ePhys program
+### The page Stimulation of the ePhys program
 
 - `engine/ephys/stim.py` offers only what this program gives itself (`EphysStim`): Patch clamp with a cell; DBS and Transcranial with a headstage that can give current. The lines of ECT, TMS and so on belong to
   other programs, and showing them here would only say so.
@@ -1274,7 +1274,7 @@ icon buttons for each.
 
 ### Micromanipulator
 
-Shreyas, 2026-12-24: for DBS and patch clamp, controlled like the stage of the two-photon microscopes, in a panel of its own on the page Stim. The model is
+Shreyas, 2026-12-24: for DBS and patch clamp, controlled like the stage of the two-photon microscopes, in a panel of its own on the page Stimulation. The model is
 the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 
 - **Two senders:** the hand control has its own way into the control box, and every message of the serial line has a checksum. So the two cannot garble each

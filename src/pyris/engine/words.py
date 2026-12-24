@@ -8,7 +8,7 @@ from __future__ import annotations
 
 OWNERS = {"finder": "Reference", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
           "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Playback",
-          "stim": "Stim", "manipulator": "Micromanipulator"}
+          "stim": "Stimulation", "manipulator": "Micromanipulator"}
 
 WORDS = {
     "start_live": "Acquisition: live view",
@@ -45,10 +45,10 @@ WORDS = {
     # Stim page: what is armed and what was given it says itself
     "stim.use": None,
     "stim.change": None,
-    "stim.set_lines": "Stim: line of {key} set",
-    "stim.create": "Stim: new module",
-    "stim.edit": "Stim: module {key} is now {name}, {output}",
-    "stim.remove": "Stim: module {key} deleted",
+    "stim.set_lines": "Stimulation: line of {key} set",
+    "stim.create": "Stimulation: new module",
+    "stim.edit": "Stimulation: module {key} is now {name}, {output}",
+    "stim.remove": "Stimulation: module {key} deleted",
     "stim.arm": None,
     "stim.disarm": None,
     "stim.abort": None,

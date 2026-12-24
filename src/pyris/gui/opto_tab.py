@@ -73,7 +73,7 @@ class OptoTab(QtWidgets.QWidget):
         self.image_bar = bar
         self.live_btn = QtWidgets.QPushButton("Live")
         self.live_btn.setCheckable(True)
-        self.live_btn.setToolTip("Start or stop Live view (the same as Live on the Acquire page)")
+        self.live_btn.setToolTip("Start or stop Live view (the same as Live on the Imaging page)")
         self.live_btn.clicked.connect(lambda on: self.live_requested.emit(on))
         self.view_mode = QtWidgets.QComboBox()
         self.view_mode.addItem("Live frame", "live")

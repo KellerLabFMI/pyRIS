@@ -97,7 +97,7 @@ class CellPanel(QtWidgets.QWidget):
     def _protocol(self):
         p = theme.Panel("Protocol")
         self.protocol = theme.label("", wrap=True)
-        self.protocol.setToolTip("It is set on the page Stim")
+        self.protocol.setToolTip("It is set on the page Stimulation")
         p.body.addWidget(self.protocol)
         self.run = RunProtocol(self.engine, self.tell)
         p.body.addWidget(self.run)

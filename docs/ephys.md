@@ -14,7 +14,7 @@ It is also a page of the imaging programs and of the auxiliary recorder, see [be
 
 ## As a page of the imaging program
 
-The page *ePhys* of the widefield program, the two-photon program and the auxiliary recorder has everything that the program of an ePhys setup of its own has,
+The page *Electrophysiology* of the widefield program, the two-photon program and the auxiliary recorder has everything that the program of an ePhys setup of its own has,
 with the same settings and files.
 
 - **On either computer.** *Boards* on that page lists the ePhys setups. Choose for each if its board is on the imaging or on the auxiliary computer, or not used with
@@ -26,7 +26,7 @@ with the same settings and files.
 - **Save folder:** the tab *Recording* on the page has one for this source (EEG, LFP or patch clamp). An empty one is that of the program. The space on the disk
   is checked for images and ePhys together before a recording starts.
 - **Raw data come first.** The board is read by a process of its own, with a higher priority than the window. A slow window cannot stop it.
-- **Stimulation** with the board (patch clamp, DBS, transcranial) is on the page [Stim](stimulation.md) of the program, together with the other modules.
+- **Stimulation** with the board (patch clamp, DBS, transcranial) is on the page [Stimulation](stimulation.md) of the program, together with the other modules.
 
 ## Patch clamp
 
@@ -38,7 +38,7 @@ set at the amplifier. A [MultiClamp 700B](#multiclamp-700b) tells them itself.
 - **Seal test:** a small pulse again and again. The resistance comes from its end, the series resistance from the peak at its start (voltage
   clamp only).
 - **Protocol:** steps, ramps or trains of pulses, one sweep after the other, at once or some time after the next start trigger. It is set
-  on the page [Stim](stimulation.md), which draws it beforehand, and started there or on the page ePhys. *Sweeps* lays the answers of the cell over each other.
+  on the page [Stimulation](stimulation.md), which draws it beforehand, and started there or on the page Electrophysiology. *Sweeps* lays the answers of the cell over each other.
 - **Limits:** a command beyond the limit (Settings, *Amplifier*) is refused, never cut off.
 - **Not known yet:** a sensitivity that is empty is not guessed. A real board is only used once all are entered.
 
@@ -90,7 +90,7 @@ Inputs, as they are entered on the page *Channels*:
 ## Stimulation through electrodes
 
 With an XDAQ and a headstage for stimulation, any electrode can give current while the others go on recording. It is on the page
-[Stim](stimulation.md), as the modules *DBS* and *Transcranial*. They work in the same way; the name goes into the files.
+[Stimulation](stimulation.md), as the modules *DBS* and *Transcranial*. They work in the same way; the name goes into the files.
 
 > **Not tried on hardware yet.** The driver was run with the maker's package against an imitated device. Before an animal is connected, measure the current
 > into a resistor: [list](../rigs/xdaq-lfp/TODO.md).
@@ -121,7 +121,7 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
 
 It holds the pipette or the electrodes. Known so far: the Mini 25 of Luigs & Neumann with the control box SM-5, as in the lab's
 [protocol for whole-cell recordings](https://doi.org/10.1016/j.xpro.2021.100347). It has only been tried with an imitated control box. Its panel is on
-the page *Stim*, beside the patch clamp or the stimulation through electrodes.
+the page *Stimulation*, beside the patch clamp or the stimulation through electrodes.
 
 - **The hand control has it** until *Take control* is pressed, and again after *Leave to the hand*. Before that pyRIS moves nothing.
 - **Surface is here:** press it when the tip touches the brain. From then on the panel shows the depth, *Go to depth* counts from there, and nothing

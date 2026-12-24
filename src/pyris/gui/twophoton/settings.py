@@ -67,7 +67,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
             F(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
               [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
-              tip="On the auxiliary board: pyRIS leaves the laser alone, and only the Stim page says so."),
+              tip="On the auxiliary board: pyRIS leaves the laser alone, and only the Stimulation page says so."),
             F(("hardware", "opto_scan_head"), "The optogenetic laser has a scan head of its own", "bool",
               tip="Then the Opto stimulation page has targets. Without one the laser lights the whole field.")]),
         ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days", "iris"), RESTART, [
@@ -160,7 +160,7 @@ def sections(cfg: dict) -> list[tuple]:
         ("Display", ("display",), LIVE, [
             F(("display", "session_details"), "Session details and notes", "bool",
               tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
-                  "Acquire page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
+                  "Imaging page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
                   "They are saved in the _acq.json of a recording, which is switched on in Storage."),
             F(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
             F(("display", "live_during_recording"), "Update the images while recording (display copies only)", "bool"),

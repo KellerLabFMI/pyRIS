@@ -69,7 +69,7 @@ region is drawn on the image, and a thumbnail shows it in the full field. Fewer 
   The files keep their pixels.
 - **Flyback:** the lines in which the galvo flies back to the top (now 14 of 400) are only in the `.bin` files. They are not shown and
   not in the reference images. `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
-- **ROIs** drawn on the images (Acquire and Playback) show the activity of cells. They are not saved. Click one to select it, move it
+- **ROIs** drawn on the images (Imaging and Playback) show the activity of cells. They are not saved. Click one to select it, move it
   with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key.
 
 ## Stage and saved locations
@@ -158,8 +158,8 @@ lies.
 
 ## Opto stimulation
 
-On the page *Stim*, module *Opto*, together with [all other stimulation](stimulation.md). This section is for a laser line on the scanner's
-board. If the line is on the auxiliary computer, there are no opto controls here, and the Stim page says so.
+On the page *Stimulation*, module *Opto*, together with [all other stimulation](stimulation.md). This section is for a laser line on the scanner's
+board. If the line is on the auxiliary computer, there are no opto controls here, and the Stimulation page says so.
 
 The table is the same as on the widefield setups. Each event has a start time, pulse width, frequency, number of pulses and power.
 *Generate sequence* makes events from a list of times or a regular interval.
@@ -194,7 +194,7 @@ Usually measured once on a day of recordings:
 3. A Thorlabs meter (the lab has a PM100D) is read directly. With another one, type each reading.
 
 From then on the program shows mW, saves them with every recording, and refuses more than the limit for animals (`power.max_power_mw`,
-now 75 mW). The Acquire page says when the power was not measured today. The log keeps every measurement with date, time, wavelength and
+now 75 mW). The Imaging page says when the power was not measured today. The log keeps every measurement with date, time, wavelength and
 meter.
 
 ## PSF

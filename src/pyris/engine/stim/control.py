@@ -342,9 +342,9 @@ class ImagingStim(StimControl):
         for key in keys:
             name, problems = self.modules[key].name, self.problems(key)
             if problems:
-                raise ValueError(f"{name} is chosen on the Stim page, but cannot be given. " + " ".join(problems))
+                raise ValueError(f"{name} is chosen on the Stimulation page, but cannot be given. " + " ".join(problems))
             if key not in self.armed:
-                raise RuntimeError(f"{name} is chosen on the Stim page, but not armed. Arm it, or leave it out.")
+                raise RuntimeError(f"{name} is chosen on the Stimulation page, but not armed. Arm it, or leave it out.")
             end = max(int(off.max()) for _, off in self.edges(key).values()) / self.rate()
             if end > seconds:
                 raise ValueError(f"{name} ends after {end:.2f} s, the recording after {seconds:.2f} s. Record longer or change the pulses.")
@@ -364,7 +364,7 @@ class NoBoardStim(StimControl):
     def for_recording(self, seconds: float = 0) -> list[Play]:
         keys = [k for k in self.chosen() if not self.own_page(k)]
         if keys:
-            raise ValueError(f"{self.modules[keys[0]].name} is chosen on the Stim page. {self.cannot(keys[0])}")
+            raise ValueError(f"{self.modules[keys[0]].name} is chosen on the Stimulation page. {self.cannot(keys[0])}")
         return []
 
 

@@ -187,7 +187,7 @@ def _sections(cfg):
                        "board's analog outputs."),
             _Field(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
                    [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
-                   tip="On the auxiliary board: pyRIS leaves the laser alone, and only the Stim page says so."),
+                   tip="On the auxiliary board: pyRIS leaves the laser alone, and only the Stimulation page says so."),
         ]),
         ("Cameras", ("cameras", "sensor", "board"), RESTART, cams),
         ("LEDs", ("leds", "led_limits"), RESTART, leds),
@@ -250,7 +250,7 @@ def _sections(cfg):
         ("Display", ("display",), LIVE, [
             _Field(("display", "session_details"), "Session details and notes", "bool",
               tip="Experimenter, project, experiment, state and notes on the Recordings page, and a note for each recording on the "
-                  "Acquire page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
+                  "Imaging page. Off: the user profile is saved as the experimenter. What was entered before is kept.\n"
                   "They are saved in the _acq.json of a recording, which is switched on in Storage."),
             _Field(("display", "playback_after_recording"), "Show playback when a recording has ended", "bool"),
             _Field(("display", "live_during_recording"), "Update the images while recording (display copies only)",

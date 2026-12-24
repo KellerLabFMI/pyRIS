@@ -23,8 +23,8 @@ from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
 from .channels_page import ChannelsPage
 
-PAGES = ("Record", "Stim", "ePhys", "Channels", "Log", "Settings")
-PAGE_ICONS = ("time-series", "lightning", "ephys", "channels", "log", "gear")
+PAGES = ("Record", "ePhys", "Stim", "Channels", "Log", "Settings")
+PAGE_ICONS = ("time-series", "ephys", "lightning", "channels", "log", "gear")
 
 
 def sections(cfg: dict) -> list[tuple]:
@@ -85,9 +85,9 @@ class AuxRecWindow(BaseWindow):
         self.log = LogPanel(engine)
         self.stim = self.ephys.stim_page()
         self.stim.parts_made.connect(self.detach.restore)
-        for w in (page, self.stim, self.ephys, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+        for w in (page, self.ephys, self.stim, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
             self.pages.addWidget(w)
-        self.nav.currentRowChanged.connect(self._page_changed)
+        self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
 

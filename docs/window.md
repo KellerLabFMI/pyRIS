@@ -17,7 +17,7 @@ From top to bottom:
 | Top bar, right | how busy the computer is, see below |
 | Problem strip | every error and every data problem, in red, until you press Acknowledge: lost frames, a refused start, a device error, settings that could not be saved |
 | Main buttons | Record (also possible during Live, which it ends first), Live, Stop, Snapshot |
-| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names |
+| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names. Drag a page up or down to put it elsewhere (or right click, *Move up*, *Move down*, *Usual order*); the order is kept in your profile |
 | Footer | frames, rate, write queue, dropped frames (counted while recording), free disk |
 
 Red means an error or data at risk, nothing else. A text that ends in "…" is shown in full when the mouse rests on it.
@@ -45,7 +45,7 @@ drive of the save folder, and below it the MB/s that all programs together write
 
 ## Profiles
 
-A profile holds all settings: imaging, channels, folders, colours, devices, optics, experimenter, and detached windows. It is one file in
+A profile holds all settings: imaging, channels, folders, colours, devices, optics, experimenter, order of the pages, and detached windows. It is one file in
 `profiles/` of the setup.
 
 - At every start the program asks which profile to open. `uv run pyris --profile NAME` skips the question.
@@ -105,7 +105,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - It is saved under `session` in the `_acq.json` of a recording, if that file is switched on in Settings, *Storage*, with the open user
   profile as experimenter. Two-photon recordings have the mouse in their `_rois.json` too.
 - *Settings, Display, Session details and notes* (off by default) adds a form with experimenter, project, experiment, awake or
-  anesthetized and notes, and a note for every recording on the Acquire page.
+  anesthetized and notes, and a note for every recording on the Imaging page.
 
 ## Devices and test outputs
 

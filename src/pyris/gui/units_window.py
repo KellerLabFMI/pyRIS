@@ -217,7 +217,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.stop_btn.setIcon(icon("stop"))
         self.stop_btn.setToolTip("Stop every ticked setup")
         self.copy_btn = QtWidgets.QPushButton("Copy settings")
-        self.copy_btn.setToolTip("Copy the Acquire page of one setup to the other ticked setups: timing, channels, region "
+        self.copy_btn.setToolTip("Copy the Imaging page of one setup to the other ticked setups: timing, channels, region "
                                  "and duration.\nSave folder, mouse ID, note and everything on the other pages "
                                  "stay as they are.")
         menu = QtWidgets.QMenu(self.copy_btn)

@@ -789,7 +789,7 @@ class EphysEngine(StartsUp):
         if self._files or self._next:
             raise RuntimeError("A recording is running.")
         if names := self.stim.not_armed():
-            raise RuntimeError(f"{', '.join(names)} is chosen on the Stim page, but not armed. Arm it, or leave it out.")
+            raise RuntimeError(f"{', '.join(names)} is chosen on the Stimulation page, but not armed. Arm it, or leave it out.")
         cfg, info = self.cfg, {"setup": rig_name(self.cfg)}
         if self.simulated:
             folder = resolve_path(cfg, cfg["test_stack_id_folder"])
@@ -851,7 +851,7 @@ class EphysEngine(StartsUp):
         self._needs_cell()
         self._needs_listening()
         if not self.stim.uses("patch"):
-            raise RuntimeError("Patch clamp is not used in this experiment. Press it on the page Stim.")
+            raise RuntimeError("Patch clamp is not used in this experiment. Press it on the page Stimulation.")
         with self._changing:
             self._needs_amplifier()
             p = copy.deepcopy(self.cfg["protocol"])

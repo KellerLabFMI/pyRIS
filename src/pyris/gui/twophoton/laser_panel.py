@@ -69,7 +69,7 @@ class LaserPanel(theme.Panel):
         if engine.has_opto:
             nm = float(cfg["laser"].get("wavelength_nm") or 0)
             self.opto = self._toggle("Opto laser", "Emission of the optogenetic laser. Its light comes only with the pulses that are planned on the "
-                                     "Stim page; a recording with pulses switches it on by itself. Off after Stop and "
+                                     "Stimulation page; a recording with pulses switches it on by itself. Off after Stop and "
                                      "when the program is closed.", lambda on: self.engine.set_opto(on, self.opto_mw.value()),
                                      theme.LitButton())
             self.opto.setFixedWidth(150)

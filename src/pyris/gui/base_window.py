@@ -22,6 +22,7 @@ from ..engine.pace import Pace
 from ..engine.shutdown import Checklist
 from .detach import Detacher
 from .devices_page import StopDialog
+from .page_list import PageList
 from .profile_dialog import ProfileDialog, ask_name
 from .resources_bar import ResourcesBar
 from .session_page import details_on
@@ -64,69 +65,10 @@ def free_memory_between_events():
     return GarbageCollector()
 
 
-class _Pages(QtWidgets.QListWidget):
-    """A right click is for the menu (detach.py); it does not open the page."""
-
-    def mousePressEvent(self, ev):
-        if ev.button() == QtCore.Qt.MouseButton.RightButton:
-            ev.accept()
-        else:
-            super().mousePressEvent(ev)
-
-
-class PageList(QtWidgets.QFrame):
-    """The list of pages: icons only, or icons with names. The button on top switches between the two."""
-
-    switched = QtCore.Signal(bool)  # names shown
-
-    def __init__(self, pages, icons, names_shown: bool):
-        super().__init__()
-        set_kind(self, "panel")
-        self.pages = pages
-        self.list = _Pages()
-        self.list.setAccessibleName("Pages")
-        set_kind(self.list, "sidelist")
-        self.list.setIconSize(QtCore.QSize(20, 20))
-        self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        for name, icon_name in zip(pages, icons):
-            item = QtWidgets.QListWidgetItem(theme.page_icon(icon_name), name)
-            item.setData(QtCore.Qt.ItemDataRole.AccessibleTextRole, name)
-            self.list.addItem(item)
-        self.list.setCurrentRow(0)
-        self.button = QtWidgets.QPushButton()
-        set_kind(self.button, "quiet")
-        self.button.setIcon(theme.page_icon("sidebar"))
-        self.button.setIconSize(QtCore.QSize(20, 20))
-        self.button.setShortcut("Ctrl+B")
-        self.button.clicked.connect(lambda: self._switch(not self.names_shown))
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(0, SIZE["gap"], 0, 0)
-        lay.setSpacing(0)
-        lay.addWidget(self.button, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
-        lay.addWidget(self.list, 1)
-        self.show_names(names_shown)
-
-    def _switch(self, on):
-        self.show_names(on)
-        self.switched.emit(on)
-
-    def show_names(self, on: bool) -> None:
-        self.names_shown = on
-        for i, name in enumerate(self.pages):
-            item = self.list.item(i)
-            item.setText(name if on else "")
-            item.setToolTip("" if on else name)
-        self.setFixedWidth(186 if on else 68)
-        self.button.setFixedWidth(68)  # in line with the icons below
-        text = "Show icons only" if on else "Show the page names"
-        self.button.setToolTip(f"{text} (Ctrl+B)")
-        self.button.setAccessibleName(text)
-
-
 class BaseWindow(QtWidgets.QMainWindow):
-    """One engine. A subclass has PAGES, PAGE_ICONS and LIVE_TIP, builds its pages in __init__ (self.pages, in the order of
-    PAGES; self.left for the panels of _group), and ends with _start(). It gives _params(), _record(), _live(), _snapshot(),
-    _tick() and frames_saved()."""
+    """One engine. A subclass has PAGES (their usual order; what they are called on the screen: page_list.py), PAGE_ICONS and LIVE_TIP,
+    builds its pages in __init__ (self.pages, in the order of PAGES; self.left for the panels of _group), and ends with _start(). It
+    gives _params(), _record(), _live(), _snapshot(), _tick() and frames_saved()."""
 
     HERE = ""  # imaging | aux: the program of that computer, which has the page ePhys (ephys/page.py)
     PAGES: tuple = ()
@@ -170,8 +112,10 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.outer.addWidget(self.header)
         self.pages = QtWidgets.QStackedWidget()
         self.problems = ProblemStrip()  # errors and data problems stay here until acknowledged
-        self.page_list = PageList(self.PAGES, self.PAGE_ICONS, bool(self.cfg["display"].get("page_names", False)))
+        shown = self.cfg["display"]
+        self.page_list = PageList(self.PAGES, self.PAGE_ICONS, bool(shown.get("page_names", False)), shown.get("page_order") or ())
         self.page_list.switched.connect(lambda on: self.cfg["display"].update(page_names=on))
+        self.page_list.ordered.connect(lambda order: self.cfg["display"].update(page_order=order))
         self.nav = self.page_list.list
         body = QtWidgets.QWidget()
         bl = self.body = QtWidgets.QVBoxLayout(body)
@@ -220,6 +164,9 @@ class BaseWindow(QtWidgets.QMainWindow):
             return state, 0, ""
         waiting = self.f_queue.text().split()[0].replace(",", "")
         return state, int(waiting) if waiting.isdigit() else 0, f"rate {self.f_rate.text()}, dropped {self.f_dropped.text()}"
+
+    def show_page(self, page: str) -> None:
+        self.page_list.show_page(page)
 
     def _page_changed(self, i):
         self.pages.setCurrentIndex(i)

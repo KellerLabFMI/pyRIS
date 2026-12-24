@@ -41,8 +41,8 @@ from .settings import sections
 from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "Playback", "Stim", "ePhys", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "play", "lightning", "ephys", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Stim", "Playback", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "lightning", "play", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -252,9 +252,9 @@ class TwoPhotonWindow(BaseWindow):
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=sections(self.cfg), check=check_channels, before_save=self._stage_control,
                                      parts={"Stage": self.calibration})
-        for w in (self.playback, self.stim, self.ephys, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
+        for w in (self.ephys, self.stim, self.playback, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
-        self.nav.currentRowChanged.connect(self._page_changed)
+        self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._apply_show()
         self._update_flip()
@@ -748,7 +748,7 @@ class TwoPhotonWindow(BaseWindow):
         self._final = ("error", f"Saved with {lost} frames lost") if lost else ("error", "Saved with problems") if problems \
             else ("ok", "Saved") if images else ("ok", "Ended, no images")
         if self.cfg["display"].get("playback_after_recording") and not self.engine.tour.busy:
-            self.nav.setCurrentRow(PAGES.index("Playback"))
+            self.show_page("Playback")
 
     def _update_header(self, state):
         kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"), "starting": ("idle", "Starting"),

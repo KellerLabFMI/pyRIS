@@ -207,7 +207,7 @@ class EphysWindow(BaseWindow):
         for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.log,
                   SettingsPage(engine, sections=sections(self.cfg), check=check)):
             self.pages.addWidget(w)
-        self.nav.currentRowChanged.connect(self._page_changed)
+        self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
 

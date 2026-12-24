@@ -41,8 +41,8 @@ MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
 LED_COLORS = theme.SET2
-PAGE_ICONS = ("camera", "play", "lightning", "ephys", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "Playback", "Stim", "ePhys", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "lightning", "play", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Stim", "Playback", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -171,17 +171,16 @@ class MainWindow(BaseWindow):
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
         self.playback.opened.connect(self.detach.restore)
-        self.pages.addWidget(self.playback)
         self.opto = self.calib = None  # only if this computer controls laser and galvos
         self.stim = self.ephys.stim_page({"opto": self._opto_view()})
         self.stim.parts_made.connect(self.detach.restore)
-        self.pages.addWidget(self.stim)
-        self.pages.addWidget(self.ephys)
+        for w in (self.ephys, self.stim, self.playback):
+            self.pages.addWidget(w)
         if self.opto:
             self._build_calibration()
         else:
             self.pages.addWidget(QtWidgets.QWidget())  # an empty page keeps the numbers of the others
-            self.nav.item(PAGES.index("Calibration")).setHidden(True)
+            self.page_list.item("Calibration").setHidden(True)
         self.optics = OpticsTab(engine)
         self.pages.addWidget(self.optics)
         self.session = SessionPage(engine)
@@ -192,7 +191,7 @@ class MainWindow(BaseWindow):
                                      on_storage=self._storage_settings_changed)
         self.pages.addWidget(self.settings)
         self._devices_out = False
-        self.nav.currentRowChanged.connect(self._page_changed)
+        self.page_list.opened.connect(self._page_changed)
         self.detach.changed.connect(self._parts_changed)
         self.outer.addWidget(self._build_footer())
 
@@ -920,7 +919,7 @@ class MainWindow(BaseWindow):
                 box.addButton("Enter the mouse ID", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
-                    self.nav.setCurrentRow(PAGES.index("Acquire"))
+                    self.show_page("Acquire")
                     self.mouse.id.setFocus()
                     return
             info = self.engine.start_recording(self._params(), self.duration.value(), self.note())
@@ -1078,7 +1077,7 @@ class MainWindow(BaseWindow):
             else:
                 self._final = ("ok", "Saved")
             if self.cfg["display"].get("playback_after_recording"):
-                self.nav.setCurrentRow(PAGES.index("Playback"))  # opens the newest recording
+                self.show_page("Playback")  # opens the newest recording
         elif before == "live" and state == "idle":
             self._final = None
             self._clear_name()

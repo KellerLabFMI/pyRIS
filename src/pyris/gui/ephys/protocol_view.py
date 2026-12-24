@@ -41,7 +41,7 @@ class RunProtocol(QtWidgets.QWidget):
         e, now = self.engine, self.engine.now
         busy, armed = bool(now.get("protocol")), bool(now.get("armed"))
         self.button.setEnabled(e.listening and e.stim.uses("patch"))
-        self.button.setToolTip("" if e.stim.uses("patch") else "Patch clamp is not used in this experiment: page Stim")
+        self.button.setToolTip("" if e.stim.uses("patch") else "Patch clamp is not used in this experiment: page Stimulation")
         self.button.setText("Stop protocol" if busy or armed else "Run protocol")
         self.button.setIcon(icon("stop" if busy or armed else "play"))
         self.words.set(*(("active", "Running") if busy else ("active", "Waits for the next recording") if armed else ("", "")))
