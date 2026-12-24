@@ -131,7 +131,7 @@ class SpectrumExplorer(QtWidgets.QWidget):
         lnm = om.laser_nm(cfg, scope)
         if lnm:
             g = group("Laser")
-            add(g, "laser", f"{cfg['laser'].get('name', 'laser')} {lnm:.0f} nm", [("line", lnm, "line")],
+            add(g, "laser", om.laser_label({'laser': {**cfg['laser'], 'wavelength_nm': lnm}}), [("line", lnm, "line")],
                 color=om.wavelength_color(lnm))
         self.tree.expandAll()
         self.tree.blockSignals(False)

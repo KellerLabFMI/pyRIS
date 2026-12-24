@@ -518,3 +518,16 @@ def test_a_scan_that_is_stopped_keeps_what_it_has_seen():
     assert result["fibers"][0]["found"] and abs(result["fibers"][0]["x_v"] + 0.5) < 0.1 and not result["finished"]
     with pytest.raises(ValueError, match="limits"):
         FiberScan([], (0, 0, 1), {"centre_v": [4.5, 0], "half_width_v": 1, "points": 10, "fine_points": 9}, 5)
+
+
+@pytest.mark.parametrize("laser, label", [
+    ({"name": "OBIS 594"}, "OBIS 594 nm"),
+    ({"name": "Coherent OBIS 473", "wavelength_nm": 473}, "Coherent OBIS 473 nm"),
+    ({"name": "Coherent OBIS 473 nm"}, "Coherent OBIS 473 nm"),
+    ({"name": "Blue laser", "wavelength_nm": 473}, "Blue laser 473 nm"),
+    ({"name": "Blue laser"}, "Blue laser"),
+    ({}, "Laser"),
+])
+def test_the_laser_is_shown_with_its_wavelength(laser, label):
+    from pyris.engine.optics import laser_label
+    assert laser_label({"laser": laser}) == label

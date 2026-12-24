@@ -9,6 +9,7 @@ from labstyle import StatusDot, icon, set_kind
 
 from ..drivers import is_simulated, kinds
 from ..engine.board import SINE_MAX_HZ, exposure_inputs
+from ..engine.optics import laser_label
 from . import theme
 from .cooling_panel import CoolingPanel
 from .log_panel import LogPanel
@@ -217,7 +218,7 @@ class DevicesPage(QtWidgets.QWidget):
                  f"{b.get('device', 'Dev1')}/{b.get('galvo_x', 'ao0')}, {b.get('galvo_y', 'ao1')}")
             laser_addr = "simulated" if "laser" in sim else \
                 (self.cfg["laser"].get("com_port") or "port found by itself")
-            card("laser", self.cfg["laser"].get("name", "Laser"), laser_addr)
+            card("laser", laser_label(self.cfg), laser_addr)
         for j, led in enumerate(self.cfg["leds"]):
             card(f"led{j}", led["name"], led.get("do_line", ""))
         for sh in self.cfg.get("shutters") or []:

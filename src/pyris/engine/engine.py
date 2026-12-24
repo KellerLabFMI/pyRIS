@@ -32,6 +32,7 @@ from .config import (START_OUT, camera_timed, check_save_folder, installed_camer
 from .journal import commands
 from .files import camera_folder, check_disks, recording_folders, recording_names, records_folder
 from .laser import MissingLaser, NoLaser
+from .optics import laser_label
 from .playback import Player
 from .shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from .startup import StartsUp
@@ -1201,7 +1202,7 @@ class Engine(StartsUp):
         out = [{"key": f"led:{j}", "name": led["name"], "bit": lines.led[j], "kind": "light",
                 "on": j < len(leds) and leds[j]} for j, led in enumerate(self.cfg["leds"])]
         if self.has_opto:
-            out.append({"key": "laser", "name": self.cfg["laser"].get("name", "Laser"), "bit": lines.laser,
+            out.append({"key": "laser", "name": laser_label(self.cfg), "bit": lines.laser,
                         "kind": "light", "on": bool(st.get("laser"))})
         out += [{"key": f"shutter:{n}", "name": n, "bit": sh["line"], "kind": "shutter", "on": sh["open"]}
                 for n, sh in self.shutters().items()]

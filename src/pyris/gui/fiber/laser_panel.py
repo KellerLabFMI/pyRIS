@@ -6,6 +6,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import icon
 
+from ...engine.optics import laser_label
 from .. import theme
 
 HOLD_MS = 1000  # a preset that is held this long takes the present power
@@ -17,7 +18,7 @@ class LaserPanel(theme.Panel):
     problem = QtCore.Signal(str)
 
     def __init__(self, engine):
-        super().__init__("Laser")
+        super().__init__(f"Laser · {laser_label(engine.cfg)}")
         self.engine = engine
         self.state = theme.Status(short=True)
         self.body.addWidget(self.state)

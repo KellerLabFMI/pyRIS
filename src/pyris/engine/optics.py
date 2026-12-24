@@ -457,6 +457,16 @@ def laser_nm(cfg: dict, scope: dict) -> float | None:
     return float(v) if v else None
 
 
+def laser_label(cfg: dict) -> str:
+    """The stimulation laser as shown to the user, always with its wavelength: 'Coherent OBIS 473 nm'."""
+    name = str(cfg["laser"].get("name") or "Laser")
+    nm = cfg["laser"].get("wavelength_nm") or _nm_from_name(name)
+    if not nm:
+        return name
+    name = re.sub(rf"\s*\b{nm:.0f}(\s*nm)?\b", "", name).strip()
+    return f"{name} {nm:.0f} nm"
+
+
 @dataclass
 class Paths:
     excitation: dict  # led -> delivered spectrum (unnormalised)
