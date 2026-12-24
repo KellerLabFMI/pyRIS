@@ -22,7 +22,7 @@ with the real device yet.
 | LED 595 nm | `led-595` | papers | Prizmatix, also as control light |
 | Signals of the auxiliary recorder | `signal-*` | settings files of all setups | 37 signals with the names that the analysis looks for: running, lick, air puff, reward, photodiode, ECT, TMS, EEG and others |
 
-Cameras, boards, scanners, PMTs, stage, power control and the other lasers and LEDs were there before.
+Cameras, boards, scanners, PMTs, stage, power control and the other lasers and LEDs were there before. The NI cards have a list of their own: [NI DAQ cards](ni-cards.md).
 
 ## Running sensor of each setup
 
