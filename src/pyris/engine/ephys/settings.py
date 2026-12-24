@@ -66,6 +66,8 @@ EPHYS: dict = {
         "post_s": 1.0,  # recorded after it has fallen
         "longest_s": 0.0,  # started_by: here: ends by itself after this. 0: with Stop only
     },
+    # A recording that is started here goes on in a new file with a new stack ID, without a gap. If another program starts, its files decide
+    "storage": {"limit_file": True, "max_file_min": 5.0},
     # The input of the amplifier for an external command. per_volt null: not known yet, no command is given.
     "command": {
         "output": "ao0",
@@ -141,7 +143,7 @@ def _electrode_channels(headstage: str, count: int) -> list[dict]:
 
 ANALOG_INPUTS = [{"name": f"ADC{k}", "input": f"ADC{k}", "units": UNITS["adc"]} for k in range(1, 9)]
 SAME = ("save_folder", "save_folders", "file_prefix", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
-        "stack_id_first", "current_stack_id_file", "rig", "recorder", "manipulator", "session_info", "simulation")
+        "stack_id_first", "current_stack_id_file", "rig", "recorder", "storage", "manipulator", "session_info", "simulation")
 
 ELECTRODES: dict = {
     **{k: copy.deepcopy(EPHYS[k]) for k in SAME},
@@ -315,6 +317,7 @@ def check(cfg: dict) -> None:
     for key, words in (("pre_s", "before"), ("post_s", "after")):
         number(r[key], f"The time {words} the signal in s", 0, LONGEST_S)
     number(r["longest_s"], "The longest recording in s", 0)
+    number(cfg["storage"]["max_file_min"], "The longest file in min", 0)
     if not re.fullmatch(r"\w+", str(cfg["file_ending"])):
         raise ValueError("The ending of the files can only have letters and digits.")
     number(p["sample_rate_hz"], "The sampling rate in Hz", 100, 500000)

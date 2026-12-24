@@ -2,7 +2,8 @@
 
 A recording begins `pre` samples before the trigger channel goes high and ends `post` samples after it has gone low.
 Every rise is a recording of its own. If the signal rises again within the `post` samples, both get all their samples: the
-last ones of one recording are then also the first ones of the next.
+last ones of one recording are then also the first ones of the next. Between two files of the same recording (`follows`) nothing is
+missing, however few samples are wanted before and after.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ class Splitter:
         self.pre, self.post = pre, post  # may be changed at any time
         self.gap = gap
         self.pos = 0
-        self._fall = None
+        self._fall = self._ended = None  # the last fall, and the first sample that does not belong to the recording of it any more
         self.open: list[Part] = []
         self._high = None
         self._kept: deque = deque()  # (number of its first sample, block): the newest ones, at least `pre` samples
@@ -59,7 +60,7 @@ class Splitter:
             else:
                 part = next(p for p in reversed(self.open) if p.fall is None)
                 part.fall, part.end = at, at + self.post
-                self._fall = at
+                self._fall, self._ended = at, part.end
                 out.append(("fall", part))
         self._high = bool(level[-1])
         self.pos += len(block)
@@ -71,7 +72,10 @@ class Splitter:
             if part.end is not None and self.pos >= part.end:
                 self.open.remove(part)
                 out.append(("end", part))
-        while self._kept and self._kept[0][0] + len(self._kept[0][1]) <= self.pos - self.pre:
+        needed = self.pos - self.pre
+        if self._fall is not None and self.pos - self._fall <= self.gap:  # the next file may still come
+            needed = min(needed, self._ended)
+        while self._kept and self._kept[0][0] + len(self._kept[0][1]) <= needed:
             self._kept.popleft()
         return out
 
@@ -85,14 +89,15 @@ class Splitter:
             if part.fall is None:
                 part.fall, part.end = self.pos, self.pos + self.post
                 self._told.append(("fall", part))
-        self._high, self._fall = False, self.pos
+        self._high, self._fall, self._ended = False, self.pos, self.pos + self.post
 
     def convert(self, how) -> None:
         """how(samples): the scale of the samples that come from now on is another one. Not while a recording is open."""
         self._kept = deque((at, how(b)) for at, b in self._kept)
 
     def _start(self, out, at, first, whole=True):
-        begin = max(first, at - self.pre)
-        part = Part(rise=at, first=begin, next=begin, follows=self._fall is not None and at - self._fall <= self.gap, whole=whole)
+        follows = self._fall is not None and at - self._fall <= self.gap
+        begin = max(first, min(at - self.pre, self._ended) if follows else at - self.pre)
+        part = Part(rise=at, first=begin, next=begin, follows=follows, whole=whole)
         self.open.append(part)
         out.append(("start", part))

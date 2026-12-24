@@ -46,7 +46,7 @@ from ... import drivers
 from .. import journal, savefile, stackid
 from ..auxrec.follower import Follower
 from ..config import resolve_path, rig_name, save_session
-from ..files import SPACE, check_folders, record_folder, records_folder
+from ..files import SPACE, check_folders, file_minutes, record_folder, records_folder
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
 from ..shutdown import Checklist, NotUsed, end_process, wait_for
@@ -58,6 +58,7 @@ from .core import DISK, MAY_GO_ON, Given, run
 from .drawing import Drawing
 from .oefile import endings, repair
 from .protocol import command_hz, locate, protocol_volts, pulses, seal_volts, seen
+from .series import Series
 from .settings import COMMAND, board, check, electrodes, kind, reference, uses_lines
 from .host import needs, source_of
 from .stim import EphysStim
@@ -68,7 +69,7 @@ AROUND_S = 0.02  # at most so long at once for the means around an event, which 
 SHOWN_PULSES = 100_000
 SHOWN_BYTES = 200e6
 REACH_S = 0.25  # the true start of a waveform is looked for so far around the one that the program knows
-LIVE = ("event_detectors", "closed_loop", "command", "recorder", "trigger", "seal", "protocol", "reference", "stimulator")  # may be changed
+LIVE = ("event_detectors", "closed_loop", "command", "recorder", "storage", "trigger", "seal", "protocol", "reference", "stimulator")  # may be changed
 # while listening
 ARMED = "Stimulation is armed. Disarm it first."
 
@@ -154,7 +155,8 @@ class EphysEngine(StartsUp):
         self._leader = None  # of the simulated leader
         self._files: dict = {}  # number: what is known about a recording
         self._protocols: list[dict] = []  # since the start of listening
-        self._next: dict | None = None  # stack ID of the next recording, if it is started here
+        self._series: Series | None = None  # the recording that was started here, with its stack IDs
+        self._changes = False  # its next file begins in a moment
         self._answers: dict = {}
         self._asked = 0
         self._send = threading.Lock()
@@ -294,6 +296,7 @@ class EphysEngine(StartsUp):
             self.listening, self.now, self.current = False, {}, ""
             for number in list(self._files):
                 self._died(number)
+            self._end_series()
             self._failed("The program that reads the board has ended unexpectedly." + self.LEFT * self.cell
                          + (" Switch the external command off at the amplifier, then press Connect." if self.cell else " Press Connect."))
             if armed:
@@ -429,16 +432,20 @@ class EphysEngine(StartsUp):
 
     def _on_protocol(self, content):
         at, samples = content
-        self._protocols = [*self._protocols[-19:], {**self._armed, "at": at, "samples": samples, "start": None}]
+        self._protocols = [*self._protocols[-19:], {**self._armed, "at": at, "samples": samples, "start": None, "found": False}]
         self._msg(f"Protocol: {samples / self.rate:.1f} s.")
 
     def _on_started(self, content):
         number, about = content
         f = self._files[number] = {**about, "settings": copy.deepcopy({k: v for k, v in self.cfg.items() if not k.startswith("_")}), "look": None,
-                                   "number": None, "why": "", "fall": None, "tip": self.manipulator.where() if self.manipulator else None}
+                                   "number": None, "file": None, "first_number": None, "why": "", "fall": None, "tip": self.manipulator.where() if self.manipulator else None}
+        self._changes = False
         if about["alone"]:
-            told, self._next = self._next, None
-            f["number"] = told["stack_id"] if told else None
+            if (s := self._series) is not None:
+                f["number"], f["file"] = s.began(number)
+                f["first_number"] = s.numbers[0]
+                if about["follows"]:
+                    self._msg(f"The recording goes on in {self.cfg['file_prefix']}{f['number']}, its file {f['file']}.")
         else:
             f["look"] = self.follower.rise(about["follows"], about["whole"])
             if about["whole"] and not about["follows"] and (names := self.stim.not_armed()):
@@ -446,10 +453,20 @@ class EphysEngine(StartsUp):
         self.current = about["base"]
         self._check_disk()
 
-    def _on_fell(self, number):
-        self._files[number]["fall"] = True  # _on_ended has the sample
-        if (look := self._files[number]["look"]) is not None:
-            look.fell.set()
+    def _on_fell(self, content):
+        number, self._changes = content
+        f = self._files.get(number)  # None: it was complete already when its recording ended
+        if f is not None:
+            f["fall"] = True  # _on_ended has the sample
+            if f["look"] is not None:
+                f["look"].fell.set()
+        if not self._changes and (f is None or f["alone"]):
+            self._end_series()
+
+    def _end_series(self) -> None:
+        series, self._series, self._changes = self._series, None, False
+        if series is not None:
+            series.end()
 
     def _on_ended(self, content):
         number, about = content
@@ -458,12 +475,13 @@ class EphysEngine(StartsUp):
             f["tip"] = {"at_start": f["tip"], "at_end": self.manipulator.where()}
         if f["look"] is not None:
             f["look"].fell.set()
-        if not self._files:
+        if not self._files and not self._changes:
             self.current = ""
         self._finish.put(f)
 
     def _on_stopped(self, why):
         self.listening = False
+        self._end_series()
         if not self._loading:
             self.stim.armed.clear()
         self._halt.set()
@@ -479,7 +497,7 @@ class EphysEngine(StartsUp):
     @property
     def state(self) -> str:
         """starting | idle | live (listening) | recording"""
-        if self._files:
+        if self._files or self._changes:
             return "recording"
         return "starting" if self.starting else "live" if self.listening else "idle"
 
@@ -595,7 +613,7 @@ class EphysEngine(StartsUp):
         """While it listens: the next recording goes to the folder that is entered now, here or in the program around this one. A recording that
         runs stays where it is. RuntimeError if the folder cannot be used; the recordings then go on going to the one before."""
         with self._changing:
-            if not self.listening or self._files or self.folder() == self._saves_to:
+            if not self.listening or self._files or self._changes or self.folder() == self._saves_to:
                 return
             folder = self._usable_folder()
             self._ask("settings", {"_folder": str(folder)})
@@ -734,7 +752,8 @@ class EphysEngine(StartsUp):
         reach = round(REACH_S * self.rate)
         first = p["at"] if p["start"] is None else p["start"]
         if p["start"] is None and end >= p["at"] + max(p["sweep"], min(reach, len(p["volts"]))) + reach and self._in_memory(p["at"] - reach, end):
-            p["start"] = first = self._exact(p, lambda a, n: self._read(a, n)[:, self._column("readback")], 0, end)[0]
+            p["start"], p["found"] = self._exact(p, lambda a, n: self._read(a, n)[:, self._column("readback")], 0, end)
+            first = p["start"]
         count, n = min(p["sweeps"], max(0, int((end - first) / p["sweep"]))), round(p["sweep"])
         c = [self._column("vm"), self._column("im")]
         out = []
@@ -832,24 +851,31 @@ class EphysEngine(StartsUp):
 
     def record(self) -> None:
         """Record until end_recording. With started_by: here this is how recordings are made; otherwise it is one of this program alone, with a stack ID
-        of its own, which nobody follows. It ends early if the start trigger rises: that recording gets files of its own."""
+        of its own, which nobody follows. It ends early if the start trigger rises: that recording gets files of its own. A long one goes on in another
+        file with the next stack ID, see series.py."""
         here = self.cfg["started_by"] == "here"
         self._may_record()
         if names := self.stim.not_armed():
             raise RuntimeError(f"{', '.join(names)} is chosen on the Stimulation page, but not armed. Arm it, or leave it out.")
         self.use_folder()
-        cfg, test = self._numbers()
-        number = stackid.in_time(lambda: stackid.take_next(cfg, test, {"setup": rig_name(self.cfg)}))
-        if here and self.leader_file is not None:
-            try:
-                stackid.in_time(lambda: stackid.write_current(self.leader_file, f"{self.cfg['file_prefix']}{number}", rig_name(self.cfg), [number]))
-            except Exception as error:
-                self._msg(f"The stack ID could not be written for the auxiliary recorder: {error}", "ERROR")
-        self._next = {"stack_id": number}
+        (cfg, test), minutes = self._numbers(), file_minutes(self.cfg)
+
+        def take() -> int:
+            return stackid.in_time(lambda: stackid.take_next(cfg, test, {"setup": rig_name(self.cfg)}))
+
+        def tell(numbers) -> None:
+            if here and self.leader_file is not None:
+                stackid.in_time(lambda: stackid.write_current(self.leader_file, f"{self.cfg['file_prefix']}{numbers[0]}", rig_name(self.cfg), numbers, minutes))
+        number = take()
+        try:
+            tell([number])
+        except Exception as error:
+            self._msg(f"The stack ID could not be written for the auxiliary recorder: {error}", "ERROR")
+        self._series = Series(number, 60 * minutes, float(self.cfg["recorder"]["longest_s"]), take, tell, lambda *a: self._ask("divide", *a), self._msg)
         try:
             self._ask("record", True)
         except Exception:
-            self._next = None
+            self._end_series()
             raise
 
     def _numbers(self) -> tuple[dict, bool]:
@@ -859,7 +885,7 @@ class EphysEngine(StartsUp):
     def _may_record(self) -> None:
         if not self.listening:
             raise RuntimeError("Press Listen first.")
-        if self._files or self._next:
+        if self._files or self._series:
             raise RuntimeError("A recording is running.")
 
     def start_first(self) -> None:
@@ -898,7 +924,7 @@ class EphysEngine(StartsUp):
     @property
     def alone(self) -> bool:
         """A recording runs that was started here."""
-        return any(f["alone"] and f["fall"] is None for f in list(self._files.values()))
+        return self._changes or any(f["alone"] and f["fall"] is None for f in list(self._files.values()))
 
     def _arm(self, programs: list) -> None:
         """These electrodes get current in the next recordings, and only these. Listening stops for a moment if the board has to be prepared."""
@@ -1004,7 +1030,7 @@ class EphysEngine(StartsUp):
             raise ValueError("The amplifier tells its gains itself.")
         channels = [{**c, "gain": float(gain)} if c["name"] == channel else c for c in self.cfg["channels"]]
         check({**self.cfg, "channels": channels})
-        if self._files:
+        if self.state == "recording":
             raise ValueError("Not during a recording: one file has one gain.")
         self.per_bit, self._drawn = np.array(self._ask("gains", channels)), None
         self.cfg["channels"] = channels
@@ -1221,9 +1247,10 @@ class EphysEngine(StartsUp):
         if f["missing"]:
             problems.append(f"{f['missing']} samples were not saved")
         temporary, number = f["base"], f["number"]
-        if f["look"] is not None:
-            f["look"].done.wait(2 * self.follower.READ_S + 1)
-            number, f["why"] = f["look"].number, f["look"].why
+        if (look := f["look"]) is not None:
+            look.done.wait(2 * self.follower.READ_S + 1)
+            number, f["why"] = look.number, look.why
+            f["file"], f["first_number"] = (look.index + 1, look.first) if number is not None else (None, None)
         if number is None:
             problems.append(f"no stack ID: {f['why'] or 'the leader did not answer in time'}")
         s = f["settings"]
@@ -1234,14 +1261,15 @@ class EphysEngine(StartsUp):
         protocols = self._protocols_of(f, raw / f"{temporary}{files[0]}") if self.cell else []
         base = self._name(raw, records, temporary, f"{self.cfg['file_prefix']}{number}", files, ending, problems) if number is not None else temporary
         where = record_folder(records, base)
-        about = {"stack_id": number, "recorded_as": temporary, "setup": rig_name(self.cfg), "computer": socket.gethostname().lower(),
+        about = {"stack_id": number, "recording": {"file": f["file"], "first_stack_id": f["first_number"]},  # of a long one that goes on in the next file
+                 "recorded_as": temporary, "setup": rig_name(self.cfg), "computer": socket.gethostname().lower(),
                  "started": f["started"].isoformat(timespec="milliseconds"), "sample_rate_hz": f["rate"], "samples": f["samples"],
                  "first_sample": f["first"],  # since the start of listening: the times in the .npy and .csv files count from there
                  "start_trigger_at_sample": f["rise"] - f["first"],
                  "start_trigger_low_at_sample": None if f["fall"] is None else f["fall"] - f["first"],
                  "problems": problems, "protocols": protocols, "stimulation": f["stimulation"], "board": {"name": self.label, **self.about}, "impedances": self.impedances,
                  "manipulator": f["tip"], "amplifier": self._amplifier_of(f),
-                 "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "command",
+                 "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "storage", "command",
                                                 "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "stim", "stimulator",
                                                 "session_info") if k in s}}
         text = f"{base}_{ending}_ephys.json"
@@ -1295,20 +1323,23 @@ class EphysEngine(StartsUp):
         return [{"at_sample": max(0, at), **what} for at, what in before[-1:] + said[len(before):]]
 
     def _protocols_of(self, f, dat) -> list[dict]:
-        """The protocols that began in this recording, each with the sample in the file at which it really did."""
-        out = []
+        """The protocols that ran during this recording, each with the sample in the file at which it really began: negative if that was before it, in
+        the last file or while nothing was recorded."""
+        out, first, end, column = [], f["first"], f["first"] + f["samples"], self._column("readback")
         for p in f["protocols"]:
-            if not f["first"] <= p["at"] < f["first"] + f["samples"]:
+            if p["at"] >= end or p["at"] + p["samples"] <= first:
                 continue
-            at, exact = p["at"], False
-            try:
-                data = np.memmap(dat, "<i2", "r").reshape(-1, len(f["settings"]["channels"]))
-                at, exact = self._exact(p, lambda a, n: data[a - f["first"]:a - f["first"] + n, self._column("readback")],
-                                        f["first"], f["first"] + len(data))
-                del data
-            except (OSError, ValueError, StopIteration):
-                pass
-            out.append({"at_sample": int(at - f["first"]), "found_in_the_recorded_command": exact, "samples": p["samples"],
+            if not p["found"] and p["at"] >= first:
+                try:
+                    data = np.memmap(dat, "<i2", "r").reshape(-1, len(f["settings"]["channels"]))
+                    p["start"], p["found"] = self._exact(p, lambda a, n: data[a - first:a - first + n, column], first, first + len(data))
+                    del data
+                except (OSError, ValueError, StopIteration):
+                    pass
+            if not p["found"] and p in self._protocols and self._in_memory(p["at"] - round(REACH_S * self.rate), int(self._at[0])):
+                p["start"], p["found"] = self._exact(p, lambda a, n: self._read(a, n)[:, column], 0, int(self._at[0]))  # too close to the end of the file
+            at, exact = (p["start"], True) if p["found"] else (p["at"], False)
+            out.append({"at_sample": int(at - first), "found_in_the_recorded_command": exact, "samples": p["samples"],
                         "sweeps": p["sweeps"], "samples_per_sweep": int(p["sweep"]) if p["sweep"] == int(p["sweep"]) else p["sweep"],
                         "step_us": p["step_us"], "protocol": p["settings"], "command": p["command"]})
         return out

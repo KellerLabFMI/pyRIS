@@ -99,13 +99,15 @@ def in_time(do, seconds: float = ANSWER_S, what: str = "The folder with the stac
     return out["value"]
 
 
-def write_current(file, recording: str, setup: str, stack_ids: list[int]) -> None:
+def write_current(file, recording: str, setup: str, stack_ids: list[int], file_min: float | None = None) -> None:
     """For an auxiliary program that records along: the stack IDs of the running recording, one for each of its files so
     far. The first is there before the recording trigger rises for the first time, each next one before it rises again,
-    so the n-th rise belongs to the n-th number. The file is always complete: it is replaced as a whole."""
+    so the n-th rise belongs to the n-th number. The file is always complete: it is replaced as a whole.
+    file_min: the recording goes on in another file after so many minutes, 0: never; then the number of the next one is written a minute before it is
+    needed, or half a file. None: this program does it in another way."""
     file = Path(file)
     file.parent.mkdir(parents=True, exist_ok=True)
-    write_text(file, json.dumps({"stack_ids": stack_ids, "recording": recording, "setup": setup,
+    write_text(file, json.dumps({"stack_ids": stack_ids, "recording": recording, "setup": setup, **({} if file_min is None else {"file_min": file_min}),
                                  "written": datetime.datetime.now().astimezone().isoformat(timespec="milliseconds")},
                                 indent=1), safe=False)
 
