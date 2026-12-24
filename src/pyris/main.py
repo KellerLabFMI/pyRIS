@@ -79,7 +79,6 @@ def main(argv=None) -> int:
     steps("ready for the logo")
     gc.disable()  # else the loading thread may delete Qt objects of this one; free_memory_between_events takes over below
     loader = Loader()
-    windows = loader.load(*WINDOWS)
     dialog = None
 
     def prepare():
@@ -100,7 +99,7 @@ def main(argv=None) -> int:
         elif rig:
             loader.load(*rigs.modules(known[rig]))
         steps("dialog for the profile made" if name is None else "ready for the window")
-    iris.play(ready=windows.is_set, prepare=prepare)
+    iris.play(load=lambda: loader.load(*WINDOWS).is_set, prepare=prepare)
     steps("rest of the logo", own=False)
     from .gui.startup_panel import opened, start_up
     if dialog is not None:

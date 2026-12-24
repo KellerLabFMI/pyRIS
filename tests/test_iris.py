@@ -39,6 +39,17 @@ def test_open_it_is_the_logo(app):
     assert (differ > 60).mean() < 0.005  # only the smoothing of the edges is not the same
 
 
+def test_the_recorded_pictures_are_the_painted_ones(app):
+    from pyris.gui.iris import OPENING, PICTURE, Iris, paint_logo
+    film = Iris()
+    assert OPENING / PICTURE <= len(film.pictures) < OPENING / PICTURE + 2
+    for ms in (0, 400, 560, 700, Iris.LASTS):
+        film.show_at(ms)
+        shown = _picture(lambda p: p.drawPicture(0, 0, film.pictures[film.picture]))
+        nearest = min(np.abs(shown - _picture(lambda p: paint_logo(p, film.opening + d))).mean() for d in np.linspace(-0.02, 0.02, 9))
+        assert nearest < 1, ms
+
+
 def test_stiff_lines_on_pins_close_the_pupil_completely(app):
     from pyris.gui.iris import PINS, SLANT, WIDTH, paint_logo
     pupils, gaps = [], []
@@ -120,7 +131,7 @@ def test_it_stays_open_until_the_program_is_loaded(app, monkeypatch, loading, cl
     def prepare():
         seen.append((time.monotonic() - start, seen[0].opening, seen[0].isHidden()))
         time.sleep(0.4)  # the dialog is made; the film must not jump over its end
-    iris.play(ready=lambda: time.monotonic() - start > loading, prepare=prepare)
+    iris.play(load=lambda: lambda: time.monotonic() - start > loading, prepare=prepare)
     whole = time.monotonic() - start
     (film, (at, opening, hidden)), opened = seen, (iris.FADE + iris.SHUT + iris.OPENING) / 1000
     if click:  # nothing to see any more, but what comes next needs the modules
@@ -173,7 +184,7 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
                          (profiles, "remember"), (rigs, "remember"), (journal, "start"), (actions, "Actions")):
         monkeypatch.setattr(module, name, lambda *_: None)
 
-    def play(closing=False, ready=None, prepare=lambda: None):
+    def play(closing=False, load=None, prepare=lambda: None):
         order.append("iris closes" if closing else "iris opens")
         prepare()
     monkeypatch.setattr(iris, "play", play)
