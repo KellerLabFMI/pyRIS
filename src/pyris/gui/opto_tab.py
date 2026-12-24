@@ -25,6 +25,26 @@ E_COLS = ["start_s", "targets", "pulse_ms", "freq_hz", "n_pulses", "power_mw", "
           "dwell_us", "label"]
 
 
+def projection(frames, mode: str) -> np.ndarray:
+    """The "max" or "mean" of frames of the same size, in their own data type (float would count as ΔF/F). Some lines of all frames at a
+    time: they stay in the fast memory of the processor, and no copy of all frames is made."""
+    first = frames[0]
+    out = np.empty_like(first)
+    for y in range(0, len(first), 32):
+        lines = slice(y, y + 32)
+        if mode == "max":
+            top = first[lines].copy()
+            for f in frames[1:]:
+                np.maximum(top, f[lines], out=top)
+            out[lines] = top
+        else:
+            total = np.zeros(first[lines].shape, np.int64 if first.dtype.itemsize > 2 else np.int32)  # enough for 30,000 frames
+            for f in frames:
+                total += f[lines]
+            out[lines] = np.rint(total / len(frames))
+    return out
+
+
 class OptoTab(QtWidgets.QWidget):
     aspect = 1.0  # height / width in pixels of something round
 
@@ -223,10 +243,8 @@ class OptoTab(QtWidgets.QWidget):
         frames = [f for _, f in stack]
         if mode == "live" or len(frames) == 1:
             img = frames[-1]
-        elif mode == "max":
-            img = np.maximum.reduce(frames)
         else:
-            img = np.rint(np.mean(np.stack(frames), axis=0)).astype(frames[-1].dtype)  # float would count as ΔF/F
+            img = projection(frames, mode)
         roi, binning, _ = self._roi
         image.show_frame(img, list(roi), binning, getattr(self, "_info", None))
         n = len(frames)
