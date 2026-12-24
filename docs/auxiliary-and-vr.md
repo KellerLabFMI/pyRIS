@@ -65,6 +65,7 @@ Do not start the same virtual reality as a program of its own at the same time.
 
 It reads the sensor at the ball and gives running, visual flow and perturbations as voltages to the computer of the virtual reality and to
 the auxiliary recorder. It takes the place of the LabVIEW program VR_controller, and runs on the computer of the auxiliary recorder.
+The signals are made in a process of their own, so that they go on evenly whatever the window does.
 
     uv run pyris --rig "rig4-2p-aux vrcontrol" --simulate
 
