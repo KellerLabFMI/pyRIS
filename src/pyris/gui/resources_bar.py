@@ -72,17 +72,11 @@ def by_drive(cells) -> str:
 def words(use: Use | None, folders) -> list[tuple[str, str, str]]:
     """(name, value as rich text, line of the tooltip) of each."""
     if use is None:
-        return [(name, "–", "") for name in ("CPU", "RAM", "Swap", *(["Disk write", "Disk free"] if folders else []))]
+        return [(name, "–", "") for name in ("CPU", "RAM", *(["Disk write", "Disk free"] if folders else []))]
     out = [("CPU", red_if(use.cpu >= ALARM, f"{percent(use.cpu_own)} {in_all(percent(use.cpu))}"),
             f"CPU: {percent(use.cpu_own).strip(GAP)} by pyRIS, {percent(use.cpu).strip(GAP)} in all, of all {use.cores} cores together"),
            ("RAM", red_if(use.ram[0] >= ALARM * use.ram[1], f"{percent(use.ram_own / use.ram[1])} {in_all(percent(use.ram[0] / use.ram[1]))}"),
             f"RAM: {gb(use.ram_own)} by pyRIS, {gb(use.ram[0])} in all, of {gb(use.ram[1])}")]
-    promised = f"RAM and swap together (committed): {gb(use.committed_own)} by pyRIS, {gb(use.committed[0])} in all, of {gb(use.committed[1])}"
-    if use.swap[1]:
-        out.append(("Swap", red_if(use.swap[0] >= ALARM * use.swap[1], in_all(percent(use.swap[0] / use.swap[1]))),
-                    f"Swap (page file): {gb(use.swap[0])} in all, of {gb(use.swap[1])}. The system does not say how much is by pyRIS.\n{promised}"))
-    else:
-        out.append(("Swap", "none", f"Swap: this computer has no page file.\n{promised}"))
     if folders:
         free = {f: use.free.get(f) for f in dict.fromkeys(map(str, folders))}
         drives, busy = drives_of(free), use.drives
@@ -101,7 +95,7 @@ def words(use: Use | None, folders) -> list[tuple[str, str, str]]:
 class ResourcesBar(QtWidgets.QWidget):
     """folders(): where the recordings go now. A value that has no room is left out, from the right; the tooltip has all."""
 
-    NAMES = ("CPU", "RAM", "Swap", "Disk write", "Disk free")
+    PARTS = (("CPU", "RAM"), ("Disk write",), ("Disk free",))  # what stands in one part is one above the other
 
     def __init__(self, folders):
         super().__init__()
@@ -111,18 +105,20 @@ class ResourcesBar(QtWidgets.QWidget):
         lay.setSpacing(SIZE["padding"])
         lay.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetNoConstraint)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Preferred)
-        self.parts, self.values, self._wanted = {}, {}, set()
-        for name in self.NAMES:
+        self.parts, self.values, self._wanted = {}, {}, []
+        for names in self.PARTS:
             part = QtWidgets.QWidget()
-            row = QtWidgets.QHBoxLayout(part)
-            row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(5)
-            row.addWidget(theme.label(name))
-            self.values[name] = theme.label("–", "numbers")
-            self.values[name].setTextFormat(QtCore.Qt.TextFormat.RichText)
-            row.addWidget(self.values[name])
+            grid = QtWidgets.QGridLayout(part)
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setHorizontalSpacing(5)
+            grid.setVerticalSpacing(0)
+            for row, name in enumerate(names):
+                grid.addWidget(theme.label(name), row, 0)
+                self.values[name] = theme.label("–", "numbers")
+                self.values[name].setTextFormat(QtCore.Qt.TextFormat.RichText)
+                grid.addWidget(self.values[name], row, 1)
             lay.addWidget(part)
-            self.parts[name] = part
+            self.parts[names] = part
         lay.addStretch(1)
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self.refresh)
@@ -145,23 +141,24 @@ class ResourcesBar(QtWidgets.QWidget):
             "The part of pyRIS, in brackets the whole computer"
             + (f". pyRIS runs as {use.processes} processes" if use and use.processes > 1 else ""), *lines,
             "Red: 90 % or more in all, a drive that is busy or full to that extent, or one that cannot be reached."]) if lines else "No values yet")
-        self._wanted = {name for name, *_ in shown}
+        there = {name for name, *_ in shown}
+        self._wanted = [names for names in self.PARTS if there.issuperset(names)]
         self._fit()
         self.updateGeometry()
 
-    def _needs(self, names) -> int:
-        widths = [self.parts[n].sizeHint().width() for n in names]
+    def _needs(self, parts) -> int:
+        widths = [self.parts[names].sizeHint().width() for names in parts]
         return sum(widths) + self.layout().spacing() * max(0, len(widths) - 1)
 
     def _fit(self) -> None:
-        names = [n for n in self.NAMES if n in self._wanted]
-        while names and self._needs(names) > self.width():
-            names.pop()
-        for name, part in self.parts.items():
-            part.setVisible(name in names)
+        fit = list(self._wanted)
+        while fit and self._needs(fit) > self.width():
+            fit.pop()
+        for names, part in self.parts.items():
+            part.setVisible(names in fit)
 
     def sizeHint(self):
-        return QtCore.QSize(self._needs([n for n in self.NAMES if n in self._wanted]), super().sizeHint().height())
+        return QtCore.QSize(self._needs(self._wanted), super().sizeHint().height())
 
     def minimumSizeHint(self):
         return QtCore.QSize(0, 0)

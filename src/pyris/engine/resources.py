@@ -1,4 +1,4 @@
-"""How busy the computer is, and how much of that is this program: CPU, RAM, swap (page file) and the drives of the recordings.
+"""How busy the computer is, and how much of that is this program: CPU, RAM and the drives of the recordings.
 
 A thread of its own reads the values every 2 s, with a few calls to the system that take milliseconds in all, and only while somebody
 asks for them: neither a window nor a recording waits for it. The program is this process with all processes that it started.
@@ -26,7 +26,6 @@ class Process:
     cpu_s: float
     private: int  # bytes in RAM that no other process has
     shared: int  # bytes in RAM that others may have too: program files, images handed from process to process
-    committed: int  # bytes that Windows has promised, in RAM or in the page file
 
 
 @dataclass
@@ -36,8 +35,6 @@ class Sample:
     busy_s: float  # of all cores together, since the start of the computer
     cores: int
     ram: tuple[int, int]  # used, all
-    swap: tuple[int, int]
-    committed: tuple[int, int]
     processes: dict[int, Process]
     drives: dict[str, tuple[float, float, int, int]] = field(default_factory=dict)  # clock s, idle s, bytes read, bytes written
     free: dict[str, tuple[int, int]] = field(default_factory=dict)  # folder: free and all bytes of its drive
@@ -51,9 +48,6 @@ class Use:
     cores: int
     ram: tuple[int, int]  # used, all
     ram_own: int
-    swap: tuple[int, int]
-    committed: tuple[int, int]
-    committed_own: int
     processes: int  # of this program
     drives: dict[str, tuple[float, float, float]]  # share of the time that it was busy, bytes/s read, bytes/s written
     free: dict[str, tuple[int, int]]  # folder: free and all bytes of its drive, only of those that can be reached
@@ -87,7 +81,7 @@ def between(old: Sample, new: Sample, root: int) -> Use:
     return Use(cpu, min(cpu, max(0.0, cpu_own / span)), new.cores, new.ram,
                # the images are in the memory of several processes at once, but only once in the RAM
                sum(p.private for p in own.values()) + max((p.shared for p in own.values()), default=0),
-               new.swap, new.committed, sum(p.committed for p in own.values()), len(own), drives, new.free)
+               len(own), drives, new.free)
 
 
 def drive_of(folder) -> str | None:
@@ -180,20 +174,8 @@ def _read_windows(drives) -> Sample:
     if not kernel.GetSystemTimes(ctypes.byref(idle), ctypes.byref(system), ctypes.byref(user)):
         raise ctypes.WinError(ctypes.get_last_error())
     at = time.perf_counter()
-
-    class PageFile(ctypes.Structure):  # ENUM_PAGE_FILE_INFORMATION, in pages
-        _fields_ = [("cb", wintypes.DWORD), ("reserved", wintypes.DWORD), ("size", ctypes.c_size_t), ("used", ctypes.c_size_t),
-                    ("peak", ctypes.c_size_t)]
-    files = []
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.c_void_p, ctypes.POINTER(PageFile), wintypes.LPCWSTR)
-    def one(_context, info, _name):
-        files.append((info.contents.used * p.page, info.contents.size * p.page))
-        return True
-    kernel.K32EnumPageFilesW(one, None)
     return Sample(at, (system.value + user.value - idle.value) / 1e7, os.cpu_count() or 1,
-                  ((p.ram - p.available) * p.page, p.ram * p.page), (sum(f[0] for f in files), sum(f[1] for f in files)),
-                  (p.committed * p.page, p.limit * p.page), _windows_processes(),
+                  ((p.ram - p.available) * p.page, p.ram * p.page), _windows_processes(),
                   {d: got for d in drives if (got := _windows_drive(d)) is not None})
 
 
@@ -223,9 +205,8 @@ def parse_processes(data) -> dict[int, Process]:
         began, user, system = struct.unpack_from("<qqq", data, at + 32)
         pid, parent = struct.unpack_from("<QQ", data, at + 80)
         in_ram, = struct.unpack_from("<Q", data, at + 144)
-        committed, = struct.unpack_from("<Q", data, at + 184)
         if pid:  # 0 stands for the time in which there is nothing to do
-            out[pid] = Process(parent, began / 1e7, (user + system) / 1e7, private, max(0, in_ram - private), committed)
+            out[pid] = Process(parent, began / 1e7, (user + system) / 1e7, private, max(0, in_ram - private))
         if not following:
             return out
         at += following
@@ -270,6 +251,5 @@ def _read_linux() -> Sample:
             except (OSError, IndexError):
                 continue  # it has just ended
             processes[int(folder.name)] = Process(int(stat[1]), int(stat[19]) / tick, (int(stat[11]) + int(stat[12])) / tick,
-                                                  (in_ram - shared) * page, shared * page, (in_ram - shared) * page)
-    return Sample(at, sum(cpu) - cpu[3] - cpu[4], os.cpu_count() or 1, (mem["MemTotal"] - mem["MemAvailable"], mem["MemTotal"]),
-                  (mem["SwapTotal"] - mem["SwapFree"], mem["SwapTotal"]), (mem["Committed_AS"], mem["CommitLimit"]), processes)
+                                                  (in_ram - shared) * page, shared * page)
+    return Sample(at, sum(cpu) - cpu[3] - cpu[4], os.cpu_count() or 1, (mem["MemTotal"] - mem["MemAvailable"], mem["MemTotal"]), processes)

@@ -15,24 +15,24 @@ GB = 10**9
 
 
 def sample(at, busy, processes, **more):
-    return Sample(at, busy, 4, (8 * GB, 32 * GB), (GB, 10 * GB), (12 * GB, 42 * GB), processes, **more)
+    return Sample(at, busy, 4, (8 * GB, 32 * GB), processes, **more)
 
 
 def test_the_program_is_this_process_with_all_that_it_started():
-    p = {1: Process(0, 5, 0, 0, 0, 0), 2: Process(1, 6, 0, 0, 0, 0), 3: Process(2, 7, 0, 0, 0, 0), 4: Process(0, 1, 0, 0, 0, 0),
-         5: Process(1, 2, 0, 0, 0, 0)}  # older than 1: its parent had the same number before
+    p = {1: Process(0, 5, 0, 0, 0), 2: Process(1, 6, 0, 0, 0), 3: Process(2, 7, 0, 0, 0), 4: Process(0, 1, 0, 0, 0),
+         5: Process(1, 2, 0, 0, 0)}  # older than 1: its parent had the same number before
     assert set(resources.own_processes(p, 1)) == {1, 2, 3}
     assert resources.own_processes(p, 99) == {}
 
 
 def test_shares_of_the_whole_computer():
-    old = sample(10.0, 100.0, {1: Process(0, 0, 50.0, GB, GB, 0)}, drives={"D:": (10.0, 5.0, 0, 0)})
-    new = sample(12.0, 104.0, {1: Process(0, 0, 51.0, GB, GB, 2 * GB), 2: Process(1, 11, 1.0, 2 * GB, 3 * GB, GB),
-                               9: Process(0, 0, 99.0, GB, GB, GB)}, drives={"D:": (12.0, 5.5, 2000, 4000)})
+    old = sample(10.0, 100.0, {1: Process(0, 0, 50.0, GB, GB)}, drives={"D:": (10.0, 5.0, 0, 0)})
+    new = sample(12.0, 104.0, {1: Process(0, 0, 51.0, GB, GB), 2: Process(1, 11, 1.0, 2 * GB, 3 * GB),
+                               9: Process(0, 0, 99.0, GB, GB)}, drives={"D:": (12.0, 5.5, 2000, 4000)})
     u = resources.between(old, new, 1)
     assert u.cpu == pytest.approx(0.5) and u.cpu_own == pytest.approx(0.25)  # 4 s and 2 s of 2 s on 4 cores
     assert u.ram_own == 6 * GB  # the images that both have count once
-    assert u.committed_own == 3 * GB and u.processes == 2
+    assert u.processes == 2
     assert u.drives["D:"] == pytest.approx((0.75, 1000, 2000))
 
 
@@ -44,9 +44,8 @@ def test_list_of_processes_as_windows_gives_it():
         struct.pack_into("<qqq", b, 32, 30_000_000, 10_000_000, 20_000_000)
         struct.pack_into("<QQ", b, 80, pid, parent)
         struct.pack_into("<Q", b, 144, 150)
-        struct.pack_into("<Q", b, 184, 400)
         return bytes(b)
-    assert resources.parse_processes(entry(256, 0, 0) + entry(0, 8, 4)) == {8: Process(4, 3.0, 3.0, 100, 50, 400)}
+    assert resources.parse_processes(entry(256, 0, 0) + entry(0, 8, 4)) == {8: Process(4, 3.0, 3.0, 100, 50)}
 
 
 def _busy(ready, end):
@@ -73,7 +72,7 @@ def test_what_the_system_says_of_a_process_that_was_started():
     u = resources.between(old, new, os.getpid())
     assert u.processes >= 2 and 150e6 < u.ram_own - alone.ram_own < 400e6
     assert 0.4 / u.cores < u.cpu_own <= u.cpu <= 1  # one core is busy
-    assert 0 < u.ram[0] < u.ram[1] and u.committed_own < u.committed[0]
+    assert 0 < u.ram[0] < u.ram[1]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="only Windows has drives with letters")
@@ -133,7 +132,7 @@ def app():
     return a
 
 
-USE = Use(0.23, 0.08, 16, (13 * GB, 32 * GB), 2 * GB, (GB, 10 * GB), (12 * GB, 42 * GB), 3 * GB, 4, {"D:": (0.35, 0, 412e6)}, {})
+USE = Use(0.23, 0.08, 16, (13 * GB, 32 * GB), 2 * GB, 4, {"D:": (0.35, 0, 412e6)}, {})
 
 
 def test_pyris_in_the_open_and_the_whole_computer_in_brackets(app):
@@ -144,8 +143,8 @@ def test_pyris_in_the_open_and_the_whole_computer_in_brackets(app):
     def shown(use, *folders):
         return {n: v.replace(GAP, "") for n, v, _ in words(use, folders)}
     use = replace(USE, free={"D:\\rec": (812 * GB, 2000 * GB)})
-    assert shown(use, "D:\\rec") == {"CPU": "8 % (23 %)", "RAM": "6 % (41 %)", "Swap": "(10 %)", "Disk write": "412 MB/s", "Disk free": "812 GB"}
-    assert [v for _, v, _ in words(None, [])] == ["–"] * 3
+    assert shown(use, "D:\\rec") == {"CPU": "8 % (23 %)", "RAM": "6 % (41 %)", "Disk write": "412 MB/s", "Disk free": "812 GB"}
+    assert [v for _, v, _ in words(None, [])] == ["–"] * 2
     got = shown(use, "\\\\server\\gone")  # nobody knows how much is written there
     assert got["Disk write"] == "–" and "–" in got["Disk free"]
 
@@ -179,7 +178,7 @@ def test_red_from_90_percent_on(app):
         return {n for n, v, _ in words(use, []) if "span" in v}
     assert red(USE) == set()
     assert red(replace(USE, cpu=0.895)) == {"CPU"} and red(replace(USE, cpu=0.89)) == set()
-    assert red(replace(USE, ram=(90, 100))) == {"RAM"} and red(replace(USE, swap=(9, 10))) == {"Swap"}
+    assert red(replace(USE, ram=(90, 100))) == {"RAM"}
     spaces = {"D:\\a": (100, 1000), "E:\\a": (110, 1000)}
     first, second = words(replace(USE, free=spaces), spaces)[-1][1].split("<br>")
     assert "span" in first and "span" not in second
@@ -197,8 +196,8 @@ def test_what_has_no_room_is_left_out_whole(app, monkeypatch):
     for width in (bar.sizeHint().width(), bar.sizeHint().width() - 1, 1):
         bar.resize(width, 30)
         app.processEvents()
-        seen.append([n for n, p in bar.parts.items() if p.isVisible()])
-    assert seen == [["CPU", "RAM", "Swap", "Disk write", "Disk free"], ["CPU", "RAM", "Swap", "Disk write"], []]
+        seen.append([n[0] for n, p in bar.parts.items() if p.isVisible()])
+    assert seen == [["CPU", "Disk write", "Disk free"], ["CPU", "Disk write"], []]
     bar.close()
     bar.deleteLater()
 
@@ -240,7 +239,7 @@ def test_every_kind_of_window_has_it_once(app, rig, monkeypatch, tmp_path):
             time.sleep(0.01)
         assert [b for b in w.findChildren(ResourcesBar) if b.isVisible()] == [w.resources]
         assert "%" in w.resources.values["CPU"].text() and w.resources.toolTip().startswith("The part of pyRIS")
-        assert ("Disk free" in w.resources._wanted) == (rig != "rig4-vrcontrol")
+        assert (("Disk free",) in w.resources._wanted) == (rig != "rig4-vrcontrol")
     finally:
         for t in timers:
             t.stop()
