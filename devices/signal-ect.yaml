@@ -1,0 +1,10 @@
+name: "ECT stimulus"
+what: "When the electroconvulsive stimulus was given"
+kind: signal
+entry:
+  channels:
+    name: "ECTstim"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0 5]"
+    key: "[off,on]"
+    description: "Reports electroconvulsive therapy trigger, same principle as the airpuff"

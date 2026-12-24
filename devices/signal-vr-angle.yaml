@@ -1,0 +1,10 @@
+name: "Heading in the virtual reality"
+what: "Where the animal is heading in the tunnel"
+kind: signal
+entry:
+  channels:
+    name: "VRangle"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0:0.1:5]"
+    key: "analog"
+    description: "Angle in the VR - heading in tunnel - 2.5 is towards the target"

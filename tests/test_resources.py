@@ -219,7 +219,8 @@ def test_what_has_no_room_is_left_out_whole(app, monkeypatch):
     bar.deleteLater()
 
 
-@pytest.mark.parametrize("rig", ["rig1-wf-2c", "rig2-2p", "rig4-vrcontrol", "rig4-vr", "rig4-aux", "rig1-wf-1c-4x"])
+@pytest.mark.parametrize("rig", ["rig1-wf-2c", "rig2-2p", "rig4-vrcontrol", "rig4-vr", "rig4-aux", "rig1-wf-optostim-photometry", "rig1-wf-1c-4x",
+                                 "rig1-wf-1c-4x-vrcontrol"])
 def test_every_kind_of_window_has_it_once(app, rig, monkeypatch, tmp_path):
     from pyris import rigs
     from pyris.engine.config import load_config
@@ -231,13 +232,17 @@ def test_every_kind_of_window_has_it_once(app, rig, monkeypatch, tmp_path):
 
         def own(path):
             cfg = load(path)
-            cfg.update(_path=str(tmp_path / path.parent.name / "rig.yaml"), save_folder=str(tmp_path / "data"),
+            if "save_folder" in cfg:
+                cfg["save_folder"] = str(tmp_path / "data")
+            if "vr_controller_file" in cfg:
+                cfg["vr_controller_file"] = str(tmp_path / path.parent.name / "vr_controller.json")
+            cfg.update(_path=str(tmp_path / path.parent.name / "rig.yaml"),
                        records_folder=str(tmp_path / "records"), test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"))
             return cfg
         monkeypatch.setattr(units_window, "load_config", own)
         monkeypatch.setattr(units_window.profiles, "last_used", lambda path: "")
         monkeypatch.setattr(units_window.profiles, "remember", lambda *a: None)
-        w = units_window.UnitsWindow(known, True)
+        w = units_window.window_class(known.engine)(known, True)
         timers, engines = [w.timer, *(x.timer for x in w.wins.values())], [x.engine for x in w.wins.values()]
     else:
         cfg = load_config(known.path)
@@ -256,7 +261,7 @@ def test_every_kind_of_window_has_it_once(app, rig, monkeypatch, tmp_path):
             time.sleep(0.01)
         assert [b for b in w.findChildren(ResourcesBar) if b.isVisible()] == [w.resources]
         assert "%" in w.resources.values["CPU"][0].text() and w.resources.toolTip().startswith("The part of pyRIS")
-        assert (("Disk free", "Disk write") in w.resources._wanted) == (rig not in ("rig4-vrcontrol", "rig4-vr"))
+        assert (("Disk free", "Disk write") in w.resources._wanted) == (not rig.endswith(("vrcontrol", "-vr")))
     finally:
         for t in timers:
             t.stop()

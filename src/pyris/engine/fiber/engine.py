@@ -369,7 +369,7 @@ class FiberEngine(Engine):
                     "experiment_recipe": {"frame_rate_hz": sched.fps, "exposure_ms": 1000 * sched.exposure_s, "rows": roi.height,
                                           "columns": roi.width, "pulse_ms": float(cfg["fiber"]["pulse_ms"]),
                                           "margin_ms": float(cfg["fiber"]["margin_ms"]),
-                                          "pulse_delay_ms": 1000 * stimulation.gap(sched, cfg["fiber"])[0] / sched.sample_rate_hz},
+                                          "pulse_delay_ms": 1000 * stimulation.gap(sched, cfg)[0] / sched.sample_rate_hz},
                     "settings": {k: v for k, v in cfg.items() if not k.startswith("_")},
                     "devices": {k: str(v) for k, v in (cfg.get("_devices") or {}).items()}}
         if "protocol" in job:

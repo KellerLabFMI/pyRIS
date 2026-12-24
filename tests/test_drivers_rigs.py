@@ -13,6 +13,8 @@ from pyris.engine.auxrec.device import AnalogIn
 from pyris.engine.camera import Camera
 from pyris.engine.config import DEFAULTS, complete, defaults, installed_cameras, load_config
 from pyris.engine.engine import Engine
+from pyris.engine.laser import shortest_pulse_us, shutter_ms
+from pyris.engine.photometry.device import Modulation
 from pyris.engine.vrcontrol.device import Ball, Outputs
 from pyris.engine.laser import Laser
 from pyris.engine.twophoton import devices as twophoton
@@ -54,7 +56,7 @@ def test_every_driver_and_device_file_can_be_used():
     for kind, base in (("camera", Camera), ("laser", Laser), ("scanner", twophoton.Scanner), ("digitizer", twophoton.Digitizer),
                        ("detector", twophoton.Detector), ("imaging_laser", twophoton.ImagingLaser),
                        ("power", twophoton.Power), ("stage", twophoton.Stage), ("analog_in", AnalogIn), ("ball", Ball),
-                       ("analog_out", Outputs)):
+                       ("analog_out", Outputs), ("modulation", Modulation)):
         assert all(issubclass(drivers.load(kind, n), base) for n in drivers.drivers(kind))
     for kind in drivers.KINDS:
         assert drivers.load(kind, "simulated").simulated
@@ -64,7 +66,7 @@ def test_every_driver_and_device_file_can_be_used():
         if d.kind in drivers.ENTRY_KINDS:
             continue  # an entry of a list: test_catalogue.py
         # its settings go into sections that exist; the opto lasers are on both kinds of setups
-        engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol", "vr") if all(k == "camera" or k in defaults(e) for k in d.settings)
+        engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol", "vr", "photometry") if all(k == "camera" or k in defaults(e) for k in d.settings)
                    and d.kind in defaults(e)["hardware"]]
         assert engines, d.id
         have = {}
@@ -134,7 +136,7 @@ def test_every_setup(name):
     rig = rigs.rigs()[name]
     assert rig.title and (rig.path.parent / "TODO.md").exists()
     cfg = load_config(rig.path)
-    if rig.engine not in ("twophoton", "auxrec", "vrcontrol", "vr"):
+    if rig.engine not in ("twophoton", "auxrec", "vrcontrol", "vr", "photometry"):
         assert cfg["optics_file"] == f"rigs/{name}/optics.yaml"
         assert cfg["calibration"]["file"] == f"rigs/{name}/galvo_calibration.yaml"
     if not rig.available:
@@ -297,3 +299,88 @@ def test_obis_port_is_found_and_a_wrong_laser_gets_no_settings(monkeypatch):
     monkeypatch.setattr(list_ports, "comports", lambda: [port("COM1", "Treadmill")])
     with pytest.raises(RuntimeError, match="no COM port"):
         ObisLaser(cfg_with()).open()
+
+
+class Talks:
+    """A serial port of a laser that answers what `reply(text)` gives."""
+
+    def __init__(self, reply):
+        self.reply, self.sent, self.answer, self.open = reply, [], b"", True
+
+    def __call__(self, *a, **k):
+        return self
+
+    def reset_input_buffer(self): ...
+
+    def write(self, data):
+        self.sent.append(data.decode().strip())
+        self.answer = self.reply(self.sent[-1]).encode("ascii")
+
+    def readline(self):
+        return self.answer
+
+    def close(self):
+        self.open = False
+
+
+def test_cobolt_laser(monkeypatch):
+    import serial
+    state = {"l": "1", "p": "0.0"}
+
+    def reply(text):
+        if text.startswith("p "):
+            state["p"] = text[2:]
+        if text in ("l0", "@cob1"):
+            state["l"] = str(int(text == "@cob1"))
+        return {"glm?": "0561-04-01-0100-100", "sn?": "12345", "l?": state["l"], "p?": state["p"]}.get(text, "OK") + "\r\n"
+    port = Talks(reply)
+    monkeypatch.setattr(serial, "Serial", port)
+    cfg = cfg_with(laser="cobolt-561")
+    with pytest.raises(RuntimeError, match="COM port of the Cobolt"):
+        drivers.connect(cfg, "laser")
+    cfg["laser"]["com_port"] = "COM3"
+    laser = drivers.connect(cfg, "laser")[0]
+    with pytest.raises(ValueError, match="Cobolt 561 is switched by a shutter"):  # not measured yet
+        shutter_ms(laser.cfg)
+    assert shortest_pulse_us({**laser.cfg, "shutter_open_ms": 15, "shutter_close_ms": 9}) == 15000
+    assert laser.connected and "0561" in laser.label and state["l"] == "0"  # dark after the start
+    laser.set_power(20)
+    assert state["p"] == "0.02000" and laser.power_mw == 20
+    with pytest.raises(ValueError):
+        laser.set_power(1000)
+    laser.set_emission(True)
+    assert state["l"] == "1"
+    laser.close()
+    assert state["l"] == "0" and not port.open
+    port.reply = lambda text: "Syntax error: illegal command"
+    with pytest.raises(RuntimeError, match="not a Cobolt"):
+        drivers.connect(cfg, "laser")
+
+
+def test_chameleon_laser(monkeypatch):
+    import serial
+    state = {"nm": "920", "shutter": "0", "tuning": "0"}
+
+    def reply(text):
+        if text.startswith("WAVELENGTH="):
+            state.update(nm=text[11:], tuning="1")
+        if text.startswith("SHUTTER="):
+            state["shutter"] = text[8:]
+        answer = {"PRINT WAVELENGTH": state["nm"], "?S": state["shutter"], "?TS": state["tuning"], "?UF": "2100"}.get(text, "")
+        return f"CHAMELEON> {text} {answer}\r\n"  # with echo and prompt, in case it does not switch them off
+    port = Talks(reply)
+    monkeypatch.setattr(serial, "Serial", port)
+    cfg = copy.deepcopy(defaults("twophoton"))
+    cfg["hardware"]["imaging_laser"], cfg["imaging_laser"]["com_port"] = "chameleon", "COM4"
+    laser = drivers.connect(cfg, "imaging_laser")[0]
+    assert laser.status() == {"wavelength_nm": 920, "shutter": False, "ready": True, "output_w": 2.1, "text": "Ready"}
+    laser.set_shutter(True)
+    laser.set_wavelength(1000)
+    assert laser.status()["text"] == "Tuning" and laser.status()["shutter"]
+    with pytest.raises(ValueError):
+        laser.set_wavelength(1200)
+    laser.close()
+    assert state["shutter"] == "0" and not port.open
+    state["nm"] = "5"
+    with pytest.raises(RuntimeError, match="not a Chameleon"):
+        drivers.connect(cfg, "imaging_laser")

@@ -17,5 +17,6 @@ rigs/*/*/session.yaml
 rigs/*/*/settings.yaml
 rigs/*/*/profiles/
 config/spectra/fpbase_*
+rigs/*/ball_calibration*.yaml
 # users with their profiles, copied to the NAS
 /users/

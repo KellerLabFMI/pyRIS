@@ -8,7 +8,6 @@ The look comes from labstyle (see theme.py); this file has no colours, fonts or 
 from __future__ import annotations
 
 import copy
-import shutil
 import time
 from collections import deque
 from dataclasses import replace
@@ -25,10 +24,12 @@ from ..engine.timing import MODES, Roi, diagram, full_roi
 from .base_window import BaseWindow
 from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
+from ..engine.files import SPACE, FolderWatch
 from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
+from .device_menu import DeviceMenu
 from .settings_page import SettingsPage
 from labstyle import SIZE, plot_pen
 
@@ -397,11 +398,21 @@ class MainWindow(BaseWindow):
         self._led_cell = theme.form_field("LED", self.ch_led)
         self._leds_cell = theme.form_field("LEDs", row)
         v.addLayout(theme.side_by_side((theme.form_field("Recorded", self.ch_mode), 3), (self._cam_cell, 3),
-                                       (self._led_cell, 3), (self._leds_cell, 4)))
+                                       (self._led_cell, 3), (self._leds_cell, 4),
+                                       (self._device_menu(), 0)))
         for w in (self.ch_mode, self.ch_cam, self.ch_led):
             w.currentIndexChanged.connect(self._channels_changed)
         for w in self.ch_leds:
             w.toggled.connect(self._channels_changed)
+
+    def _device_menu(self) -> DeviceMenu:
+        self.device_menu = DeviceMenu(self.engine)
+        self.device_menu.wanted.connect(self._choose_device)
+        return self.device_menu
+
+    def _choose_device(self, path):
+        self.nav.setCurrentRow(self.PAGES.index("Settings"))
+        self.settings.show_field(path)
 
     def _channels_changed(self, *_):
         self._update_timing()
@@ -446,6 +457,7 @@ class MainWindow(BaseWindow):
         self.folder.setToolTip(self._save_folder_tip(".wid", ".wii"))
         v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
         v.addLayout(folder_row(self.folder))
+        self.folder_watch = FolderWatch()
         self.folder_free = theme.Status(short=True)  # when every camera uses this folder
         v.addWidget(self.folder_free)
         self.cam_folder_box = QtWidgets.QWidget()
@@ -1133,12 +1145,8 @@ class MainWindow(BaseWindow):
         """Free space, for each drive when the cameras save to different drives."""
         free = {}
         for folder in recording_folders(self.cfg):
-            while not folder.exists() and folder != folder.parent:
-                folder = folder.parent  # is made when the recording starts
-            try:
-                free[folder.drive or str(folder)] = shutil.disk_usage(folder).free
-            except OSError:
-                free[folder.drive or str(folder)] = None
+            there, left, _ = SPACE.of(folder)
+            free[there.drive or str(there)] = left
         texts = {d: "–" if v is None else f"{v / 1e9:,.0f} GB" for d, v in free.items()}
         return next(iter(texts.values())) if len(texts) == 1 else "  ".join(f"{d} {t}" for d, t in texts.items())
 
@@ -1157,6 +1165,9 @@ class MainWindow(BaseWindow):
     def _free_line(self, line, d, name_others):
         if d is None:
             line.set("idle", "Not used with these channels.")
+            return
+        if problem := self.folder_watch.problem(d["folder"]):
+            line.set("error", problem)
             return
         if d["free"] is None:
             line.set("error", f"{d['drive']} cannot be reached.")

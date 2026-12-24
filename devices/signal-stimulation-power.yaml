@@ -1,0 +1,10 @@
+name: "Power of the opto laser"
+what: "Control voltage of the laser power, on the setup with the galvos"
+kind: signal
+entry:
+  channels:
+    name: "StimulationPower"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[-10:0.1:10]"
+    key: "analog"
+    description: "Stimulation power signal, when signal=5, power is maximal (determined by Coherent Connection Software), when signal=0, power is 0"

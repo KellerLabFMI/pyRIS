@@ -1,0 +1,10 @@
+name: "Infrared LED for the webcams"
+what: "An LED in view of the webcams, to line up their videos with the recording"
+kind: signal
+entry:
+  channels:
+    name: "Sync_LED"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0 5]"
+    key: "[off, on]"
+    description: "Reports the timing of a IR LED that will be used to sync webcams to general DAQ"

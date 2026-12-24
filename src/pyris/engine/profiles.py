@@ -25,7 +25,8 @@ from .users import check_name  # noqa: F401  of one part of the name
 # what describes the rig, not the user: differences are shown before a profile is opened
 DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "laser", "galvo", "shutters",
                "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "detectors", "detector",
-               "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs")
+               "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs",
+               "lights", "modulation")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 MAIN = "Standard"
 
@@ -191,7 +192,14 @@ def _differences(a, b, path=()):
 def device_differences(name: str, cfg_path=None) -> list[tuple]:
     """(setting, value of the rig, value in the profile) for the settings that describe the devices."""
     rig, own = load_config(cfg_path), load(name, cfg_path)
-    return [d for k in DEVICE_KEYS for d in _differences(rig.get(k), own.get(k), (k,))]
+    return [d for k in DEVICE_KEYS for d in _differences(_wired(rig.get(k)), _wired(own.get(k)), (k,))]
+
+
+def _wired(section):
+    """Without what the user chose for the channels of the auxiliary recorder: it says nothing about the devices."""
+    if not isinstance(section, list):
+        return section
+    return [{k: v for k, v in x.items() if k not in ("show", "save")} if isinstance(x, dict) else x for x in section]
 
 
 # ------------------------------------------------------------------ last choice

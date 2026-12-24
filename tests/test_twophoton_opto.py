@@ -533,3 +533,12 @@ def test_the_page(tmp_path, head):
     finally:
         w.close()
         app.processEvents()
+
+
+def test_pulses_fit_the_shutter_of_the_laser(cfg):
+    cfg["laser"].update(switched_by="shutter")
+    wrong = lambda **more: make_pulses(OptoPlan(events=[event(**more)]), cfg, RATE, 10)[1]  # noqa: E731
+    assert "measure and enter" in wrong()[0]
+    cfg["laser"].update(shutter_open_ms=12, shutter_close_ms=20)
+    assert not wrong()
+    assert "shortest one of this laser" in wrong(pulse_ms=8)[0] and "do not fit" in wrong(pulse_ms=35)[0]
