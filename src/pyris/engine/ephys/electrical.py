@@ -1,0 +1,354 @@
+"""Current through electrodes: what is set for each site, what the stimulator makes of it, and the way through a recording. No devices here.
+
+A site is an electrode of a headstage for stimulation, against the ground (unipolar) or against a second electrode, which gives the same
+current the other way round (bipolar). Each site has its own current and its own times. A pulse has two phases of the same length and
+current, so that no charge stays behind.
+
+The stimulator in the FPGA of the XDAQ (Intan's, see drivers/electrodes/sequencer.py) plays *runs*: up to 256 pulses with a fixed period,
+then a pause. While the trigger of a site is on, one run follows the other without a gap. When it is off, the run that has begun is completed
+and none follows. The program switches only this trigger: on at the start of a train, off during its last run. So every pulse within a train
+is exact to the sample. Only the start of a train is given by the program, some milliseconds after the time that was set. When the
+pulses really came is read back from the stimulator, and compared with what was planned.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from ..stim.modules import MODULES
+from ..stim.pattern import Timing
+from .settings import input_of, number
+
+STIMULATOR = {
+    # Of one electrode. null: not entered yet, a real headstage then gives no current. More is refused, never cut off
+    "limit_ua": None,
+    "limit_nc": None,  # charge of one phase: current times its length
+    # After the last pulse of a run the electrode is connected to the ground through a small current source, for what the two phases left. 0: not
+    "recovery_ms": 1.0,
+}
+SITE = {"electrode": "", "back": "", "current_ua": 0.0, "phase_us": 100.0, "gap_us": 0.0, "first": "negative"}  # back: empty is the ground
+FIRST = ("negative", "positive")  # phase
+SITES = 8  # triggers of the stimulator
+MOST_PULSES = 256  # of a run
+LONGEST = 65535  # samples: between two pulses of a run, and from its last pulse to its end
+WINDOW_S = 0.1  # so long the program has at least for switching the trigger off
+CHIP = 16  # electrodes that share one step of the current
+STEPS_UA = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10)
+MOST_STEPS = 255
+
+
+class Failed(RuntimeError):
+    """The stimulator does not do what was planned."""
+
+
+@dataclass(frozen=True)
+class Program:
+    """One site in whole samples. A run is `pulses` pulses, one each `period`; it lasts `length`."""
+    module: str
+    electrode: str
+    back: str
+    current_ua: float
+    first: str
+    phase: int
+    gap: int
+    recovery: int
+    pulses: int
+    period: int
+    length: int
+    runs: int  # in each train
+    starts: tuple  # of the trains, after the start trigger
+    rate: float
+    step_ua: float = 0.0  # of the headstage, for all its electrodes: with_steps()
+
+    @property
+    def width(self) -> int:
+        return 2 * self.phase + self.gap
+
+    @property
+    def name(self) -> str:
+        return f"{MODULES[self.module].name} {self.electrode}"
+
+    @property
+    def line(self) -> str:
+        return f"{self.electrode} against {self.back or 'ground'}"
+
+    @property
+    def edges(self) -> int:
+        """How often the current goes on in a train."""
+        return self.runs * self.pulses * (2 if self.gap else 1)
+
+    def edge(self, i: int) -> int:
+        """When it goes on for the i-th time, after the first."""
+        i, second = divmod(i, 2) if self.gap else (i, 0)
+        run, pulse = divmod(i, self.pulses)
+        return run * self.length + pulse * self.period + second * (self.phase + self.gap)
+
+    def onsets(self) -> np.ndarray:
+        """All pulses as planned, after the start trigger."""
+        train = (np.arange(self.runs)[:, None] * self.length + np.arange(self.pulses) * self.period).ravel()
+        return (np.array(self.starts)[:, None] + train).ravel()
+
+    @property
+    def count(self) -> int:
+        return len(self.starts) * self.runs * self.pulses
+
+
+def site_defaults(key: str) -> dict:
+    """Of a new site of this module."""
+    return {**SITE, **{k: v for k, v in MODULES[key].defaults().items() if k != "pulse_ms"}}
+
+
+def _samples(us: float, what: str, rate: float) -> int:
+    n = us * rate / 1e6
+    if abs(n - round(n)) > 0.02:
+        step = 1e6 / rate
+        raise ValueError(f"{what}: {us:g} µs is not possible at this sampling rate, only {math.floor(n) * step:.1f} or {math.ceil(n) * step:.1f} µs.")
+    return round(n)
+
+
+def program(key: str, site: dict, rate: float, stimulator: dict) -> Program:
+    """ValueError with the reason if this cannot be given. Nothing is made to fit, except that frequencies go in whole samples and that
+    a train has only the bursts that end within it."""
+    s = {**site_defaults(key), **site}
+    for k in ("electrode", "back"):
+        if s[k] and input_of({"name": s[k], "input": s[k]})[0] != "amp":
+            raise ValueError(f"{s[k]} is not an electrode.")
+    if not s["electrode"]:
+        raise ValueError("Choose the electrode.")
+    if s["electrode"] == s["back"]:
+        raise ValueError("The current cannot come back at the same electrode.")
+    if s["first"] not in FIRST:
+        raise ValueError(f"The first phase is {' or '.join(FIRST)}.")
+    current = number(s["current_ua"], "The current in µA", 0)
+    if current == 0:
+        raise ValueError("Enter the current.")
+    phase_us = number(s["phase_us"], "The length of a phase in µs", 0, above=True)
+    phase, gap = _samples(phase_us, "Length of a phase", rate), _samples(number(s["gap_us"], "The gap in µs", 0), "Gap between the phases", rate)
+    if phase < 1:
+        raise ValueError(f"A phase lasts at least one sample, {1e6 / rate:.1f} µs.")
+    for limit, value, what, units in ((stimulator["limit_ua"], current, "The current is", "µA"),
+                                      (stimulator["limit_nc"], current * phase_us / 1000, "The charge of a phase is", "nC")):
+        if limit is not None and value > float(limit) * (1 + 1e-9):
+            raise ValueError(f"{what} {value:g} {units}, the limit is {float(limit):g} {units}.")
+    width, recovery = 2 * phase + gap, round(number(stimulator["recovery_ms"], "The time for the charge that is left in ms", 0) * rate / 1000)
+    t = MODULES[key].timing({**{k: v for k, v in s.items() if k not in SITE}, "pulse_ms": 1000 * width / rate})
+    if problems := t.problems(rate):
+        raise ValueError(" ".join(problems))
+    pulses, period, length, runs, starts = _runs(t, width, recovery, rate)
+    return Program(key, s["electrode"], s["back"], current, s["first"], phase, gap, recovery, pulses, period, length, runs, starts, rate)
+
+
+def _runs(t: Timing, width: int, recovery: int, rate: float) -> tuple:
+    def samples(seconds):
+        return round(seconds * rate)
+    window, n = samples(WINDOW_S), t.pulses_per_burst
+    on, off, trains = samples(t.train_on_s), samples(t.train_off_s), t.trains
+    if off == 0:  # without a pause it is one long train
+        on, trains = on * trains, 1
+    between, period = samples(1 / t.inter_hz), samples(1 / t.intra_hz) if n > 1 else 0
+    bursts = (on - (n - 1) * period - width) // between + 1  # that end within the train
+    if n > MOST_PULSES:
+        raise ValueError(f"A burst can have at most {MOST_PULSES} pulses.")
+    if period > LONGEST:
+        raise ValueError(f"Within a burst the stimulator can give no less than {rate / LONGEST:.2f} pulses per second.")
+    single = [0]
+    if bursts == 1:
+        pulses, runs = n, 1
+    elif between - (n - 1) * period > LONGEST:  # the pause is longer than the stimulator can count: each burst is started by the program
+        pulses, runs, single = n, 1, [k * between for k in range(bursts)]
+    elif n > 1:
+        if between < window:
+            raise ValueError(f"No more than {1 / WINDOW_S:g} bursts per second are possible.")
+        pulses, runs = n, bursts
+    else:
+        period = between
+        if bursts <= MOST_PULSES:
+            pulses, runs = bursts, 1
+        else:  # runs of the same size: the longest ones that leave out no more than a pulse in a thousand, or as few as possible
+            sizes = range(math.ceil(window / between), MOST_PULSES + 1)
+            most = max(min(bursts % k for k in sizes), bursts // 1000)
+            pulses = max(k for k in sizes if bursts % k <= most)
+            runs = bursts // pulses
+    starts = tuple(samples(t.start_delay_s) + k * (on + off) + s for k in range(trains) for s in single)
+    last = (pulses - 1) * period  # its last pulse in a run
+    needed = last + width + (recovery + 1 if recovery else 0) + 1
+    following = min(np.diff(starts)) if len(starts) > 1 else math.inf
+    if runs > 1:
+        length = between if n > 1 else pulses * between
+        if following - runs * length < window:
+            raise ValueError(f"From the last pulse of a train to the next train there have to be at least "
+                             f"{1000 * (window + length - last - width) / rate:.0f} ms.")
+    else:
+        length = int(min(last + LONGEST, following - window))
+        if length < max(needed, window):
+            raise ValueError(f"From the last pulse of a train to the next one there have to be at least "
+                             f"{1000 * (window + max(needed, window) - last - width) / rate:.0f} ms.")
+    if length < needed:
+        raise ValueError(f"After the pulses there is no time for the charge that is left. {1000 * recovery / rate:g} ms are set (Settings, Stimulator).")
+    if pulses > 1 and period <= width:
+        raise ValueError("The pulses do not fit into the frequency.")
+    return pulses, period, length, runs, starts
+
+
+def chip_of(electrode: str) -> tuple[str, int]:
+    """(headstage, which of its chips)"""
+    _, headstage, n = input_of({"name": electrode, "input": electrode})
+    return headstage, (n - 1) // CHIP
+
+
+def with_steps(programs: list[Program]) -> list[Program]:
+    """All sites that are used together: their currents as the headstage gives them, never more than what is set. ValueError if they cannot be
+    used together."""
+    if len(programs) > SITES:
+        raise ValueError(f"At most {SITES} electrodes or pairs can be used at the same time.")
+    seen, most = set(), {}
+    for p in programs:
+        for e in filter(None, (p.electrode, p.back)):
+            if e.upper() in seen:
+                raise ValueError(f"The electrode {e} is used twice.")
+            seen.add(e.upper())
+        if p.back and chip_of(p.back) != chip_of(p.electrode):
+            raise ValueError(f"{p.name}: both electrodes of a pair have to be at the same chip of the headstage ({CHIP} electrodes each).")
+        most[chip_of(p.electrode)] = max(p.current_ua, most.get(chip_of(p.electrode), 0))
+    highest = STEPS_UA[-1] * MOST_STEPS
+    if most and max(most.values()) > highest:
+        raise ValueError(f"The headstage gives at most {highest:g} µA.")
+    steps = {c: next(s for s in STEPS_UA if s * MOST_STEPS >= v * (1 - 1e-9)) for c, v in most.items()}
+    out = []
+    for p in programs:
+        step = steps[chip_of(p.electrode)]
+        count = math.floor(p.current_ua / step + 1e-6)
+        if count * step < 0.99 * p.current_ua:
+            why = "" if step == STEPS_UA[0] else ", because another electrode of the same headstage gives much more"
+            raise ValueError(f"{p.name}: {p.current_ua:g} µA is not possible, only steps of {step:g} µA{why}.")
+        out.append(replace(p, current_ua=round(count * step, 6), step_ua=step))
+    return out
+
+
+class _Way:
+    """One site on its way through a recording."""
+
+    def __init__(self, p: Program):
+        self.p = p
+        self.train = 0  # the next one, or the one that runs
+        self.asked: int | None = None  # the trigger was switched on at this sample
+        self.since: int | None = None  # its first pulse
+        self.edge = 0  # the next one of the train
+        self.high = self.current = False  # the trigger; the current at the last sample
+        self.given = self.weak = self.unseen = 0  # pulses
+        self.late = 0  # samples that the latest train began after its time
+        self.last = -1  # the last pulse
+        self._told = -1  # and the last one that was counted as weak
+
+    @property
+    def done(self) -> bool:
+        return self.train >= len(self.p.starts)
+
+
+class Runner:
+    """All sites in one recording. feed() gets what the stimulator says about each sample, and switches the triggers.
+
+    switch(site, on) is called with the number of the site. Failed is raised when the stimulator does something else than planned; the caller then has
+    to end all current."""
+
+    START_S = 0.5  # so late the first pulse may come after its trigger
+
+    def __init__(self, programs: list[Program], rise: int, switch):
+        """rise: sample of the start trigger."""
+        self.ways, self.rise, self.switch = [_Way(p) for p in programs], rise, switch
+        self.over = ""  # why it ended early
+
+    @property
+    def done(self) -> bool:
+        return bool(self.over) or all(w.done for w in self.ways)
+
+    def feed(self, on: np.ndarray, weak: np.ndarray, first: int, now: int, lost: bool = False) -> list[tuple[int, int, int]]:
+        """on, weak: [samples x sites], whether the current was on, and whether the voltage did not suffice for it. first: number of the first
+        sample. now: sample at which the board is by now. lost: some of the samples are missing. Returns (site, first sample, first sample without
+        it) of each pulse that began."""
+        rows = []
+        if self.over:
+            return rows
+        for k, w in enumerate(self.ways):
+            pulses = [w.last]
+            new = self._follow(k, w, on[:, k], first, lost)
+            rows += [(k, at, at + w.p.width) for at in new]
+            if weak[:, k].any():
+                self._weak(w, np.array([*pulses, *new]), first + np.flatnonzero(weak[:, k]))
+            if not w.done and w.asked is None and now >= self.rise + w.p.starts[w.train] - len(on) // 2:
+                self.switch(k, True)
+                w.high, w.asked = True, now
+        return rows
+
+    def _follow(self, k, w, on, first, lost) -> list[int]:
+        """First samples of the pulses that began."""
+        p, end, new = w.p, first + len(on), []
+        before = np.concatenate([[w.current], on[:-1]])
+        w.current = bool(on[-1])
+        for at in (first + np.flatnonzero(on & ~before)).tolist():
+            if w.since is None:
+                if w.asked is None:
+                    raise Failed(f"{p.name}: current without a trigger.")
+                w.since, w.edge = at, 0
+                w.late = at - self.rise - p.starts[w.train]
+            if lost:
+                break
+            if w.edge >= p.edges:
+                raise Failed(f"{p.name}: more pulses than planned.")
+            if at != w.since + p.edge(w.edge):
+                raise Failed(f"{p.name}: a pulse came at another time than planned.")
+            self._count(w, new)
+        if w.since is None:
+            if w.asked is not None and end > w.asked + self.START_S * p.rate:
+                raise Failed(f"{p.name}: the stimulator did not start.")
+            return new
+        while w.edge < p.edges and w.since + p.edge(w.edge) < end:
+            if not lost:
+                raise Failed(f"{p.name}: a pulse is missing.")
+            w.unseen += self._count(w, new)  # the stimulator goes on also while samples are lost on their way
+        if w.high and end > w.since + (p.runs - 1) * p.length:
+            self.switch(k, False)
+            w.high = False
+        if not w.high and end >= w.since + p.runs * p.length:
+            w.train, w.asked, w.since = w.train + 1, None, None
+        return new
+
+    @staticmethod
+    def _count(w, new) -> int:
+        """The next time that the current goes on, at the planned time. 1 if it is a pulse, 0 if it is the second phase of one."""
+        w.edge += 1
+        if w.p.gap and w.edge % 2 == 0:
+            return 0
+        w.last = w.since + w.p.edge(w.edge - 1)
+        w.given += 1
+        new.append(w.last)
+        return 1
+
+    @staticmethod
+    def _weak(w, pulses, at):
+        """at: samples that say that the voltage did not suffice, of one of these pulses."""
+        which = {int(pulses[i]) for i in np.searchsorted(pulses, at, "right") - 1}
+        w.weak += sum(p > w._told for p in which)
+        w._told = max(w._told, *which)
+
+    def stop(self, why: str) -> None:
+        """No more triggers. The caller ends the current."""
+        self.over = self.over or why
+
+    def state(self) -> list[tuple[int, int, bool]]:
+        """(pulses given, planned, does a train run now) of each site."""
+        return [(w.given, w.p.count, w.since is not None and not self.over) for w in self.ways]
+
+    def problems(self) -> list[str]:
+        """After the recording."""
+        out = []
+        for w in self.ways:
+            if w.weak:
+                out.append(f"{w.p.name}: in {w.weak} of {w.given} pulses the current was lower than set, because the electrode needs more voltage than "
+                           "the headstage has")
+            if w.unseen:
+                out.append(f"{w.p.name}: {w.unseen} of {w.given} pulses are listed with their planned times, because their samples were lost")
+        return out

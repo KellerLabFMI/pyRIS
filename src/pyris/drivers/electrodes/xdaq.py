@@ -8,32 +8,45 @@ electrode without the filters, with coarse steps, to see what stimulation does t
   analog inputs   0.3125 mV for 1
 
 The filter that takes out slow signals after the numbers are made (dsp_hz) is set here, because pyxdaq has no function for it and leaves it at 1.2 Hz.
-This driver only records: all stimulation is off. Written for pyxdaq 0.8 (MIT), whose own code was run with this driver against an imitation of
-the device. Not yet run with a real one. CHECK there:
+Stimulation: load() writes the registers of the stimulator (sequencer.py) and the currents into the headstage, switch() turns the triggers. pyxdaq's
+own function for it is not used: it cuts times off, limits currents without a word, and each electrode that it sets up sets the currents of the
+others to 0. What a sample says about the current comes with the data: the marks of the stimulator, and the monitor of the headstage that tells
+when its voltage did not suffice.
+
+Written for pyxdaq 0.8 (MIT), whose own code was run with this driver against an imitation of the device. Not yet run with a real one. CHECK there:
   - a known signal at an electrode, and which electrode of the array it is
   - the band, with a sine from a generator: 1, 10, 100, 1000 and 5000 Hz
   - after Stop and Listen again, and after the program was ended in the Task Manager, the device can be opened
   - the cable pulled out while listening: an error, not a program that stands still
   - how late a block arrives, with block_ms 1, 2 and 5
+  - the current into a resistor of 10 kOhm on an oscilloscope: size, direction, times, both electrodes of a pair, before an animal is connected
+  - the message about the voltage with a resistor of 1 MOhm at 20 uA, and no message with 10 kOhm
+  - Stop during a pulse, the program ended in the Task Manager during a train, the cable pulled out during a train: when does the current end
 """
 
 from __future__ import annotations
 
 import queue
+import time
 
 import numpy as np
 
+from ...engine.ephys.settings import input_of
 from ..counted import CountedBoard
+from .sequencer import OFF, registers
 
 CHIP = 16  # electrodes
 BIT = {"amp": 0.195, "dc": 19.23, "adc": 0.3125e-3}  # uV, mV, V
 UNITS = {"amp": "uV", "dc": "mV", "adc": "V"}
 NO_DATA_S = 3.0
+LIST = 128  # commands: createCommandListRegisterConfig of pyxdaq
+READ_NEGATIVE, READ_POSITIVE = 85, 101  # where in it the currents of the electrodes are read back
+END_S = 0.005  # for the last command to the headstage, that ends the current
 
 
 class Xdaq(CountedBoard):
     driver, title = "xdaq", "XDAQ"
-    digital, can_measure = 16, True
+    digital, can_measure, can_stimulate = 16, True, True
     stream = "XDAQ"
 
     def __init__(self, cfg: dict, **_):
@@ -42,6 +55,8 @@ class Xdaq(CountedBoard):
         self._receiving = None
         self._blocks: queue.SimpleQueue = queue.SimpleQueue()  # from the thread of pyxdaq
         self.found: dict[str, int] = {}  # port: electrodes
+        self._places: dict = {}  # (port, which chip there): (its column in the data, its number for the registers)
+        self._sites: list[list[tuple]] = []  # of each one that is loaded: (column of the chip, number of the chip, electrode there)
 
     # ------------------------------------------------------------------ opening
     def open(self) -> str:
@@ -64,28 +79,33 @@ class Xdaq(CountedBoard):
         return self.label
 
     def _find(self) -> None:
-        streams, places = self.xdaq.enabled_streams, {}
+        streams, places = self.xdaq.enabled_streams, self._places
         for port in self.xdaq.ports:
             here = [s for s in port if s.available]
             if here:
                 self.found[str(port.portNumber + 1)] = CHIP * len(here)
             for k, s in enumerate(port):
                 if s.available:
-                    places[str(port.portNumber + 1), k] = streams.index(s)
+                    places[str(port.portNumber + 1), k] = streams.index(s), s.sid
         there = ", ".join(f"port {p} with {n} electrodes" for p, n in self.found.items()) or "none"
         self._columns = []
         for kind, port, number in self.inputs:
             if kind == "adc":
                 self._columns.append(number - 1)
                 continue
-            if (port, (number - 1) // CHIP) not in places:
-                raise RuntimeError(f"There is no electrode {port}-{number}. Headstages found: {there}.")
-            self._columns.append((places[port, (number - 1) // CHIP], (number - 1) % CHIP))
+            column, _, electrode = self._place(port, number, there)
+            self._columns.append((column, electrode))
 
-    def _filters(self) -> None:
-        """As XDAQ.update_sample_rate(), and the filter after the numbers are made."""
+    def _place(self, port: str, number: int, there: str = "") -> tuple[int, int, int]:
+        """(column of its chip in the data, number of the chip, electrode there)"""
+        chip = port, (number - 1) // CHIP
+        if chip not in self._places:
+            raise RuntimeError(f"There is no electrode {port}-{number}. " + (f"Headstages found: {there}." if there else ""))
+        return *self._places[chip], (number - 1) % CHIP
+
+    def _chip(self):
+        """The registers of a headstage with the filters that are set, all currents 0."""
         e = self.cfg["electrodes"]
-        self.xdaq.set_sample_rate(self._rate)
         chip = self.xdaq.getreg(self._rate)
         low, high, dsp = (float(e[k]) for k in ("low_hz", "high_hz", "dsp_hz"))
         self.band = float(chip.set_lower_bandwidth_b(low)), float(chip.set_upper_bandwidth(high))
@@ -96,7 +116,14 @@ class Xdaq(CountedBoard):
             k = int(np.argmin(np.abs(np.log(steps / dsp)))) + 1
             chip.controller.set("dspCutoffFreq", k)
             self.dsp = float(steps[k - 1])
-        chip.upload_commands(self.xdaq, upper_bandwidth=high, lower_bandwidth=low)
+        chip.set_lower_bandwidth_a(1000)  # while the amplifiers settle, as pyxdaq has it
+        return chip
+
+    def _filters(self) -> None:
+        """As XDAQ.update_sample_rate(), and the filter after the numbers are made. Sets all currents to 0."""
+        self.xdaq.set_sample_rate(self._rate)
+        chip, e = self._chip(), self.cfg["electrodes"]
+        chip.upload_commands(self.xdaq, upper_bandwidth=float(e["high_hz"]), lower_bandwidth=float(e["low_hz"]))
 
     def about(self) -> dict:
         return {"headstages": [f"{p}: {n} electrodes" for p, n in self.found.items()], "low_hz": self.band[0], "high_hz": self.band[1],
@@ -143,7 +170,81 @@ class Xdaq(CountedBoard):
             else:
                 out[:, k] = 512 - s.amp[:, *at, 0].astype(np.int16)  # the chip turns the sign round
         out[:, -1] = s.ttlin[:, 0].astype(np.uint16).view(np.int16)
-        return self.in_order(s.sample_index.astype(np.int64), out)
+        at = s.sample_index.astype(np.int64)
+        if not self._sites:
+            self.current = self.weak = None
+            return self.in_order(at, out)
+        out = self.in_order(at, np.concatenate([out, self._marks(s.stim[:, 0]), self._marks(s.aux[:, 2, :, 0])], axis=1))
+        self.current, self.weak = out[:, -2], out[:, -1]
+        return out[:, :-2]
+
+    # ------------------------------------------------------------------ stimulation
+    def _marks(self, chips: np.ndarray) -> np.ndarray:
+        """chips: one bit for each electrode [samples x chips]. Returns one bit for each site [samples x 1], for either of its electrodes."""
+        out = np.zeros((len(chips), 1), np.int16)
+        for k, electrodes in enumerate(self._sites):
+            for column, _, electrode in electrodes:
+                out[:, 0] |= (chips[:, column] >> electrode & 1).astype(np.int16) << k
+        return out
+
+    def load(self, programs) -> None:
+        from pyxdaq.constants import StimRegister
+        write = self.xdaq.stim.program_reg
+        for _, chip, electrode in sum(self._sites, []):
+            for r, value in OFF.items():
+                write(chip, electrode, StimRegister(r), value)
+        before, self._sites = {c[:2] for s in self._sites for c in s}, []
+        sites, currents = [], {c: {} for c in before}  # chip: {electrode: steps}
+        steps = {}
+        for k, p in enumerate(programs):
+            sites.append([])
+            for name, reverse in ((p.electrode, False), (p.back, True)):
+                if not name:
+                    continue
+                _, port, number = input_of({"name": name, "input": name})
+                column, chip, electrode = self._place(port, number)
+                currents.setdefault((column, chip), {})[electrode] = round(p.current_ua / p.step_ua)
+                steps[column, chip] = p.step_ua
+                for r, value in registers(p, k, reverse).items():
+                    write(chip, electrode, StimRegister(r), value)
+                sites[-1].append((column, chip, electrode))
+        for (column, chip), numbers in currents.items():
+            self._set_currents(column, chip, numbers, steps.get((column, chip)))
+        self._sites = sites
+
+    def _set_currents(self, column: int, number: int, numbers: dict[int, int], step_ua: float | None) -> None:
+        """Into one chip, and look whether they are there. All its other electrodes get 0."""
+        from pyxdaq.constants import StimStepSize
+        x, chip = self.xdaq, self._chip()
+        if step_ua is not None:
+            chip.setStimStepSize(next(s for s in StimStepSize if abs(s.nA - 1000 * step_ua) < 0.5))
+        for electrode, n in numbers.items():
+            for way in ("negative", "positive"):
+                chip.controller.set(f"{way}CurrentMagnitude{electrode}", n)
+        x.stim.disable()  # otherwise the headstage gets the commands of the stimulator, and not this list
+        try:
+            commands = chip.createCommandListRegisterConfig(update_stim=True, readonly=False)
+            x.upload_auxcmd(commands, 0, 0)
+            x.set_auxcmd_length(0, 0, len(commands) - 1)
+            x.enable_auxcmd_on_stream(number)
+            back = x.acquire_samples(LIST).aux[:, 0, column, 0] & 0xFF
+        finally:
+            x.enable_auxcmd_on_stream("all")
+            commands = chip.createCommandListRegisterConfig(update_stim=False, readonly=True)
+            x.upload_auxcmd(commands, 0, 0)
+            x.set_auxcmd_length(0, 0, len(commands) - 1)
+        wanted = [numbers.get(e, 0) for e in range(CHIP)]
+        for at in (READ_NEGATIVE, READ_POSITIVE):
+            if back[at:at + CHIP].tolist() != wanted:
+                raise RuntimeError("The headstage has not taken the currents.")
+
+    def switch(self, site, on) -> None:
+        self.xdaq.stim.trigger(site, on)
+
+    def halt(self) -> None:
+        for k in range(len(self._sites)):
+            self.xdaq.stim.trigger(k, False)
+        self.xdaq.resetSequencers()
 
     # ------------------------------------------------------------------ end
     def stop(self) -> None:
@@ -152,6 +253,9 @@ class Xdaq(CountedBoard):
             return
         self.ended()
         try:
+            if self._sites:  # as long as the stimulator still sends its commands: they end the current
+                self.halt()
+                time.sleep(END_S)
             self.xdaq.stop(wait=True)
         finally:
             receiving.__exit__(None, None, None)

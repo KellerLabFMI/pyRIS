@@ -114,6 +114,11 @@ class ElectrodeBoard(EphysBoard):
     """A board with headstages: amplifiers beside the electrodes that send numbers. What 1 in the file means is a property of the chip."""
 
     can_measure = False  # impedances
+    can_stimulate = False
+    # What the stimulator says about the samples of the last read(), one bit for each site that was loaded: is the current on; did the voltage not
+    # suffice for it. None: nothing is loaded
+    current: np.ndarray | None = None
+    weak: np.ndarray | None = None
 
     def __init__(self, cfg: dict, **_):
         self.cfg = cfg
@@ -131,6 +136,20 @@ class ElectrodeBoard(EphysBoard):
     def impedances(self, hz: float) -> dict:
         """{input: (ohm, degrees)}. Only while not sampling."""
         raise RuntimeError("This board cannot measure impedances.")
+
+    def load(self, programs: list) -> None:
+        """Get the stimulator ready for these sites (electrical.Program), and only for these. Nothing runs before its trigger. Only while not
+        sampling."""
+        if programs:
+            raise RuntimeError("This board cannot stimulate.")
+
+    def switch(self, site: int, on: bool) -> None:
+        """The trigger of the site with this number."""
+        raise NotImplementedError
+
+    def halt(self) -> None:
+        """No current any more, at once, and all triggers off. What is loaded stays."""
+        raise NotImplementedError
 
 
 class LineBoard(Driver, Outputs):

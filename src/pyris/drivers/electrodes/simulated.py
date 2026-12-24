@@ -1,7 +1,7 @@
 """Simulated electrodes in a brain: theta that comes and goes, ripples, and the spikes of a few cells, each strongest at its own electrode.
 
 What is wired to it: the sync pulse of the simulated lines to ADC1, "pyRIS start trigger" to TTL1, ADC2 and the line, pulses of the closed loop
-nowhere.
+nowhere. Its stimulator is the imitation in sequencer.py; electrodes near the one with the current see it, too.
 """
 
 from __future__ import annotations
@@ -11,21 +11,26 @@ import time
 import numpy as np
 
 from ...engine.ephys.device import ElectrodeBoard
+from ...engine.ephys.settings import input_of
 from ..simulated_leader import SimulatedLeader
+from .sequencer import MANUAL, Sequencer, registers
 
 BIT = {"uV": float(np.float32(0.195)), "mV": 19.23, "V": 5 / 32768}
 CELLS = 5
 RIPPLE_S, RIPPLE_EVERY_S, RIPPLE_HZ = 0.06, 1.7, 180.0
+SEEN_UV = 30.0  # of 1 uA, at the electrode itself. The amplifier takes 6.4 mV
 
 
 class SimulatedElectrodes(ElectrodeBoard):
     driver, title, simulated = "simulated", "Simulated electrodes", True
-    digital, can_measure = 8, True
+    digital, can_measure, can_stimulate = 8, True, True
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
         self.lead = SimulatedLeader(cfg, self.rate)
         self.pos, self._t0 = 0, None
+        self._sites: list[tuple] = []  # (Program, [(Sequencer, how much each electrode sees of it)])
+        self._triggers = 0
 
     def open(self) -> str:
         return self.label
@@ -79,7 +84,7 @@ class SimulatedElectrodes(ElectrodeBoard):
             high = np.full(n, self.lines is not None and self.lines.start_high)
         out = np.zeros((n, len(self.inputs) + 1))
         if len(self._amp):
-            out[:, self._amp] = self._brain(i / self.rate, n) / BIT["uV"]
+            out[:, self._amp] = (self._brain(i / self.rate, n) + self._stimulate(n)) / BIT["uV"]
         for k, (kind, _, number) in enumerate(self.inputs):
             if kind == "adc":
                 volts = 5.0 * (self.lines is not None and self.lines.sync_high) if number == 1 else 5.0 * high if number == 2 else 0.0
@@ -87,6 +92,42 @@ class SimulatedElectrodes(ElectrodeBoard):
         out[:, -1] = high
         self.pos += n
         return np.clip(np.rint(out), -32767, 32767).astype(np.int16)
+
+    # ------------------------------------------------------------------ stimulation
+    def load(self, programs) -> None:
+        self._sites, self._triggers = [], 0
+        amplifiers = [x for x in self.inputs if x[0] == "amp"]
+        for k, p in enumerate(programs):
+            both = []
+            for name, reverse in ((p.electrode, False), (p.back, True)):
+                if name:
+                    _, headstage, number = input_of({"name": name, "input": name})
+                    near = [np.exp(-abs(n - number)) if h == headstage else 0.0 for _, h, n in amplifiers]
+                    both.append((Sequencer(registers(p, k, reverse)), SEEN_UV * p.current_ua * np.array(near)))
+            self._sites.append((p, both))
+
+    def switch(self, site, on) -> None:
+        self._triggers = self._triggers | 1 << site if on else self._triggers & ~(1 << site)
+
+    def halt(self) -> None:
+        self._triggers = 0
+        for _, both in self._sites:
+            for q, _ in both:
+                q.stop()
+
+    def _stimulate(self, n: int) -> np.ndarray | float:
+        """uV [samples x electrodes]"""
+        if not self._sites:
+            self.current = self.weak = None
+            return 0.0
+        self.current, self.weak, seen = np.zeros(n, np.int16), np.zeros(n, np.int16), 0.0
+        for k, (_, both) in enumerate(self._sites):
+            for q, near in both:
+                way = q.run(n, self._triggers << MANUAL)
+                if way.any():
+                    seen = seen + way[:, None] * near
+                    self.current |= (way != 0).astype(np.int16) << k
+        return seen
 
     def _brain(self, t: np.ndarray, n: int) -> np.ndarray:
         """uV [samples x electrodes]"""
