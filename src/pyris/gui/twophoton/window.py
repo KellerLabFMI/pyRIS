@@ -6,7 +6,6 @@ saved locations on the right. Then Playback, Opto stimulation, Optics, PSF, Reco
 
 from __future__ import annotations
 
-import shutil
 import time
 
 import numpy as np
@@ -16,6 +15,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import SIZE
 
 from ...engine.config import resolve_path
+from ...engine.files import SPACE, FolderWatch
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import theme
@@ -190,9 +190,9 @@ class TwoPhotonWindow(BaseWindow):
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 4, 0)
         rl.setSpacing(SIZE["gap"])
-        self.locations = LocationsPanel(engine, self.panels, self._flash, self._problem)
+        self.locations = LocationsPanel(engine, self._flash, self._problem)
         self.find, self.mouse = self.locations.find, self.locations.mouse
-        self.stage = StagePanel(engine, self._problem, self.locations.on_screen)
+        self.stage = StagePanel(engine, self._problem, self.locations.with_image)
         self.stage.origin_changed.connect(self.locations.fill)
         self.stage.origin_changed.connect(self.acq.show_places)
         self.locations.edited.connect(self._locations_edited)
@@ -300,6 +300,7 @@ class TwoPhotonWindow(BaseWindow):
         self.folder.editingFinished.connect(self._folder_changed)
         v.addWidget(theme.label("Save folder"))
         v.addLayout(theme.folder_row(self.folder, self._browse))
+        self.folder_watch = FolderWatch()
         self.folder_free = theme.Status(short=True)
         v.addWidget(self.folder_free)
         self.notes = QtWidgets.QLineEdit()
@@ -648,6 +649,7 @@ class TwoPhotonWindow(BaseWindow):
                 p.show_live(got[0][running.flyback_lines:], running.shown, got[1], shown=not self.find.alone.isChecked())
                 if self.opto:
                     self.opto.add_frame(*p.live, 1, got[1], True, k=i)
+        self.locations.image_taken()
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
@@ -768,18 +770,18 @@ class TwoPhotonWindow(BaseWindow):
 
     def _show_free(self):
         folder = resolve_path(self.cfg, self.folder.text() or ".")
-        while not folder.exists() and folder != folder.parent:
-            folder = folder.parent  # is made when the recording starts
         size, rate = getattr(self, "_load", (0, 0))
         if self.acq.across.isChecked():
             size = self.tour.bytes
-        try:
-            free = shutil.disk_usage(folder).free
-        except OSError:
+        there, free, _ = SPACE.of(folder)
+        if free is None:
             self.f_disk.setText("–")
-            self.folder_free.set("error", f"{folder} cannot be reached.")
+            self.folder_free.set("error", f"{there} cannot be reached.")
             return
         self.f_disk.setText(f"{free / 1e9:,.0f} GB")
+        if problem := self.folder_watch.problem(folder):
+            self.folder_free.set("error", problem)
+            return
         reserve = float(self.cfg["min_free_disk_gb"]) * 1e9
         text = f"{free / 1e9:,.0f} GB free"
         if self.engine.state != "recording" and free - size < reserve:

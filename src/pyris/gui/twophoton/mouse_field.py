@@ -233,6 +233,8 @@ class MouseId(QtWidgets.QWidget):
             kind, words = "warning", m.note
         elif m.folders.error:
             kind, words = "warning", f"Not on the server: {m.folders.error}"
+        elif m.dummy:
+            kind, words = "warning", "Dummy folder on this computer, not the server: enter the real one before recording"
         elif not m.test and m.folders.server is None:
             kind, words = "warning", "Only on this computer: no folder on the server in Settings"
         else:

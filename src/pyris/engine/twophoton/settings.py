@@ -15,7 +15,8 @@ TWOPHOTON: dict = {
     "records_folder": "data/records",
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     # Origin, places, ROIs and reference images of every mouse: see mouse.py. A folder with one folder per user, and in it one per
-    # mouse; the same for all setups. Empty: they stay on this computer. Simulated devices always use the test folder.
+    # mouse; the same for all setups. Empty: they stay on this computer. A relative path, below the folder of pyRIS: a dummy
+    # until the folder on the server is known; the window warns of it. Simulated devices always use the test folder.
     "mouse_folder": "",
     "mouse_folder_local": "data/mice",  # written first, then copied to mouse_folder
     "mouse_folder_keep_days": 30,  # what was not used for so long is deleted here, if it is in mouse_folder

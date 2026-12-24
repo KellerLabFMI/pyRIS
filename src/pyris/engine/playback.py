@@ -36,6 +36,8 @@ from .journal import commands
 from .widfile import HEADER, WidReader, read_wii
 
 STAMP_PIXELS = 14
+FIBER_CHANNEL = "fibers"  # a fiber recording has one movie, without a channel in its name, and two files that are no movies
+FIBER_H5 = ("_config.h5", "_aux.h5")
 FIRST_PASS = 500
 GENTLE_BYTES_S = 80e6
 MEDIAN_FRAMES = 101  # enough for the median of a pixel, and read in seconds from a long recording
@@ -62,7 +64,7 @@ def find_recordings(folders, limit: int = 100, base: str = "") -> list[dict]:
     program (only .wid and .wii files). Channels in different folders are put together: by the file
     list in _acq.json (also when the folder settings have changed since), otherwise by name.
     Each: base, folder, modified (s), channels {suffix: movie path}, meta (path of _acq.json or None).
-    Two-photon recordings (.bin) are listed in the same way. base: only this one."""
+    Two-photon (.bin) and fiber recordings (.tif) are listed in the same way. base: only this one."""
     if isinstance(folders, (str, Path)):
         folders = [folders]
     found: dict[str, dict] = {}
@@ -73,13 +75,13 @@ def find_recordings(folders, limit: int = 100, base: str = "") -> list[dict]:
             continue
         for e in entries:
             stem, ext = os.path.splitext(e.name)
-            if ext not in (".wid", ".h5", ".bin") and not e.name.endswith("_acq.json"):
+            if ext not in (".wid", ".h5", ".bin", ".tif") and not e.name.endswith("_acq.json") or e.name.endswith(FIBER_H5):
                 continue
             try:
                 modified = e.stat().st_mtime
             except OSError:  # deleted since: the raw file of one that was compressed
                 continue
-            name, suffix = _split_name(stem)
+            name, suffix = (stem, FIBER_CHANNEL) if ext == ".tif" else _split_name(stem)
             if base and name != base:
                 continue
             r = found.setdefault(name, {"base": name, "folder": str(folder), "modified": 0.0, "channels": {},
@@ -273,6 +275,67 @@ class BinMovie(Movie):
         yield from self._bin.rows(indices, y0 + self.skip, y1 + self.skip)
 
 
+class TifMovie(Movie):
+    """The movie of a fiber recording (engine/fiber/fiberfile.py)."""
+
+    stamp = 0
+
+    def __init__(self, path, records=None):
+        import tifffile
+
+        from .fiber.fiberfile import read_h5
+        self.path, self.records, self.suffix = Path(path), records, FIBER_CHANNEL
+        self.problems, self.info = [], {}
+        with tifffile.TiffFile(self.path) as tif:
+            self.n = len(tif.pages)
+            if not self.n:
+                raise ValueError(f"{self.path.name} has no frames.")
+            first, last = tif.pages[0], tif.pages[self.n - 1]
+            if first.dtype != np.uint16 or first.ndim != 2 or not first.is_contiguous or last.shape != first.shape:
+                raise ValueError(f"{self.path.name} is not a movie of pyRIS or FiberQuest.")
+            self.height, self.width = first.shape
+            self._offsets = [tif.pages[i].dataoffsets[0] for i in range(self.n)]
+            self._order = tif.byteorder
+        try:
+            config = read_h5(self.path.with_name(f"{self.path.stem}_config.h5"))
+        except (OSError, KeyError, ValueError) as error:
+            config = {}
+            self.problems.append(f"{self.path.stem}_config.h5 cannot be read: {error}")
+        cam = config.get("camera") or {}
+        for key, value in {"FrameRate": config.get("fps"), "ROI_x0": cam.get("roi_x"), "ROI_y0": cam.get("roi_y"),
+                           "ROI_sensor_width": cam.get("roi_width"), "ROI_sensor_height": cam.get("roi_height")}.items():
+            if value is not None:
+                self.info[key] = str(value)
+        self.fps = float(config.get("fps") or 0) or None
+        if config and not config.get("finished"):
+            self.problems.append("the recording did not end in the normal way")
+        if config.get("stimulation_problem"):
+            self.problems.append(str(config["stimulation_problem"]))
+        self.blank = self._blank_frames()
+
+    def _frames_csv(self) -> Path | None:
+        name = f"{self.path.stem}_{self.suffix}_frames.csv"
+        return next((p for f in (self.path.parent, self.records) if f and (p := Path(f) / name).exists()), None)
+
+    def frame(self, i: int) -> np.ndarray:
+        return next(self.rows([i], 0, self.height))
+
+    def rows(self, indices, y0: int, y1: int):
+        size = 2 * self.width * (y1 - y0)
+        with open(self.path, "rb", buffering=0) as f:
+            for i in indices:
+                f.seek(self._offsets[int(i)] + 2 * self.width * y0)
+                buf = f.read(size)
+                if len(buf) < size:
+                    raise ValueError(f"{self.path.name} ends inside frame {i}.")
+                yield np.frombuffer(buf, dtype=f"{self._order}u2").reshape(y1 - y0, self.width)
+
+
+def open_movie(path, layer: int = 0, records=None) -> Movie:
+    ext = Path(path).suffix
+    return BinMovie(path, layer, records) if ext == ".bin" else TifMovie(path, records) if ext == ".tif" else Movie(path, records)
+
+
 class Recording:
     """All channels of one recording with what is known about it."""
 
@@ -283,8 +346,7 @@ class Recording:
         self.layer = int(entry.get("layer", 0))
         meta = Path(entry.get("meta") or self.folder / f"{self.base}_acq.json")
         self.records = record_folder(records, self.base) if records else self.folder  # its frame lists and ROIs
-        self.movies = [BinMovie(p, self.layer, self.records) if str(p).endswith(".bin") else Movie(p, self.records)
-                       for p in entry["channels"].values()]
+        self.movies = [open_movie(p, self.layer, self.records) for p in entry["channels"].values()]
         self.layers = max((getattr(m, "layers", 1) for m in self.movies), default=1)
         self.entry = entry
         if not self.movies:
@@ -330,12 +392,14 @@ class Recording:
     def from_file(cls, path, folders=(), records=None) -> "Recording":
         """The recording that a chosen .wid or .h5 file belongs to; its other channels may be in folders."""
         path = Path(path)
-        base = _split_name(path.stem)[0]
+        if path.name.endswith(FIBER_H5):  # chosen for its movie
+            path = path.with_name(path.stem.rpartition("_")[0] + ".tif")
+        base = path.stem if path.suffix == ".tif" else _split_name(path.stem)[0]
         for r in find_recordings([path.parent, *folders], base=base):
             if path not in map(Path, r["channels"].values()):  # another recording with this name
                 r = find_recordings(path.parent, base=base)[0]
             return cls(r, records)
-        raise ValueError(f"{path} is not a .wid, .h5 or .bin recording.")
+        raise ValueError(f"{path} is not a .wid, .h5, .bin or .tif recording.")
 
 
 # ------------------------------------------------------------------ regions

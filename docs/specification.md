@@ -72,6 +72,11 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 - Two cameras of different models are reported as an error: the timing is computed for one sensor.
 - `rig.engine` chooses engine and window (`ENGINES` in `rigs.py`), so another kind of setup does not touch this engine.
 - Settings that a device brings along are not stored in profiles and do not make a profile "changed".
+- Camera, light sources and laser can be changed in Settings (from `drivers.choices` and `devices("led")`, never a list of its own). An LED
+  is replaced at its place in `leds` and keeps its line, so that the length of the list never changes. What belonged to one camera or laser
+  only (serial number, cooling, trigger delay, name, wavelength, port) is cleared with it.
+- A setup made in the window for setups (`rig.made_in_pyris`) does not start its hardware when a device of the user's settings lacks an entry
+  (`newrig.refusal`), and never falls back to simulated ones. One that is not the checked device is named in the log.
 
 ### Cameras
 
@@ -375,7 +380,7 @@ calls `apply_style(app)` and `apply_plot_style()` once, before any window exists
 colour codes, font names or `setStyleSheet` calls (tested in `tests/test_gui_guidelines.py`); painted
 items (plots, the light path) read colours and sizes from labstyle's tokens. `gui/theme.py` only adds
 small helpers on top: forms with the label above the field, `Status` (the lab status dot plus words
-that wrap) and `StatusList`. There are no themes.
+that wrap) and `StatusList`. A user can choose a theme for the colours (`gui/themes.yaml`, section on users).
 
 Two habits of PySide6 (it replaced PyQt6 on 2026-12-23):
 
@@ -393,15 +398,16 @@ Window, top to bottom (guidelines 5.4):
 | Problem strip | every engine message of level ERROR, every problem of a finished recording, every refused command; stays until acknowledged |
 | Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, a tick per channel: save it or not |
 | Program icon | the pyRIS logo, for every window and the taskbar: `theme.set_program_icon`, picture in `gui/logo/pyris.ico` (its small sizes are drawn with fewer, thicker lines). The logo for documents is in `docs/logo/` |
-| Opening and closing film | the logo as an iris (`gui/iris.py`, about 1.3 s): its lines are straight, stiff blades, each on a pin on a ring. Before the first window they swing aside from the closed pupil until they are the logo, while the ring turns counter-clockwise; after the shutdown checklist has been closed the same film runs backwards, clockwise. Not when only the profile is changed. A click ends it. No device is open while it plays. The guidelines (5.6) want no animations: this is the only one, a deliberate exception (2026-12-24) |
+| Opening and closing film | the logo as an iris (`gui/iris.py`, about 1.3 s): its lines are straight, stiff blades, each on a pin on a ring. Before the first window they swing aside from the closed pupil until they are the logo, while the ring turns counter-clockwise; after the shutdown checklist has been closed the same film runs backwards, clockwise. Not when only the profile is changed. A click ends it. **The program is loaded while the logo opens** (`loader.py`, a thread of its own): first what the choice of user and setup needs, then, also during that choice, the modules of the selected setup. The logo stays open until the first part is done, and while the dialog is made. That thread only loads modules and makes no Qt object. So whatever comes before the logo in `main.py`, `gui/iris.py` and `gui/theme.py` must not load pyqtgraph or numpy. No device is open while it plays. The guidelines (5.6) want no animations: this is the only one, a deliberate exception (2026-12-24) |
 | Pages | `PageList` (eight pages) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
 
 Colour meaning (guidelines 4): blue = main action, selection, an activity running; green = as
 expected; yellow = works but needs attention; red = error, data at risk or a destructive action
 (the Stop button in the stop dialog) and nothing else; grey = off or no information. Plot lines,
-opto targets and LED rows use the style's plot colours; beams and spectra in the light path are drawn
-in the colour of their wavelength (data, not style).
+opto targets use the style's plot colours. **Whatever stands for a wavelength has the colour of that wavelength** (data, not style): LEDs in the
+timing diagram, beams, spectra, laser lines. It comes from one function, `engine/optics.py: wavelength_color` (CIE 1931, scaled to the screen;
+`curve_color` for a spectrum). Without a known wavelength it is grey. The pseudocolours of the images are a choice of the user.
 
 Nothing slow runs in the GUI thread: Record pressed during Live stops Live and starts from the
 display timer once the engine is idle; snapshots and the laser connection are engine calls
@@ -590,6 +596,12 @@ after a restart because devices are opened at start.
 - An error that no code expected goes to the log and the problem strip of every open window (`tell_unexpected_errors` in
   `gui/base_window.py`), because a program that is not started from a console shows it nowhere else. The program goes on.
 - An empty save folder is refused at Record: it would be the folder of the program.
+- Save folders (`engine/files.py`, the same for all engines): `raw_folder` gives the folder of a source (its own in
+  the optional section `save_folders`, source: folder, otherwise `save_folder`), `check_folders` writes a test file in
+  each folder before the stack ID is taken (also in `records_folder`), and gives up on a file server after 15 s. `FolderWatch` does the same for
+  the windows in a thread, without making the folder. While a
+  recording runs, nothing waits for a file server: free space is asked in threads (`SPACE`), and starting one of four units looks after the
+  others meanwhile (`in_time(meanwhile=)`). The auxiliary recorder keeps the folder that was checked when it began to listen.
 
 ## Log file and command line (engine/journal.py, engine/words.py, gui/actions.py)
 
@@ -613,17 +625,36 @@ after a restart because devices are opened at start.
 ## Speed (tools/performance.py)
 
 - Compares two versions on one computer, in turns, with simulated devices: opening the windows, live images, Find reference, writing files,
-  Playback, and memory. Times of different computers cannot be compared, so no numbers are kept in the repository.
+  Playback, and memory. Times of different computers cannot be compared, only the versions that were measured in one run.
 - A time is the shortest of three rounds. Much slower means by over a quarter and by over 0.15 s, 1 ms or 25 MB; it is measured six
-  more times before it is reported. Smaller losses that add up over many merges are found with `--against` an older commit.
-- GitHub runs it in the merge queue. If something is much slower the merge waits for a person (CLAUDE.md).
+  more times before it is reported.
+- `--since` measures a fixed older version too (`SINCE`), so that small losses which add up over many merges are seen.
+- GitHub runs it in the merge queue, with `--since`. If something is much slower than `master` the merge waits for a person (CLAUDE.md). A loss
+  against the fixed version is only reported.
+- After the merge, `.github/workflows/speed-note.yml` writes the table as a comment on the pull request and adds it to the branch
+  `speed-history` (`tools/speed_note.py`): all values in `history.csv`, and in its `README.md` the change of each merge against the fixed version.
 
 ## User profiles
 
-- `engine/profiles.py`, `gui/profile_dialog.py`. One YAML file per profile in `profiles/` of the setup (not in git) with the
-  whole configuration and the optics. Loading: defaults, then `rig.yaml`, then the profile. "No profile" is
+- `engine/users.py`, `engine/profiles.py`, `gui/profile_dialog.py`. `users/<user>/user.yaml` has what belongs to the user on every setup (the
+  theme), `users/<user>/<setup>/<profile>.yaml` the whole configuration and the optics of that user on that setup. The full name of a
+  profile is `Anna` (its file is `Standard.yaml`) or `Anna/opto`. Loading: defaults, then `rig.yaml`, then the profile. "No user" is
   the configuration as before: `rig.yaml`, `settings.yaml`, `session.yaml`, `optics.yaml`; an open profile never
   changes these files.
+- The first profile of a user on a setup is made from `rig.yaml` and `settings.yaml`, not from `session.yaml`: that is what somebody else used last.
+- In a setup of several units each unit is a setup of its own (`<setup> A`), and all open with the profiles of the chosen user.
+- A settings file outside `rigs/` (`--config`) has a folder `users` beside it, which is not copied to the NAS.
+- *NAS.* `user_folder` is in `rigs/lab.yaml`, not in a `rig.yaml`, because the user is chosen before the setup. A relative path is a dummy and is
+  made; a real folder never is, because a wrong path would look like a lab without users. A thread compares both places at the start and after each save;
+  every 30 s while the NAS does not answer. `on_server.json` has the hash of each file when both places had the same: so it is known
+  which side changed, whatever the clocks say. If both did, the later `saved` wins and the other goes to `users/.replaced`.
+  A deleted file goes to `.deleted` in both places; only if it is found there is it deleted on the next computer, so a NAS that was emptied deletes nothing.
+  A damaged file never replaces a good one.
+- *Old profiles* (`rigs/<setup>/profiles/<name>.yaml`) are copied once; `users/this_computer.json` lists which.
+- *Themes.* `gui/themes.yaml` gives other values to the colour roles of labstyle, which stays an unchanged copy. `theme.wear` puts them
+  into its `COLOR` and applies the style again. Painted items keep the colours they were made with, so an open window is made anew.
+  Sizes, fonts, plot lines and image colours are the same in all, and so is the meaning of each colour (tested).
+  This departs from the lab's guidelines, which have one look: decided for pyRIS on 2026-12-24.
 - Saved at once: Apply in Settings, Save session, changes on the Optics page. Everything else with Update, or
   when closing (asked if something changed). Device settings applied but waiting for a restart are included.
 - Not kept: mouse ID and notes (a recording must not get the last animal's ID by mistake) and the stimulation plan
@@ -631,8 +662,7 @@ after a restart because devices are opened at start.
   calibration file stays the rig's.
 - The dialog lists device settings that differ from the rig's own (wiring, serials, laser limit), because a profile
   may be older than a change on the rig.
-- Changing the profile closes the engine and starts it again; not possible during a recording. Delete moves the file
-  to `profiles/deleted`. `_acq.json` names the profile.
+- Changing the profile closes the engine and starts it again; not possible during a recording. `_acq.json` names the profile.
 
 ## Parts in windows of their own
 
@@ -944,8 +974,10 @@ at every start, so that no mouse is taken over from the last user.
   *Set origin* asks in this state whether this is the old origin (all places move with it) or a new one (the list begins again).
 - *Another setup*: ways are converted with the calibrations of both (`between`), images are scaled to its pixels (`rescaled`). So it has to be
   calibrated first. This assumes that no setup shows the tissue as a mirror image of the other. Power and gain are not taken over.
-- *Images*: a place is saved with the image on screen (its average), so Live has to run. Drawn ROIs are not saved with it; those of older files are
-  kept in the file and not shown.
+- *Images*: a place is saved with an image of its own (`placeimage.py`), so Live has to run. Not the one on screen: that is a running average, which shows the
+  place before for a while after a move. The frames are taken after the stage came to rest, at least a quarter of a second of them or as many as the
+  average has, and the stage has to be at the same place after the last one. The engine refuses images that were taken elsewhere.
+  Drawn ROIs are not saved with it; those of older files are kept in the file and not shown.
 
 *Whose mouse?* The folder says it: the user in whose folder there is one with this ID. Only for a new mouse pyRIS asks before it makes the folder,
 which also catches typing errors. The ID begins with the first and the fifth letter of the user name. One user with these initials: suggested. Several:
@@ -955,7 +987,10 @@ two users have a folder of the same mouse, it asks which one is meant.
 *Server and this computer.* Every save goes to `mouse_folder_local` first; a thread copies it to `mouse_folder`, the images before the file that names
 them. Nothing waits for the server, and a recording never does. If it does not answer, a line under the mouse ID says so and the files are copied later, also after a
 restart. Files that were not used for `mouse_folder_keep_days` (30) are deleted on this computer, but only if the server has them with the same content,
-and never those of the mouse that is open. `mouse_folder` itself is never made: a wrong path would look like an empty lab. Simulated devices use
+and never those of the mouse that is open. `mouse_folder` itself is never made: a wrong path would look like an empty lab. Until the folder on the server is
+known, rig2-2p and rig4-2p have a dummy: a relative path (`data/mice_dummy_server`), so a folder of pyRIS on this computer. That one is made, nothing is
+deleted from `mouse_folder_local` meanwhile, and a line under the mouse ID warns of it. With another `mouse_folder` everything in
+`mouse_folder_local` is copied again, to the new one. Simulated devices use
 `test_mouse_folder`. If another setup saves the same mouse meanwhile, that line says so; both files stay.
 
 *Lists of Iris.* A mouse without places of pyRIS, but with lists of the POI navigator in its folder, can start with the newest one. Only the absolute
@@ -1056,6 +1091,32 @@ recording does not start while a go-to is still under way, and a z series is ove
 
 **To check on the rig**: `rigs/rig2-2p/TODO.md`, `rigs/rig4-2p/TODO.md`.
 
+## Fiber photometry (engine/fiber/, gui/fiber/)
+
+From FiberQuest (KellerLabFMI/i-fiberquest, 591887d). `FiberEngine` is the widefield `Engine` and `FiberWindow` the widefield `MainWindow`, with one
+camera; only what is different is written there. What the user sees: [fiber.md](fiber.md).
+
+- **Fibers** are circles in sensor pixels (`traces.Roi`). The camera process computes their means with every frame (`tap.RoiTap`), so no frame is
+  left out for the screen. Messages carry the version of the fibers: values from before a change are dropped.
+- **Files:** `.tif`, `_config.h5`, `_aux.h5` exactly as FiberQuest wrote them, instead of `.wid`, because the lab's scripts for fiber
+  recordings read them and the fibers, trials and settings belong to the movie. Written by the recorder like the other formats
+  (`fiberfile.py`). One movie however long the recording is, no online compression.
+- **Protocols** (`protocol.py`: file, checks, order of the trials; `stimulation.py`: from trials to a `PulseTable` for the board) know nothing of the window.
+  A frame holds exposure, readout, laser pulse and margin; the pulse starts half a margin after the end of the readout. The mirrors go to
+  the fiber at the start of the pre time.
+- **Power** is set over USB before each trial. Without a confirmation in time the board blocks the laser line for the rest of the recording
+  (`stim_error`, also in the files); at most `board.buffer_s` passes until then.
+- **Fiber scan** (`scan.py`): the board steps the mirrors, one frame per point; the answer of each fiber is its brightness above the background.
+- **Frames started by the camera:** the engine sends the mirrors to a point, and takes the third frame after they arrived, because the first can have
+  begun before and the second is on its way. 925 points took 48 s with simulated devices. Protocols are refused (`FiberEngine.NO_PULSES`).
+
+## Cooling of the cameras (engine/camera.py, gui/cooling_panel.py)
+
+`Camera.cooling()` says what the camera has and can (`fans`, `range_c` or `setpoints_c`); what it does not answer is left out and not shown.
+`cool()` applies `fan_speed` and `temperature_c` of `cameras` when the camera is opened; a refusal is told and never stops a recording.
+The camera is only asked between runs: with PVCAM a question during an acquisition can end it. The temperature at the start of a fiber recording is in
+its `_config.h5`.
+
 ## Auxiliary recorder (engine/auxrec/, gui/auxrec/, drivers/analog_in/)
 
 Port of AuxRec (LabVIEW, `recorder2.vi`, revision 687). Georg's constraints, 2026-12-23: a running buffer so that 1 s before the shutter
@@ -1067,6 +1128,10 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
   driver reports an error, listening ends, and what was read before is saved. The display has its own copy.
 - **Trigger channel**: the window calls it "pyRIS start trigger in". Its name in the `.ach` file stays (`shutter`): the analysis programs of the
   lab look for the channel by that name.
+- **Channels**: `show` and `save` of each channel (Shreyas, 2026-12-24). All are sampled; the writer picks the columns to save, as they were
+  when the recording began, and the `.ach` file numbers only those. The trigger channel is always saved. `use_channels` changes them without a
+  restart: listening stops and starts again, and if the board refuses, the old channels are used again. Names come from `devices/signal-*.yaml`; others
+  are kept in `own_signals`. Playback in the VR controller needs its channels in the file.
 - **Cutting** (`splitter.py`) counts samples only, no clock of the computer. First sample: `rise - pre`, last one: `fall + post - 1`. If the signal
   rises again within `post`, both recordings get all their samples and overlap.
 - **Names** (`follower.py`): written as `aux_<date>_<time>.lvd` and renamed at the end; never over an existing file. The n-th rise of a
@@ -1080,6 +1145,26 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
 - **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `rigs/rig4-aux/TODO.md`.
+
+## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
+
+Lights in turn through one fibre, one detector: the 405 and 561 nm lasers of rig1-wf-optostim. Fibre photometry with a camera (rig8-fiber) is another engine.
+
+- **It is the auxiliary recorder plus lights.** `PhotometryEngine` extends `AuxRecEngine`, so buffer, start trigger, stack ID and files are the same code. New are
+  `lights.py` (board and lasers), `pattern.py` (one round), `demultiplex.py` (one trace for each light) and the driver kind `modulation`.
+- **Timing**: the board repeats one round from its own memory: each light on, then a dark gap. The defaults, 10 and 5 ms, are a start value: the
+  lab's timing was not found.
+- **Separating** goes by the recorded copies of the light signals, as in the lab until now (`Laser405`, `Laser561`), not by the pattern. So the boards
+  of the outputs and the inputs need no common clock, and a recording of LabVIEW can be separated as well (`from_file`). The value of a pulse is the
+  mean of the detector without the first `settle_ms` and the last sample, minus the mean of the dark gap before it. Samples with two lights on are not used.
+- **Shutter**: a light that a shutter switches has `shutter_open_ms` and `shutter_close_ms`. They are left out at the start of its pulses and of every gap, and the
+  shortest times allowed grow with them. A device that is switched by a shutter (`cobolt-561`) is refused without them.
+- **Files**: `.lvd` and `.ach` as before, with `pyris.photometry.` lines (timing, lights, power); new is `<name>_photometry.csv`, one line for each pulse.
+- **ΔF/F in the window**: the trace divided by the straight-line fit of the control light to it over the time shown, baseline 1. Only for looking, not saved.
+- **Lights** go on only by the button and stay on between recordings, so that the seconds before a trigger have light too. They go off with Lights off, Stop
+  listening, any error of the board, closing, and if the copy of a light shows no pulse for 2 s. If switching off is not confirmed, it says so.
+- **Power** of a laser with a `device` is set over its own port, refused above the lower limit of setup and device. Its emission is off while the lights are off.
+- Not run on a real board: `rigs/rig1-wf-optostim-photometry/TODO.md`.
 
 ## VR controller (engine/vrcontrol/, gui/vrcontrol/, drivers/ball/, drivers/analog_out/)
 
