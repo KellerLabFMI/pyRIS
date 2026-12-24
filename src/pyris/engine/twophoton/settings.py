@@ -258,9 +258,11 @@ TWOPHOTON: dict = {
     },
     "stack3d": {  # Playback, z series in 3D (gui/twophoton/stack_window.py, experimental)
         "network": "",  # .onnx file of a network that was trained in DeepD3: tools/deepd3/export_model.py
-        "network_um": 0.0,  # size of a pixel in its training; 0: any
+        "network_um": [0.0, 0.0],  # x, y of a pixel in its training; 0: it gets the images as they were recorded
         "dendrite": 0.7, "spine_peak": 0.8,  # probabilities, see spines.Settings
         "frames_in_line": True, "depths_in_line": False,  # moved onto each other before
+        "sharpen": True,  # with the PSF of the recording or of the setup, if one was measured (sharpen.py)
+        "sharp_network": False,  # the network sees the sharpened images: only for one that was trained with such
     },
     "storage": {
         "limit_file": True,  # off: a recording is one file, however long it is

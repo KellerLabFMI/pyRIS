@@ -1,7 +1,7 @@
 """Dendrites and spines in the images of a z series, with a network that was trained in DeepD3 (Fernholz et al., PLoS Comput. Biol. 2024).
 
   1. `Network`: a DeepD3 network in an .onnx file (made by tools/deepd3/export_model.py) gives two probabilities for each pixel of a plane:
-     dendrite and spine. The planes are brought to the size of a pixel with which it was trained, and given to it in tiles of 128 pixels
+     dendrite and spine. The planes are brought to the pixels with which it was trained (or left as they are), and given to it in tiles of 128 pixels
      whose darkest and brightest value become -1 and 1, as DeepD3 does it.
   2. `find`: everything in three dimensions and in µm. Dendrites are what is connected and large enough. A spine is a part of the spine
      probability with a peak; two peaks that touch are two spines, divided halfway. Spines without a dendrite nearby are left out.
@@ -71,9 +71,10 @@ class Network:
         self.outputs = [outputs[1 - spine], outputs[spine]]  # dendrites, spines
         about = self.session.get_modelmeta().custom_metadata_map
         try:
-            self.um_per_px = float(about.get("um_per_px") or 0)  # of its training; 0: it does not say, or was trained with several
+            um = [float(v) for v in (about.get("um_per_px") or "0").split()]
         except ValueError:
-            self.um_per_px = 0.0
+            um = [0.0]
+        self.um_per_px = (um[0], um[-1])  # x, y of its training; 0: it does not say, or takes the images as they were recorded
 
     def planes(self, images: np.ndarray, step=lambda done, of: None):
         """images [depth, line, pixel], already at the right size of a pixel. Gives (dendrite, spine) of each plane as 0 to 255.
@@ -110,15 +111,15 @@ class Network:
             yield tuple(np.round(255 * np.clip(p / total, 0, 1)).astype(np.uint8)[:h, :w] for p in out)
 
 
-def resampled(images: np.ndarray, size_um, to_um: float) -> tuple[np.ndarray, tuple]:
-    """The planes with square pixels of to_um, and the new size of a voxel (z as it was)."""
+def resampled(images: np.ndarray, size_um, to_um) -> tuple[np.ndarray, tuple]:
+    """The planes with pixels of to_um (y, x), and the new size of a voxel (z as it was)."""
     dz, dy, dx = size_um
-    h, w = (max(16, int(round(n * d / to_um))) for n, d in zip(images.shape[1:], (dy, dx)))
+    h, w = (max(16, int(round(n * d / to))) for n, d, to in zip(images.shape[1:], (dy, dx), to_um))
     if len(images) * h * w > MAX_VOXELS:
-        raise ValueError(f"The network needs pixels of {to_um:g} µm; for this field that is too much. Choose a region.")
+        raise ValueError(f"The network needs pixels of {to_um[1]:g} x {to_um[0]:g} µm; for this field that is too much. Choose a region.")
     out = np.empty((len(images), h, w), np.float32)
-    blur = [max(0.0, 0.4 * (to_um / d - 1)) for d in (dy, dx)]  # several pixels become one: their mean, not one of them
-    y, x = ((np.arange(n) + 0.5) * to_um / d - 0.5 for n, d in zip((h, w), (dy, dx)))
+    blur = [max(0.0, 0.4 * (to / d - 1)) for d, to in zip((dy, dx), to_um)]  # several pixels become one: their mean, not one of them
+    y, x = ((np.arange(n) + 0.5) * to / d - 0.5 for n, d, to in zip((h, w), (dy, dx), to_um))
     for k, image in enumerate(images):
         if max(blur) > 0:
             image = ndimage.gaussian_filter(image, blur, mode="nearest")

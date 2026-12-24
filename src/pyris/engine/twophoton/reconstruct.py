@@ -3,7 +3,8 @@
 Everything is calculated in a process at low priority, which holds back while `waits()` is true: as long as anything is recorded, raw data
 come first. The process keeps what it has in a temporary folder, so that other thresholds do not need the network again:
 
-  read     one image per depth, and the volume for the view
+  read     one image per depth
+  view     these, sharpened with the PSF if it is given, and the volume for the view
   network  the two probabilities of every voxel
   find     dendrites, spines and their measures, and the surfaces for the view
 
@@ -22,10 +23,10 @@ from pathlib import Path
 
 import numpy as np
 
-from . import render, spines, zstack
+from . import render, sharpen, spines, zstack
 
-STEPS = ("read", "network", "find")
-WORDS = {"read": "Reading the images", "network": "Looking for dendrites and spines", "find": "Putting them together in 3D"}
+STEPS = ("read", "view", "network", "find")
+WORDS = {"read": "Reading the images", "view": "Preparing the view", "network": "Looking for dendrites and spines", "find": "Putting them together in 3D"}
 
 
 @dataclass(frozen=True)
@@ -38,16 +39,28 @@ class Plan:
     region: tuple | None = None  # x0, y0, x1, y1 in pixels of the image
     frames_in_line: bool = True
     depths_in_line: bool = False
+    psf_um: tuple = (0.0, 0.0, 0.0)  # its widths (FWHM) in z, y, x; 0: not sharpened
+    psf_name: str = ""  # which measurement
+    sharp_network: bool = False  # the network sees the sharpened images
     network: str = ""
-    network_um: float = 0.0  # size of a pixel in its training; 0: any, the pixels stay as they are
+    network_um: tuple = (0.0, 0.0)  # x, y of a pixel in its training; 0: the pixels stay as they were recorded
     settings: spines.Settings = field(default_factory=spines.Settings)
 
     def same_images(self, other) -> bool:
         return other is not None and all(getattr(self, k) == getattr(other, k) for k in (
             "movie", "layout", "layer", "stack", "region", "frames_in_line", "depths_in_line"))
 
+    @property
+    def sharpened(self) -> bool:
+        return max(self.psf_um) > 0
+
+    def same_view(self, other) -> bool:
+        return self.same_images(other) and self.psf_um == other.psf_um
+
     def same_network(self, other) -> bool:
-        return self.same_images(other) and (self.network, self.network_um) == (other.network, other.network_um)
+        def seen(plan):
+            return plan.network, plan.network_um, plan.psf_um if plan.sharp_network and plan.sharpened else None
+        return self.same_images(other) and seen(self) == seen(other)
 
 
 def replace_settings(plan: Plan, **changed) -> Plan:
@@ -78,6 +91,9 @@ def _work(plan: Plan, steps: tuple, folder: str, say, hold) -> None:
         if "read" in steps:
             _read(plan, folder, waiting("read"))
             say.put(("ready", "read", None))
+        if "view" in steps:
+            _view(plan, folder, waiting("view"))
+            say.put(("ready", "view", None))
         if "network" in steps:
             _ask_network(plan, folder, waiting("network"))
         if "find" in steps:
@@ -92,25 +108,40 @@ def _read(plan: Plan, folder: Path, step) -> None:
     movie = open_movie(plan.movie, plan.layer, plan.records or None)
     s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, plan.depths_in_line, step=step)
     np.savez(folder / "images.npz", images=s.images, z_um=s.z_um, size_um=s.size_um, left_out=s.left_out)
-    scene = render.make_scene(s.images, s.size_um)
+
+
+def _view(plan: Plan, folder: Path, step) -> None:
+    with np.load(folder / "images.npz") as f:
+        images, size = f["images"], tuple(f["size_um"])
+    (folder / "sharp.npz").unlink(missing_ok=True)
+    if plan.sharpened:
+        images, rounds = sharpen.sharpen(images, size, plan.psf_um, step=step)
+        np.savez(folder / "sharp.npz", images=images, rounds=rounds)
+    scene = render.make_scene(images, size)
     np.savez(folder / "scene.npz", cube_um=scene.cube_um, extent_um=scene.extent_um, points=scene.points, values=scene.values)
 
 
 def _ask_network(plan: Plan, folder: Path, step) -> None:
     network = spines.Network(plan.network)
     with np.load(folder / "images.npz") as f:
-        images, size = f["images"], tuple(f["size_um"])
-    images, size = spines.resampled(images, size, plan.network_um or min(size[1:]))
+        plain, size = f["images"], tuple(f["size_um"])
+    um = tuple(to or own for to, own in zip(reversed(plan.network_um), size[1:]))
+    images = None
+    if plan.sharp_network and plan.sharpened:
+        with np.load(folder / "sharp.npz") as f:
+            images, _ = spines.resampled(f["images"], size, um)
+    plain, size = spines.resampled(plain, size, um)
+    images = plain if images is None else images
     out = [np.empty(images.shape, np.uint8) for _ in range(2)]
     for k, planes in enumerate(network.planes(images, step)):
         for a, p in zip(out, planes):
             a[k] = p
-    np.savez(folder / "network.npz", images=images, size_um=size, dendrite=out[0], spine=out[1])
+    np.savez(folder / "network.npz", images=images, plain=plain, size_um=size, dendrite=out[0], spine=out[1])
 
 
 def _find(plan: Plan, folder: Path, step) -> dict:
     with np.load(folder / "network.npz") as f:
-        images, size, dendrite, spine = f["images"], tuple(f["size_um"]), f["dendrite"], f["spine"]
+        images, size, dendrite, spine = f["plain"], tuple(f["size_um"]), f["dendrite"], f["spine"]
     with np.load(folder / "images.npz") as f:
         z_um = f["z_um"]
     found = spines.find(dendrite, spine, images, size, z_um, plan.settings, step)
@@ -154,12 +185,14 @@ class Reconstruction:
             self._folder = Path(tempfile.mkdtemp(prefix="pyris_3d_"))
         if not plan.same_images(self.plan):
             self._has.clear()
-        elif not plan.same_network(self.plan):
+        if not plan.same_view(self.plan):
+            self._has.discard("view")
+        if not plan.same_network(self.plan):
             self._has.discard("network")
-        steps = tuple(k for k in STEPS[:3 if find else 1] if k == "find" or k not in self._has)
+        steps = tuple(k for k in STEPS[:4 if find else 2] if k == "find" or k not in self._has)
         self._has.discard("find")
         self.result, self.error, self.plan = None, "", plan
-        self.scene_number += "read" not in steps
+        self.scene_number += "view" not in steps
         if not steps:
             return
         ctx = mp.get_context("spawn")
@@ -188,7 +221,7 @@ class Reconstruction:
             elif kind == "ready":
                 self._has.add(step)
                 self.result = what if step == "find" else self.result
-                self.scene_number += 1
+                self.scene_number += step != "read"
             else:
                 self.error = what or ""
                 self._end()
@@ -235,7 +268,7 @@ def load_scene(folder: Path, surfaces: bool) -> render.Scene:
 
 
 def save(folder: Path, to: Path, plan: Plan, result: dict | None) -> Path:
-    """Writes stack.tif, and if spines were looked for: the stack at the pixel size of the network, masks as DeepD3 needs them for more
+    """Writes stack.tif, stack_sharpened.tif if there is one, and if spines were looked for: the stack at the pixel size of the network, masks as DeepD3 needs them for more
     training, the numbers of the spines, and the tables. Gives the folder, a new one each time."""
     for k in range(1, 1000):
         out = to if k == 1 else to.with_name(f"{to.name}_{k}")
@@ -246,8 +279,13 @@ def save(folder: Path, to: Path, plan: Plan, result: dict | None) -> Path:
             continue
     with np.load(folder / "images.npz") as f:
         spines.save_tif(out / "stack.tif", f["images"].astype(np.float32), f["size_um"])
-        z_um = [round(float(v), 3) for v in f["z_um"]]
-    about = {"made_by": "pyRIS, experimental 3D reconstruction", "recording": Path(plan.movie).name, "z_um": z_um, **asdict(plan)}
+        z_um, size = [round(float(v), 3) for v in f["z_um"]], f["size_um"]
+    rounds = None
+    if plan.sharpened:
+        with np.load(folder / "sharp.npz") as f:
+            spines.save_tif(out / "stack_sharpened.tif", f["images"].astype(np.float32), size)
+            rounds = int(f["rounds"])
+    about = {"made_by": "pyRIS, experimental 3D reconstruction", "recording": Path(plan.movie).name, "z_um": z_um, "sharpened_rounds": rounds, **asdict(plan)}
     about["movie"], about["network"] = Path(plan.movie).name, Path(plan.network).name
     about.pop("records")
     if result is not None:

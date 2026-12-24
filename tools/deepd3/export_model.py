@@ -4,8 +4,9 @@ On the computer with DeepD3, in its environment, with the packages tf2onnx, onnx
 
     python export_model.py DeepD3_lab.h5 --um-per-px 0.094  [--out DeepD3_lab.onnx]
 
---um-per-px: the size of a pixel (µm) with which it was trained, "target_resolution" of its training. 0 for a network that was trained with
-several sizes. pyRIS brings the images to this size, so a wrong number gives a bad result. The program says how far the results of
+--um-per-px: the size of a pixel (µm) with which it was trained, "target_resolution" of its training; two numbers, x and y, if its pixels were
+not square. 0 for a network that gets the images as they were recorded, whatever their pixels. Otherwise pyRIS brings the images to this
+size, so a wrong number gives a bad result. The program says how far the results of
 the new file are from those of Keras. The .h5 file is not changed.
 """
 
@@ -23,11 +24,11 @@ import tf2onnx
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("model", type=Path)
-    p.add_argument("--um-per-px", type=float, required=True)
+    p.add_argument("--um-per-px", type=float, nargs="+", required=True, metavar="UM")
     p.add_argument("--out", type=Path)
     a = p.parse_args()
-    if a.um_per_px < 0:
-        p.error("--um-per-px cannot be negative")
+    if len(a.um_per_px) > 2 or min(a.um_per_px) < 0:
+        p.error("--um-per-px is one number, or two (x y), and not negative")
     out = a.out or a.model.with_suffix(".onnx")
     if out.exists():
         p.error(f"{out} is there already")
@@ -52,7 +53,7 @@ def main() -> int:
         got = inside(image, training=False)
         return {"dendrites": got[order[0]], "spines": got[order[1]]}
     made, _ = tf2onnx.convert.from_function(both, input_signature=both.input_signature, opset=15)
-    onnx.helper.set_model_props(made, {"made_by": "pyRIS tools/deepd3", "um_per_px": f"{a.um_per_px:g}", "trained_as": a.model.name})
+    onnx.helper.set_model_props(made, {"made_by": "pyRIS tools/deepd3", "um_per_px": " ".join(f"{v:g}" for v in a.um_per_px), "trained_as": a.model.name})
     onnx.checker.check_model(made)
     onnx.save(made, str(out))
 

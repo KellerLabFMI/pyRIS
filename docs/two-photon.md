@@ -205,10 +205,25 @@ Playback shows the button **3D (experimental)** above the images when the open r
    network needs is too much.
 3. **Dendrites and spines:** choose a network that was trained in DeepD3 (see below) and press *Find dendrites and spines*. Click a spine, or its
    row in the table, to see which one it is. Other probabilities can be tried without waiting for the network again.
-4. **Save results** writes a new folder `<recording>_<channel>_3d` beside the other records of the recording: `stack.tif`, the tables `spines.csv` and
+4. **Save results** writes a new folder `<recording>_<channel>_3d` beside the other records of the recording: `stack.tif` (never sharpened),
+   `stack_sharpened.tif` if the PSF was used, the tables `spines.csv` and
    `dendrites.csv` (spines per µm), and `training_*.tif`: images and masks that can be corrected and used for more training in DeepD3.
 
 Recordings are only read. **While anything is recorded, the calculation waits** and goes on afterwards.
+
+### Sharpening with the PSF
+
+If the [PSF](#psf) of the setup was measured, the images are sharpened with it (Richardson-Lucy deconvolution) before they are shown. *PSF* offers the
+measurement that the recording names in its `_acq.json`, then those of this setup, or widths that you enter; *Not sharpened* shows the plain images.
+
+- The fitted widths in x, y and z are used, as a Gaussian. It is repeated until the result, blurred again, fits the images to within their noise: a dim
+  recording is sharpened less.
+- Voxels have to be at most 0.6 times as large as the PSF: for a PSF of 3.5 µm in z, depths at most 2.1 µm apart; for 0.55 µm in the plane, pixels of
+  at most 0.33 µm, so zoomed in. The window says along which axis nothing is done.
+- **The network sees the plain images** unless *Also for the network* is ticked. With made-up dendrites and a small network that was not trained for it,
+  more real spines were found in sharpened images, but also more that were none.
+- Do not measure brightness in sharpened images. That of the spines in the table always comes from the plain ones.
+- In tissue the PSF is wider than that of beads on a slide: then some blur stays. Widths that are too large do harm: they make structures that are not there.
 
 **What to be careful about**
 
@@ -222,8 +237,8 @@ Recordings are only read. **While anything is recorded, the calculation waits** 
 pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et al., PLoS Comput. Biol. 2024) without TensorFlow, from an `.onnx` file:
 
 1. On the computer with DeepD3, in its environment: `pip install tf2onnx onnx onnxruntime`.
-2. `python tools/deepd3/export_model.py DeepD3_lab.h5 --um-per-px 0.094`, with the size of a pixel of the training (0 if it was trained with
-   several). The tool compares the new file with the network.
+2. `python tools/deepd3/export_model.py DeepD3_lab.h5 --um-per-px 0.094`, with the size of a pixel of the training (x and y if they
+   differ; 0 if the network gets the images as they were recorded, as calliope does it). The tool compares the new file with the network.
 3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
 
 A network that was trained further is exported in the same way and takes the place of the old one.

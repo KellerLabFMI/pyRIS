@@ -13,7 +13,7 @@ from scipy import ndimage
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pyris.engine.playback import open_movie
-from pyris.engine.twophoton import reconstruct, render, spines, zstack
+from pyris.engine.twophoton import reconstruct, render, sharpen, spines, zstack
 from pyris.engine.twophoton.binfile import BinWriter, write_ini
 
 SIZE = (1.0, 0.1, 0.1)
@@ -167,13 +167,51 @@ def test_what_is_no_spine_is_left_out():
 def test_pixels_of_another_size():
     rng = np.random.default_rng(0)
     a = ndimage.gaussian_filter(rng.random((2, 80, 120)), (0, 4, 4)).astype(np.float32)
-    same, size = spines.resampled(a, (1, 0.2, 0.2), 0.2)
+    same, size = spines.resampled(a, (1, 0.2, 0.2), (0.2, 0.2))
     assert np.allclose(same, a, atol=1e-6) and np.allclose(size, (1, 0.2, 0.2))
-    b, size = spines.resampled(a, (1, 0.2, 0.1), 0.1)
+    b, size = spines.resampled(a, (1, 0.2, 0.1), (0.1, 0.1))
     assert b.shape == (2, 160, 120) and np.allclose(size, (1, 0.1, 0.1))
     assert np.allclose(b.reshape(2, 80, 2, 120).mean(2)[:, 1:-1], a[:, 1:-1], atol=0.01)
+    c, size = spines.resampled(a, (2, 0.2, 0.1), (0.4, 0.1))  # not square, as some networks were trained
+    assert c.shape == (2, 40, 120) and np.allclose(size, (2, 0.4, 0.1))
     with pytest.raises(ValueError, match="Choose a region"):
-        spines.resampled(np.zeros((60, 400, 750), np.float32), (1, 0.75, 0.5), 0.05)
+        spines.resampled(np.zeros((60, 400, 750), np.float32), (1, 0.75, 0.5), (0.05, 0.05))
+
+
+# ---------------------------------------------------------------------- the PSF
+def blurred(fwhm, photons=60):
+    """(what is there, its noisy image with an offset of 100): two dots 0.8 µm apart, one 4 µm below another, and a bar."""
+    truth = np.zeros((20, 80, 100), np.float32)
+    truth[8, 20, (20, 28)] = 40
+    truth[(5, 11), 20, 60] = 40
+    truth[8, 55:58, 15:85] = 1
+    image = ndimage.gaussian_filter(truth, [w / sharpen.FWHM / d for w, d in zip(fwhm, SIZE)])
+    rng = np.random.default_rng(3)
+    return truth, (rng.poisson(image / image.max() * photons + 2) * 10.0 + 100).astype(np.float32)
+
+
+def test_sharpened_images_are_nearer_to_what_was_there():
+    fwhm = (3.0, 0.6, 0.6)
+    truth, seen = blurred(fwhm)
+    best = ndimage.gaussian_filter(truth, (0.5, 1, 1)).ravel()
+    sharp, rounds = sharpen.sharpen(seen, SIZE, fwhm)
+    before, after = (np.corrcoef(a.ravel(), best)[0, 1] for a in (seen, sharp))
+    assert after > before + 0.1 and 2 <= rounds <= sharpen.MOST, (before, after, rounds)
+    assert np.isfinite(sharp).all() and abs(sharp.mean() / seen.mean() - 1) < 0.01  # no light is made or lost
+    dip = [a[5:12, 20, 60] - np.median(a) for a in (seen, sharp)]
+    assert dip[1][3] / dip[1].max() < dip[0][3] / dip[0].max() - 0.1  # the two dots above each other come apart
+    assert sharpen.sharpen(seen, SIZE, fwhm, 3)[1] == 3
+
+
+def test_the_noise_is_measured_and_large_voxels_are_not_sharpened():
+    noise = np.random.default_rng(0).normal(100, 5, (6, 60, 60)).astype(np.float32)
+    assert abs(sharpen.noise_of(noise) - 25) < 2
+    assert sharpen.axes((5.0, 0.1, 0.1), (3.5, 0.6, 0.55)) == (False, True, True) and sharpen.axes((1, 0.4, 0.1), (2, 0.6, 0)) == (True, False, False)
+    with pytest.raises(ValueError, match="too large for the PSF"):
+        sharpen.sharpen(noise, (5, 0.75, 0.75), (3.5, 0.6, 0.55))
+    _, seen = blurred((3.0, 0.6, 0.6))
+    flat = sharpen.sharpen(seen, (5, 0.1, 0.1), (3.0, 0.6, 0.6), 5)[0]  # only in the plane: depths do not mix
+    assert np.allclose(flat[:3], sharpen.sharpen(seen, (5, 0.1, 0.1), (0, 0.6, 0.6), 5)[0][:3])
 
 
 # ---------------------------------------------------------------------- the view
@@ -213,7 +251,7 @@ def test_the_surface_in_front_hides_the_other_and_a_click_finds_the_spine():
 # ---------------------------------------------------------------------- the process
 def plan_for(path, **other):
     movie = open_movie(path)
-    return reconstruct.Plan(str(path), "", zstack.layout_of(movie), network=str(NETWORK), network_um=0.1, **other)
+    return reconstruct.Plan(str(path), "", zstack.layout_of(movie), network=str(NETWORK), network_um=(0.1, 0.1), **other)
 
 
 def until(job, done, seconds=90):
@@ -267,6 +305,38 @@ def test_from_the_file_to_the_tables(tmp_path):
     assert not folder.exists() and job._process is None
 
 
+def test_the_job_sharpens_and_keeps_the_plain_images(tmp_path):
+    pytest.importorskip("onnxruntime")
+    path, _ = recording(tmp_path / "data")
+    job, plan = reconstruct.Reconstruction(), plan_for(path)
+
+    def run(plan, find=True):
+        job.start(plan, find)
+        until(job, lambda: job.state == "idle")
+        assert job.error == ""
+        return {k: (job.folder / f"{k}.npz").stat().st_mtime_ns for k in ("images", "scene", "network") if (job.folder / f"{k}.npz").exists()}
+    try:
+        first = run(plan)
+        sharp = reconstruct.replace(plan, psf_um=(2.0, 0.35, 0.35), psf_name="20261224_100000")
+        second = run(sharp)
+        assert second["images"] == first["images"] and second["network"] == first["network"] and second["scene"] != first["scene"]
+        plain = [s.brightness for s in job.result["spines"]]
+        third = run(reconstruct.replace(sharp, sharp_network=True))
+        assert third["scene"] == second["scene"] and third["network"] != second["network"] and plain
+        import json
+
+        import tifffile
+        out = reconstruct.save(job.folder, tmp_path / "out", job.plan, job.result)
+        a, b, c = (tifffile.imread(out / f"{k}.tif") for k in ("stack", "stack_sharpened", "training_stack"))
+        assert a.shape == b.shape and b.max() > 1.2 * a.max() and np.allclose(b, c, rtol=1e-3)
+        about = json.loads((out / "about.json").read_text())
+        assert about["psf_name"] == "20261224_100000" and about["psf_um"] == [2.0, 0.35, 0.35] and about["sharpened_rounds"] > 0
+        run(plan, False)
+        assert not (job.folder / "sharp.npz").exists()
+    finally:
+        job.close()
+
+
 def test_errors_are_said_and_stop_ends_the_process(tmp_path):
     path, _ = recording(tmp_path, frames=1)
     job = reconstruct.Reconstruction()
@@ -288,12 +358,19 @@ def test_the_window_in_playback(tmp_path):
     from PySide6 import QtCore, QtTest, QtWidgets
 
     from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.engine.twophoton.psf import LOG
     from pyris.gui.playback_page import PlaybackPage
     from test_twophoton_engine import make
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     path, places = recording(tmp_path / "data")
     e = TwoPhotonEngine(make(tmp_path))
     e.cfg["stack3d"]["network"] = str(NETWORK)
+    e.cfg["psf"]["folder"] = str(tmp_path / "psf")
+    for day, fwhm, usable in (("20", [0.35, 0.4, 2.0], True), ("21", None, False)):
+        name = f"202001{day}_100000"
+        (e.psf.log.folder / name).mkdir(parents=True)
+        e.psf.log.save({**dict.fromkeys(LOG), "id": name, "measured": f"2020-01-{day} 10:00:00", "rig": e.psf.log.rig, "usable": usable, "fwhm_um": fwhm,
+                        "wavelength_nm": 920.0, "beads": [], "um_per_px": [0.1, 0.1], "simulated": ["stage"]})
 
     def pump(done, seconds=90):
         end = time.time() + seconds
@@ -311,9 +388,18 @@ def test_the_window_in_playback(tmp_path):
         assert page.stack_btn.isVisible()
         page.stack_btn.click()
         w = page.stack_window
-        pump(lambda: w.view._image is not None and w.network_um.value() > 0)
-        assert w.network_um.value() == pytest.approx(0.1) and not w.frames.isEnabled() and w.frames.value() == 6
+        pump(lambda: w.view._image is not None and w.network_um[0].value() > 0)
+        assert [x.value() for x in w.network_um] == [0.1, 0.1] and not w.frames.isEnabled() and w.frames.value() == 6
         assert not w.show_parts["spines"].isEnabled() and not w.table.isVisible()
+        assert w.psf.count() == 3 and [x.value() for x in w.psf_um] == [0.35, 0.4, 2.0] and not w.psf_um[0].isEnabled()
+        assert w.job.plan.psf_um == (2.0, 0.4, 0.35) and w.job.plan.psf_name == "20200120_100000" and not w.job.plan.sharp_network
+        w.step.setValue(5.0)
+        assert "Not in z" in w.psf_words.text() and "simulated" in w.psf_words.text()
+        w.step.setValue(1.0)
+        w.psf.setCurrentIndex(2)
+        assert w.psf_um[2].isEnabled() and w._psf_plan()[1] == "entered"
+        w.psf.setCurrentIndex(0)
+        assert w._psf_plan() == ((0.0, 0.0, 0.0), "") and not w.sharp_network.isEnabled()
         first = w.view._data.copy()
         QtTest.QTest.mousePress(w.view, QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(100, 100))
         w.view.mouseMoveEvent(SimpleNamespace(position=lambda: QtCore.QPointF(180, 140), buttons=lambda: QtCore.Qt.MouseButton.LeftButton))

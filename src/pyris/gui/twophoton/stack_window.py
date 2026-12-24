@@ -7,6 +7,7 @@ while anything is recorded.
 from __future__ import annotations
 
 import threading
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +17,8 @@ from labstyle import SIZE, icon
 
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
-from ...engine.twophoton import reconstruct, render, spines, zstack
+from ...engine.twophoton import reconstruct, render, sharpen, spines, zstack
+from ...engine.twophoton.psf import SAME_NM
 from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
@@ -201,6 +203,7 @@ class StackWindow(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 4, 0)
         lay.setSpacing(SIZE["gap"])
         lay.addWidget(self._build_images())
+        lay.addWidget(self._build_psf())
         lay.addWidget(self._build_network())
         lay.addStretch(1)
         scroll = QtWidgets.QScrollArea()
@@ -269,6 +272,8 @@ class StackWindow(QtWidgets.QWidget):
         self.step = self._spin(0, 1000, 3, 0.5, " µm", "From one depth to the next")
         um = "Size of a pixel. That of the setup may be an estimate: volumes and lengths can only be as right as this"
         self.um_x, self.um_y = (self._spin(0, 100, 4, 0.01, " µm", um) for _ in range(2))
+        for w in (self.step, self.um_x, self.um_y):
+            w.valueChanged.connect(lambda _v: self._say_psf())
         form.addRow("Channel", self.channel)
         form.addRow("Stack", self.stack)
         form.addRow("Region", self.region)
@@ -286,6 +291,26 @@ class StackWindow(QtWidgets.QWidget):
         form.addRow(self.show_btn)
         return p
 
+    def _build_psf(self):
+        p = theme.Panel("Sharpen with the PSF")
+        form = theme.body_layout(p, QtWidgets.QFormLayout)
+        self.psf = QtWidgets.QComboBox()
+        self.psf.setToolTip("Deconvolution with the point spread function that was measured with beads (page PSF). The recording itself is not changed")
+        self.psf.activated.connect(lambda _k: self.cfg.__setitem__("sharpen", self.psf.currentData() is not None))
+        self.psf.currentIndexChanged.connect(self._psf_chosen)
+        form.addRow("PSF", self.psf)
+        self.psf_um = [self._spin(0, 50, 2, 0.05, " µm", "Full width of the PSF at half of its height, without the size of the beads. A value that is too "
+                                  "large makes structures that are not there") for _ in range(3)]
+        for w in self.psf_um:
+            w.valueChanged.connect(self._say_psf)
+        form.addRow(theme.side_by_side(*(theme.form_field(f"Width {k}", w) for k, w in zip("xyz", self.psf_um))))
+        self.sharp_network = self._tick_box("Also for the network", "sharp_network", "Dendrites and spines are looked for in the sharpened images. Only for a network "
+                                            "that was trained with such images; others can take the changed noise for spines")
+        form.addRow(self.sharp_network)
+        self.psf_words = theme.label("", wrap=True)
+        form.addRow(self.psf_words)
+        return p
+
     def _build_network(self):
         p = theme.Panel("Dendrites and spines")
         form = theme.body_layout(p, QtWidgets.QFormLayout)
@@ -296,11 +321,13 @@ class StackWindow(QtWidgets.QWidget):
         form.addRow("Network", theme.folder_row(self.network, self._choose_network))
         self.network.browse.setToolTip("Choose the network. tools/deepd3/export_model.py makes the file from a network of DeepD3 (.h5)")
         self.network.browse.setAccessibleName("Choose the network")
-        self.network_um = self._spin(0, 10, 4, 0.01, " µm", "With which the network was trained; the images are brought to it. It comes with the "
-                                     "file if it was entered there. For a network that was trained with several sizes leave it empty.", "any")
-        self.network_um.setValue(float(self.cfg["network_um"]))
-        self.network_um.valueChanged.connect(lambda v: self.cfg.__setitem__("network_um", v))
-        form.addRow("Pixel of its training", self.network_um)
+        self.network_um = [self._spin(0, 10, 4, 0.01, " µm", "With which the network was trained; the images are brought to it. It comes with the file if it was "
+                                      "entered there. As recorded: the network gets the images as they are, as calliope gives them to DeepD3.", "as recorded")
+                           for _ in "xy"]
+        for w, v in zip(self.network_um, self.cfg["network_um"]):
+            w.setValue(float(v))
+            w.valueChanged.connect(lambda _v: self.cfg.__setitem__("network_um", [w.value() for w in self.network_um]))
+        form.addRow(theme.side_by_side(*(theme.form_field(f"Its pixel {k}", w) for k, w in zip("xy", self.network_um))))
         self.limits = {}
         for key, words, tip in (("dendrite", "Dendrites from probability", "Lower: more and thicker dendrites"),
                                 ("spine_peak", "Spines from probability", "Of the brightest point of a spine. Lower: more spines, and more that are none")):
@@ -376,6 +403,8 @@ class StackWindow(QtWidgets.QWidget):
             self.channel.blockSignals(False)
             self._channel_chosen()
             self._drawn = None
+        if new:
+            self._fill_psf()
         self._fill_regions()
         if new:
             self._network_chosen()
@@ -402,6 +431,7 @@ class StackWindow(QtWidgets.QWidget):
         self.step.setValue(lay.step_um)
         for w, v in zip((self.um_x, self.um_y), lay.um_per_px):
             w.setValue(v)
+        self._say_psf()
 
     def _fill_regions(self):
         """The ROIs that are drawn in Playback just now, as long as it shows the same recording."""
@@ -423,6 +453,70 @@ class StackWindow(QtWidgets.QWidget):
         if min(self.um_x.value(), self.um_y.value(), self.step.value()) <= 0:
             return "This file does not say its scale. Enter the size of a pixel and the step in z."
         return ""
+
+    # ------------------------------------------------------------------ the PSF
+    def _fill_psf(self):
+        """The one that the recording names, then those of this setup, the one before the recording first."""
+        meta, log = self._rec.meta, getattr(getattr(self.engine, "psf", None), "log", None)
+        own = meta.get("psf") or None
+        at = str(meta.get("started") or datetime.fromtimestamp(self._rec.movies[0].path.stat().st_mtime))
+        usable = [d for d in log.entries if d["usable"] and d["fwhm_um"]] if log is not None else []
+        usable.sort(key=lambda d: d["measured"] > at)  # the newest first, those after the recording at the end
+        nm = self._recorded_nm()
+        usable.sort(key=lambda d: bool(nm and d["wavelength_nm"]) and abs(d["wavelength_nm"] - nm) > SAME_NM)
+        self.psf.blockSignals(True)
+        self.psf.clear()
+        self.psf.addItem("Not sharpened", None)
+        if own and own.get("fwhm_um"):
+            self.psf.addItem(f"Of this recording, {own['measured'][:10]}", own)
+        for d in usable:
+            if not own or d["id"] != own.get("id"):
+                self.psf.addItem(f"{d['measured'][:16]}, {d['wavelength_nm']:.0f} nm" if d["wavelength_nm"] else d["measured"][:16], d)
+        self.psf.addItem("Enter the widths", {})
+        self.psf.setCurrentIndex(1 if self.cfg["sharpen"] and self.psf.count() > 2 else 0)
+        self.psf.blockSignals(False)
+        self._psf_chosen()
+
+    def _recorded_nm(self):
+        return ((self._rec.meta.get("at_start") or {}).get("imaging_laser") or {}).get("wavelength_nm")
+
+    def _psf_chosen(self, *_):
+        d = self.psf.currentData()
+        for w, v in zip(self.psf_um, (d or {}).get("fwhm_um") or [None] * 3):
+            if v is not None:
+                w.setValue(v)
+            w.setEnabled(d == {})
+        self.sharp_network.setEnabled(d is not None)
+        self._say_psf()
+
+    def _psf_plan(self) -> tuple[tuple, str]:
+        """(widths in z, y, x, or zeros; name) for the calculation."""
+        d, size = self.psf.currentData(), (self.step.value(), self.um_y.value(), self.um_x.value())
+        widths = tuple(w.value() for w in reversed(self.psf_um))
+        if d is None or min(size) <= 0 or not any(sharpen.axes(size, widths)):
+            return (0.0, 0.0, 0.0), ""
+        return widths, d.get("id") or "entered"
+
+    def _say_psf(self, *_):
+        d, words = self.psf.currentData(), []
+        size = (self.step.value(), self.um_y.value(), self.um_x.value())
+        widths = [w.value() for w in reversed(self.psf_um)]
+        if d is None:
+            words.append("" if self.psf.count() > 2 else "No PSF was measured on this setup yet.")
+        elif min(widths) <= 0:
+            words.append("Enter all three widths.")
+        elif min(size) > 0:
+            for name, step, width, use in zip(("z", "y", "x"), size, widths, sharpen.axes(size, widths)):
+                if not use:
+                    words.append(f"Not in {name}: {step:.3g} µm from one {'depth' if name == 'z' else 'pixel'} to the next is too coarse for this PSF.")
+        if d:
+            nm = self._recorded_nm()
+            if nm and d["wavelength_nm"] and abs(nm - d["wavelength_nm"]) > SAME_NM:
+                words.append(f"The PSF was measured at {d['wavelength_nm']:.0f} nm, this was recorded at {nm:.0f} nm.")
+            if d.get("simulated"):
+                words.append("This PSF was measured with simulated devices.")
+        self.psf_words.setText("\n".join(w for w in words if w))
+        self.psf_words.setVisible(bool(self.psf_words.text()))
 
     # ------------------------------------------------------------------ the network
     def _choose_network(self):
@@ -451,7 +545,8 @@ class StackWindow(QtWidgets.QWidget):
         if isinstance(found, str):
             self._note = "error", found
         else:
-            self.network_um.setValue(found)
+            for w, v in zip(self.network_um, found):
+                w.setValue(v)
 
     # ------------------------------------------------------------------ calculating
     def _start(self, find: bool):
@@ -470,9 +565,10 @@ class StackWindow(QtWidgets.QWidget):
                 return
         m = self.movies[self.channel.currentIndex()]
         lay = self.layout_.changed(m.n, self.frames.value(), self.step.value(), (self.um_x.value(), self.um_y.value()))
+        psf_um, psf_name = self._psf_plan()
         plan = reconstruct.Plan(
             str(m.path), str(m.records or ""), lay, self._rec.layer, int(self.stack.currentData()), self.region.currentData(),
-            self.frames_line.isChecked(), self.depths_line.isChecked(), self.network.text().strip(), self.network_um.value(),
+            self.frames_line.isChecked(), self.depths_line.isChecked(), psf_um, psf_name, self.sharp_network.isChecked(), self.network.text().strip(), tuple(w.value() for w in self.network_um),
             spines.Settings(dendrite=self.limits["dendrite"].value(), spine_peak=self.limits["spine_peak"].value()))
         self._note, self._chosen = ("", ""), 0
         self.job.start(plan, find)
@@ -490,12 +586,12 @@ class StackWindow(QtWidgets.QWidget):
             answer, self._answer = self._answer, None
             self._network_opened(*answer)
         self._fill_regions()
-        if self.job.scene_number != self._shown and self.job.has("read"):
+        if self.job.scene_number != self._shown and self.job.has("view"):
             self._shown = self.job.scene_number
             self.painter.load(self.job.folder, self.job.has("find"))
             self._stale = True
             self._fill_table()
-        if self._stale and not self.waits() and self.job.has("read"):
+        if self._stale and not self.waits() and self.job.has("view"):
             self._stale = False
             colors = {k: QtGui.QColor(c).getRgb()[:3] for k, c in zip(render.SURFACES, theme.SET2) if self.show_parts[k].isChecked()}
             own = theme.rgb(theme.channel_color(self.engine.cfg, self.movies[self.channel.currentIndex()].suffix)) or (255, 255, 255)
@@ -503,7 +599,7 @@ class StackWindow(QtWidgets.QWidget):
             self.painter.draw(self.view.turn.copy(), colors=colors, volume=self.show_parts["volume"].isChecked(), high=self.bright.value() / 100,
                               chosen=self._chosen, chosen_color=QtGui.QColor(theme.current().text).getRgb()[:3])
         got = self.painter.take()
-        if got is not None and self.job.has("read"):
+        if got is not None and self.job.has("view"):
             scene = self.painter.scene
             self.view.um_per_px, self.view.extent = scene.cube_um, (scene.extent_um[2], scene.extent_um[1])
             self.view.set_picture(got[0])
@@ -525,12 +621,12 @@ class StackWindow(QtWidgets.QWidget):
             r = job.result
             self.status.set("ok", f"{len(r['spines'])} spine{'s' * (len(r['spines']) != 1)} on {len(r['dendrites'])} "
                             f"dendrite{'s' * (len(r['dendrites']) != 1)}. Found by a network: check them against the images.")
-        elif job.has("read"):
-            self.status.set("ok", "Drag to turn, wheel to zoom.")
+        elif job.has("view"):
+            self.status.set("ok", f"Drag to turn, wheel to zoom.{' Sharpened with the PSF.' if job.plan.sharpened else ''}")
         for w in (self.show_btn, self.find_btn):
             w.setEnabled(not working)
         self.stop_btn.setEnabled(working)
-        self.save_btn.setEnabled(not working and job.has("read") and self._saving is None)
+        self.save_btn.setEnabled(not working and job.has("view") and self._saving is None)
         for k in render.SURFACES:
             self.show_parts[k].setEnabled(job.has("find"))
 
