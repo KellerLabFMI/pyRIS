@@ -24,4 +24,5 @@ The eye tracker (`engine: eyetracker`) has only run with simulated devices.
 
 - [ ] Run `pyris-eye` on recorded `.eye` files of several mice and compare with the offline analysis: position, diameter, and the part of
       images without a pupil. Look at the images where the two differ
+      (`pupil_diam` of `find_saccades` is the radius, `pupil_diameter` of pyRIS the diameter: a factor of 2)
 - [ ] The same for the whisker pad
