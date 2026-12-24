@@ -1,0 +1,26 @@
+# After each merge: writes what "Speed against master" (tests.yml) measured for it as a comment on the pull request and into the branch
+# speed-history. On its own, because it may write to the repository; the code of a pull request is never run with that right.
+name: Speed note
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: speed-note  # one after the other, they write the same file
+
+jobs:
+  note:
+    name: Note of the speed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash .github/speed_note.sh "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
