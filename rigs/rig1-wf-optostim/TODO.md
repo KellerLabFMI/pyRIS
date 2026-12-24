@@ -8,11 +8,31 @@ Known:
 - Light: 470 nm and 530 nm
 - Laser: Coherent OBIS, aimed by a Thorlabs galvo scan head
 
+Present wiring, from the settings file of the LabVIEW program (GK_RIG01_BE1.ini, March 2026):
+
+| What | Line |
+|---|---|
+| LED (one line, no wavelength given) | Dev6/port0/line2 |
+| Galvo X, Y | Dev2/ao0, Dev2/ao1 |
+| Laser power, 0 to 5 V; 5 V is the power set in Coherent Connection | Dev3/ao0 |
+| Laser trigger: analog output, and the input that reads it | Dev3/ao1, Dev3/ai0 |
+| Exposure output of the camera (input) | Dev6/port0/line9 |
+| Start of an experiment (output), shutter signal that starts a recording (**input**) | Dev6/port0/line0, line1 |
+| Eye camera triggers | Dev6/port0/line6, line7 |
+| Virtual reality: visual flow, running, perturbation (outputs) | Dev6/ao0, ao1, ao3 |
+| Arduino | COM4 |
+
 To do:
 
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings; is it the PC of rig1-wf-2c?
 - [ ] Laser: wavelength and highest power, then a file in `devices/` if it is not the OBIS 594. Until then the program refuses any other OBIS
-- [ ] Laser power over USB, or analog?
+- [ ] **One board for all.** pyRIS plays camera, LEDs, galvos and laser from one board; here they are on Dev2, Dev3 and Dev6. Either rewire
+      to one board (Dev6 has its analog outputs in use for the virtual reality), or pyRIS learns to use several boards on one clock
+- [ ] pyRIS sets all lines of port0 as outputs: line1 and line9 of Dev6 are inputs now, so move their signals first. pyRIS's own defaults
+      also meet lines in use: line0 (camera trigger) and line6 (recording trigger)
+- [ ] Laser power: how many mW is 5 V? Then `laser.analog_v_per_mw` and `analog_line`
+- [ ] The laser is switched by an analog output now (Dev3/ao1). pyRIS switches it with a digital line (`board.laser_line`)
+- [ ] Exposure output of the camera: pyRIS needs it on a PFI input (`board.camera_exposure_in`), it is on port0/line9
 - [ ] Galvo scan head: model, volts per degree, limits, park position outside the field of view
 - [ ] Shutter: is there one, on which line?
 - [ ] Serial number of the camera
@@ -20,9 +40,9 @@ To do:
 - [ ] One emission filter for both channels: does it pass both emissions?
 - [ ] Galvo calibration with the fluorescent slide
 - [ ] Measure the laser power at the sample for a few settings
-- [ ] LEDs: which line switches which one (TTL), highest switching rate
+- [ ] LEDs: is port0/line2 the 470 or the 530 nm one, and what switches the other (the Arduino on COM4?); highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
-- [ ] NI board: exact model, name in NI MAX, and the wiring: which line goes to camera, LEDs, shutter and trigger
+- [ ] NI boards: exact models of Dev2, Dev3 and Dev6; which line triggers the camera (not in the settings file)
 - [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now

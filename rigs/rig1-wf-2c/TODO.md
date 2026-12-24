@@ -2,8 +2,28 @@
 
 Two pco.edge 4.2 CL, LED 470 and LED 565, NI board. The software was built for this setup, but so far it has only run with simulated devices. The numbers are those of section 9 in `docs/specification.md`.
 
+**Present wiring, from the settings file of the LabVIEW program (GK_RIG01_2CI.ini, March 2026)**
+
+The lines in `rig.yaml` are those pyRIS wants, not those that are plugged in now. Three of them have another use today:
+
+| Line | In the LabVIEW program | In `rig.yaml` |
+|---|---|---|
+| Dev1/port0/line0 | output that starts an experiment (`loSt.trigger_line`) | trigger of camera 1 |
+| Dev1/port0/line1 | shutter of the 561 nm laser (`wid.561laser_shutter`) | trigger of camera 2 |
+| Dev1/port0/line2 | **input**, the shutter signal that starts a recording (`wid.trigger`) | LED 470 |
+| Dev1/port0/line7 | LED on before a recording (`wid.pre_recording_LEDon`) | not used |
+| Dev2/PFI1 | source of that trigger (`wid.trigger_source`) | not used, pyRIS knows one board |
+
+The LEDs are not on the NI board: an Arduino on COM5 switches them (its sketch has 470 nm on pin 3 and 565 nm on pin 7).
+
 **Before the first start with hardware**
 
+- [ ] **Rewire first, or choose other lines.** With the present cables a start would open the 561 nm laser shutter with every trigger of
+  camera 2, and drive line2 against the signal that comes in there. pyRIS sets all lines of port0 as outputs, also those it does not
+  use: nothing that sends a signal may stay plugged into port0
+- [ ] LEDs from the Arduino to the NI board (`leds: do_line`), both camera triggers to the NI board
+- [ ] Is the 561 nm laser still on the setup, beside or instead of LED 565?
+- [ ] The settings file names two boards, Dev1 and Dev2. Which one can play port0 from a hardware clock?
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings
 - [ ] Check every line in `rig.yaml` (`leds`, `board`) against the cables
 - [ ] `stack_id_folder`: the lab's folder on the NAS, in the lab's private settings

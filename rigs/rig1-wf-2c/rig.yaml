@@ -4,11 +4,12 @@
 # What belongs to a device itself (sensor, line time, highest power) is in devices/. Here is only what belongs to the
 # setup: which devices it has, how they are wired, and what it starts with.
 # Points marked CHECK in the code still have to be confirmed on the rig, see TODO.md beside this file.
+# The lines below are those pyRIS wants. On the setup line0, line1 and line2 of Dev1 have another use now: rewire first (TODO.md).
 rig:
   title: Widefield, two cameras
   engine: widefield
   computers: []  # Windows name of the setup's PC: in the lab's private settings
-  ready: true  # the wiring below is entered; false: simulated devices only
+  ready: true  # lines are entered below, but NOT yet plugged in like this: TODO.md. false: simulated devices only
 save_folder: data
 stack_id_folder: ''  # the lab's folder on the NAS: in the lab's private settings; empty: test numbers of this computer
 current_stack_id_file: data/current_stackid.json  # the running stack ID, for an auxiliary program that records along
