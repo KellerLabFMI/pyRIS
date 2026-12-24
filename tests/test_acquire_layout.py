@@ -119,6 +119,10 @@ def test_contrast_strip_lies_under_the_image_and_its_handles_can_be_dragged(wind
     assert all(g.left() > strip.right() for g in column)
     assert len({(g.left(), g.width()) for g in column}) == 1  # one column
     assert column[0].top() == strip.top() and column[-1].bottom() == strip.bottom()
+    # at the start: Auto contrast and the whole axis
+    assert p.auto.isChecked() and not p.zoom_btn.isChecked() and p.levels()[1] < 1000
+    assert p.hist.getHistogramRange()[1] > MAX_COUNTS
+    p.full_btn.click()
     assert p._levels == (0.0, MAX_COUNTS)
 
     def at(counts):
@@ -168,7 +172,6 @@ def test_image_follows_auto_contrast_and_the_drawn_limits_only_large_changes(win
                 break
         return np.array(seen).T, np.percentile(frame[::4, ::4], 99.8)
     p.show_frame(noisy(rng, 10000), roi, 8)
-    p.auto.click()
     drawn, axis = p.hist.getLevels(), p.hist.getHistogramRange()
     assert drawn == p.levels()
     (image, _), goal = show(noisy(rng, 14000))  # less than 8 % of the axis
@@ -190,7 +193,6 @@ def test_dragging_a_limit_switches_auto_contrast_off_while_frames_come(window):
     w, rng = window, np.random.default_rng(2)
     p, roi = w.panels[0], (0, 0, 2048, 2048)
     p.show_frame(noisy(rng, 40000), roi, 8)
-    p.auto.click()
     w.pump()
     drawn = p.hist.getLevels()
     assert p.hist.region.brush.style() == QtCore.Qt.BrushStyle.NoBrush
@@ -222,6 +224,7 @@ def test_gamma_handle_bends_the_curve_and_the_colours_follow(window):
     p = w.panels[0]
     ramp = np.linspace(0, 65535, 256 * 256).reshape(256, 256).astype(np.uint16)
     p.set_color("grey")
+    p.full_range()
     p.show_frame(ramp, (0, 0, 2048, 2048), 8)
     w.pump()
 
@@ -256,6 +259,7 @@ def test_dff_images_have_their_own_limits(window):
     import numpy as np
     p = window.panels[0]
     counts = np.full((64, 64), 1000, np.uint16)
+    p.full_range()
     p.show_frame(counts, (0, 0, 64, 64), 1)
     p._set_levels(500.0, 2000.0)
     p.show_frame(np.ones((64, 64), np.float32), (0, 0, 64, 64), 1)

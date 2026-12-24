@@ -434,7 +434,7 @@ class _GammaCurve(pg.GraphicsObject):
 class ImagePanel(QtWidgets.QWidget):
     """Shows frames placed at their sensor position (so overlays are in sensor pixels).
 
-    Contrast (histogram, colour and buttons in a strip under the image, or with vertical_lut=True in a column to its
+    Contrast, at the start Auto contrast with the whole axis (histogram, colour and buttons in a strip under the image, or with vertical_lut=True in a column to its
     right, which leaves a low and wide panel more height for the image): black to white is 0 to the sensor maximum. The histogram always
     shows all possible values, or with the zoom button the part around the limits.
     With "Auto contrast" the image follows its own brightness, the limits in the histogram only larger changes (_Follower); dragging a handle of the histogram switches it off and sets the
@@ -551,7 +551,7 @@ class ImagePanel(QtWidgets.QWidget):
         self._scales = {"counts": _Scale((0.0, top_count), (0.0, top_count), 1.0),
                         "int16": _Scale((0.0, 32767.0), (-4000.0, 32767.0), 1.0),  # two-photon: can be below 0
                         "dff": _Scale((0.9, 1.1), (0.0, 3.0), 0.001)}
-        self._scales["int16"].auto = True  # signals are a small part of the range
+        self._scales["counts"].auto = self._scales["int16"].auto = True  # signals are a small part of the range
         self.kind = kind
         self._follower = _Follower()
         self._axis = self._axis_aim = None

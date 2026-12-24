@@ -461,9 +461,9 @@ after a restart because devices are opened at start.
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
-- Image contrast starts at 0 to 65,535 counts (the largest value of the 16-bit camera), with the histogram over
-  that whole range. It lies in a 92 px strip under the image; colour, Full range and Auto contrast are
-  stacked to its right in a column of the same height. In the overview of several units it is a vertical column to the
+- Images start with Auto contrast on and the histogram over all possible values (ΔF/F images with fixed limits, see below).
+  The histogram lies in a 92 px strip under the image; colour, Full range and Auto contrast are stacked to its right in a
+  column of the same height. In the overview of several units it is a vertical column to the
   right of the image (`ImagePanel(vertical_lut=True)`), so that the low tiles keep their height for the image.
   The histogram shows all possible values (counts 0 to 65,535, two-photon -4,000 to 32,767, ΔF/F 0 to 3), or with the zoom
   button the part around the limits. Its bins are fixed, so that the curve does not jump from frame to frame.
