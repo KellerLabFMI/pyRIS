@@ -127,6 +127,7 @@ On a computer with a graphics card and DeepLabCut 3 (PyTorch), in its environmen
 3. **Label and train** in DeepLabCut as always, for one animal. Take a small network: `cspnext_s`. 100 to 200 labelled images are a good start.
 4. **Export:** `python export_model.py <project>/dlc-models-pytorch/iteration-0/<name>/train/pytorch_config.yaml --out face.onnx`
    (needs `pip install onnx onnxruntime`). It tells how far the points of the new file are from those of DeepLabCut: 0.000 pixels in our tests.
+   Compare two or three snapshots (`--snapshot`): the one that DeepLabCut calls best had not always the smallest error in pixels.
 5. **Choose** `face.onnx` in the window, and the binning and part of step 2.
 
 Networks for several animals, and those that look for the animal first (top-down), cannot be used.
@@ -155,8 +156,9 @@ The whole program on the same PC, with a recording of 565 x 393 pixels in place 
 | 30 per second | 4 | all | 16 ms, 23 ms |
 | 100 per second | 4 | 82 per second | 21 ms, 28 ms |
 
-**The tracking gives way to everything else.** When other programs keep all cores busy, it gets no time: images are left out, and the line below the tick
-box says so. The images are saved all the same, and can be followed afterwards.
+**The tracking gives way to everything else.** With 16 other programs that kept all 16 cores of this PC busy, every image was saved, also at 200 per second,
+and 26 of 30 images per second were followed, 52 ms after they arrived. If far more is to be computed at the same time, the tracking gets no time at all: the
+line below the tick box says so, and the body parts can be found in the saved images afterwards.
 
 ## Pupil without a network
 
