@@ -553,18 +553,19 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
         both = w._load
         w.save_boxes["ch525"].click()
         assert w._load == tuple(x / 2 for x in both)
-        assert "Will not be recorded: PMT 1 (ch525)" == w.panels[0].mark.text and w.panels[1].mark.text == "&nbsp;"
+        assert "Not saving: PMT 1 (ch525)" == w.panels[0].mark.text and w.panels[1].mark.text == "&nbsp;"
         app.processEvents()
         a, b = (p.vb.sceneBoundingRect() for p in w.panels)
         assert a.top() >= w.panels[0].mark.sceneBoundingRect().bottom() and (a.top(), a.height()) == (b.top(), b.height())  # above the image, both as high
-        w.panels[0].live = None
         until(w.rec_btn.isEnabled)
         w.rec_btn.click()
-        until(lambda: "Not recording" in w.panels[0].mark.text)
+        until(lambda: w.panels[0].live is not None)  # shown all the same while frames come
         assert not any(b.isEnabled() for b in w.save_boxes.values())
         until(lambda: e.last_result is not None and e.state == "idle")
-        until(lambda: "Will not" in w.panels[0].mark.text and w.save_boxes["ch525"].isEnabled())
-        assert w.panels[0].live is not None and w.panels[0].isVisible()  # shown all the same
+        until(lambda: w.save_boxes["ch525"].isEnabled())
+        # its last frame does not stay, that of the other one does
+        assert w.panels[0].live is None and w.panels[0].img.image is None and w.panels[0].isVisible()
+        assert w.panels[1].live is not None and w.panels[1].img.image is not None and w.thumb is w.panels[1].thumb
         m = details(e)
         base = m["base"]
         assert not list(e_folder(e).glob(f"{base}*ch525*"))
@@ -581,6 +582,7 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
         until(lambda: w.playback._rec is not None and w.playback._frames)
         assert [p.title.text() for p in w.playback.panels if not p.isHidden()] == ["ch610"] and not w.playback._rec.problems
         w.save_boxes["ch610"].click()
+        assert w.panels[1].live is None and w.panels[1].img.image is None  # at once
         with pytest.raises(ValueError, match="No channel is ticked"):
             e.start_recording()
         assert e.state == "idle"

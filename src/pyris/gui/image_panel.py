@@ -763,6 +763,14 @@ class ImagePanel(QtWidgets.QWidget):
                 txt += f"  {sat} saturated px"
             self.info.setText(txt)
 
+    def clear_frame(self):
+        """No image until the next frame."""
+        self._frame = self._rect = self._frame_rect = None
+        self.img.clear()
+        self.info.setText("")
+        if self.thumb is not None:
+            self.thumb.clear()
+
     def draw_thumb(self):
         if self._frame is None or self.thumb is None:
             return

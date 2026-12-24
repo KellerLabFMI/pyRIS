@@ -52,6 +52,12 @@ class ScanPanel(ImagePanel):
         if shown:
             self.show_frame(frame, roi, 1, info)
 
+    def forget_live(self, shown=True):
+        """The last frame is not kept; shown=False: the reference is on screen and stays."""
+        self.live = None
+        if shown:
+            self.clear_frame()
+
 
 class TwoPhotonWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
@@ -404,17 +410,23 @@ class TwoPhotonWindow(BaseWindow):
         """Which channels the next recording has."""
         self.engine.saved_channels = [c for c, b in self.save_boxes.items() if b.isChecked()]
         self._apply_show()
+        self._clear_unsaved()
         self._settings_changed()  # size and data rate
 
+    def _clear_unsaved(self):
+        """A channel that is not saved shows what comes from the scanner now, never an older frame."""
+        for p in self.panels:
+            if p.live is not None and not self.save_boxes[p.channel].isChecked():
+                p.forget_live(shown=not self.rois.ref_btn.isChecked())
+
     def _mark_unsaved(self):
-        """Says in the image which channel is not recorded."""
-        words = "Not recording" if self.engine.state == "recording" else "Will not be recorded"
+        """Says above the image which channel is not saved."""
         off = [not b.isChecked() for b in self.save_boxes.values()]
-        if (words, off) == self._marked:
+        if off == self._marked:
             return
-        self._marked = (words, off)
+        self._marked = off
         for k, p in enumerate(self.panels):
-            p.set_mark(f"{words}: {pmt_name(self.cfg, k)}" if off[k] else "" if any(off) else None)
+            p.set_mark(f"Not saving: {pmt_name(self.cfg, k)}" if off[k] else "" if any(off) else None)
 
     def _apply_show(self, *_):
         """The channels side by side or in one image; side by side while fewer than two of them are recorded."""
@@ -428,7 +440,7 @@ class TwoPhotonWindow(BaseWindow):
         self.middle.setStretchFactor(self.over_box, int(wide))
         self.middle.setStretchFactor(self.image_box, int(not wide))
         self._mark_unsaved()
-        self.thumb.feed_from(self.panels[0], self.panels)
+        self.thumb.feed_from(next((p for p in self.panels if self.save_boxes[p.channel].isChecked()), self.panels[0]), self.panels)
 
     def _update_colors(self):
         for p in self.panels + (self.opto.images if self.opto else []) + [self.psf.image]:
@@ -451,6 +463,8 @@ class TwoPhotonWindow(BaseWindow):
             elif p.live is not None:
                 p.show_frame(p.live[0], p.live[1], 1)
                 p.info.setText("")
+            elif not on:
+                p.clear_frame()
 
     def page_opened(self, i):
         if PAGES[i] == "Devices":
@@ -565,7 +579,8 @@ class TwoPhotonWindow(BaseWindow):
         self.stop_btn.setEnabled(state in ("live", "recording") or touring)
         for w in (self.draw_btn, self.full_btn, self.folder, *self.save_boxes.values()):
             w.setEnabled(state != "recording" and not touring)
-        self._mark_unsaved()
+        if state != "live" and not (state == "recording" and self.live_rec.isChecked()):  # no new frames come
+            self._clear_unsaved()
         if state == "idle" and before in ("idle", "live"):
             if self._record_pending:
                 self._record_pending = self._live_pending = False
