@@ -2,6 +2,7 @@
 
 import copy
 import time
+from dataclasses import replace
 
 import pytest
 import yaml
@@ -174,6 +175,7 @@ def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path, priv
     (private_settings / "pyris" / "rigs" / "rig1-wf-2c").mkdir(parents=True)
     (private_settings / "pyris" / "rigs" / "rig1-wf-2c" / "rig.yaml").write_text("", encoding="utf-8")
     known = rigs.rigs()
+    known["rig1-wf-2c"] = replace(known["rig1-wf-2c"], ready=True)  # whatever its file says at present
     d = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=False)
     assert d.open_btn.isEnabled() and not d.simulate and d.cfg_path == known["rig1-wf-2c"].path
     d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-wf-1c"))

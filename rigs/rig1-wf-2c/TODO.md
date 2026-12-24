@@ -21,6 +21,7 @@ The LEDs are not on the NI board: an Arduino on COM5 switches them (its sketch h
 - [ ] **Rewire first, or choose other lines.** With the present cables a start would open the 561 nm laser shutter with every trigger of
   camera 2, and drive line2 against the signal that comes in there. pyRIS sets all lines of port0 as outputs, also those it does not
   use: nothing that sends a signal may stay plugged into port0
+- [ ] `ready: true` in `rig.yaml` once it is rewired; until then only simulated devices
 - [ ] LEDs from the Arduino to the NI board (`leds: do_line`), both camera triggers to the NI board
 - [ ] Is the 561 nm laser still on the setup, beside or instead of LED 565?
 - [ ] The settings file names two boards, Dev1 and Dev2. Which one can play port0 from a hardware clock?
