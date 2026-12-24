@@ -1367,6 +1367,11 @@ choices made for that.
   change. With `started_by: here` the start trigger goes low for `LOW_S` (10 ms), as that of the imaging between two files; a recording of this board alone changes at
   one exact sample. The splitter keeps the samples of the gap, so nothing is missing whatever times before and after are set, and a part that `follows` keeps the
   runner of the stimulation, the protocol that waits and the counts of the rules. A protocol that is to start with the recording counts from the first file.
+- **The images of a recording that starts here** (`images.Images`; issue #231): "pyRIS start trigger in" is watched in this case, too. The rise closest to the
+  start of a file is that of its images, whichever came first; less than 0.1 s of it is a wire that hangs free. `.oebin` gets it as soon as it is known, its end
+  when the file ends. The next file begins `after_s` after that rise, not after the own one: between two files the trigger here is low for `LOW_S`
+  and longer, the imaging does this within its last image, so the files of the two would drift apart by about 15 ms each. Lists of pulses count from the own
+  start (`trace.Source.from_start`), `_events.csv` from the first sample of the file.
 - **Joined late** (`auxrec/follower.py`): how many rises there were is not known then. Between two rises the leader writes one number, long before the second one (if
   its file has `file_min`), so a number that is new just after a rise belongs to it.
 - **Outputs:** 0 V before anything else when the board opens, at Stop, after an error and at the end. Holding values and the closed loop are

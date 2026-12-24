@@ -167,7 +167,8 @@ The choice is beside *Record* in the imaging programs and at the left of the ePh
 - If the two computers do not say the same, the page of the auxiliary computer tells within 2 s that the images record without the board.
 - If the imaging is still busy when the next recording is started at the other computer, it says so: there are no images of that one.
 - For the start from the auxiliary computer, both need the same `current_stack_id_file`, and the ePhys setup the `stack_id_folder`. The imaging begins some
-  tenths of a second after the board, more if *Live* has to stop first. The start trigger in the ePhys file is exact.
+  tenths of a second after the board, more if *Live* has to stop first. **Keep "pyRIS start trigger in" connected in this case, too:** the ePhys files then say
+  at which samples the images begin and end. Without it, images and signals can be lined up only roughly, and *Playback* says so.
 - A program of an ePhys setup of its own has the same choice. When it starts, it also gives "pyRIS start trigger out" on `patch.start_line` or `lines.start_line`.
 
 With electrodes, "pyRIS start trigger in" can come to a digital input of the board (`TTL1`), to a channel, or to a line of an NI board
@@ -183,7 +184,7 @@ all files.
 |---|---|
 | **Imaging**, or both with one press | with each file of the imaging |
 | **ePhys, without images** | after the *Longest file* in Settings, *Storage*. An imaging program has one limit for all that it records |
-| **ePhys on the auxiliary computer**, imaging listens | after the *Longest file* that is set there. The images get files of the same length with the same stack IDs. Only a stack of depths stays in one file |
+| **ePhys on the auxiliary computer**, imaging listens | after the *Longest file* that is set there. The images get files of the same length with the same stack IDs. Only a stack of depths stays in one file. With "pyRIS start trigger in" connected, each next file begins with that of the images, however long the recording is |
 
 - *Limit the length of a file* can be switched off. Then a recording is one file, however long it is.
 - The next stack ID is taken a minute before it is needed. If there is none, because the file server is away, the recording goes on in the file that it has
@@ -310,11 +311,12 @@ scale, which the line beside them says, all others each on a scale of its own. *
 
 What lies over a plot has its axis at the right. Drag and turn the wheel to zoom: from the whole recording down to single samples.
 
-**How the times are lined up:** 0 s is the start trigger, which the ePhys board records. The clocks of two boards differ a little, by about 0.1 s after an
-hour, so the end of the trigger is used too: the signals are stretched until both ends fit. Without images the first board is the clock for the others. The line
-beside the signals says so. If the trigger was high
-for another time than the images last, only its start is used, and the line says that. Files that Open Ephys wrote do not say when the start
-trigger came: they are shown from their first sample on, with a red note. In a file of AuxRec the trigger is the channel `shutter`.
+**How the times are lined up:** 0 s is the start trigger of the images, which the ePhys board records, also if the ePhys has started the recording and the
+images came later. The clocks of two boards differ a little, by about 0.1 s after an hour, so the end of the trigger is used too: the signals are stretched
+until both ends fit. Without images the first board is the clock for the others. The line beside the signals says so. If the trigger was high for another time
+than the images last, only its start is used, and the line says that. There is a red note if the ePhys has started a recording and the trigger of the images did
+not come to its board: they then began some tenths of a second after 0 s. Files that Open Ephys wrote do not say when the start trigger came: they are shown from
+their first sample on, with a red note, too. In a file of AuxRec the trigger is the channel `shutter`.
 
 **While anything is recorded** on this computer, Playback reads no signals: the raw data need the disk.
 
@@ -332,7 +334,7 @@ the other setups:
 |---|---|
 | `S1-T350012_patch.dat` | all channels as int16, side by side, little-endian. Times `bit_volts`: the unit of the channel |
 | `S1-T350012_patch.npy` | the time of each sample in s |
-| `S1-T350012_patch.oebin` | sample rate, and name, `bit_volts` and unit of each channel (JSON). Under `start_trigger` the samples at which the start trigger went high and low |
+| `S1-T350012_patch.oebin` | sample rate, and name, `bit_volts` and unit of each channel (JSON). Under `start_trigger` the samples at which the start trigger went high and low. If the ePhys has started the recording, that is its own start, and `start_trigger_of_images` is that of the imaging: `null` if it did not come |
 | `S1-T350012_DIs.npy`, `S1-T350012_DIt.npy` | only with electrodes: which digital input changed (1 on, -1 off) and when, in s. Without `EEG` in the name, as before; for others `S1-T350012_LFP_DIs.npy` |
 | `S1-T350012_patch_events.csv` | every event, spike, pulse and protocol: sample in the file, time, what it was. For a `rule`, `value` is the sample of the event that it answers |
 | `S1-T350012_patch_estim.csv` | every pulse that was given: by which electrode, protocol or rule, its first and last sample from the start trigger on, and its size: `current_ua` in µA, `volts` in voltage clamp, neither for light. Of an electrode it is the first phase. Without the holding value |

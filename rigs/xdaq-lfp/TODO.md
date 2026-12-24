@@ -11,7 +11,8 @@ package pyxdaq against an imitation of the device.
 - [ ] A CORE2 with 16 channels for stimulation (R512-SR16) serves one headstage of 16 electrodes. While it can stimulate it has no other headstages
 - [ ] Which electrode of the array is at which input of the headstage: names and order of `channels`
 - [ ] Where the ground and the reference of the headstage go
-- [ ] Digital input for "pyRIS start trigger in" (`trigger.channel`): voltage that it takes. The maker lists 1 and 3 to 8 as inputs, so not 2
+- [ ] Digital input for "pyRIS start trigger in" (`trigger.channel`): voltage that it takes. The maker lists 1 and 3 to 8 as inputs, so not 2.
+      It is needed also if this program starts the recordings: it then says where the images begin
 - [ ] `current_stack_id_file` in the lab's private settings: the same path as for the other programs of the rig
 
 - [ ] The micromanipulator of the electrodes: is it a Luigs & Neumann with SM-5, as in the lab's protocol for patch clamp? Then as in

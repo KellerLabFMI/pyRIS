@@ -120,7 +120,7 @@ class SimulatedPatch(PatchBoard):
             self.lead.look(self.pos, n)
             high = self.lead.high(i)
         else:
-            high = np.full(n, self._high)
+            high = self.lead.follow(self._high, self.pos, n)
         t = i / self.rate
         perturbed = (t % 8 > 6) & (t % 8 < 7)
         running = np.maximum(0, 1.2 + 0.6 * np.sin(2 * np.pi * t / 11) + 0.15 * np.sin(2 * np.pi * 3.1 * t))

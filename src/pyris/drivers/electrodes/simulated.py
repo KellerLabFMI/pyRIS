@@ -48,8 +48,8 @@ class SimulatedElectrodes(ElectrodeBoard):
         return BIT[channel["units"]]
 
     def leads(self, sample: int) -> bool:
-        """The start trigger of the simulated leader, for the simulated lines."""
-        return self.cfg["started_by"] == "trigger" and bool(self.lead.high(sample))
+        """The start trigger of the simulated leader, or of an imaging that listens, for the simulated lines."""
+        return bool(self.lead.high(sample)) if self.cfg["started_by"] == "trigger" else self.lead.follows
 
     def start(self) -> None:
         rng = self.rng = np.random.default_rng(int(self.cfg["simulation"]["seed"]))
@@ -87,7 +87,7 @@ class SimulatedElectrodes(ElectrodeBoard):
             self.lead.look(self.pos, n)
             high = self.lead.high(i)
         else:
-            high = np.full(n, self.lines is not None and self.lines.start_high)
+            high = self.lead.follow(self.lines is not None and self.lines.start_high, self.pos, n)
         out = np.zeros((n, len(self.inputs) + 1))
         if len(self._amp):
             out[:, self._amp] = (self._ahead[:n] + self._stimulate(n)) / BIT["uV"]

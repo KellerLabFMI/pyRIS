@@ -547,12 +547,11 @@ class EphysWindow(BaseWindow):
         now = self.engine.now
         self.f_behind.setText(f"{max(0.0, now['behind_ms']):.0f} ms" if "behind_ms" in now else "–")
         self.f_queue.setText(f"{now['waiting_mb']:.1f} MB" if "waiting_mb" in now else "–")
+        high = now.get("images" if self.here else "trigger")  # that of the imaging, which starts, or follows. None: it has no wire
+        self.trigger_state.setVisible(not self.here or high is not None)
+        self.trigger_state.set("active" if busy and high else "idle", f"{START_IN}: {'not watched' if not busy else 'high' if high else 'low'}")
         if not busy:
-            self.trigger_state.set("idle", f"{START_IN}: not watched")
             return
-        if not self.here:
-            high = bool(self.engine.now.get("trigger"))
-            self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
         if seen(self.main_page) and self.live_view.due("signals"):
             self.signals.draw()
             self.answers.draw()

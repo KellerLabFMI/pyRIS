@@ -349,8 +349,8 @@ def test_the_auxiliary_recorder_is_lined_up_also_a_file_of_labview(tmp_path, pyr
 
 def test_digital_inputs_events_and_spikes(tmp_path):
     eeg(tmp_path)
-    (tmp_path / "records").mkdir()
-    (tmp_path / "records" / "S1-T5_EEG_events.csv").write_text(
+    (tmp_path / "records" / "0").mkdir(parents=True)
+    (tmp_path / "records" / "0" / "S1-T5_EEG_events.csv").write_text(
         'sample,time_s,kind,name,value,unit\n500,0.5,event,"Theta, peak",1,\n700,0.7,spike,"CH1",-80,2\n100,0.1,spike,"CH1",-80,1\n'
         '700,0.7,rule,"Light",500,Opto\n900,0.9,protocol,"stopped",0,\n')
     (s,), _ = trace.find("S1-T5", [tmp_path])
@@ -358,7 +358,7 @@ def test_digital_inputs_events_and_spikes(tmp_path):
     assert list(rows) == ["EEG input 1", "EEG input 3", "Theta, peak", "CH1", "Protocol"]
     assert np.allclose(rows["EEG input 1"].on, np.arange(-1, 19)) and np.allclose(rows["EEG input 1"].off, np.arange(-0.5, 19))
     assert np.allclose(rows["EEG input 3"].on, [-1]) and np.allclose(rows["EEG input 3"].off, [4])
-    assert np.allclose(rows["CH1"].on, [0.1, 0.7]) and np.allclose(rows["Theta, peak"].on, [0.5]) and np.allclose(rows["Protocol"].on, [0.9])
+    assert np.allclose(rows["CH1"].on, [-0.9, -0.3]) and np.allclose(rows["Theta, peak"].on, [-0.5]) and np.allclose(rows["Protocol"].on, [-0.1])
 
 
 def test_a_recording_without_images_is_played(window, tmp_path):  # noqa: F811

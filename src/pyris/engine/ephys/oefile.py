@@ -6,8 +6,9 @@
   <name>_DIs.npy, <name>_DIt.npy   changes of the digital inputs: +line or -line (from 1), and when, in s
 
 Other recordings have another ending than EEG, also in the names of the digital inputs (<name>_LFP_DIs.npy), so that several boards can record under one
-stack ID. Only pyRIS writes "start_trigger" into the .oebin file: the samples of the .dat file at which the start
-trigger went high, and low again (null if it did not).
+stack ID. Only pyRIS writes "start_trigger" into the .oebin file: the samples of the .dat file at which the start trigger went high, and low again (null
+if it did not). If this program has started the recording, that is its own start. "start_trigger_of_images" is then that of the imaging which followed it:
+null if it is not known.
 
 Every block goes to Windows at once, so all but the last moment is there if the program ends unexpectedly. The number of samples in the
 head of the .npy file is then too small; the .dat file has them all, and repair() sets it right.
@@ -129,8 +130,8 @@ class StreamWriter:
     SYNC_S = 1.0
 
     def __init__(self, base, ending: str, rate: float, channels: list[dict], first: int, source: str, stream: str, lines: int = 0,
-                 rise: int | None = None):
-        """base: folder and name of the recording. lines: digital inputs, 0 for none. rise: sample of the start trigger."""
+                 here: bool = False, rise: int | None = None):
+        """base: folder and name of the recording. lines: digital inputs, 0 for none. here: it was started here. rise: sample of the start trigger."""
         self.base, self.rate, self.first, self.samples = Path(base), float(rate), int(first), 0
         self.channels, self.lines = len(channels), lines
         self.paths = [self.base.with_name(self.base.name + e) for e in endings(ending, bool(lines))]
@@ -138,7 +139,9 @@ class StreamWriter:
         self._npy, made = [], []
         self._about = oebin(rate, channels, source, stream)
         if rise is not None:
-            self._about["start_trigger"] = {"high_at_sample": rise - self.first, "low_at_sample": None}
+            self._about["start_trigger"] = self._high(rise)
+        if here:
+            self._about["start_trigger_of_images"] = None
         try:
             self._dat = GrowingFile(self.paths[0])
             made.append(self._dat)
@@ -193,18 +196,29 @@ class StreamWriter:
             self._when.write([s / self.rate for s, _ in out])
             self._states.write([s for _, s in out])
 
-    def rose(self, rise: int) -> None:
-        """Another sample of the start trigger than was thought at first. OSError: it is written with close()."""
-        self._about["start_trigger"] = {"high_at_sample": rise - self.first, "low_at_sample": None}
+    def _high(self, rise: int, fall: int | None = None) -> dict:
+        return {"high_at_sample": rise - self.first, "low_at_sample": None if fall is None else fall - self.first}
+
+    def _say(self, **more) -> None:
+        """OSError: it is written with close()."""
+        self._about.update(more)
         savefile.write_text(self.paths[2], json.dumps(self._about, indent=4))
 
-    def close(self, fall: int | None = None) -> None:
-        """fall: sample at which the start trigger went low."""
+    def rose(self, rise: int) -> None:
+        """Another sample of the start trigger than was thought at first."""
+        self._say(start_trigger=self._high(rise))
+
+    def images_began(self, rise: int) -> None:
+        """The start trigger of the imaging, which follows this program."""
+        self._say(start_trigger_of_images=self._high(rise))
+
+    def close(self, fall: int | None = None, images: tuple[int, int | None] | None = None) -> None:
+        """fall: sample at which the start trigger went low. images: where that of the imaging went high and low, if this program has started both."""
         errors = []
-        if fall is not None and "start_trigger" in self._about:
-            self._about["start_trigger"]["low_at_sample"] = fall - self.first
+        if "start_trigger" in self._about and (fall is not None or images):
+            self._about["start_trigger"]["low_at_sample"] = None if fall is None else fall - self.first
             try:
-                savefile.write_text(self.paths[2], json.dumps(self._about, indent=4))
+                self._say(**({"start_trigger_of_images": self._high(*images)} if images else {}))
             except OSError as error:
                 errors.append(error)
         for f in (*self._npy, self._dat):

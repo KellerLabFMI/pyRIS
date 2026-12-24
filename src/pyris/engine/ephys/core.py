@@ -56,6 +56,7 @@ from ..auxrec.splitter import Splitter
 from ..stim.control import HEAD
 from . import detectors
 from .electrical import Failed, Runner
+from .images import Images
 from .loop import Loop, command_volts, used_channels
 from .oefile import GrowingFile, StreamWriter
 from .protocol import command_hz, samples, seal_result, to_volts
@@ -151,7 +152,7 @@ class _Recording:
 
     def __init__(self, base, details, rate, channels, first, about):
         self.base, self.details, self.first, self.rate = Path(base), Path(details), first, rate
-        self.how = about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"], about["rise"]
+        self.how = about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"], about["here"], about["rise"]
         self.stream: StreamWriter | None = None
         self.failed, self.missing = "", 0
         self.events = self._lines("events", EVENTS_HEAD)
@@ -211,6 +212,14 @@ class Writer:
         f.how = *f.how[:-1], at
         if f.stream is not None:
             f.stream.rose(at)
+
+    def _images(self, number, rise):
+        """The images that belong to it have begun."""
+        if (stream := self._files[number].stream) is not None:
+            try:
+                stream.images_began(rise)
+            except OSError:  # it is written with the end
+                pass
 
     def _data(self, number, pieces):
         """pieces: samples that follow each other."""
@@ -284,7 +293,7 @@ class Writer:
         problems = [f.failed] if f.failed else []
         if f.stream is not None:
             try:
-                f.stream.close(about["fall"])
+                f.stream.close(about["fall"], about["images"])
             except OSError as error:
                 problems.append(f"a file could not be completed: {error}")
         for lines in (f.events, f.given):
@@ -321,6 +330,7 @@ class Core:
         self._divides: tuple | None = None  # number of the file that is followed by another one when it has lasted so many samples
         self._changes, self._low = False, None  # the next file begins in a moment; started_by here: the start trigger is low for it since this sample
         self._rises = None  # sample at which the start trigger of an early recording has come
+        self._images: Images | None = None  # started_by here: the start trigger of the imaging that follows, if it comes back on a wire
         self._detectors: list = []
         self._loop = None
         self._seal = self._protocol = self._starts = self._leader = None
@@ -436,6 +446,8 @@ class Core:
         self.here = cfg["started_by"] == "here"
         self._trigger = self.names.index(trigger) if trigger in self.names else None
         self._ttl = int(m[1]) if (m := TTL.fullmatch(trigger)) else 0
+        wired = self._ttl or self._trigger is not None or not self.cell and str(cfg["lines"]["start_in"]).strip()
+        self._images = Images(self.rate) if self.here and wired else None
         self._sync = RandomPulses(cfg["sync"]) if not self.cell and cfg["lines"]["sync"] else None
         self._cut = Splitter(0, 0.0, 0, 0, round(FOLLOWS_S * self.rate))
         self._waits, self._rows, self.taken, self._rest_n = [], [], 0, max(1, round(REST_S * self.rate))
@@ -801,7 +813,10 @@ class Core:
             return math.inf
         number, after = self._divides
         part = next((p for p, k in self._parts.items() if k == number and p.fall is None), None)
-        return math.inf if part is None else part.rise + after
+        if part is None:
+            return math.inf
+        images = self._images.of.get(part) if self._images is not None else None  # their next file begins so long after this one of theirs
+        return (part.rise if images is None else images[0]) + after
 
     def _change_files(self) -> None:
         """started_by here: between two files the start trigger is low for a moment, so that those who follow it begin another file, too."""
@@ -910,6 +925,11 @@ class Core:
                 self.tell("log", (f"The seal test ended: {error}", "ERROR"))
         if self._protocol is not None and self.pos >= self._protocol["end"]:
             self._protocol = None
+        if self._images is not None:
+            line = self._start_trigger(everything, n)
+            self._line = bool(line[-1]) if n else self._line
+            for part in self._images.feed(line, start, self._parts):
+                self.writer.put("images", self._parts[part], self._images.of[part][0])
         self._record(everything, level)
         if self._factor is not None and not self._parts:
             self._scale(self.cfg["channels"])
@@ -1036,6 +1056,7 @@ class Core:
                 except Exception as error:
                     self._blind = True
                     self._trouble(f"the start trigger cannot be read any more: {error}. " + (
+                        "The images can only be lined up roughly" if self.here else
                         "The recording goes on until Stop is pressed" if self._line else "Nothing is recorded until Stop and Listen are pressed"))
             return np.full(n, self._line)
         return block[:, self._trigger] * self.per_bit[self._trigger] > float(self.cfg["trigger"]["threshold"])
@@ -1182,7 +1203,8 @@ class Core:
         ending = self.cfg["file_ending"]
         folder = Path(self.cfg["_folder"])
         self.writer.put("open", number, folder / base, Path(self.cfg["_records"]), self.rate, channels, part.first,
-                        {"ending": ending, "source": d.source or d.label, "stream": d.stream or ending, "digital": d.digital, "rise": part.rise})
+                        {"ending": ending, "source": d.source or d.label, "stream": d.stream or ending, "digital": d.digital, "here": self.here,
+                         "rise": part.rise})
         if self._loop is not None and not follows:
             self._loop.new_recording()
         self.tell("started", (number, {"base": base, "started": started, "rise": part.rise, "first": part.first, "follows": follows,
@@ -1226,7 +1248,8 @@ class Core:
         self._count = {k: n for k, n in self._count.items() if k[0] is not part}
         if r is not None and r is self._runner and not r.done and not self._changes and not any(p.runner is r for p in self._parts):
             self._end_current(ENDED)
-        about = {"fall": part.fall, "rise": part.rise, "first": part.first, "problems": part.problems + problems, "stimulation": []}
+        about = {"fall": part.fall, "rise": part.rise, "first": part.first, "problems": part.problems + problems, "stimulation": [],
+                 "images": self._images.of.pop(part, None) if self._images is not None else None}
         if r is not None:
             about["stimulation"] = [{**dataclasses.asdict(p), "pulses_given": given, "pulses_planned": planned}
                                     for p, (given, planned, _) in zip(r.programs, r.state())]
@@ -1248,7 +1271,8 @@ class Core:
             self.reached = 1000 * float(np.percentile(self._ages[:self._rounds], MOST)) / self.rate
             self.start_ms = 1000 * float(np.median(self._start_s)) if self._start_s else None
             self._measured += 1
-        return {"pos": self.pos, "trigger": self._high, "recording": len(self._parts), "seconds": (self.pos - running[-1].rise) / self.rate if running else 0.0,
+        return {"pos": self.pos, "trigger": self._high, "images": None if self._images is None else self._images.high,
+                "recording": len(self._parts), "seconds": (self.pos - running[-1].rise) / self.rate if running else 0.0,
                 "total_s": (self.pos - self._origin) / self.rate if running else 0.0,  # of all its files
                 "detectors": views, "seal": self._seal["result"] if self._seal else None, "sealing": self._seal is not None,
                 "stimulation": self._runner.state() if self._runner else [],

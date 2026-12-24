@@ -1271,6 +1271,7 @@ class EphysEngine(StartsUp):
         if number is None:
             problems.append(f"no stack ID: {f['why'] or 'the leader did not answer in time'}")
         s = f["settings"]
+        images = {k: None if at is None else at - f["first"] for k, at in zip(("high_at_sample", "low_at_sample"), f.get("images") or ())} or None
         ending, digital = s["file_ending"], bool(self.digital)
         files = endings(ending, digital)
         if f["samples"] is None:  # the process has died
@@ -1284,6 +1285,7 @@ class EphysEngine(StartsUp):
                  "first_sample": f["first"],  # since the start of listening: the times in the .npy and .csv files count from there
                  "start_trigger_at_sample": f["rise"] - f["first"],
                  "start_trigger_low_at_sample": None if f["fall"] is None else f["fall"] - f["first"],
+                 **({"start_trigger_of_images": images} if s["started_by"] == "here" else {}),  # which followed. None: not known
                  "problems": problems, "protocols": protocols, "stimulation": f["stimulation"], "board": {"name": self.label, **self.about}, "impedances": self.impedances,
                  "manipulator": f["tip"], "amplifier": self._amplifier_of(f),
                  "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "storage", "command",
@@ -1299,7 +1301,8 @@ class EphysEngine(StartsUp):
         self.recordings.append({"base": base, "started": f["started"].strftime("%Y-%m-%d %H:%M:%S"), "seconds": f["samples"] / f["rate"],
                                 "stack_id": number, "status": "Problem" if problems else "Saved", "problems": list(problems),
                                 "folder": str(raw)})
-        self._msg(f"{base}: {f['samples'] / f['rate']:.1f} s saved" + "".join(f"; {p}" for p in problems) + ".",
+        later = f", the images began {(f['images'][0] - f['rise']) / f['rate']:.2f} s after the start" if images else ""
+        self._msg(f"{base}: {f['samples'] / f['rate']:.1f} s saved{later}" + "".join(f"; {p}" for p in problems) + ".",
                   "ERROR" if problems else "INFO")
 
     def _name(self, raw: Path, records: Path, temporary: str, name: str, files: list[str], ending: str, problems: list[str]) -> str:

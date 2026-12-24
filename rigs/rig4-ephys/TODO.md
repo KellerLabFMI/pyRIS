@@ -15,7 +15,7 @@ one of the repository is for rig 2, and is where the signals of this file come f
 - [ ] Limits of the command (`command.limit_pa`, `command.limit_mv`): the presets 1000 pA and 150 mV are a guess
 - [ ] The wiring: ai0 to ai6 are a proposal. Running, VisualFlow and Perturbation are copies of the outputs of the VR controller of rig4-2p-aux
 - [ ] Which signal starts a recording: "pyRIS start trigger out" of rig4-2p (`started_by: trigger`), or this program starts the others
-      (`started_by: here`, `patch.start_line`)
+      (`started_by: here`, `patch.start_line`). The cable from rig4-2p to the channel *start trigger* is needed in both cases: it says where the images begin
 - [ ] Lining up with the images of rig4-2p: how long before the first saved image does the start signal rise? Record both with the auxiliary recorder. Then
       enter the two folders of this program there (Settings, General, *Folders with the ePhys recordings*)
 - [ ] Running and VisualFlow of the VR controller of rig4-2p-aux are positions, not speeds: a rule that waits for the mouse to run needs the speed, which is not made yet

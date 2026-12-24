@@ -129,7 +129,8 @@ EPHYS: dict = {
                 "stim_trace": True,  # the pulses below the signals
                 "over_on": False, "over_signal": "",  # another signal, for example the injected current, over the potential of the cell
                 "around": AROUND},  # mean of a signal around an event
-    "simulation": {"first_s": 3.0, "high_s": 20.0, "period_s": 30.0, "speed": 1.0, "seed": 1},
+    "simulation": {"first_s": 3.0, "high_s": 20.0, "period_s": 30.0, "speed": 1.0, "seed": 1,
+                   "follows_s": None},  # started_by here: an imaging that listens begins so much later. null: none does
 }
 
 
