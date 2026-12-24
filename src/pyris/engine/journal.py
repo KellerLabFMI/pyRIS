@@ -2,7 +2,7 @@
 one in short words for each thing that is done, with the part of the setup that does it.
 
 In the log file: what is pressed and changed in the windows (gui/actions.py), each command to an engine with its result or error, what is sent to
-the devices, and the messages of the engines. Not frames, and not what the windows only ask for to show it.
+the devices, the messages of the engines, and how quickly the program runs (pace.py). Not frames, and not what the windows only ask for to show it.
 
 A line is only put into a queue here. The file and the command line each have a thread that writes, so a slow disk, or a command
 line that stands still because text is marked in it, holds up nobody. A queue that is full loses lines and says how many.
@@ -170,6 +170,10 @@ def stop() -> None:
         w.join(timeout=2)
 
 
+def running() -> bool:
+    return bool(_writers)
+
+
 def _clock() -> str:
     now = time.time()
     return time.strftime("%H:%M:%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d}"
@@ -271,8 +275,8 @@ def _written(f, owner: str, quiet: bool):
                                f"refused. {error or type(error).__name__}")
                 raise
             took = time.perf_counter() - began
-            write("DONE", f"{who}{title}" + (f" after {took:.1f} s" if took >= 0.1 else "")
-                  + (f": {brief(result, 150)}" if result is not None else ""), (who, title, "done"))
+            write("DONE", f"{who}{title}" + (f": {brief(result, 150)}" if result is not None else "")
+                  + (f"  ({took * 1000:.0f} ms)" if took < 1 else f"  ({took:.1f} s)"), (who, title, "done"))
             words = in_words(title, args, kw, names)
             if words:
                 write("SHORT", _of(getattr(self, "e", self)) + words, (who, title))

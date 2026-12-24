@@ -8,6 +8,7 @@ import pytest
 from test_acquire_layout import window  # noqa: F401
 from test_shared_panels import twophoton_window  # noqa: F401
 from test_twophoton_engine import light
+from test_twophoton_mouse import to, until
 
 from pyris.engine.playback import Region
 from pyris.gui.regions import at_point
@@ -54,6 +55,39 @@ def handled(w, view, regions, name, delete_all):
     assert [r.name for r in regions()] == [b.name] and not name()
     delete_all.click()
     assert regions() == []
+
+
+def test_calibrate_is_shown_when_it_is_needed(twophoton_window):  # noqa: F811
+    """In Find reference only while there is no calibration; always in Settings, Stage."""
+    w, e = twophoton_window, twophoton_window.engine
+    part, page = w.calibration, w.settings
+    e.wait_ready()
+    e.cfg["stage"]["shared_line"] = True
+    part.update_state()
+    assert not part.button.isEnabled() and "physical controller" in part.button.toolTip()
+    e.cfg["stage"]["shared_line"] = False
+    e.cfg["acquisition"]["roi"] = None
+    light(e)
+    to(e, x=100.0, y=50.0, z_fine=150.0)
+    w.locations.update_state()
+    part.update_state()
+    assert not w.find.calibrate.isHidden() and "Not yet" in part.status.text() and part.button.isEnabled()
+    at = e.position()
+    part.button.click()
+    assert e.finder.busy and part.status.text() == e.finder.busy
+    until(e, lambda: not e.finder.busy, 30)
+    w.locations.update_state()
+    part.update_state()
+    assert not e.finder.error and w.find.calibrate.isHidden() and "a pixel is" in part.status.text() and part.button.isEnabled()
+    assert all(abs(e.position()[a] - at[a]) < 1 for a in ("x", "y"))
+    w._stop()
+    e.wait_idle(10)
+    to(e, rotation=at["rotation"] + 5)
+    w.locations.update_state()
+    part.update_state()
+    assert not w.find.calibrate.isHidden() and "another rotation" in part.status.text()
+    names = [s[0] for s in page.sections]
+    assert page.stack.widget(names.index("Stage")).isAncestorOf(part)
 
 
 def test_rois_on_acquire(twophoton_window):  # noqa: F811

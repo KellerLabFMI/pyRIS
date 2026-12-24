@@ -74,8 +74,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Power meter: a Thorlabs PM100D, most likely with the sensor S121C. Read the name on the sensor: `power_meter.sensor_max_mw` is 500 mW for
       the S121C, an S120C takes only 50 mW. Is it found (Thorlabs Optical Power Monitor installed, meter in the
       driver mode TLPM), and is the reading the one on its display?
-- [ ] Size of a pixel and direction of the stage axes: press *Calibrate* on the Acquire page (load any ROIs with a reference
-      image first), it measures both. Compare the pixel size it writes into the log with a grid
+- [ ] Size of a pixel and direction of the stage axes: press *Calibrate* in Settings, Stage, with cells
+      or other structure in the image; it measures both. Compare the pixel size it writes into the log with a grid
 - [ ] Play of the stage: the last part of a go-to (`stage.backlash_um`, now 10 µm) has to be longer. And does coarse z count
       right after a long way up and down? If not, a kept z is wrong by as much
 - [ ] Power meter on Dev2/ai0 and the dark trigger on Dev2/ai8: are they used?

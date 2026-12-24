@@ -592,14 +592,27 @@ after a restart because devices are opened at start.
 - Each start of the program writes one file, `logs/pyris_<date>_<time>_<process>.log` in the pyRIS folder (not in git), in every mode.
   A file goes on in a next one at 20 MB; files over 90 days, or beyond 500 MB together, are deleted at the start.
 - Kinds of lines: ACTION (pressed, chosen, typed), COMMAND, then DONE or REFUSED (a method of an engine that a window or a job calls, with
-  the result or the error), DEVICE (what is sent to the board, a camera or a driver), CHECK (steps of the checklist), INFO, WARN and ERROR
-  (messages of the engines), TRACE (an error that no code expected).
+  the result or the error and how long it took), DEVICE (what is sent to the board, a camera or a driver), CHECK (steps of the checklist), INFO, WARN and ERROR
+  (messages of the engines), TIME (see below), TRACE (an error that no code expected).
+- TIME (engine/pace.py) says how quickly the program runs. At the start: each step, and the sum without the logo and without waiting for the
+  user. For each window, once a minute during live and recording, every 10 minutes when idle, and when it begins to do something else: how
+  long its updates (planned every 33 ms) took, the longest time from one to the next, the most frames that waited to be written, dropped
+  frames, and the memory of the program. At once: a window that stood still for over half a second. To compare two versions, use
+  `tools/performance.py`.
 - Command line: with `--debug` the lines of the file, else one in short words per command (`words.py`) and the messages.
 - `@commands(but=...)` on a class writes all its public methods, new ones too. A method that only answers, or that a timer calls, goes into
   `but`. Put a new command into `words.WORDS`; without that it is shown by its name.
 - The same command again within half a second (a slider) leaves only the last one. Nothing is written per frame.
 - The caller only puts a line into a queue. A thread each writes the file and the command line, so that neither a slow disk nor a Windows
   command line in which text is marked holds up the program. The camera and scan processes write no log; their messages come from the engine.
+
+## Speed (tools/performance.py)
+
+- Compares two versions on one computer, in turns, with simulated devices: opening the windows, live images, Find reference, writing files,
+  Playback, and memory. Times of different computers cannot be compared, so no numbers are kept in the repository.
+- A time is the shortest of three rounds. Much slower means by over a quarter and by over 0.15 s, 1 ms or 25 MB; it is measured six
+  more times before it is reported. Smaller losses that add up over many merges are found with `--against` an older commit.
+- GitHub runs it in the merge queue. If something is much slower the merge waits for a person (CLAUDE.md).
 
 ## User profiles
 
@@ -864,8 +877,8 @@ stops and locks the stage at once. pyRIS never sends home (`Z`, through the whol
 
 **Finding a reference again** (`register.py`, `finder.py`).
 
-1. *Calibrate*: the stage moves by -30, 0 and +30 µm in x, then in y. The shifts of the image give the 2 x 2 matrix from µm of the
-   stage to pixels. It is refused if the two halves differ by more than 6 %. It is kept in `stage.yaml` with the rotation of the
+1. *Calibrate* (Settings, Stage; in Find reference only while there is no calibration for the present rotation): the stage moves by -30, 0
+   and +30 µm in x, then in y. The shifts of the image give the 2 x 2 matrix from µm of the stage to pixels. It is refused if the two halves differ by more than 6 %. It is kept in `stage.yaml` with the rotation of the
    stage at which it was measured, and holds only there.
 2. Depth: mean images every 3 µm over the chosen range, then every 1 µm around the best one. The similarity is the normalised
    cross-correlation of what overlaps, over all shifts and angles from -10 to 10 degrees, after taking away the slow
@@ -901,7 +914,7 @@ not hit the button that comes in its place. Its image is what *Find reference*, 
   *Calibrate*, so it does not matter which way an axis counts. The turn of the tissue is shown and never corrected.
 - *Saved locations stay* when one of them is checked. They move with a measurement only while they are held back, after the mouse was mounted again. If a
   check shows that the mouse has slipped: *Move there*, then *Here it is* moves all of them.
-- *Preview*: *Reference* shows its image in place of the live one, *Lay over live image* over it. Every
+- *Preview*: *Show saved image* shows it in place of the live one, *Lay over live image* over it. Every
   channel keeps its colour and the reference gets the opposite one (magenta over green, cyan over red), so that it is white where they agree; for grey, magma and
   pale or dark colours it is magenta over green. The channels are side by side meanwhile. It works while the stage is moved by hand. Display only.
 

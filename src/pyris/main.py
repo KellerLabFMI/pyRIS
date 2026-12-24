@@ -25,6 +25,8 @@ def main(argv=None) -> int:
     p.add_argument("--debug", action="store_true", help="show everything that is done in the windows on this command line")
     a = p.parse_args(argv)
 
+    from .engine.pace import Steps
+    steps = Steps()  # their times go into the log file
     from PySide6 import QtWidgets
 
     from labstyle import apply_plot_style, apply_style
@@ -49,6 +51,7 @@ def main(argv=None) -> int:
     if rig and a.profile and a.rig and known[rig].units:
         p.error(f"{rig} has several setups, each with its own profiles: choose them on their pages.")
 
+    steps("Qt and the setups loaded")
     journal.start(a.debug)
     from .gui.actions import Actions
     from .gui.theme import set_program_icon
@@ -60,7 +63,8 @@ def main(argv=None) -> int:
     from .gui import iris
     from .gui.base_window import free_memory_between_events, tell_unexpected_errors
     from .gui.profile_dialog import ProfileDialog
-    from .gui.startup_panel import start_up
+    from .gui.startup_panel import opened, start_up
+    steps("modules of the windows loaded")
     tell_unexpected_errors()
     memory = free_memory_between_events()  # noqa: F841, has to live as long as the program
 
@@ -72,37 +76,46 @@ def main(argv=None) -> int:
             profiles.load(name, path)
         except ValueError as error:
             p.error(str(error))
+    steps("ready for the logo")
     iris.play()
+    steps("logo", own=False)
     if name is None:
         dialog = ProfileDialog(path, rigs=offered, simulate=simulate)
+        steps("dialog for the profile made")
         if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             return 0
         name, path, simulate = dialog.chosen, dialog.cfg_path, dialog.simulate
         if offered:
             rigs.remember(path.parent.name, simulate)
+        steps("choice of the user", own=False)
     if not simulate and private_missing(Path(path)):
         p.error(private_missing(Path(path)))
     journal.write("INFO", f"Setup {path}, profile {name or 'none'}" + (", simulated" if simulate else ""))
     if known and known[path.parent.name].units:
         from .gui.units_window import start
-        code = start(app, known[path.parent.name], simulate)
+        code = start(app, known[path.parent.name], simulate, steps)
         if code == 0:
             iris.play(closing=True)
         return code
     engine_name = known[path.parent.name].engine if known else load_config(path)["rig"].get("engine", "widefield")
     Engine, Window = rigs.load_class(engine_name), rigs.load_class(engine_name, window=True)
+    steps("modules of the setup loaded")
     while True:
         cfg = profiles.load(name, path) if name else load_config(path)
         cfg["_simulate"] = simulate
         engine = Engine(cfg)
+        steps("settings read, processes of the devices started")
         profiles.remember(name, path)
         win = Window(engine)
+        steps("window made")
         win.show()
         start_up([win])
+        opened(win, steps)
         code = app.exec()
         if win.next_profile is None:
             iris.play(closing=True)  # after the shutdown checklist has been closed, so that it hides nothing
             return code
+        steps = Steps("Other profile")
         name = win.next_profile  # another profile was chosen: the engine has closed, start it with that one
         win.deleteLater()
 

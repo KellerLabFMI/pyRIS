@@ -58,7 +58,7 @@ class _File:
         self.started = datetime.datetime.now()
 
 
-@commands(but=("wait_ready", "leader_state", "folder", "latest", "current_name"))
+@commands(but=("wait_ready", "leader_state", "folder", "latest", "current_name", "current_stack_id"))
 class AuxRecEngine(StartsUp):
     QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
     # what closing in the middle of a recording, or a start shortly before, does to a file

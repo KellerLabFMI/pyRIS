@@ -27,6 +27,7 @@ from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
+from .find_panel import CalibrationPart
 from .flicker_panel import FlickerPanel
 from .laser_panel import LaserPanel
 from .locations_panel import LocationsPanel
@@ -248,8 +249,10 @@ class TwoPhotonWindow(BaseWindow):
         self.psf.stage.origin_changed.connect(self.stage.origin_changed)
         self.session = SessionPage(engine)
         self.devices = DevicesPage(engine)
+        self.calibration = CalibrationPart(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                                     sections=sections(self.cfg), check=check_channels, before_save=self._stage_control)
+                                     sections=sections(self.cfg), check=check_channels, before_save=self._stage_control,
+                                     parts={"Stage": self.calibration})
         for w in (self.playback, self.opto or QtWidgets.QWidget(), self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
@@ -655,6 +658,8 @@ class TwoPhotonWindow(BaseWindow):
                 self.opto.update_state()
             self.psf.update_state()
             self.sample_power.update_state()
+            if seen(self.calibration):
+                self.calibration.update_state()
             if seen(self.optics):
                 self.optics.update_live(self.engine.light_state())
         touring = bool(self.engine.tour.busy or self.engine.sample_power.busy)
