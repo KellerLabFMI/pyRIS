@@ -28,6 +28,8 @@ Present wiring, from the settings file of the LabVIEW program (GK_RIG01_STM.ini 
 
 To do:
 
+- [ ] The fibre photometry on this computer (OBIS 405 and 561 nm, Newport 2151 detector) is a setup of its own, `rig1-wf-optostim-photometry`, with its
+      own list. Is it still in use?
 - [ ] **The camera runs without a trigger input** (told on 24 December 2026), so it runs at its own rate and its exposure output switches the
       LEDs (`board.frames_started_by: camera`). For this the exposure output must be on a PFI input of the board that has the LEDs.
       PFI1 of Dev6 is planned in `rig.yaml`, because PFI0 is the playback trigger: check that PFI1 is free

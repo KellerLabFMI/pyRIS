@@ -1,0 +1,10 @@
+name: "Running"
+what: "How far the ball was turned, from the VR controller"
+kind: signal
+entry:
+  channels:
+    name: "Running"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[-10:0.1:10]"
+    key: "analog"
+    description: "Running speed encoded as a virtual position - diff to get speed"

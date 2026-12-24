@@ -531,3 +531,19 @@ def test_a_scan_that_is_stopped_keeps_what_it_has_seen():
 def test_the_laser_is_shown_with_its_wavelength(laser, label):
     from pyris.engine.optics import laser_label
     assert laser_label({"laser": laser}) == label
+
+
+def test_the_closing_time_of_a_shutter_stays_free():
+    from types import SimpleNamespace
+
+    from pyris.engine.fiber import stimulation
+    sched = SimpleNamespace(sample_rate_hz=100_000, exposure_ticks=1100, readout_ticks=329, cycle_ticks=2500)  # 11 ms at 40 Hz
+    cfg = {"fiber": {"margin_ms": 0.5, "pulse_ms": 5.0}, "laser": {"min_pulse_us": 20}}
+    start, pulse, spare = stimulation.gap(sched, cfg)
+    assert (start, pulse, spare) == (1454, 500, 521) and not stimulation.problems(sched, cfg)
+    cfg["laser"].update(switched_by="shutter", shutter_close_ms=0)
+    assert "not known" in stimulation.problems(sched, cfg)[0]
+    cfg["laser"]["shutter_close_ms"] = 4.0
+    assert stimulation.gap(sched, cfg) == (start, pulse, spare - 400) and not stimulation.problems(sched, cfg)
+    cfg["laser"]["shutter_close_ms"] = 6.0
+    assert "shutter closing 6 ms" in stimulation.problems(sched, cfg)[0]

@@ -1,0 +1,10 @@
+name: "Position of the bar"
+what: "Place of a drifting bar for retinotopic mapping"
+kind: signal
+entry:
+  channels:
+    name: "BarPosition"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0:0.1:5]"
+    key: "analog"
+    description: "Horizontal or vertical position of a continously drifting bar used for mapping retinotopy."

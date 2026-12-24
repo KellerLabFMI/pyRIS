@@ -76,7 +76,8 @@ LabVIEW programs for photoconversion. The presets are those of
 
 - **Number of stimuli** counts for one recording. With events it is the most that are given.
 - **Time between stimuli** is the shortest time from one to the next with events. An event within it gets no light.
-- **Running signal:** centimetres for one volt, from the calibration of the ball. Without it light at events is refused.
+- **Running signal:** centimetres for one volt. At 0 it is taken from the VR controller on this computer, if its [ball is calibrated](auxiliary-and-vr.md), for the gain it has when you
+  arm. Without a calibration, light at events is refused until you enter the number.
 - **Mirrors:** with a line for X and Y the light goes to two places in turn, 60 times per second. Enter the volts of both places. Between the stimuli the
   laser is off and the mirrors are at 0 V.
 - **Alone:** while it waits for events no other module can be armed on that board. At fixed times it can be combined.

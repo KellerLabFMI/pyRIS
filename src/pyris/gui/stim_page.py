@@ -382,7 +382,8 @@ class StimPage(QtWidgets.QWidget):
         """Called again and again; draws only after a change."""
         if seen(self):
             s = self.stim
-            now = repr((self.engine.state, sorted(s.armed), s.busy(), self.engine.cfg["stim"], self.engine.cfg["stim_lines"],
+            s.look_around()
+            now = repr((s.settings(self.shown) if self.shown else "", self.engine.state, sorted(s.armed), s.busy(), self.engine.cfg["stim"], self.engine.cfg["stim_lines"],
                         [s.state(k) for k in self.keys if k in s.armed]))
             if now != self._shown:
                 self.refresh()

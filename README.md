@@ -10,7 +10,7 @@ Acquisition and control software across all lab setups: two-photon, widefield, e
 One program for all of them. It recognises the setup it runs on and the hardware that is there.
 
 > **State:** two-photon and widefield imaging, the auxiliary recorder and the VR controller work with simulated devices.
-> Nothing has run on a real setup yet. Fibre photometry and ePhys are not written yet.
+> Nothing has run on a real setup yet. Fibre photometry with a camera and ePhys are not written yet.
 
 ## Try it
 
@@ -56,7 +56,13 @@ If something goes wrong, send the newest file in `logs/` along.
 | rig4-2p | two-photon | [list](rigs/rig4-2p/TODO.md) |
 | rig4-aux | auxiliary recorder beside rig4-2p | [list](rigs/rig4-aux/TODO.md) |
 | rig4-vrcontrol | VR controller beside rig4-2p | [list](rigs/rig4-vrcontrol/TODO.md) |
+| rig2-2p-vrcontrol | VR controller beside rig2-2p | [list](rigs/rig2-2p-vrcontrol/TODO.md) |
+| rig2-wf-1c-vrcontrol | VR controller beside rig2-wf-1c | [list](rigs/rig2-wf-1c-vrcontrol/TODO.md) |
+| rig1-wf-2c-vrcontrol | VR controller beside rig1-wf-2c | [list](rigs/rig1-wf-2c-vrcontrol/TODO.md) |
+| rig1-wf-1c-4x-vrcontrol | four VR controllers, one for each setup of rig1-wf-1c-4x | [list](rigs/rig1-wf-1c-4x-vrcontrol/TODO.md) |
+| rig1-wf-optostim-vrcontrol | VR controller beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
 | rig8-fiber | fiber photometry | [list](rigs/rig8-fiber/TODO.md) |
+| rig1-wf-optostim-photometry | fibre photometry with a detector, beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-photometry/TODO.md) |
 
 ## Read more
 
@@ -68,8 +74,10 @@ If something goes wrong, send the newest file in `logs/` along.
 | [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
 | [The window](docs/window.md) | what all share: contrast, profiles, playback, settings, detached windows |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
+| [Fibre photometry with a detector](docs/photometry.md) | lights in turn through one fibre, one trace for each |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |
+| [Hardware of the lab](docs/lab-hardware.md) | what the lab has, on which setup, and what pyRIS can use of it |
 | [Specification](docs/specification.md) | design and the reasons for it |
 | [Screenshot library](https://claude.ai/artifact/5m3kWZwCQPbDZN8vHnHeM8) | pictures of every page and feature |
 

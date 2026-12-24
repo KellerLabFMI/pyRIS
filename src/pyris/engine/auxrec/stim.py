@@ -9,6 +9,7 @@ This runs in the thread that reads the inputs: a slow disk must not hold it up.
 from __future__ import annotations
 
 import threading
+import time
 from bisect import bisect_right
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from ... import drivers
 from ..stim.control import Play, StimControl, write_given
 from ..stim.modules import MODULES
 from ..stim.photoconversion import Events
+from ..vrcontrol import status
 from .pulse_out import split_line
 from .sound_out import split_output
 
@@ -50,6 +52,7 @@ class AuxStim(StimControl):
         self.runs: list[Run] = []  # until their files are written
         self._on_events = ""  # the module whose stimulus is loaded and waits for events
         self._finder: Events | None = None
+        self.ball_cm_per_v, self._ball_asked = 0.0, float("-inf")  # calibration of the ball, from the VR controller; 0: none
         self._loaded: tuple = ([], {})  # what the board waits with: pulses, settings of their modules
         self._lock = threading.RLock()  # the window arms, the reading thread follows the signal
         self._forget_signal()
@@ -86,6 +89,24 @@ class AuxStim(StimControl):
     def busy(self) -> bool:
         return self.run is not None or self.e.state == "recording"
 
+    def look_around(self, at_once: bool = False) -> None:
+        """What one volt of the running signal means, as the VR controller says for its present gain. While a module waits for events it stays as it
+        was. Reads a small file, so never in the thread that reads the inputs."""
+        file, now = getattr(self.e, "vr_file", None), time.monotonic()
+        if file is None or self._on_events or not at_once and now < self._ball_asked + 2:
+            return
+        self._ball_asked = now
+        try:
+            self.ball_cm_per_v = float(status.read(file).get("VR_controller.pyris_running_cm_per_V") or 0)
+        except (RuntimeError, ValueError):
+            self.ball_cm_per_v = 0.0
+
+    def settings(self, key):
+        s = super().settings(key)
+        if key == "photoconversion" and not float(s["cm_per_v"]) and self.cfg["events"]["running"]["gives"] == "position":
+            s["cm_per_v"] = self.ball_cm_per_v
+        return s
+
     def problems(self, key):
         out = super().problems(key)
         module, s = self.modules[key], self.settings(key)
@@ -112,6 +133,7 @@ class AuxStim(StimControl):
 
     # ------------------------------------------------------------------ arming
     def arm(self, key):
+        self.look_around(at_once=True)
         with self._lock:
             if not self.e.listening:
                 raise RuntimeError("Listen first: the pulses follow the start trigger, which is not watched now.")
@@ -215,7 +237,13 @@ class AuxStim(StimControl):
         self._pos = self._fell = 0
 
     def listen(self) -> None:
-        self._forget_signal()
+        with self._lock:
+            self._forget_signal()
+            self._finder = None  # the channels may be others now
+            waits = self._on_events
+            if waits and (why := self.problems(waits)):
+                self.abort()
+                self.e._msg(f"{self.modules[waits].name}: {why[0]}", "WARN")
 
     def feed(self, level: np.ndarray, rate: float, block: np.ndarray | None = None) -> None:
         """The start trigger, high or not, in all samples in turn; block: all inputs, for light at events. Never raises: the recording goes on whatever happens here."""

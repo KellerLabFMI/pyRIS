@@ -251,3 +251,33 @@ def test_the_board_plays_a_stimulus_with_every_call(monkeypatch):
     b.fire()
     b.fire()
     assert did == ["digital off", "analog off", "digital on", "analog on"] * 2
+
+
+def test_the_calibration_of_the_ball_comes_from_the_vr_controller(still, tmp_path):
+    from pyris.engine.vrcontrol import status
+    s, name = still.stim, "VR_controller.pyris_running_cm_per_V"
+    still.vr_file = tmp_path / "vr.json"
+    s.change("photoconversion", when=RUNNING, cm_per_v=0.0)
+    s.look_around(at_once=True)
+    assert "calibrate the ball" in " ".join(s.problems("photoconversion"))
+    status.write(still.vr_file, True, {name: "7.68"})
+    ready(still, cm_per_v=0.0)  # arms
+    assert s.settings("photoconversion")["cm_per_v"] == 7.68 and s._loaded[1]
+    status.write(still.vr_file, True, {name: "3.84"})  # another gain: not for what is armed
+    s.look_around(at_once=True)
+    assert s.settings("photoconversion")["cm_per_v"] == 7.68
+    s.disarm("photoconversion")
+    s.look_around(at_once=True)
+    assert s.settings("photoconversion")["cm_per_v"] == 3.84
+    s.change("photoconversion", cm_per_v=10.0)  # what is entered here counts
+    assert s.settings("photoconversion")["cm_per_v"] == 10.0
+
+
+def test_other_channels_while_it_waits_for_events(still):
+    s = ready(still)
+    still.cfg["channels"] = list(reversed(still.cfg["channels"]))
+    s.listen()
+    assert "photoconversion" in s.armed and s._finder is None  # it looks for its channel again
+    still.cfg["channels"] = [c for c in still.cfg["channels"] if c["name"] != still.cfg["events"]["running"]["channel"]]
+    s.listen()
+    assert not s.armed
