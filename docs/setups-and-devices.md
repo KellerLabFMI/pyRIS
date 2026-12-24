@@ -1,7 +1,7 @@
 # Setups and devices
 
 **On this page:** [The setups](#the-setups) · [Installing and starting](#installing-and-starting) · [Private settings](#private-settings) ·
-[Where the settings are](#where-the-settings-are) · [Swapping a device](#swapping-a-device) · [Adding a device](#adding-a-device) ·
+[Where the settings are](#where-the-settings-are) · [Cooling](#cooling-of-the-cameras) · [Swapping a device](#swapping-a-device) · [Adding a device](#adding-a-device) ·
 [Adding a setup](#adding-a-setup)
 
 ## The setups
@@ -17,7 +17,7 @@
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](../rigs/rig8-wf-2c/TODO.md) |
 | rig4-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs to be checked | [list](../rigs/rig4-aux/TODO.md) |
 | rig4-vrcontrol | sensor at the ball and analog outputs beside rig4-2p, on the computer of rig4-aux | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-vrcontrol/TODO.md) |
-| rig8-fiber | fibre photometry | not written yet | cannot start | [list](../rigs/rig8-fiber/TODO.md) |
+| rig8-fiber | [fiber photometry](fiber.md), one Photometrics Prime 95B, 595 nm LED, Coherent OBIS 473 nm with Thorlabs galvos | fiber | simulated only, wiring to be entered | [list](../rigs/rig8-fiber/TODO.md) |
 
 ## Installing and starting
 
@@ -77,10 +77,21 @@ It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the 
 | `rigs/<setup>/rig.yaml` | which kinds of devices the setup has, how they are wired, start values | LED 470 is on port0/line2 |
 | `devices/<device>.yaml` | one device of the lab: its driver, how to recognise it, the settings that belong to it | pco.edge 4.2: 2048 x 2048, 9.76 µs per line |
 | `src/pyris/drivers/<kind>/` | how to talk to a kind of hardware, one file each | `pco.py`, `photometrics.py`, `ni.py`, `obis.py` |
-| `src/pyris/rigs.py` | which engine and window a setup type uses | widefield, two-photon |
+| `src/pyris/rigs.py` | which engine and window a setup type uses | widefield, two-photon, fiber |
 
 Settings, profiles, session and galvo calibration made on a setup are kept in its folder and not in git. The filters entered on the Optics page
 are in `optics.yaml` of the setup. This file is made at the first change and can be committed.
+
+## Cooling of the cameras
+
+**Devices**, *Camera cooling*: the fan and the temperature of the sensor, for every camera that can be set. The page offers what the camera itself says it can do.
+
+- *As the camera has it* leaves it alone. This is the start value of all setups.
+- *Set* sends it to the camera and keeps it for the next start (`cameras`: `fan_speed`, `temperature_c`).
+- Only while neither Live nor a recording runs.
+- If a camera refuses it, the page says why; the camera records all the same.
+
+Not tried on a real camera yet.
 
 ## Swapping a device
 

@@ -15,6 +15,7 @@ WORDS = {
     "stop": "Acquisition: stop",
     "make_safe": None,
     "tests_off": None,
+    "set_cooling": "Camera {camera}: cooling set",
     "connect_devices": "Devices: connecting those that are missing",
     "connect": "Board: connecting",
     "listen": "Acquisition: listening for the shutter signal",

@@ -8,10 +8,14 @@ Wiring:
 
 - [ ] Windows name of the PC into `rig.computers` in the lab's private settings
 - [ ] Name of the board in NI MAX (`board.device`, now Dev1)
+- [ ] Who starts the frames (`board.frames_started_by`)? `board`, with a trigger cable: protocols with laser pulses are possible.
+      `camera`, without: live view, recordings, the fiber scan and the laser by hand, no pulses
 - [ ] Camera trigger: which port0 line goes to the trigger input of the Prime 95B? `port0/line1` is only a proposal (*new*)
 - [ ] Laser TTL: planned on `port0/line0` (P0.0, USER1 on the BNC-2090A). Is it wired?
 - [ ] Galvos on ao0 and ao1? Volts per degree set on the GVS002 boards (jumper)?
-- [ ] LED: 565 or 590 nm? On all the time (no line, as entered now), or switched by the board (`leds: do_line`)?
+- [x] LED 595 nm, laser OBIS 473 nm (told on 24 December 2026)
+- [ ] Width of the LED's spectrum (`leds: fwhm_nm`, 30 is a guess). Is it on all the time (no line, as entered now), or switched by the
+      board (`leds: do_line`)?
 - [ ] Exposure output of the camera to a PFI input (`board.camera_exposure_in`)? With it every lost frame is seen at its place
 - [ ] Start signal for the auxiliary computer (`board.recording_trigger_line`)?
 
@@ -23,7 +27,8 @@ To try, laser off or with a power meter first:
       Digital mode (`SOUR:AM:SOUR?`). `tools/laser_check.py` prints the answers and never switches the emission on
 - [ ] OBIS: time from emission on to light, against the shortest pre time of a protocol
 - [ ] Find fibers with the real autofluorescence; compare with the voltages of FiberQuest
-- [ ] Fan speed and sensor temperature of the camera (`cameras: fan_speed, temperature_c`), empty now: the camera is left as it is
+- [ ] Fan speed and sensor temperature of the camera (`cameras: fan_speed, temperature_c`), empty now: the camera is left as it is. FiberQuest
+      set Medium and 0 °C. On the Devices page
 - [ ] Dark frame: what the camera adds to every pixel (`cameras: offset_counts`, 100 from the manual; only for ΔF/F on the screen)
 
 Later: the auxiliary signals of the animal (running, visual flow). FiberQuest did not record them either; the auxiliary recorder of

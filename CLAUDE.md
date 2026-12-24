@@ -1,7 +1,7 @@
 # pyRIS
 
-Acquisition software for all imaging setups of the lab (repository KellerLabFMI/pyRIS, package `pyris`). The widefield
-and the two-photon engine work with simulated devices; fibre photometry is planned (`rigs/*/TODO.md`).
+Acquisition software for all imaging setups of the lab (repository KellerLabFMI/pyRIS, package `pyris`). The widefield,
+the two-photon and the fiber photometry engine work with simulated devices (`rigs/*/TODO.md`).
 Design and decisions: `docs/specification.md`. Read the relevant section before changing a module.
 
 ## Environment

@@ -1053,6 +1053,32 @@ recording does not start while a go-to is still under way, and a z series is ove
 
 **To check on the rig**: `rigs/rig2-2p/TODO.md`, `rigs/rig4-2p/TODO.md`.
 
+## Fiber photometry (engine/fiber/, gui/fiber/)
+
+From FiberQuest (KellerLabFMI/i-fiberquest, 591887d). `FiberEngine` is the widefield `Engine` and `FiberWindow` the widefield `MainWindow`, with one
+camera; only what is different is written there. What the user sees: [fiber.md](fiber.md).
+
+- **Fibers** are circles in sensor pixels (`traces.Roi`). The camera process computes their means with every frame (`tap.RoiTap`), so no frame is
+  left out for the screen. Messages carry the version of the fibers: values from before a change are dropped.
+- **Files:** `.tif`, `_config.h5`, `_aux.h5` exactly as FiberQuest wrote them, instead of `.wid`, because the lab's scripts for fiber
+  recordings read them and the fibers, trials and settings belong to the movie. Written by the recorder like the other formats
+  (`fiberfile.py`). One movie however long the recording is, no online compression.
+- **Protocols** (`protocol.py`: file, checks, order of the trials; `stimulation.py`: from trials to a `PulseTable` for the board) know nothing of the window.
+  A frame holds exposure, readout, laser pulse and margin; the pulse starts half a margin after the end of the readout. The mirrors go to
+  the fiber at the start of the pre time.
+- **Power** is set over USB before each trial. Without a confirmation in time the board blocks the laser line for the rest of the recording
+  (`stim_error`, also in the files); at most `board.buffer_s` passes until then.
+- **Fiber scan** (`scan.py`): the board steps the mirrors, one frame per point; the answer of each fiber is its brightness above the background.
+- **Frames started by the camera:** the engine sends the mirrors to a point, and takes the third frame after they arrived, because the first can have
+  begun before and the second is on its way. 925 points took 48 s with simulated devices. Protocols are refused (`FiberEngine.NO_PULSES`).
+
+## Cooling of the cameras (engine/camera.py, gui/cooling_panel.py)
+
+`Camera.cooling()` says what the camera has and can (`fans`, `range_c` or `setpoints_c`); what it does not answer is left out and not shown.
+`cool()` applies `fan_speed` and `temperature_c` of `cameras` when the camera is opened; a refusal is told and never stops a recording.
+The camera is only asked between runs: with PVCAM a question during an acquisition can end it. The temperature at the start of a fiber recording is in
+its `_config.h5`.
+
 ## Auxiliary recorder (engine/auxrec/, gui/auxrec/, drivers/analog_in/)
 
 Port of AuxRec (LabVIEW, `recorder2.vi`, revision 687). Georg's constraints, 2026-12-23: a running buffer so that 1 s before the shutter

@@ -54,6 +54,43 @@ class Camera(Driver):
     def close(self) -> None:
         raise NotImplementedError
 
+    # --- cooling ------------------------------------------------------
+    def cooling(self) -> dict:
+        """What of the cooling can be set, and how it is now. Only the keys that this camera has: fans (words to choose from),
+        fan, range_c (lowest, highest) or setpoints_c (only these), setpoint_c, sensor_c. Asked only while no frames are taken."""
+        return {}
+
+    def set_fan(self, word: str) -> None:
+        raise ValueError("this camera has no fan that can be set")
+
+    def set_temperature(self, setpoint_c: float) -> None:
+        raise ValueError("the temperature of this camera cannot be set")
+
+    def cool(self) -> dict:
+        """Set what the setup asks for (cameras: fan_speed, temperature_c; empty: left as it is). Gives cooling(), with a problem
+        in words: a camera that is not cooled as asked still records."""
+        problems = []
+        for key, what, do in (("fan_speed", "fan", self.set_fan), ("temperature_c", "temperature", self.set_temperature)):
+            wanted = self.cam_cfg.get(key, "")
+            if wanted in ("", None):
+                continue
+            try:
+                do(wanted)
+            except Exception as error:
+                problems.append(f"{what} {wanted}: {error}")
+        return {**self.cooling(), "problem": "; ".join(problems)}
+
+    @staticmethod
+    def _asked(**questions) -> dict:
+        """The answers of a camera, without those that it cannot give."""
+        out = {}
+        for key, ask in questions.items():
+            try:
+                out[key] = ask()
+            except Exception:
+                pass
+        return out
+
     def backlog(self) -> int:
         """Frames waiting in the driver when the last frame was read (0 if not known)."""
         return 0

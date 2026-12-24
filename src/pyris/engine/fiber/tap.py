@@ -12,8 +12,8 @@ from .traces import roi_means
 class RoiTap:
     EVERY_S = 0.05
 
-    def __init__(self, version: int, rois: list, send):
-        self.send = send
+    def __init__(self, version: int, rois: list, send, every_s: float = EVERY_S):
+        self.send, self.every_s = send, every_s
         self._numbers, self._means = [], []
         self._sent = time.perf_counter()
         self.set(version, rois)
@@ -28,7 +28,7 @@ class RoiTap:
         """number: of the frame, 1 for the first; it goes on over lost frames."""
         self._numbers.append(number)
         self._means.append(roi_means(frame, self.rois))
-        if time.perf_counter() - self._sent > self.EVERY_S:
+        if time.perf_counter() - self._sent >= self.every_s:
             self.flush()
 
     def flush(self) -> None:

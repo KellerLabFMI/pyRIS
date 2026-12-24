@@ -14,8 +14,11 @@ hardware:
   laser: obis-473
 board:  # planned lines, nothing of it is confirmed (TODO.md)
   camera_trigger_lines: [port0/line1]
+  # board: a trigger for every frame, needed for laser pulses. camera: it runs at its own rate, as with FiberQuest until now
+  frames_started_by: board
+  camera_exposure_in: ['']  # the camera's Expose Out on a PFI input, e.g. PFI0; not known if it is wired
   laser_line: port0/line0  # as in FiberQuest's settings
   galvo_x: ao0  # Thorlabs GVS002
   galvo_y: ao1
 leds:
-- {name: LED 565, do_line: '', suffix: fibers, center_nm: 565, fwhm_nm: 30}  # no line: it is on all the time
+- {name: LED 595, do_line: '', suffix: fibers, center_nm: 595, fwhm_nm: 30}  # no line: it is on all the time

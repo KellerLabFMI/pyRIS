@@ -15,7 +15,8 @@ from pyris.engine.fiber.traces import Roi
 
 
 @pytest.fixture
-def engine(tmp_path):
+def engine(tmp_path, request):
+    """param: settings of the board that are different."""
     cfg = load_config(REPO_ROOT / "rigs" / "rig8-fiber" / "rig.yaml")
     cfg["_simulate"] = True
     cfg["_path"] = str(tmp_path / "rig.yaml")
@@ -23,6 +24,7 @@ def engine(tmp_path):
         cfg[key] = str(tmp_path / key)
     cfg["fiber"].update(sets_folder=str(tmp_path / "sets"), protocols_folder=str(tmp_path / "protocols"))
     cfg["fiber"]["scan"].update(points=14, half_width_v=0.7)
+    cfg["board"].update(getattr(request, "param", {}))
     e = FiberEngine(cfg)
     e.wait_ready()
     e.set_fibers([Roi(f"f{i}", *CENTRES[i], 20, number=i + 1) for i in (0, 2, 4, 7)])
@@ -183,3 +185,57 @@ def test_full_frame_and_plain_recording(engine):
     engine.set_fibers([Roi("far", 100, 100, 20, number=1)])
     with pytest.raises(ValueError, match="far"):
         engine.start_recording(duration_s=0.5)
+
+
+# the camera starts its frames itself, as with FiberQuest; its exposure output is wired to the board or not
+OWN_RATE = {"frames_started_by": "camera"}
+
+
+@pytest.mark.parametrize("engine", [OWN_RATE], indirect=True)
+def test_scan_with_a_camera_at_its_own_rate(engine):
+    e = engine
+    assert e.plan().fps == pytest.approx(1000 / (11 + 160 * 0.02056 + 0.1), rel=0.01)  # as fast as the exposure allows
+    e.cfg["fiber"]["scan"].update(fine_points=7)
+    scanned(e)
+    assert e.scan_result["fit_error_px"] < 8
+    for i in (0, 2, 4, 7):
+        assert np.hypot(*(spot(e, e.fiber_volts()[i + 1]) - CENTRES[i])) < 8
+    wait(e, lambda: e.hand_volts == (0.0, 0.0) and not e.hand_laser and not e.board_static["laser"])
+    e.run_fiber_scan()
+    wait(e, lambda: e.scan.done > 3)
+    e.stop()
+    wait(e, lambda: e.state == "idle" and not e.board_static["laser"])
+    assert "Stop was pressed" in e.scan.result["message"] and e.scan_result is not e.scan.result
+    e.start_live()  # the mirrors go where they are sent
+    wait(e, lambda: len(e.new_samples()[0]) > 0)
+    e.aim_at_fiber(1)
+    e.set_light(True)
+    wait(e, lambda: np.allclose(e.static_state[2:5], [1, *e.fiber_volts()[1]]), 10)
+
+
+@pytest.mark.parametrize("engine", [OWN_RATE, {**OWN_RATE, "camera_exposure_in": ["PFI0"]}], indirect=True)
+def test_recording_with_a_camera_at_its_own_rate(engine):
+    e, wired = engine, engine.cfg["board"]["camera_exposure_in"][0]
+    problems = e.protocol_problems(p.Protocol(conditions=[p.Condition(1, "f0", 1.0)]))
+    assert [x.is_error for x in problems] == [True] and "dark gap" in problems[0].text
+    out = e.start_recording(duration_s=1.0)
+    if wired:
+        with pytest.raises(RuntimeError, match="only follows"):
+            e.aim(0.1, 0.1)
+    e.wait_idle(30)
+    assert not e.last_result["problems"], e.last_result
+    assert len(fiberfile.read_tif(out["names"]["wid0"])) == out["frames"]
+    with h5py.File(out["names"]["wii0"]) as f:
+        assert f.attrs["trigger_mode"] == "internal"
+
+
+def test_cooling(engine):
+    assert engine.cam_info[0]["cooling"]["fans"] == ["High", "Medium", "Low"]
+    engine.set_cooling(0, "Low", -10.0)
+    wait(engine, lambda: engine.cam_info[0]["cooling"]["sensor_c"] == -10)
+    assert engine.cam_info[0]["cooling"]["fan"] == "Low" and engine.cfg["cameras"][0]["temperature_c"] == -10
+    saved = Path(engine.cfg["_path"]).with_name("settings.yaml").read_text()
+    assert "fan_speed: Low" in saved and "temperature_c: -10.0" in saved
+    engine.set_cooling(0, "Low", -60.0)
+    wait(engine, lambda: engine.cam_info[0]["cooling"].get("problem"))
+    assert "-25 to 25" in engine.cam_info[0]["cooling"]["problem"] and any("not cooled as asked" in m for m in engine.messages)

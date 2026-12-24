@@ -14,7 +14,6 @@ import numpy as np
 from ...engine.camera import Camera
 from ...engine.timing import SensorModel
 
-# pl_fan_speeds etc. are not touched: cooling stays as the camera has it
 PORT, SPEED, GAIN = 0, 1, 1  # the only combination with 16 bit on the Prime 95B (measured)
 FAILED_AFTER_S = 3.0  # free running: "not active" this long after the last frame is an error
 
@@ -59,12 +58,7 @@ class PhotometricsCamera(Camera):
                 # never asked from the camera: before a start its readout time is wrong, during a run the question
                 # ends the run (measured)
                 "line_time_s": float(self.cfg["sensor"]["line_time_us"]) * 1e-6, "serial": str(self.cam.serial_no)}
-        self._cool()
-        for key, name in (("offset_counts", "adc_offset"), ("temperature_c", "temp")):
-            try:
-                info[key] = float(getattr(self.cam, name))
-            except Exception:
-                pass  # only shown
+        info.update(self._asked(offset_counts=lambda: float(self.cam.adc_offset)))  # only shown
         ins = self.cfg["board"].get("camera_exposure_in") or []
         if self.index < len(ins) and ins[self.index]:
             info["exposure_output"] = "expose out = Any Row (up when the first row starts)"
@@ -114,20 +108,29 @@ class PhotometricsCamera(Camera):
         cam.exp_mode = self.const.EXT_TRIG_EDGE_RISING if mode == "external" else self.const.EXT_TRIG_INTERNAL
         cam.exp_res = self.const.EXP_RES_ONE_MICROSEC
         cam.metadata_enabled = True  # the camera's own frame number
-        self._cool()
 
-    FANS = {"high": 0, "medium": 1, "low": 2}  # 3 is off, only for liquid cooling: not offered
+    FANS = {"High": 0, "Medium": 1, "Low": 2}  # 3 is off, only for liquid cooling: not offered
 
-    def _cool(self) -> None:
-        """Fan and sensor temperature, if the rig file asks for them. Only while the camera is stopped: a question during an
-        acquisition can end it. CHECK on the rig (from FiberQuest, not tried there either)."""
-        fan, setpoint = str(self.cam_cfg.get("fan_speed") or "").lower(), self.cam_cfg.get("temperature_c", "")
-        if fan:
-            if fan not in self.FANS:
-                raise ValueError(f"fan_speed is High, Medium or Low, not {fan}.")
-            self.cam.fan_speed = self.FANS[fan]
-        if setpoint not in ("", None):
-            self.cam.temp_setpoint = float(setpoint)
+    def cooling(self) -> dict:
+        """CHECK on the rig (from FiberQuest, not tried there either). A question during an acquisition can end it."""
+        def limits():
+            c = self.const
+            return tuple(self.cam.get_param(c.PARAM_TEMP_SETPOINT, which) / 100 for which in (c.ATTR_MIN, c.ATTR_MAX))
+
+        def fan():
+            now = int(self.cam.fan_speed)
+            return next((word for word, n in self.FANS.items() if n == now), "Off")
+        out = self._asked(fan=fan, range_c=limits, setpoint_c=lambda: float(self.cam.temp_setpoint),
+                          sensor_c=lambda: float(self.cam.temp))
+        return {"fans": list(self.FANS), **out} if "fan" in out else out
+
+    def set_fan(self, word) -> None:
+        if word not in self.FANS:
+            raise ValueError(f"choose {', '.join(self.FANS)}")
+        self.cam.fan_speed = self.FANS[word]
+
+    def set_temperature(self, setpoint_c) -> None:
+        self.cam.temp_setpoint = float(setpoint_c)  # refused by PyVCAM outside the range of the camera
 
     def start(self) -> None:
         frame_bytes = 2 * self.frame_shape[0] * self.frame_shape[1]

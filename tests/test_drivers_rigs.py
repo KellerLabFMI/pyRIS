@@ -170,7 +170,7 @@ def test_every_setup_records_with_simulated_devices(name, tmp_path):
         e.shutdown()
 
 
-def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path, private_settings):
+def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path, private_settings, monkeypatch):
     from PySide6 import QtWidgets
 
     from pyris.gui.profile_dialog import ProfileDialog
@@ -185,6 +185,10 @@ def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path, priv
     assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()  # wiring not entered
     d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-2p"))
     assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()
+    d.rig_box.setCurrentIndex(d.rig_box.findData("rig8-fiber"))
+    assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()
+    monkeypatch.setitem(rigs.ENGINES, "fiber", None)  # a setup whose window is not written yet
+    d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-2p"))
     d.rig_box.setCurrentIndex(d.rig_box.findData("rig8-fiber"))
     assert not d.open_btn.isEnabled() and "photometry engine" in d.info._label.text()
     d.deleteLater()

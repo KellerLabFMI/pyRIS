@@ -92,8 +92,12 @@ class SimulatedBoard(Board):
 
     def _hw_play(self, gen: Generator) -> None:
         chunk = max(1, int(self.rate * float(self.cfg["board"]["chunk_s"]) / 4))
-        if gen.camera_waits:  # the simulated camera times itself: it sees the light that is on during the whole run
-            self._hw_static(int(gen.chunk(gen.preroll, 1)[0][0]), self.park)
+        def shine(tick):
+            """The simulated camera times itself: it sees the light that is on now."""
+            do, ao = gen.chunk(tick, 1)
+            self._hw_static(int(do[0]), (ao[0][0], ao[1][0]))
+        if gen.camera_waits:
+            shine(gen.preroll)
         t_start = time.perf_counter()
         self.playing.set()
         pos = 0
@@ -124,6 +128,8 @@ class SimulatedBoard(Board):
                     edges.append(pos + int(r) + delay + 1)  # counted at the next sample clock
                 self._exp_edges(cam, edges)
             pos += n
+            if gen.camera_waits and pos > gen.preroll:
+                shine(pos)
             self.ticks_done = pos
             wait = t_start + pos / self.rate - time.perf_counter()
             if wait > 0:

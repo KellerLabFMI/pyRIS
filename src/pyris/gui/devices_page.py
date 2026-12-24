@@ -10,6 +10,7 @@ from labstyle import StatusDot, icon, set_kind
 from ..drivers import is_simulated, kinds
 from ..engine.board import SINE_MAX_HZ, exposure_inputs
 from . import theme
+from .cooling_panel import CoolingPanel
 from .log_panel import LogPanel
 
 
@@ -240,8 +241,15 @@ class DevicesPage(QtWidgets.QWidget):
         lay.addWidget(p)
 
         self.tests = TestPanel(engine)
-        self.tests.setFixedWidth(500)
-        lay.addWidget(self.tests)
+        middle = QtWidgets.QWidget()
+        middle.setFixedWidth(500)
+        ml = QtWidgets.QVBoxLayout(middle)
+        ml.setContentsMargins(0, 0, 0, 0)
+        ml.setSpacing(8)
+        self.cooling = CoolingPanel(engine)
+        ml.addWidget(self.cooling)
+        ml.addWidget(self.tests, 1)
+        lay.addWidget(middle)
 
         self.log = LogPanel(engine)
         lay.addWidget(self.log, 1)
@@ -283,10 +291,9 @@ class DevicesPage(QtWidgets.QWidget):
             self.cards["board"].set("active" if e.state in ("live", "recording", "calibrating") else "ok",
                                     "Running" if e.state in ("live", "recording", "calibrating") else "Connected",
                                     e.board_label)
-            cal = e.calibration
             if "galvo" in self.cards:
-                self.cards["galvo"].set("ok" if cal else "warning", "Calibrated" if cal else "Not calibrated",
-                                        cal.summary() if cal else "Run Calibration before targeting stimulation.")
+                known, words = e.aim_known()
+                self.cards["galvo"].set("ok" if known else "warning", "Calibrated" if known else "Not calibrated", words)
         else:
             for k in ("board", "galvo"):
                 if k in self.cards:
@@ -313,6 +320,9 @@ class DevicesPage(QtWidgets.QWidget):
             source = e.led_sources.get(j)
             if source is not None and not source.connected and e.state != "starting":
                 c.set("error", "Source not set", "Its current source did not answer. See the log.")
+                continue
+            if source is None and not self.cfg["leds"][j].get("do_line"):
+                c.set("idle", "Not switched", "No line of the board: it is switched by hand")
                 continue
             st = light["leds"][j] if light else {"status": "off", "blocked": False}
             word = {"off": "Off", "on": "On", "pulsed": "Pulsed"}.get(st["status"], st["status"])

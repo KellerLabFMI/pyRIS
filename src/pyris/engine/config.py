@@ -47,6 +47,7 @@ DEFAULTS: dict = {
     },
     # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
     # 'led' is the index of the LED that excites the fluorophore this camera records.
+    # 'fan_speed', 'temperature_c': cooling, set on the Devices page as far as the camera has it; empty: left as it is.
     # 'installed': False = this rig does not have the camera; the others keep their numbers.
     "cameras": [
         {"suffix": "ch525", "serial": 0, "interface": "Camera Link ME4", "led": 0, "installed": True},
@@ -261,7 +262,7 @@ def defaults(engine: str) -> dict:
 def complete(cfg: dict) -> dict:
     """Entries of the camera list replace the defaults as a whole: add what an older file does not say."""
     for c in cfg.get("cameras", []):  # a two-photon setup has none
-        for key, value in {"installed": True, "serial": 0, "interface": ""}.items():
+        for key, value in {"installed": True, "serial": 0, "interface": "", "fan_speed": "", "temperature_c": ""}.items():
             c.setdefault(key, value)
     for led in cfg.get("leds", []):
         for key, value in {"driver": "", "driver_serial": "", "current_percent": 80}.items():

@@ -28,7 +28,7 @@ from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
 from .config import (START_OUT, camera_timed, check_save_folder, installed_cameras, on_aux, plays_opto, resolve_path, rig_name,
-                     save_session)
+                     save_session, save_overrides)
 from .journal import commands
 from .files import camera_folder, check_disks, recording_folders, recording_names, records_folder
 from .laser import MissingLaser, NoLaser
@@ -43,7 +43,7 @@ from .workers import Preview, board_worker, camera_worker
 
 @commands(but=("poll", "latest_frame", "params", "plan", "roi_from_drawing", "expand_opto", "channel_list",
                "channels_by_camera", "still_needs", "finished_files", "outputs", "shutters", "light_state", "wait_ready",
-               "wait_idle"))
+               "wait_idle", "ask_cooling", "aim_known"))
 class Engine(StartsUp):
     CLOSING_S = 10  # at the end of the program: for a process to close its device
 
@@ -307,6 +307,10 @@ class Engine(StartsUp):
                     self.sensor.width, self.sensor.height = data["sensor"]
                 self._msg(f"Camera {i} ({self.cfg['cameras'][i]['suffix']}): {data['model']}"
                           + (f", exposure output: {data['exposure_output']}" if data.get("exposure_output") else ""))
+                self._cooling_problem(i)
+            elif kind == "cooling":
+                self.cam_info[i]["cooling"] = data
+                self._cooling_problem(i)
             elif kind == "progress":
                 self.cam_progress[i] = {**data, "time": time.time()}
                 if data.get("peak", 0) > self.READING_MAX_WAITING:
@@ -479,11 +483,15 @@ class Engine(StartsUp):
         if not self.camera_timed:
             return Generator(sched, lines, n_cycles, table, **kw)
         cam = sched.cameras[0]["camera"]
-        if exposure_inputs(self.cfg)[cam]:
+        if self._follows(cam, n_cycles is not None):
             return ExposureClocked(sched, lines, n_cycles, cam, **kw)
         gen = Generator(sched, lines, None, until_stopped=n_cycles is not None, **kw)
         gen.camera_waits = True
         return gen
+
+    def _follows(self, cam: int, recording: bool) -> bool:
+        """The board plays a pattern for each exposure of this camera, which runs at its own rate."""
+        return bool(exposure_inputs(self.cfg)[cam])
 
     def _start_run(self, gen) -> None:
         """Cameras and board, in the right order. With triggers the cameras must be armed before the first one, otherwise a
@@ -1379,6 +1387,39 @@ class Engine(StartsUp):
         if self.state == "recording" and self.job:
             for c in [*self.job["cams"], *self.job["shown"]]:
                 self.cam_cmd[c].put(("preview", bool(on)))
+
+    def aim_known(self) -> tuple[bool, str]:
+        """Can the laser be aimed at a place in the image? With words for the Devices page."""
+        cal = self.calibration
+        return cal is not None, cal.summary() if cal else "Run Calibration before targeting stimulation."
+
+    # ------------------------------------------------------------------ cooling of the cameras
+    def _cooling_problem(self, i: int) -> None:
+        problem = (self.cam_info[i].get("cooling") or {}).get("problem")
+        if problem:
+            self._msg(f"Camera {i} ({self.cfg['cameras'][i]['suffix']}) is not cooled as asked: {problem}", "WARN")
+
+    def ask_cooling(self) -> None:
+        """Have the cameras say their temperature. Not while they run: a question can disturb the frames."""
+        if self.state == "idle":
+            for i in self.installed:
+                if self.cam_info[i] and self.cam_info[i].get("cooling"):
+                    self.cam_cmd[i].put(("cool", None))
+
+    def set_cooling(self, camera: int, fan_speed: str = "", temperature_c: float | str = "") -> None:
+        """Set now and at every start of the program. Empty: left as the camera has it."""
+        self._require_idle()
+        if not self.cam_info[camera]:
+            raise RuntimeError(f"Camera {camera} is not connected.")
+        wanted = {"fan_speed": fan_speed, "temperature_c": temperature_c}
+        waiting = self.cfg.get("_pending") or {}  # settings that wait for a restart are saved with it
+        cameras = copy.deepcopy(waiting.get("cameras") or self.cfg["cameras"])
+        cameras[camera].update(wanted)
+        save_overrides(self.cfg, {"cameras": cameras})
+        if "cameras" in waiting:
+            waiting["cameras"] = cameras
+        self.cfg["cameras"][camera].update(wanted)
+        self.cam_cmd[camera].put(("cool", wanted))
 
     def make_safe(self, keep_shutters: bool = True) -> None:
         """LEDs and laser off, galvos parked. Manual shutters stay as the user set them unless

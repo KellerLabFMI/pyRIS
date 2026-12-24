@@ -230,7 +230,7 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
         nonlocal cam
         try:
             cam, info, device = connect(cfg, "camera", index, trigger_queue=trigger_queue, static_state=static_state)
-            info = {**info, "device": device}
+            info = {**info, "device": device, "cooling": cam.cool()}
             send("opened", info)
             return info
         except Exception as error:
@@ -249,6 +249,11 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
             break
         if cmd[0] == "open":  # try again (Devices, Connect all)
             info = info or open_camera()
+            continue
+        if cmd[0] == "cool":  # None: only look
+            if cam is not None and info is not None:
+                cam.cam_cfg.update(cmd[1] or {})
+                send("cooling", cam.cooling() if cmd[1] is None else cam.cool())
             continue
         if cmd[0] == "target_mode":
             if hasattr(cam, "target_mode"):
@@ -300,6 +305,9 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     camera_timed = job["mode"] == "internal"  # the camera runs at its own rate, and the board follows it
     cam.configure(job["roi"], job["binning"], job["exposure_s"], job["mode"], job.get("camera_fps", job.get("fps", 20.0)))
     record = job.get("record")
+    for spec in (record or {}).get("part", {}).get("outputs", ()):
+        if "fiber" in spec:  # asked now, before the first frame
+            spec["fiber"]["config"]["camera_settings"]["sensor_temperature_c"] = cam.cooling().get("sensor_c", "")
     calib = job.get("calib")
     n_target = record["n_frames"] if record else (calib["n_frames"] if calib else None)
     # channels on this camera (several when LEDs are multiplexed): frame i belongs to channel i % n_out
@@ -340,7 +348,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     tap = None
     if "rois" in job:
         from .fiber.tap import RoiTap
-        tap = RoiTap(*job["rois"], send)
+        tap = RoiTap(*job["rois"], send, every_s=job.get("rois_every_s", RoiTap.EVERY_S))
     # frames of this run so far, for what must not wait for messages: the last places of static_state, one per camera
     seen_at = None if static_state is None else len(static_state) - len(cam.cfg["cameras"]) + index
     if seen_at is not None:
@@ -454,7 +462,7 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                     emit(out_k, frame, {"frame": (received - 1) // n_out, "counter": int(counter),
                                         "arrival": arrival[-1], "status": "ok", "camera_time": cam.frame_time_s})
             if seen_at is not None:
-                static_state[seen_at] = received
+                static_state[seen_at] = counters[-1] - counters[0] + 1  # with those that were lost on the way
             if tap is not None:
                 tap.add(counters[-1] - counters[0] + 1, frame)
             if calib and calib.get("spots", True):
@@ -613,7 +621,7 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
                     send("static", dict(board.static))
             elif cmd[0] == "static":
                 board.set_static(**cmd[1])
-                send("static", dict(board.static))
+                send("static", {**board.static, "seen": list(static_state or ())})
             elif cmd[0] == "hand":
                 board.set_hand(*cmd[1:])
             elif cmd[0] == "block_laser":

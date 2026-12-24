@@ -6,6 +6,9 @@ What comes on top:
   protocol    laser pulses on chosen fibers, all timed by the board together with the camera triggers (stimulation.py)
   by hand     aim and laser light also while the live view runs
 
+The frames are started by the board, or by the camera itself (board.frames_started_by: camera). A camera at its own rate exposes
+without a pause, so there are no protocols then; the fiber scan waits at each point for a frame that began with the mirrors at rest.
+
 The board switches the light with the laser's TTL line. The laser's power is set over USB, before each trial and never while
 light can come out. If the laser does not confirm it in time, there is no more light in this recording; the recording goes on.
 """
@@ -15,6 +18,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -32,7 +36,7 @@ from .scan import FiberScan, moved, result_for_config
 
 
 @commands(but=("poll", "plan", "expand_opto", "light_state", "region", "in_image", "new_samples", "new_stim_events", "protocol_problems",
-               "fibers_outside", "scan_moved", "trial_words", "fiber_volts"))
+               "fibers_outside", "scan_moved", "trial_words", "fiber_volts", "aim_known"))
 class FiberEngine(Engine):
     WATCH_S = 1.0  # the laser is asked for its state this often
     RECONNECT_S = 5.0
@@ -42,7 +46,7 @@ class FiberEngine(Engine):
     def __init__(self, cfg: dict):
         cfg["storage"].update(online_compression=False, max_file_min=0)  # one movie, and its formats are not those of .wid
         self.fibers: list = []  # traces.Roi in sensor pixels
-        self.fiber_set = ""  # its name; empty if it was changed or never saved
+        self.fiber_set = ""  # the name that recordings get; it says if the set was changed
         self.rois_version = 0
         self.scan: FiberScan | None = None  # the last one, also while it runs
         self.scan_result: dict | None = None  # of the last complete one
@@ -52,6 +56,8 @@ class FiberEngine(Engine):
         self.hand_volts = tuple(float(v) for v in cfg["galvo"]["park_v"])
         self.laser_state = {"problem": "", "emission": False, "power_mw": 0.0, "answered": 0.0}
         self._run_plan = None  # (Protocol, Schedule, PulseTable) of the recording that is being started
+        self._scan_problem = ""  # why the fiber scan has to end
+        self._steps = None  # of a fiber scan with a camera at its own rate: the points, and where it is
         self._waiting_scan = None  # until when the emission must have come on
         self._samples, self._stim_events, self._stim_left = [], [], []
         self._watch_over = threading.Event()
@@ -65,15 +71,20 @@ class FiberEngine(Engine):
 
     # ------------------------------------------------------------------ timing
     def plan(self, params=None):
-        """Frame rate and exposure are both fixed: the frame must also hold the laser pulse."""
+        """Frame rate and exposure are both fixed: the frame must also hold the laser pulse. A camera at its own rate starts
+        the next frame at once: there the rate follows from the exposure."""
         params = params or self.params()
         params = replace(params, mode="simultaneous", simultaneous_led="continuous", enforce="exposure")
+        if self.camera_timed:
+            return super().plan(params)
         rate = params.sample_rate_hz
         return build_schedule(params, self.sensor, max(1, round(params.exposure_s * rate)), max(1, round(rate / params.fps)))
 
     def start_full_frame(self):
         """Live view of the whole sensor, as fast as its readout allows."""
-        params = replace(self.params(), roi=None, mode="simultaneous", simultaneous_led="continuous")
+        params = replace(self.params(), roi=None, mode="simultaneous", simultaneous_led="continuous", enforce="exposure")
+        if self.camera_timed:
+            return self.start_live(params)
         need, _ = min_cycle_ticks(params, self.sensor, round(params.exposure_s * params.sample_rate_hz))
         return self.start_live(replace(params, fps=min(params.fps, params.sample_rate_hz / need)))
 
@@ -112,8 +123,12 @@ class FiberEngine(Engine):
 
     def delete_fiber_set(self, name: str) -> None:
         fiber_sets.delete_fiber_set(self._folder("sets_folder"), name)
-        if self.fiber_set == name:
+        if self.cfg["fiber"]["set"] == name:
             self.fiber_set = self.cfg["fiber"]["set"] = ""
+
+    def color_fiber(self, number: int, color: str) -> None:
+        """Only how it is drawn: nothing is measured anew."""
+        self.fibers = [replace(r, color=color) if r.number == number else r for r in self.fibers]
 
     def fibers_outside(self) -> list[str]:
         """Names of the fibers that are not fully in the recorded region."""
@@ -140,6 +155,9 @@ class FiberEngine(Engine):
             if version != self.rois_version:
                 return  # of the ROIs before a change
             if self.state == "calibrating":
+                if self.camera_timed:
+                    self._point_measured(numbers, means)
+                    return
                 for number, row in zip(numbers, means):  # frame 1 is the background, before the first point
                     self.scan.add(number - 2, [row])
                 return
@@ -148,6 +166,11 @@ class FiberEngine(Engine):
                 self._stim_events.append(self._stim_left.pop(0))
             return
         super()._handle(src, kind, data)
+        if src == "board" and self._steps is not None:
+            if kind == "static":
+                self._at_point(data)
+            elif kind == "error":
+                self._scan_problem = str(data)
         if src == "board" and kind == "static" and self.state in ("idle", "starting"):  # the board tells it at the end of a run too
             self.hand_volts, self.hand_laser = tuple(data["galvo"]), bool(data["laser"])
 
@@ -155,9 +178,13 @@ class FiberEngine(Engine):
     def _job_common(self, params, sched, gen) -> dict:
         return {**super()._job_common(params, sched, gen), "rois": (self.rois_version, self.in_image(params))}
 
+    def _follows(self, cam, recording) -> bool:
+        """Only in recordings, for the time of each exposure: by hand, the mirrors move on the board's own clock."""
+        return recording and super()._follows(cam, recording)
+
     def _generator(self, sched, n_cycles, table=None, **kw):
         gen = super()._generator(sched, n_cycles, table, **kw)
-        if len(gen.table.laser_on):
+        if len(gen.table.laser_on) or gen.follows is not None:
             self.hand_volts = tuple(gen.park)
         else:
             gen.by_hand = (*self.hand_volts, False)
@@ -198,6 +225,8 @@ class FiberEngine(Engine):
         """protocol.Problem of all that keeps this protocol from running, and warnings."""
         sched = self.plan()
         frame_ms = 1000 * sched.cycle_s
+        if self.camera_timed:
+            return [protocols.Problem(True, self.NO_PULSES)]
         found = set(self.fiber_volts()) if need_scan else None
         out = protocols.check_protocol(p, {r.number: r.name for r in self.fibers if not r.is_background},
                                        self.laser.max_mw if self.laser.connected else float(self.cfg["laser"]["max_power_mw"]),
@@ -211,6 +240,12 @@ class FiberEngine(Engine):
         elif need_scan and self.scan_moved():
             texts.append(f"Moved since the fiber scan: {', '.join(self.scan_moved())}. Run Find fibers again.")
         return [protocols.Problem(True, t) for t in texts] + out
+
+    NO_PULSES = ("The camera runs at its own rate and exposes without a pause, so there is no dark gap for the laser pulses. For a "
+                 "protocol the board has to start the frames (Settings, Cameras).")
+
+    def aim_known(self) -> tuple[bool, str]:
+        return bool(self.fiber_volts()), self.scan_result["message"] if self.scan_result else "Run Find fibers before a protocol."
 
     def fiber_volts(self) -> dict:
         """{fiber number: (x, y) in V} of the fibers that the last scan found."""
@@ -345,16 +380,16 @@ class FiberEngine(Engine):
         camera = {"exposure_ms": 1000 * sched.exposure_s, "frame_rate_hz": sched.fps, "binning": params.binning, "roi_x": roi.x0,
                   "roi_y": roi.y0, "roi_width": roi.width, "roi_height": roi.height, "bit_depth": 16,
                   "readout_ms": 1000 * sched.readout_s, "offset_counts": self.offset_counts, "fan_speed": cam["fan_speed"],
-                  "temperature_setpoint_c": cam["temperature_c"], "sensor_temperature_c": info.get("temperature_c", ""),
+                  "temperature_setpoint_c": cam["temperature_c"], "sensor_temperature_c": "",
                   "serial": info.get("serial", "")}
         return {"stack_name": part["names"]["base"], "fps": sched.fps, "acquisition_start": now_text(), "camera_settings": camera,
-                "camera_model": info.get("model", ""), "trigger_mode": "external", "fiber_set": self.fiber_set,
+                "camera_model": info.get("model", ""), "trigger_mode": "internal" if self.camera_timed else "external", "fiber_set": self.fiber_set,
                 "rois": self.in_image(params), "sections": sections}
 
     @property
     def offset_counts(self) -> float:
         """What the camera adds to every pixel."""
-        return float((self.cam_info[0] or {}).get("offset_counts") or self.cfg["cameras"][0]["offset_counts"])
+        return float((self.cam_info[0] or {}).get("offset_counts") or self.cfg["cameras"][0].get("offset_counts", 100))
 
     def _save_part(self, job, part, run_problems=None, exposures=None) -> None:
         super()._save_part(job, part, run_problems, exposures)
@@ -391,7 +426,7 @@ class FiberEngine(Engine):
         self.tests_off()
         self._forget_run()
         self._laser_on(float(self.cfg["fiber"]["power_mw"]))
-        self.scan, self.state = scan, "calibrating"
+        self.scan, self.state, self._scan_problem = scan, "calibrating", ""
         self._waiting_scan = time.time() + self.EMISSION_S
         self.laser_state["emission"] = False
 
@@ -402,6 +437,12 @@ class FiberEngine(Engine):
                 self._next_grid()
             elif time.time() > self._waiting_scan or not self.laser.connected:
                 self._end_scan("the laser does not say that its emission is on")
+        if self.state == "calibrating" and self.job is not None and not self.job.get("stop_requested"):
+            if self._steps is not None and time.monotonic() - self._steps["since"] > self.NO_FRAME_S:
+                self._scan_problem = self._scan_problem or "no camera frames arrive"
+            if self._scan_problem:
+                self.job["error"] = self._scan_problem
+                self.stop()
         return super().poll()
 
     def _next_grid(self) -> None:
@@ -410,6 +451,9 @@ class FiberEngine(Engine):
             volts = self.scan.next_volts()
             if volts is None:
                 self._end_scan()
+                return
+            if self.camera_timed:
+                self._start_steps(volts)
                 return
             params = replace(self.params(), mode="simultaneous", simultaneous_led="continuous", enforce="exposure")
             rate, exp = params.sample_rate_hz, round(params.exposure_s * params.sample_rate_hz)
@@ -431,6 +475,49 @@ class FiberEngine(Engine):
             if self.state == "calibrating":
                 self._end_scan(str(error))
 
+    # A camera at its own rate: the laser stays on, the mirrors go to a point, and the first frame that began after they were there
+    # counts (as in FiberQuest). The camera's frames are the clock; it runs until the last grid is done.
+    NO_FRAME_S = 5.0
+    FRAMES_PASSED = 3  # one is being read out when the mirrors arrive, one is exposing; the third began afterwards
+
+    def _start_steps(self, volts) -> None:
+        if self._steps is None:
+            params = self.params()
+            sched = self.plan(params)
+            if not sched.ok:
+                raise ValueError("\n".join(sched.errors))
+            self.cam_progress = [{} for _ in range(self.n_cams)]
+            alone = SimpleNamespace(camera_waits=True, follows=None)  # nothing is played for it
+            common = {**self._job_common(params, sched, alone), "rois_every_s": 0.0}
+            self.job = {"kind": "calibration", "cams": [0], "armed": set(), "schedule": sched, "camera": 0, "waiting_board": False,
+                        "running_since": time.time()}
+            self.cam_cmd[0].put(("start", {**common, "calib": {"n_frames": None, "spots": False},
+                                           "preview_names": [self.previews[0].name], "n_outputs": 1}))
+            self._wait_armed()
+            self.cam_cmd[0].put(("go",))
+        self._steps = {"volts": volts, "k": 0, "from": None, "since": 0.0}
+        self._to_point()
+
+    def _to_point(self) -> None:
+        self._steps["since"] = time.monotonic()
+        self.board_cmd.put(("static", {"galvo": tuple(float(v) for v in self._steps["volts"][self._steps["k"]]), "laser": True}))
+
+    def _at_point(self, static) -> None:
+        s = self._steps
+        if s["from"] is None and static["laser"] and np.allclose(static["galvo"], s["volts"][s["k"]]):
+            s["from"] = int(static["seen"][-self.n_cams]) + self.FRAMES_PASSED
+
+    def _point_measured(self, numbers, means) -> None:
+        s = self._steps
+        if s is None or s["from"] is None or numbers[-1] < s["from"]:
+            return
+        self.scan.add(s["k"], [means[np.searchsorted(numbers, s["from"])]])
+        s["k"], s["from"] = s["k"] + 1, None
+        if s["k"] < len(s["volts"]):
+            self._to_point()
+        else:
+            self._next_grid()
+
     def _finish_calibration(self) -> None:
         job = self.job
         if not (job.get("board_done") or job.get("error") or job.get("stop_requested")):
@@ -444,6 +531,10 @@ class FiberEngine(Engine):
 
     def _end_scan(self, why: str = "") -> None:
         self._waiting_scan, self.job = None, None
+        if self._steps is not None:
+            self._steps = None
+            self.cam_cmd[0].put(("stop",))
+            self.board_cmd.put(("static", {"laser": False, "galvo": tuple(self.cfg["galvo"]["park_v"])}))
         self._laser_off()
         self.state = "idle"
         result = self.scan.finish(why)
@@ -457,6 +548,8 @@ class FiberEngine(Engine):
             self._end_scan("Stop was pressed")
             return
         super().stop()
+        if self._steps is not None:  # there is no run of the board that ends and switches the light off
+            self.board_cmd.put(("safe", True))
 
     # ------------------------------------------------------------------ laser and mirrors by hand
     def set_laser_power(self, power_mw: float) -> None:
@@ -508,6 +601,8 @@ class FiberEngine(Engine):
         if self.state == "calibrating" or (self.job or {}).get("protocol"):
             raise RuntimeError("The program moves the mirrors now.")
         self._require_devices(())
+        if self.job is not None and getattr(self.job.get("gen"), "follows", None) is not None:
+            raise RuntimeError("In this recording the board only follows the exposures of the camera: aim before it.")
         if on and not self.hand_laser:
             self._laser_on(float(self.cfg["fiber"]["power_mw"]))
         if self.state == "idle":
@@ -553,6 +648,7 @@ class FiberEngine(Engine):
                     self._stimulation_ends(state["problem"])
                 else:
                     self._light_out()
+                    self._scan_problem = state["problem"]
                     self._msg(f"Laser light off: {state['problem']}", "ERROR")
             elif state["problem"] and state["problem"] != self.laser_state["problem"]:
                 self._msg(state["problem"], "WARN")

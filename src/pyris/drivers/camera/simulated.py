@@ -48,6 +48,7 @@ class SimulatedCamera(Camera):
         if sim.get("fibers"):
             from ...engine.fiber.simulation import FiberWorld
             self.fibers = FiberWorld(cfg)
+        self._fan, self._setpoint = "Medium", 0.0
         self.target_mode = False  # fluorescent slide instead of a brain
 
     def open(self) -> dict:
@@ -57,6 +58,21 @@ class SimulatedCamera(Camera):
             self._make_world()
         return {"model": self.name, "sensor": (self.sensor_width, self.sensor_height),
                 "line_time_s": float(self.cfg["sensor"]["line_time_us"]) * 1e-6, "serial": 1000 + self.index}
+
+    FANS = ["High", "Medium", "Low"]
+
+    def cooling(self) -> dict:
+        return {"fans": self.FANS, "fan": self._fan, "range_c": (-25.0, 25.0), "setpoint_c": self._setpoint, "sensor_c": self._setpoint}
+
+    def set_fan(self, word) -> None:
+        if word not in self.FANS:
+            raise ValueError(f"choose {', '.join(self.FANS)}")
+        self._fan = word
+
+    def set_temperature(self, setpoint_c) -> None:
+        if not -25 <= float(setpoint_c) <= 25:
+            raise ValueError("possible are -25 to 25 °C")
+        self._setpoint = float(setpoint_c)
 
     def _make_world(self) -> None:
         h, w = self.sensor_height // 4, self.sensor_width // 4
