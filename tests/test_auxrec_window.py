@@ -313,6 +313,7 @@ def test_the_row_that_is_being_changed_is_the_one_to_remove(window):
     assert page.table.rowCount() == 1 and page._text(0, 2) == "shutter"
 
 
+@no_recording
 def test_the_highest_rate_follows_the_channels_in_the_table(window, tmp_path):
     from pyris.engine.sampling import InputLimits
     w, page = window, window.pages.widget(PAGES.index("Channels"))
@@ -342,6 +343,7 @@ def test_the_highest_rate_follows_the_channels_in_the_table(window, tmp_path):
     assert "too fast" in page.msg.text() and before == [c["name"] for c in w.engine.cfg["channels"]] and w.engine.listening
 
 
+@no_recording
 def test_the_highest_rate_is_beside_the_sampling_rate(window, tmp_path):
     from pyris.engine.sampling import InputLimits
     w = window
