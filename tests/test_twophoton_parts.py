@@ -8,7 +8,7 @@ import pytest
 
 from pyris import drivers, rigs
 from pyris.engine.config import load_config
-from pyris.engine.playback import BinMovie, Region, find_recordings
+from pyris.engine.playback import BinMovie, find_recordings
 from pyris.engine.twophoton.acquisition import depths, plan_acquisition
 from pyris.engine.twophoton.binfile import BinReader, BinWriter, ini_values, read_ini, write_ini
 from pyris.engine.twophoton.devices import WORLD, check_power, turn_lines
@@ -308,20 +308,18 @@ def test_bin_recording_is_found_and_played_by_layer(cfg, tmp_path):
     assert BinMovie(tmp_path / "S1-T5_ch525.bin").frame(0).shape == (160, 64)  # a file that does not say it is shown whole
 
 
-def test_rois_and_reference_image_come_back(tmp_path):
-    regions = [Region("R1", "circle", 120.5, 80, radius=9), Region.polygon("R2", [(1, 2), (30, 4), (9, 40)], layer=1),
-               Region("R3", "rect", 50, 60, width=10, height=20)]
+def test_position_and_reference_image_come_back(tmp_path):
     rng = np.random.default_rng(0)
     image = rng.integers(-50, 2000, (2, 30, 40), dtype=np.int16)
     path = tmp_path / "S1-T5_rois.json"
-    save_rois(path, regions, (10, 20, 40, 30), (750, 400), {"ch525": image}, {"position": {"x": 3.0}})
+    save_rois(path, (10, 20, 40, 30), (750, 400), {"ch525": image}, {"position": {"x": 3.0}})
     back = load_rois(path)
-    assert back["regions"] == regions and back["roi"] == (10, 20, 40, 30) and back["stage"]["position"] == {"x": 3.0}
+    assert back["roi"] == (10, 20, 40, 30) and back["stage"]["position"] == {"x": 3.0}
     assert np.array_equal(back["images"]["ch525"], np.clip(image, 0, None))
     with pytest.raises(FileExistsError):
-        save_rois(path, regions, (0, 0, 1, 1), (750, 400))
+        save_rois(path, (0, 0, 1, 1), (750, 400))
     (tmp_path / "bad_rois.json").write_text("{}")
-    with pytest.raises(ValueError, match="not a file with ROIs"):
+    with pytest.raises(ValueError, match="not the _rois.json file"):
         load_rois(tmp_path / "bad_rois.json")
 
 
@@ -440,7 +438,7 @@ def test_other_places_follow_the_reference(cfg):
 
 
 # ---------------------------------------------------------------------- proportions of the images
-def test_circle_is_round_on_the_screen(cfg, tmp_path):
+def test_circle_is_round_on_the_screen(cfg):
     from pyris.gui.regions import dragged, reshaped
     k = make_plan(cfg).aspect
     assert k == 400 / 750  # the field with the flyback is a square, so the image of 386 lines is 3.5 % lower than wide
@@ -448,8 +446,6 @@ def test_circle_is_round_on_the_screen(cfg, tmp_path):
     assert r.radius == pytest.approx(40)
     y0, y1, mask = r.mask(400, 750, 0)
     assert (mask.any(axis=0).sum(), mask.any(axis=1).sum()) == (80, 42)
-    save_rois(tmp_path / "a_rois.json", [r], (0, 14, 750, 386), (750, 400))
-    assert load_rois(tmp_path / "a_rois.json")["regions"] == [r]
     assert reshaped(r, 310, 210, (60, 60 * k)).aspect == k
 
 

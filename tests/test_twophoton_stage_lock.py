@@ -62,7 +62,7 @@ def test_window_locks_and_unlocks(tmp_path, monkeypatch):
         e.save_location("A")
         w.locations.fill(select=0)
         w.nav.setCurrentRow(w.PAGES.index("PSF"))
-        for p in (w.stage, w.psf.stage, w.locations, w.rois, w.acq, w.tour, w.psf):
+        for p in (w.stage, w.psf.stage, w.locations, w.acq, w.tour, w.psf):
             p.update_state()
         w.nav.setCurrentRow(w.PAGES.index("Acquire"))
         app.processEvents()
@@ -71,7 +71,7 @@ def test_window_locks_and_unlocks(tmp_path, monkeypatch):
             assert all(not b.isEnabled() and b.toolTip() == LOCKED for b in (*p.buttons, p.step, p.turn, p.back))
             assert p.stop.isHidden() and p.control.isHidden() and p.zero.isEnabled() and p.origin.isEnabled()
         assert all(not b.isEnabled() and b.toolTip() == LOCKED for b in (
-            w.locations.go, w.locations.go_z, w.rois.there, *w.acq.go_btns.values(), w.tour.go, w.psf.measure))
+            w.locations.go, w.locations.go_z, *w.acq.go_btns.values(), w.tour.go, w.psf.measure))
         w.stage.fold.caret.click()  # it can be looked at
         assert w.stage.fold.content.isVisible() and not w.stage.buttons[0].isEnabled()
         w.stage.fold.caret.click()

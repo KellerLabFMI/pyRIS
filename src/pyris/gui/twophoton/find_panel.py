@@ -1,14 +1,12 @@
 """How far the present field of view is from the one of a reference image, in x, y and z, with a button that goes there.
 
-The reference is that of a loaded file or of any saved location (Compare). It is shown beside the live image and laid over it, here
-and, with the button, in the large images."""
+A part of Saved locations: the reference is the image of the location that is chosen there. Two buttons show it in place of the live
+images or over them."""
 
 from __future__ import annotations
 
-import time
-
 import numpy as np
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
@@ -33,76 +31,27 @@ def signed(v: float) -> str:
     return f"{v:+,.1f}" if abs(v) >= SMALL_UM else "0.0"
 
 
-def field_part(image, roi, full) -> np.ndarray:
-    """0 to 255 in the full field, every second pixel."""
-    out = np.zeros((full[1], full[0]), np.float32)
-    a = image.astype(np.float32)
-    low, high = np.percentile(a[::4, ::4], (20, 99.7))
-    x, y, w, h = roi
-    out[y:y + h, x:x + w] = np.clip((a - low) / max(high - low, 1.0), 0, 1)
-    return (255 * out[::2, ::2]).astype(np.uint8)
-
-
-class Overlay(QtWidgets.QWidget):
-    """The full field twice: the reference alone, and with the present image laid over it."""
-
-    HEIGHT = 156
-
-    def __init__(self):
-        super().__init__()
-        self.setFixedHeight(self.HEIGHT)
-        self.setToolTip("Left: the reference image. Right: the live image in the colour of its channel and the reference in the opposite "
-                        "colour. Where they agree it is white.")
-        self.images, self.high = None, 1.0  # height / width
-        self.flip = (False, False)
-
-    def show_pair(self, reference, ref_roi, live, live_roi, full, color, first_line=0):
-        """color: of the channel. first_line: the field begins there, below the flyback."""
-        r = field_part(reference, ref_roi, full)[first_line // 2:]
-        both = np.zeros((*r.shape, 3), np.float32)
-        for image, name in zip((live, reference), theme.over_colors(color)):
-            if image is not None:
-                part = r if image is reference else field_part(live, live_roi, full)[first_line // 2:]
-                both += part[..., None] * (np.array(theme.rgb(name), np.float32) / 255)
-        self.images = []
-        for a in (np.dstack([r, r, r]), np.clip(both, 0, 255).astype(np.uint8)):
-            self.images.append(QtGui.QImage(a.data, a.shape[1], a.shape[0], 3 * a.shape[1], QtGui.QImage.Format.Format_RGB888).copy())
-        self.high = 1 - first_line / full[1]  # the field with the flyback is a square
-        self.update()
-
-    def paintEvent(self, _ev):
-        if not self.images:
-            return
-        p = QtGui.QPainter(self)
-        p.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
-        gap = SIZE["gap"]
-        wide = min((self.width() - gap) // 2, int(self.height() / self.high))
-        left = (self.width() - 2 * wide - gap) // 2
-        for k, image in enumerate(self.images):
-            p.drawImage(QtCore.QRect(left + k * (wide + gap), 0, wide, round(wide * self.high)), image.mirrored(*self.flip))
-
-
-class FindPanel(theme.Panel):
-    """Shown while there is a reference: of a loaded file, or of a saved location."""
-
+class FindPanel(theme.Fold):
     found = QtCore.Signal()  # the reference has a (new) place
-    lay_over = QtCore.Signal(bool)  # the reference over the large live images
+    alone_switched = QtCore.Signal(bool)  # the reference in place of the live images
+    lay_over = QtCore.Signal(bool)  # the reference over the live images
 
-    def __init__(self, engine, panels, problem):
+    def __init__(self, engine, problem):
         super().__init__("Find reference")
-        self.engine, self.finder, self.panels, self.problem = engine, engine.finder, panels, problem
+        self.engine, self.finder, self.problem = engine, engine.finder, problem
         v = self.body
-        v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
-        self.file = theme.ElidedLabel()
-        self.overlay = Overlay()
+        self.caret.setChecked(True)
+        self.alone = QtWidgets.QPushButton("Reference")
+        self.alone.setCheckable(True)
+        self.alone.setToolTip("Show the reference image in place of the live one. Display only.")
+        self.alone.toggled.connect(self.alone_switched)
         self.over = QtWidgets.QPushButton("Lay over live image")
         self.over.setCheckable(True)
         self.over.setIcon(theme.own_icon("overlay"))
-        self.over.setToolTip("Show the reference over the large live images, in the colour opposite to that of the channel: magenta over "
+        self.over.setToolTip("Show the reference over the live images, in the colour opposite to that of the channel: magenta over "
                              "green, cyan over red. Where they agree it is white. Display only.")
         self.over.toggled.connect(self.lay_over)
-        v.addLayout(theme.side_by_side((self.file, 1), (self.over, 0)))
-        v.addWidget(self.overlay)
+        v.addLayout(theme.side_by_side((self.alone, 1), (self.over, 2)))
         self.range = QtWidgets.QSpinBox()
         self.range.setRange(0, 200)
         self.range.setValue(30)
@@ -138,8 +87,8 @@ class FindPanel(theme.Panel):
         self.move.clicked.connect(lambda: self._try(self.finder.move))
         self.here = QtWidgets.QPushButton("Here it is")
         self.here.setIcon(theme.own_icon("set-here"))
-        self.here.setToolTip("Take the present location as that of the reference: found by eye, or after Move there. The other places of "
-                             "the file, or all saved locations of the mouse, move with it.")
+        self.here.setToolTip("Take the present location as that of the reference: found by eye, or after Move there. All other "
+                             "locations of the list move with it.")
         self.here.clicked.connect(self._here)
         self.calibrate = QtWidgets.QPushButton("Calibrate")
         self.calibrate.setToolTip("Measure how the image moves with the stage. It moves "
@@ -148,8 +97,7 @@ class FindPanel(theme.Panel):
         self.calibrate.clicked.connect(lambda: self._try(self.finder.calibrate))
         v.addLayout(theme.side_by_side((self.measure, 1), (self.move, 1)))
         v.addLayout(theme.side_by_side((self.range, 1), (self.calibrate, 1), (self.here, 1)))
-        self._anchor, self._t = None, 0.0
-        self.setVisible(False)
+        self._anchor = None
 
     def _try(self, do, *args):
         try:
@@ -174,16 +122,14 @@ class FindPanel(theme.Panel):
 
     def update_state(self):
         f, ref = self.finder, self.engine.reference
-        self.setVisible(bool(ref and (ref["images"] or ref.get("place"))))
-        if self.isHidden():
-            return
-        self.file.setText(ref["name"] if ref["images"] else f"{ref['name']}, saved without an image")
-        self.over.setVisible(bool(ref["images"]))
-        self.overlay.setVisible(bool(ref["images"]) and not self.over.isChecked())  # else it is there, larger
+        images = bool(ref and ref["images"])
+        self.title.setText("Find reference" + (f": {ref['name']}" + ("" if images else ", saved without an image") if ref else ""))
+        for b in (self.alone, self.over):
+            b.setEnabled(images)
         r, e = f.result, self.engine
         free = not f.busy and e.state in ("idle", "live") and e.links["stage"].connected
         calibrated = f.px_per_um is not None
-        self.measure.setEnabled(free and calibrated)
+        self.measure.setEnabled(free and calibrated and images)
         self.range.setEnabled(free)
         self.calibrate.setEnabled(free)
         self.here.setEnabled(free and bool(f.file and f.file["stage"].get("position")))
@@ -216,17 +162,7 @@ class FindPanel(theme.Panel):
         elif f.anchor is not None or (f.file and f.file.get("place") is not None and not e.mouse.hold):
             self.status.set("idle", f"Not measured. Saved {self._far(f.away())}")
         else:
-            self.status.set("idle", "Not measured yet")
+            self.status.set("idle", "Not measured yet" if ref else "First choose a location")
         if f.anchor is not self._anchor:
             self._anchor = f.anchor
             self.found.emit()
-        now = time.time()
-        if now - self._t > 0.3 and not self.overlay.isHidden():
-            self._t = now
-            p = next((x for x in self.panels if not x.isHidden() and ref["images"].get(x.channel)), None)
-            if p is not None:
-                stack = ref["images"][p.channel]
-                live, roi = p.live or (None, None)
-                self.overlay.flip = flip
-                self.overlay.show_pair(stack[min(e.layer, len(stack) - 1)], ref["roi"], live, roi, (e.sensor.width, e.sensor.height),
-                                       theme.channel_color(e.cfg, p.channel), int(e.cfg["scan"]["flyback_lines"]))

@@ -1,6 +1,4 @@
-"""The mouse ID of the Acquire page, the session details that can be hidden, and ROI files of another mouse."""
-
-import json
+"""The mouse ID of the Acquire page, the session details that can be hidden, and files of another mouse."""
 
 import numpy as np
 import pytest
@@ -9,7 +7,7 @@ from test_twophoton_engine import make
 
 from pyris.engine.playback import Region
 from pyris.engine.twophoton.engine import TwoPhotonEngine
-from pyris.engine.twophoton.rois import load_rois, mouse_doubt, save_rois
+from pyris.engine.twophoton.rois import mouse_doubt, save_rois
 
 
 def test_when_the_mouse_of_a_file_is_doubtful():
@@ -84,93 +82,47 @@ def bar(tmp_path, monkeypatch):
     app.processEvents()
 
 
-def test_roi_files_of_another_mouse(bar, tmp_path):
+def test_files_of_another_mouse(bar, tmp_path):
     w, asked, answer = bar
     e, full = w.engine, (w.engine.sensor.width, w.engine.sensor.height)
-    region, at = Region("1", "circle", 100, 100, radius=5), {"position": {"x": 1.0, "y": 2.0, "z_fine": 3.0}}
+    at = {"position": {"x": 1.0, "y": 2.0, "z_fine": 3.0}}
     for name, mouse in (("a", "M1"), ("b", "M1"), ("c", ""), ("d", "")):
-        save_rois(tmp_path / f"{name}_rois.json", [region], (0, 0, *full), full, None, {**at, "mouse": mouse})
+        save_rois(tmp_path / f"{name}_rois.json", (0, 0, *full), full, None, {**at, "mouse": mouse})
     e.session["mouse_id"] = "M1"
-    w.rois.load(tmp_path / "a_rois.json")
-    assert not asked and len(e.regions) == 1 and [x.name for x in e.finder._others] == ["b"]
-    w.rois.set_regions([])
+    w.locations.load(tmp_path / "a_rois.json")
+    assert not asked and not w.locations.own and [x.name for x in e.finder._others] == ["b"] and w.locations.place().name == "a"
+    w.locations.close_file.click()
+    assert w.locations.own and w.locations.place() is None and e.finder.file is None and e.reference is None
     for mouse, name in (("M2", "a"), ("M1", "c"), ("", "a"), ("", "c")):  # another one, none in the file, none here, none at all
         e.session["mouse_id"] = mouse
         asked.clear()
         answer[0] = False
-        w.rois.load(tmp_path / f"{name}_rois.json")
-        assert len(asked) == 1 and not e.regions
+        w.locations.load(tmp_path / f"{name}_rois.json")
+        assert len(asked) == 1 and w.locations.own
         answer[0] = True
-        w.rois.load(tmp_path / f"{name}_rois.json")
-        assert len(e.regions) == 1
-        w.rois.set_regions([])
+        w.locations.load(tmp_path / f"{name}_rois.json")
+        assert not w.locations.own and w.locations.place().name == name
+        w.locations.close_file.click()
+    w.locations.load(tmp_path / "c_rois.json")
     assert e.finder._others == []  # c and d are of the same day, but nobody knows of which mouse
-
-
-def test_saving_rois_without_a_mouse_asks(bar, tmp_path):
-    w, asked, answer = bar
-    e = w.engine
-    e.cfg["save_folder"] = str(tmp_path / "out")
-    w.rois.set_regions([Region("1", "circle", 100, 100, radius=5)])
-
-    def saved():
-        return sorted(tmp_path.rglob("2*_rois.json"))
-    w.rois._save()
-    assert len(asked) == 1 and not saved()
-    answer[0] = True
-    w.rois._save()
-    [file] = saved()
-    assert len(asked) == 2 and load_rois(file)["stage"]["mouse"] == ""
-    file.unlink()
-    e.session["mouse_id"] = "M1"
-    w.rois._save()
-    assert len(asked) == 2 and json.loads(saved()[0].read_text(encoding="utf-8"))["stage"]["mouse"] == "M1"
-
-
-def test_playback_asks_too(bar, tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    from PySide6 import QtWidgets
-    w, asked, answer = bar
-    p, file, out = w.playback, tmp_path / "a_rois.json", tmp_path / "b_rois.json"
-    save_rois(file, [Region("1", "circle", 50, 50, radius=5)], (0, 0, 100, 100), (100, 100), None, {"mouse": "M1"})
-    movie = SimpleNamespace(sensor_region=lambda: (0, 0, 100, 100), full_field=lambda: (100, 100), width=100, height=100, suffix="ch525")
-    monkeypatch.setattr(p, "_rec", SimpleNamespace(base="S1-T1", movies=[movie], layers=1, layer=0, records=tmp_path,
-                                                   mouse="M2", meta={}))
-    monkeypatch.setattr(p, "_regions_changed", lambda *a: None)
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a: (str(file), ""))
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(out), ""))
-    try:
-        p._choose_rois()
-        assert len(asked) == 1 and "M1" in asked[0] and "M2" in asked[0] and not p.regions
-        answer[0] = True
-        p._choose_rois()
-        assert len(asked) == 2 and len(p.regions) == 1
-        p._save_rois()
-        assert len(asked) == 2 and load_rois(out)["stage"]["mouse"] == "M2"
-        out.unlink()
-        p._rec.mouse, answer[0] = "", False
-        p._save_rois()
-        assert len(asked) == 3 and not out.exists()
-    finally:
-        p._rec, p.regions = None, []
 
 
 def test_recordings_in_the_list_of_a_file_can_be_compared(bar, tmp_path):
     """Each has a reference image of its own; the drawn ROIs and where the file was found stay."""
+    from PySide6 import QtWidgets
     w, asked, _ = bar
     e, full = w.engine, (w.engine.sensor.width, w.engine.sensor.height)
     image = np.random.default_rng(1).integers(0, 2000, full[::-1]).astype(np.uint16)
     for name, x in (("a", 0.0), ("b", 80.0)):
-        save_rois(tmp_path / f"{name}_rois.json", [Region(name, "circle", 100, 100, radius=5)], (0, 0, *full), full, {"ch525": [image]},
+        save_rois(tmp_path / f"{name}_rois.json", (0, 0, *full), full, {"ch525": [image]},
                   {"position": {"x": x, "y": 0.0, "z_fine": 150.0}, "mouse": "M1"})
     e.session["mouse_id"] = "M1"
-    w.rois.load(tmp_path / "a_rois.json")
+    e.set_regions([Region("mine", "circle", 100, 100, radius=5)])
+    w.locations.load(tmp_path / "a_rois.json")
     e.finder.here_it_is()
     anchor, names = e.finder.anchor, [p.name for p in w.locations._map().locations]
     assert not w.locations.own and anchor is not None and "b" in names
     w.locations.table.selectRow(names.index("b"))
-    w.locations.update_state()
-    w.locations.look.click()
-    assert e.finder.file["path"].name == "b_rois.json" and e.finder.anchor is anchor and [r.name for r in e.regions] == ["a"]
+    QtWidgets.QApplication.processEvents()
+    assert e.finder.file["path"].name == "b_rois.json" and e.finder.anchor is anchor and [r.name for r in e.regions] == ["mine"]
     assert e.finder.away()["x"] == pytest.approx(80, abs=0.1) and w.locations.place().name == "b" and not asked

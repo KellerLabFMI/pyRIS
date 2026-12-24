@@ -571,8 +571,10 @@ after a restart because devices are opened at start.
   the planned recording does not fit.
 - Playback ROIs: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
-  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Acquire page; place and size of the selected ROI are the
-  tooltip of its name. Save writes a file of its own and never adds a saved location.
+  follows the even-odd rule. The ROI row stands under the images, as on the two-photon Acquire page.
+- ROIs are a view for the moment, on Acquire and in Playback, and are never saved (`gui/regions.py`). A click selects the ROI under the mouse, the smallest if
+  there are several; its line is thicker. The arrow keys move it by a pixel, with Shift by ten, to where they point on the screen, also in a flipped view; Delete
+  deletes it. The keys belong to the image that was clicked last, so they do nothing while something is typed. An ROI cannot be moved off the image.
 - The Opto page has a single image and keeps the (grey) thumbnail in its corner; there it hides while something is
   drawn and when the mouse is over it.
 
@@ -721,7 +723,7 @@ without the tick is shown with words above its image (`ImagePanel.set_mark`), si
 **Flip of the view.** `display.flip_x` and `flip_y` (Settings, Image view) mirror how the images of all PMTs are shown, for a microscope whose
 image comes out mirrored. Both PMTs flip together, as they come from the same scan. It is done in the view alone (`ImagePanel.set_flip` turns the
 axes of the view round), so ROIs, imaging region, opto targets and clicks keep their pixels of the scan, and a go-to or the laser goes to the same
-place as before. Thumbnail, the picture of *Find reference* and playback are flipped with it, and so are the map of the saved locations and the
+place as before. Thumbnail and playback are flipped with it, and so are the map of the saved locations and the
 arrows for x, y and rotation: "right" is to the right on the screen. The curves and sections of the PSF page keep the axes of the scan.
 Nothing that is saved is flipped: `.bin`, ROI and reference files, snapshots. The words "View flipped" stand above each image, and the
 `.ini` notes it (`pyris.view_only_flip_x`, `pyris.view_only_flip_y`).
@@ -838,7 +840,7 @@ settings of the scan as a block `pyris.scan.*` (`binfile.scan_block`). It has no
 what was there before is unchanged. A lost frame is written as a blank one, noted at once in a temporary file in `lost_frames_folder`, and
 listed in `_frames.csv` when the file is complete; then the temporary file is deleted, also if there was none. If the acquisition process ends
 unexpectedly, the engine makes `_frames.csv` from it. After a recording with lost frames a window warns of it, without holding up the next one. `_acq.json` has all settings, which frames were recorded at which depth, and every change of power
-or gain. `_rois.json` has the ROIs in pixels of the full field, the position of the stage and its saved locations; `_ref_*.png` are
+or gain. `_rois.json` has the position of the stage and its saved locations (its `rois` are empty since the drawn ones are only for the screen; those in older files are passed over); `_ref_*.png` are
 the mean of the file (z series: of its middle depth), 16 bit, negative values 0.
 
 **z.** A depth is fine + coarse z, for saved locations, the depths of a z series, and the kept z. Only fine z is moved by a go-to
@@ -856,7 +858,7 @@ checksum, so two senders on one serial line can garble a move into another valid
 not `false`, moving the stage with pyRIS is locked (`devices.locked`), and that is how every setup starts. It is one lock for everything that moves the stage
 (arrows, *Go to*, *Move there*, *Calibrate*, a search in depth, z series, recordings at several locations): their buttons are grey and say on hover to use only
 the physical controller, and the engine and the device refuse too. A real stage is not even opened, because asking for the position is sending as well; it
-then gives no positions. The simulated stage shows them. What moves nothing still works: *Set origin*, the relative z, *Compare*, and *Measure shift* in x and y.
+then gives no positions. The simulated stage shows them. What moves nothing still works: *Set origin*, the relative z, the reference images, and *Measure shift* in x and y.
 Settings, Stage, *Move the stage with pyRIS* sets `shared_line: false`, after a window that says why it is dangerous, for the next start; taking the tick away
 stops and locks the stage at once. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
 
@@ -882,21 +884,29 @@ On simulated tissue x and y are right to about 0.2 µm and z to within 0.7 µm (
 The error in the tooltip is smaller, because it knows only the noise and not the activity of the cells.
 In a mouse it also depends on movement, brightness and how much the cells have changed; this has not been tested.
 
-**Any saved location as the reference.** *Compare* (Saved locations) takes the image of the selected location: the origin or another place of the mouse,
-or a recording in the list of the loaded file. Neither the stage nor the drawn ROIs change. A location that was saved without a mouse has no image. With *Check
-after Go to* the comparison starts by itself on arrival; not if the way ended elsewhere.
+**The chosen location is the reference** (`gui/twophoton/locations_panel.py`, `find_panel.py`). There is one place to choose it: the list of Saved locations. It is as
+high as the chosen row, opens with the arrow beside it or a click, and closes when a row was clicked, after the time of a double click, so that the second click does
+not hit the button that comes in its place. Its image is what *Find reference*, a part of that panel, compares with; neither the stage nor the drawn ROIs change.
+
+- *Save here* saves the location with the images of the running live view: in the folder of the mouse, or without a mouse as a `_rois.json` in the folder for
+  records, whose path is in `stage.yaml` (`kept`). Without Live a location of the setup is saved without an image. While the stage is at the chosen location
+  (within 5 µm) the button is *New image* and replaces only its image.
+- *Load* shows everything that was saved with a recording; its cross goes back to the own list. In it only recordings have an image of their own: for the other
+  places that of the file stays the reference.
+- *Here it is* moves all locations of the list, also those of the setup without a mouse.
+- *Then check* beside *Go to* starts the comparison on arrival; not if the way ended elsewhere.
 
 - *Values*: always the change from the present position of the stage to the best match, so they get smaller on the way there. The sign is that of the
   position on the Stage panel; the word beside it (right, down, deeper) is the arrow button that does it, also in a flipped view. The direction comes from
   *Calibrate*, so it does not matter which way an axis counts. The turn of the tissue is shown and never corrected.
 - *Saved locations stay* when one of them is checked. They move with a measurement only while they are held back, after the mouse was mounted again. If a
   check shows that the mouse has slipped: *Move there*, then *Here it is* moves all of them.
-- *Preview*: the panel shows the reference alone and with the live image over it. *Lay over live image* does the same in the large images. Every
+- *Preview*: *Reference* shows its image in place of the live one, *Lay over live image* over it. Every
   channel keeps its colour and the reference gets the opposite one (magenta over green, cyan over red), so that it is white where they agree; for grey, magma and
   pale or dark colours it is magenta over green. The channels are side by side meanwhile. It works while the stage is moved by hand. Display only.
 
-**Places of a mouse** (`engine/mousefolder.py`, `mouse.py`, `irislist.py`, `gui/twophoton/mouse_panel.py`). Origin, saved locations, drawn ROIs and
-reference images belong to the mouse, not to the setup. With a mouse ID in the *Mouse* field of the Acquire page they come from the folder of
+**Places of a mouse** (`engine/mousefolder.py`, `mouse.py`, `irislist.py`, `gui/twophoton/mouse_field.py`). Origin, saved locations and
+reference images belong to the mouse, not to the setup. With a mouse ID in the field *Mouse ID* of Saved locations they come from the folder of
 the mouse and are saved there. Without one everything is as before: the locations are those of the setup, in its `stage.yaml`. The field is empty
 at every start, so that no mouse is taken over from the last user.
 
@@ -909,16 +919,16 @@ at every start, so that no mouse is taken over from the last user.
 
 - *One file per session*: the first change after the mouse was opened makes a new file, later changes of that session rewrite it. Nothing
   of an earlier session changes, so each of these files says how it was then.
-- *A place* is so many µm from the origin (z: fine + coarse, one number), with its drawn ROIs, its images of all channels, its settings for a
+- *A place* is so many µm from the origin (z: fine + coarse, one number), with its images of all channels, its settings for a
   recording, the angle of its images (`turned`) and `site_id`, the first stack ID recorded there. It has no positions of a controller: these are only in
   `stage_<setup>.yaml`, which is why every setup has its own.
 - *Mounted again*: all positions are off by the same shift and turn. Go to, kept z, new places and recording at several locations are refused until one
   place was found, with *Measure shift*, *Here it is*, or *Not moved* if the mouse was not taken out. Then all places move with it (`MousePlaces.found`).
   *Set origin* asks in this state whether this is the old origin (all places move with it) or a new one (the list begins again).
-- *Another setup*: ways are converted with the calibrations of both (`between`), ROIs and images are scaled to its pixels (`rescaled`). So it has to be
+- *Another setup*: ways are converted with the calibrations of both (`between`), images are scaled to its pixels (`rescaled`). So it has to be
   calibrated first. This assumes that no setup shows the tissue as a mirror image of the other. Power and gain are not taken over.
-- *Images*: a place is saved with the image on screen (its average), so Live has to run. *Save* beside the ROIs changes the place at which the stage is
-  (within 5 µm), or makes a new one.
+- *Images*: a place is saved with the image on screen (its average), so Live has to run. Drawn ROIs are not saved with it; those of older files are
+  kept in the file and not shown.
 
 *Whose mouse?* The folder says it: the user in whose folder there is one with this ID. Only for a new mouse pyRIS asks before it makes the folder,
 which also catches typing errors. The ID begins with the first and the fifth letter of the user name. One user with these initials: suggested. Several:
@@ -926,10 +936,10 @@ nobody is preselected, and the last mouse of each is shown to tell them apart. N
 two users have a folder of the same mouse, it asks which one is meant.
 
 *Server and this computer.* Every save goes to `mouse_folder_local` first; a thread copies it to `mouse_folder`, the images before the file that names
-them. Nothing waits for the server, and a recording never does. If it does not answer, the panel says so and the files are copied later, also after a
+them. Nothing waits for the server, and a recording never does. If it does not answer, a line under the mouse ID says so and the files are copied later, also after a
 restart. Files that were not used for `mouse_folder_keep_days` (30) are deleted on this computer, but only if the server has them with the same content,
 and never those of the mouse that is open. `mouse_folder` itself is never made: a wrong path would look like an empty lab. Simulated devices use
-`test_mouse_folder`. If another setup saves the same mouse meanwhile, the panel says so; both files stay.
+`test_mouse_folder`. If another setup saves the same mouse meanwhile, that line says so; both files stay.
 
 *Lists of Iris.* A mouse without places of pyRIS, but with lists of the POI navigator in its folder, can start with the newest one. Only the absolute
 positions are used: the relative ones of a row count from an origin that may have been set later. Its images have one

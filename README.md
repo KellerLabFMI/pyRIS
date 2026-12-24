@@ -173,18 +173,21 @@ What differs from the widefield window:
   each other's commands. This holds for the arrows, *Go to*, *Move there*, *Calibrate*, z series and recordings at several locations, and a real stage is then not
   connected at all, so its position is not shown. Settings, Stage, *Move the stage with pyRIS* allows it from the next start, once only one of the two can send.
   If the stage moves without an order from pyRIS (control box), it is stopped, and pyRIS moves it again only after *Take control*.
-- **Mouse**: with a mouse ID the origin, the saved locations, their drawn ROIs and their reference images come from the folder of the mouse on the
+- **Mouse ID** (in Saved locations, then Enter): with it the origin, the saved locations and their reference images come from the folder of the mouse on the
   file server and are saved there, for all setups. pyRIS finds the user's folder; for a new mouse it asks first and then makes one. After the mouse
   was mounted again, find one location with its reference image: all others are then known too. If the mouse was not moved, press *Not moved*.
-- **ROIs and reference images** are saved with every recording (`_rois.json` and `_ref_*.png`) and can be loaded again.
-- **Find reference**: after loading, *Measure shift* compares the live image with the reference at depths around the present
+- **ROIs** drawn on the images (Acquire and Playback) show the activity of cells and are not saved. Click one to select it, move it with the mouse or
+  the arrow keys (Shift: by 10 pixels) and delete it with the button or the Delete key.
+- **Saved locations**: *Save here* keeps the position of the stage with the image on screen. The list shows the chosen location; it opens to choose another one
+  and closes again. *Load* opens what was saved with a recording (`_rois.json` and `_ref_*.png`): its position, its reference image and its locations.
+- **Find reference**, for the chosen location: *Measure shift* compares the live image with the reference at depths around the present
   one and says how far x, y and z are off, how much the tissue is turned, and how similar the images are. *Move there* makes
   this move and measures again. If no place is clearly the right one it says so. Once the reference is found, all other
-  places of that file (its locations, its ROIs, the other recordings of that mouse and day) can be gone to directly.
+  places of that file (its locations, the other recordings of that mouse and day) can be gone to directly.
   *Calibrate* is needed once: it measures how the image moves with the stage.
-- **Compare with any saved location**: select one (the origin too) and press *Compare*. Its image is shown beside the live one; *Lay over live image* puts it
-  over the large images, in the colour opposite to that of each channel, so that it is white where they agree. *Measure shift* says how to move the stage from here to the best match, and which arrow button does it. With *Check after Go to* this
-  is done after every go-to. The saved locations are not changed by it.
+  *Reference* shows the image of the location in place of the live one, *Lay over live image* over it, in the colour opposite to that of each channel, so that it
+  is white where they agree. *Measure shift* says how to move the stage from here to the best match, and which arrow button does it. With *Then check* beside *Go to*
+  this is done after every one. The saved locations are not changed by it.
 - **Laser power at the sample**: put a power meter under the objective and press *Measure* on the Laser power page, usually once on a day of
   recordings. The power goes up in steps of 5 % (the first step can be 20 % at most, to protect the sensor). A Thorlabs meter (the lab has a PM100D) is read directly, otherwise you type each reading. The log has every
   measurement with date, time, wavelength and meter. From then on the program shows mW, saves them with every recording and refuses more than the limit
@@ -276,8 +279,7 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   experimenter, project, experiment, awake or anesthetized and notes, and a note for every recording on the Acquire page.
 - **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in Playback): copies the
   number alone, for your notes. For a recording in several files the top bar copies the IDs of all of them, "350012, 350013".
-- **ROI files of another mouse**: loading a `_rois.json` warns when its mouse is not the chosen one or either is missing, and saving
-  one warns when there is no mouse ID (two-photon).
+- **Files of another mouse**: loading a `_rois.json` warns when its mouse is not the chosen one or either is missing (two-photon).
 - **Devices**: a card per camera, the board, galvos, laser, LEDs and shutters with address and
   status; Connect all; the log with INFO, WARN and ERROR. **Test outputs** switches every light
   source, shutter and trigger line by hand to check the wiring, and moves galvo X and galvo Y on a sine
@@ -491,7 +493,7 @@ Two-photon (one pair of `.bin` and `.ini` per channel, the format of the present
 | `_ch525.ini`, `_ch610.ini` | settings, existing keys as before; those of pyRIS start with `pyris.`: also the stage position, the location if it was one of several, and whether the view was flipped (the pixels in the file never are). At the end a block with all settings of the scan, `pyris.scan.*`: region, rates, layers, gains, laser power, and for a z series its depths with the power and gain at each. In MATLAB: `ini = readini(file); ini.pyris.scan` |
 | `_acq.json` | only if switched on in Settings, *Storage*; beside the movies. Everything: plan, changes during the recording, depths, laser power and gain, stage positions, devices, result of the frame checks |
 | `_frames.csv` of each movie | only when frames were lost: which ones. A blank frame is in the place of each, so the times stay right. A window warns of it after the recording |
-| `_rois.json`, `_ref_ch525.png`, `_ref_ch610.png` | ROIs, saved locations and stage position; the mean image of each channel (and piezo layer) as 16-bit PNG |
+| `_rois.json`, `_ref_ch525.png`, `_ref_ch610.png` | saved locations and stage position; the mean image of each channel (and piezo layer) as 16-bit PNG |
 | `_stim.csv`, `_opto.yaml` | only with opto stimulation: every pulse with its time, frame and line; the plan |
 
 While a recording runs, two-photon or widefield, the numbers of lost frames are also in a temporary file, `data/lost_frames/S1-T<stackID>.txt` in the pyRIS

@@ -1,4 +1,4 @@
-"""The mouse on the Acquire page: its places, ROIs and reference images come from its folder and are saved there.
+"""The mouse ID in Saved locations: the places and reference images of the mouse come from its folder and are saved there.
 
 What waits for the file server (engine/mousefolder.py) runs in a thread; update_state, called by the window, sees when it is done.
 """
@@ -69,32 +69,40 @@ class OwnerDialog(QtWidgets.QDialog):
         self.ok.setEnabled(bool(self.chosen()))
 
 
-class MousePanel(theme.Panel):
+class MouseId(QtWidgets.QWidget):
+    """The field, and a line under it only while there is something to say. Whose mouse it is and how many places it has is the tooltip."""
+
     changed = QtCore.Signal()  # another mouse, or other places
 
     def __init__(self, engine, problem):
-        super().__init__("Mouse")
+        super().__init__()
         self.engine, self.mouse, self.problem = engine, engine.mouse, problem
-        v = self.body
-        v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
+        v = QtWidgets.QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(SIZE["gap"])
         self.id = QtWidgets.QLineEdit()
-        self.id.setPlaceholderText("Mouse ID, e.g. AB_261224_001")
+        self.id.setPlaceholderText("e.g. AB_261224_001, then Enter")
         self.id.setAccessibleName("Mouse ID")
-        self.id.setToolTip("Press Enter to open the places, ROIs and reference images of this mouse. Empty: no mouse.")
         self.id.returnPressed.connect(self.enter)
-        self.open = QtWidgets.QPushButton("Open")
-        self.open.setToolTip("Open the places, ROIs and reference images of this mouse")
-        self.open.clicked.connect(self.enter)
-        v.addLayout(theme.side_by_side((self.id, 1), (self.open, 0)))
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        row.addWidget(theme.label("Mouse ID"))
+        row.addWidget(self.id, 1)
+        v.addLayout(row)
         self.status = theme.Status(short=True)
         v.addWidget(self.status)
-        self.hold = theme.Status()
+        self.hold = theme.Status(short=True)
         self.same = QtWidgets.QPushButton("Not moved")
         self.same.setToolTip("The mouse is still mounted as when its places were saved last, for example after a restart of the program: use "
                              "the positions as they are")
         self.same.clicked.connect(self._not_moved)
-        v.addWidget(self.hold)
-        v.addWidget(self.same)
+        self.held = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(self.held)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SIZE["gap"])
+        row.addWidget(self.hold, 1)
+        row.addWidget(self.same)
+        v.addWidget(self.held)
         self._work = None  # {"words", "thread", "then", "value", "error"}
         self._look_t = time.monotonic()
         self._newer = None
@@ -206,28 +214,33 @@ class MousePanel(theme.Panel):
         m, e = self.mouse, self.engine
         free = self._work is None and e.state != "recording" and not e.busy_with
         self.id.setEnabled(free)
-        self.open.setEnabled(free)
-        self.hold.setVisible(bool(m.hold))
-        self.same.setVisible(bool(m.hold))
+        self.held.setVisible(bool(m.hold))
         self.same.setEnabled(free and bool(m._stage.get("origin")) and not m._convert_first)
         if m.hold:
             self.hold.set("warning", m.hold)
-        if self._work is not None:
-            return self.status.set("active", self._work["words"])
-        if not m.mouse:
-            return self.status.set("idle", "No mouse: locations belong to this setup")
         n = len(e.map.locations)
-        words = f"{m.mouse}, {m.user}: {n} place{'' if n == 1 else 's'}"
-        if m.note:
-            self.status.set("warning", m.note)
+        about = (f"{m.mouse}, {m.user}: {n} place{'' if n == 1 else 's'}{' (test folder)' if m.test else ''}" if m.mouse else
+                 "No mouse: the locations belong to this setup")
+        self.id.setToolTip(f"{about}. Press Enter to open the places and reference images of another mouse. Empty: no mouse")
+        typed = self.id.text().strip()
+        if self._work is not None:
+            kind, words = "active", self._work["words"]
+        elif typed != m.mouse:
+            kind, words = "warning", f"Press Enter to {'open' if typed else 'close'} {typed or m.mouse}"
+        elif not m.mouse:
+            kind = words = ""
+        elif m.note:
+            kind, words = "warning", m.note
         elif m.folders.error:
-            self.status.set("warning", f"{words}. Not on the server: {m.folders.error}")
-        elif m.test:
-            self.status.set("ok", f"{words} (test folder)")
-        elif m.folders.server is None:
-            self.status.set("warning", f"{words}. Only on this computer: no folder on the server in Settings")
+            kind, words = "warning", f"Not on the server: {m.folders.error}"
+        elif not m.test and m.folders.server is None:
+            kind, words = "warning", "Only on this computer: no folder on the server in Settings"
         else:
-            self.status.set("ok", words)
+            kind = words = ""
+        self.status.setVisible(bool(words))
+        self.status.set(kind, words)
+        if not m.mouse or self._work is not None:
+            return
         if time.monotonic() - self._look_t > LOOK_AGAIN_S and (self._newer is None or not self._newer.is_alive()):
             self._look_t = time.monotonic()
             self._newer = threading.Thread(target=m.look_for_newer, name="newer places", daemon=True)

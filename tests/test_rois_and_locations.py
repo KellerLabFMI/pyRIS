@@ -1,0 +1,161 @@
+"""ROIs on the images are for the screen only and are handled with mouse and keys; places to come back to are in Saved locations."""
+
+import json
+import time
+
+import numpy as np
+import pytest
+from test_acquire_layout import window  # noqa: F401
+from test_shared_panels import twophoton_window  # noqa: F401
+from test_twophoton_engine import light
+
+from pyris.engine.playback import Region
+from pyris.gui.regions import at_point
+
+
+def test_roi_under_the_mouse():
+    regions = [Region("R1", "rect", 50, 50, width=60, height=60), Region("R2", "circle", 50, 50, radius=10, aspect=0.5),
+               Region.polygon("R3", [(100, 100), (140, 100), (100, 140)])]
+    assert at_point(regions, 50, 50) == 1 and at_point(regions, 50, 65) == 0  # the smaller one; it is only 5 high
+    assert at_point(regions, 105, 105) == 2 and at_point(regions, 138, 138) is None
+
+
+def handled(w, view, regions, name, delete_all):
+    """A click selects, arrows move, Delete deletes. regions(): as they are now. name(): of the selected one."""
+    from PySide6 import QtCore, QtWidgets
+    from PySide6.QtTest import QTest
+    app, Key = QtWidgets.QApplication.instance(), QtCore.Qt.Key
+
+    def click(x, y):
+        at = view.glw.mapFromScene(view.vb.mapViewToScene(QtCore.QPointF(x, y)))
+        QTest.mouseClick(view.glw.viewport(), QtCore.Qt.MouseButton.LeftButton, pos=at)
+        for _ in range(3):
+            app.processEvents()
+    for _ in range(20):
+        app.processEvents()
+    (a, b), at = regions(), {r.name: (r.x, r.y) for r in regions()}
+    click(a.x, a.y)
+    assert name() == a.name
+    click(b.x, b.y)
+    assert name() == b.name
+    QTest.keyClick(view.glw, Key.Key_Right)
+    QTest.keyClick(view.glw, Key.Key_Down, QtCore.Qt.KeyboardModifier.ShiftModifier)
+    assert (regions()[1].x, regions()[1].y) == pytest.approx((at[b.name][0] + 1, at[b.name][1] + 10)) and name() == b.name
+    view.set_flip(True, False)
+    QTest.keyClick(view.glw, Key.Key_Right)  # to the right on the screen
+    assert regions()[1].x == pytest.approx(at[b.name][0])
+    view.set_flip(False, False)
+    click(2, 2)
+    assert not name()
+    QTest.keyClick(view.glw, Key.Key_Delete)  # none is selected
+    assert len(regions()) == 2
+    click(a.x, a.y)
+    QTest.keyClick(view.glw, Key.Key_Delete)
+    assert [r.name for r in regions()] == [b.name] and not name()
+    delete_all.click()
+    assert regions() == []
+
+
+def test_rois_on_acquire(twophoton_window):  # noqa: F811
+    w = twophoton_window
+    e = w.engine
+    w.resize(1900, 1080)
+    w.show()
+    w.rois._drawn("rect", 200, 100, 260, 150)
+    w.rois._drawn("circle", 500, 250, 530, 250)
+    assert w.rois.chosen == "R2"  # the new one
+    handled(w, w.panels[0], lambda: e.regions, lambda: w.rois.chosen, w.rois.delete_all)
+
+
+def test_rois_on_playback(window, tmp_path):  # noqa: F811
+    from types import SimpleNamespace
+
+    from pyris.gui.image_panel import ImagePanel
+    page = window.playback
+    window.show()
+    window.nav.setCurrentRow(window.PAGES.index("Playback"))
+    page.timer.stop()
+    panel = ImagePanel("", (100, 100))
+    page.hands.add(panel)
+    page.panels.append(panel)
+    page.images.addWidget(panel, 1)
+    movie = SimpleNamespace(width=100, height=100, stamp=0, suffix="ch525", n=1, blank=np.zeros(1, bool))
+    page._rec = SimpleNamespace(movies=[movie], fps=1.0, n=1, layer=0)
+    page._draw_traces = lambda: None
+    try:
+        page.regions[:] = [Region("R1", "circle", 30, 30, radius=8), Region("R2", "rect", 70, 60, width=20, height=20)]
+        page._regions_changed(0)
+        assert "pixels" in page.hint.text()
+        handled(window, panel, lambda: page.regions, lambda: page.regions[page.chosen].name if page.chosen is not None else "", page.delete_all_btn)
+    finally:
+        page._rec = None
+        page.panels.remove(panel)
+
+
+def test_locations_without_a_mouse_have_images_too(twophoton_window):  # noqa: F811
+    """And the list is as high as the chosen row until it is opened."""
+    from PySide6 import QtCore, QtWidgets
+    from PySide6.QtTest import QTest
+    app, w = QtWidgets.QApplication.instance(), twophoton_window
+    e, p = w.engine, w.locations
+
+    def wait(done, seconds=25):
+        end = time.monotonic() + seconds
+        while not done():
+            assert time.monotonic() < end, (e.log, w.problem_text())
+            app.processEvents()
+            time.sleep(0.005)
+    w.show()
+    wait(lambda: e.state == "idle")
+    light(e)
+    assert not p.list.caret.isEnabled() and "Nothing saved" in p.list.none.text()
+    p.save.click()  # Live is off
+    assert e.map.locations[0].kept == {} and "without an image" in w.find.title.text()
+    e.go({"x": 40.0})
+    wait(lambda: abs(e.position()["x"] - 40) < 0.1)
+    w.live_btn.click()
+    wait(lambda: e.state == "live" and all(x.live is not None for x in w.panels))
+    p.update_state()
+    p.save.click()
+    place = e.map.locations[1]
+    data = json.loads(open(place.kept["file"], encoding="utf-8").read())
+    assert data["rois"] == [] and p.place() is place and e.reference["place"] is place and set(e.reference["images"]) == {"ch525", "ch610"}
+    saved = type(e.map).load(e.map.path).locations
+    assert [x.kept for x in saved] == [{}, {"file": place.kept["file"], "turned": 0.0}]
+    p.update_state()
+    assert p.save.text() == "New image"
+    # the list
+    t = p.table
+    low = t.height()
+    assert t.isRowHidden(0) and not t.isRowHidden(1)
+
+    def click(row, double=False):
+        at = t.visualItemRect(t.item(row, 1)).center()
+        (QTest.mouseDClick if double else QTest.mouseClick)(t.viewport(), QtCore.Qt.MouseButton.LeftButton, pos=at)
+    click(1)
+    wait(p.list.caret.isChecked)
+    assert not t.isRowHidden(0) and t.height() > low
+    click(0)
+    assert e.finder.file["place"] is e.map.locations[0] and e.reference["images"] == {}
+    wait(lambda: not p.list.caret.isChecked())
+    assert t.height() == low and t.isRowHidden(1)
+    # found somewhere else: all locations of the setup move with it
+    before = [dict(x.at) for x in e.map.locations]
+    e.go({"x": 47.0})
+    wait(lambda: abs(e.position()["x"] - 47) < 0.1)
+    p.fill(select=1)
+    w.find.here.click()
+    assert [x.at["x"] - b["x"] for x, b in zip(e.map.locations, before)] == pytest.approx([7, 7], abs=0.05)
+    p.delete.click()
+    assert p.place() is None and e.reference is None and "Choose one of 1" in p.list.none.text()
+
+
+def test_order_of_the_laser_panel(twophoton_window):  # noqa: F811
+    """The wavelength, to its right the power, and the shutter below them."""
+    from PySide6 import QtCore, QtWidgets
+    p = twophoton_window.laser
+    twophoton_window.show()
+    QtWidgets.QApplication.processEvents()
+    power, shutter, nm = (w.mapTo(p, QtCore.QPoint(0, 0)) for w in (p.power, p.shutter, p.nm))
+    assert nm.x() + p.nm.width() <= power.x() and nm.y() < shutter.y() and power.y() < shutter.y()
+    assert p.nm.width() < p.shutter.width() == p.pmts[0][0].width()

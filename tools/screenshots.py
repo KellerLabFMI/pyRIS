@@ -253,15 +253,15 @@ def playback(p: Program) -> None:
     page.keep.setCurrentIndex(0)  # every frame
     traces(1)
     page._go(130)
-    page.names.setCurrentIndex(1)
+    page._select(1)
     p.shot("playback")
     page.show_images.setCurrentIndex(page.show_images.findText("ΔF/F"))
     until(lambda: page.panels[0].kind == "dff" and page.player.median_progress() is None, "the median image")
     p.shot("playback_dff")
     page.show_images.setCurrentIndex(0)
     while page.regions:
-        page.names.setCurrentIndex(0)
-        page.delete_one.trigger()
+        page._select(0)
+        page._delete_region()
         pump(0.2)
 
     page.shape_btns["polygon"].click()
@@ -278,7 +278,7 @@ def playback(p: Program) -> None:
     a.drag((150, 800), (300, 950))
     page.shape_btns["rect"].click()
     traces(1)
-    page.names.setCurrentIndex(0)
+    page._select(0)
     p.shot("playback_polygon")
 
 
@@ -975,7 +975,7 @@ def twophoton(shots: Path) -> None:
     try:
         w, e = p.w, p.engine
         p.live(1)
-        w.rois.load(reference)
+        w.locations.load(reference)
         for button in (w.find.calibrate, w.find.measure):
             until(button.isEnabled, "the button")
             button.click()
