@@ -590,7 +590,9 @@ after a restart because devices are opened at start.
 - Save folders (`engine/files.py`, the same for all engines): `raw_folder` gives the folder of a source (its own in
   the optional section `save_folders`, source: folder, otherwise `save_folder`), `check_folders` writes a test file in
   each folder before the stack ID is taken (also in `records_folder`), and gives up on a file server after 15 s. `FolderWatch` does the same for
-  the windows in a thread, without making the folder. The auxiliary recorder keeps the folder that was checked when it began to listen.
+  the windows in a thread, without making the folder. While a
+  recording runs, nothing waits for a file server: free space is asked in threads (`SPACE`), and starting one of four units looks after the
+  others meanwhile (`in_time(meanwhile=)`). The auxiliary recorder keeps the folder that was checked when it began to listen.
 
 ## Log file and command line (engine/journal.py, engine/words.py, gui/actions.py)
 

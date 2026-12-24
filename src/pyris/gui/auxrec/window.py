@@ -5,7 +5,6 @@ It listens as soon as the board is there. A recording starts and ends with the s
 
 from __future__ import annotations
 
-import shutil
 import time
 
 import pyqtgraph as pg
@@ -13,7 +12,7 @@ from PySide6 import QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
-from ...engine.files import FolderWatch
+from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check
 from .. import theme
@@ -287,13 +286,8 @@ class AuxRecWindow(BaseWindow):
         self.leader_state.set(*e.leader_state())
         self.f_board.setText(e.label or "–")
         self.f_rate.setText(f"{e.rate:,.0f} Hz")
-        folder = e.folder()
-        while not folder.exists() and folder != folder.parent:
-            folder = folder.parent
-        try:
-            self.f_disk.setText(f"{shutil.disk_usage(folder).free / 1e9:,.0f} GB")
-        except OSError:
-            self.f_disk.setText("–")
+        free = SPACE.of(e.folder())[1]
+        self.f_disk.setText("–" if free is None else f"{free / 1e9:,.0f} GB")
         if self.cfg["save_folder"]:
             self.folder_free.set(*self.folder_watch.state(e.folder(), float(self.cfg["min_free_disk_gb"])))
         else:

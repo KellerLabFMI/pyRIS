@@ -83,6 +83,7 @@ class Engine(StartsUp):
         self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
                              folders=lambda: recording_folders(self.cfg), records=lambda: records_folder(self.cfg))
         self.other_needs = lambda: []  # (folder, bytes) that recordings of other engines will still write
+        self.meanwhile = None  # called while a slow file server is asked: looks after the recordings of other engines
         self.opto_plan = opto_mod.OptoPlan()
         self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"])) if self.has_opto \
             else None
@@ -608,7 +609,7 @@ class Engine(StartsUp):
         needs = [(resolve_path(self.cfg, self.cfg["save_folder"]), 0)]
         needs += [(camera_folder(self.cfg, e["camera"]), frame_bytes * n_cycles) for e in saved]
         needs += self.other_needs()
-        err = check_disks(needs, float(self.cfg["min_free_disk_gb"]), also=[records_folder(self.cfg)])
+        err = check_disks(needs, float(self.cfg["min_free_disk_gb"]), also=[records_folder(self.cfg)], meanwhile=self.meanwhile)
         if err:
             raise RuntimeError(err)
 
@@ -616,8 +617,8 @@ class Engine(StartsUp):
         self._check_leds(chans)
         per_file = int(round(float(self.cfg["storage"].get("max_file_min", 5.0)) * 60 * sched.fps))
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
-        stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans))
-        self._tell_auxiliary(self.cfg, names["base"], [stack])
+        stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans), meanwhile=self.meanwhile)
+        self._tell_auxiliary(self.cfg, names["base"], [stack], self.meanwhile)
         gen = self._generator(sched, n_cycles, table,
                               blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
                               power_analog=self._power_analog(), active_signal=True, recording_signal=True,
@@ -714,16 +715,17 @@ class Engine(StartsUp):
         """Raises if the folder with the stack IDs cannot be reached."""
         if not self.test_numbers:
             folder = resolve_path(self.cfg, self.cfg["stack_id_folder"])
-            if not stackid.in_time(folder.is_dir):
+            if not stackid.in_time(folder.is_dir, meanwhile=self.meanwhile):
                 raise RuntimeError(f"The folder with the stack IDs cannot be reached: {folder}")
 
-    def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
+    def _tell_auxiliary(self, cfg, recording, stack_ids, meanwhile=None) -> None:
         file = resolve_path(cfg, cfg["current_stack_id_file"])
         if self.simulated:  # an auxiliary program on a real setup must not see it
             file = records_folder(cfg) / "current_stackid_test.json"
         try:
-            stackid.write_current(file, recording, rig_name(cfg), stack_ids)
-        except OSError as error:  # the recording does not depend on it
+            stackid.in_time(lambda: stackid.write_current(file, recording, rig_name(cfg), stack_ids),
+                            what=f"The folder {file.parent}", meanwhile=meanwhile)
+        except (OSError, RuntimeError) as error:  # the recording does not depend on it
             self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
 
     def _add_part(self, job, stack, names) -> dict:

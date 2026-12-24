@@ -11,6 +11,9 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 
 ## Rules
 
+- **Raw data acquisition and control signals come first, always.** Nothing else may hold, slow down or end a recording that runs, or delay a
+  trigger, light or stimulus: not the display, checks, analysis, compression, a full or slow file server. What can wait for a disk or a network
+  runs in a thread or process of its own, never in the thread that calls `engine.poll()`. If something has to give way, it is never the raw data.
 - The GUI follows the Keller lab GUI guidelines (see `AGENTS.md`). The look comes only from `labstyle/`
   (an unchanged copy, never edited here); no colour codes, fonts or `setStyleSheet` in `src/pyris/gui/`.
   Red means error, data at risk or a destructive action, nothing else. Go through the guidelines checklist

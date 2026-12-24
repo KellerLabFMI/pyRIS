@@ -481,9 +481,12 @@ def test_overview_shows_progress_and_lost_frames(four):
 
 def test_overview_shows_the_free_space(four, monkeypatch):
     import types
+
+    from pyris.engine.files import DriveSpace
     w, folder = four
     free = {"gb": 500.0}
     monkeypatch.setattr("pyris.engine.files.shutil.disk_usage", lambda p: types.SimpleNamespace(free=free["gb"] * 1e9))
+    monkeypatch.setattr("pyris.engine.files.SPACE", DriveSpace())  # nothing is known from before
     rate = sum(r for x in w.wins.values() for _, r in x._loads.values()) / 1e6
     w._show_disk()
     assert "500 GB free" in w.disk.text() and f"at {rate:,.0f} MB/s" in w.disk.text()  # one drive: rates added
@@ -491,6 +494,7 @@ def test_overview_shows_the_free_space(four, monkeypatch):
         assert "500 GB free" in t.disk.text() and t.disk.text().endswith(str(folder / n))
     w.tiles["C"].box.setChecked(False)  # not together with the others: its own rate
     assert f"at {rate / 4:,.0f} MB/s" in w.tiles["C"].disk.text() and f"at {rate * 3 / 4:,.0f} MB/s" in w.disk.text()
+    monkeypatch.setattr("pyris.engine.files.SPACE", DriveSpace())  # nothing is known from before
     free["gb"] = 0.0
     w._show_disk()
     assert "not enough" in w.disk.text() and "not enough" in w.tiles["A"].disk.text()
@@ -561,3 +565,23 @@ def test_start_dialog_for_several_units():
     d = ProfileDialog(rig.path, rigs=[rig], simulate=True)
     assert d.open_btn.isEnabled() and not d.new_btn.isEnabled() and "A, B, C, D" in d.info.text()
     d.deleteLater()
+
+
+def test_a_recording_is_looked_after_while_another_unit_waits_for_its_folder(four, monkeypatch):
+    """All units run in the thread of the window: a slow file server of one must not hold the files of the others."""
+    import time
+
+    from pyris.engine import files
+    w, _ = four
+    polled, real = [], files._try_writing
+    monkeypatch.setattr(files, "_try_writing", lambda folder: (time.sleep(0.5), real(folder)))
+    a, b = w.wins["A"].engine, w.wins["B"].engine
+    a_poll = a.poll
+    monkeypatch.setattr(a, "poll", lambda: (polled.append(1), a_poll())[1])
+    monkeypatch.setattr(a, "state", "recording")
+    b.meanwhile()
+    assert polled
+    polled.clear()
+    assert files.check_disks([(files.camera_folder(b.cfg, 0), 0)], 0, meanwhile=b.meanwhile) is None
+    assert len(polled) > 5
+    a.state = "idle"
