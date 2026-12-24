@@ -9,6 +9,7 @@ a lid or a valve. Nothing changes its length or shape. Open it is the logo. Clos
 from __future__ import annotations
 
 import math
+from functools import cache
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -27,9 +28,11 @@ TRANSIENTS = ((0.02, 1), (0.27, 0.62), (0.42, 0.95), (0.68, 0.75), (0.84, 0.45))
 
 TURN = 45  # degrees that the ring turns
 SIDE = 320  # px on the screen
+PICTURE = 16  # ms from one picture to the next
 FADE, SHUT, OPENING, OPEN = 120, 100, 700, 300  # ms: comes up closed, stays so, opens, stays open, goes
 
 
+@cache
 def lines() -> list[tuple[float, float, bool]]:
     """(place of the pin on the ring in degrees, length from the pin outwards, bright) of each line, in the logo."""
     out = []
@@ -39,6 +42,7 @@ def lines() -> list[tuple[float, float, bool]]:
     return out
 
 
+@cache
 def _line(outwards: float) -> QtGui.QPainterPath:
     """A line that lies along x with its pin at 0: pointed at the inner end, so that all of them can meet in the middle."""
     path, half = QtGui.QPainterPath(QtCore.QPointF(-PINS, 0)), WIDTH / 2
@@ -59,21 +63,31 @@ def paint_logo(p: QtGui.QPainter, opening: float) -> None:
     p.translate(TILE / 2, TILE / 2)
     slant, turned = SLANT * opening, TURN * (1 - opening)
     p.setPen(QtGui.QPen(QtGui.QColor(COLOR["window"]), EDGE))
+    brushes = [QtGui.QBrush(QtGui.QColor(COLOR[role])) for role in ("accent_pressed", "accent")]
+    placed = []
+    for pin, outwards, bright in lines():
+        path = QtGui.QTransform().rotate(pin + turned).translate(PINS, 0).rotate(-slant).map(_line(outwards))
+        placed.append((pin + turned - slant / 2, path, path.boundingRect().adjusted(-1, -1, 1, 1), brushes[bright]))
     # Each line lies over the one before it, all the way round. No order of painting does that, so each quarter is painted by itself,
     # beginning with the lines on the opposite side.
     for quarter in range(4):
         middle = 90 * quarter + 45
-        p.save()
-        p.setClipRect(QtCore.QRectF(0 if quarter in (0, 3) else -TILE, 0 if quarter < 2 else -TILE, TILE, TILE))
-        for pin, outwards, bright in sorted(lines(), key=lambda line: (line[0] + turned - slant / 2 - middle + 180) % 360):
-            p.save()
-            p.rotate(pin + turned)
-            p.translate(PINS, 0)
-            p.rotate(-slant)
-            p.setBrush(QtGui.QColor(COLOR["accent" if bright else "accent_pressed"]))
-            p.drawPath(_line(outwards))
-            p.restore()
-        p.restore()
+        part = QtCore.QRectF(0 if quarter in (0, 3) else -TILE, 0 if quarter < 2 else -TILE, TILE, TILE)
+        p.setClipRect(part)
+        for _, path, where, brush in sorted(placed, key=lambda line: (line[0] - middle + 180) % 360):
+            if where.intersects(part):
+                p.setBrush(brush)
+                p.drawPath(path)
+
+
+def record(opening: float) -> QtGui.QPicture:
+    """The painting of paint_logo, to be repeated by Qt in one go. Each call to Qt gives other threads a turn: with the hundreds of calls
+    of paint_logo the film would jerk while modules are loaded, and the loading take three times as long."""
+    picture = QtGui.QPicture()
+    p = QtGui.QPainter(picture)
+    paint_logo(p, opening)
+    p.end()
+    return picture
 
 
 class Iris(QtWidgets.QWidget):
@@ -89,9 +103,14 @@ class Iris(QtWidgets.QWidget):
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_QuitOnClose, False)  # the program goes on after it
         self.setWindowTitle("pyRIS")
         self.closing, self.opening = closing, 0.0
+        self.waiting = False  # stay open, do not end
+        self.held = 0  # ms by which the end of the film was put off
         # From one picture to the next, at 60 per second, never more than half the distance between two lines (4.5 degrees):
         # otherwise it seems to turn the other way.
         self.curve = QtCore.QEasingCurve(QtCore.QEasingCurve.Type.InOutSine)
+        times = [*range(0, OPENING, PICTURE), OPENING]
+        self.pictures = [record(self.curve.valueForProgress(t / OPENING)) for t in times]
+        self.shown = 0  # which of the times of the film, one for each PICTURE
         self.resize(SIDE, SIDE)
         screen = QtGui.QGuiApplication.screenAt(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
         self.move(screen.availableGeometry().center() - self.rect().center())
@@ -107,7 +126,7 @@ class Iris(QtWidgets.QWidget):
         if self.closing:
             ms = self.LASTS - ms
         progress = min(max((ms - FADE - SHUT) / OPENING, 0.0), 1.0)
-        self.opening = self.curve.valueForProgress(progress)
+        self.opening, self.picture = self.curve.valueForProgress(progress), round(progress * (len(self.pictures) - 1))
         self.setWindowOpacity(min(1.0, ms / FADE, (self.LASTS - ms) / FADE))
         self.update()
 
@@ -115,11 +134,24 @@ class Iris(QtWidgets.QWidget):
         self.show()
         self.raise_()
         self.clock.start()
-        self.timer.start(16)
+        self.timer.start(PICTURE)
+
+    def at(self) -> int:
+        """Place in the film, by the clock: a slow computer shows fewer pictures, not a longer film."""
+        return self.clock.elapsed() - self.held
+
+    def hold(self) -> None:
+        """It has been open until now for another reason; from here it goes on, beginning with what is left of standing still."""
+        self.held += max(0, self.at() - (self.LASTS - FADE))
 
     def _next(self) -> None:
-        self.show_at(self.clock.elapsed())  # by the clock: a slow computer shows fewer pictures, not a longer film
-        if self.clock.elapsed() >= self.LASTS:
+        at = self.at()
+        if abs(at / PICTURE - self.shown - 1) < 1:
+            self.shown += 1  # a timer that is a little early or late neither repeats a picture nor leaves one out
+        else:
+            self.shown = round(at / PICTURE)
+        self.show_at(min(self.shown * PICTURE, self.LASTS - FADE if self.waiting else self.LASTS))
+        if at >= self.LASTS and not self.waiting:
             self._end()
 
     def _end(self) -> None:
@@ -134,13 +166,31 @@ class Iris(QtWidgets.QWidget):
     def paintEvent(self, _ev) -> None:
         p = QtGui.QPainter(self)
         p.scale(self.width() / TILE, self.height() / TILE)
-        paint_logo(p, self.opening)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        p.drawPicture(0, 0, self.pictures[self.picture])
 
 
-def play(closing: bool = False) -> None:
-    """Show the film and return when it is over."""
+def play(closing: bool = False, load=None, prepare=lambda: None) -> None:
+    """Show the film and return when it is over.
+
+    load() is called as soon as the logo is there, and gives a function: the logo stays open until that gives True. Then prepare() is
+    called, which may take a moment: the logo stands still. If the film was ended by a click, both are still waited for."""
     iris, loop = Iris(closing), QtCore.QEventLoop()
-    iris.finished.connect(loop.quit)
+    iris.waiting = load is not None
     iris.play()
-    loop.exec()
+    if load:
+        iris.repaint()
+        ready = load()
+        look = QtCore.QTimer()
+        look.timeout.connect(lambda: ready() and (iris.opening >= 1 or iris.isHidden()) and loop.quit())
+        look.start(5)
+        loop.exec()
+        look.stop()
+        iris.repaint()
+        prepare()
+        iris.hold()
+        iris.waiting = False
+    if not iris.isHidden():
+        iris.finished.connect(loop.quit)
+        loop.exec()
     iris.deleteLater()

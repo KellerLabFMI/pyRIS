@@ -1,6 +1,7 @@
 """Small helpers on top of the lab style (labstyle/, Keller lab GUI guidelines).
 
-There are no colours, fonts or style sheets here: every value comes from labstyle's tokens.
+There are no colours, fonts or style sheets here: every value comes from labstyle's tokens. The theme of a user (themes.yaml) gives
+other values to the colour roles there, for everything that is made afterwards. So never keep a colour in a constant of a module.
 """
 
 from __future__ import annotations
@@ -10,9 +11,10 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-import pyqtgraph as pg
+import yaml
 from PySide6 import QtCore, QtGui, QtWidgets
 
+import labstyle.apply
 from labstyle import COLOR, SIZE, Panel, StatusDot, icon, set_kind, set_state  # noqa: F401
 from labstyle.tokens import IMAGE_COLORMAP_ALTERNATIVE, IMAGE_COLORMAP_DEFAULT, PLOT_LINES
 
@@ -24,6 +26,55 @@ PSEUDOCOLORS = {"green": ("Green", (0, 255, 0)), "red": ("Red", (255, 0, 0)), "b
                 "yellow": ("Yellow", (255, 255, 0)), IMAGE_COLORMAP_DEFAULT: ("Grey", None),
                 IMAGE_COLORMAP_ALTERNATIVE: ("Magma", None)}
 STATUS_KINDS = ("ok", "warning", "error", "idle", "active")
+
+
+DEFAULT = "graphite"  # for whoever has not chosen another one
+_LAB_COLORS = dict(COLOR)
+THEMES = yaml.safe_load((Path(__file__).parent / "themes.yaml").read_text(encoding="utf-8"))
+_worn = DEFAULT
+
+
+def colors(name: str) -> dict:
+    """All colour roles of a theme."""
+    return {**_LAB_COLORS, **THEMES[name]["colors"]}
+
+
+def known(name: str) -> str:
+    """This theme, or the default if there is none of this name."""
+    return name if name in THEMES else DEFAULT
+
+
+def worn() -> str:
+    return _worn
+
+
+def use(name: str) -> bool:
+    """The colours of this theme from now on. True: they are others than before."""
+    global _worn
+    name = known(name)
+    changed, _worn = name != _worn, name
+    COLOR.update(colors(name))
+    return changed
+
+
+def wear(app, name: str) -> None:
+    """Change the program to this theme. Painted items that are there already keep their colours: open main windows are made anew."""
+    if use(name):
+        labstyle.apply._icon_folder = None  # Qt keeps the pictures of a style sheet by their file name: new files, new colours
+        labstyle.apply_style(app)
+        labstyle.apply_plot_style()
+
+
+def theme_icon(name: str) -> QtGui.QIcon:
+    """A small window in the colours of a theme."""
+    c, pix = colors(name), QtGui.QPixmap(64, 40)
+    p = QtGui.QPainter(pix)
+    for role, x, y, w, h in (("border", 0, 0, 64, 40), ("window", 1, 1, 62, 38), ("panel", 5, 5, 54, 30), ("accent", 10, 22, 22, 8),
+                             ("text", 10, 10, 30, 3), ("text_secondary", 10, 15, 22, 3), ("ok", 37, 23, 5, 5), ("warning", 44, 23, 5, 5),
+                             ("error", 51, 23, 5, 5)):
+        p.fillRect(x, y, w, h, QtGui.QColor(c[role]))
+    p.end()
+    return QtGui.QIcon(pix)
 
 
 def current() -> SimpleNamespace:
@@ -300,8 +351,9 @@ def over_colors(name: str) -> tuple[str, str]:
     return name, next((k for k, (_, c) in PSEUDOCOLORS.items() if c == other), QtGui.QColor(*other).name())
 
 
-def colormap(name: str) -> pg.ColorMap:
+def colormap(name: str) -> "pyqtgraph.ColorMap":  # noqa: F821
     """Image colour map: a pseudocolour, an own colour ("#rrggbb"), grey or magma."""
+    import pyqtgraph as pg  # not above: the logo is shown before pyqtgraph is loaded (main.py)
     if name == IMAGE_COLORMAP_ALTERNATIVE:
         return pg.colormap.get("magma")
     if name == IMAGE_COLORMAP_DEFAULT:
@@ -563,8 +615,8 @@ def shape_icon(shape: str) -> QtGui.QIcon:
         pix.fill(QtCore.Qt.GlobalColor.transparent)
         paint = QtGui.QPainter(pix)
         paint.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        paint.setPen(pg.mkPen(COLOR[role], width=6))
-        paint.setBrush(pg.mkBrush(COLOR[role]) if fill else pg.mkBrush(None))
+        paint.setPen(QtGui.QPen(QtGui.QColor(COLOR[role]), 6))
+        paint.setBrush(QtGui.QColor(COLOR[role]) if fill else QtCore.Qt.BrushStyle.NoBrush)
         if shape == "circle":
             paint.drawEllipse(P(32, 32), 24, 24)
         elif shape == "rect":

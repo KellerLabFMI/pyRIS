@@ -3,8 +3,8 @@ name = "pyris"
 version = "0.1.0"
 description = "pyRIS: acquisition for the lab's widefield, fibre photometry and two-photon setups"
 readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "GPL-3.0-only"
+license-files = ["LICENSE", "labstyle/fonts/*.md", "labstyle/fonts/*.txt", "labstyle/icons/*.txt"]
 # The official pco package supports Python up to 3.12.
 requires-python = ">=3.12,<3.13"
 dependencies = [

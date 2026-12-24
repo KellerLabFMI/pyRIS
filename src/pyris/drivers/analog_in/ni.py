@@ -20,8 +20,12 @@ class NiAnalogIn(AnalogIn):
     def open(self) -> str:
         import nidaqmx.system
         dev = str(self.cfg["analog_in"]["device"])
-        product = nidaqmx.system.Device(dev).product_type
+        board = nidaqmx.system.Device(dev)
+        product = board.product_type
         self.check_identity(product)
+        wiring = self.cfg["analog_in"]["terminal"]
+        self.inputs = tuple(c.name.split("/")[-1] for c in board.ai_physical_chans
+                            if wiring == "DEFAULT" or wiring in [t.name for t in c.ai_term_cfgs])
         self.label = f"NI {product} ({dev})"
         return self.label
 

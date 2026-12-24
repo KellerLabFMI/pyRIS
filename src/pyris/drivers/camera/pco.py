@@ -132,6 +132,44 @@ class PcoCamera(Camera):
             delay += missing
         return period()
 
+    FANS = {"Automatic": ("auto", 100), "100 %": ("user", 100), "75 %": ("user", 75), "50 %": ("user", 50)}
+
+    def cooling(self) -> dict:
+        """What the camera's own description offers: a range or a list of setpoints, and a fan that can be set. Models without
+        it say so (all limits 0). CHECK on the rig for each model."""
+        sdk = self.cam.sdk
+
+        def fan():
+            now = sdk.get_fan_control_parameters()
+            return "Automatic" if now["mode"] == "auto" else f"{now['value']} %"
+        out = self._asked(fan=fan, setpoint_c=lambda: sdk.get_cooling_setpoint_temperature()["cooling setpoint temperature"],
+                          sensor_c=lambda: sdk.get_temperature()["sensor temperature"])
+        if "fan" in out:
+            out["fans"] = list(self.FANS)
+        told = self._asked(d=sdk.get_camera_description).get("d", {})
+        limits = float(told.get("Min Cool Set DESC", 0)), float(told.get("Max Cool Set DESC", 0))
+        n = int(told.get("Num Cooling Setpoints", 0) or 0)
+        if n:
+            out["setpoints_c"] = [float(v) for v in list(told.get("cooling setpoints", []))[:n]]
+        elif limits[0] < limits[1]:
+            out["range_c"] = limits
+        else:
+            out.pop("setpoint_c", None)
+        return out
+
+    def set_fan(self, word) -> None:
+        if word not in self.FANS:
+            raise ValueError(f"choose {', '.join(self.FANS)}")
+        self.cam.sdk.set_fan_control_parameters(*self.FANS[word])
+
+    def set_temperature(self, setpoint_c) -> None:
+        can, wanted = self.cooling(), float(setpoint_c)
+        lo, hi = can.get("range_c", (0, 0))
+        if wanted not in can.get("setpoints_c", ()) and not (lo <= wanted <= hi and "range_c" in can):
+            raise ValueError(f"possible are {', '.join(f'{v:g}' for v in can['setpoints_c'])} °C" if can.get("setpoints_c") else
+                             f"possible are {lo:g} to {hi:g} °C" if "range_c" in can else "this camera has no setpoint")
+        self.cam.sdk.set_cooling_setpoint_temperature(round(wanted))
+
     def start(self) -> None:
         self._last_counter = None
         self.cam.record(number_of_images=int(self.cfg["sensor"]["fifo_frames"]), mode="fifo")

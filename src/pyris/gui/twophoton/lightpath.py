@@ -113,7 +113,7 @@ class TwoPhotonLightPath(LightPathView):
             Z = place("laser", AX - 460, Y_OBJ - 60)
             color = om.wavelength_color(opto_nm)
             words = f"{opto_nm:.0f} nm" + (f", on, {state['opto_mw']:g} mW" if opto_on else ", off" if live else "")
-            box("laser", *Z, cfg["laser"].get("name", "Opto laser"), words, w=170, h=44, click="laser", on=color if opto_on else None,
+            box("laser", *Z, cfg["laser"].get("name") or "Opto laser", words, w=170, h=44, click="laser", on=color if opto_on else None,
                 tooltip="Optogenetic laser. Where it is coupled in on this microscope is not entered: drawn above the objective.")
             C = (O[0], Z[1])
             path = _dedupe([(Z[0] + 85, Z[1]), C, (O[0], O[1] - 18)])
