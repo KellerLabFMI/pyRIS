@@ -15,7 +15,7 @@ import pytest
 from pyris.drivers.behaviour_camera.imaqdx import ImaqdxCamera
 from pyris.drivers.behaviour_camera.simulated import SimulatedBehaviourCamera
 from pyris.engine.auxrec.follower import Follower
-from pyris.engine.behaviour import offline, trackers
+from pyris.engine.behaviour import offline, trackers, video
 from pyris.engine.behaviour.camera import Recorder
 from pyris.engine.behaviour.engine import BehaviourEngine
 from pyris.engine.behaviour.eyefile import EyeWriter, PointsWriter, read_eye
@@ -23,11 +23,12 @@ from pyris.engine.behaviour.frames import PLACES, Frames
 from pyris.engine.behaviour.settings import BEHAVIOUR, check
 from pyris.engine.behaviour.small import in_the_image, part_of, small
 
-SAVE = BEHAVIOUR["save"]
+SAVE = {**BEHAVIOUR["save"], "format": "eye"}  # without losses, so that images can be compared
 
 
 def settings(**tracking):
     cfg = copy.deepcopy(BEHAVIOUR)
+    cfg["save"].update(SAVE)
     cfg["tracking"].update(model="example", **tracking)
     return cfg
 
@@ -117,6 +118,59 @@ def test_the_eye_file_has_the_format_of_the_labview_program(tmp_path):
     (tmp_path / "b.eye").write_bytes(b"\0" * 500)
     with pytest.raises(ValueError):
         read_eye(tmp_path / "b.eye")
+
+
+def film(n, h=120, w=160):
+    """A scene without noise, that moves."""
+    y, x = np.mgrid[:h, :w]
+    return (110 + 60 * np.sin((x + 3 * n) / 17) + 40 * np.cos((y - n) / 11)).round().astype(np.uint8)
+
+
+@pytest.mark.parametrize("size", [(120, 160), (121, 163)])
+def test_a_video_gives_back_every_image_and_its_time(tmp_path, size):
+    w = video.AviWriter(tmp_path / "S1-T5_eye.avi", tmp_path / "S1-T5_eye_times.csv", 33.3, 5)
+    for n in range(40):
+        w.write(film(n, *size), 10 * n + 0.5, 1000 + 10 * n, 2 * n)
+    assert 0 < w.bytes < 0.2 * 40 * size[0] * size[1]
+    w.close()
+    (tmp_path / "S1-T5_eye.json").write_text(json.dumps({"image_size": size[::-1]}))
+    times, images = video.read_images(tmp_path / "S1-T5_eye.avi")
+    assert len(images) == 40 and images.shape == (40, *size) and images.rate == pytest.approx(33.3)
+    assert times.tolist() == [[10 * n + 0.5, 1000 + 10 * n] for n in range(40)]
+    assert [int(line["image"]) for line in lines(tmp_path / "S1-T5_eye_times.csv")] == list(range(0, 80, 2))
+    for n in [*range(6), 30, 7, 8, 39, 0, 38, -1]:  # one after the other, and any one
+        apart = np.abs(images[n].astype(int) - film(n % 40, *size))
+        assert images[n].shape == size and apart.mean() < 1.5 and apart.max() < 12, n
+        assert np.abs(images[n].astype(int) - film(n % 40 + 1, *size)).mean() > 3
+    images.close()
+    meta, again = read_eye(video.to_eye(tmp_path / "S1-T5_eye.avi"))
+    assert (tmp_path / "S1-T5.eye").exists() and again.shape == (40, *size) and meta[:, :2].tolist() == times.tolist()
+    with pytest.raises(FileExistsError):
+        video.AviWriter(tmp_path / "S1-T5_eye.avi", tmp_path / "other.csv")
+    with pytest.raises(FileExistsError):
+        video.AviWriter(tmp_path / "other.avi", tmp_path / "S1-T5_eye_times.csv")
+    assert not (tmp_path / "other.avi").exists()
+
+
+@pytest.mark.parametrize("less, left", [(0, 30), (500, 29)])
+def test_a_video_that_was_cut_off_can_be_read_and_gets_its_index(tmp_path, less, left):
+    """As when the computer fails: the file as it was on the disk in the middle of the recording. less: bytes of the last image are missing."""
+    w = video.AviWriter(tmp_path / "S1-T5_eye.avi", tmp_path / "S1-T5_eye_times.csv", 30, 5)
+    for n in range(30):
+        w.write(film(n), n, n, n)
+    (tmp_path / "cut").mkdir()
+    for name, less in (("S1-T5_eye.avi", less), ("S1-T5_eye_times.csv", 0)):
+        data = (tmp_path / name).read_bytes()
+        (tmp_path / "cut" / name).write_bytes(data[:len(data) - less])
+    w.close()
+    times, images = video.read_images(tmp_path / "cut" / "S1-T5_eye.avi")
+    assert len(times) == len(images) == left and all(np.abs(images[n].astype(int) - film(n)).mean() < 1.5 for n in (0, 1, left - 1))
+    images.close()
+    whole = video.AviImages(video.repair(tmp_path / "cut" / "S1-T5_eye.avi"))
+    first = video.AviImages(tmp_path / "S1-T5_eye.avi")
+    assert whole._stream.frames == left and all((whole[n] == first[n]).all() for n in (3, left - 1, 0))
+    whole.close()
+    first.close()
 
 
 def test_a_point_that_was_not_found_is_empty_in_the_file(tmp_path):
@@ -249,6 +303,14 @@ def test_only_some_images_and_a_region_are_saved_if_that_is_chosen(tmp_path):
     assert max(index for _, _, _, index, _ in given) == 39
 
 
+def test_a_recording_as_a_video_holds_the_same_images(tmp_path):
+    began, ended, given, _ = record(tmp_path, [(10.5, 50.5)], save={"format": "avi"})
+    times, images = video.read_images(tmp_path / f"{began[0]['base']}_eye.avi")
+    assert [round(images[n].mean()) for n in range(len(images))] == list(range(10, 50)) and ended[0]["saved"] == 40 and ended[0]["size"] == (8, 4)
+    assert (np.diff(times[:, 1]) > 0).all() and [saved for *_, saved in given if saved >= 0][-1] == 39
+    images.close()
+
+
 def test_a_disk_that_fails_is_told_and_the_rest_goes_on(tmp_path, monkeypatch):
     write = EyeWriter.write
 
@@ -306,12 +368,43 @@ def test_one_recording_per_signal_with_its_points(make, tmp_path):
     assert all(np.allclose(again[int(r["saved"]), 0, :2], [float(r["brightest_spot_x"]), float(r["brightest_spot_y"])], atol=0.006) for r in rows)
 
 
+def test_the_files_of_a_recording_as_a_video(make, tmp_path):
+    e = make(save={"format": "avi"}, period_s=60)
+    until(lambda: e.recordings)
+    e.shutdown()
+    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["S1-T1_eye.avi", "S1-T1_eye.json", "S1-T1_eye_points.csv", "S1-T1_eye_times.csv"]
+    times, images = video.read_images(tmp_path / "data" / "S1-T1_eye.avi")
+    about = json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())
+    assert images.shape == (about["images"], 480, 744) and not e.recordings[0]["problems"] and about["saved"]["format"] == "avi" and about["image_size"] == [744, 480]
+    assert images.rate == pytest.approx(30, abs=1.5) and (tmp_path / "data" / "S1-T1_eye.avi").stat().st_size < 0.15 * len(images) * 480 * 744
+    rows = lines(tmp_path / "data" / "S1-T1_eye_points.csv")
+    assert all(float(r["clock_ms"]) == pytest.approx(times[int(r["saved"]), 1], abs=0.001) for r in rows)
+    images.close()
+    # the points of the compressed images are those of the images of the camera
+    again = offline.track(tmp_path / "data" / "S1-T1_eye.avi", settings()["tracking"])["points"]
+    apart = [np.abs(again[int(r["saved"]), 0, :2] - [float(r["brightest_spot_x"]), float(r["brightest_spot_y"])]).max() for r in rows]
+    assert len(apart) > 15 and max(apart) < 0.3
+
+
+def test_without_the_library_for_videos_it_says_so_before_the_recording(make, monkeypatch):
+    e = make(listen=False)
+    monkeypatch.setitem(__import__("sys").modules, "av", None)
+    with pytest.raises(RuntimeError, match="uv sync --extra behaviour"):
+        e.set_saving(format="avi")
+    assert e.cfg["save"]["format"] == "eye"
+    e.cfg["save"]["format"] = "avi"
+    with pytest.raises(RuntimeError, match="uncompressed"):
+        e.listen()
+    e.set_saving(format="eye")
+    e.listen()
+
+
 def test_nothing_is_lost_while_the_tracking_is_much_too_slow(make, tmp_path):
     """The rule of the lab: raw data first. 200 images per second, and a tracking that takes far longer for one: it searches all of each image."""
-    film = EyeWriter(tmp_path / "film.eye")
+    noise = EyeWriter(tmp_path / "film.eye")
     for n in range(12):
-        film.write(np.random.default_rng(n).integers(0, 255, (480, 640), np.uint8), n, n)
-    film.close()
+        noise.write(np.random.default_rng(n).integers(0, 255, (480, 640), np.uint8), n, n)
+    noise.close()
     e = make(tracking={"method": "pupil", "binning": 1, "max_rate_hz": 1000}, fps=200.0, file=str(tmp_path / "film.eye"), high_s=1.5, period_s=60)
     until(lambda: e.recordings)
     e.shutdown()
@@ -368,6 +461,18 @@ def test_an_older_file_is_never_written_over(make, tmp_path):
     r = e.recordings[0]
     assert old.read_text() == "old" and r["base"].startswith("behaviour_") and "already" in r["problems"][0]
     assert (tmp_path / "data" / f"{r['base']}.eye").exists()
+
+
+def test_what_is_saved_can_be_changed_from_one_recording_to_the_next(make, tmp_path):
+    e = make(high_s=1.0, period_s=2.0)
+    until(lambda: e.state == "recording")
+    e.set_saving(region=[100.4, 50, 300, 200], ending="body")  # this one stays as it is
+    with pytest.raises(ValueError):
+        e.set_saving(images="none")
+    until(lambda: len(e.recordings) == 2)
+    assert read_eye(tmp_path / "data" / "S1-T1.eye")[1].shape[1:] == (480, 744) and read_eye(tmp_path / "data" / "S1-T2.body")[1].shape[1:] == (200, 300)
+    assert json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())["saved"]["region"] is None
+    assert json.loads((tmp_path / "data" / "S1-T2_body.json").read_text())["saved"]["region"] == [100, 50, 300, 200]
 
 
 def test_without_a_network_it_records_only(make, tmp_path):

@@ -3,7 +3,7 @@
 The camera runs all the time. While the start signal is high, or by hand, the images are saved at full size. Beside that, body parts are
 followed live in small images, on the processor, as fast as it can. Raw data go first, so there are three processes:
 
-    camera process (camera.py)      camera, start signal -> .eye file -> newest image
+    camera process (camera.py)      camera, start signal -> file with the images -> newest image
     tracking process (tracking.py)  newest image -> small image -> points.  Low priority; leaves images out, holds up nothing
     this program                    stack ID of the leader, file with the points, names of the files, window
 
@@ -39,6 +39,7 @@ from ..files import check_folders
 from ..journal import commands
 from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
+from . import video
 from .camera import camera_worker
 from .eyefile import PointsWriter, ends
 from .frames import Frame, Frames
@@ -53,7 +54,8 @@ class _File:
     """One recording, from the start signal until its files have their names."""
 
     def __init__(self, told: dict):
-        self.number, self.folder, self.base, self.ends = told["file"], Path(told["folder"]), told["base"], ends(told["ending"])
+        self.number, self.folder, self.base, self.save = told["file"], Path(told["folder"]), told["base"], told["save"]
+        self.ends = ends(self.save)
         self.rise, self.zero, self.started, self.by_hand = told["rise"], told["zero"], told["started"], told["by_hand"]
         self.look = None  # for the stack ID, not for a recording by hand
         self.tracked: dict = {}  # what followed the body parts
@@ -80,7 +82,7 @@ class BehaviourEngine(StartsUp):
         self.camera: dict = {}  # what the camera process says about it: camera, trigger, width, height, exposure_range
         self.device_error = ""
         self.starting, self.listening = True, False
-        self.now = {"fps": 0.0, "lost": 0, "high": False, "by_hand": False, "images": 0, "waiting": 0}  # several times a second
+        self.now = {"fps": 0.0, "lost": 0, "high": False, "by_hand": False, "images": 0, "bytes": 0, "waiting": 0}  # several times a second
         self.tracker: dict = {}  # what follows the body parts now: parts, others, name, network, trained_on
         self.tracking_status = "off"  # off | loading | ready | failed
         self.tracking_error = ""
@@ -278,7 +280,7 @@ class BehaviourEngine(StartsUp):
             self.cfg["exposure_ms"] = value
 
     def _began(self, told: dict) -> None:
-        f = _File({**told, "zero": self._zero, "ending": self.cfg["save"]["ending"]})
+        f = _File({**told, "zero": self._zero})
         if not f.by_hand:
             f.look = self.follower.rise(told["follows"], told["seen"])
         with self._lock:
@@ -312,8 +314,8 @@ class BehaviourEngine(StartsUp):
             if f is None or f.closed:
                 return
             if f.points is None:
-                f.tracked = dict(self.tracker)
-                f.points = PointsWriter(f.folder / f"{f.base}{f.ends[1]}", self.tracker["parts"], self.tracker["others"])
+                f.tracked = {**self.tracker, "settings": copy.deepcopy(self.cfg["tracking"])}
+                f.points = PointsWriter(f.folder / f"{f.base}{f.ends['points']}", self.tracker["parts"], self.tracker["others"])
             try:
                 f.points.write(index, saved, 1000 * (t - f.rise), 1000 * (t - f.zero), delay, points, others)
                 f.delays.append(delay)
@@ -357,6 +359,8 @@ class BehaviourEngine(StartsUp):
         self.check(self.cfg)
         for region in (self.cfg["save"]["region"], self.cfg["tracking"]["region"], self.cfg["tracking"]["pupil"]["pad"]):
             self.check_region(region)
+        if self.cfg["save"]["format"] == "avi":
+            video.library()
         check_save_folder(self.cfg)
         if problem := check_folders([self.folder()]):
             raise RuntimeError(problem)
@@ -427,14 +431,17 @@ class BehaviourEngine(StartsUp):
             self._use_tracking()
 
     def set_saving(self, **settings) -> None:
-        """Change settings in cfg["save"]. From the next start of listening on."""
-        if self.listening:
-            raise RuntimeError("Stop listening first.")
+        """Change settings in cfg["save"]. They count from the next recording on. ValueError or RuntimeError, and everything stays as it
+        was, if they cannot be used."""
         if "region" in settings:
             settings["region"] = self._cut(settings["region"])
         new = {**self.cfg["save"], **settings}
         self.check({**self.cfg, "save": new})
+        if new["format"] == "avi":
+            video.library()
         self.cfg["save"] = new
+        if self.listening:
+            self._commands.put(("save", copy.deepcopy(new)))
 
     def set_exposure(self, ms: float) -> None:
         """What the camera has taken is in cfg["exposure_ms"] a moment later."""
@@ -566,15 +573,16 @@ class BehaviourEngine(StartsUp):
             points = [p for p in points if newest - p[0] <= seconds and len(p[3]) == parts and len(p[4]) == others]
         if not points:
             return np.zeros(0), np.zeros((0, parts, 3)), np.zeros((0, others))
-        return np.array([p[0] for p in points]) - points[-1][0], np.array([p[3] for p in points]), np.array([p[4] for p in points]).reshape(-1, others)
+        return (np.array([p[0] for p in points]) - points[-1][0], np.array([p[3] for p in points]),
+                np.array([p[4] for p in points], float).reshape(len(points), others))
 
     def current(self) -> dict | None:
-        """Of the running recording: name, stack_id, images, seconds, by_hand."""
+        """Of the running recording: name, stack_id, images, bytes, seconds, by_hand."""
         f = self._current
         if f is None:
             return None
         number = f.look.number if f.look is not None else None
-        return {"name": f.base if number is None else f"{self.cfg['file_prefix']}{number}", "stack_id": number, "images": self.now["images"],
+        return {"name": f.base if number is None else f"{self.cfg['file_prefix']}{number}", "stack_id": number, "images": self.now["images"], "bytes": self.now["bytes"],
                 "seconds": time.perf_counter() - f.rise, "by_hand": f.by_hand}
 
     # ------------------------------------------------------------------ finishing
@@ -624,12 +632,16 @@ class BehaviourEngine(StartsUp):
                 self._rename(f, f"{self.cfg['file_prefix']}{number}")
         about = self._about(f, temporary, number)
         try:
-            savefile.write_text(f.folder / f"{f.base}{f.ends[2]}", json.dumps(about, indent=1))
+            savefile.write_text(f.folder / f"{f.base}{f.ends['about']}", json.dumps(about, indent=1))
         except OSError as error:
             f.problems.append(f"the .json file could not be written: {error}")
         tracking = about["tracking"]
+        try:
+            size = (f.folder / f"{f.base}{f.ends['images']}").stat().st_size
+        except OSError:
+            size = 0
         self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": about["seconds"],
-                                "images": about["images"], "followed": tracking.get("images", 0), "stack_id": number,
+                                "images": about["images"], "bytes": size, "followed": tracking.get("images", 0), "stack_id": number,
                                 "status": "Problem" if f.problems else "Saved", "problems": list(f.problems), "folder": str(f.folder)})
         self._msg(f"{f.base}: {about['images']} images in {about['seconds']:.1f} s" +
                   (f", body parts followed in {tracking['images']}" if tracking.get("images") else "") +
@@ -643,24 +655,24 @@ class BehaviourEngine(StartsUp):
         tracking: dict = {"images": len(f.delays)}
         if f.delays:
             low, high, most = np.percentile(f.delays, 50), np.percentile(f.delays, 95), max(f.delays)
-            tracking.update({**f.tracked, "settings": c["tracking"], "images_per_s": round(len(f.delays) / span, 2) if span > 0 else 0,
+            tracking.update({**f.tracked, "images_per_s": round(len(f.delays) / span, 2) if span > 0 else 0,
                              "delay_ms": {"median": round(low, 1), "95_percent": round(high, 1), "longest": round(most, 1)}})
         return {"program": "pyRIS behaviour camera (experimental)", "stack_id": number, "started": f.started.isoformat(timespec="milliseconds"),
                 "started_by": "hand" if f.by_hand else "signal", "recorded_as": temporary, "computer": socket.gethostname().lower(),
-                "seconds": round(fall - f.rise, 3), "images": images, "images_in_file": told.get("saved", 0),
+                "seconds": round(fall - f.rise, 3), "images": images, "images_in_file": told.get("saved", 0), "image_size": told.get("size"),
                 "images_per_s": round((images + told["lost"] - 1) / span, 3) if span > 0 else 0,
-                "images_lost": told.get("lost", 0), "images_not_saved": told.get("unsaved", 0), "saved": c["save"],
+                "images_lost": told.get("lost", 0), "images_not_saved": told.get("unsaved", 0), "saved": f.save,
                 "exposure_ms": c["exposure_ms"], "camera": {**c["camera"], "found": self.camera.get("camera", ""),
                                                             "size": [self.camera.get("width"), self.camera.get("height")]},
                 "start_signal": self.camera.get("trigger", ""), "tracking": tracking, "problems": f.problems}
 
     def _rename(self, f, name):
-        if any((f.folder / f"{name}{end}").exists() for end in f.ends):
+        if any((f.folder / f"{name}{end}").exists() for end in f.ends.values()):
             f.problems.append(f"there are files of {name} already, they were not touched")
             return
         done = []
         try:
-            for end in f.ends[:2]:
+            for end in (end for what, end in f.ends.items() if what != "about"):  # that one is not written yet
                 old, new = f.folder / f"{f.base}{end}", f.folder / f"{name}{end}"
                 if old.exists():
                     savefile.replace(old, new)

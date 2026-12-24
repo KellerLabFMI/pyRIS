@@ -1,6 +1,6 @@
 """The camera process: reads every image and saves it while the start signal is high. Nothing else may hold this up.
 
-    camera -> [reader] -> queue --> [writer: .eye file] -> newest image in shared memory, for the network and the window
+    camera -> [reader] -> queue --> [writer: file] -> newest image in shared memory, for the network and the window
     start signal -> [watcher] --^
 
 An image belongs to a recording if it arrived after the signal rose and before it fell. The writer waits until the watcher has looked at the
@@ -22,6 +22,7 @@ from pathlib import Path
 
 from ... import drivers
 from ..workers import _high_priority, _keep_awake, _program_gone
+from . import video
 from .eyefile import EyeWriter, ends
 from .frames import Frames
 
@@ -37,13 +38,15 @@ def _short_sleeps(on: bool) -> None:
 
 
 class _File:
-    def __init__(self, number: int, rise: float):
-        self.number, self.rise = number, rise
-        self.images: EyeWriter | None = None
+    def __init__(self, number: int, rise: float, level: str, save: dict):
+        self.number, self.rise, self.level = number, rise, level
+        self.save = save  # cfg["save"] when it began: what is changed later counts from the next one on
+        self.images: EyeWriter | video.AviWriter | None = None
         self.count = self.lost = self.unsaved = 0
         self.first_t = self.last_t = self.saved_t = 0.0
         self.problems: list[str] = []
         self.failed = False
+        self.size = None  # (width, height) of the saved images
 
 
 class Recorder:
@@ -60,7 +63,7 @@ class Recorder:
 
     def __init__(self, camera, trigger, send, give=lambda *_: None):
         """give(image, number, t, file, index, saved): the newest image, after it was saved. index, saved: which one it is of this recording and
-        in its .eye file, from 0, else -1."""
+        in its file, from 0, else -1."""
         self.camera, self.trigger, self.send, self.give = camera, trigger, send, give
         self.by_hand = False  # a recording without the signal
         self.fps, self.lost, self.high = 0.0, 0, False
@@ -74,7 +77,8 @@ class Recorder:
 
     def listen(self, folder: Path, save: dict) -> None:
         """save: cfg["save"]"""
-        self.folder, self.save, self.ends = Path(folder), save, ends(save["ending"])
+        self.folder = Path(folder)
+        self.use(save)
         self.fps, self.lost, self.high, self.by_hand = 0.0, 0, False, False
         self._changes: collections.deque = collections.deque()  # (time, SIGNAL | HAND | "", was it seen before), oldest first
         self._looked = 0.0  # the signal is known up to this time
@@ -90,6 +94,12 @@ class Recorder:
             (self._watch, (halt,), "watch signal"), (self._read, (halt, images), "read camera"), (self._write, (halt, images), "write"))]
         for t in self._threads:
             t.start()
+
+    def use(self, save: dict) -> None:
+        """Another cfg["save"], from the next recording on."""
+        if save["format"] == "avi":
+            video.library()  # loaded now, not when the first image waits for it
+        self.save = save
 
     def stop(self) -> None:
         """A running recording ends here and is kept. Returns at once."""
@@ -182,7 +192,8 @@ class Recorder:
                     told = t
                     self.fps = (len(times) - 1) / max(times[-1] - times[0], 1e-6)
                     self.send(("now", {"fps": self.fps, "lost": self.lost, "high": self.high, "by_hand": self.by_hand,
-                                       "images": f.count if f else 0, "waiting": images.qsize()}))
+                                       "images": f.count if f else 0, "bytes": f.images.bytes if f and f.images else 0,
+                                       "waiting": images.qsize()}))
             self._follow_signal(float("inf"))
             if self._file is not None:
                 self._file.problems.append(f"ended before the signal went low: {reason or 'listening was stopped'}")
@@ -208,24 +219,29 @@ class Recorder:
 
     def _begin(self, t, level, seen):
         self._numbers += 1
-        f = self._file = _File(self._numbers, t)
-        f.level = level
+        f = self._file = _File(self._numbers, t, level, self.save)
+        endings = ends(f.save)
         if level == SIGNAL and not seen:
             f.problems.append("the signal was high already when listening started")
         started, n = datetime.datetime.now(), 0
         while f.images is None and not f.failed:
             n += 1
             base = f"behaviour_{started:%Y%m%d_%H%M%S}" + (f"_{n}" if n > 1 else "")
-            if any((self.folder / f"{base}{end}").exists() for end in self.ends):
+            files = {what: self.folder / f"{base}{end}" for what, end in endings.items()}
+            if any(file.exists() for file in files.values()):
                 continue
             try:
-                f.images = EyeWriter(self.folder / f"{base}{self.ends[0]}")
+                if f.save["format"] == "avi":
+                    rate = self.fps if f.save["images"] == "all" else 1 / float(f.save["some_every_s"])
+                    f.images = video.AviWriter(files["images"], files["times"], rate, f.save["quality"])
+                else:
+                    f.images = EyeWriter(files["images"])
             except FileExistsError:
                 continue
             except OSError as error:
                 self._failed(f, base, error)
         f.base = base
-        self.send(("began", {"file": f.number, "folder": str(self.folder), "base": base, "rise": t, "seen": seen, "by_hand": level == HAND,
+        self.send(("began", {"file": f.number, "folder": str(self.folder), "base": base, "save": f.save, "rise": t, "seen": seen, "by_hand": level == HAND,
                              "follows": self._fell is not None and t - self._fell <= FOLLOWS_S, "started": started}))
 
     def _failed(self, f, base, error):
@@ -234,7 +250,7 @@ class Recorder:
         self.send(("error", f"{base} cannot be written, images are being lost: {error}"))
 
     def _save(self, f, image, t, missing) -> int:
-        """Which one it is in the .eye file, -1: it is not in it."""
+        """Which one it is in the file, -1: it is not in it."""
         if f.count:
             f.lost += missing
         else:
@@ -244,13 +260,14 @@ class Recorder:
         if f.failed:
             f.unsaved += 1
             return -1
-        if self.save["images"] == "some" and f.images.images and t - f.saved_t < float(self.save["some_every_s"]):
+        if f.save["images"] == "some" and f.images.images and t - f.saved_t < float(f.save["some_every_s"]):
             return -1
-        if self.save["region"]:
-            x, y, w, h = self.save["region"]
+        if f.save["region"]:
+            x, y, w, h = f.save["region"]
             image = image[y:y + h, x:x + w]
         try:
-            f.images.write(image, 1000 * (t - f.rise), 1000 * (t - self._zero))
+            f.images.write(image, 1000 * (t - f.rise), 1000 * (t - self._zero), f.count - 1)
+            f.size = image.shape[::-1]
         except OSError as error:
             self._failed(f, f.base, error)
             f.unsaved += 1
@@ -269,12 +286,12 @@ class Recorder:
             except OSError as error:
                 f.problems.append(f"the file could not be completed: {error}")
         self.send(("ended", {"file": f.number, "fall": fall, "images": f.count, "saved": f.images.images if f.images else 0, "lost": f.lost,
-                             "unsaved": f.unsaved, "first_t": f.first_t, "last_t": f.last_t, "problems": f.problems}))
+                             "unsaved": f.unsaved, "size": f.size, "first_t": f.first_t, "last_t": f.last_t, "problems": f.problems}))
 
 
 def camera_worker(cfg: dict, commands, messages, new_image) -> None:
-    """commands: ("open",), ("listen", folder, cfg["save"], (most pixels, name) of the shared memory), ("stop",), ("by_hand", on),
-              ("exposure", ms), ("quit",)
+    """commands: ("open",), ("listen", folder, cfg["save"], (most pixels, name) of the shared memory), ("save", cfg["save"]), ("stop",),
+              ("by_hand", on), ("exposure", ms), ("quit",)
     messages: those of Recorder, ("opened", {...}), ("not_opened", [why]), ("exposure", ms), ("closed", problem)"""
     _high_priority()
     camera = trigger = recorder = frames = None
@@ -331,6 +348,8 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
             elif command == "stop":
                 recorder.stop()
                 _keep_awake(False)
+            elif command == "save":
+                recorder.use(values[0])
             elif command == "by_hand":
                 recorder.by_hand = bool(values[0])
             elif command == "exposure":

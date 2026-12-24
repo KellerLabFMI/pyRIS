@@ -27,7 +27,9 @@ BEHAVIOUR: dict = {
         "images": "all",  # all | some: only one image every some_every_s. The points of every image that was followed are saved all the same
         "some_every_s": 10.0,
         "region": None,  # [x, y, width, height] in pixels of the camera image. None: the whole image
-        "ending": "eye",  # of the files with the images. As in LabVIEW: eye, and eyeR for the right eye. Any other word for other views
+        "format": "avi",  # avi: Motion JPEG, see video.py | eye: uncompressed, the file of LabVIEW's eye_monitor, about 20 times larger
+        "quality": 5,  # of the JPEG images: 2 is the best, 31 the smallest
+        "ending": "eye",  # in the names of the files. As in LabVIEW: eye, and eyeR for the right eye. Any other word for other views
     },
     # Body parts are followed live. This never holds up the recording: an image is saved first, and images are left out here when the
     # tracking is not fast enough. See docs/behaviour-camera.md.
@@ -51,9 +53,11 @@ BEHAVIOUR: dict = {
     "session_info": {},
     "display": {"page_names": False, "seconds": 20.0, "windows": []},
     "simulation": {"first_s": 3.0, "high_s": 8.0, "period_s": 14.0, "speed": 1.0, "fps": 30.0, "width": 744, "height": 480,
-                   "lose_frames": [], "file": ""},  # file: play this .eye file of a real recording
+                   "lose_frames": [], "file": ""},  # file: play this .avi or .eye file of a real recording
 }
 
+FORMATS = {"avi 5": "Motion JPEG (.avi), about 20 times smaller", "avi 2": "Motion JPEG (.avi), best, about 10 times smaller",
+           "eye": "Uncompressed (.eye), as from LabVIEW"}  # format and quality
 METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network"}
 SMALLEST = 32  # pixels of a region, after binning
 
@@ -79,6 +83,10 @@ def check(cfg: dict) -> None:
             raise ValueError(f"The region for the {name} has to be inside the image and at least {pixels} pixels wide and high.")
     if save["images"] not in ("all", "some"):
         raise ValueError(f"save.images is all or some, not {save['images']!r}.")
+    if save["format"] not in ("avi", "eye"):
+        raise ValueError(f"save.format is avi or eye, not {save['format']!r}.")
+    if not 2 <= int(save["quality"]) <= 31:
+        raise ValueError("The quality of the JPEG images is between 2, the best, and 31, the smallest.")
     if float(save["some_every_s"]) <= 0:
         raise ValueError("The time between two saved images has to be above 0.")
     if not str(save["ending"]).isalnum():

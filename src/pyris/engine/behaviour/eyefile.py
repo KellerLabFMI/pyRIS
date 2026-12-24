@@ -10,6 +10,7 @@
 
     Another ending than eye (save.ending) has the same format; eyeR is the right eye.
 
+_eye.avi and _eye_times.csv: the images as Motion JPEG and their times, instead of .eye, see video.py.
 _eye_points.csv: one line per image that was followed, see PointsWriter. Not every image is: compare the column `image`.
 _eye.json: the settings, the camera, what followed the body parts, what was lost, and problems.
 
@@ -27,9 +28,12 @@ META = 9
 POINT = ("x", "y", "likelihood")
 
 
-def ends(ending: str) -> tuple[str, str, str]:
-    """What follows the name of the recording in its files: images, points, everything about it."""
-    return f".{ending}", f"_{ending}_points.csv", f"_{ending}.json"
+def ends(save: dict) -> dict[str, str]:
+    """What follows the name of the recording in its files: images, points, everything about it, and the times if the images are a video.
+    save: cfg["save"]"""
+    e = save["ending"]
+    names = {"images": f".{e}", "points": f"_{e}_points.csv", "about": f"_{e}.json"}
+    return {**names, "images": f"_{e}.avi", "times": f"_{e}_times.csv"} if save["format"] == "avi" else names
 
 
 class _File:
@@ -58,7 +62,12 @@ class EyeWriter(_File):
         super().__init__(path)
         self.images = 0
 
-    def write(self, image: np.ndarray, ms: float, clock_ms: float) -> None:
+    @property
+    def bytes(self) -> int:
+        return self._file.tell()
+
+    def write(self, image: np.ndarray, ms: float, clock_ms: float, index: int = -1) -> None:
+        """index: which image of the recording. There is no place for it in this file."""
         if image.dtype != np.uint8 or image.ndim != 2:
             raise ValueError(f"{image.dtype} {image.shape} is not an image of the behaviour camera")
         h, w = image.shape
@@ -67,8 +76,8 @@ class EyeWriter(_File):
 
 
 class PointsWriter(_File):
-    """image: which one of the recording, counted from 0. saved: which one in the .eye file, empty if this image was not saved. ms, clock_ms:
-    as in the .eye file. delay_ms: from the arrival of the image until its points were there. Then x, y (pixels of the camera image, the
+    """image: which one of the recording, counted from 0. saved: which one in the file with the images, empty if this image was not saved. ms,
+    clock_ms: as in the .eye file. delay_ms: from the arrival of the image until its points were there. Then x, y (pixels of the camera image, the
     middle of the first pixel is 0) and the likelihood of each body part, as in DeepLabCut, and other values. Empty: not found."""
 
     def __init__(self, path, parts, others=()):

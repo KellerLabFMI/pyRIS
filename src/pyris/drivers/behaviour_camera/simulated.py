@@ -1,5 +1,5 @@
 """Simulated behaviour camera: a drawn eye in fur, with a bright pupil that moves and changes its size, a small reflection and
-noise. truth() says what was drawn. With simulation.file it plays an .eye file of a real recording instead, over and over.
+noise. truth() says what was drawn. With simulation.file it plays a real recording (.avi, .eye) instead, over and over.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import time
 import numpy as np
 
 from ...engine.behaviour.device import BehaviourCamera
-from ...engine.behaviour.eyefile import read_eye
+from ...engine.behaviour.video import read_images
 from ...engine.config import resolve_path
 
 
@@ -27,7 +27,7 @@ class SimulatedBehaviourCamera(BehaviourCamera):
     def open(self) -> str:
         self.width, self.height = int(self.s["width"]), int(self.s["height"])
         if self.s["file"]:
-            self._movie = read_eye(resolve_path(self.cfg, self.s["file"]))[1]
+            self._movie = read_images(resolve_path(self.cfg, self.s["file"]))[1]
             self.height, self.width = self._movie.shape[1:]
             self.label = f"Playing a recorded file, {self.width} x {self.height}"
         else:

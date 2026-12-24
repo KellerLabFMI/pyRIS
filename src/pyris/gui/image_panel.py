@@ -605,8 +605,9 @@ class ImagePanel(QtWidgets.QWidget):
         top_count = float(MAX_COUNTS)
         self._scales = {"counts": _Scale((0.0, top_count), (0.0, top_count), 1.0),
                         "int16": _Scale((0.0, 32767.0), (-4000.0, 32767.0), 1.0),  # two-photon: can be below 0
+                        "bytes": _Scale((0.0, 255.0), (0.0, 255.0), 1.0),  # behaviour camera
                         "dff": _Scale((0.9, 1.1), (0.0, 3.0), 0.001)}
-        self._scales["counts"].auto = self._scales["int16"].auto = True  # signals are a small part of the range
+        self._scales["counts"].auto = self._scales["int16"].auto = self._scales["bytes"].auto = True  # signals are a small part of the range
         self.kind = kind
         self._follower = _Follower()
         self._axis = self._axis_aim = None
@@ -822,6 +823,7 @@ class ImagePanel(QtWidgets.QWidget):
         a, b = s.full
         words = f"{a:g} to {b:g} ΔF/F (baseline 1)" if self.kind == "dff" else \
             "0 to 32,767, the largest value of the digitizer" if self.kind == "int16" else \
+            "0 to 255, the largest value of these images" if self.kind == "bytes" else \
             f"0 to {MAX_COUNTS:,} counts, the largest value the camera can report"
         self.full_btn.setText(f"{a:g} to {b:g}" if self.kind == "dff" else "Full range")
         self.full_btn.setToolTip(f"Show {words}")
@@ -969,7 +971,7 @@ class ImagePanel(QtWidgets.QWidget):
             self.draw_thumb()
 
     def show_frame(self, frame: np.ndarray, roi, binning: int, info: dict | None = None):
-        kind = {"f": "dff", "i": "int16"}.get(frame.dtype.kind, "counts")
+        kind = {"f": "dff", "i": "int16"}.get(frame.dtype.kind, "bytes" if frame.dtype == np.uint8 else "counts")
         if kind != self.kind:
             self._set_kind(kind)
         if self.auto.isChecked():
