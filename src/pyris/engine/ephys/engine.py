@@ -437,9 +437,8 @@ class EphysEngine(StartsUp):
 
     def _on_started(self, content):
         number, about = content
-        f = self._files[number] = {**about, "settings": copy.deepcopy({k: v for k, v in self.cfg.items() if not k.startswith("_")}), "look": None,
-                                   "number": None, "file": None, "first_number": None, "why": "", "fall": None, "tip": self.manipulator.where() if self.manipulator else None}
-        self._changes = False
+        f = {**about, "settings": copy.deepcopy({k: v for k, v in self.cfg.items() if not k.startswith("_")}), "look": None, "number": None, "file": None,
+             "first_number": None, "why": "", "fall": None, "tip": self.manipulator.where() if self.manipulator else None}
         if about["alone"]:
             if (s := self._series) is not None:
                 f["number"], f["file"] = s.began(number)
@@ -451,6 +450,7 @@ class EphysEngine(StartsUp):
             if about["whole"] and not about["follows"] and (names := self.stim.not_armed()):
                 self._msg(f"No stimulation in this recording by {', '.join(names)}: chosen, but not armed.", "ERROR")
         self.current = about["base"]
+        self._files[number], self._changes = f, False  # from here on the window shows it
         self._check_disk()
 
     def _on_fell(self, content):

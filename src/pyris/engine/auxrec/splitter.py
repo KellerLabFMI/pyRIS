@@ -40,7 +40,8 @@ class Splitter:
 
     def feed(self, block: np.ndarray, level: np.ndarray | None = None) -> list[tuple]:
         """("start", part), ("fall", part), ("data", part, samples) and ("end", part), in the order in which to do them.
-        level: whether the trigger is high at each sample, if that is not to be read from the trigger channel."""
+        level: whether the trigger is high at each sample, if that is not to be read from the trigger channel. The samples from before a start come
+        in the pieces in which they are kept: putting them together would hold up the caller. Nobody changes them any more, so they need no copy."""
         out, self._told = self._told, []
         if level is None:
             level = block[:, self.trigger] > self.threshold
@@ -67,7 +68,7 @@ class Splitter:
         for part in list(self.open):
             end = self.pos if part.end is None else min(part.end, self.pos)
             if end > part.next:
-                out.append(("data", part, self._samples(part.next, end)))
+                out += [("data", part, b[max(0, part.next - at):end - at]) for at, b in self._kept if at < end and at + len(b) > part.next]
                 part.next = end
             if part.end is not None and self.pos >= part.end:
                 self.open.remove(part)
@@ -78,10 +79,6 @@ class Splitter:
         while self._kept and self._kept[0][0] + len(self._kept[0][1]) <= needed:
             self._kept.popleft()
         return out
-
-    def _samples(self, first: int, end: int) -> np.ndarray:
-        found = [b[max(0, first - at):end - at] for at, b in self._kept if at < end and at + len(b) > first]
-        return found[0] if len(found) == 1 else np.concatenate(found)
 
     def cut(self) -> None:
         """What is open ends with the next sample, although the signal stays high: that is the rise of another recording."""

@@ -72,6 +72,8 @@ AGES = 4096  # rounds of the closed loop of which the delay is kept, a second or
 MOST = 99  # percent of the rounds are not later than what is told as reached
 QUEUE_BYTES = 1e9  # what may wait in memory for the disk: 7 minutes of 32 electrodes and 8 inputs at 30 kHz
 SLOW_S = 5.0  # so much waiting is told
+PART_BYTES = 1 << 18  # so much is written at once if it is there, 0.1 s of 40 channels at 30 kHz; 16 times as much if more than WAIT_BYTES wait
+WAIT_BYTES = 3e7
 AGAIN_S = 0.5  # a write that failed is tried again after this
 GIVE_UP_S = 60.0  # when the program is closed, a disk that takes nothing for so long is given up
 STILL_S = 5.0  # a call that has not come back for so long is told
@@ -171,28 +173,34 @@ class _Recording:
 
 class Writer:
     """Writes in a thread of its own, so that a slow disk does not stop the reading. While the disk is full or its server is gone, the raw data wait in
-    memory, in order, and are written once it is possible again."""
+    memory, in order, and are written once it is possible again. A server needs its time for each call, so what waits is written in larger parts."""
 
     def __init__(self, tell):
-        self.tell, self.bytes = tell, 0
+        self.tell = tell
+        self._given_bytes = self._written_bytes = 0  # each is changed by one thread only
         self.queue: queue.Queue = queue.Queue()
         self._files: dict[int, _Recording] = {}
         self._closing = threading.Event()
         self._thread = threading.Thread(target=self._run, name="write", daemon=True)
         self._thread.start()
 
+    @property
+    def bytes(self) -> int:
+        """So many samples wait."""
+        return self._given_bytes - self._written_bytes
+
     def put(self, what, number, *data, size=0) -> None:
-        self.bytes += size
-        self.queue.put((what, number, data, size))
+        """size: bytes of the samples."""
+        self._given_bytes += size
+        self.queue.put((what, number, data))
 
     def _run(self):
         while (item := self.queue.get()) is not None:
-            what, number, data, size = item
+            what, number, data = item
             try:
                 getattr(self, f"_{what}")(number, *data)
             except Exception as error:  # what is not the raw data
                 self.tell("log", (f"The files of a recording are not complete: {error or type(error).__name__}", "ERROR"))
-            self.bytes -= size
 
     def _open(self, number, *how):
         self._files[number] = _Recording(*how)
@@ -204,8 +212,26 @@ class Writer:
         if f.stream is not None:
             f.stream.rose(at)
 
-    def _data(self, number, block):
-        f, told = self._files[number], False
+    def _data(self, number, pieces):
+        """pieces: samples that follow each other."""
+        f = self._files[number]
+        while pieces:
+            most = PART_BYTES * (1 if self.bytes < WAIT_BYTES else 16)  # to put more together would hold up the closed loop, but the raw data come first
+            size = n = 0
+            while size < most:
+                if n == len(pieces):
+                    following = self.queue.queue[0] if self.queue.queue else None  # nobody else takes anything out
+                    if following is None or following[:2] != ("data", number):
+                        break
+                    pieces = [*pieces, *self.queue.get()[2][0]]
+                size += pieces[n].nbytes
+                n += 1
+            self._write(f, pieces[0] if n == 1 else np.concatenate(pieces[:n]))
+            pieces = pieces[n:]
+            self._written_bytes += size
+
+    def _write(self, f, block):
+        told = False
         while not f.failed:
             try:
                 f.data(block)
@@ -1095,16 +1121,20 @@ class Core:
         if (slow := waiting > SLOW_S * self.rate * block.shape[1] * 2) != self._slow:
             self._slow = slow
             self.tell("log", ("The disk is slower than the data: they wait in memory." if slow else "The disk has caught up, no data wait any more.", "WARN"))
+        samples = {}  # part: its new ones, in pieces
         for what, part, *data in self._cut_files(block, level):
             if what == "start":
                 self._begin(part)
             elif what == "data":
-                self.writer.put("data", self._parts[part], data[0].copy(), size=data[0].nbytes)
+                samples.setdefault(part, []).append(data[0])
             elif what == "fall":
                 self._wanted = self._wanted and (self._changes or not part.alone)
                 self.tell("fell", (self._parts[part], self._changes))
             else:
+                self._save(part, samples.pop(part, []))
                 self._end(part, [])
+        for part, pieces in samples.items():
+            self._save(part, pieces)
         if self._rises is not None:
             self._take_over(self._rises)
         self._list_pulses()
@@ -1112,6 +1142,10 @@ class Core:
         if self._wanted and not self._early and longest:
             if any(p.fall is None for p in self._parts) and self.pos >= self._origin + longest * self.rate:
                 self.record(False)
+
+    def _save(self, part, pieces) -> None:
+        if pieces:
+            self.writer.put("data", self._parts[part], pieces, size=sum(p.nbytes for p in pieces))
 
     def _begin(self, part) -> None:
         self._number += 1

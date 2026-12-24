@@ -164,7 +164,8 @@ class StreamWriter:
         files = [self._dat, *self._npy]
         before, last = [f.size for f in files], self._last
         try:
-            self._dat.append(np.ascontiguousarray(data, dtype="<i2").tobytes())
+            if len(data):
+                self._dat.append(np.ascontiguousarray(data, dtype="<i2"))
             self._times.write(n / self.rate)
             if self.lines and digital is not None and len(digital):
                 self._changes(digital, n)

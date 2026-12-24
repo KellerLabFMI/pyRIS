@@ -173,6 +173,25 @@ The choice is beside *Record* in the imaging programs and at the left of the ePh
 With electrodes, "pyRIS start trigger in" can come to a digital input of the board (`TTL1`), to a channel, or to a line of an NI board
 (`lines.start_in`). The first two are exact to one sample, the last one to about 5 ms, which the sync pulse makes good.
 
+### Long recordings
+
+A recording that lasts longer than 5 min goes on in another file with the next stack ID, like that of the images. **No sample is missing between two files**, and
+all that runs goes on: stimulation, protocols and the closed loop. Each pulse is listed in the file in which it began, and *At most in a recording* counts over
+all files.
+
+| Who starts | When the next file begins |
+|---|---|
+| **Imaging**, or both with one press | with each file of the imaging |
+| **ePhys, without images** | after the *Longest file* in Settings, *Storage*. An imaging program has one limit for all that it records |
+| **ePhys on the auxiliary computer**, imaging listens | after the *Longest file* that is set there. The images get files of the same length with the same stack IDs. Only a stack of depths stays in one file |
+
+- *Limit the length of a file* can be switched off. Then a recording is one file, however long it is.
+- The next stack ID is taken a minute before it is needed. If there is none, because the file server is away, the recording goes on in the file that it has
+  until there is one.
+- `recording` in the `_ephys.json` says which file of a long recording it is, and the stack ID of the first one.
+- A protocol is in the `_ephys.json` of each file in which it ran. `at_sample` is negative if it began before that file.
+- If a program was opened while a recording was running already, the file of that moment has no stack ID, but one of the next files gets one again.
+
 ## Events
 
 A detector looks at one channel while the samples come in. There can be any number of them.
