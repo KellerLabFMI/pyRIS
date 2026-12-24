@@ -1,11 +1,10 @@
 """The logo that opens at the start of the program and closes at its end."""
 
-import math
 import os
-import re
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -19,49 +18,39 @@ def app():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
-def test_open_it_is_the_logo():
-    from labstyle import COLOR
-    from pyris.gui.iris import PUPIL, TILE, fibres
-    svg = (ROOT / "docs" / "logo" / "pyris-icon.svg").read_text(encoding="utf-8")
-    logo = re.findall(r'<line x1="(.+?)" y1="(.+?)" x2="(.+?)" y2="(.+?)" stroke="(.+?)"', svg)
-    assert len(logo) == len(fibres()) == 40
-    for (*ends, colour), (angle, tip, bright) in zip(logo, fibres()):
-        mine = [TILE / 2 + r * f(math.radians(angle)) for r in (PUPIL, tip) for f in (math.cos, math.sin)]
-        assert mine == pytest.approx([float(x) for x in ends], abs=0.01)
-        assert colour == COLOR["accent" if bright else "accent_pressed"]
+def _picture(paint):
+    from PySide6 import QtGui
+    picture = QtGui.QImage(256, 256, QtGui.QImage.Format.Format_ARGB32_Premultiplied)
+    picture.fill(0)
+    p = QtGui.QPainter(picture)
+    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    paint(p)
+    p.end()
+    return np.frombuffer(picture.constBits(), dtype=np.uint8).reshape(256, 256, 4).astype(int)
 
 
-def test_stiff_blades_close_the_pupil_completely():
-    from pyris.gui.iris import BEHIND, BLADES, PUPIL, blades
-    smallest = []
-    for i in range(101):
-        outline, *edges = blades(i / 100)
-        smallest.append(min((math.hypot(*at) for at in outline), default=0))
-        assert len(edges) in (0, BLADES)  # none: all hidden behind the fibres
-        for edge in edges:
-            assert math.hypot(*edge[0]) == pytest.approx(BEHIND)
-            (x1, y1), (x2, y2), (x3, y3) = edge[0], edge[8], edge[16]  # the circle through them: always the same bend
-            sides = math.dist(edge[0], edge[8]) * math.dist(edge[8], edge[16]) * math.dist(edge[0], edge[16])
-            assert sides / 2 / abs((x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1)) == pytest.approx(PUPIL)
-            assert outline == [] or min(math.dist(edge[16], at) for at in outline) < 1e-6  # it ends at a corner of the opening
-    assert smallest[0] == 0 and smallest[-1] == pytest.approx(PUPIL) and smallest == sorted(smallest)
-
-
-def test_the_last_picture_has_nothing_but_the_logo(app):
-    """Painted with the blades and dark lines and without them."""
+def test_open_it_is_the_logo(app):
     from PySide6 import QtGui
 
-    from pyris.gui.iris import TILE, paint_logo
-    pictures = []
-    for opening in (0.0, 0.99999, 1.0):
-        picture = QtGui.QImage(TILE, TILE, QtGui.QImage.Format.Format_ARGB32)
-        picture.fill(0)
-        p = QtGui.QPainter(picture)
-        paint_logo(p, opening)
-        p.end()
-        pictures.append(picture)
-    middle = [picture.pixelColor(TILE // 2 + 12, TILE // 2 + 5).lightness() for picture in pictures]
-    assert middle[0] > 100 > 40 > middle[1] == middle[2]
+    from pyris.gui.iris import paint_logo
+    logo = QtGui.QPixmap(str(ROOT / "docs" / "logo" / "pyris-icon.svg"), "SVG").toImage()
+    assert (logo.width(), logo.height()) == (256, 256)
+    differ = np.abs(_picture(lambda p: paint_logo(p, 1.0)) - _picture(lambda p: p.drawImage(0, 0, logo))).max(axis=2)
+    assert (differ > 60).mean() < 0.005  # only the smoothing of the edges is not the same
+
+
+def test_stiff_lines_on_pins_close_the_pupil_completely(app):
+    from pyris.gui.iris import PINS, SLANT, WIDTH, paint_logo
+    pupils, gaps = [], []
+    y, x = np.mgrid[:256, :256] - 127.5
+    r = np.hypot(x, y)
+    for opening in (0.0, 0.25, 0.5, 0.75, 1.0):
+        bright = _picture(lambda p: paint_logo(p, opening))[..., :3].max(axis=2) > 100
+        pupils.append(r[bright].min())
+        gaps.append((~bright[(r > pupils[-1] + 5) & (r < PINS)]).mean())
+    assert pupils[0] < 4 and pupils == sorted(pupils), pupils  # closed: only the dark lines between them run together there
+    assert pupils[-1] == pytest.approx(PINS * np.sin(np.radians(SLANT)) - WIDTH / 2, abs=1.5)
+    assert max(gaps) < 0.12, gaps  # around the pupil the lines cover everything
 
 
 def test_closing_is_opening_backwards(app):
@@ -77,15 +66,15 @@ def test_closing_is_opening_backwards(app):
 
 
 def test_it_turns_counter_clockwise_to_open_and_clockwise_to_close(app):
-    from pyris.gui.iris import FIBRES, TURN, Iris
+    from pyris.gui.iris import LINES, SLANT, TURN, Iris
     for closing in (False, True):
         film, angles = Iris(closing), []
         for i in range(int(Iris.LASTS * 0.06) + 2):  # the pictures of a screen with 60 per second
             film.show_at(i / 0.06)
-            angles.append(TURN * (1 - film.opening))  # clockwise, as in paint_logo
+            angles.append((TURN + SLANT) * (1 - film.opening))  # of each line, clockwise, as in paint_logo
         steps = [(b - a) * (1 if closing else -1) for a, b in zip(angles, angles[1:])]
-        assert (angles[0], angles[-1]) == ((0, TURN) if closing else (TURN, 0))
-        assert min(steps) >= 0 and max(steps) < 360 / FIBRES / 2  # more would look like turning the other way
+        assert (angles[0], angles[-1]) == ((0, TURN + SLANT) if closing else (TURN + SLANT, 0))
+        assert min(steps) >= 0 and max(steps) < 360 / LINES / 2  # more would look like turning the other way
 
 
 @pytest.mark.parametrize("closing", [False, True])
