@@ -312,6 +312,7 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   trigger. `Timing` (`pattern.py`) makes pulses, bursts and trains, and refuses what does not fit.
 - `engine.stim` (`control.py`) knows what is chosen, where the lines are (`stim_lines.<module>.from`: imaging or aux; opto: `hardware.opto_from`) and what
   is armed. Only modules whose line is on this computer are controlled here. Lines are kept for the next start; what is armed is not.
+- Looking and using are apart: the button with the name (`StimPage.buttons`) only shows a module, the one beside it (`use_btns`) uses it or leaves it out.
 - A line without a value is a placeholder: the module cannot be armed and nothing is driven. The same line twice, or one of a camera, LED, laser or
   shutter, is refused.
 - **Widefield** (`ImagingStim`): the pulses are bits of the digital waveform that carries the triggers of the cameras, so they are locked to the frames.

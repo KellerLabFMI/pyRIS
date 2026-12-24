@@ -42,8 +42,8 @@ two-photon setups, and with a camera that runs at its own rate, use the auxiliar
 
 ## Giving pulses
 
-1. Press the button of the module. It is lit while the experiment uses it. Press it again to leave it out. If another module is shown, the first
-   press only shows this one.
+1. Press *Use* beside the module. Its name is lit while the experiment uses it. *Leave out* takes it out again.
+   To look at a module, press its name: that never switches it on, off or disarms it. The plot marks its pulses *not used*.
 2. Set its times. They count from the start of the recording. The plot shows the pulses of all used modules together.
 3. Press *Arm*. On the auxiliary computer *Listen* has to be on, and the start trigger low.
 4. Start the recording on the imaging computer.

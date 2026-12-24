@@ -1,7 +1,8 @@
 """The Stim page: all stimulation of a setup, in every window that has some.
 
-On the left the modules (engine/stim/modules.py), each a button that is lit while the experiment uses it, and its state. On the right the shown one: its
-times, its lines, arming, and below them the pulses of all modules that are used. A module that has a page of its own (opto on an
+On the left the modules (engine/stim/modules.py). The button with the name only shows the module; it is lit while the experiment uses it. The button
+beside it uses the module or leaves it out. On the right the shown one: its times, its lines, arming, and below them the pulses of all modules that
+are used. A module that has a page of its own (opto on an
 imaging computer) is shown with that. Of a module whose line is on another computer there are no controls here, only where they are.
 """
 
@@ -223,7 +224,7 @@ class StimPage(QtWidgets.QWidget):
 
         self.list_panel = theme.Panel("Modules")
         self.list_panel.setFixedWidth(300)
-        self.about = theme.label("Press what this experiment uses, one or several. Press again to leave it out.", wrap=True)
+        self.about = theme.label("Press a name to look at a module, and Use to add it to this experiment. Used modules are lit.", wrap=True)
         self.list_panel.body.addWidget(self.about)
         grid = self.grid = QtWidgets.QGridLayout()
         grid.setVerticalSpacing(4)
@@ -285,13 +286,16 @@ class StimPage(QtWidgets.QWidget):
             w.hide()
             w.deleteLater()
         self.keys = self.stim.keys()
-        self.buttons, self.states = {}, {}
+        self.buttons, self.use_btns, self.states = {}, {}, {}
+        self.grid.setColumnStretch(0, 1)
         for r, key in enumerate(self.keys):
-            button = QtWidgets.QPushButton()
-            button.clicked.connect(lambda _, k=key: self._clicked(k))
-            self.buttons[key], self.states[key] = button, theme.Status(short=True)
+            button, use = QtWidgets.QPushButton(), QtWidgets.QPushButton()
+            button.clicked.connect(lambda _, k=key: self.select(k))
+            use.clicked.connect(lambda _, k=key: self._use(k))
+            self.buttons[key], self.use_btns[key], self.states[key] = button, use, theme.Status(short=True)
             self.grid.addWidget(button, 3 * r, 0)
-            self.grid.addWidget(self.states[key], 3 * r + 1, 0)
+            self.grid.addWidget(use, 3 * r, 1)
+            self.grid.addWidget(self.states[key], 3 * r + 1, 0, 1, 2)
             self.grid.setRowMinimumHeight(3 * r + 2, SIZE["gap"])
 
     def _modules_changed(self, show: str) -> None:
@@ -312,7 +316,7 @@ class StimPage(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ choice
     def select(self, key: str) -> None:
-        """Show this module on the right."""
+        """Show this module on the right. Nothing is used, left out or disarmed by looking at it."""
         self.shown = key
         self._mark()
         for w, modules in self.panels:
@@ -330,29 +334,31 @@ class StimPage(QtWidgets.QWidget):
                 v.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, ignored)
             self._draw()
 
-    def _clicked(self, key):
-        """Use this module and show it. A module that is used but not shown is only shown: nothing is disarmed by looking at it."""
-        s, shown = self.stim, self.shown == key
-        on = not s.uses(key)
-        self.select(key)
-        if s.is_here(key) and not s.busy() and (on or shown):
-            try:
-                s.use(key, on)
-            except Exception as error:
-                self.refresh()
-                self.states[key].set("error", str(error))
-                return
+    def _use(self, key: str) -> None:
+        """Use this module, and show it to be set; or leave it out."""
+        on = not self.stim.uses(key)
+        try:
+            self.stim.use(key, on)
+        except Exception as error:
+            self.refresh()
+            self.states[key].set("error", str(error))
+            return
+        if on:
+            self.select(key)
         self.refresh()
 
     def _mark(self):
         """Lit: used. The arrow points to the module that is shown."""
         s = self.stim
         for key, b in self.buttons.items():
-            name, used = self.stim.modules[key].name, s.uses(key)
+            name, used, use = s.modules[key].name, s.uses(key), self.use_btns[key]
             set_kind(b, "primary" if used else "")
             b.setText(f"{name}  \u203a" if key == self.shown else name)
-            b.setToolTip(f"Show {name}" if not s.is_here(key) or s.busy() or used and key != self.shown else
-                         f"Leave {name} out of this experiment" if used else f"Use {name} in this experiment")
+            b.setToolTip(f"Show {name}. This does not change whether the experiment uses it")
+            use.setText("Leave out" if used else "Use")
+            use.setToolTip(f"Leave {name} out of this experiment" if used else f"Use {name} in this experiment")
+            use.setVisible(s.is_here(key))
+            use.setEnabled(not s.busy())
 
     # ------------------------------------------------------------------ display
     def update_state(self) -> None:
@@ -395,9 +401,10 @@ class StimPage(QtWidgets.QWidget):
 
     def _draw(self) -> None:
         keys = self.stim.chosen()
-        if self.shown in self.keys and self.shown not in MODULES and self.shown not in keys:
-            keys.append(self.shown)  # what is programmed is seen before it is used
-        rows = [row for key in keys for row in self._pulses(key) if len(row.on)]
+        used = list(keys)
+        if self.shown in self.keys and self.shown not in (*used, *self.own) and self.stim.is_here(self.shown):
+            keys.append(self.shown)  # what is set is seen before it is used
+        rows = [row if key in used else row._replace(name=f"{row.name} (not used)") for key in keys for row in self._pulses(key) if len(row.on)]
         known = any(not self.stim.modules[k].on_events(self.stim.settings(k)) for k in keys)  # light at events is not known before
         self.plan.setVisible(known)
         self.space.setVisible(not known)

@@ -350,23 +350,28 @@ def test_the_page_shows_controls_only_for_lines_of_this_computer(tmp_path, start
         v.apply_btn.click()
         app.processEvents()
         assert v.controls.isVisible() and not v.elsewhere.isVisible() and not v.arm_btn.isEnabled()
-        p.buttons["tms"].click()
+        assert not e.stim.uses("tms") and p.use_btns["tms"].text() == "Use" and "not used" in p.plot.getAxis("left")._tickLevels[0][-1][1]
+        p.use_btns["tms"].click()
+        assert e.stim.uses("tms") and p.use_btns["tms"].text() == "Leave out"
         v.arm_btn.click()
         assert e.stim.armed == {"tms"} and not v.boxes["pulse_ms"].isEnabled() and v.disarm_btn.isVisible()
         v.disarm_btn.click()
         v.boxes["pulse_ms"].setValue(3)
         assert e.cfg["stim"]["tms"]["pulse_ms"] == 3 and not e.stim.armed
         v.arm_btn.click()
-        p.buttons["opto"].click()  # used, but not shown before: nothing changes
-        assert p.stack.currentWidget() is own and own.isEnabled() and e.stim.uses("opto")
+        for _ in range(3):  # looking at modules changes nothing
+            for key in p.keys:
+                p.buttons[key].click()
+                assert p.shown == key and e.stim.chosen() == ["opto", "tms"] and e.stim.armed == {"tms"}
         p.buttons["opto"].click()
-        assert not own.isEnabled() and not e.stim.uses("opto")
-        p.buttons["tms"].click()
-        assert p.shown == "tms" and e.stim.armed == {"tms"}  # looking at it does not disarm it
-        p.buttons["tms"].click()
-        assert not e.stim.uses("tms") and not e.stim.armed
-        p.buttons["dbs"].click()  # its line is on the other computer
-        assert p.shown == "dbs" and not e.stim.uses("dbs")
+        assert p.stack.currentWidget() is own and own.isEnabled()
+        p.use_btns["opto"].click()
+        assert not own.isEnabled() and not e.stim.uses("opto") and e.stim.armed == {"tms"}
+        p.use_btns["tms"].click()  # leaves it out, and still shows the other one
+        assert p.shown == "opto" and not e.stim.uses("tms") and not e.stim.armed
+        p.use_btns["tms"].click()
+        assert p.shown == "tms" and e.stim.uses("tms")
+        assert p.use_btns["dbs"].isHidden() and not p.use_btns["tms"].isHidden()  # its line is on the other computer
     finally:
         p.close()
         p.deleteLater()
