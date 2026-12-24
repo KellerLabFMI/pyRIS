@@ -159,8 +159,8 @@ def test_only_the_eeg_while_live_goes_on(start, tmp_path, monkeypatch, kind):  #
     w.until(lambda: w.rec_btn.isEnabled() and w.rec_btn.text() == "Record EEG only")
     listened(w)
     w.rec_btn.click()
-    w.until(lambda: guest.engine.alone and w.rec_btn.text() == "End EEG recording")
-    assert w.engine.state == "idle" and guest.rec_btn.text() == "End recording"
+    w.until(lambda: guest.engine.alone and w.rec_btn.text() == "End EEG recording" and guest.rec_btn.text() == "End recording")
+    assert w.engine.state == "idle"
     w._live()
     w.until(lambda: w.engine.state == "live" and any(p.isVisible() for p in w.panels))
     w.stop_btn.click()  # only Live
