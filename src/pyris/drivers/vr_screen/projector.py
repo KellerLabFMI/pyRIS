@@ -70,6 +70,9 @@ class Projector(Screen):
         self._target = self._context.detect_framebuffer()
         self.period_s = 1 / max(1, mode.refresh_rate)
         rate = self._measured_rate()
+        if not self.strict and not 0.9 < rate * self.period_s < 1.1:
+            self.waits = False
+            return mode.refresh_rate
         if not 0.9 < rate * self.period_s < 1.1:
             raise RuntimeError(f"the pictures come at {rate:.0f} Hz, but {words} runs at {mode.refresh_rate} Hz. Is waiting for the "
                                "screen (V-Sync) switched off in the graphics driver?")

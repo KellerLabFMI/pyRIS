@@ -17,20 +17,22 @@ import queue
 import threading
 import time
 
+from ...drivers import is_simulated
 from .. import journal
 from ..config import save_session
 from ..journal import commands
 from ..shutdown import Checklist, NotUsed, end_process, wait_for
 from ..startup import StartsUp
 from .display import KINDS, Shared, run
-from .settings import FOLLOWS, check
+from .replica import Replica
+from .settings import FOLLOWS, check, turned
 
 WORDS = {"vr_screen": "The projector", "vr_position": "The input for the position", "vr_marker": "The marker outputs"}
 SENT = ("screen", "position", "stimulus", "tunnel", "gratings", "patches", "stripes", "screen_gratings", "marker")
 SAID = {"screen_gratings": "gratings on the displays", "stripes": "stripes on the displays"}
 
 
-@commands(but=("wait_ready", "numbers", "picture"))
+@commands(but=("wait_ready", "numbers", "picture", "screens"))
 class VREngine(StartsUp):
     def __init__(self, cfg: dict, position=None):
         """position: gives the voltage of the visual flow in place of a driver, when several setups share a board (inputs.SharedInput)."""
@@ -49,7 +51,9 @@ class VREngine(StartsUp):
         ctx = mp.get_context("spawn")
         self._commands, self._events = ctx.Queue(), ctx.Queue()
         self._shared = Shared(ctx)
-        self.process = ctx.Process(target=run, args=(copy.deepcopy(cfg), self._commands, self._events, self._shared, position),
+        self.replica = Replica(ctx, cfg["screen"]["shape"])
+        self.tried: dict = {}  # numbers of the screens on which the picture is tried with simulated devices
+        self.process = ctx.Process(target=run, args=(copy.deepcopy(cfg), self._commands, self._events, self._shared, self.replica.values, position),
                                    name="pyRIS virtual reality", daemon=True)
         self.process.start()
         self._listener = threading.Thread(target=self._listen, name="virtual reality: events", daemon=True)
@@ -78,9 +82,18 @@ class VREngine(StartsUp):
         """See display.NUMBERS."""
         return self._shared.get()
 
-    def picture(self):
-        """A small copy of what is on the screen, grey values, or None."""
-        return self._shared.picture()
+    def picture(self, view: str = "projector"):
+        """Small, grey values, or None: what goes to the projector or the displays, or what the animal sees (view "animal")."""
+        return self.replica.picture(view)
+
+    def screens(self) -> list[dict]:
+        """The screens of this computer; the first one has the number 1. See replica.screens."""
+        return self.replica.screens()
+
+    def on_screens(self) -> dict:
+        """name of the setting: number, of the screens that the picture is on."""
+        keys = ("left_monitor", "right_monitor") if self.cfg["screen"]["shape"] == "flat" else ("monitor",)
+        return {k: int((self.tried if is_simulated(self.cfg, "vr_screen") else self.cfg["screen"]).get(k) or 0) for k in keys}
 
     # ------------------------------------------------------------------ commands
     def start(self) -> None:
@@ -115,6 +128,26 @@ class VREngine(StartsUp):
         """Place and size of the ring, or of the flat displays, from the settings, at once."""
         check(self.cfg)
         self._commands.put(("screen", copy.deepcopy(self.cfg["screen"])))
+
+    def turn(self, how: str) -> None:
+        """The picture as it is now: "left" or "right" by 90 degrees, "across" exchanges left and right, "over" top and bottom."""
+        self.cfg["screen"].update(turned(self.cfg["screen"], how))
+        self.move_ring()
+
+    def move_to(self, numbers: dict) -> None:
+        """Another screen of the computer, as on_screens(). With simulated devices only to try it: it is not kept."""
+        if self.showing:
+            raise RuntimeError("A stimulus is on the screen. Stop it before the picture is moved.")
+        if self.starting or self.ended:
+            raise RuntimeError("The devices are not connected yet.")
+        simulated = is_simulated(self.cfg, "vr_screen")
+        if simulated:
+            self.tried = dict(numbers)
+        else:
+            self.cfg["screen"].update(numbers)
+        self.starting = True
+        self.labels.pop("vr_screen", None)
+        self._commands.put(("move", {**copy.deepcopy(self.cfg["screen"]), **numbers}, simulated and any(numbers.values())))
 
     def connect(self) -> None:
         """Try again to open what is missing."""
@@ -185,6 +218,7 @@ class VREngine(StartsUp):
             self._end_startup()
             self._closing = True
             c.work(("Screen and marker outputs", self._end_display))
+            self.replica.close()
             for item in c.failed:
                 self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
         return c

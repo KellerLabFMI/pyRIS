@@ -132,6 +132,13 @@ def stripes_picture(cfg: dict, position: float) -> dict:
     return {"scene": STRIPES, "position": position % period, "tunnel": (1.0, 1.0, period, 0.0)}
 
 
+def orientation(screen: dict) -> tuple:
+    """The matrix from a place on the turned and mirrored picture to that on the usual one, column by column."""
+    a, across = radians(screen["rotate_deg"]), -1.0 if screen["mirrored"] else 1.0
+    c, s = round(math.cos(a)), round(math.sin(a))
+    return (float(across * c), float(s), float(-across * s), float(c))
+
+
 def screen_picture(cfg: dict) -> dict:
     """Where the picture goes: the ring, or two flat displays."""
     if cfg["screen"]["shape"] == "ring":
@@ -140,12 +147,12 @@ def screen_picture(cfg: dict) -> dict:
         f = {k: 1.0 if v is None else v for k, v in flat_of(cfg).items()}  # None: the stimulus does not need it
     except ValueError:  # then nothing but one grey is shown (settings.check), for which their place does not matter
         f = dict.fromkeys(FLAT, 1.0)
-    return {"shape": 1, "centre": (0.0, 0.0), "turn": 0.0, "background": float(cfg["screen"]["background"]) / 255,
+    return {"shape": 1, "centre": (0.0, 0.0), "turn": 0.0, "oriented": orientation(cfg["screen"]), "background": float(cfg["screen"]["background"]) / 255,
             "display": (f["width_cm"], f["height_cm"], f["eye_height_cm"], f["gap_cm"] / 2),
             "vee": (f["distance_cm"], radians(f["angle_deg"]) / 2)}
 
 
 def ring_picture(cfg: dict) -> dict:
     """What the settings `screen` give."""
-    return {"shape": 0, "centre": (float(cfg["centre_x"]), float(cfg["centre_y"])), "background": float(cfg["background"]) / 255,
+    return {"shape": 0, "oriented": orientation(cfg), "centre": (float(cfg["centre_x"]), float(cfg["centre_y"])), "background": float(cfg["background"]) / 255,
             "ring": (float(cfg["inner_radius"]), float(cfg["outer_radius"])), "turn": radians(cfg["turn_deg"])}

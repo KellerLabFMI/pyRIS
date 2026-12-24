@@ -30,6 +30,9 @@ VR: dict = {
         "centre_x": 0.0,  # of the ring, from the middle of the picture, in halves of its height; right and up are positive
         "centre_y": 0.0,
         "turn_deg": 0.0,  # counterclockwise
+        # The whole picture, as its image needs it: turned about the middle of the ring, or each of two flat displays about its own middle
+        "rotate_deg": 0,  # 0 | 90 | 180 | 270, clockwise. After it was mirrored
+        "mirrored": False,  # left and right exchanged
         # Two flat displays. All in cm and measured at the setup; empty: not entered, and nothing is shown on real displays
         "left_monitor": None,  # their numbers among the screens of the PC, left and right as the animal sees them
         "right_monitor": None,  # empty if the graphics card gives both as one wide screen
@@ -147,6 +150,25 @@ def measures_for(cfg: dict) -> tuple:
     return tuple(FLAT)
 
 
+def turned(screen: dict, how: str) -> dict:
+    """rotate_deg and mirrored after the picture, as it is now, was turned "left" or "right" by 90 degrees or flipped: "across" exchanges left and
+    right, "over" exchanges top and bottom."""
+    deg, mirrored = int(screen["rotate_deg"]), bool(screen["mirrored"])
+    if how in ("left", "right"):
+        return {"rotate_deg": (deg + (90 if how == "right" else -90)) % 360, "mirrored": mirrored}
+    return {"rotate_deg": ({"across": 0, "over": 180}[how] - deg) % 360, "mirrored": not mirrored}
+
+
+def sees(cfg: dict) -> bool:
+    """Is enough known of the screen to work out what the animal sees?"""
+    if cfg["screen"]["shape"] == "ring":
+        return True
+    try:
+        return None not in {k: v for k, v in flat_of(cfg).items() if k != "gap_cm"}.values()
+    except ValueError:
+        return False
+
+
 def flat_of(cfg: dict) -> dict:
     """The place of the flat displays, None for what is not entered and not needed. ValueError if something is missing or cannot be."""
     given = dict(cfg["screen"]["flat"])
@@ -171,6 +193,8 @@ def check(cfg: dict) -> None:
     _number(s["inner_radius"], "The inner radius of the ring", 0, 3)
     _number(s["outer_radius"], "The outer radius of the ring", float(s["inner_radius"]) + 0.01, 4)
     _number(s["background"], "The grey of the background", 0, 255)
+    if s["rotate_deg"] not in (0, 90, 180, 270):
+        raise ValueError("The picture can be rotated by 0, 90, 180 or 270 degrees.")
     _number(s["margin_ms"], "The time before the next picture", 1, 50)
     _number(p["units_per_volt"], "The distance per volt", -1000, 1000)
     _number(p["dead_band_v"], "The noise of the input", 0, 1)

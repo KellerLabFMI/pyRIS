@@ -9,8 +9,6 @@ import numpy as np
 
 from ..device import Driver
 
-PREVIEW = (320, 240)  # width, height of the copy for the window of pyRIS
-
 
 class Painter:
     """Draws the picture into a framebuffer of a ModernGL context."""
@@ -25,7 +23,7 @@ void main() {  // one triangle over the whole picture
         text = Path(__file__).with_name("scene.frag").read_text(encoding="utf-8")
         self.program = context.program(vertex_shader=self.VERTEX, fragment_shader=text)
         self.triangle = context.vertex_array(self.program, [])
-        self._small = context.simple_framebuffer(PREVIEW, components=3)
+        self._small: dict = {}  # size: framebuffer of the copies
 
     def draw(self, target, picture: dict) -> None:
         target.use()
@@ -34,11 +32,12 @@ void main() {  // one triangle over the whole picture
         self.program["size"].value = target.size
         self.triangle.render(vertices=3)
 
-    def preview(self, picture: dict) -> np.ndarray:
-        """[height x width], grey values, first row on top."""
-        self.draw(self._small, picture)
-        w, h = PREVIEW
-        return np.frombuffer(self._small.read(components=3, alignment=1), np.uint8).reshape(h, w, 3)[::-1, :, 0]
+    def copy(self, picture: dict, size: tuple) -> np.ndarray:
+        """[height x width], grey values, first row on top. Only for the replica: reading it back takes time."""
+        if size not in self._small:
+            self._small[size] = self.context.simple_framebuffer(size, components=3)
+        self.draw(self._small[size], picture)
+        return np.frombuffer(self._small[size].read(components=3, alignment=1), np.uint8).reshape(size[1], size[0], 3)[::-1, :, 0]
 
 
 class Screen(Driver):
@@ -46,7 +45,7 @@ class Screen(Driver):
 
     period_s = 1 / 60  # time from picture to picture
     waits = True  # show() waits for the projector; False: the caller has to keep the time
-    painter: Painter | None = None
+    strict = True  # False: pictures at another rate than the screen's are accepted, to try the picture on any screen with simulated devices
 
     def __init__(self, cfg: dict, **_):
         self.cfg = cfg
@@ -58,10 +57,6 @@ class Screen(Driver):
 
     def show(self, picture: dict) -> None:
         raise NotImplementedError
-
-    def preview(self, picture: dict) -> np.ndarray | None:
-        """A small copy, or None if there is none."""
-        return self.painter.preview(picture) if self.painter else None
 
     def close(self) -> None:
         """Can be called at any time."""

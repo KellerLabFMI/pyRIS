@@ -6,9 +6,13 @@
 // Two flat displays meet in a V ahead of the animal and open towards it. The left half of the picture is the left one. What is behind them is
 // drawn as through two windows, right for an eye at the entered place. Scenes 4 and 5 are on the glass itself, as VR_HAS draws them: they are
 // evenly spaced there, and instead of a direction the place on the glass is worked out.
+// The same is worked out the other way round for the replica of what the animal sees (view 1): direction -> place on the ring or display -> grey value.
 // Axes of the scene: x right, y ahead, z up. The animal's eye is at (0, position, EYE).
 
 uniform vec2 size;        // of the picture in pixels
+uniform int view;         // 0 the picture for the projector, 1 what the animal sees: straight ahead in the middle, evenly spaced in degrees
+uniform vec3 looks;       // view 1: how far to each side, lowest and highest direction, radians
+uniform mat2 oriented;    // turned and mirrored about the middle of the ring or of each display: from the place seen there to that on the usual picture
 uniform int shape;        // 0 the ring, 1 two flat displays
 uniform vec4 display;     // width and height of one, height of the eye above its lower edge, half the gap where they meet; in cm
 uniform vec2 vee;         // from the eye to the edge where they meet, in cm; half the angle between them in radians
@@ -107,21 +111,57 @@ float grey(vec3 d, float soften) {
     return 0.5 + 0.5 * soften * grating.w * sin(phase(d));
 }
 
+// Place on the usual picture, from the place p on the turned or mirrored one. The displays are turned one by one: left stays left
+vec2 usual(vec2 p) {
+    if (shape == 0)
+        return oriented * p;
+    float half_width = 0.5 * size.x / size.y, side = p.x < 0.0 ? -1.0 : 1.0;
+    vec2 q = oriented * vec2(p.x / half_width - side, p.y);
+    return vec2(side * half_width * max(1.0 + side * q.x, 1e-5), q.y);
+}
+
+// Where the animal sees the direction d on the usual picture; z is 0 where there is no screen. The inverse of direction()
+vec3 seen_at(vec3 d) {
+    if (shape == 1) {
+        float side = d.x < 0.0 ? -1.0 : 1.0, towards = abs(d.x) * cos(vee.y) + d.y * sin(vee.y);
+        if (towards < 1e-6)
+            return vec3(0.0);
+        float across = (vee.x * abs(d.x) / towards - display.w) / display.x;
+        float up = 2.0 * (d.z * vee.x * sin(vee.y) / towards + display.z) / display.y - 1.0;
+        return vec3(side * max(across, 1e-5) * size.x / size.y, up, across >= 0.0 && across <= 1.0 && abs(up) <= 1.0);
+    }
+    float a = atan(d.x, d.y), tile = floor(a / TILE + 0.5), b = a - tile * TILE;
+    float across = clamp(0.5 + 0.5 * tan(b) / HALF_WIDTH, 0.0, 1.0), up = d.z / (length(d.xy) * cos(b)) / HALF_HEIGHT;
+    float around = tile * TILE + asin(across * sin(TILE)) - PI * 7.0 / 12.0 + turn;
+    float r = mix(ring.x, ring.y, 0.5 + 0.5 * up);
+    return vec3(r * cos(around), r * sin(around), abs(up) <= 1.0);
+}
+
+// For a place in pixels: the place on the usual picture, and z is 0 where nothing is drawn
+vec3 place(vec2 at) {
+    vec2 p = at - 0.5 * size;
+    if (view == 1) {
+        float right = p.x / (0.5 * size.x) * looks.x, up = mix(looks.y, looks.z, 0.5 + p.y / size.y);
+        return seen_at(vec3(cos(up) * sin(right), cos(up) * cos(right), sin(up)));
+    }
+    p = p / (0.5 * size.y) - centre;
+    float r = length(p);
+    return vec3(usual(p), shape == 1 || r >= ring.x && r <= ring.y);
+}
+
 void main() {
-    vec2 p = (gl_FragCoord.xy - 0.5 * size) / (0.5 * size.y) - centre;
-    float pixel = 2.0 / size.y;
+    vec2 p = gl_FragCoord.xy;
     // Stripes finer than a pixel fade to their mean instead of making new patterns
-    float at = phase(direction(p));
-    float outwards = shape == 1 && p.x < 0.0 ? -pixel : pixel;  // not across the edge where the displays meet
-    vec2 change = vec2(phase(direction(p + vec2(outwards, 0.0))) - at, phase(direction(p + vec2(0.0, pixel))) - at);
+    float at = phase(direction(place(p).xy));
+    float outwards = shape == 1 && p.x < 0.5 * size.x ? -1.0 : 1.0;  // not across the edge where the displays meet
+    vec2 change = vec2(phase(direction(place(p + vec2(outwards, 0.0)).xy)) - at, phase(direction(place(p + vec2(0.0, 1.0)).xy)) - at);
     float x = min(length(change), 2.0 * PI) / 2.0;
     float soften = x < 1e-3 ? 1.0 : sin(x) / x;
     float sum = 0.0;
     for (int i = 0; i < 4; i++) {  // four places in the pixel, for smooth edges
-        vec2 q = p + pixel * (vec2[4](vec2(-0.125, -0.375), vec2(0.375, -0.125), vec2(0.125, 0.375), vec2(-0.375, 0.125))[i]);
-        float r = length(q);
-        if (shape == 1 || r >= ring.x && r <= ring.y)
-            sum += grey(direction(q), soften);
+        vec3 q = place(p + vec2[4](vec2(-0.125, -0.375), vec2(0.375, -0.125), vec2(0.125, 0.375), vec2(-0.375, 0.125))[i]);
+        if (q.z > 0.5)
+            sum += grey(direction(q.xy), soften);
     }
     colour = vec4(vec3(sum / 4.0), 1.0);
 }
