@@ -31,8 +31,8 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   reads the newest frame from shared memory and may skip frames. A busy GUI cannot cost frames.
 - The pco driver FIFO (2000 frames, `sensor.fifo_frames`) and the write queue (4 GB per camera, or 15 % of the free memory
   if that is less) absorb short disk stalls. The pco image counter in each frame's time stamp is checked for gaps; the result is in
-  the `.wii` and `_acq.json`, and shown after the recording. `_frames.csv` is written only if frames were lost (`engine/lostframes.py`), or for a
-  camera that runs at its own rate, whose frame times are nowhere else.
+  the `.wii` and `_acq.json`, and shown after the recording. `_frames.csv` is written only if frames were lost (`engine/lostframes.py`),
+  also for a camera that runs at its own rate: the auxiliary recorder has its exposure output.
 - While a recording runs, Python's search for unused objects is off in the camera processes, and online compression
   leaves the disk alone for 10 s whenever more than 4 frames wait.
 - After Stop or at the end, a camera that still writes waiting frames says so four times a second. The engine gives up a
@@ -181,7 +181,7 @@ it. It is the exception to "the board is the only clock": the light within a fra
   LED each exposure of the camera had. An exposure that the board did not see is dark: its frame is left out and a blank one stands
   in its place. After it the LEDs are one frame late, and the log says so: the channels do not swap. The same for frames lost on the
   way (the image counter of the camera, which starts at 1) and for a pulse before the camera runs.
-- The last column of the frames csv, `exposure_tick`, is the start of the exposure on the board's clock. The frame rate in the .wii is
+- The last column of the frames csv (written if frames were lost), `exposure_tick`, is the start of the exposure on the board's clock. The frame rate in the .wii is
   the one that the camera says it has; the planned, the told and the measured period are in `_acq.json` (`board.camera_period_s`).
 - The run ends with an error if the camera is faster than the patterns, if patterns and exposures do not agree in number, or if frames
   come but no exposure signal does (then no LED was on).

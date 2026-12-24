@@ -470,8 +470,8 @@ def test_overview_shows_progress_and_lost_frames(four):
     assert win.f_dropped.text() == "3 frames"
     box = win._lost_box  # a warning that holds up nothing, only from the camera that lost some
     assert box.isVisible() and not box.isModal() and box.text().endswith(": 3 frames were lost") and w.wins["A"]._lost_box is None
-    folder = path.parents[2]  # cameras at their own rate: with their frame times also if nothing was lost
-    assert {p.parent.name for p in folder.rglob("*_frames.csv")} == {"A", "B"} and not list((folder / "lost").iterdir())
+    folder = path.parents[2]
+    assert {p.parent.name for p in folder.rglob("*_frames.csv")} == {"B"} and not list((folder / "lost").iterdir())
     w.wins["A"]._live()
     w._tick()
     assert a.frames.text() == "–" and a.progress.value() == 0 and a.name_label.text() == ""

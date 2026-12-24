@@ -6,8 +6,8 @@ finishes the old file (flush to disk, frames csv, .wii), so neither the camera n
 
 A part is one file per channel of this camera, under one stack ID:
   {"index": 0, "outputs": [{"wid", "wii", "frames_csv", "wii_extra"}, ...],
-   "lost_file": the temporary file of lostframes.py, "own_rate": True for a camera that runs at its own rate}
-The frames csv is written only if frames were lost, or for a camera at its own rate: nothing else says when each frame was taken.
+   "lost_file": the temporary file of lostframes.py}
+The frames csv is written only if frames were lost.
 The first part comes with the job; the engine sends each next one well before it is needed.
 """
 
@@ -26,7 +26,6 @@ class _Part:
     def __init__(self, spec: dict, last_counter: int | None):
         self.index = spec["index"]
         self.outputs = spec["outputs"]
-        self.own_rate = spec["own_rate"]
         self.writers = [WidWriter(o["wid"]) for o in self.outputs]
         self.rows = [[] for _ in self.outputs]
         self.lost = LostFrames(spec["lost_file"])  # numbers in this file; before a gap in the counter: of the next frame
@@ -192,7 +191,7 @@ class Recorder:
             for k, o in enumerate(part.outputs):
                 try:
                     part.writers[k].close(wait_for_disk=not self._writer.is_alive())
-                    if result["lost"] or part.own_rate:
+                    if result["lost"]:
                         self._write_rows(o["frames_csv"], part.rows[k], part.index * self.per_file)
                     extra = dict(o.get("wii_extra", {}))
                     extra["Frames_saved"] = part.writers[k].frames

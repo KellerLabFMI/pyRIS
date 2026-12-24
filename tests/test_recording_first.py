@@ -59,7 +59,7 @@ def test_a_camera_that_still_writes_says_so_and_loses_nothing(tmp_path, slow_dis
     cmd, status, n = queue.Queue(), queue.Queue(), 150
     monkeypatch.setattr("pyris.drivers.connect", lambda *a, **k: (FakeCamera(n), {"model": "fake"}, ""))
     preview = workers.Preview(None, 64, create=True)
-    part = {"index": 0, "own_rate": False, "lost_file": str(tmp_path / "lost.txt"), "outputs": [{"wid": str(tmp_path / "a.wid"), "wii": str(tmp_path / "a.wii"),
+    part = {"index": 0, "lost_file": str(tmp_path / "lost.txt"), "outputs": [{"wid": str(tmp_path / "a.wid"), "wii": str(tmp_path / "a.wii"),
                                      "frames_csv": str(tmp_path / "a.csv")}]}
     cmd.put(("start", {"roi": [0, 0, 8, 8], "binning": 1, "exposure_s": 0.01, "mode": "external", "fps": 100,
                        "record": {"part": part, "frames_per_file": n, "n_frames": n, "frames_per_channel": n}}))

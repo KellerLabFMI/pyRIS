@@ -7,6 +7,7 @@ import queue
 import sys
 import time
 import types
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -204,11 +205,13 @@ def test_two_leds_follow_the_camera(tmp_path, start, missed):
     n = meta["frames_per_channel"]
     a, b = brightness(names["wid0"]), brightness(names["wid1"])
     assert len(a) == len(b) == n
-    blank = [[r["status"] == BLANK for r in rows(names[f"frames{k}"])] for k in (0, 1)]
+    listed = Path(names["frames0"]).exists()  # only if a frame was lost
+    assert listed == bool(result["lost_in"]) == Path(names["frames1"]).exists() and (listed or not missed)
+    blank = [[r["status"] == BLANK for r in rows(names[f"frames{k}"])] if listed else [False] * n for k in (0, 1)]
     lit_a, lit_b = a[~np.array(blank[0])], b[~np.array(blank[1])]
     assert lit_a.min() > 2 * lit_b.max() and lit_b.min() > 100.5
-    ticks = [int(r["exposure_tick"]) for r in rows(names["frames0"]) if r["exposure_tick"]]
-    assert ticks == sorted(ticks)
+    ticks = [int(r["exposure_tick"]) for r in rows(names["frames0"]) if r["exposure_tick"]] if listed else []
+    assert ticks == sorted(ticks) and bool(ticks) == listed
     told = meta["board"]["camera_period_s"]
     assert told["measured"] == pytest.approx(told["told_by_camera"], rel=1e-3)
     assert told["told_by_camera"] == pytest.approx(told["planned"] / 0.997, rel=1e-6)
@@ -224,7 +227,7 @@ def test_one_led_that_stays_on_needs_no_exposure_output(tmp_path, start):
     assert not result["problems"]
     b = brightness(names["wid0"])
     assert len(b) == meta["frames_per_channel"] and b.min() > 0.9 * b.max()  # lit from the first to the last frame
-    assert "exposure_tick" not in rows(names["frames0"])[0] and "not known" in meta["board"]["frame_tick"]
+    assert not Path(names["frames0"]).exists() and "not known" in meta["board"]["frame_tick"]
 
 
 def test_stop_keeps_only_frames_with_their_light(tmp_path, start):

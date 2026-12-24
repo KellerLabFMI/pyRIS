@@ -11,8 +11,8 @@ from pyris.engine.recorder import Recorder
 from pyris.engine.widfile import WidReader
 
 
-def _part(tmp_path, index, n_out=1, own_rate=False):
-    return {"index": index, "own_rate": own_rate, "lost_file": str(tmp_path / f"lost{index}.txt"), "outputs": [{"wid": str(tmp_path / f"p{index}_c{k}.wid"),
+def _part(tmp_path, index, n_out=1):
+    return {"index": index, "lost_file": str(tmp_path / f"lost{index}.txt"), "outputs": [{"wid": str(tmp_path / f"p{index}_c{k}.wid"),
                                          "wii": str(tmp_path / f"p{index}_c{k}.wii"),
                                          "frames_csv": str(tmp_path / f"p{index}_c{k}_frames.csv")}
                                         for k in range(n_out)]}
@@ -81,15 +81,6 @@ def test_lost_frames_are_on_the_disk_while_it_runs(tmp_path):
     assert (tmp_path / "lost0.txt").read_text() == "8\n"
     r.close()
     assert not (tmp_path / "lost0.txt").exists() and (tmp_path / "p0_c0_frames.csv").exists()
-
-
-def test_frame_times_of_a_camera_at_its_own_rate_are_kept(tmp_path):
-    """They are nowhere else."""
-    r = Recorder(_part(tmp_path, 0, own_rate=True), 100, 100, lambda *a: None, lambda *a: None)
-    for i in range(5):
-        r.put(0, _frame(i), {"frame": i, "counter": i, "arrival": i * 0.01, "status": "ok"})
-    r.close()
-    assert (tmp_path / "p0_c0_frames.csv").exists()
 
 
 @pytest.mark.parametrize("saved", [0, 1])
