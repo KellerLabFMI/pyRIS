@@ -859,7 +859,7 @@ class MainWindow(BaseWindow):
         self._disk_t = 0.0  # show the free space of the new folders now
 
     def _live(self):
-        self.counter.clear()  # nothing of the last recording beside "Live, not saving"
+        self._clear_name()  # nothing of the last recording beside "Live, not saving"
         self.recording = ""
         try:
             if self._moving:  # the whole sensor, with the same light; the frame rate is what is then possible
@@ -1006,7 +1006,8 @@ class MainWindow(BaseWindow):
                 part = f" (file {sum(p['started'] for p in job['parts'])} of {job['n_files']})" \
                     if job["n_files"] > 1 else ""
                 self.recording = f"{job['names']['base']}{part}"
-                self.counter.setText(f"{self.recording}   {min(prog):,} of {n:,} frames saved")
+                self._show_running(part)
+                self.counter.setText(f"{min(prog):,} of {n:,} frames saved")
                 done = sum(bool(p["saved"]) for p in job["parts"])
                 if done != self._files_done:  # a file of this recording is finished: into the day's list
                     self._files_done = done
@@ -1017,13 +1018,14 @@ class MainWindow(BaseWindow):
             files = r.get("files") or [self._rec_base]
             self._rec_base = files[0] + (f" to {files[-1]}" if len(files) > 1 else "")
             self.recording = self._rec_base
+            self._show_name(self._rec_base, files)
             self._last_dropped = sum(int(c.get("lost", 0)) for c in (r.get("cameras") or {}).values())
             written = [int(c.get("written", 0)) for c in (r.get("channels") or {}).values()]
             if written:
                 self.progress.setValue(min(min(written), self.progress.maximum()))
                 planned = int(r.get("frames_planned", min(written)))
                 self.f_frames.setText(f"{min(written):,} / {planned:,}")
-                self.counter.setText(f"{self._rec_base}   {min(written):,} of {planned:,} frames saved")
+                self.counter.setText(f"{min(written):,} of {planned:,} frames saved")
             self.f_dropped.setText(f"{self._last_dropped:,} frames")
             self.f_queue.setText("0 frames")
             self.session.refresh()
@@ -1042,7 +1044,7 @@ class MainWindow(BaseWindow):
                 self.nav.setCurrentRow(PAGES.index("Playback"))  # opens the newest recording
         elif before == "live" and state == "idle":
             self._final = None
-            self.counter.clear()
+            self._clear_name()
             self.recording = ""
         self._update_header(state)
         if self._new_log_entries() and seen(self.devices):

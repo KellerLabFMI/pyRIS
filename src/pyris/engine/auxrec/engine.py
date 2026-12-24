@@ -388,10 +388,14 @@ class AuxRecEngine(StartsUp):
         elif f.base == self.current:
             self.saved_s = f.writer.samples / f.rate
 
-    def current_name(self) -> str:
-        """Of the running recording: its stack ID as soon as that is known."""
+    def current_stack_id(self) -> int | None:
+        """Of the running recording, as soon as it is known."""
         f = next((f for f in list(self._files.values()) if f.base == self.current), None)
-        number = f.look.number if f is not None and f.look is not None else None
+        return f.look.number if f is not None and f.look is not None else None
+
+    def current_name(self) -> str:
+        """Of the running recording: with its stack ID as soon as that is known."""
+        number = self.current_stack_id()
         return self.current if number is None else f"{self.cfg['file_prefix']}{number}"
 
     def _end(self, part):

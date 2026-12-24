@@ -17,7 +17,7 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import fixed_settings
 from ..engine import journal, profiles
 from ..engine.config import rig_name
-from ..engine.files import records_folder
+from ..engine.files import records_folder, stack_id_of
 from ..engine.shutdown import Checklist
 from .detach import Detacher
 from .devices_page import StopDialog
@@ -236,6 +236,8 @@ class BaseWindow(QtWidgets.QMainWindow):
         lay.addWidget(QtWidgets.QLabel(f"pyRIS {rig_name(self.cfg)}".strip() + simulated))
         self.state_dot = StatusDot("idle", "Idle")
         lay.addWidget(self.state_dot)
+        self.rec_name = theme.RecordingName()
+        lay.addWidget(self.rec_name)
         self.counter = theme.label("", "numbers")
         lay.addWidget(self.counter)
         lay.addStretch(1)
@@ -252,6 +254,19 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.clock = theme.label("00:00:00", "numbers")
         lay.addWidget(self.clock)
         return h
+
+    def _show_name(self, text: str, bases) -> None:
+        """The recording in the top bar. bases: the names of its files so far, for their stack IDs."""
+        self.rec_name.set(text, [n for n in map(stack_id_of, bases) if n is not None])
+
+    def _show_running(self, part: str) -> None:
+        """Files that have not begun yet have an ID already, but it may stay unused."""
+        bases = [p["names"]["base"] for p in self.engine.job["parts"] if p["started"]] or [self._rec_base]
+        self._show_name(f"{self._rec_base}{part}", bases)
+
+    def _clear_name(self) -> None:
+        self.rec_name.clear()
+        self.counter.clear()
 
     def _build_toolbar(self):
         """The main buttons. Record is the only primary button of the window."""

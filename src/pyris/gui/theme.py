@@ -321,6 +321,110 @@ def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.Q
     return b
 
 
+class CopyIds(QtWidgets.QToolButton):
+    """Copies stack IDs, the numbers alone, for the notes of the user. A tick shows for a moment that it was done.
+    Not there while there is no ID."""
+
+    TICK_MS = 1500
+
+    def __init__(self, parent: QtWidgets.QWidget, ids=()):
+        super().__init__(parent)  # it is shown as soon as there is an ID, and must not be a window of its own
+        self.ids: list[int] = []
+        self._role = "text"
+        self.setAutoRaise(True)
+        self.setIconSize(QtCore.QSize(SIZE["icon"], SIZE["icon"]))
+        self.setFixedSize(SIZE["icon"] + 8, SIZE["icon"] + 8)
+        self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self._back = QtCore.QTimer(self, singleShot=True, interval=self.TICK_MS)
+        self._back.timeout.connect(self._show)
+        self.clicked.connect(self._copy)
+        self._show()
+        self.hide()
+        self.set_ids(ids)
+
+    def set_ids(self, ids) -> None:
+        ids = list(ids)
+        if ids == self.ids:
+            return
+        self.ids = ids
+        words = f"Copy the stack ID{'s' if len(ids) > 1 else ''} {self.words()}"
+        self.setToolTip(words)
+        self.setAccessibleName(words)
+        self._back.stop()
+        self._show()
+        self.setVisible(bool(ids))
+
+    def words(self) -> str:
+        return ", ".join(map(str, self.ids))
+
+    def set_role(self, role: str) -> None:
+        """Colour of the icon, as the text beside it."""
+        if role != self._role:
+            self._role = role
+            if not self._back.isActive():
+                self._show()
+
+    def _show(self):
+        self.setIcon(own_icon("copy", self._role))
+
+    def _copy(self):
+        QtWidgets.QApplication.clipboard().setText(self.words())
+        self.setIcon(icon("check", self._role))
+        self._back.start()
+        QtWidgets.QToolTip.showText(self.mapToGlobal(self.rect().bottomLeft()), f"Copied: {self.words()}", self)
+
+
+class RecordingName(QtWidgets.QWidget):
+    """The name of a recording with the button that copies its stack ID. ids: of all its files."""
+
+    def __init__(self):
+        super().__init__()
+        self._label = label("", "numbers")
+        self.copy = CopyIds(self)
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        lay.addWidget(self._label)
+        lay.addWidget(self.copy)
+
+    def set(self, text: str, ids=()) -> None:
+        self._label.setText(text)
+        self.copy.set_ids(ids)
+
+    def text(self) -> str:
+        return self._label.text()
+
+    def ids(self) -> list[int]:
+        return self.copy.ids
+
+    def clear(self) -> None:
+        self.set("")
+
+
+class _CopyCell(QtWidgets.QWidget):
+    def __init__(self, table: QtWidgets.QTableWidget, stack_id: int):
+        super().__init__()
+        self.table, self.copy = table, CopyIds(self, [stack_id])
+
+    def paintEvent(self, ev):  # painted before its button, and whenever its row is selected or not any more
+        on = self.table.selectionModel().isSelected(self.table.indexAt(self.pos()))
+        self.copy.set_role("on_accent" if on else "text")
+
+
+def copy_in_cell(table: QtWidgets.QTableWidget, row: int, column: int, stack_id: int | None) -> None:
+    """The copy button right behind the text of a cell. A click elsewhere in the cell still selects the row."""
+    if stack_id is None:
+        table.removeCellWidget(row, column)
+        return
+    table.ensurePolished()
+    cell = _CopyCell(table, stack_id)
+    lay = QtWidgets.QHBoxLayout(cell)
+    lay.setContentsMargins(table.fontMetrics().horizontalAdvance(table.item(row, column).text()) + 10, 0, 2, 0)
+    lay.addWidget(cell.copy)
+    lay.addStretch(1)
+    table.setCellWidget(row, column, cell)
+
+
 class LitButton(QtWidgets.QPushButton):
     """An on/off button that is filled in green while its device is on, and looks like any other button while it is off.
     set_lit takes what the device says, not what was clicked. The words must say on or off, too: never colour alone."""

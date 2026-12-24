@@ -7,7 +7,7 @@ import re
 
 from PySide6 import QtCore, QtWidgets
 
-from ..engine.files import recordings_today
+from ..engine.files import recordings_today, stack_id_of
 from labstyle import StatusDot, icon
 
 from . import theme
@@ -247,6 +247,7 @@ class SessionPage(QtWidgets.QWidget):
                 if r.get("problems"):
                     it.setToolTip("\n".join(r["problems"]))
                 self.table.setItem(i, c, it)
+            theme.copy_in_cell(self.table, i, 1, stack_id_of(r["base"]))
             lab = StatusDot(STATUS.get(r["status"], "idle"), r["status"])
             lab.setContentsMargins(8, 0, 0, 0)
             if r.get("problems"):

@@ -514,7 +514,7 @@ class TwoPhotonWindow(BaseWindow):
         return int(self.engine.progress.get("saved", 0)) // layers
 
     def _live(self):
-        self.counter.clear()
+        self._clear_name()
         self._final = None
         try:
             self._params()
@@ -641,10 +641,13 @@ class TwoPhotonWindow(BaseWindow):
         part = f" (file {sum(bool(p['started']) for p in job['parts'])} of {self._rec_files})" if self._rec_files > 1 else ""
         plan = job["plan"]
         s = plan.segments[min(job["segments_done"], len(plan.segments) - 1)]
-        depth = f"   depth {s.depth + 1} of {len(plan.depths)}" if plan.uses_z else ""
+        depth = f"depth {s.depth + 1} of {len(plan.depths)}" if plan.uses_z else ""
         if plan.segments[-1].stack:
             depth += f", stack {s.stack + 1} of {plan.segments[-1].stack + 1}"
-        self.counter.setText(f"{self._rec_base}{part}{depth}   {saved:,} of {n:,} frames saved")
+        if depth:
+            depth += "   "
+        self._show_running(part)
+        self.counter.setText(f"{depth}{saved:,} of {n:,} frames saved")
         done = sum(bool(p["saved"]) for p in job["parts"])
         if done != self._files_done:
             self._files_done = done
@@ -659,7 +662,8 @@ class TwoPhotonWindow(BaseWindow):
         self.f_frames.setText(f"{frames:,} / {planned:,}")
         self.f_queue.setText("0 frames")
         self.f_dropped.setText(f"{lost:,} frames")
-        self.counter.setText(f"{self._rec_base}   {frames:,} of {planned:,} frames saved")
+        self._show_name(self._rec_base, files)
+        self.counter.setText(f"{frames:,} of {planned:,} frames saved")
         self.session.refresh()
         self._rec_t0 = None
         for p in problems:

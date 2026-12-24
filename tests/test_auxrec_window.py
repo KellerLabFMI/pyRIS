@@ -40,7 +40,7 @@ def test_it_listens_by_itself_and_says_whether_it_saves(window):
     w = window
     w.until(lambda: w.state_shown() == ("idle", "Listening, not saving"))
     assert not w.listen_btn.isEnabled() and w.stop_btn.isEnabled()
-    w.until(lambda: w.state_shown() == ("active", "Recording") and "S1-T1 " in w.counter.text())
+    w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1" and w.rec_name.ids() == [1])
     before = w.engine.saved_s
     w.until(lambda: w.engine.saved_s > before)
     w.until(lambda: w.table.rowCount() == 1)
