@@ -22,18 +22,20 @@ from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen
 from ..log_panel import LogPanel
+from ..manipulator_panel import ManipulatorPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
+from ..stim_page import StimPage
 from .cell_panel import CellPanel
 from .channels_page import ChannelsPage
 from .electrode_panel import ElectrodePanel
 from .fields import Fields, Item
 from .lists import DetectorList, RuleList
+from .protocol_view import ProtocolView
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = ("ePhys", "Channels", "Log", "Settings")
-PAGE_ICONS = ("lightning", "channels", "log", "gear")
+PAGES = {"ePhys": "time-series", "Stim": "lightning", "Channels": "channels", "Log": "log", "Settings": "gear"}  # name: icon
 
 
 def sections(cfg: dict) -> list[tuple]:
@@ -123,10 +125,11 @@ def _electrode_sections(cfg: dict) -> list[tuple]:
 
 
 class EphysWindow(BaseWindow):
-    PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     DRAWN_S = 0.06
 
     def __init__(self, engine):
+        self.PAGES = tuple(p for p in PAGES if p != "Stim" or engine.stim.keys())
+        self.PAGE_ICONS = tuple(PAGES[p] for p in self.PAGES)
         super().__init__(engine)
         self.resize(1700, 1050)
         if not self.engine.cell:
@@ -174,7 +177,9 @@ class EphysWindow(BaseWindow):
         right.addWidget(self.answers, 3)
         row.addLayout(right, 1)
         self.log = LogPanel(engine)
-        for w in (page, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+        self.stim = self._build_stim() if "Stim" in self.PAGES else None
+        for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.log,
+                  SettingsPage(engine, sections=sections(self.cfg), check=check)):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -232,6 +237,12 @@ class EphysWindow(BaseWindow):
         self.table = g.table
         self.left.addWidget(g, 1)
         return w
+
+    def _build_stim(self):
+        m = self.engine.manipulator
+        self.stim_views = {"patch": ProtocolView(self.engine, self._change, self._problem)}
+        self.tip = ManipulatorPanel(m, self._problem) if m else None
+        return StimPage(self.engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
 
     def _build_footer(self):
         f = QtWidgets.QFrame()
@@ -352,6 +363,10 @@ class EphysWindow(BaseWindow):
         self._show_clock(seconds if state == "recording" else 0)
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
+            if self.stim and seen(self.stim):
+                self.stim.update_state()
+                for w in (*self.stim_views.values(), *([self.tip] if self.tip else [])):
+                    w.update_state()
             self._draw(busy)
         if now - self._disk_t > 2:
             self._disk_t = now

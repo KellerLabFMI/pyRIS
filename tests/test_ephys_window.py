@@ -74,7 +74,10 @@ def test_seal_test_and_mode(make):
     w.source.seal_btn.click()
     w.until(lambda: not w.engine.now.get("sealing"))
     choose(w.source.mode, "mode", "voltage")
-    assert w.cfg["command"]["mode"] == "voltage" and w.source.value.inputs["first"].suffix() == " mV"
+    assert w.cfg["command"]["mode"] == "voltage"
+    w.nav.setCurrentRow(1)
+    w.until(lambda: w.stim_views["patch"].shape.inputs["first"].suffix() == " mV")
+    w.nav.setCurrentRow(0)
     w.source.holding["voltage"].inputs["holding_mv"].setValue(-70)
     w.until(lambda: abs(w.engine.latest(0.01)[1][-1:, 0].sum() + 70) < 1)
     w.source.seal_btn.click()
@@ -86,13 +89,14 @@ def test_seal_test_and_mode(make):
 def test_record_a_protocol_from_here(make):
     w = make(started_by="here")
     assert not w.rec_btn.isHidden() and w.rec_btn.text() == "Record"
-    w.source.value.inputs["increment"].setValue(20)
-    w.source.shape.inputs["sweeps"].setValue(2)
-    choose(w.source.when, "start", "recording")
-    w.source.when.inputs["start_after_s"].setValue(0.2)
+    view = w.stim_views["patch"]
+    view.shape.inputs["increment"].setValue(20)
+    view.shape.inputs["sweeps"].setValue(2)
+    choose(view.when, "start", "recording")
+    view.when.inputs["start_after_s"].setValue(0.2)
     w.answers.tabs.setCurrentIndex(1)
-    w.source.run_btn.click()
-    w.until(lambda: w.source.run_words.text() == "Waits for the next recording")
+    w.source.run.button.click()
+    w.until(lambda: w.source.run.words.text() == "Waits for the next recording")
     w.until(lambda: w.engine.latest(2)[0][:1].sum() < -1.2)  # the time before the start is there, too
     w.rec_btn.click()
     w.until(lambda: w.rec_btn.text() == "End recording")
@@ -104,8 +108,9 @@ def test_record_a_protocol_from_here(make):
 
 def test_a_value_beyond_the_limit_is_refused_and_told(make):
     w = make(started_by="here")
-    w.source.value.inputs["first"].setValue(1500)
-    w.source.run_btn.click()
+    w.stim_views["patch"].shape.inputs["first"].setValue(1500)
+    assert "the limit is 1000 pA" in w.stim_views["patch"].words.text()
+    w.source.run.button.click()
     assert "the limit is 1000 pA" in w.problem_text() and not w.engine.now.get("protocol")
 
 
@@ -148,7 +153,7 @@ def test_the_gain_is_kept_for_the_next_start(make, tmp_path):
 
 def test_channels_page(make, tmp_path):
     w = make(started_by="here")
-    page = w.pages.widget(1)
+    page = w.pages.widget(2)
     page.table.item(0, 3).setText("abc")
     page.apply()
     assert "abc is not a number" in page.msg.text()
@@ -230,3 +235,20 @@ def test_channels_page_of_electrodes(make):
     page.boxes["trigger"].setCurrentText("ADC2")
     page.apply()
     assert w.cfg["_pending"]["trigger"]["channel"] == "ADC2" and w.cfg["_pending"]["channels"][0] == {"name": "CH1", "input": "A1-1", "units": "uV"}
+
+
+def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
+    w = make(started_by="here", hardware={"patch": "simulated", "manipulator": "simulated"})
+    assert w.PAGES == ("ePhys", "Stim", "Channels", "Log", "Settings")
+    w.nav.setCurrentRow(1)
+    view = w.stim_views["patch"]
+    w.until(lambda: view.run.button.isEnabled() and w.tip.state.text() == "Moved by the hand control")
+    assert w.tip.isVisible() and len(view.plot.getPlotItem().listDataItems()) == 9
+    view.run.button.click()
+    w.until(lambda: view.run.words.text() == "Running" and w.stim.states["patch"].text() == "Runs")
+    assert w.source.protocol.text() in view.words.text()
+    view.run.button.click()
+    w.until(lambda: w.stim.states["patch"].text() == "Used")
+    w.stim.buttons["patch"].click()  # not used any more
+    w.until(lambda: not view.isEnabled())
+    assert w.tip.isEnabled() and w.problem_text() == ""  # a pipette is placed before the experiment

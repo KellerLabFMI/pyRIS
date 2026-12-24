@@ -49,6 +49,7 @@ from .core import run
 from .oefile import endings
 from .protocol import locate, protocol_volts, seal_volts
 from .settings import board, check, electrodes, kind, reference, uses_lines
+from .stim import EphysStim
 
 SHOWN_S = 60.0  # kept for the display
 SHOWN_BYTES = 200e6
@@ -113,6 +114,7 @@ class EphysEngine(StartsUp):
         self.follower = Follower(self._ask_leader)
         self._halt = threading.Event()
         self.manipulator = Manipulator(cfg, self._msg) if has_one(cfg) else None
+        self.stim = EphysStim(self)
         self._pipe = self._core = self._memory = None
         self._start_core()
 
@@ -552,6 +554,8 @@ class EphysEngine(StartsUp):
     def start_protocol(self) -> None:
         self._needs_cell()
         self._needs_listening()
+        if not self.stim.uses("patch"):
+            raise RuntimeError("Patch clamp is not used in this experiment. Press it on the page Stim.")
         p = copy.deepcopy(self.cfg["protocol"])
         volts = protocol_volts(self.cfg, self.rate)
         sweeps = int(p["sweeps"]) * int(p["repeats"])

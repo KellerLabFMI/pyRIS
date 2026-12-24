@@ -12,10 +12,10 @@ STIM_LINES = {
     # Lines of the widefield board: port0/line8. Of an auxiliary computer with the board: Dev1/port0/line8 or Dev1/ao3 (0 or 5 V).
     # opto: only for the auxiliary computer; where it is, is hardware.opto_from
     "opto": {"trigger": ""},
-    **{k: {"from": "aux", **dict.fromkeys(m.signals, "")} for k, m in MODULES.items() if k != "opto"},
+    **{k: {"from": "aux", **dict.fromkeys(m.signals, "")} for k, m in MODULES.items() if m.anywhere},
 }
 
 
 def stim_defaults() -> dict:
     return copy.deepcopy({"stim_lines": STIM_LINES,
-                          "stim": {"use": ["opto"], **{k: m.defaults() for k, m in MODULES.items()}}})  # use: chosen for the experiment
+                          "stim": {"use": ["opto"], **{k: m.defaults() for k, m in MODULES.items() if m.fields}}})  # use: chosen for the experiment

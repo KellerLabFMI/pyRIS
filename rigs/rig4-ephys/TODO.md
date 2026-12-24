@@ -27,6 +27,12 @@ one of the repository is for rig 2, and is where the signals of this file come f
 - [ ] Micromanipulator Luigs & Neumann Mini 25, four axes, control box SM-5 with its hand control
 - [ ] The Micro1401 with Spike2 is replaced by the NI board: it has no driver here
 
+**Stimulation (Stim page)**
+
+- [ ] Patch clamp is the only module here. Its output is `command.output`, above. ECT, TMS, DBS and transcranial are controlled on the auxiliary computer
+      (rig4-aux), opto on the imaging computer (rig4-2p); light for the closed loop comes from `pulse_outputs`
+- [ ] A protocol against an oscilloscope, before it goes to the amplifier: size, times, 0 V before and after
+
 <a id="micromanipulator"></a>**Micromanipulator**
 
 - [ ] Serial port of the SM-5 (`manipulator.com_port`); 38400 baud

@@ -86,6 +86,8 @@ EPHYS: dict = {
         "start": "now",  # now | recording: start_after_s after the start trigger
         "start_after_s": 2.0,
     },
+    "stim": {"use": ["patch"]},  # modules of the page Stim that the experiment uses: stim.py
+    "stim_lines": {},  # the lines of ECT, TMS and so on belong to other programs
     # What looks at the signals while they come in: detectors.py
     "event_detectors": [
         {"name": "Action potential", "kind": "crossing", "channel": "Vm", "on": True, "direction": "rising", "threshold": 0.0,

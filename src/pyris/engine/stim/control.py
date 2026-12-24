@@ -55,8 +55,8 @@ class StimControl:
 
     # ------------------------------------------------------------------ what there is
     def keys(self) -> list[str]:
-        """The modules of this setup. All but opto can be moved to any setup."""
-        return [k for k in MODULES if k != "opto" or has_opto(self.cfg)]
+        """The modules of this setup."""
+        return [k for k, m in MODULES.items() if m.anywhere or k == "opto" and has_opto(self.cfg)]
 
     def place(self, key: str) -> str:
         return place_of(self.cfg, key)

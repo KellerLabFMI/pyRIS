@@ -1,17 +1,17 @@
-"""What is given to the cell: mode of the amplifier, holding value, seal test, protocols."""
+"""What is given to the cell: mode of the amplifier, holding value, seal test, and the start of the protocol, which is set on the page Stim."""
 
 from __future__ import annotations
 
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, icon
+from labstyle import SIZE
 
 from ...engine.config import save_overrides
+from ...engine.ephys.protocol import about
 from ...engine.ephys.settings import MODES
 from .. import theme
 from .fields import Fields, Item
-
-SHAPES = (("steps", "Steps"), ("ramp", "Ramps"), ("pulses", "Trains of pulses"))
+from .protocol_view import RunProtocol
 
 
 def resistance(mohm: float | None) -> str:
@@ -92,27 +92,11 @@ class CellPanel(QtWidgets.QWidget):
 
     def _protocol(self):
         p = theme.Panel("Protocol")
-        self.shape = Fields([Item("shape", "Shape", "choice", options=SHAPES), Item("sweeps", "Sweeps", "whole", 1, 1000)])
-        self.value = Fields([Item("first", "First sweep", low=-10000, high=10000, tip="Added to the holding value"),
-                             Item("increment", "From sweep to sweep", low=-10000, high=10000)])
-        self.train = Fields([Item("pulses", "Pulses", "whole", 1, 10000), Item("frequency_hz", "Frequency", low=0.01, high=5000, suffix=" Hz")])
-        self.times = Fields([Item("before_ms", "Before", high=60000, suffix=" ms"), Item("on_ms", "On", low=0.05, high=60000, suffix=" ms", decimals=2),
-                             Item("after_ms", "After", high=60000, suffix=" ms")], 3)
-        self.when = Fields([Item("start", "Start", "choice", options=(("now", "At once"), ("recording", "With the next recording"))),
-                            Item("start_after_s", "After its start trigger", high=3600, suffix=" s"),
-                            Item("repeats", "Repeats of all sweeps", "whole", 1, 1000)], 3)
-        for f in (self.shape, self.value, self.train, self.times, self.when):
-            f.changed.connect(lambda key, value: self._set("protocol", **{key: value}))
-            p.body.addWidget(f)
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(SIZE["gap"])
-        self.run_btn = QtWidgets.QPushButton("Run protocol")
-        self.run_btn.setIcon(icon("play"))
-        self.run_btn.clicked.connect(self._run)
-        self.run_words = theme.Status()
-        row.addWidget(self.run_btn)
-        row.addWidget(self.run_words, 1)
-        p.body.addLayout(row)
+        self.protocol = theme.label("", wrap=True)
+        self.protocol.setToolTip("It is set on the page Stim")
+        p.body.addWidget(self.protocol)
+        self.run = RunProtocol(self.engine, self.tell)
+        p.body.addWidget(self.run)
         return p
 
     # ------------------------------------------------------------------ what the user does
@@ -133,30 +117,19 @@ class CellPanel(QtWidgets.QWidget):
         except Exception as error:
             self.tell(error)
 
-    def _run(self):
-        now = self.engine.now
-        self._do(self.engine.stop_protocol if now.get("protocol") or now.get("armed") else self.engine.start_protocol)
-
     # ------------------------------------------------------------------ display
     def load(self) -> None:
-        c, units = self.cfg["command"], MODES[self.cfg["command"]["mode"]][0]
+        c = self.cfg["command"]
         self.mode.show_values(c)
         for mode in MODES:
             for fields, values in ((self.holding, c), (self.pulse, self.cfg["seal"])):
                 fields[mode].show_values(values)
                 fields[mode].setVisible(mode == c["mode"])
         self.gains.show_values({ch["name"]: ch["gain"] for ch in self.cfg["channels"]})
-        p = self.cfg["protocol"]
-        for f in (self.shape, self.value, self.train, self.times, self.when):
-            f.show_values(p)
-        for w in self.value.inputs.values():
-            w.setSuffix(f" {units}")
-        self.train.setVisible(p["shape"] == "pulses")
-        self.when.cells["start_after_s"].setEnabled(p["start"] == "recording")
 
     def update_status(self) -> None:
         e, now = self.engine, self.engine.now
-        sealing, busy, armed = (bool(now.get(k)) for k in ("sealing", "protocol", "armed"))
+        sealing, busy = bool(now.get("sealing")), bool(now.get("protocol"))
         self.seal_btn.setEnabled(e.listening and not busy)
         self.seal_btn.set_lit(sealing)
         self.seal_btn.setText(f"Seal test {'on' if sealing else 'off'}")
@@ -166,9 +139,7 @@ class CellPanel(QtWidgets.QWidget):
             self.values[key].setText(words)
         self.seal_words.set("error" if s.get("problem") else "", s.get("problem", ""))
         self.seal_words.setVisible(bool(s.get("problem")))
-        self.run_btn.setEnabled(e.listening)
-        self.run_btn.setText("Stop protocol" if busy or armed else "Run protocol")
-        self.run_btn.setIcon(icon("stop" if busy or armed else "play"))
-        self.run_words.set(*(("active", "Running") if busy else ("active", "Waits for the next recording") if armed else ("", "")))
+        self.protocol.setText(about(self.cfg))
+        self.run.update_status()
         for w in (self.mode, self.gains):
             w.setEnabled(e.state != "recording")

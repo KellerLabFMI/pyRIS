@@ -316,7 +316,7 @@ class StimPage(QtWidgets.QWidget):
         if seen(self):
             s = self.stim
             now = repr((self.engine.state, sorted(s.armed), s.busy(), self.engine.cfg["stim"], self.engine.cfg["stim_lines"],
-                        [s.state(k) for k in self.keys if k in s.armed]))
+                        [s.state(k) for k in self.keys if k in s.armed or s.own_page(k)]))
             if now != self._shown:
                 self.refresh()
                 self._shown = now

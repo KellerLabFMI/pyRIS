@@ -19,8 +19,8 @@ amplifier, so its mode and its gains are entered as they are set there.
 - **Holding** is given while the program listens. It is 0 when the program starts and after Stop.
 - **Seal test:** a small pulse again and again. The resistance comes from its end, the series resistance from the peak at its start (voltage
   clamp only).
-- **Protocol:** steps, ramps or trains of pulses, one sweep after the other, at once or some time after the next start trigger. The page
-  *Sweeps* lays them over each other.
+- **Protocol:** steps, ramps or trains of pulses, one sweep after the other, at once or some time after the next start trigger. It is set
+  on the page [Stim](stimulation.md), which draws it beforehand, and started there or on the page ePhys. *Sweeps* lays the answers of the cell over each other.
 - **Limits:** a command beyond the limit (Settings, *Amplifier*) is refused, never cut off.
 - **Not known yet:** a sensitivity that is empty is not guessed. A real board is only used once all are entered.
 
@@ -55,8 +55,8 @@ Inputs, as they are entered on the page *Channels*:
 ## Micromanipulator
 
 It holds the pipette or the electrodes. Known so far: the Mini 25 of Luigs & Neumann with the control box SM-5, as in the lab's
-[protocol for whole-cell recordings](https://doi.org/10.1016/j.xpro.2021.100347). It has only been tried with an imitated control box. Its panel comes to
-the page *Stim* with the electrical stimulation (issue #116).
+[protocol for whole-cell recordings](https://doi.org/10.1016/j.xpro.2021.100347). It has only been tried with an imitated control box. Its panel is on
+the page *Stim*, beside the patch clamp.
 
 - **The hand control has it** until *Take control* is pressed, and again after *Leave to the hand*. Before that pyRIS moves nothing.
 - **Surface is here:** press it when the tip touches the brain. From then on the panel shows the depth, *Go to depth* counts from there, and nothing

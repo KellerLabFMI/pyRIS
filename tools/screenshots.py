@@ -898,7 +898,7 @@ def ephys(shots: Path) -> None:
         until(lambda: w.engine.state == "recording", "the recording")
         w.rules.on_btn.click()
         w.answers.tabs.setCurrentIndex(1)
-        w.source.run_btn.click()
+        w.source.run.button.click()
         until(lambda: len((w.engine.last_protocol() or {"sweeps": ()})["sweeps"]) == 6, "the protocol")
         w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
         pump(0.5)
@@ -906,6 +906,10 @@ def ephys(shots: Path) -> None:
         w.parts.setCurrentIndex(0)
         pump(0.3)
         w.grab().save(str(shots / "ephys_cell.png"))
+        w.engine.manipulator.take()
+        w.nav.setCurrentRow(w.PAGES.index("Stim"))
+        pump(0.5)
+        w.grab().save(str(shots / "ephys_stim.png"))
     finally:
         w._may_close = True
         w.close()

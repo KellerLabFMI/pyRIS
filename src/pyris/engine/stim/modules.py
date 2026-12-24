@@ -45,6 +45,7 @@ class Module:
     # without a trigger line a module is not driven; the others may be left out
     fields: tuple = PULSES
     once = False  # armed for one recording only
+    anywhere = True  # its stimulator can be moved to any setup. False: only on setups that say that they have it
     start = {}  # values that differ from those of Timing
 
     def defaults(self) -> dict:
@@ -69,6 +70,7 @@ class Opto(Module):
     key, name = "opto", "Opto"
     about = "Pulses for the optogenetic laser. Its power is set at the laser."
     start = {"pulse_ms": 5.0, "inter_hz": 20.0}
+    anywhere = False
 
 
 class Ect(Module):
@@ -115,4 +117,12 @@ class Transcranial(Module):
     about = "Triggers for a transcranial stimulator. The current is set at the stimulator."
 
 
-MODULES = {m.key: m for m in (Opto(), Ect(), Tms(), Dbs(), Transcranial())}
+class Patch(Module):
+    """Current or voltage through the pipette, by the program with the amplifier (engine/ephys/). Its protocol is in cfg["protocol"]."""
+    key, name = "patch", "Patch clamp"
+    about = "Current or voltage through the pipette."
+    signals, fields = {}, ()
+    anywhere = False
+
+
+MODULES = {m.key: m for m in (Opto(), Ect(), Tms(), Dbs(), Transcranial(), Patch())}

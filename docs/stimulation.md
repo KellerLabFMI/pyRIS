@@ -12,6 +12,7 @@ Like every page it can be [detached](window.md) into a window of its own.
 | TMS | one trigger per pulse, in bursts and trains | everywhere |
 | DBS | the same | everywhere |
 | Transcranial | the same | everywhere |
+| Patch clamp | current or voltage through the pipette, in sweeps | in the [ePhys program](ephys.md#patch-clamp), which has the amplifier |
 
 pyRIS gives triggers. Current, strength and shape are set at the stimulator.
 
@@ -52,6 +53,9 @@ two-photon setups, and with a camera that runs at its own rate, use the auxiliar
 - **Recording in several files:** the pulses go through. A new file does not start them again.
 - **To stop:** on the auxiliary computer *Stop stimulation* sets all lines low, and the recording goes on. On the imaging computer the pulses are
   part of the recording, so *Stop recording* ends both.
+
+Patch clamp is not armed either: *Run protocol* starts it, at once or with the next recording. Beside it is the panel of the
+[micromanipulator](ephys.md#micromanipulator).
 
 Opto on the imaging computer is not armed. It follows its own plan: see [Widefield](widefield.md#opto-stimulation) and
 [Two-photon](two-photon.md#opto-stimulation).

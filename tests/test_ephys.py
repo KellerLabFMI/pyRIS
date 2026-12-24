@@ -199,6 +199,23 @@ def test_an_unknown_amplifier_is_only_good_for_a_simulation():
         protocol.command_scale(cfg)
 
 
+@pytest.mark.parametrize("shape", ["steps", "ramp", "pulses"])
+def test_what_is_drawn_is_what_is_given(shape):
+    cfg = settings()
+    cfg["command"]["holding_pa"] = 20.0
+    cfg["protocol"].update(shape=shape, sweeps=3, first=-50.0, increment=100.0, before_ms=5.0, on_ms=4.0, after_ms=3.0, pulses=4, frequency_hz=100.0, repeats=2)
+    lines, seconds = protocol.outline(cfg, RATE)
+    given = protocol.sweeps(cfg["protocol"], RATE)
+    assert len(lines) == 3 and seconds == pytest.approx(sum(map(len, given)) / RATE)
+    for (t, v), sweep in zip(lines, given):
+        middle = (np.arange(len(sweep)) + 0.5) / RATE * 1000  # not at an edge
+        assert np.allclose(np.interp(middle, t, v), sweep + 20, atol=0.02 * np.ptp(sweep))
+    assert protocol.about(cfg).startswith("3 sweeps: ") and protocol.about(cfg).endswith("-50 to 150 pA, 2 times")
+    cfg["protocol"]["first"] = 900.0
+    with pytest.raises(ValueError, match="the limit is"):
+        protocol.outline(cfg, RATE)
+
+
 def test_protocols_to_the_sample():
     p = {**EPHYS["protocol"], "sweeps": 3, "repeats": 2, "before_ms": 1.0, "on_ms": 2.0, "after_ms": 1.0}
     out = protocol.sweeps(p, RATE)
@@ -616,3 +633,21 @@ def test_the_stack_id_is_written_for_the_auxiliary_recorder(make, tmp_path):
     until(lambda: e.state == "recording")
     assert e.current_name() == "S1-T350000"
     e.simulated = True
+
+
+def test_patch_clamp_is_a_module_of_the_stim_page(make):
+    e = make(simulation={**EPHYS["simulation"], "first_s": 60.0})
+    s = e.stim
+    assert s.keys() == ["patch"] == s.chosen() and s.own_page("patch") and s.is_here("patch") and s.state("patch") == ("ok", "Used")
+    e.listen()
+    s.use("patch", False)
+    assert s.state("patch") == ("idle", "Not used")
+    with pytest.raises(RuntimeError, match="not used in this experiment"):
+        e.start_protocol()
+    s.use("patch", True)
+    e.start_protocol()
+    until(lambda: s.state("patch") == ("active", "Runs"))
+    with pytest.raises(RuntimeError, match="Stop the protocol"):
+        s.use("patch", False)
+    e.stop_protocol()
+    until(lambda: s.state("patch") == ("ok", "Used"))

@@ -65,23 +65,57 @@ def pulse_train(rate: float, delay_ms: float, width_ms: float, count: int, frequ
     return out
 
 
-def sweeps(p: dict, rate: float) -> list[np.ndarray]:
-    """The sweeps of a protocol in pA or mV, without the holding value."""
+def _read(p: dict, rate: float) -> dict:
+    """The settings of a protocol, times in samples. ValueError if they make no sense."""
     if p["shape"] not in SHAPES:
         raise ValueError(f"The shape of a protocol is {', '.join(SHAPES)}, not {p['shape']}.")
     n, repeats = int(number(p["sweeps"], "The number of sweeps", 1, 1000)), int(number(p["repeats"], "The number of repeats", 1, 1000))
     before, on, after = (samples(number(p[k], "A time of the protocol in ms", 0), rate) for k in ("before_ms", "on_ms", "after_ms"))
     if on < 1:
         raise ValueError("A sweep has to last at least one sample.")
-    if (before + on + after) * n * repeats > LONGEST_S * rate:
-        raise ValueError(f"The protocol would last longer than {LONGEST_S:g} s.")
     first, step = number(p["first"], "The first value"), number(p["increment"], "The increment")
-    if p["shape"] == "pulses":
+    out = {"values": [first + k * step for k in range(n)], "repeats": repeats, "before": before, "on": on, "after": after}
+    if p["shape"] == "pulses":  # `on` is one pulse
         count, hz = int(number(p["pulses"], "The number of pulses", 1, 10000)), number(p["frequency_hz"], "The frequency in Hz", 0, above=True)
-        shape = pulse_train(rate, 0, p["on_ms"], count, hz)
+        out["train"] = pulse_train(rate, 0, p["on_ms"], count, hz)
+        out["on"] = len(out["train"])
+    if (before + out["on"] + after) * n * repeats > LONGEST_S * rate:
+        raise ValueError(f"The protocol would last longer than {LONGEST_S:g} s.")
+    return out
+
+
+def sweeps(p: dict, rate: float) -> list[np.ndarray]:
+    """The sweeps of a protocol in pA or mV, without the holding value."""
+    r = _read(p, rate)
+    shape = r["train"] if p["shape"] == "pulses" else np.ones(r["on"]) if p["shape"] == "steps" else np.linspace(0, 1, r["on"])
+    return [np.concatenate([np.zeros(r["before"]), shape * v, np.zeros(r["after"])]) for _ in range(r["repeats"]) for v in r["values"]]
+
+
+def outline(cfg: dict, rate: float) -> tuple[list[tuple[np.ndarray, np.ndarray]], float]:
+    """What the protocol will give, to be drawn: ([(ms, pA or mV) at the corners of each sweep], length of the whole protocol in s). The
+    holding value is in it. ValueError as when it is started."""
+    p, r = cfg["protocol"], _read(cfg["protocol"], rate)
+    holding = command_scale(cfg)[3]
+    to_volts(cfg, np.array([0.0, *r["values"]]))  # nothing goes beyond these
+    end = r["before"] + r["on"] + r["after"]
+    if p["shape"] == "pulses":
+        change = np.flatnonzero(np.diff(r["train"], prepend=0, append=0)) + r["before"]
+        t, high = np.repeat(change, 2), np.tile([0.0, 1.0, 1.0, 0.0], len(change) // 2)
     else:
-        shape = np.ones(on) if p["shape"] == "steps" else np.linspace(0, 1, on)
-    return [np.concatenate([np.zeros(before), shape * (first + k * step), np.zeros(after)]) for _ in range(repeats) for k in range(n)]
+        a, b = r["before"], r["before"] + r["on"]
+        t, high = np.array([a, a, b, b]), np.array([0.0, 1.0, 1.0, 0.0] if p["shape"] == "steps" else [0.0, 0.0, 1.0, 0.0])
+    t, high = np.concatenate([[0], t, [end]]) / rate * 1000, np.concatenate([[0.0], high, [0.0]])
+    return [(t, holding + high * v) for v in r["values"]], end * len(r["values"]) * r["repeats"] / rate
+
+
+def about(cfg: dict) -> str:
+    """The protocol in a few words."""
+    p, units = cfg["protocol"], MODES[cfg["command"]["mode"]][0]
+    last = float(p["first"]) + (int(p["sweeps"]) - 1) * float(p["increment"])
+    what = {"steps": "steps of {on:g} ms", "ramp": "ramps of {on:g} ms", "pulses": "{pulses} pulses of {on:g} ms at {hz:g} Hz"}[p["shape"]]
+    values = f"{float(p['first']):g} {units}" if p["sweeps"] == 1 else f"{float(p['first']):g} to {last:g} {units}"
+    return f"{p['sweeps']} sweep{'s' if p['sweeps'] != 1 else ''}: " + what.format(on=float(p["on_ms"]), pulses=p["pulses"], hz=float(p["frequency_hz"])) \
+        + f", {values}" + (f", {p['repeats']} times" if p["repeats"] != 1 else "")
 
 
 def protocol_volts(cfg: dict, rate: float) -> np.ndarray:

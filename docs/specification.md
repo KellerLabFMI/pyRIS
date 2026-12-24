@@ -1173,6 +1173,14 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
 - **Impedances:** listening stops, because the headstage needs other filters for them.
 - Not run with real boards: `rigs/rig2-eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
 
+### The page Stim of the ePhys program
+
+- `engine/ephys/stim.py` offers only what this program gives itself (`EphysStim`): the module Patch clamp. The lines of ECT, TMS and so on belong to
+  other programs, and showing them here would only say so.
+- **Patch clamp is not armed.** Its protocol starts by itself or with the next recording, as before. A module that is not used cannot be started.
+- Its settings stay in `protocol`, not in `stim`: they existed before the page, and closed loop, files and profiles read them there.
+- The view (`gui/ephys/protocol_view.py`) draws the corners of each sweep, computed by `protocol.outline` with the same checks as at the start.
+
 ### Micromanipulator
 
 Shreyas, 2026-12-24: for DBS and patch clamp, controlled like the stage of the two-photon microscopes, in a panel of its own on the page Stim. The model is
