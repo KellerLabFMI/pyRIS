@@ -9,8 +9,6 @@ a lid or a valve. Nothing changes its length or shape. Open it is the logo. Clos
 from __future__ import annotations
 
 import math
-import sys
-from contextlib import contextmanager
 from functools import cache
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -172,18 +170,6 @@ class Iris(QtWidgets.QWidget):
         p.drawPicture(0, 0, self.pictures[self.picture])
 
 
-@contextmanager
-def _smooth():
-    """Another thread that is busy in Python gives way after 0.5 ms instead of 5 ms. On Windows it otherwise costs about five pictures in
-    a row now and then."""
-    usual = sys.getswitchinterval()
-    sys.setswitchinterval(0.0005)
-    try:
-        yield
-    finally:
-        sys.setswitchinterval(usual)
-
-
 def play(closing: bool = False, load=None, prepare=lambda: None) -> None:
     """Show the film and return when it is over.
 
@@ -198,8 +184,7 @@ def play(closing: bool = False, load=None, prepare=lambda: None) -> None:
         look = QtCore.QTimer()
         look.timeout.connect(lambda: ready() and (iris.opening >= 1 or iris.isHidden()) and loop.quit())
         look.start(5)
-        with _smooth():
-            loop.exec()
+        loop.exec()
         look.stop()
         iris.repaint()
         prepare()
@@ -207,6 +192,5 @@ def play(closing: bool = False, load=None, prepare=lambda: None) -> None:
         iris.waiting = False
     if not iris.isHidden():
         iris.finished.connect(loop.quit)
-        with _smooth():
-            loop.exec()
+        loop.exec()
     iris.deleteLater()
