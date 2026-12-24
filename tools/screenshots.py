@@ -1026,18 +1026,18 @@ def ephys_electrodes(shots: Path) -> None:
 
 def ephys_page(shots: Path) -> None:
     """The page ePhys of the widefield program, with names in the list of pages, while both record."""
-    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-eeg": "imaging"}))
-    guest, = p.w.guests
+    p = Program(WORK / "rig2-wf-1c", shots, lambda rig: rig.update(ephys={"rig2-eeg": "imaging", "rig4-ephys": "aux", "xdaq-lfp": "imaging"}))
+    guest = p.w.guests[0]
     try:
         p.w.page_list.show_names(True)
-        until(lambda: guest.engine.listening, "the electrodes")
+        until(lambda: all(g.engine.listening for g in p.w.guests), "the electrodes")
         p.w.duration.setValue(12)
         p.w._record(asked=True)
         until(lambda: guest.engine.state == "recording", "the recording")
         p.page("ePhys", 5.5)
         p.shot("ephys_page")
         p.idle()
-        until(lambda: guest.engine.state == "live", "the end of the recording of the electrodes")
+        until(lambda: all(g.engine.state == "live" for g in p.w.guests), "the end of the recording of the electrodes")
     finally:
         p.close()
 

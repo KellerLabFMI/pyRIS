@@ -17,6 +17,11 @@ It is also a page of the imaging programs and of the auxiliary recorder, see [be
 The page *Electrophysiology* of the widefield program, the two-photon program and the auxiliary recorder has everything that the program of an ePhys setup of its own has,
 with the same settings and files.
 
+- **What is recorded:** a button for each board of the setup, *EEG*, *Patch clamp*, *LFP* or *Tetrodes*. **All of them listen and record at the same time**; a button only
+  chooses which one you see. One press of *Record* records them all with the images. A board on the other computer has its button too, locked, and it says where it is controlled.
+- **EEG, LFP or tetrodes?** A board for electrodes can record each of them: *What is recorded*, at the left below the tabs, between two recordings. It is for the names of
+  the files (`_EEG`, `_LFP`, `_tetrode`) and their save folder. The samples are the same for all three, the whole band of the headstage, so a recording of tetrodes has
+  the LFP too. Two boards of one page cannot have the same kind, because their files would have the same names. Patch clamp needs an NI board of its own.
 - **On either computer.** *Boards* on that page lists the ePhys setups. Choose for each if its board is on the imaging or on the auxiliary computer, or not used with
   this setup. The program of that computer controls it; the other one says where that is. In `rig.yaml`: `ephys: {rig2-eeg: aux}`. A change needs a new start of pyRIS.
 - **One Record.** The board waits for the start trigger of the imaging, on a wire also when both are on one computer, and takes the stack ID of that
@@ -24,7 +29,7 @@ with the same settings and files.
 - **Who starts, who listens:** the choice beside *Record*, also at the left of this page, below the tabs. [How it works](#who-starts-a-recording)
 - **ePhys without images:** untick all channels on the page of the imaging and press *Record without images*. Start trigger and stack ID are given as
   usual, so the board, the auxiliary recorder and the stimulation follow; no image is saved. [More](window.md#which-channels-are-saved)
-- **Save folder:** at the left below the tabs, for this source alone (EEG, LFP or patch clamp). It is that of the program until you enter another one; empty it to
+- **Save folder:** at the left below the tabs, for this source alone (EEG, LFP, tetrodes or patch clamp). It is that of the program until you enter another one; empty it to
   go back. A change counts from the next recording on. The space on the disk is checked for images and ePhys together before a recording starts.
 - **Raw data come first.** The board is read by a process of its own, with a higher priority than the window. A slow window cannot stop it.
 - **Stimulation** with the board (patch clamp, DBS, transcranial) is on the page [Stimulation](stimulation.md) of the program, together with the other modules.
@@ -242,6 +247,11 @@ The units are found by the program from the first spikes (500, *Learns from*); t
 that gets the unit that it fits, or none. *Learn units again* starts anew, for example after the electrode was moved. The raw data are always
 saved whole, so any other sorting is possible later.
 
+**Tetrodes:** the spikes of four electrodes that see the same cells are sorted together. *Add one for each tetrode* (tab *Events*, if tetrodes are recorded) makes a detector
+for electrodes 1 to 4, one for 5 to 8, and so on. If yours are wired in another order, choose *Others…* under *Electrodes* and type them, for example `CH1, CH3, CH5, CH7`; so you can
+take two electrodes together, or more than four, too. *Spikes*, below the signals, shows the mean of each unit on its electrodes side by side. To see the spikes in the live view, set
+*Drawn from* to 300 Hz and *to* to 6000 Hz.
+
 ## Closed loop
 
 A rule says: when this detector finds something, give these pulses, on an output for light, as a command to the cell, or as current through an electrode.
@@ -358,8 +368,8 @@ their first sample on, with a red note, too. In a file of AuxRec the trigger is 
 
 ## Files
 
-For the stack ID 350012, the raw data in the save folder, the rest in the folder for the details of recordings. `patch` is `EEG` or `LFP` in
-the other setups:
+For the stack ID 350012, the raw data in the save folder, the rest in the folder for the details of recordings. `patch` is `EEG`, `LFP` or `tetrode` if
+electrodes are recorded:
 
 | File | Content |
 |---|---|
