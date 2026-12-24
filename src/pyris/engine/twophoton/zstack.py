@@ -104,15 +104,24 @@ class Aligner:
     def _waves(self, a):
         return fft.rfft2((a - a.mean()) * self.window, self.size)
 
-    def __call__(self, image: np.ndarray) -> tuple[int, int]:
+    def __call__(self, image: np.ndarray, fine: bool = False) -> tuple:
         """(lines, pixels) by which it has to be moved to lie on the target: the highest phase correlation. 0, 0 if that does not stand out:
-        images of nothing but noise give peaks of 6 to 8 times the spread, at any place."""
+        images of nothing but noise give peaks of 6 to 8 times the spread, at any place. fine: in parts of a pixel, from the values beside the peak."""
         cross = self.target * self._waves(image).conj()
         c = fft.irfft2(cross / np.sqrt(np.abs(cross) + 1e-6), self.size)  # between correlation and phase correlation: noise counts less
         c = ndimage.gaussian_filter(c, 1.0, mode="wrap")
         part = c[np.ix_(self.ys, self.xs)]
         i, j = np.unravel_index(part.argmax(), part.shape)
-        return (int(self.ys[i]), int(self.xs[j])) if part[i, j] - np.median(c) > CLEAR * c.std() else (0, 0)
+        if part[i, j] - np.median(c) <= CLEAR * c.std():
+            return 0, 0
+        at = int(self.ys[i]), int(self.xs[j])
+        if not fine:
+            return at
+        out = []
+        for axis, n in enumerate(c.shape):  # top of the parabola through three values
+            low, top, high = (float(c[tuple((at[a] + (d if a == axis else 0)) % c.shape[a] for a in (0, 1))]) for d in (-1, 0, 1))
+            out.append(at[axis] + float(np.clip((low - high) / (2 * (low - 2 * top + high) or -np.inf), -0.5, 0.5)))
+        return tuple(out)
 
 
 def moved(image: np.ndarray, by: tuple[int, int]) -> np.ndarray:
@@ -143,14 +152,15 @@ def _mean(images: list, still: bool, most: int) -> np.ndarray:
     return target
 
 
-def _depth_shifts(images: np.ndarray, most: int) -> np.ndarray:
-    """(lines, pixels) by which each depth has to be moved. From one to the next, added up. What goes on evenly through the whole stack is left:
-    dendrites that run obliquely look like that, and would be made upright. calliope does the same."""
-    at = np.cumsum([(0, 0), *(Aligner(a, most)(b) for a, b in zip(images, images[1:]))], axis=0).astype(float)
+def _depth_shifts(images: np.ndarray, most: int, even: bool) -> np.ndarray:
+    """(lines, pixels) by which each depth has to be moved, in parts of a pixel. From one to the next, added up, so that the stack stays in its place.
+    even False: what goes on evenly through the whole stack is left, as calliope does it. It can be the microscope (the axis of the stage is not
+    exactly that of the light: the same in every recording) or dendrites that run obliquely (then removing it makes them upright)."""
+    at = np.cumsum([(0, 0), *(Aligner(a, most)(b, fine=True) for a, b in zip(images, images[1:]))], axis=0).astype(float)
     k = np.arange(len(at))
-    if len(at) > 4:
+    if not even and len(at) > 4:
         at -= np.stack([np.polyval(np.polyfit(k, v, 1), k) for v in at.T], 1)
-    return np.round(at).astype(int)
+    return at - np.median(at, axis=0)
 
 
 @dataclass
@@ -161,9 +171,10 @@ class Stack:
     z_um: np.ndarray
     size_um: tuple
     left_out: int = 0  # frames that were lost during the recording
+    shifts: np.ndarray | None = None  # [depth, (lines, pixels)] by which the depths were moved
 
 
-def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_line: bool = True, depths_in_line: bool = False,
+def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_line: bool = True, depths_in_line: bool = False, even_shift: bool = False,
                most_um: float = 5.0, step=lambda done, of: None) -> Stack:
     """region: x0, y0, x1, y1 in pixels. most_um: the animal moves by no more than this. step() is called before every depth, and may wait."""
     x0, y0, x1, y1 = region or (0, 0, movie.width, movie.height)
@@ -190,13 +201,16 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
     if len(images) < 2:
         raise ValueError("Nearly all frames of this stack were lost.")
     order = np.argsort(z)
-    images, z = np.stack([images[i] for i in order]), np.array(z, float)[order]
+    images, z, shifts = np.stack([images[i] for i in order]), np.array(z, float)[order], None
     if len(z) < len(there):  # a depth without any frame: between its neighbours
         even = np.array(sorted(layout.z_um[d] for d, _ in there))
         at = np.interp(even, z, np.arange(len(z)))
         images = np.stack([images[int(a)] * (1 - a % 1) + images[min(int(a) + 1, len(images) - 1)] * (a % 1) for a in at]).astype(np.float32)
         z = even
     if depths_in_line:
-        for k, by in enumerate(_depth_shifts(images, most)):
-            images[k] = np.nan_to_num(moved(images[k], tuple(by)), nan=float(np.median(images[k])))
-    return Stack(images, z, (float(layout.step_um), float(layout.um_per_px[1]), float(layout.um_per_px[0])), lost)
+        shifts = _depth_shifts(images, most, even_shift)
+        for k, by in enumerate(shifts):
+            if np.abs(by).max() > 0.02:
+                images[k] = ndimage.shift(images[k], by, order=3, mode="constant", cval=float(np.median(images[k])))
+    size = float(layout.step_um), float(layout.um_per_px[1]), float(layout.um_per_px[0])
+    return Stack(images, z, size, lost, shifts)

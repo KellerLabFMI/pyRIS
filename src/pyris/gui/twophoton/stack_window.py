@@ -283,9 +283,15 @@ class StackWindow(QtWidgets.QWidget):
         self.frames_line = self._tick_box("Move the frames of a depth into line", "frames_in_line",
                                           "Takes out the movement of the animal in the plane before the frames are averaged")
         self.depths_line = self._tick_box("Move the depths into line", "depths_in_line",
-                                          "Takes out jumps between the depths. An even shift through the whole stack stays, because oblique dendrites look like that")
+                                          "Takes out jumps in x and y from one depth to the next")
+        self.even_shift = self._tick_box("Also an even shift", "even_shift",
+                                         "The image can move a little to one side with every step in z, if the axis of the stage is not exactly that of the "
+                                         "light. This takes it out. If most dendrites run obliquely the same way, untick it: they would be made upright")
+        self.depths_line.toggled.connect(self.even_shift.setEnabled)
+        self.even_shift.setEnabled(self.depths_line.isChecked())
         form.addRow(self.frames_line)
         form.addRow(self.depths_line)
+        form.addRow(self.even_shift)
         self.show_btn = QtWidgets.QPushButton("Show in 3D")
         self.show_btn.clicked.connect(lambda: self._start(False))
         form.addRow(self.show_btn)
@@ -574,7 +580,7 @@ class StackWindow(QtWidgets.QWidget):
         psf_um, psf_name = self._psf_plan()
         plan = reconstruct.Plan(
             str(m.path), str(m.records or ""), lay, self._rec.layer, int(self.stack.currentData()), self.region.currentData(),
-            self.frames_line.isChecked(), self.depths_line.isChecked(), psf_um, psf_name, self.sharp_network.isChecked(), self.network.text().strip(), tuple(w.value() for w in self.network_um),
+            self.frames_line.isChecked(), self.depths_line.isChecked(), self.even_shift.isChecked(), psf_um, psf_name, self.sharp_network.isChecked(), self.network.text().strip(), tuple(w.value() for w in self.network_um),
             spines.Settings(dendrite=self.limits["dendrite"].value(), spine_peak=self.limits["spine_peak"].value(),
                             max_spine_um3=self.limits["max_spine_um3"].value()))
         self._note, self._chosen = ("", ""), 0

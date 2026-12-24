@@ -201,11 +201,14 @@ Playback shows the button **3D (experimental)** above the images when the open r
 
 1. **Images:** the frames of each depth are averaged, after they were moved into line with each other, and shown in 3D. Drag to turn, right button to
    move, wheel to zoom. This needs nothing else. Files of Iris do not say the size of a pixel: enter it, and check the frames per depth (`FPGA.framesperlayer`) and the step.
-2. **Region:** to look for spines choose a small region: draw an ROI in Playback, then choose it here. A whole field at the fine pixels that the
+2. **Movement with z:** *Move the depths into line* takes out jumps in x and y from one depth to the next, in parts of a pixel. *Also an even shift* takes
+   out what goes on steadily to one side: in stacks of the lab the image moved by 0.27 µm with every 2 µm in z. By how much each depth was moved is in
+   `about.json`.
+3. **Region:** to look for spines choose a small region: draw an ROI in Playback, then choose it here. A whole field at the fine pixels that the
    network needs is too much.
-3. **Dendrites and spines:** choose a network that was trained in DeepD3 (see below) and press *Find dendrites and spines*. Click a spine, or its
+4. **Dendrites and spines:** choose a network that was trained in DeepD3 (see below) and press *Find dendrites and spines*. Click a spine, or its
    row in the table, to see which one it is. Other probabilities can be tried without waiting for the network again.
-4. **Save results** writes a new folder `<recording>_<channel>_3d` beside the other records of the recording: `stack.tif` (never sharpened),
+5. **Save results** writes a new folder `<recording>_<channel>_3d` beside the other records of the recording: `stack.tif` (never sharpened),
    `stack_sharpened.tif` if the PSF was used, the tables `spines.csv` and
    `dendrites.csv` (spines per µm), and `training_*.tif`: images and masks that can be corrected and used for more training in DeepD3.
 

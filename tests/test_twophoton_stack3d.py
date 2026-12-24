@@ -134,8 +134,17 @@ def test_jumps_between_the_depths_are_taken_out_and_an_even_shift_stays(tmp_path
     s = zstack.read_stack(movie, zstack.Layout(1, tuple(range(12)), um_per_px=(0.5, 0.5)), depths_in_line=True)
     left = np.array([zstack.Aligner(a, 10)(b) for a, b in zip(cells, s.images)])
     assert np.abs(np.diff(left, axis=0)).max() <= 1 and np.abs(left).max() <= 3, left
-    oblique = np.stack([np.roll(cells[0], (2 * k, -k), (0, 1)) for k in range(8)])
-    assert np.abs(zstack._depth_shifts(oblique, 10)).max() == 0
+    assert s.shifts.shape == (12, 2)
+
+
+def test_an_even_shift_in_parts_of_a_pixel():
+    rng = np.random.default_rng(2)
+    cells = ndimage.gaussian_filter(rng.random((9, 160, 200)), (1.5, 2, 2)) * 5000
+    step = np.array([0.3, -1.2])
+    seen = np.stack([ndimage.shift(a, step * k, order=3, mode="wrap") for k, a in enumerate(cells)]).astype(np.float32)
+    found = zstack._depth_shifts(seen, 10, True)
+    assert np.abs(found - [-step * (k - 4) for k in range(9)]).max() < 0.4, found  # of 9.6 pixels
+    assert np.abs(zstack._depth_shifts(seen, 10, False)).max() < 0.4
 
 
 # ---------------------------------------------------------------------- dendrites and spines

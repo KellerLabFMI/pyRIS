@@ -39,6 +39,7 @@ class Plan:
     region: tuple | None = None  # x0, y0, x1, y1 in pixels of the image
     frames_in_line: bool = True
     depths_in_line: bool = False
+    even_shift: bool = False  # with depths_in_line: also what goes on evenly through the stack
     psf_um: tuple = (0.0, 0.0, 0.0)  # its widths (FWHM) in z, y, x; 0: not sharpened
     psf_name: str = ""  # which measurement
     sharp_network: bool = False  # the network sees the sharpened images
@@ -48,7 +49,7 @@ class Plan:
 
     def same_images(self, other) -> bool:
         return other is not None and all(getattr(self, k) == getattr(other, k) for k in (
-            "movie", "layout", "layer", "stack", "region", "frames_in_line", "depths_in_line"))
+            "movie", "layout", "layer", "stack", "region", "frames_in_line", "depths_in_line", "even_shift"))
 
     @property
     def sharpened(self) -> bool:
@@ -106,8 +107,9 @@ def _work(plan: Plan, steps: tuple, folder: str, say, hold) -> None:
 def _read(plan: Plan, folder: Path, step) -> None:
     from ..playback import open_movie
     movie = open_movie(plan.movie, plan.layer, plan.records or None)
-    s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, plan.depths_in_line, step=step)
-    np.savez(folder / "images.npz", images=s.images, z_um=s.z_um, size_um=s.size_um, left_out=s.left_out)
+    s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, plan.depths_in_line, plan.even_shift, step=step)
+    np.savez(folder / "images.npz", images=s.images, z_um=s.z_um, size_um=s.size_um, left_out=s.left_out,
+             shifts=s.shifts if s.shifts is not None else np.zeros((len(s.images), 2)))
 
 
 def _view(plan: Plan, folder: Path, step) -> None:
@@ -280,12 +282,13 @@ def save(folder: Path, to: Path, plan: Plan, result: dict | None) -> Path:
     with np.load(folder / "images.npz") as f:
         spines.save_tif(out / "stack.tif", f["images"].astype(np.float32), f["size_um"])
         z_um, size = [round(float(v), 3) for v in f["z_um"]], f["size_um"]
+        shifts = [[round(float(v * d), 3) for v, d in zip(by, size[1:])] for by in f["shifts"]]
     rounds = None
     if plan.sharpened:
         with np.load(folder / "sharp.npz") as f:
             spines.save_tif(out / "stack_sharpened.tif", f["images"].astype(np.float32), size)
             rounds = int(f["rounds"])
-    about = {"made_by": "pyRIS, experimental 3D reconstruction", "recording": Path(plan.movie).name, "z_um": z_um, "sharpened_rounds": rounds, **asdict(plan)}
+    about = {"made_by": "pyRIS, experimental 3D reconstruction", "recording": Path(plan.movie).name, "z_um": z_um, "moved_y_x_um": shifts, "sharpened_rounds": rounds, **asdict(plan)}
     about["movie"], about["network"] = Path(plan.movie).name, Path(plan.network).name
     about.pop("records")
     if result is not None:
