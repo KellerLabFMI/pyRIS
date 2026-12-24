@@ -1,0 +1,103 @@
+"""What is on the screen at a time: the position in the tunnel from the voltage, and the sequence of gratings.
+
+Everything here is computed, nothing is drawn. picture() gives the values that the shader (scene.frag) takes.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from .settings import radians, volts_of
+
+RANGE_V = 20.0  # the voltage is a position that goes from +10 V on to -10 V
+GREY, TUNNEL, GRATINGS, PATCH = 0, 1, 2, 3  # scene of the shader
+
+
+class Position:
+    """The way along the tunnel, from the visual flow signal of the VR controller."""
+
+    def __init__(self):
+        self.last = None
+        self.units = 0.0
+
+    def __call__(self, volts: float, cfg: dict) -> float:
+        """A change below the dead band is kept until it has become larger, so that slow running is not lost."""
+        if self.last is None:
+            self.last = volts
+        step = (volts - self.last + RANGE_V / 2) % RANGE_V - RANGE_V / 2
+        if abs(step) >= float(cfg["dead_band_v"]):
+            self.last = volts
+            self.units += step * float(cfg["units_per_volt"])
+        return self.units
+
+
+class Sequence:
+    """Gratings or patches, one after the other, with a gap before each. Call it with the time of every picture."""
+
+    def __init__(self, kind: str, cfg: dict, rng=None):
+        self.kind, self.cfg = kind, cfg
+        self.rng = rng or np.random.default_rng()
+        self.shown = 0  # stimuli so far
+        self.on = False
+        self._left: list[int] = []
+        self._ends = None
+        self.index = self._next()
+
+    def _next(self) -> int:
+        n = len(self.cfg["conditions"])
+        if self.cfg["order"] == "random":
+            return int(self.rng.integers(n))
+        if not self._left:
+            self._left = [int(i) for i in self.rng.permutation(n)]
+        return self._left.pop()
+
+    @property
+    def condition(self) -> dict:
+        """The present one, or the next one during the gap."""
+        return {**self.cfg, **self.cfg["conditions"][self.index]}
+
+    def __call__(self, now: float) -> bool:
+        """True when a stimulus or a gap begins with this picture."""
+        if self._ends is None:  # it begins with a gap
+            self._begin(now, "gap_s")
+            return True
+        if now < self._ends:
+            return False
+        if self.on:
+            self.index = self._next()
+        else:
+            self.shown += 1
+        self.on = not self.on
+        self._begin(now, "stimulus_s" if self.on else "gap_s")
+        return True
+
+    def _begin(self, now, duration):
+        self.since = now
+        self._ends = now + float(self.rng.uniform(*map(float, self.cfg[duration])))
+
+    def volts(self, lines: int) -> list[float]:
+        return volts_of(self.condition, lines) if self.on else [0.0] * lines
+
+    def picture(self, now: float) -> dict:
+        c = self.condition
+        if not self.on and not c["standing_between"]:
+            return {"scene": GREY, "blank": float(c["blank"]) / 255}
+        phase = 2 * math.pi * float(c["temporal_frequency_hz"]) * (now - self.since) if self.on else 0.0
+        out = {"grating": (radians(c["direction_deg"]), float(c["spatial_frequency"]), phase % (2 * math.pi), 1.0)}
+        if self.kind == "gratings":
+            return {"scene": GRATINGS, **out}
+        return {"scene": PATCH, **out, "patch_at": (radians(c["right_deg"]), radians(c["up_deg"]), float(c["radius"]))}
+
+
+def tunnel_picture(cfg: dict, position: float) -> dict:
+    period = float(cfg["period"])  # the position within one period: a long way must not cost precision
+    return {"scene": TUNNEL, "position": position % period,
+            "tunnel": (float(cfg["half_width"]), float(cfg["height"]), period, 0.0)}
+
+
+def ring_picture(cfg: dict) -> dict:
+    """What the settings `screen` give."""
+    return {"centre": (float(cfg["centre_x"]), float(cfg["centre_y"])), "background": float(cfg["background"]) / 255,
+            "ring": (float(cfg["inner_radius"]), float(cfg["outer_radius"])), "turn": radians(cfg["turn_deg"])}

@@ -40,6 +40,12 @@ vrcontrol = [
     "pyvisa",
 ]
 
+# For the virtual reality: pyRIS draws the picture for the projector itself.
+vr = [
+    "glfw",
+    "moderngl",
+]
+
 [project.scripts]
 pyris = "pyris.main:main"
 pyris-compress = "pyris.engine.compression:main"

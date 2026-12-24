@@ -880,6 +880,30 @@ def auxrec(shots: Path) -> None:
         w.deleteLater()
 
 
+def vr(shots: Path) -> None:
+    """rig4-vr: gratings all around."""
+    from pyris.engine.config import load_config
+    from pyris.engine.vr.engine import VREngine
+    from pyris.gui.vr.window import VRWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-vr" / "rig.yaml")
+    cfg.update(_simulate=True, stimulus="gratings")
+    cfg["gratings"].update(gap_s=[0.2, 0.2], stimulus_s=[60.0, 60.0])
+    w = VRWindow(VREngine(cfg))
+    w.show()
+    try:
+        until(w.rec_btn.isEnabled, "the devices")
+        w.rec_btn.click()
+        pump(3)
+        w.setFocus()
+        pump(0.2)
+        w.grab().save(str(shots / "vr.png"))
+    finally:
+        w._may_close = True
+        w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
+        w.close()
+        w.deleteLater()
+
+
 def vrcontrol(shots: Path) -> None:
     """rig4-vrcontrol: feedback with perturbations."""
     from pyris.engine.config import load_config
@@ -1006,7 +1030,7 @@ PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
 WINDOWS = {f.__name__: f for f in (auxrec, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
-                                   twophoton_scan_head, vrcontrol)}
+                                   twophoton_scan_head, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
 

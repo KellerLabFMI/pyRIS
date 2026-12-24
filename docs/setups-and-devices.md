@@ -17,6 +17,7 @@
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](../rigs/rig8-wf-2c/TODO.md) |
 | rig4-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs to be checked | [list](../rigs/rig4-aux/TODO.md) |
 | rig4-vrcontrol | sensor at the ball and analog outputs beside rig4-2p, on the computer of rig4-aux | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-vrcontrol/TODO.md) |
+| rig4-vr | projector for the toroidal screen of rig4-2p, on the computer of rig4-aux | virtual reality | simulated only, projector and board to be checked | [list](../rigs/rig4-vr/TODO.md) |
 | rig8-fiber | fibre photometry | not written yet | cannot start | [list](../rigs/rig8-fiber/TODO.md) |
 
 ## Installing and starting

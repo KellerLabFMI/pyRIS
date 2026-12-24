@@ -1102,3 +1102,26 @@ ported.
   sensor at 1 kHz: with the window open 99 % of the rounds took less than 5 ms, single ones 12 to 29 ms. If this shows on the setup, the
   loop needs a process of its own.
 - Not run with a real sensor or board: `rigs/rig4-vrcontrol/TODO.md`.
+
+## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
+
+In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches.
+
+- **One shader** (`scene.frag`): for each pixel the place on the ring, the direction seen by the animal, and the grey value there. The old
+  programs drew 12 views of 256 x 256 pixels, put them on a 3D model of the ring and looked at that with a 13th camera.
+- **Mapping as before**, so that stimuli look the same. There is no model of the mirror in the old programs either: the ring has 12 tiles of
+  30°, each a flat view of 30° x 70°, bottom at the inner edge. Inner and outer radius are 0.245 and 0.98 of half the picture's height.
+  The edges of the tiles show as slight waves in horizontal lines. `tests/data/vr_present_programs.npz` has pictures of the old programs, and
+  a test compares the shader with them.
+- **Different on purpose**: the tunnel has no end, where the old one had a grey opening behind the animal that came back every 320 units.
+  A slow change of the voltage adds up, where the old program dropped changes below 0.05 V per picture. Stripes finer than a pixel fade to their
+  mean. Not taken over because no settings use them: standing gratings mixed in at random, and grey mixed with standing gratings between two.
+- **Units**: as in the old programs. Tunnel 12 wide, 12 high, eye at 4. Gratings on a cylinder of radius 20 over 270°, open behind the
+  animal. The old speed in radians per second is now a frequency (14 rad/s are 2.23 Hz). In `patches` the radius is the old `diskScale`.
+- **Own process for drawing** (`display.py`): wait until `margin_ms` before the projector takes the next picture, read the position, draw,
+  show, set the marker outputs. It returns from showing only when the picture was taken, so none wait in a queue. At the start 40 pictures
+  are timed; if they do not come at the projector's rate, the projector is not used and the program says why.
+- **Late pictures** are counted, shown in the footer and told in the log.
+- **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
+- **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
+- Not run with a real projector or board: `rigs/rig4-vr/TODO.md`. Not there yet: patches on the walls, sparse noise, other tunnels, flat screens.

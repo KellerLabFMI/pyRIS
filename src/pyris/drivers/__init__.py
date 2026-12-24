@@ -8,6 +8,7 @@
                     of the two-photon setups: classes of engine.twophoton.devices
   drivers/analog_in/  of the auxiliary recorder: classes of engine.auxrec.device.AnalogIn
   drivers/ball/, analog_out/  of the VR controller: classes of engine.vrcontrol.device
+  drivers/vr_screen/, vr_position/, vr_marker/  of the virtual reality: classes of engine.vr.device
 
 A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed.
 Only the files of the drivers that a setup needs are loaded, and each loads its maker's package when it opens a device.
@@ -41,7 +42,7 @@ from ..engine.config import REPO_ROOT
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
-         "analog_in", "ball", "analog_out")
+         "analog_in", "ball", "analog_out", "vr_screen", "vr_position", "vr_marker")
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"

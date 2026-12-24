@@ -56,6 +56,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | rig4-2p | two-photon | [list](rigs/rig4-2p/TODO.md) |
 | rig4-aux | auxiliary recorder beside rig4-2p | [list](rigs/rig4-aux/TODO.md) |
 | rig4-vrcontrol | VR controller beside rig4-2p | [list](rigs/rig4-vrcontrol/TODO.md) |
+| rig4-vr | virtual reality on the toroidal screen of rig4-2p | [list](rigs/rig4-vr/TODO.md) |
 | rig8-fiber | fibre photometry (not written yet) | [list](rigs/rig8-fiber/TODO.md) |
 
 ## Read more
