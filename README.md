@@ -9,6 +9,7 @@ of different merges cannot be compared, because each was measured on another com
 
 | Merged | Pull request | Fixed version | open rig1-wf-2c | live images rig1-wf-2c | memory rig1-wf-2c | open rig2-2p | live images rig2-2p | memory rig2-2p | open rig1-wf-1c-4x | Find reference, one image | write 100 frames .wid | write 200 frames .bin | Playback, 20 frames | Playback, trace of a ROI |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-24 | #180 | e7ebe2e | +4 % | +3 % | +2 % | +2 % | -0 % | +1 % | +4 % | -1 % | -1 % | -1 % | +8 % | -0 % |
 | 2026-12-24 | #156 | e7ebe2e | +1 % | -1 % | +2 % | +2 % | +0 % | +1 % | +2 % | -1 % | +1 % | +1 % | -4 % | +20 % |
 | 2026-12-24 | #150 | e7ebe2e | +1 % | -1 % | +1 % | +1 % | -2 % | +1 % | +0 % | -1 % | +2 % | -1 % | +2 % | +1 % |
 | 2026-12-24 | #117 | – | – | – | – | – | – | – | – | – | – | – | – | – |
