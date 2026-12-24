@@ -36,7 +36,7 @@ wired to. In the Commander, membrane potential and membrane current have to be a
   switched off, because its amplitude was meant in the other unit.
 - **I = 0:** no command can be given.
 - **During a recording** mode and gains may be changed. Vm and Im stay right: the file keeps the scale of its start, and the samples are converted.
-  Samples of the 0.1 s before pyRIS knows of the change still have the old scale. `S1-T350012_ephys.json` lists what the amplifier told, and from which sample on.
+  Samples of the 0.1 s before pyRIS knows of the change still have the old scale. `S1-T350012_patch_ephys.json` lists what the amplifier told, and from which sample on.
 - **The Commander does not answer:** the page says so. What runs goes on, but no new seal test or protocol can be started.
 
 > **Not tried with an amplifier yet.** [What to check](../rigs/rig4-ephys/TODO.md)
@@ -91,7 +91,7 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
 - **Impedances first:** a real headstage gives nothing before *Measure* (panel *Impedances*) was pressed. A current is refused if the electrode would need
   more than the 7 V of the headstage, as far as its impedance at one frequency can tell.
 - **Times:** within a train every pulse is exact to one sample of the recording. The start of a train waits for the program, some milliseconds.
-- **What was given** is read back from the stimulator, not taken from the plan: *Given* counts the pulses, and `S1-T350012_estim.csv` lists them.
+- **What was given** is read back from the stimulator, not taken from the plan: *Given* counts the pulses, and `S1-T350012_LFP_estim.csv` lists them.
 - **It is watched:** a pulse that is missing, too many or at another time ends all current. If the electrode needs more voltage than the headstage has,
   the current is lower than set, and the recording says in how many pulses.
 - **It ends** with the recording, and with *Stop stimulation*, which leaves the recording running. If the part of the program that reads the board
@@ -113,7 +113,7 @@ the page *Stim*, beside the patch clamp or the stimulation through electrodes.
 - **Stop** comes before everything else. A way also ends when the hand control is used meanwhile, when an axis does not arrive, and when the
   cable or the program fails: it is gone in small steps, each at most a tenth of a second long.
 - **Limits** (Settings, *Micromanipulator*): how fast, how deep, how far. More is refused.
-- **In the files:** `S1-T350012_ephys.json` has the position and the depth at the start and at the end of the recording.
+- **In the files:** `S1-T350012_patch_ephys.json` has the position and the depth at the start and at the end of the recording.
 
 To enter in the settings: the COM port, the number of each axis in the control box, and in which direction its count goes on the way into the
 brain. Try the directions without a pipette.
@@ -214,10 +214,10 @@ the other setups:
 | `S1-T350012_patch.dat` | all channels as int16, side by side, little-endian. Times `bit_volts`: the unit of the channel |
 | `S1-T350012_patch.npy` | the time of each sample in s |
 | `S1-T350012_patch.oebin` | sample rate, and name, `bit_volts` and unit of each channel (JSON). Under `start_trigger` the samples at which the start trigger went high and low |
-| `S1-T350012_DIs.npy`, `S1-T350012_DIt.npy` | only with electrodes: which digital input changed (1 on, -1 off) and when, in s |
-| `S1-T350012_events.csv` | every event, spike, pulse and protocol: sample in the file, time, what it was. For a `rule`, `value` is the sample of the event that it answers |
-| `S1-T350012_estim.csv` | every pulse that was given: by which electrode, protocol or rule, its first and last sample from the start trigger on, and its size: `current_ua` in µA, `volts` in voltage clamp, neither for light. Of an electrode it is the first phase. Without the holding value |
-| `S1-T350012_ephys.json` | all settings, the start trigger, the protocols with the sample at which each really began |
+| `S1-T350012_DIs.npy`, `S1-T350012_DIt.npy` | only with electrodes: which digital input changed (1 on, -1 off) and when, in s. Without `EEG` in the name, as before; for others `S1-T350012_LFP_DIs.npy` |
+| `S1-T350012_patch_events.csv` | every event, spike, pulse and protocol: sample in the file, time, what it was. For a `rule`, `value` is the sample of the event that it answers |
+| `S1-T350012_patch_estim.csv` | every pulse that was given: by which electrode, protocol or rule, its first and last sample from the start trigger on, and its size: `current_ua` in µA, `volts` in voltage clamp, neither for light. Of an electrode it is the first phase. Without the holding value |
+| `S1-T350012_patch_ephys.json` | all settings, the start trigger, the protocols with the sample at which each really began |
 
 All but the last three have the format of Open Ephys and the names that the lab gives them, so `load_EEG.m` and other readers of that format can
 be used. Before the stack ID is known, they are called `ephys_<date>_<time>_<number>`.
@@ -230,6 +230,21 @@ vm = r["data"][:, 0] * r["channels"][0]["bit_volts"]
 
 **EEG as before:** `rig2-eeg` writes the files that Open Ephys and HACER-MAN wrote: the same names, 32 electrodes and 8 analog inputs in the same
 order, the same numbers for the same voltage. The sync pulse is in channel 33 (`ADC1`).
+
+### What cannot cost raw data
+
+The raw data come first. Each of these was tried with simulated boards:
+
+| What happens | What pyRIS does |
+|---|---|
+| The disk is full, or the server cannot be reached | The data wait in memory, up to 1 GB (7 minutes of 32 electrodes at 30 kHz), and are written as soon as it works again. Below 5 GB of free space it warns |
+| The folder for the details cannot be written | The raw data are not touched. Events and pulses go beside them |
+| A detector, the seal test or the sync pulse fails | Only that part ends, with a message |
+| The board of the electrodes stops in the middle | What there is becomes a complete file, and listening begins again by itself, up to three times. A cell is never touched by itself: press Connect and Listen |
+| The part of the program that reads ends | The files are completed and get their stack ID |
+| The computer went off | The files of that recording are completed at the next Listen |
+| The cable of a headstage is out | The recording goes on, with a message after half a second and in the details |
+| A call to the board does not come back | A message says where the program stands. A command that comes too late is not done any more |
 
 ## What comes from Open Ephys
 

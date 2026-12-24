@@ -343,15 +343,15 @@ def test_a_recording_follows_the_start_trigger(make, tmp_path, process):
     e.settle()
     assert e.recordings[0]["status"] == "Saved", e.recordings
     assert files(tmp_path) == [os.path.join(*p.split("/")) for p in (
-        "raw/S1-T1_patch.dat", "raw/S1-T1_patch.npy", "raw/S1-T1_patch.oebin", "records/0/S1-T1_ephys.json", "records/0/S1-T1_estim.csv",
-        "records/0/S1-T1_events.csv")]
+        "raw/S1-T1_patch.dat", "raw/S1-T1_patch.npy", "raw/S1-T1_patch.oebin", "records/0/S1-T1_patch_ephys.json", "records/0/S1-T1_patch_estim.csv",
+        "records/0/S1-T1_patch_events.csv")]
     r = oefile.read(tmp_path / "raw" / "S1-T1_patch")
     assert r["data"].shape == (75000, 8) and r["times"][0] == 0.5 and np.allclose(np.diff(r["times"]), 1 / RATE)
     volts = r["data"] * [c["bit_volts"] for c in r["channels"]]
     high = volts[:, 3] > 2
     assert np.flatnonzero(np.diff(high)).tolist() == [9999, 69999]
     assert -80 < np.median(volts[:, 0]) < -60  # mV: the cell rests
-    about = json.loads((tmp_path / "records/0/S1-T1_ephys.json").read_text(encoding="utf-8"))
+    about = json.loads((tmp_path / "records/0/S1-T1_patch_ephys.json").read_text(encoding="utf-8"))
     assert about["stack_id"] == 1 and about["problems"] == [] and about["start_trigger_at_sample"] == 10000
     assert e.shutdown().failed == []
 
@@ -391,14 +391,15 @@ def test_started_here_with_everything_going_on(make, tmp_path):
     assert e.recordings[0]["status"] == "Saved", e.recordings
     data = oefile.read(tmp_path / "raw" / "S1-T1_patch")
     volts = data["data"] * [c["bit_volts"] for c in data["channels"]]
-    about = json.loads((tmp_path / "records/0/S1-T1_ephys.json").read_text(encoding="utf-8"))
+    about = json.loads((tmp_path / "records/0/S1-T1_patch_ephys.json").read_text(encoding="utf-8"))
     p = about["protocols"][0]
     assert p["found_in_the_recorded_command"] and p["samples_per_sweep"] == 8000
     command, steps = volts[:, 2], np.flatnonzero(np.abs(np.diff(volts[:, 2])) > 0.1) + 1
     steps = steps[steps > about["start_trigger_at_sample"]]  # before it there is the end of the seal test
-    assert steps.tolist() == [p["at_sample"] + s for s in (2000, 6000, 10000, 14000, 18000, 22000)] and abs(command[0]) < 0.02
+    assert steps.tolist() == [p["at_sample"] + s for s in (2000, 6000, 10000, 14000, 18000, 22000)]
+    assert abs(command[about["start_trigger_at_sample"]]) < 0.02  # the file may begin while the last pulse of the seal test is on
     assert 0 <= p["at_sample"] - about["start_trigger_at_sample"] - 8000 < 0.03 * RATE
-    rows = list(csv.DictReader((tmp_path / "records/0/S1-T1_events.csv").open(encoding="utf-8")))
+    rows = list(csv.DictReader((tmp_path / "records/0/S1-T1_patch_events.csv").open(encoding="utf-8")))
     event = next(r for r in rows if r["name"] == "Perturbation starts")
     answer = next(r for r in rows if r["kind"] == "rule")
     light = np.flatnonzero(np.diff((volts[:, 7] > 2).astype(int)) == 1) + 1
@@ -427,7 +428,7 @@ def test_files_that_are_there_are_never_written_over(make, tmp_path):
     e.listen()
     until(lambda: e.recordings)
     assert (tmp_path / "raw" / "S1-T1_patch.dat").read_bytes() == b"precious"
-    assert "there are files of S1-T1 already" in e.recordings[0]["problems"][0] and e.recordings[0]["base"].startswith("ephys_")
+    assert "there are files of S1-T1_patch already" in e.recordings[0]["problems"][0] and e.recordings[0]["base"].startswith("ephys_")
 
 
 def test_a_process_that_ends_unexpectedly_is_told_and_can_be_started_again(make):

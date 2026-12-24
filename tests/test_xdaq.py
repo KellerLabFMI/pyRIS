@@ -277,9 +277,10 @@ def test_the_currents_and_times_go_to_their_electrodes_and_nowhere_else(make):
     b.start()
     b.switch(1, True)
     b.read()
-    assert d.triggers == {1: True}
+    assert {k for k, on in d.triggers.items() if on} == {1}
+    ends = d.ends
     b.stop()
-    assert d.triggers == {0: False, 1: False} and d.ends == 1
+    assert not any(d.triggers.values()) and len(d.triggers) == 8 and d.ends > ends
 
     b.load([dataclasses.replace(one, step_ua=0.1, current_ua=5.0)])  # the pair is not used any more
     assert d.registers[5, 3][0] == d.registers[4, 3][0] == 0 and d.registers[0, 6] == registers(one, 0)
@@ -289,6 +290,23 @@ def test_the_currents_and_times_go_to_their_electrodes_and_nowhere_else(make):
     d.deaf = {5}
     with pytest.raises(RuntimeError, match="has not taken the currents"):
         b.load([one, pair])
+
+
+def test_triggers_that_a_killed_program_has_left_on_are_switched_off_first(make):
+    b = make(["1-1"])
+    d = b.device
+    d.triggers.update(dict.fromkeys(range(8), True))
+    b.open()
+    assert not any(d.triggers.values()) and d.ends
+    for begin in (lambda: b.load([dataclasses.replace(site("1-7"), step_ua=1.0)]), b.start):
+        d.triggers[0] = True
+        begin()
+        assert not any(d.triggers.values())
+    b.stop()
+    d.start = lambda continuous: 1 / 0  # a start that fails is not half a start
+    with pytest.raises(ZeroDivisionError):
+        b.start()
+    assert b._receiving is None and not d.running.is_set()
 
 
 def test_which_site_gives_current_comes_with_the_samples(make):

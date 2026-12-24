@@ -121,7 +121,7 @@ class MultiClamp(AmplifierDevice):
     def _look(self) -> None:
         """Take in what has come, and ask from time to time whether the Commander is still there."""
         now = time.monotonic()
-        if now - self._asked > self.ASK_S:
+        if now - self._asked >= self.ASK_S:
             self._asked = now
             self.window.post(MESSAGES["BROADCAST"], 0)
         self.window.pump()

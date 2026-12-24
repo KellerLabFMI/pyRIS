@@ -158,7 +158,7 @@ def test_protocols_and_rules_are_listed_like_all_other_pulses(make, tmp_path):  
     e.end_recording()
     until(lambda: e.recordings)
     e.settle()
-    with open(tmp_path / "records/0/S1-T1_estim.csv", encoding="utf-8", newline="") as f:
+    with open(tmp_path / "records/0/S1-T1_patch_estim.csv", encoding="utf-8", newline="") as f:
         listed = list(csv.DictReader(f))
     light, cell = ([r for r in listed if r["module"] == m] for m in ("Closed loop", "patch"))
     assert len(light) == 10 and {(r["signal"], r["line"], r["shape"]) for r in light} == {("Light at the perturbation", "Opto", "ttl")}
@@ -173,7 +173,7 @@ def test_protocols_and_rules_are_listed_like_all_other_pulses(make, tmp_path):  
         a, b = (int(r[k]) + start["high_at_sample"] for k in ("on_sample", "off_sample"))
         assert np.allclose(volts[a + 200:b - 200, 2], float(r["current_ua"]) * 1e6 / 400, atol=0.05)
     assert int(cell[2]["off_sample"]) - int(cell[2]["on_sample"]) < 2 * e.rate  # it was ended after 0.2 s
-    found = {r.name: r for r in rows_of_files([tmp_path / "records/0"], "S1-T1")}
+    found = {r.name: r for r in rows_of_files([tmp_path / "records/0"], "S1-T1_patch")}
     assert sorted(found) == sorted(rows) and found["Patch clamp"].forms == ((1, "square", -1e-4), (1, "square", 1e-4), (1, "square", -1e-4))
     assert start["low_at_sample"] > start["high_at_sample"]
 
@@ -209,7 +209,7 @@ def test_playback_with_the_ephys_recording(window, tmp_path):  # noqa: F811
         (tmp_path / f).mkdir()
     ephys(tmp_path / "eeg")
     (tmp_path / "eeg_records" / "0").mkdir()
-    (tmp_path / "eeg_records" / "0" / "S1-T5_estim.csv").write_text(
+    (tmp_path / "eeg_records" / "0" / "S1-T5_patch_estim.csv").write_text(
         "module,signal,line,pulse,on_s,off_s,on_sample,off_sample,shape,volts,current_ua\ndbs,A1-7,A1-7 against ground,1,2.0,2.5,40000,50000,biphasic,,-80\n")
     images(tmp_path)
     w.cfg["ephys_folders"] = f"{tmp_path / 'eeg'}; {tmp_path / 'eeg_records'}"

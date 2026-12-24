@@ -83,8 +83,12 @@ class EphysStim(StimControl):
         programs = self.programs([k for k in ELECTRICAL if k in keys])
         try:
             self.e._arm(programs)
-        except Exception:
+        except Exception:  # what the window shows as not armed must give nothing, for example if only listening could not begin again
             self.armed.clear()
+            try:
+                self.e._ask("abort", "arming failed")
+            except RuntimeError:  # the board is gone, and its own program ends any current
+                pass
             raise
 
     def abort(self):

@@ -295,7 +295,7 @@ def test_a_recording_goes_on_while_the_amplifier_is_changed(make, tmp_path):
     e.settle()
     base = e.recordings[0]["base"]
     assert e.recordings[0]["problems"] == []
-    about = json.loads(next((tmp_path / "records").rglob(f"{base}_ephys.json")).read_text(encoding="utf-8"))
+    about = json.loads(next((tmp_path / "records").rglob(f"{base}_patch_ephys.json")).read_text(encoding="utf-8"))
     first, second, third = about["amplifier"]
     assert (first["at_sample"], first["mode"], first["command"]) == (0, "current", 400)
     assert second["mode"] == "voltage" and second["primary"]["signal"] == "Membrane Current" and third["primary"]["gain"] == 10

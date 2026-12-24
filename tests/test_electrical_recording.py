@@ -31,7 +31,7 @@ def armed(e, dbs=(DBS,), transcranial=(PAIR,)):
 
 
 def listed(folder, name="S1-T1"):
-    with open(folder / "records" / "0" / f"{name}_estim.csv", encoding="utf-8", newline="") as f:
+    with open(folder / "records" / "0" / f"{name}_LFP_estim.csv", encoding="utf-8", newline="") as f:
         return list(csv.DictReader(f))
 
 
@@ -64,7 +64,7 @@ def test_every_site_gets_its_pulses_and_the_others_go_on_recording(make, tmp_pat
     assert np.abs(data[first + on - 1, 6]).max() < 1000 and np.abs(data[first + on + 6, 6]).max() < 1000
     assert (data[first + on_pair, 19] > 700).all() and (data[first + on_pair, 21] < -700).all()  # the current comes back at the other one
     assert np.abs(data[:, 30]).max() < 1000
-    about = json.loads((tmp_path / "records/0/S1-T1_ephys.json").read_text(encoding="utf-8"))
+    about = json.loads((tmp_path / "records/0/S1-T1_LFP_ephys.json").read_text(encoding="utf-8"))
     assert [(s["module"], s["electrode"], s["back"], s["pulses_given"], s["pulses_planned"], s["period"]) for s in about["stimulation"]] == [
         ("dbs", "A1-7", "", 130, 130, 231), ("transcranial", "A1-20", "A1-22", 15, 15, 300)]
     assert about["settings"]["stim"]["dbs"]["sites"] == [DBS] and about["problems"] == []
@@ -160,7 +160,7 @@ def test_the_current_ends_with_the_recording(make, tmp_path):  # noqa: F811
         assert e.stim.armed == {"dbs"}
     r = oefile.read(tmp_path / "raw" / "S1-T2_LFP")
     pulses = np.flatnonzero(r["data"][:, 6] * r["channels"][6]["bit_volts"] < -2500)
-    rows, rise = listed(tmp_path, "S1-T2"), json.loads((tmp_path / "records/0/S1-T2_ephys.json").read_text(encoding="utf-8"))["start_trigger_at_sample"]
+    rows, rise = listed(tmp_path, "S1-T2"), json.loads((tmp_path / "records/0/S1-T2_LFP_ephys.json").read_text(encoding="utf-8"))["start_trigger_at_sample"]
     pulses = pulses[pulses >= rise]  # what was before is the end of the first recording
     assert len(rows) <= len(pulses) / 3 <= len(rows) + 2  # those of the last block may be missing in the list
     assert len(r["data"]) - pulses[-1] > 0.2 * 30000  # nothing after the end, the file goes on for a quarter of a second

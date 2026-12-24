@@ -100,8 +100,8 @@ def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
     assert e.recordings[0]["status"] == "Saved", e.recordings
     found = sorted(str(p.relative_to(tmp_path)) for f in ("raw", "records") for p in (tmp_path / f).rglob("*") if p.is_file())
     assert found == [os.path.join(*p.split("/")) for p in (
-        "raw/S1-T1_DIs.npy", "raw/S1-T1_DIt.npy", "raw/S1-T1_EEG.dat", "raw/S1-T1_EEG.npy", "raw/S1-T1_EEG.oebin", "records/0/S1-T1_ephys.json",
-        "records/0/S1-T1_events.csv")]
+        "raw/S1-T1_DIs.npy", "raw/S1-T1_DIt.npy", "raw/S1-T1_EEG.dat", "raw/S1-T1_EEG.npy", "raw/S1-T1_EEG.oebin", "records/0/S1-T1_EEG_ephys.json",
+        "records/0/S1-T1_EEG_events.csv")]
     r = oefile.read(tmp_path / "raw" / "S1-T1_EEG")
     assert [c["channel_name"] for c in r["channels"]] == [f"CH{k}" for k in range(1, 33)] + [f"ADC{k}" for k in range(1, 9)]
     assert [c["units"] for c in r["channels"]] == ["uV"] * 32 + ["V"] * 8 and r["rate"] == 30000
@@ -111,7 +111,7 @@ def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
     assert abs(first - 15000) <= 300 and abs(len(high) - 112500) <= 300 and abs(int(high.sum()) - 90000) <= 1
     sync = rises(volts[:, 32], 1.0) / 30000  # load_EEG.m of calliope: channel 33, above 1 V
     assert len(sync) >= 2 and (np.diff(sync) > 0.99).all() and (np.diff(sync) < 2.05).all()
-    about = json.loads((tmp_path / "records/0/S1-T1_ephys.json").read_text(encoding="utf-8"))
+    about = json.loads((tmp_path / "records/0/S1-T1_EEG_ephys.json").read_text(encoding="utf-8"))
     assert about["stack_id"] == 1 and about["problems"] == [] and about["board"]["headstages"] == ["A1: 32 electrodes"]
     assert about["settings"]["sync"] == {"shortest_s": 0.5, "longest_s": 1.0}
     assert e.shutdown().failed == []
@@ -126,7 +126,7 @@ def test_the_start_trigger_at_a_digital_input_is_exact(make, tmp_path):
     e.settle()
     r = oefile.read(tmp_path / "raw" / "S1-T1_LFP")
     assert r["data"].shape == (round(1.75 * 30000), 18) and r["times"][0] == 0.5
-    changes, at = np.load(tmp_path / "raw" / "S1-T1_DIs.npy"), np.load(tmp_path / "raw" / "S1-T1_DIt.npy")
+    changes, at = np.load(tmp_path / "raw" / "S1-T1_LFP_DIs.npy"), np.load(tmp_path / "raw" / "S1-T1_LFP_DIt.npy")
     assert changes.tolist() == [1, -1] and at.tolist() == [1.0, 2.0]
 
 

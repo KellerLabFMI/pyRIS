@@ -114,6 +114,7 @@ class PatchBoard(EphysBoard, Outputs):
 class ElectrodeBoard(EphysBoard):
     """A board with headstages: amplifiers beside the electrodes that send numbers. What 1 in the file means is a property of the chip."""
 
+    opens_s = 60  # it may take so long to open
     can_measure = False  # impedances
     can_stimulate = False
     # What the stimulator says about the samples of the last read(), one bit for each site that was loaded: is the current on; did the voltage not

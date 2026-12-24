@@ -13,8 +13,12 @@ Recordings are started by another program (started_by: trigger) or here. With th
 for the auxiliary recorder, and gives "pyRIS start trigger out".
 
 Files of a recording S1-T350012: S1-T350012_patch.dat, .npy and .oebin in the save folder (oefile.py; for electrodes _EEG or _LFP, as file_ending
-says, and _DIs.npy, _DIt.npy), and in the records folder S1-T350012_events.csv with everything that was found and done, S1-T350012_estim.csv with every
-pulse through an electrode, and S1-T350012_ephys.json with all settings.
+says, and the digital inputs), and in the records folder S1-T350012_patch_events.csv with everything that was found and done,
+S1-T350012_patch_estim.csv with every pulse that was given, and S1-T350012_patch_ephys.json with all settings. The ending is in every name, so that
+patch clamp, EEG and the images of one stack ID can be in the same folders.
+
+What must not cost raw data: nothing beside them does (core.py). If the board of the electrodes stops by itself, it is opened again and listening goes
+on; if the process dies, the files are completed here.
 
 Script use:
     eng = EphysEngine(load_config("rigs/rig4-ephys/rig.yaml")); eng.wait_ready()
@@ -44,13 +48,13 @@ from ..config import check_save_folder, resolve_path, rig_name, save_session
 from ..files import record_folder, records_folder
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
-from ..shutdown import Checklist, NotUsed, end_process
+from ..shutdown import Checklist, NotUsed, end_process, wait_for
 from ..startup import StartsUp
 from ..stim.rows import Row, forms_of, name_of
 from . import amplifier
 from .around import KEPT, PULSES, Around, Came
-from .core import MAY_GO_ON, Given, run
-from .oefile import endings
+from .core import DISK, MAY_GO_ON, Given, run
+from .oefile import endings, repair
 from .protocol import locate, protocol_volts, pulses, seal_volts
 from .settings import COMMAND, board, check, electrodes, kind, reference, uses_lines
 from .stim import EphysStim
@@ -86,8 +90,12 @@ class EphysEngine(StartsUp):
     # what ending in the middle of a recording, or a start shortly before, does to a file
     NO_FAULT = ("listening was stopped", "listening started", "listening had only just started")
     ANSWER_S = 15.0  # the process answers a command within this
+    LISTEN_S = 60.0  # and the start of the board
     LOOK_S = 5.0
     TRIES, OPEN_S = 3, 60.0  # to open the board again after its process has died
+    WAITS_S = (1.0, 5.0, 20.0)  # before each try to listen again after the board has stopped by itself
+    STUCK_S = 20.0  # when the program is closed: no sample was written for so long
+    DISK_S = 30.0  # the free space is looked at so often during a recording
     IMPEDANCE_S = 120.0  # and the impedances, one electrode after the other, within this
     LEFT = " The command output may still have its last value."
 
@@ -130,6 +138,11 @@ class EphysEngine(StartsUp):
         self._finisher.start()
         self.follower = Follower(self._ask_leader)
         self._halt = threading.Event()
+        self._over = threading.Event()  # nothing is to be opened again: Stop was pressed, or the program is being closed
+        self._disk_at, self._disk_told = 0.0, ""
+        self._looked_for_old = False
+        self._heard = self._fewer = 0.0  # when the core has told last that it still writes, and that it has less to write than before
+        self._waiting = 0
         self.manipulator = Manipulator(cfg, self._msg) if has_one(cfg) else None
         self.stim = EphysStim(self)
         self._pipe = self._core = self._memory = None
@@ -198,7 +211,7 @@ class EphysEngine(StartsUp):
             if wait:
                 self._answers[number] = answer
             try:
-                self._pipe.send((number if wait else 0, name, args))
+                self._pipe.send((number if wait else 0, name, args, time.monotonic() + within if wait else float("inf")))
             except (OSError, ValueError):
                 raise RuntimeError("The program that reads the board has ended.") from None
         if not wait:
@@ -233,15 +246,18 @@ class EphysEngine(StartsUp):
         for answer in list(self._answers.values()):
             answer.put((None, "The program that reads the board has ended."))
         if pipe is self._pipe and closed is None and not self._ending:
-            armed = bool(self.stim.armed)
+            armed, listened = bool(self.stim.armed), self.listening
             self._halt.set()
             self.listening, self.now, self.current = False, {}, ""
-            self._files.clear()
+            for number in list(self._files):
+                self._died(number)
             self._failed("The program that reads the board has ended unexpectedly." + self.LEFT * self.cell
                          + (" Switch the external command off at the amplifier, then press Connect." if self.cell else " Press Connect."))
             if armed:
                 self._open_again()
-                return
+            if listened and not self.cell:
+                self._listen_again()
+            return
         self._ready.set()
 
     def _open_again(self) -> None:
@@ -254,6 +270,37 @@ class EphysEngine(StartsUp):
                 return
             time.sleep(1)
         self._msg(MAY_GO_ON, "ERROR")
+
+    def _died(self, number: int) -> None:
+        """The process has ended in the middle of this recording. What it had written is there."""
+        f = self._files[number]
+        self._on_ended((number, {"fall": None, "problems": ["the program that reads the board ended in the middle of the recording"], "stimulation": [],
+                                 "samples": None, "missing": 0}))
+        if f["look"] is None:
+            return
+        f["look"].fell.set()
+
+    def _listen_again(self) -> None:
+        """The board of the electrodes has stopped by itself. The recording has ended there; the next one must not be lost as well. In a thread that may
+        wait."""
+        for wait in self.WAITS_S:
+            if self._over.wait(wait) or self.listening:
+                return
+            try:
+                with self._changing:
+                    if self._over.is_set() or self.listening:
+                        return
+                    self._end_core()
+                    self._start_core()
+                self._ready.wait(self.OPEN_S)
+                if self.device_error or self.starting:
+                    continue
+                self._start_listening()
+                self._msg("Listening again. Look at the last recording: it ended when the board stopped.", "WARN")
+                return
+            except (RuntimeError, ValueError) as error:
+                self._msg(f"Listening could not begin again: {error}", "WARN")
+        self._msg("The board does not come back: nothing is recorded any more. Look at its cable, then press Connect and Listen.", "ERROR")
 
     def _failed(self, why: str) -> None:
         self.device_error = why
@@ -289,7 +336,15 @@ class EphysEngine(StartsUp):
 
     def _on_now(self, content):
         self.now = content
+        if self._files and time.monotonic() - self._disk_at > self.DISK_S:
+            self._check_disk()
         self._collect(content["pos"])
+
+    def _on_closing(self, waiting):
+        """It does not listen any more, and still writes. waiting: bytes"""
+        self._heard = time.monotonic()
+        if waiting != self._waiting:
+            self._waiting, self._fewer = waiting, self._heard
 
     def _on_scale(self, per_bit):
         """After a recording: the amplifier was changed while it ran."""
@@ -368,6 +423,8 @@ class EphysEngine(StartsUp):
         self.now = {}
         if why:
             self._msg(f"Not listening any more: {why}", "ERROR")
+            if not self.cell and not self._ending and DISK not in why:
+                threading.Thread(target=self._listen_again, name="listen again", daemon=True).start()
         else:
             self._msg("Stopped listening.")
 
@@ -630,6 +687,10 @@ class EphysEngine(StartsUp):
     # ------------------------------------------------------------------ commands
     def listen(self) -> None:
         """Start reading the board. ValueError or RuntimeError if that is not possible."""
+        self._over.clear()
+        self._start_listening()
+
+    def _start_listening(self) -> None:
         with self._changing:
             self._listen()
 
@@ -655,6 +716,9 @@ class EphysEngine(StartsUp):
         except OSError as error:
             raise RuntimeError(f"The save folder cannot be written: {error}") from None
         self._check_disk()
+        if not self._looked_for_old:
+            self._looked_for_old = True
+            self._complete_old(folder)
         if not self.simulated and self.cfg["started_by"] == "trigger" and self.leader_file is None:
             self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
         self._ask("settings", {**{k: self.cfg[k] for k in LIVE if k in self.cfg}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
@@ -662,7 +726,7 @@ class EphysEngine(StartsUp):
         self._protocols, self._leader, self._drawn, self.given, self._longest = [], None, None, [], 0
         self._last_on = {}
         self.forget_around()
-        about = self._ask("listen")
+        about = self._ask("listen", self._loading or bool(self.stim.armed), within=self.LISTEN_S)
         self.rate, self.per_bit, self.digital = about["rate"], np.array(about["per_bit"]), about["digital"]
         self._amplified = [(0, self._amplifier_about(self.amplifier.told))] if self.amplifier else []
         self.listening = True
@@ -682,6 +746,7 @@ class EphysEngine(StartsUp):
 
     def stop(self) -> None:
         """Stop reading: command to 0 V, light off. A running recording ends here and is kept."""
+        self._over.set()
         if self.listening:
             self._ask("stop")
 
@@ -732,9 +797,11 @@ class EphysEngine(StartsUp):
                 self._ask("stop")
             self._ask("load", programs)
         finally:
-            self._loading = False
-            if again:
-                self.listen()
+            try:
+                if again:
+                    self.listen()
+            finally:
+                self._loading = False
 
     def set_seal(self, on: bool) -> None:
         self._needs_cell()
@@ -873,13 +940,34 @@ class EphysEngine(StartsUp):
         self._finish.join()
 
     def _check_disk(self) -> None:
+        self._disk_at = time.monotonic()
         try:
             free = shutil.disk_usage(self.folder()).free
         except OSError as error:
             self._msg(f"The save folder cannot be reached: {error}", "ERROR")
             return
         if free < float(self.cfg["min_free_disk_gb"]) * 1e9:
-            self._msg(f"Only {free / 1e9:.1f} GB are free in {self.folder()}.", "ERROR")
+            told = f"Only {free / 1e9:.0f} GB are free in {self.folder()}." if free > 2e9 else f"Less than 2 GB are free in {self.folder()}."
+            if told != self._disk_told:
+                self._msg(told, "ERROR")
+            self._disk_told = told
+        else:
+            self._disk_told = ""
+
+    def _complete_old(self, folder: Path) -> None:
+        """Recordings that were under way when the program or the computer ended: their files can be read after this."""
+        for dat in sorted(folder.glob("ephys_*.dat")):
+            try:
+                if time.time() - dat.stat().st_mtime < 60 or time.time() - dat.stat().st_mtime > 7 * 86400:  # another program may be writing it
+                    continue
+                times = np.load(dat.with_suffix(".npy"), mmap_mode="r")
+                there = len(times)
+                del times
+                if repair(dat) - there > 1:
+                    self._msg(f"{dat.name} was not completed, because the program or the computer had ended. It can be read now. Its stack ID is not known.",
+                              "WARN")
+            except (OSError, ValueError, KeyError) as error:
+                self._msg(f"{dat.name} was not completed, and cannot be: {error}", "WARN")
 
     def save_settings(self) -> None:
         save_session(self.cfg)
@@ -904,7 +992,8 @@ class EphysEngine(StartsUp):
         return f"{m.label}: connected, left to the hand control"
 
     def _start_board(self, item) -> str:
-        self._await(lambda: not self.starting, self.READY_S, "The board does not answer.")
+        seconds = self.READY_S if self.cell or self.simulated else drivers.load("electrodes", self.cfg["hardware"]["electrodes"]).opens_s
+        self._await(lambda: not self.starting, seconds, "The board does not answer.")
         if self.device_error:
             raise RuntimeError(f"Not connected: {self.device_error}")
         return f"{self.label}: connected" + (", command at 0 V, light off" if self.cell else ", outputs off" if uses_lines(self.cfg) else "")
@@ -914,6 +1003,7 @@ class EphysEngine(StartsUp):
         c = checklist if checklist is not None else Checklist()
         if not self._ending:
             self._ending = True
+            self._over.set()
             self._end_startup()
             c.work(*([("Micromanipulator", self._end_manipulator)] if self.manipulator else []),
                    ("Outputs and recording", self._end_recording), ("Files", self._end_files), ("Board", self._end_board))
@@ -942,10 +1032,8 @@ class EphysEngine(StartsUp):
 
     def _end_files(self, item) -> str:
         done, told = self._before
-        for _ in range(200):  # the core has still to write the last samples
-            if not self._files:
-                break
-            time.sleep(0.1)
+        self._fewer = time.monotonic()  # the core has still to write the last samples: as long as it takes, if they get fewer
+        wait_for(lambda: not self._files or time.monotonic() - self._fewer > self.STUCK_S, 3600)
         self._finish.put(None)
         self._finisher.join(timeout=60)
         if self._finisher.is_alive() or self._files:
@@ -979,14 +1067,12 @@ class EphysEngine(StartsUp):
         try:
             with self._send:
                 try:
-                    self._pipe.send((0, "end", ()))
+                    self._pipe.send((0, "end", (), float("inf")))
                 except (OSError, ValueError):
                     pass
-            if self.PROCESS:
-                in_time = end_process(core, 30)
-            else:
-                core.join(timeout=30)
-                in_time = not core.is_alive()
+            self._heard = time.monotonic()
+            wait_for(lambda: not core.is_alive() or time.monotonic() - self._heard > 30, 3600)  # it tells every second that it still writes
+            in_time = end_process(core, 0) if self.PROCESS else not core.is_alive()
             for _ in range(20):  # its last message is still on the way
                 if self._closed is not None:
                     break
@@ -1020,26 +1106,12 @@ class EphysEngine(StartsUp):
         if number is None:
             problems.append(f"no stack ID: {f['why'] or 'the leader did not answer in time'}")
         s = f["settings"]
-        files = endings(s["file_ending"], bool(self.digital))
+        ending, digital = s["file_ending"], bool(self.digital)
+        files = endings(ending, digital)
+        if f["samples"] is None:  # the process has died
+            f["samples"] = repair(raw / f"{temporary}{files[0]}") if (raw / f"{temporary}{files[0]}").exists() else 0
         protocols = self._protocols_of(f, raw / f"{temporary}{files[0]}") if self.cell else []
-        base = temporary
-        moves = [*((raw, ending) for ending in files), (records, "_events.csv")]
-        if (records / f"{temporary}_estim.csv").exists():
-            moves.append((records, "_estim.csv"))
-        if number is not None:
-            name = f"{self.cfg['file_prefix']}{number}"
-            to = record_folder(records, name)
-            targets = [(raw if folder == raw and ending not in ("_events.csv", "_estim.csv") else to) / f"{name}{ending}" for folder, ending in moves]
-            if any(p.exists() for p in [*targets, to / f"{name}_ephys.json"]):
-                problems.append(f"there are files of {name} already, they were not touched")
-            else:
-                try:
-                    to.mkdir(parents=True, exist_ok=True)
-                    for (folder, ending), target in zip(moves, targets):
-                        savefile.replace(folder / f"{temporary}{ending}", target)
-                    base = name
-                except OSError as error:
-                    problems.append(f"could not be renamed to {name}: {error}")
+        base = self._name(raw, records, temporary, f"{self.cfg['file_prefix']}{number}", files, ending, problems) if number is not None else temporary
         where = record_folder(records, base)
         about = {"stack_id": number, "recorded_as": temporary, "setup": rig_name(self.cfg), "computer": socket.gethostname().lower(),
                  "started": f["started"].isoformat(timespec="milliseconds"), "sample_rate_hz": f["rate"], "samples": f["samples"],
@@ -1051,15 +1123,49 @@ class EphysEngine(StartsUp):
                  "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "command",
                                                 "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "stim", "stimulator",
                                                 "session_info") if k in s}}
+        text = f"{base}_{ending}_ephys.json"
         try:
-            savefile.write_text(where / f"{base}_ephys.json", json.dumps(about, indent=1, ensure_ascii=False))
+            where.mkdir(parents=True, exist_ok=True)
+            savefile.write_text(where / text, json.dumps(about, indent=1, ensure_ascii=False))
         except OSError as error:
-            problems.append(f"the file with the settings could not be written: {error}")
+            problems.append(f"the file with the settings could not be written into {where}, it is beside the raw data: {error}")
+            savefile.write_text(raw / text, json.dumps(about, indent=1, ensure_ascii=False))
         self.recordings.append({"base": base, "started": f["started"].strftime("%Y-%m-%d %H:%M:%S"), "seconds": f["samples"] / f["rate"],
                                 "stack_id": number, "status": "Problem" if problems else "Saved", "problems": list(problems),
                                 "folder": str(raw)})
         self._msg(f"{base}: {f['samples'] / f['rate']:.1f} s saved" + "".join(f"; {p}" for p in problems) + ".",
                   "ERROR" if problems else "INFO")
+
+    def _name(self, raw: Path, records: Path, temporary: str, name: str, files: list[str], ending: str, problems: list[str]) -> str:
+        """All files of a recording get its stack ID. Returns the name that the raw data have then. They come first, and what fails with the others does
+        not keep them from it."""
+        to, details = record_folder(records, name), [f"_{ending}_{k}.csv" for k in ("events", "estim")]
+        if any(p.exists() for p in [*(raw / f"{name}{e}" for e in files), *(f / f"{name}{e}" for f in (raw, to) for e in (*details, f"_{ending}_ephys.json"))]):
+            problems.append(f"there are files of {name}_{ending} already, they were not touched")
+            return temporary
+        done = []
+        try:
+            for e in files:
+                if (raw / f"{temporary}{e}").exists():
+                    savefile.replace(raw / f"{temporary}{e}", raw / f"{name}{e}")
+                    done.append(e)
+        except OSError as error:
+            problems.append(f"could not be renamed to {name}: {error}")
+            for e in done:  # all or none
+                try:
+                    savefile.replace(raw / f"{name}{e}", raw / f"{temporary}{e}")
+                except OSError:
+                    pass
+            return temporary
+        for folder, target in ((raw, raw), (records, to)):
+            for e in details:
+                try:
+                    if (folder / f"{temporary}{e}").exists():
+                        target.mkdir(parents=True, exist_ok=True)
+                        savefile.replace(folder / f"{temporary}{e}", target / f"{name}{e}")
+                except OSError as error:
+                    problems.append(f"{temporary}{e} could not be renamed to {name}{e}: {error}")
+        return name
 
     def _amplifier_of(self, f) -> list[dict]:
         """What the amplifier told, and from which sample of the file on it counts."""

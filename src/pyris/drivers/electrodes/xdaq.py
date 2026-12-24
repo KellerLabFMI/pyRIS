@@ -7,7 +7,8 @@ electrode without the filters, with coarse steps, to see what stimulation does t
   unfiltered      19.23 mV for 1
   analog inputs   0.3125 mV for 1
 
-Headstages that only record (chips RHD2000) are not found: the XDAQ is opened in the mode of the others, and has only one mode at a time.
+Headstages that only record (chips RHD2000) are not found: the XDAQ is opened in the mode of the others, and has only one mode at a time. An XDAQ CORE2
+has one headstage port in this mode, port 1, and digital inputs 1 and 3 to 8 (docs.kontex.io/XDAQ/CORE2, 2026-12-24).
 
 The filter that takes out slow signals after the numbers are made (dsp_hz) is set here, because pyxdaq has no function for it and leaves it at 1.2 Hz.
 Stimulation: load() writes the registers of the stimulator (../stim_sequencer.py) and the currents into the headstage, switch() turns the triggers. pyxdaq's
@@ -43,6 +44,7 @@ UNITS = {"amp": "uV", "dc": "mV", "adc": "V"}
 NO_DATA_S = 3.0
 LIST = 128  # commands: createCommandListRegisterConfig of pyxdaq
 READ_NEGATIVE, READ_POSITIVE = 85, 101  # where in it the currents of the electrodes are read back
+TRIGGERS = 8  # that a program can switch
 END_S = 0.005  # for the last command to the headstage, that ends the current
 
 
@@ -50,6 +52,7 @@ class Xdaq(CountedBoard):
     driver, title = "xdaq", "XDAQ"
     digital, can_measure, can_stimulate = 16, True, True
     stream = "XDAQ"
+    opens_s = 300  # the maker: "can take a few minutes", if it was used last with headstages that only record
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
@@ -71,6 +74,7 @@ class Xdaq(CountedBoard):
             self.xdaq = get_XDAQ(rhs=True)  # opens it, finds the headstages, calibrates
         except IndexError as error:
             raise RuntimeError("No XDAQ is connected, or another program uses it.") from error
+        self._triggers_off()  # a program that was killed during a train has left them on
         self._rate = rates[self.rate]
         self._find()
         self._filters()
@@ -149,11 +153,17 @@ class Xdaq(CountedBoard):
     # ------------------------------------------------------------------ samples
     def start(self) -> None:
         self._blocks = blocks = queue.SimpleQueue()
+        self._triggers_off()
         self.xdaq.flush()
         size = self.block * self.xdaq.sample_size_in_bytes()
-        self._receiving = self.xdaq.start_receiving_samples([lambda s: blocks.put(s)], on_error=blocks.put, chunk_size=size)
-        self._receiving.__enter__()
-        self.xdaq.start(continuous=True)
+        receiving = self.xdaq.start_receiving_samples([lambda s: blocks.put(s)], on_error=blocks.put, chunk_size=size)
+        receiving.__enter__()
+        self._receiving = receiving
+        try:
+            self.xdaq.start(continuous=True)
+        except Exception:
+            self.stop()
+            raise
         self.begin(first=None)
 
     def read(self) -> np.ndarray:
@@ -191,6 +201,7 @@ class Xdaq(CountedBoard):
 
     def load(self, programs) -> None:
         from pyxdaq.constants import StimRegister
+        self._triggers_off()
         write = self.xdaq.stim.program_reg
         for _, chip, electrode in sum(self._sites, []):
             for r, value in OFF.items():
@@ -250,10 +261,13 @@ class Xdaq(CountedBoard):
     def switch(self, site, on) -> None:
         self.xdaq.stim.trigger(site, on)
 
-    def halt(self) -> None:
-        for k in range(len(self._sites)):
+    def _triggers_off(self) -> None:
+        for k in range(TRIGGERS):
             self.xdaq.stim.trigger(k, False)
         self.xdaq.resetSequencers()
+
+    def halt(self) -> None:
+        self._triggers_off()
 
     # ------------------------------------------------------------------ end
     def stop(self) -> None:

@@ -95,10 +95,9 @@ class EphysTraces(QtCore.QObject):
 
     def stim_rows(self, rec) -> list:
         """The pulses that the ePhys program gave, by the clock of the images. Raises like rows_of_files."""
-        places = dict.fromkeys(f for one in self._entered() for f in (one, record_folder(one, rec.base)) if f not in (rec.folder, rec.records))
-        stretch = self.sources[0].stretch if self.sources else 1.0
-        return [r._replace(on=r.on * stretch, off=r.off * stretch)
-                for f in places for r in rows_of_files((f,), rec.base, self.page.engine.stim.modules)]
+        places = dict.fromkeys(f for one in (*self._entered(), rec.folder, rec.records) for f in (one, record_folder(one, rec.base)))
+        return [r._replace(on=r.on * s.stretch, off=r.off * s.stretch)
+                for s in self.sources for r in rows_of_files(places, f"{rec.base}_{s.kind}", self.page.engine.stim.modules)]
 
     # ------------------------------------------------------------------ what the user does
     def _switched(self, key: str, on: bool) -> None:

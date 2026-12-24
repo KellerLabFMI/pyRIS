@@ -22,6 +22,7 @@ messages (kind, content):
     given, cut      pulses that began (Given); of which modules and signals the last one ended early, and at which sample
     now             what the window shows, ten times per second
     done            answer to a command that waits for one: (number, value, error)
+    closing         bytes that still wait for the disk, a few times per second while it does not listen
 """
 
 from __future__ import annotations
@@ -29,9 +30,12 @@ from __future__ import annotations
 import csv
 import dataclasses
 import datetime
+import io
 import queue
+import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 from typing import NamedTuple
 
@@ -43,14 +47,22 @@ from ..stim.control import HEAD
 from . import detectors
 from .electrical import Failed, Runner
 from .loop import Loop, command_volts, used_channels
-from .oefile import StreamWriter
+from .oefile import GrowingFile, StreamWriter
 from .protocol import samples, seal_result, to_volts
-from .settings import COMMAND, TTL, electrodes, kind, reference, uses_lines
+from .settings import COMMAND, TTL, electrodes, input_of, kind, reference, uses_lines
 from .sync import RandomPulses
 
 FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording, as in the auxiliary recorder
 TELL_S = 0.1
-QUEUE_S = 30.0  # what may wait for the disk
+QUEUE_BYTES = 1e9  # what may wait in memory for the disk: 7 minutes of 32 electrodes and 8 inputs at 30 kHz
+SLOW_S = 5.0  # so much waiting is told
+AGAIN_S = 0.5  # a write that failed is tried again after this
+GIVE_UP_S = 60.0  # when the program is closed, a disk that takes nothing for so long is given up
+STILL_S = 5.0  # a call that has not come back for so long is told
+# What starts something is not done when it comes too late: nobody expects it any more. What ends it, if it was already on the way.
+LATE = {"listen": ("stop",), "load": ("abort", "it was ready too late"), "arm": ("abort", "it was ready too late"), "record": ("record", False),
+        "seal": ("seal", None, ""), "protocol": ("protocol", None, "", None), "give": (), "impedances": ()}
+FLAT_S = 0.5  # a headstage whose electrodes all stay at the same number for so long gives no signal
 EVENTS_HEAD = "sample,time_s,kind,name,value,unit\n"
 GIVEN_HEAD = (*HEAD, "current_ua")  # of _estim.csv
 RULES = "Closed loop"  # instead of the module
@@ -67,16 +79,78 @@ class Given(NamedTuple):
     volts: float | None = None
     ua: float | None = None
 ENDED = "the recording ended"
+DISK = "the disk does not keep up with writing"
 MAY_GO_ON = "The stimulator may still give current: switch the XDAQ off."
 
 
+class _Lines:
+    """A text file beside the raw data (events, pulses). It never holds up the raw data: what cannot be written now waits for the next lines, and at
+    the end goes into a file beside the raw data."""
+
+    def __init__(self, path: Path, spare: Path, head: str):
+        self.path, self.spare, self._head, self._file, self._waits = path, spare, head, None, [head]
+        self.write("")
+
+    def write(self, text: str) -> None:
+        self._waits.append(text)
+        try:
+            self._flush()
+        except OSError:
+            pass
+
+    def _flush(self) -> None:
+        if self._file is None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._file = GrowingFile(self.path)
+        self._file.append("".join(self._waits).encode())
+        self._waits = []
+
+    def close(self) -> str:
+        """What is wrong with it, or an empty text."""
+        try:
+            self._flush()
+            self._file.close()
+            return ""
+        except OSError as error:
+            rest = "".join(self._waits)
+            self.spare.write_text(rest if rest.startswith(self._head) else self._head + rest, encoding="utf-8", newline="\n")
+            return f"{self.path.name} could not be written ({error}), the rest of it is beside the raw data"
+
+
+class _Recording:
+    """The files of one recording, while they are written."""
+
+    def __init__(self, base, details, rate, channels, first, about):
+        self.base, self.details, self.first, self.rate = Path(base), Path(details), first, rate
+        self.how = about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"], about["rise"]
+        self.stream: StreamWriter | None = None
+        self.failed, self.missing = "", 0
+        self.events = self._lines("events", EVENTS_HEAD)
+        self.given: _Lines | None = None
+
+    def _lines(self, what, head) -> _Lines:
+        name = f"{self.base.name}_{self.how[0]}_{what}.csv"
+        return _Lines(self.details / name, self.base.with_name(name), head)
+
+    def data(self, block) -> None:
+        if self.stream is None:
+            self.base.parent.mkdir(parents=True, exist_ok=True)
+            self.stream = StreamWriter(self.base, *self.how)
+        if self.stream.lines:  # the last column
+            self.stream.write(block[:, :-1], block[:, -1].view(np.uint16))
+        else:
+            self.stream.write(block)
+
+
 class Writer:
-    """Writes in a thread of its own, so that a slow disk does not stop the reading."""
+    """Writes in a thread of its own, so that a slow disk does not stop the reading. While the disk is full or its server is gone, the raw data wait in
+    memory, in order, and are written once it is possible again."""
 
     def __init__(self, tell):
         self.tell, self.bytes = tell, 0
         self.queue: queue.Queue = queue.Queue()
-        self._files: dict = {}
+        self._files: dict[int, _Recording] = {}
+        self._closing = threading.Event()
         self._thread = threading.Thread(target=self._run, name="write", daemon=True)
         self._thread.start()
 
@@ -89,72 +163,85 @@ class Writer:
             what, number, data, size = item
             try:
                 getattr(self, f"_{what}")(number, *data)
-            except Exception as error:
-                f = self._files.get(number)
-                if f is None or not f["failed"]:
-                    self.tell("log", (f"A recording cannot be written, data are being lost: {error}", "ERROR"))
-                if f is not None:
-                    f["failed"] = f["failed"] or f"writing failed: {error}"
+            except Exception as error:  # what is not the raw data
+                self.tell("log", (f"The files of a recording are not complete: {error or type(error).__name__}", "ERROR"))
             self.bytes -= size
 
-    def _open(self, number, base, events, rate, channels, first, about):
-        f = self._files[number] = {"stream": None, "events": None, "given": None, "failed": "", "first": first, "rate": rate, "missing": 0}
-        f["given_path"] = Path(events).with_name(f"{Path(base).name}_estim.csv")
-        f["stream"] = StreamWriter(base, about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"], about["rise"])
-        Path(events).parent.mkdir(parents=True, exist_ok=True)
-        f["events"] = open(events, "x", encoding="utf-8", newline="\n")
-        f["events"].write(EVENTS_HEAD)
+    def _open(self, number, *how):
+        self._files[number] = _Recording(*how)
 
     def _data(self, number, block):
-        f = self._files[number]
-        if f["failed"]:
-            f["missing"] += len(block)
-            return
-        try:
-            if f["stream"].lines:  # the last column
-                f["stream"].write(block[:, :-1], block[:, -1].view(np.uint16))
-            else:
-                f["stream"].write(block)
-        except Exception:
-            f["missing"] += len(block)
-            raise
+        f, told = self._files[number], False
+        while not f.failed:
+            try:
+                f.data(block)
+                if told:
+                    self.tell("log", ("The raw data are being written again, nothing was lost.", "WARN"))
+                return
+            except FileExistsError as error:
+                f.failed = f"writing failed: {error}"
+            except OSError as error:
+                if not told:
+                    told, since = True, time.monotonic()
+                    self.tell("log", (f"The raw data cannot be written now: {error}. They wait in memory until {f.base.parent} can be written again.", "ERROR"))
+                if self._closing.wait(AGAIN_S):
+                    since = max(since, self._closed)
+                    if time.monotonic() - since > GIVE_UP_S:
+                        f.failed = f"writing failed: {error}"
+                    time.sleep(AGAIN_S)
+            except Exception as error:
+                f.failed = f"writing failed: {error or type(error).__name__}"
+            if f.failed:
+                self.tell("log", (f"A recording cannot be written, data are being lost: {f.failed}", "ERROR"))
+        f.missing += len(block)
 
     def _rows(self, number, rows):
         f = self._files[number]
-        if f["events"] is not None:
-            for kind, name, sample, value, unit in rows:
-                name = '"' + str(name).replace('"', '""') + '"'
-                value = f"{int(value) - f['first']}" if kind == "rule" else f"{value:.6g}"  # of a rule: the sample of its event
-                f["events"].write(f"{sample - f['first']},{sample / f['rate']:.6f},{kind},{name},{value},{unit}\n")
-            f["events"].flush()
+        out = []
+        for kind, name, sample, value, unit in rows:
+            name = '"' + str(name).replace('"', '""') + '"'
+            value = f"{int(value) - f.first}" if kind == "rule" else f"{value:.6g}"  # of a rule: the sample of its event
+            out.append(f"{sample - f.first},{sample / f.rate:.6f},{kind},{name},{value},{unit}\n")
+        f.events.write("".join(out))
 
     def _given(self, number, rows, rise):
         """All pulses, as in the files of the other modules of the Stim page: engine/stim/control.py. rows: (number of the pulse, Given)"""
         f = self._files[number]
-        if f["given"] is None:
-            f["given"] = open(f["given_path"], "x", encoding="utf-8", newline="")
-            csv.writer(f["given"]).writerow(GIVEN_HEAD)
-        rate = f["rate"]
-        csv.writer(f["given"]).writerows(
-            [g.module, g.signal, g.line, k, f"{(g.on - rise) / rate:.6f}", f"{(g.off - rise) / rate:.6f}", g.on - rise, g.off - rise, g.shape,
+        out = io.StringIO()
+        if f.given is None:
+            csv.writer(out).writerow(GIVEN_HEAD)
+            f.given = f._lines("estim", out.getvalue())
+            out = io.StringIO()
+        csv.writer(out).writerows(
+            [g.module, g.signal, g.line, k, f"{(g.on - rise) / f.rate:.6f}", f"{(g.off - rise) / f.rate:.6f}", g.on - rise, g.off - rise, g.shape,
              *("" if v is None else v for v in (g.volts, g.ua))] for k, g in rows)
+        f.given.write(out.getvalue())
 
     def _end(self, number, about):
         f = self._files.pop(number)
-        about["samples"], about["missing"] = f["stream"].samples if f["stream"] else 0, f["missing"]
-        for part in ("stream", "events", "given"):
-            if f[part] is not None:
-                try:
-                    f[part].close(*([about["fall"]] if part == "stream" else []))
-                except OSError as error:
-                    f["failed"] = f["failed"] or f"the file could not be completed: {error}"
-        if f["failed"]:
-            about["problems"].append(f["failed"])
+        about["samples"], about["missing"] = f.stream.samples if f.stream else 0, f.missing
+        problems = [f.failed] if f.failed else []
+        if f.stream is not None:
+            try:
+                f.stream.close(about["fall"])
+            except OSError as error:
+                problems.append(f"a file could not be completed: {error}")
+        for lines in (f.events, f.given):
+            try:
+                problems += [words] if lines is not None and (words := lines.close()) else []
+            except OSError as error:
+                problems.append(f"{lines.path.name} could not be written: {error}")
+        about["problems"] += problems
         self.tell("ended", (number, about))
 
     def close(self):
+        """Waits for the disk as long as it takes something."""
+        self._closed = time.monotonic()
+        self._closing.set()
         self.queue.put(None)
-        self._thread.join(timeout=60)
+        while self._thread.is_alive():
+            self._thread.join(timeout=1.0)
+            self.tell("closing", self.bytes)
 
 
 class Core:
@@ -186,6 +273,7 @@ class Core:
 
     # ------------------------------------------------------------------ commands
     def open(self) -> str:
+        import scipy.signal  # noqa: F401  loaded now, because on a busy computer that takes seconds, and Listen should not wait for it
         self.device, label, _ = drivers.connect(self.cfg, kind(self.cfg))
         if self.cell:
             self.out = self.device
@@ -251,11 +339,24 @@ class Core:
             except Exception as error:
                 self.tell("log", (f"{error}. {MAY_GO_ON}", "ERROR"))
 
-    def listen(self) -> dict:
-        """Start. Returns what the engine needs to read the ring."""
+    def listen(self, armed: bool = False) -> dict:
+        """Start. Returns what the engine needs to read the ring. armed: as the window shows it; what is armed here beyond that gives nothing."""
+        self.names = [c["name"] for c in self.cfg["channels"]]
+        if not armed:
+            self._sites = []
+        try:
+            self.device.start()
+            return self._listen()
+        except Exception:  # not half started: the next try begins from the start
+            for board in self._boards():
+                try:
+                    board.stop()
+                except Exception:
+                    pass
+            raise
+
+    def _listen(self) -> dict:
         cfg = self.cfg
-        self.names = [c["name"] for c in cfg["channels"]]
-        self.device.start()
         self.rate, self._lost = self.device.rate, 0
         self._inputs, self._parts = [c["input"] for c in cfg["channels"]], {}
         self._order = self._factor = self.per_bit = None
@@ -269,6 +370,12 @@ class Core:
         self.pos, self._wanted, self._starts, self._high = 0, False, None, False
         self._seal = self._protocol = self._runner = None
         self._pulses, self._planned, self._begun, self._count, self._fell = [], [], [], {}, 0
+        self._blind = self._slow = False  # the line of the start trigger cannot be read any more; the disk is behind
+        self._flat = {}  # headstage: [its columns, since how many samples all of them stay at one number]
+        for k, c in enumerate([] if self.cell else cfg["channels"]):
+            what, headstage, _ = input_of(c)
+            if what == "amp":
+                self._flat.setdefault(headstage, [[], 0])[0].append(k)
         if self.ring is not None:
             self.ring[1][0] = 0
         self._build()
@@ -514,12 +621,22 @@ class Core:
             self._leader = told
             self.tell("leader", told)
         if self._sync is not None and (high := self._sync.due(time.monotonic())) is not None:
-            self.out.sync(high)
+            try:
+                self.out.sync(high)
+            except Exception as error:  # the samples come all the same
+                self._sync = None
+                self._trouble(f"the sync pulse cannot be given any more: {error}")
+        self._look_for_signal(block)
         level = self._level(everything, n)
         self._high = bool(level[-1])
         self._fell = None if self._high else start if self._fell is None else self._fell
         if self._seal is not None:
-            self._feed_seal(block, start)
+            try:
+                self._feed_seal(block, start)
+            except Exception as error:
+                self._seal = None
+                self.hold()
+                self.tell("log", (f"The seal test ended: {error}", "ERROR"))
         if self._protocol is not None and self.pos >= self._protocol["end"]:
             self._protocol = None
         self._record(everything, level)
@@ -542,6 +659,26 @@ class Core:
         if now - self._told >= TELL_S:
             self._told = now
             self.tell("now", self._now())
+
+    def _trouble(self, words: str) -> None:
+        """What is wrong, for the user and for the recordings that run. They go on."""
+        for part in self._parts:
+            if words not in part.problems:
+                part.problems.append(words)
+        self.tell("log", (f"{words[0].upper()}{words[1:]}.", "ERROR"))
+
+    def _look_for_signal(self, block) -> None:
+        """A headstage whose cable is out goes on as a row of equal numbers. A real one has some noise at each electrode."""
+        for headstage, f in self._flat.items():
+            columns, since = f
+            if len(block) > 1 and (block[:, columns[0]] == block[0, columns[0]]).all() and (block[:, columns] == block[0, columns]).all():
+                f[1] = since + len(block)
+                if since < FLAT_S * self.rate <= f[1]:
+                    self._trouble(f"headstage {headstage} gives no signal, all its electrodes stay at one number: is its cable in, are the electrodes connected")
+            elif since:
+                f[1] = 0
+                if since >= FLAT_S * self.rate:
+                    self.tell("log", (f"Headstage {headstage} gives a signal again, after {since / self.rate:.1f} s.", "WARN"))
 
     def _stimulate(self, start: int) -> None:
         """Compare what the stimulator did with what was planned, and switch its triggers."""
@@ -584,7 +721,14 @@ class Core:
         if self._ttl:
             return (block[:, -1].view(np.uint16) >> (self._ttl - 1) & 1).astype(bool)
         if self._trigger is None:
-            return np.full(n, self.out.start_in())
+            if not self._blind:
+                try:
+                    return np.full(n, self.out.start_in())
+                except Exception as error:
+                    self._blind = True
+                    self._trouble(f"the start trigger cannot be read any more: {error}. " + (
+                        "The recording goes on until Stop is pressed" if self._high else "Nothing is recorded until Stop and Listen are pressed"))
+            return np.full(n, self._high)
         return block[:, self._trigger] * self.per_bit[self._trigger] > float(self.cfg["trigger"]["threshold"])
 
     def _look(self, block, start) -> list[tuple]:
@@ -594,8 +738,14 @@ class Core:
             mean = (block[:, self._reference] @ self.per_bit[self._reference]) / len(self._reference)
             x = {c: v - mean if c in self._referred else v for c, v in x.items()}
         rows, levels = [], None
-        for _, (name, kind, columns), d in self._detectors:
-            found = d.feed(np.stack([x[c] for c in columns], axis=1), start)
+        for detector in list(self._detectors):
+            _, (name, kind, columns), d = detector
+            try:
+                found = d.feed(np.stack([x[c] for c in columns], axis=1), start)
+            except Exception as error:  # the recording does not depend on it
+                self._detectors.remove(detector)
+                self._trouble(f"{name} finds nothing any more: {type(error).__name__} {error}")
+                continue
             for k, (sample, value) in enumerate(found):
                 unit = d.found[k][2] if kind == "spikes" else 0
                 self.counts[name] += 1
@@ -647,8 +797,11 @@ class Core:
         r = self.cfg["recorder"]
         self._cut.pre, self._cut.post = (round(float(r[k]) * self.rate) for k in ("pre_s", "post_s"))
         waiting = self.writer.bytes
-        if waiting > QUEUE_S * self.rate * block.shape[1] * 2:
-            raise RuntimeError("the disk does not keep up with writing")
+        if waiting > QUEUE_BYTES:
+            raise RuntimeError(DISK)
+        if (slow := waiting > SLOW_S * self.rate * block.shape[1] * 2) != self._slow:
+            self._slow = slow
+            self.tell("log", ("The disk is slower than the data: they wait in memory." if slow else "The disk has caught up, no data wait any more.", "WARN"))
         for what, part, *data in self._cut.feed(block, level):
             if what == "start":
                 self._begin(part)
@@ -687,9 +840,9 @@ class Core:
         base = f"ephys_{started:%Y%m%d_%H%M%S}_{number}"
         channels = [{**c, "per_bit": k} for c, k in zip(self.cfg["channels"], self.per_bit)]
         d = self.device
-        self.writer.put("open", number, Path(self.cfg["_folder"]) / base, Path(self.cfg["_records"]) / f"{base}_events.csv",
-                        self.rate, channels, part.first, {"ending": self.cfg["file_ending"], "source": d.source or d.label,
-                                                          "stream": d.stream or self.cfg["file_ending"], "digital": d.digital, "rise": part.rise})
+        ending = self.cfg["file_ending"]
+        self.writer.put("open", number, Path(self.cfg["_folder"]) / base, Path(self.cfg["_records"]), self.rate, channels, part.first,
+                        {"ending": ending, "source": d.source or d.label, "stream": d.stream or ending, "digital": d.digital, "rise": part.rise})
         part.problems = problems
         if self._loop is not None:
             self._loop.new_recording()
@@ -784,8 +937,39 @@ class Core:
         return list(dict.fromkeys(b for b in (self.out, self.device) if b is not None))
 
 
+def _do(core: Core, name: str, args: tuple, until: float):
+    """A command of the engine, which waits for the answer until then (time.monotonic(), one clock for all programs of the computer)."""
+    starts = name in LATE and not (name in ("record", "seal", "protocol") and (args[0] is None or args[0] is False))
+    if starts and time.monotonic() > until:
+        raise RuntimeError("the command came too late, it was not done")
+    value = getattr(core, name)(*args)
+    if starts and time.monotonic() > until:
+        if LATE[name]:
+            getattr(core, LATE[name][0])(*LATE[name][1:])
+        core.tell("log", (f"The board needed too long for a command ({name}), so it was ended again." if LATE[name] else
+                          f"The board needed too long for a command ({name}).", "WARN"))
+    return value
+
+
+def _watch(alive: list, over: threading.Event, tell) -> None:
+    """Tells where the reading stands still. alive: [when it was last known to go on, or None while it may take long;
+    its thread]"""
+    told = False
+    while not over.wait(STILL_S / 5):
+        still = 0.0 if alive[0] is None else time.monotonic() - alive[0]
+        if still > STILL_S and not told:
+            told = True
+            stack = traceback.extract_stack(sys._current_frames().get(alive[1]))
+            where = [f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in stack[-3:]]
+            tell("log", (f"The program that reads the board stands still for {still:.0f} s: {', '.join(where)}.", "WARN"))
+        elif still < STILL_S / 5 and told:
+            told = False
+            tell("log", ("The program that reads the board goes on.", "INFO"))
+
+
 def run(cfg: dict, pipe, ring=None, gone=lambda: False) -> None:
-    """The loop of the process. Commands: (number, name of a method of Core, arguments); 0: nobody waits for the answer."""
+    """The loop of the process. Commands: (number, name of a method of Core, arguments, until when the answer is waited for); 0: nobody waits for
+    the answer."""
     out: queue.SimpleQueue = queue.SimpleQueue()
 
     def send():  # the window may be slow to fetch the messages
@@ -797,6 +981,8 @@ def run(cfg: dict, pipe, ring=None, gone=lambda: False) -> None:
     sender = threading.Thread(target=send, name="tell", daemon=True)
     sender.start()
     core = Core(cfg, lambda kind, content=None: out.put((kind, content)), ring)
+    alive, over = [None, threading.get_ident()], threading.Event()
+    threading.Thread(target=_watch, args=(alive, over, core.tell), name="watch the reading", daemon=True).start()
     try:
         try:
             label = core.open()
@@ -805,20 +991,24 @@ def run(cfg: dict, pipe, ring=None, gone=lambda: False) -> None:
         except Exception as error:
             core.tell("failed", str(error) or type(error).__name__)
         while True:
+            if not core.listening and core.writer.bytes:
+                core.tell("closing", core.writer.bytes)
             while pipe.poll(0 if core.listening else 0.2):
-                number, name, args = pipe.recv()
+                number, name, args, until = pipe.recv()
                 if name == "end":
                     return
+                alive[0] = None if name == "impedances" else time.monotonic()
                 try:
                     if core.device is None:
                         raise RuntimeError("The board is not connected.")
-                    value, error = getattr(core, name)(*args), ""
+                    value, error = _do(core, name, args, until), ""
                 except Exception as problem:
                     value, error = None, str(problem) or type(problem).__name__
                 if number:
                     core.tell("done", (number, value, error))
                 elif error:
                     core.tell("log", (error, "ERROR"))
+            alive[0] = time.monotonic()
             if core.listening:
                 try:
                     core.step()
@@ -829,6 +1019,7 @@ def run(cfg: dict, pipe, ring=None, gone=lambda: False) -> None:
     except (EOFError, OSError):  # the program is gone: outputs off, files closed
         pass
     finally:
+        over.set()
         try:
             core.close()
             core.tell("closed", "")

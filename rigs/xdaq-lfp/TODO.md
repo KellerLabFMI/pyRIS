@@ -7,10 +7,11 @@ package pyxdaq against an imitation of the device.
 
 - [ ] On which rig it is used first, and its PC: it needs Thunderbolt 3 or USB4, Windows, and the maker's driver. Its Windows name goes into
       `rig.computers` in the lab's private settings
-- [ ] Which HDMI port the headstage is on (`channels`: 1-7 is electrode 7 at port 1)
+- [ ] The headstage goes to HDMI port 1: an XDAQ CORE2 stimulates only there (`channels`: 1-7 is electrode 7 at port 1). Only the HDMI cables of KonteX
+- [ ] A CORE2 with 16 channels for stimulation (R512-SR16) serves one headstage of 16 electrodes. While it can stimulate it has no other headstages
 - [ ] Which electrode of the array is at which input of the headstage: names and order of `channels`
 - [ ] Where the ground and the reference of the headstage go
-- [ ] Digital input for "pyRIS start trigger in" (`trigger.channel`): voltage that it takes
+- [ ] Digital input for "pyRIS start trigger in" (`trigger.channel`): voltage that it takes. The maker lists 1 and 3 to 8 as inputs, so not 2
 - [ ] `current_stack_id_file` in the lab's private settings: the same path as for the other programs of the rig
 
 - [ ] The micromanipulator of the electrodes: is it a Luigs & Neumann with SM-5, as in the lab's protocol for patch clamp? Then as in
@@ -30,14 +31,16 @@ two limits are entered, nothing is given.
 - [ ] *Measure* with 1 MΩ, then 20 µA: refused, because it needs about 20 V. Measured with 10 kΩ and then changed to 1 MΩ: the message that the
       voltage did not suffice. 10 kΩ throughout: no message
 - [ ] *Stop stimulation* during a train, *Stop*, the end of the recording: no current any more
-- [ ] The two processes of pyRIS ended in the Task Manager during a train, one after the other: when does the current end?
+- [ ] The two processes of pyRIS ended in the Task Manager during a train, one after the other: when does the current end? Then start pyRIS and press Listen:
+      no current
 - [ ] The cable pulled out during a train: does it go on? If so, a note on the device: switch it off
 - [ ] How long an electrode beside the one with the current cannot record after a pulse
 - [ ] The time that is left after the pulses for the charge (`stimulator.recovery_ms`): is the electrode at 0 V after a train of half an hour?
 
 **To check with the real device, first without a mouse**
 
-- [ ] `uv sync --extra xdaq` on that PC, and `xdaq-diagnosis` of the maker finds the device and the headstage
+- [ ] `uv sync --extra xdaq` on that PC, and `xdaq-diagnosis` of the maker finds the device and the headstage. A device that shows "0-0-0" needs the maker's
+      Firmware Updater first. The first start in the mode for stimulation can take minutes, because the device loads another program: pyRIS waits 5
 - [ ] A sine from a generator at one electrode: right electrode, right size, at 1, 10, 100, 1000 and 5000 Hz
 - [ ] Impedances of known resistors
 - [ ] A recording of an hour: no message about samples that were left out

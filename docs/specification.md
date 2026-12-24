@@ -1148,10 +1148,15 @@ choices made for that.
   loop. The window gets the samples through shared memory and everything else as messages. If the process ends unexpectedly, that is told,
   with the warning that the command output may still have its last value, and Connect starts it again. If the program itself is gone,
   the process switches the outputs off and closes the files.
-- **Order in one round** (`patch.block_ms`, 5 ms): read, detect, answer; then display, seal test, cutting and the disk, which has a thread and 30 s of
-  room. If the disk cannot keep up, listening ends with a message; nothing is left out silently.
+- **Order in one round** (`patch.block_ms`, 5 ms): read, detect, answer; then display, seal test, cutting and the disk, which has a thread and 1 GB of
+  room. A write that fails is tried again every 0.5 s, from the first byte that is not in the file. If the room is used up, listening ends with a message;
+  nothing is left out silently.
+- **Raw data first** (issue #158): events, pulses and details are files of their own (`core._Lines`), and an error in a detector, the seal test or the sync
+  pulse switches off that part only. Files that a dead process has left are completed (`oefile.repair`).
+- **Commands** have a time until which the window waits. What starts something (`core.LATE`) is not done later, or ended again if it was on the way, so that
+  no current and no recording begins that nobody expects. `_watch` says in the log where a call to a board stands still for 5 s.
 - **One clock:** inputs and command run on the sample clock of the inputs. The start of a waveform is given by software, so the program knows it to
-  some milliseconds only. Its true sample is found afterwards in the recorded command (`protocol.locate`) and written to `_ephys.json`. That needs the
+  some milliseconds only. Its true sample is found afterwards in the recorded command (`protocol.locate`) and written to `_patch_ephys.json`. That needs the
   command as an input channel: `_ao0_vs_aognd`, a channel inside the board, or a cable.
 - **Pulses** come from counters, prepared beforehand. So each output belongs to one rule that is on.
 - **Cutting and stack IDs** are those of the auxiliary recorder (`splitter.py`, `follower.py`). Started here, the Record button takes the place of the trigger channel.
@@ -1216,6 +1221,8 @@ between, pulses), train on and off, number of trains, start.
   the plan, and switches the triggers. Anything else than planned: all triggers off, sequencers reset, nothing armed, the recording goes on.
 - **The end:** triggers off and sequencers reset while the headstage still gets the commands of the stimulator, then sampling stops. In the other
   order the headstage could keep its last state.
+- **Triggers left on:** the maker's package clears the stimulator when it opens a device, but not its eight manual triggers. After a program that was killed
+  they would start a current with the next start. So they are switched off when the device is opened, before each start and at each end.
 - **The program dies:** `core.py` ends by itself when the window's process is gone, and with it the current. If `core.py` dies while something is
   armed, the engine opens the board again, which loads its FPGA anew.
 - **That the FPGA of KonteX does what Intan's does** is not known, only that the registers are the same. To check: `rigs/xdaq-lfp/TODO.md`.

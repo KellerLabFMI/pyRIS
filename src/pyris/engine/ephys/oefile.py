@@ -5,11 +5,14 @@
   <name>_EEG.oebin  JSON: sample rate, and name, bit_volts and unit of each channel; keys as Open Ephys writes them
   <name>_DIs.npy, <name>_DIt.npy   changes of the digital inputs: +line or -line (from 1), and when, in s
 
-Other recordings have another ending than EEG. Only pyRIS writes "start_trigger" into the .oebin file: the samples of the .dat file at which the start
+Other recordings have another ending than EEG, also in the names of the digital inputs (<name>_LFP_DIs.npy), so that several boards can record under one
+stack ID. Only pyRIS writes "start_trigger" into the .oebin file: the samples of the .dat file at which the start
 trigger went high, and low again (null if it did not).
 
 Every block goes to Windows at once, so all but the last moment is there if the program ends unexpectedly. The number of samples in the
-head of the .npy file is then too small; the .dat file has them all.
+head of the .npy file is then too small; the .dat file has them all, and repair() sets it right.
+
+A block that could not be written (disk full, server gone) leaves the files as they were, so that it can be written again.
 """
 
 from __future__ import annotations
@@ -26,41 +29,85 @@ GUI_VERSION = "0.6.7"  # whose layout this is
 HEAD = 128  # bytes, the same for every length
 
 
-class GrowingNpy:
+class GrowingFile:
+    """A file that only gets longer. An append that failed counts as not done: the next one begins at the same place, also when the file had to be
+    opened again for it."""
+
+    def __init__(self, path):
+        self.path, self.size = Path(path), 0
+        self._file = open(self.path, "xb", buffering=0)  # never over an older file
+
+    def append(self, data) -> None:
+        data = memoryview(data).cast("B")
+        self._put(self.size, data)
+        self.size += len(data)
+
+    def _put(self, at: int, data) -> None:
+        try:
+            if self._file is None:
+                self._file = open(self.path, "r+b", buffering=0)
+            self._file.seek(at)
+            done = 0
+            while done < len(data):
+                if not (n := self._file.write(data[done:])):
+                    raise OSError(f"{self.path.name}: the disk takes no more")
+                done += n
+        except OSError:
+            self._drop()  # after a server was gone the handle is of no use any more
+            raise
+
+    def _drop(self) -> None:
+        file, self._file = self._file, None
+        if file is not None:
+            try:
+                file.close()
+            except OSError:
+                pass
+
+    def close(self) -> None:
+        if self._file is None:
+            self._file = open(self.path, "r+b", buffering=0)
+        try:
+            self._file.truncate(self.size)  # what an append that failed has left
+            os.fsync(self._file.fileno())
+        finally:
+            self._drop()
+
+
+class GrowingNpy(GrowingFile):
     """A one-dimensional .npy file that gets longer."""
 
     def __init__(self, path, dtype):
-        self.path, self.dtype, self.n = Path(path), np.dtype(dtype), 0
-        self._file = open(self.path, "xb")  # never over an older file
-        self._file.write(self._head())
+        super().__init__(path)
+        self.dtype = np.dtype(dtype)
+        try:
+            self.append(self._head(0))
+        except OSError:
+            self._drop()
+            self.path.unlink(missing_ok=True)
+            raise
 
-    def _head(self) -> bytes:
-        text = f"{{'descr': '{self.dtype.str}', 'fortran_order': False, 'shape': ({self.n},), }}"
+    def _head(self, n: int) -> bytes:
+        text = f"{{'descr': '{self.dtype.str}', 'fortran_order': False, 'shape': ({n},), }}"
         return b"\x93NUMPY\x01\x00" + (HEAD - 10).to_bytes(2, "little") + text.ljust(HEAD - 11).encode() + b"\n"
 
     def write(self, values) -> None:
-        values = np.asarray(values, dtype=self.dtype)
-        self._file.write(values.tobytes())
-        self.n += len(values)
+        self.append(np.ascontiguousarray(values, dtype=self.dtype).tobytes())
 
     def sync(self) -> None:
-        self._file.seek(0)
-        self._file.write(self._head())
-        self._file.seek(0, os.SEEK_END)
-        self._file.flush()
+        self._put(0, memoryview(self._head((self.size - HEAD) // self.dtype.itemsize)))
 
     def close(self) -> None:
-        if not self._file.closed:
-            try:
-                self.sync()
-                os.fsync(self._file.fileno())
-            finally:
-                self._file.close()
+        try:
+            self.sync()
+        finally:
+            super().close()
 
 
 def endings(ending: str, digital: bool) -> list[str]:
     """What comes after the name of the recording, of all files of one stream."""
-    return [f"_{ending}.dat", f"_{ending}.npy", f"_{ending}.oebin", *(["_DIs.npy", "_DIt.npy"] if digital else [])]
+    lines = "" if ending == "EEG" else f"_{ending}"  # the lab's readers know them without
+    return [f"_{ending}.dat", f"_{ending}.npy", f"_{ending}.oebin", *([f"{lines}_DIs.npy", f"{lines}_DIt.npy"] if digital else [])]
 
 
 def oebin(rate: float, channels: list[dict], source: str, stream: str) -> dict:
@@ -88,40 +135,52 @@ class StreamWriter:
         self.channels, self.lines = len(channels), lines
         self.paths = [self.base.with_name(self.base.name + e) for e in endings(ending, bool(lines))]
         self._last, self._synced = None, 0
-        self._npy = []
-        self._dat = open(self.paths[0], "xb")
+        self._npy, made = [], []
+        self._about = oebin(rate, channels, source, stream)
+        if rise is not None:
+            self._about["start_trigger"] = {"high_at_sample": rise - self.first, "low_at_sample": None}
         try:
-            self._times = self._growing(self.paths[1], "<f8")
-            if lines:
-                self._states, self._when = self._growing(self.paths[3], "<i2"), self._growing(self.paths[4], "<f8")
-            self._about = oebin(rate, channels, source, stream)
-            if rise is not None:
-                self._about["start_trigger"] = {"high_at_sample": rise - self.first, "low_at_sample": None}
+            self._dat = GrowingFile(self.paths[0])
+            made.append(self._dat)
+            for path, dtype in zip((self.paths[1], *self.paths[3:]), ("<f8", "<i2", "<f8")):
+                self._npy.append(GrowingNpy(path, dtype))
+                made.append(self._npy[-1])
             with open(self.paths[2], "x", encoding="utf-8") as f:
+                made.append(f)
                 json.dump(self._about, f, indent=4)
-        except Exception:
-            self.close()
+        except Exception:  # none of them, so that it can be tried again
+            for f in made:
+                f._drop() if isinstance(f, GrowingFile) else f.close()
+                (f.path if isinstance(f, GrowingFile) else self.paths[2]).unlink(missing_ok=True)
             raise
-
-    def _growing(self, path, dtype) -> GrowingNpy:
-        self._npy.append(GrowingNpy(path, dtype))
-        return self._npy[-1]
+        self._times, (self._states, self._when) = self._npy[0], self._npy[1:] or (None, None)
 
     def write(self, data: np.ndarray, digital: np.ndarray | None = None) -> None:
-        """data: int16 [samples x channels]. digital: one unsigned number per sample, bit 0 is line 1."""
+        """data: int16 [samples x channels]. digital: one unsigned number per sample, bit 0 is line 1. OSError: nothing of it counts as written, the
+        same data can be given again."""
         if data.dtype != np.int16 or data.ndim != 2 or data.shape[1] != self.channels:
             raise ValueError(f"{data.dtype} {data.shape} are not samples of {self.channels} channels")
         n = self.first + self.samples + np.arange(len(data))
-        self._dat.write(np.ascontiguousarray(data, dtype="<i2").tobytes())
-        self._dat.flush()
-        self._times.write(n / self.rate)
-        if self.lines and digital is not None and len(digital):
-            self._changes(digital, n)
+        files = [self._dat, *self._npy]
+        before, last = [f.size for f in files], self._last
+        try:
+            self._dat.append(np.ascontiguousarray(data, dtype="<i2").tobytes())
+            self._times.write(n / self.rate)
+            if self.lines and digital is not None and len(digital):
+                self._changes(digital, n)
+        except OSError:
+            self._last = last
+            for f, size in zip(files, before):
+                f.size = size
+            raise
         self.samples += len(data)
         if self.samples - self._synced >= self.SYNC_S * self.rate:
             self._synced = self.samples
             for f in self._npy:
-                f.sync()
+                try:
+                    f.sync()
+                except OSError:  # it comes again; the samples are written
+                    pass
 
     def _changes(self, digital, n) -> None:
         d = digital.astype(np.int64)
@@ -142,21 +201,29 @@ class StreamWriter:
                 savefile.write_text(self.paths[2], json.dumps(self._about, indent=4))
             except OSError as error:
                 errors.append(error)
-        for f in self._npy:
+        for f in (*self._npy, self._dat):
             try:
                 f.close()
             except OSError as error:
                 errors.append(error)
-        if not self._dat.closed:
-            try:
-                self._dat.flush()
-                os.fsync(self._dat.fileno())
-            except OSError as error:
-                errors.append(error)
-            finally:
-                self._dat.close()
         if errors:
             raise errors[0]
+
+
+def repair(dat) -> int:
+    """After the program or the computer has ended in the middle of a recording: the heads of the .npy files say again how much there is. Returns the
+    number of samples. dat: path of the .dat file. Not while it is being written."""
+    dat = Path(dat)
+    count = json.loads(dat.with_suffix(".oebin").read_text(encoding="utf-8"))["continuous"][0]["num_channels"]
+    ending = dat.stem.rpartition("_")[2]
+    for end, dtype in zip((f"_{ending}.npy", *endings(ending, True)[3:]), ("<f8", "<i2", "<f8")):
+        path = dat.with_name(dat.stem.removesuffix(f"_{ending}") + end)
+        if path.exists():
+            f = GrowingNpy.__new__(GrowingNpy)
+            f.path, f.dtype, f._file = path, np.dtype(dtype), None
+            f.size = HEAD + (path.stat().st_size - HEAD) // f.dtype.itemsize * f.dtype.itemsize
+            f.close()
+    return dat.stat().st_size // (2 * count)
 
 
 def read(base) -> dict:
