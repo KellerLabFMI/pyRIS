@@ -64,6 +64,9 @@ It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the 
 | Windows names of the PCs (`rig.computers`) | wiring and ports |
 | save folders | limits, `ready` |
 
+- **For all setups together** there is `pyris/rigs/lab.yaml`. To do: enter `user_folder` there, the folder on the NAS for the users with their
+  profiles. It must exist and be writable from the PCs of the setups. Until then `rigs/lab.yaml` here names a dummy on the same PC
+  (`data/users_dummy_server`), and the start window warns of it. At the first start with the real folder everything is copied to it.
 - **If the file of a setup is missing,** its hardware is not used, and the start dialog says what to do. `--simulate` works without it, and
   so does `--config`, which reads only the file it names.
 - **The three network folders** cannot be changed on the Settings page, and no profile keeps them, once the private settings have them. So a
