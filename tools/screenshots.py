@@ -972,8 +972,13 @@ def shutter(rig: dict) -> None:
     rig["shutters"] = [{"name": "LED shutter", "line": "port0/line7", "mode": "auto", "covers": ["led:0", "led:1"]}]
 
 
+def triggered(rig: dict) -> None:
+    """Opto stimulation is only possible with cameras that the board triggers (#52)."""
+    rig["board"].update(frames_started_by="board", camera_exposure_in=["", ""])
+
+
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
-            "opto": ("rig1-wf-optostim", lambda rig: None, (opto_pages,)),
+            "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
 WINDOWS = {f.__name__: f for f in (auxrec, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
                                    twophoton_scan_head)}
