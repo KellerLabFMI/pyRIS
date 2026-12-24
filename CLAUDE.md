@@ -43,10 +43,10 @@ The open issues and draft pull requests on GitHub are the work plan.
   and the files each one changes. If someone is working on the files you need, tell the user before editing.
 - Before starting: open or claim an issue that says what will change and which files or modules it touches.
 - On the first day: push a branch and open a draft pull request that links the issue. No direct commits to `master`.
-- **No merge to `master` before all tests have passed on Windows**, on the last commit of the branch and with the present `master`
-  merged into it. This holds for everybody: people, Claude and other agents, small changes too. GitHub runs them once, at the merge:
+- **No merge to `master` before all tests have passed on Windows and on Linux**, on the last commit of the branch and with the present
+  `master` merged into it. This holds for everybody: people, Claude and other agents, small changes too. GitHub runs them once, at the merge:
   "Merge when ready" puts the pull request into the merge queue, where it is joined with the newest `master`, tested ("All tests on
-  Windows", "Speed against master"), and merged only if both pass. Only on the user's word. Nothing is run for the pull request itself, so
+  Windows", "All tests on Linux", "Speed against master"), and merged only if all pass. Only on the user's word. Nothing is run for the pull request itself, so
   test it on a Windows PC before (`uv run --locked --extra twophoton pytest`, the whole suite), and mark it ready only when it is meant to be merged.
   A failed, skipped or unfinished run is not a pass: find the cause, or open an issue and ask the user. Never switch a test off to
   get a merge. The pull request says what was run and what was not (hardware, FPGA bitfiles).
