@@ -29,7 +29,7 @@ from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
 from .settings_page import SettingsPage
-from labstyle import SIZE, icon, plot_pen
+from labstyle import SIZE, plot_pen
 
 from . import theme
 
@@ -260,7 +260,7 @@ class MainWindow(BaseWindow):
     def page_opened(self, i):
         if PAGES[i] == "Devices":
             self.devices.update_status()
-            self.devices.update_log()
+            self.devices.log.refresh()
         elif PAGES[i] == "Recordings":
             self.session.refresh()
         elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
@@ -405,12 +405,12 @@ class MainWindow(BaseWindow):
         v.addLayout(row)
         self.roi_label = theme.ElidedLabel(kind="numbers")
         row.addWidget(self.roi_label, 1)
-        self.draw_btn = QtWidgets.QPushButton("Draw ROI")
+        self.draw_btn = QtWidgets.QPushButton("Region")
         self.draw_btn.setCheckable(True)
         self.draw_btn.toggled.connect(self._toggle_draw)
         full = QtWidgets.QPushButton("Full frame")
         full.clicked.connect(self._full_frame)
-        self.draw_btn.setToolTip("Drag the box on the first camera's image, then press the button again to use it.\n"
+        self.draw_btn.setToolTip("Draw the recording region: drag the box on the first camera's image, then press the button again to use it.\n"
                                  "The region grows to steps the camera accepts and is kept symmetric about the "
                                  "sensor middle (dual readout).\nA shorter region reads out faster.")
         row.addWidget(self.draw_btn)
@@ -418,17 +418,11 @@ class MainWindow(BaseWindow):
 
     def _build_recording(self):
         a = self.cfg["acquisition"]
-        st = self.cfg["storage"]
         v = self._group("Recording").body
 
         def folder_row(edit):
-            browse = QtWidgets.QPushButton()
-            browse.setIcon(icon("folder-open"))
-            browse.setToolTip("Choose the folder")
-            browse.setAccessibleName("Browse")
-            browse.clicked.connect(lambda: self._browse(edit))
             edit.editingFinished.connect(self._folders_changed)
-            return theme.side_by_side((edit, 1), (browse, 0))
+            return theme.folder_row(edit, lambda: self._browse(edit))
 
         self.folder = theme.PathEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
         own = [str(x or "") for x in self.cfg.get("camera_folders") or []]
@@ -778,11 +772,11 @@ class MainWindow(BaseWindow):
         if on:
             roi = self.cfg["acquisition"].get("roi")
             p.start_roi_drawing(roi)
-            self.draw_btn.setText("Use this ROI")
+            self.draw_btn.setText("Use it")
         else:
             drawn = p.drawn_roi()
             p.stop_roi_drawing()
-            self.draw_btn.setText("Draw ROI")
+            self.draw_btn.setText("Region")
             if drawn:
                 r = self.engine.roi_from_drawing(*drawn, binning=self.binning.currentData())
                 self.cfg["acquisition"]["roi"] = r.as_list()
@@ -1048,7 +1042,7 @@ class MainWindow(BaseWindow):
             self.recording = ""
         self._update_header(state)
         if self._new_log_entries() and seen(self.devices):
-            self.devices.update_log()
+            self.devices.log.refresh()
         if seen(self.devices):
             self.devices.tests.update_state()
             if now - self._dev_t > 1.0:

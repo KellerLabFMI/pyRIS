@@ -1162,7 +1162,7 @@ class Engine(StartsUp):
             "duration_s": meta["duration_s"], "channels": [e["suffix"] for e in job["channels"]],
             "frames": min((c["written"] for c in summary["channels"].values()), default=0),
             "frames_planned": part["frames"], "mouse": meta["session"].get("mouse_id", ""),
-            "status": "Incomplete" if problems else "Done", "problems": problems})
+            "status": "Problem" if problems else "Saved", "problems": problems})
         part["with_run"] = ended
         part["saved"] = time.time()
 

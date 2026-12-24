@@ -161,7 +161,7 @@ def test_every_setup_records_with_simulated_devices(name, tmp_path):
         while e.state != "idle" and time.time() - t < 30:
             e.poll()
             time.sleep(0.02)
-        assert e.recordings[-1]["status"] == "Done", e.messages
+        assert e.recordings[-1]["status"] == "Saved", e.messages
         meta = yaml.safe_load(next(tmp_path.glob("*_acq.json")).read_text(encoding="utf-8"))
         assert meta["rig"] == name and "camera" in meta["simulated"]
     finally:

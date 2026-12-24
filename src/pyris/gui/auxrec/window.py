@@ -9,7 +9,7 @@ import shutil
 import time
 
 import pyqtgraph as pg
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
@@ -18,6 +18,8 @@ from ...engine.auxrec.settings import LONGEST_S, START_IN, check
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen
+from ..log_panel import LogPanel
+from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
 from .channels_page import ChannelsPage
 
@@ -66,9 +68,8 @@ class AuxRecWindow(BaseWindow):
         self._build_list()
         row.addWidget(side)
         row.addWidget(self._build_signals(), 1)
-        self.log_view = QtWidgets.QPlainTextEdit(readOnly=True)
-        set_kind(self.log_view, "log")
-        for w in (page, ChannelsPage(engine), self.log_view, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+        self.log = LogPanel(engine)
+        for w in (page, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -114,25 +115,12 @@ class AuxRecWindow(BaseWindow):
         g.body.addLayout(theme.side_by_side(*cells))
         self.folder_edit = theme.PathEdit(str(self.cfg["save_folder"]))
         self.folder_edit.editingFinished.connect(self._folder_changed)
-        self.browse = QtWidgets.QPushButton("Choose")
-        self.browse.setIcon(icon("folder-open"))
-        self.browse.clicked.connect(self._choose_folder)
-        line = QtWidgets.QHBoxLayout()
-        line.setSpacing(SIZE["gap"])
-        line.addWidget(self.folder_edit, 1)
-        line.addWidget(self.browse)
-        g.body.addWidget(theme.form_field("Save folder", line))
+        g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
 
     def _build_list(self):
-        g = theme.Panel("Recordings since the start")
-        self.table = QtWidgets.QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Time", "File", "Length (s)", "Status"])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        for c, width in ((0, 72), (2, 78), (3, 96)):
-            self.table.setColumnWidth(c, width)
-        g.body.addWidget(self.table)
+        g = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first",
+                            kind="Recordings since the start")
+        self.table = g.table
         self.left.addWidget(g, 1)
 
     def _build_signals(self):
@@ -234,11 +222,10 @@ class AuxRecWindow(BaseWindow):
         self.listen_btn.setEnabled(state == "idle")
         self.listen_btn.setText("Listen" if e.device is not None or e.starting else "Connect")
         self.stop_btn.setEnabled(busy)
-        for w in (self.folder_edit, self.browse):
+        for w in (self.folder_edit, self.folder_edit.browse):
             w.setEnabled(state != "recording")
         if self._new_log_entries():
-            self.log_view.setPlainText("\n".join(f"{t}  {text}" for t, _, text in e.log))
-            self.log_view.verticalScrollBar().setValue(self.log_view.verticalScrollBar().maximum())
+            self.log.refresh()
         self._show_list()
         words = {"starting": ("idle", "Connecting"), "live": ("idle", "Listening, not saving"),
                  "recording": ("active", "Recording")}
@@ -279,19 +266,10 @@ class AuxRecWindow(BaseWindow):
             plot.setYRange(low - room, top + room, padding=0)
 
     def _show_list(self):
-        for r in self.engine.recordings[self._listed:]:
-            self._listed += 1
-            self.table.insertRow(0)
-            status = theme.StatusDot(*(("error", "Problem") if r["problems"] else ("ok", "Saved")))
-            status.setContentsMargins(SIZE["gap"], 0, 0, 0)
-            for c, text in enumerate((r["started"], r["base"], f"{r['seconds']:.1f}")):
-                item = QtWidgets.QTableWidgetItem(text)
-                item.setToolTip("\n".join([text, *r["problems"]]))
-                if c == 2:
-                    item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
-                self.table.setItem(0, c, item)
-            theme.copy_in_cell(self.table, 0, 1, r["stack_id"])
-            self.table.setCellWidget(0, 3, status)
+        done = self.engine.recordings
+        if len(done) != self._listed:
+            self._listed = len(done)
+            self.table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
 
     def _show_slow(self):
         e = self.engine

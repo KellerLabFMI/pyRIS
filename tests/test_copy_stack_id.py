@@ -68,11 +68,11 @@ def test_widefield_recording_in_several_files(window, clipboard, monkeypatch):  
 
     w.nav.setCurrentRow(PAGES.index("Recordings"))
     w.pump()
-    for row, file in enumerate(files):
-        button(w.session.table, row, 1).click()
+    for row, file in enumerate(reversed(files)):  # newest first
+        button(w.session.table, row, 0).click()
         assert clipboard.text() == str(stack_id_of(file))
     w.session.add_failed("test")  # no stack ID, nothing to copy
-    assert button(w.session.table, len(files), 1) is None
+    assert button(w.session.table, 0, 0) is None and w.session.table.text(0, "status") == "Failed"
 
     w.nav.setCurrentRow(PAGES.index("Playback"))
     for _ in range(100):
@@ -101,7 +101,7 @@ def test_widefield_recording_in_several_files(window, clipboard, monkeypatch):  
 def test_auxiliary_recorder(aux_window, clipboard):  # noqa: F811
     w = aux_window
     w.until(lambda: w.table.rowCount() == 1)
-    button(w.table, 0, 1).click()
+    button(w.table, 0, 0).click()
     assert clipboard.text() == "1"
 
 

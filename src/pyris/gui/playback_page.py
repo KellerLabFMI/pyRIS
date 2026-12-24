@@ -23,6 +23,7 @@ from labstyle import SIZE, icon, plot_pen
 from . import theme
 from .detach import mark, seen
 from .image_panel import ImagePanel, RoiThumbnail, view_flip
+from .recording_list import RecordingsPanel
 from .regions import SHAPES, dragged, go_on, next_name, reshaped, shape_buttons
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
@@ -69,11 +70,11 @@ class PlaybackPage(QtWidgets.QWidget):
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(gap)
         lay.addWidget(left)
-        p = theme.Panel("Recent recordings")
+        p = RecordingsPanel(("name", "saved", "channels"), "The last ones in the save folder, newest first", kind="Recent recordings",
+                            choose=True)
         body = theme.body_layout(p)
-        self.table = self._table(["Recording", "Saved", "Channels"])
+        self.table = p.table
         self.table.itemSelectionChanged.connect(self._row_chosen)
-        body.addWidget(self.table)
         row = QtWidgets.QHBoxLayout()
         self.refresh_btn = QtWidgets.QPushButton("Refresh list")
         self.refresh_btn.setIcon(icon("arrow-clockwise"))
@@ -288,13 +289,10 @@ class PlaybackPage(QtWidgets.QWidget):
         self._entries = self.engine.finished_files() if recording else find_recordings(folders)
         shown = (str(self._rec.folder), self._rec.base) if self._rec else None
         self.table.blockSignals(True)
-        self.table.setRowCount(len(self._entries))
         self.table.clearSelection()
+        self.table.set_recordings([{"base": e["base"], "stack_id": stack_id_of(e["base"]), "saved": e["modified"],
+                                    "channels": e["channels"]} for e in self._entries])
         for i, e in enumerate(self._entries):
-            when = time.strftime("%d.%m. %H:%M", time.localtime(e["modified"]))
-            for c, text in enumerate((e["base"], when, ", ".join(e["channels"]))):
-                self.table.setItem(i, c, QtWidgets.QTableWidgetItem(text))
-            theme.copy_in_cell(self.table, i, 0, stack_id_of(e["base"]))
             if self._entry_key(e) == shown:
                 self.table.selectRow(i)
         self.table.blockSignals(False)

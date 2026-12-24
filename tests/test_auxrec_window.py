@@ -44,7 +44,7 @@ def test_it_listens_by_itself_and_says_whether_it_saves(window):
     before = w.engine.saved_s
     w.until(lambda: w.engine.saved_s > before)
     w.until(lambda: w.table.rowCount() == 1)
-    assert w.table.item(0, 1).text() == "S1-T1" and w.table.item(0, 2).text() == "8.0"
+    assert w.table.text(0, "name") == "S1-T1" and w.table.text(0, "duration") == "00:08.0" and w.table.text(0, "status") == "Saved"
     assert w.problem_text() == ""
 
 
