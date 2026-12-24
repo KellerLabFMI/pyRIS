@@ -61,6 +61,14 @@ def _work(engine, checklist) -> None:
         checklist.add_failure("Program", f"{type(error).__name__}: {error}. Check that everything is off, and report this.")
 
 
+def opened(window: QtWidgets.QWidget, steps) -> None:
+    """Notes (engine/pace.py) when the window has been drawn for the first time."""
+    def drawn():
+        steps("window drawn")
+        steps.end()
+    QtCore.QTimer.singleShot(0, window, drawn)
+
+
 def start_up(windows, main: QtWidgets.QWidget | None = None) -> StartupPanel:
     """Check the engines of these windows and show it. Returns at once. main: the window that they are pages of."""
     windows = list(windows)

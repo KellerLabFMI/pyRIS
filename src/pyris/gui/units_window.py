@@ -24,7 +24,7 @@ from .devices_page import StopDialog
 from .image_panel import ImagePanel
 from .main_window import MainWindow
 from .shutdown_panel import shut_down
-from .startup_panel import start_up
+from .startup_panel import opened, start_up
 
 
 class _Tile(QtWidgets.QFrame):
@@ -554,7 +554,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         ev.accept()
 
 
-def start(app, rig, simulate: bool) -> int:
+def start(app, rig, simulate: bool, steps) -> int:
     """Check that the setups do not share a device, open them, and run until the window is closed."""
     if not simulate:
         problems = unit_problems({n: load_config(p) for n, p in rig.units.items()})
@@ -562,7 +562,10 @@ def start(app, rig, simulate: bool) -> int:
             QtWidgets.QMessageBox.critical(None, f"pyRIS {rig.id}", "\n".join(problems)
                                            + f"\nEnter it in rigs/{rig.id}/<setup>/rig.yaml.")
             return 1
+    steps("modules of the setups loaded")
     win = UnitsWindow(rig, simulate)
+    steps("windows made, processes of the devices started")
     win.show()
     start_up(win.wins.values(), win)
+    opened(win, steps)
     return app.exec()
