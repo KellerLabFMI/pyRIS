@@ -344,10 +344,14 @@ LAB_REPO = "lab-config"  # the lab's private repository on GitHub, and the folde
 START_OUT = "pyRIS start trigger out"  # name of board.recording_trigger_line in the window
 
 
+def private_folder() -> Path:
+    return Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
+
+
 def private_file(path: Path) -> Path | None:
     """The private file that belongs to this rig file: pyris/rigs/<setup>/rig.yaml in the clone of LAB_REPO, which is
     beside the pyRIS folder or where LAB_CONFIG says. None for a settings file outside rigs/."""
-    folder = Path(os.environ.get("LAB_CONFIG") or REPO_ROOT.parent / LAB_REPO) / "pyris"
+    folder = private_folder()
     own = path.resolve()
     if not own.is_relative_to(REPO_ROOT / "rigs"):
         return None
