@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from pyris.drivers import stim_sequencer as s
-from pyris.engine.ephys.electrical import Failed, Runner, program, with_steps
+from pyris.engine.ephys.electrical import Failed, Runner, program, volts, with_steps
 from pyris.engine.ephys.settings import ELECTRODES
 
 RATE = 30000.0
@@ -126,6 +126,13 @@ def test_sites_that_are_used_together():
         with_steps([make(current_ua=2600.0)])
     with pytest.raises(ValueError, match="At most 8"):
         with_steps([make(electrode=f"1-{k}") for k in range(1, 10)])
+
+
+def test_the_voltage_that_an_electrode_needs():
+    assert volts(make(), (5e4, 0.0), 1000.0) == pytest.approx(5.0)  # only a resistance: 100 µA through 50 kΩ
+    nf = 1e9 / (2 * np.pi * 1000 * 5e4)
+    assert volts(make(), (5e4, -90.0), 1000.0) == pytest.approx(10 / nf)  # only a capacitance: 10 nC in it
+    assert volts(make(), (5e4, -45.0), 1000.0) == pytest.approx((5 + 10 / nf) / 2 ** 0.5)
 
 
 class Board:
