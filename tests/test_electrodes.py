@@ -206,3 +206,12 @@ def test_the_spectrum_has_the_right_height():
     assert f[0] == 0.5 and f[-1] == 100 and f[np.argmax(density)] == 8
     assert np.median(density) == pytest.approx(2 / np.sqrt(rate / 2), rel=0.1)  # white noise, spread evenly up to half the rate
     assert len(spectrum(np.zeros(100), rate, 100)[0]) == 0
+
+
+@pytest.mark.parametrize("n, length", [(1000, 5400), (1001, 5000), (2000, 2000)])
+def test_the_spectrum_is_that_of_scipy(n, length):
+    from scipy.signal import welch
+
+    from pyris.engine.ephys.spectrum import _welch
+    x = np.random.default_rng(1).normal(size=length) * 30 + 4
+    np.testing.assert_allclose(_welch(x, 500.0, n), welch(x, 500.0, nperseg=n)[1], rtol=1e-9)

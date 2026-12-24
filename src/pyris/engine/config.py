@@ -347,12 +347,16 @@ def apply_lab(cfg: dict, path: Path) -> dict:
     return cfg
 
 
+# safe_load, written in C: ten times faster. The files of all setups are read several times when a window opens.
+YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def read_yaml(path: Path | None) -> dict:
     """Empty if there is no such file."""
     if path is None or not path.exists():
         return {}
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER) or {}
     except (UnicodeDecodeError, yaml.YAMLError) as error:
         raise ValueError(f"{path} cannot be read: {error}") from error
     if not isinstance(data, dict):
