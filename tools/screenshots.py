@@ -1334,8 +1334,8 @@ def main() -> None:
     apply_plot_style()
     shutil.rmtree(WORK, ignore_errors=True)  # of a run that was interrupted
     from pyris.engine.ephys import host
-    own = host.own_settings  # of the ePhys setups that are pages of other programs: their details would go into data/records
-    host.own_settings = lambda *setup: {**own(*setup), "records_folder": str(WORK / "page_records")}
+    own = host.own_settings  # of the ePhys setups that are pages of other programs: their details and settings would go into the folders of this PC
+    host.own_settings = lambda *setup: {**own(*setup), "records_folder": str(WORK / "page_records"), "_path": str(WORK / "page.yaml")}
     try:
         shots = WORK / "shots"
         shots.mkdir(parents=True)
