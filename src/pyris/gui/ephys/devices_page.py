@@ -15,8 +15,8 @@ from ..log_panel import LogPanel
 
 
 class OutputTests(TestPanel):
-    WORDS = ("For checking the wiring while the board is not read: press Stop first. A line stays high until you switch it off, leave this page or listen "
-             "again. A pulse output gives one pulse of 0.1 s.")
+    WORDS = ("For checking the wiring while the board is not read: stop listening first. A line stays high until you switch it off, leave this page or "
+             "listen again. A pulse output gives one pulse of 0.1 s.")
 
 
 class DevicesPage(QtWidgets.QWidget):
