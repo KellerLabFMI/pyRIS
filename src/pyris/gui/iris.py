@@ -1,6 +1,7 @@
 """The pyRIS logo as an iris that opens when the program starts, and closes when it ends.
 
 The pupil opens as that of an eye does: the inner ends of the fibres move outwards, and the fibres are pushed outwards with them.
+Meanwhile the iris turns: counter-clockwise to open, clockwise to close, as a lid or a valve.
 Fully open it is exactly the logo. Closing is the same film backwards.
 """
 
@@ -19,8 +20,10 @@ PUPIL, TIP = 42, 102  # radii: edge of the open pupil, end of the longest fibre
 TRANSIENTS = ((0.02, 1), (0.27, 0.62), (0.42, 0.95), (0.68, 0.75), (0.84, 0.45))  # of the trace around the pupil: place, height
 CLOSED = 0.8  # length to the tips while the pupil is closed, as a part of that in the logo
 
+TURN = 90  # degrees, from closed to open
+
 SIDE = 320  # px on the screen
-FADE, SHUT, OPENING, OPEN = 120, 100, 500, 300  # ms: comes up closed, stays so, opens, stays open, goes
+FADE, SHUT, OPENING, OPEN = 120, 100, 700, 300  # ms: comes up closed, stays so, opens, stays open, goes
 
 
 def _trace() -> list[float]:
@@ -35,8 +38,8 @@ def fibres(opening: float) -> list[tuple[float, float, float, bool]]:
             for i, v in enumerate(_trace())]
 
 
-def paint_logo(p: QtGui.QPainter, opening: float) -> None:
-    """The logo on its tile, in units of the tile."""
+def paint_logo(p: QtGui.QPainter, opening: float, turned: float = 0.0) -> None:
+    """The logo on its tile, in units of the tile. turned: the iris on it, in degrees clockwise."""
     p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
     p.setPen(QtCore.Qt.PenStyle.NoPen)
     p.setBrush(QtGui.QColor(COLOR["window"]))
@@ -52,7 +55,7 @@ def paint_logo(p: QtGui.QPainter, opening: float) -> None:
             shape.addEllipse(QtCore.QPointF(r, 0), w, w)
         p.save()
         p.translate(TILE / 2, TILE / 2)
-        p.rotate(math.degrees(angle))
+        p.rotate(math.degrees(angle) + turned)
         p.fillPath(shape, QtGui.QColor(COLOR["accent" if bright else "accent_pressed"]))
         p.restore()
 
@@ -69,9 +72,12 @@ class Iris(QtWidgets.QWidget):
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_QuitOnClose, False)  # the program goes on after it
         self.setWindowTitle("pyRIS")
-        self.closing, self.opening = closing, 0.0
+        self.closing, self.opening, self.turned = closing, 0.0, 0.0
         self.curve = QtCore.QEasingCurve(QtCore.QEasingCurve.Type.OutBack)  # a little too far, and back
         self.curve.setOvershoot(1.2)
+        # never more than half the distance between two fibres (4.5 degrees) from one picture to the next, at 60 per second:
+        # otherwise it seems to turn the other way
+        self.turning = QtCore.QEasingCurve(QtCore.QEasingCurve.Type.OutSine)
         self.resize(SIDE, SIDE)
         screen = QtGui.QGuiApplication.screenAt(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
         self.move(screen.availableGeometry().center() - self.rect().center())
@@ -86,7 +92,9 @@ class Iris(QtWidgets.QWidget):
         ms = min(max(ms, 0), self.LASTS)
         if self.closing:
             ms = self.LASTS - ms
-        self.opening = self.curve.valueForProgress(min(max((ms - FADE - SHUT) / OPENING, 0.0), 1.0))
+        progress = min(max((ms - FADE - SHUT) / OPENING, 0.0), 1.0)
+        self.opening = self.curve.valueForProgress(progress)
+        self.turned = TURN * (1 - self.turning.valueForProgress(progress))
         self.setWindowOpacity(min(1.0, ms / FADE, (self.LASTS - ms) / FADE))
         self.update()
 
@@ -113,7 +121,7 @@ class Iris(QtWidgets.QWidget):
     def paintEvent(self, _ev) -> None:
         p = QtGui.QPainter(self)
         p.scale(self.width() / TILE, self.height() / TILE)
-        paint_logo(p, self.opening)
+        paint_logo(p, self.opening, self.turned)
 
 
 def play(closing: bool = False) -> None:

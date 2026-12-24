@@ -39,9 +39,21 @@ def test_closing_is_opening_backwards(app):
     for ms in range(0, Iris.LASTS + 1, 20):
         opens.show_at(ms)
         closes.show_at(Iris.LASTS - ms)
-        assert closes.opening == opens.opening
+        assert (closes.opening, closes.turned) == (opens.opening, opens.turned)
         seen.append(opens.opening)
     assert seen[0] == 0 and seen[-1] == 1 and max(seen) < 1.1
+
+
+def test_it_turns_counter_clockwise_to_open_and_clockwise_to_close(app):
+    from pyris.gui.iris import FIBRES, TURN, Iris
+    for closing in (False, True):
+        film, angles = Iris(closing), []
+        for i in range(int(Iris.LASTS * 0.06) + 2):  # the pictures of a screen with 60 per second
+            film.show_at(i / 0.06)
+            angles.append(film.turned)  # clockwise
+        steps = [(b - a) * (1 if closing else -1) for a, b in zip(angles, angles[1:])]
+        assert (angles[0], angles[-1]) == ((0, TURN) if closing else (TURN, 0))
+        assert min(steps) >= 0 and max(steps) < 360 / FIBRES / 2  # more would look like turning the other way
 
 
 @pytest.mark.parametrize("closing", [False, True])
