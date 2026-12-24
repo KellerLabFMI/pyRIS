@@ -85,6 +85,18 @@ def own_users(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def no_other_recording(tmp_path_factory):
+    """Neither the recording of a test before, nor one of other tests or of pyRIS on the same computer, makes Playback wait here."""
+    from pyris.engine import helpers
+    folder = tmp_path_factory.mktemp("recording")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(helpers, "_marks", lambda: folder)
+        patch.setattr(helpers, "_here", {})
+        patch.setattr(helpers, "_elsewhere", False)
+        yield
+
+
+@pytest.fixture(autouse=True)
 def look_of_the_lab():
     """The theme of one test must not be that of the next."""
     yield

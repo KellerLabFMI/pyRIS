@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 from PySide6 import QtWidgets
 
-from pyris.engine.ephys.detectors import DEFAULTS
 from pyris.engine import helpers
+from pyris.engine.ephys.detectors import DEFAULTS
 from pyris.engine.ephys.engine import EphysEngine
 from pyris.engine.ephys.settings import ELECTRODES, EPHYS
 
