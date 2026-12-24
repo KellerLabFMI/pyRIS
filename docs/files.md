@@ -3,7 +3,8 @@
 **On this page:** [Where they are](#where-they-are) · [Widefield](#widefield) · [Two-photon](#two-photon) · [Fiber photometry](fiber.md#files) ·
 [Lost frames](#lost-frames) · [PSF](#psf-measurements) · [Laser power](#laser-power) · [Compression](#compression) · [Stack IDs](#stack-ids)
 
-The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder).
+The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ePhys
+[there](ephys.md#files).
 
 ## Where they are
 
@@ -11,17 +12,17 @@ All files of one recording share the name `S1-T<stackID>`.
 
 | Folder | What is in it |
 |---|---|
-| save folder of the Acquire page | the movies with their settings (`.wid` and `.wii`, `.bin` and `.ini`, or `.tif` and `.h5`), and what is switched on in Settings, *Storage*: `_acq.json` and the compressed copy |
+| save folder of the Imaging page | the movies with their settings (`.wid` and `.wii`, `.bin` and `.ini`, or `.tif` and `.h5`), and what is switched on in Settings, *Storage*: `_acq.json` and the compressed copy |
 | folder for the details of recordings (`records_folder`; Settings, *General*) | everything else, in subfolders of 1000 stack IDs: `data/records/350/S1-T350012_rois.json` |
 
-- **Each program has its own save folder**, on its Acquire or Record page: widefield, two-photon and the auxiliary recorder. It is kept with
+- **Each program has its own save folder**, on its Imaging or Record page: widefield, two-photon and the auxiliary recorder. It is kept with
   the setup or the user's profile. The line below it says at once if nothing can be written there, or if there is too little space.
 - Before a recording (auxiliary recorder: when it starts to listen) pyRIS writes and deletes a small test file in every folder it needs. If
   that fails, or a file server does not answer within 15 s, nothing starts and no stack ID is used.
 - Several programs may save to one folder: their files differ in the ending, and none writes over a file that is there.
 - The folder for the details is `data/records` in the pyRIS folder unless you change it. **It is on this computer only: include it in the
   backup**, or enter one on the file server.
-- Playback finds the details from the name of the movie.
+- Playback finds the details from the name of the recording, and lists all of its files, also those in the folders of other computers.
 - Older recordings have these files beside the movies and are read as they are.
 
 ## Widefield
@@ -31,9 +32,10 @@ All files of one recording share the name `S1-T<stackID>`.
 | `_ch525.wid`, `_ch610.wid` | the movies, byte for byte the existing lab format (`load_wid_data` reads them). With pco cameras the first 14 pixels hold the BCD time stamp; a Prime 95B has none |
 | `_ch525.wii`, `_ch610.wii` | settings: existing keys first, then mode, binning, LED, readout, trigger offset, frames saved |
 | `_acq.json` | optional, off by default. Everything: schedule, ROI, board clock, devices, result of the frame checks |
-| `.h5` | optional: a lossless compressed copy beside the `.wid`, verified against it. The Acquire page says when it is on |
+| `.h5` | optional: a lossless compressed copy beside the `.wid`, verified against it. The Imaging page says when it is on |
 | `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps are lost frames), arrival time, and whether it is a blank one in the place of a lost frame |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
+| `_estim.csv` | pulses of ECT, TMS, DBS, transcranial stimulation and your own modules: module, line, begin and end, shape, volts (µA through an electrode), frame. See [Stimulation](stimulation.md#what-is-saved) |
 | `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and the calibration used |
 
 ## Two-photon
@@ -115,7 +117,7 @@ Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in t
   folder itself, and there are no spare numbers on the computer yet.
 - **Not used:** a number that was taken but not used stays unused.
 - **Test numbers:** without a folder, and always with simulated devices, pyRIS counts from 1, only for that computer
-  (`data/stackid_test`). The Acquire page then says "Test stack IDs".
+  (`data/stackid_test`). The Imaging page then says "Test stack IDs".
 
 ### For an auxiliary program
 

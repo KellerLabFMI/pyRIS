@@ -11,6 +11,7 @@ from labstyle import SIZE
 from ...engine.auxrec.settings import ABOUT, START_IN, always_saved, known_signals, saves, with_new_names
 from ...engine import profiles
 from ...engine.config import save_overrides
+from ...engine.sampling import n_channels, whole
 from .. import tables, theme
 
 COLUMNS = ("show", "save", "name", "input", *ABOUT)
@@ -104,6 +105,11 @@ class ChannelsPage(QtWidgets.QWidget):
             self.table.setColumnWidth(c, width)
         head.setStretchLastSection(True)
         panel.body.addWidget(self.table, 1)
+        self.fastest = theme.Status()
+        self.fastest.setToolTip("Every channel in the table is read, also one that is neither shown nor saved")
+        panel.body.addWidget(self.fastest)
+        for rows in (self.table.model().rowsInserted, self.table.model().rowsRemoved):
+            rows.connect(lambda *_: self.show_fastest())
         trigger = QtWidgets.QHBoxLayout()
         trigger.setSpacing(SIZE["gap"])
         self.trigger = QtWidgets.QComboBox()
@@ -130,6 +136,22 @@ class ChannelsPage(QtWidgets.QWidget):
             row.addWidget(b)
         panel.body.addLayout(row)
         self.load()
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self.show_fastest()  # the board may have been connected since
+
+    def show_fastest(self) -> None:
+        """How fast the board can sample the channels that are in the table now."""
+        n, limits = self.table.rowCount(), self.engine.limits
+        rates = [float(c["analog_in"]["sample_rate_hz"]) for c in (self.cfg, self.cfg.get("_pending") or {}) if "analog_in" in c]  # and after a restart
+        problem = next((p for hz in rates if (p := self.engine.rate_problem(n, hz))), "") if n else ""
+        if problem:
+            self.fastest.set("warning", f"{problem} The rate is in Settings, Board.")
+        elif limits is None or not n:
+            self.fastest.set("", "Highest sampling rate: known once the board is connected and there is a channel.")
+        else:
+            self.fastest.set("", f"Highest sampling rate with {n_channels(n)}: {whole(limits.fastest(n))} for each. Now {rates[0]:,.0f} Hz (Settings, Board).")
 
     # ------------------------------------------------------------------ table
     def load(self) -> None:

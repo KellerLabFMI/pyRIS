@@ -7,6 +7,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ...engine import optics as om
 from ...engine.twophoton import optics as tp
+from ...engine.twophoton.scan import GALVOS
 from .. import theme
 from ..lightpath import LightPathView, _dedupe, _Node
 
@@ -72,7 +73,7 @@ class TwoPhotonLightPath(LightPathView):
         mw = f"{state['percent']:g} %" + (f", {state['mw']:.1f} mW" if state["mw"] is not None else "") if live else ""
         box("power", *power, "Laser power", mw, w=130, h=44, tooltip="Rotation stage with polariser, or Pockels cell")
         khz = float(cfg["scan"]["resonance_hz"]) / 1000
-        box("scanner", *head, "Scan head", f"resonant {khz:g} kHz, y galvo", w=170, h=44)
+        box("scanner", *head, "Scan head", "two galvos" if cfg["scan"]["mirrors"] == GALVOS else f"resonant {khz:g} kHz, y galvo", w=170, h=44)
         self._beam([(laser[0] + 85, laser[1]), (power[0] - 65, laser[1])], ir if out else dim, 3 if out else 1.5, dash=not out,
                    arrow=False)
         x_sh = (power[0] + 65 + head[0] - 85) / 2

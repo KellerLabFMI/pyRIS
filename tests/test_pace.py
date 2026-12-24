@@ -71,7 +71,7 @@ def test_memory_of_the_program():
     assert 5 < pace.memory_mb() < 5000
 
 
-@pytest.mark.parametrize("rig", ["rig1-wf-2c", "rig2-2p", "rig4-vrcontrol", "rig4-aux", "rig1-wf-optostim-photometry"])
+@pytest.mark.parametrize("rig", ["rig1-wf-2c", "rig2-2p", "rig4-2p-aux vrcontrol", "rig4-2p-aux vr", "rig4-2p-aux", "rig1-wf-optostim-photometry", "rig4-ephys", "rig2-eeg"])
 def test_every_kind_of_window_has_the_line(rig, lines, monkeypatch, tmp_path):
     from PySide6 import QtWidgets
     from pyris import rigs

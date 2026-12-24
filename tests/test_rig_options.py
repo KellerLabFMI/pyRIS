@@ -58,11 +58,10 @@ def settle(e, s=0.6):
 
 # ------------------------------------------------------------------ rigs
 def test_opto_line_on_the_auxiliary_board(tmp_path, start):
-    """Laser, galvos and the board's analog outputs are left alone; the pages are there, but grey."""
+    """Laser, galvos and the board's analog outputs are left alone; only the Stim page says who controls them."""
     from PySide6 import QtWidgets
 
     from pyris.gui.main_window import PAGES, MainWindow
-    from test_twophoton_engine import grey_with_reason
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     cfg = config(tmp_path, opto_from="aux")
     assert OutputLines.from_config(cfg).laser is None and not NiBoard(cfg)._ao_names()
@@ -72,14 +71,16 @@ def test_opto_line_on_the_auxiliary_board(tmp_path, start):
     w = MainWindow(e)
     try:
         w.show()
-        for name, page in (("Opto stimulation", w.opto), ("Calibration", w.calib)):
-            assert not w.nav.item(PAGES.index(name)).isHidden()
-            w.nav.setCurrentRow(PAGES.index(name))
-            for _ in range(10):
-                app.processEvents()
-                time.sleep(0.02)
-            assert grey_with_reason(page), name
-        assert "auxiliary computer" in w.opto.hint.text()
+        assert w.nav.item(PAGES.index("Calibration")).isHidden() and not w.nav.item(PAGES.index("Stim")).isHidden()
+        w.nav.setCurrentRow(PAGES.index("Stim"))
+        w.stim.select("opto")
+        for _ in range(10):
+            app.processEvents()
+            time.sleep(0.02)
+        view = w.stim.views["opto"]
+        assert view.elsewhere.isVisible() and "auxiliary computer" in view.elsewhere.text() and not view.controls.isVisible()
+        w.stim.buttons["opto"].click()
+        assert not e.stim.uses("opto") and w.stim.use_btns["opto"].isHidden()
         e.start_recording(duration_s=0.5)
         assert e.wait_idle(30)["problems"] == []
     finally:

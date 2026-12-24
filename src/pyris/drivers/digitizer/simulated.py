@@ -6,6 +6,7 @@ import numpy as np
 
 from ...engine.twophoton.devices import WORLD, Digitizer
 from ...engine.twophoton.head import simulated_head
+from ...engine.twophoton.scan import GALVOS, RESONANT
 
 PER_UM3 = 1 / 45_000  # cells in the tissue
 BOX = 1200.0  # the tissue repeats itself after this many µm
@@ -18,7 +19,10 @@ BEADS_PER_UM2, BEAD_BOX = 0.016, 120.0  # on the simulated slide, which repeats 
 class SimulatedDigitizer(Digitizer):
     driver, title, simulated = "simulated", "Simulated digitizer", True
 
+    mirrors = (RESONANT, GALVOS)
+
     def open(self):
+        self.check_mirrors()
         self._sim_open("digitizer")
         self.label = "simulated tissue"
         rng = np.random.default_rng(7)
@@ -60,7 +64,7 @@ class SimulatedDigitizer(Digitizer):
         if self.last is not None and self.n >= self.last:
             time.sleep(timeout_s)
             return None
-        if self.speed <= 1 and self.waiting() > float(self.cfg["digitizer"]["buffer_s"]) * self.plan.frame_rate_hz:  # as the real card
+        if self.speed <= 1 and self.waiting() > max(2.0, float(self.cfg["digitizer"]["buffer_s"]) * self.plan.frame_rate_hz):  # as the real card
             raise RuntimeError("this computer was too slow: the buffer of the FPGA card is full")
         wait = (self.n + 1) / (self.plan.frame_rate_hz * self.speed) + self.t0 - time.perf_counter()
         if wait > 0:

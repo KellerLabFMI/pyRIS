@@ -63,7 +63,6 @@ class FibersPanel(theme.Panel):
         self.chosen = None  # number of the selected fiber
         self._start = {}  # places of all circles when one began to move
         self._moving = False
-        self.setFixedWidth(310)
 
         def button(words, name, tip, clicked, own=True):
             b = QtWidgets.QPushButton(words)

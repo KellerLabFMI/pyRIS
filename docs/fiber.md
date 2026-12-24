@@ -24,9 +24,9 @@ What all windows share (top bar, contrast, profiles, settings) is described in [
 
 ## A session
 
-1. **Acquire:** press *Live*. Tick *Live view of the whole sensor* to line up the cable; the dashed rectangle is the region that is recorded.
+1. **Imaging:** press *Live*. Tick *Live view of the whole sensor* to line up the cable; the dashed rectangle is the region that is recorded.
 2. Choose the saved fiber set, or add a circle for each fiber and save the set.
-3. For stimulation: **Fiber scan**, *Find fibers*, then choose a protocol on the **Protocol** page.
+3. For stimulation: **Fiber scan**, *Find fibers*, then choose a protocol on the **Stimulation** page, module *Opto*.
 4. Enter the mouse ID and press *Record*. Without a protocol, a recording lasts as long as the duration says, in ms, s or min.
 
 ## Fibers
@@ -62,16 +62,18 @@ A fiber that was not found is named, and a protocol that needs it cannot start. 
 
 ## Protocols
 
-A protocol says which fibers are stimulated, at which powers and how often. Each is one `.yaml` in the folder for protocols.
+A protocol says which fibers are stimulated, at which powers and how often. Each is one `.yaml` in the folder for protocols. Protocols are the
+module *Opto* of the [Stimulation page](stimulation.md). *Leave out* there makes the next recordings run without them, and keeps the choice.
 
 - **Trial:** pre time, stimulation, post time. The post time is random between a minimum and a maximum.
 - **Stimulation:** one laser pulse per frame, in the dark gap between two exposures. The light of the laser never falls into an exposure.
-- **Laser with a shutter:** the time that the shutter takes to close is kept free as well. While it is not known, protocols are refused.
+- **Laser with a shutter:** the time that the shutter takes to close is kept free as well, and a pulse is at least as long as it takes to open.
+  While these two times are not entered, protocols are refused.
 - **Block:** every condition (fiber and power) once, in a new random order.
 - *Every fiber* makes one condition for every fiber with every power that is in the table.
 
 The page says what is wrong before you can record: a power above the maximum, a fiber that was not found, a pulse that does not fit into the
-frame. Acquire shows how the frame is used and the longest exposure that fits.
+frame. The Imaging page shows how the frame is used and the longest exposure that fits.
 
 The power is set over USB before each trial, while no light can come out. If the laser does not confirm it in time, there is no more
 light in this recording: the recording goes on, and the window and the files say so.
@@ -79,6 +81,7 @@ light in this recording: the recording goes on, and the window and the files say
 ## Traces
 
 - **Fibers:** the mean of each fiber, one value per frame. Drag to look at earlier frames.
+- **On the Imaging page:** the laser pulses are shown below the small plot of the fibers. The lightning button hides them.
 - **Around the stimulations:** the average of the trials as ΔF/F, one plot per power. It is computed for the screen only.
 
 ## Files
@@ -91,7 +94,15 @@ Three files per recording, in the save folder and in the format of FiberQuest:
 | `S1-T350012_config.h5` | all settings, the fibers, the fiber scan, the protocol and every trial with its frames |
 | `S1-T350012_aux.h5` | time of each frame and the mean of each fiber, each with description, unit and sampling rate |
 
-Playback opens these recordings like all others.
+A recording of more than 5 min goes on in a new movie with its own stack ID and its own two files, without a gap. FiberQuest wrote one movie
+however long it was: for that, switch off *Limit the length of a file* in Settings, Storage. In a divided recording:
+
+- The group `recording` of each `_config.h5` says which movie it is, the first stack ID, and how many frames are in the movies before.
+- The table of trials has those whose stimulation starts in this movie, with frames that count from its start. The pre time of the first
+  one can be in the movie before (`start_frame` is negative then), the end of the last one in the movie after.
+- `computer_time_s` starts at 0 in each file; `camera_frame_number` goes on.
+
+Playback opens these recordings like all others, with the traces that were saved with them.
 
 ## Who starts the frames
 

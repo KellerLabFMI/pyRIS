@@ -65,7 +65,7 @@ def window(tmp_path, monkeypatch, request):
 
 
 def page(w, name):
-    w.nav.setCurrentRow(w.PAGES.index(name))
+    w.show_page(name)
     w.pump(0.1)
 
 
@@ -94,8 +94,9 @@ def test_scan_protocol_and_playback(window, monkeypatch):
     w.scan_page.go_btns[1].click()
     assert np.allclose(e.hand_volts, e.fiber_volts()[5])
 
-    page(w, "Protocol")
+    w.protocol_btn.click()
     p = w.protocol_page
+    assert w.pages.currentWidget() is w.stim and p.isVisible() and p.isEnabled()
     p.new()
     p._add_row()
     for key, value in {"baseline_before_ms": 1000, "baseline_after_ms": 1000, "pre_ms": 400, "stim_ms": 200, "post_min_ms": 400,
@@ -115,6 +116,9 @@ def test_scan_protocol_and_playback(window, monkeypatch):
     w.pump(10, lambda: e.state == "recording" and not w.protocol_page.isEnabled())
     assert not w.exp.isEnabled()
     assert "2 trials" in w.trial_words.text() and w.protocol_words.isHidden()
+    pulses, = w.stim_strip.rows  # below the traces, whose axis counts frames; the light is in the gap after the exposure
+    assert pulses.name == "Opto" and pulses.nm == 473 and len(pulses.on) == 2 * 10
+    assert np.allclose(pulses.on % 1, pulses.on[0] % 1) and 11 / 20 < pulses.on[0] % 1 < pulses.off[0] % 1
     w.pump(20, lambda: e.state == "idle")
     w.pump(0.2)
     assert not shown and not e.last_result["problems"]
@@ -131,6 +135,28 @@ def test_scan_protocol_and_playback(window, monkeypatch):
     assert isinstance(rec.movies[0], Movie)
     page(w, "Playback")
     w.pump(10, lambda: w.playback._rec is not None and w.playback._rec.base == r["base"])
+
+
+def test_opto_is_left_out_on_the_stim_page(window):
+    w, e = window, window.engine
+    page(w, "Stim")
+    w.protocol_page.new()
+    w.protocol_page._add_row()
+    w.pump(0.2)
+    assert w.duration.isHidden() and "new protocol" in w.protocol_words.text()
+    w.stim.use_btns["opto"].click()
+    w.pump(0.3)
+    assert not w.protocol_page.isEnabled() and not w.duration.isHidden() and "left out" in w.protocol_words.text()
+    with pytest.raises(RuntimeError, match="Stimulation page"):
+        e.start_protocol(w.protocol_page.read())
+    w.duration.setValue(0.4)
+    w._record()
+    w.pump(10, lambda: e.state == "recording")
+    w.pump(20, lambda: e.state == "idle")
+    assert not e.last_result["problems"] and not w.stim_strip.rows
+    w.stim.use_btns["opto"].click()
+    w.pump(0.3)
+    assert w.protocol_page.isEnabled() and w.duration.isHidden()
 
 
 def test_whole_sensor(window):
@@ -199,6 +225,7 @@ def test_the_laser_panel_says_which_laser_it_is(window):
     from PySide6 import QtWidgets
     titles = [t.text() for t in window.laser_panel.findChildren(QtWidgets.QLabel) if t.property("kind") == "panel-title"]
     assert titles == ["Laser · Coherent OBIS 473 nm"]
+    assert window.optics.laser_nm.value() == 473  # also in the example that is shown until the filters are entered
 
 
 def test_another_laser_is_chosen_from_its_panel(window, tmp_path):

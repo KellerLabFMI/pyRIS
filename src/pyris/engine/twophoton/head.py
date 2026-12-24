@@ -23,7 +23,7 @@ import numpy as np
 from ..calibration import GalvoCalibration, _box_blur, apply_map, calibrate, fit_map, grid_points
 from ..journal import commands
 from .opto import Pulses, turn_round
-from .scan import make_plan
+from .scan import RESONANT, make_plan
 
 START = 10  # frames before the first mean image
 MIN_SNR = 8.0
@@ -37,7 +37,9 @@ def seen(mark: dict) -> bool:
 
 def geometry(cfg: dict) -> dict:
     """What decides which place of the tissue a pixel is. After a change the calibration does not hold any more."""
-    return {"pixels": int(cfg["scan"]["pixels"]), "lines": int(cfg["scan"]["lines"]),
+    galvos = {} if cfg["scan"]["mirrors"] == RESONANT else {
+        "mirrors": cfg["scan"]["mirrors"], "galvo_x_v": [float(v) for v in cfg["scanner"]["galvo_x_v"]], "pixel_us": float(cfg["scan"]["pixel_us"])}
+    return {**galvos, "pixels": int(cfg["scan"]["pixels"]), "lines": int(cfg["scan"]["lines"]),
             "resonance_hz": float(cfg["scan"]["resonance_hz"]),
             "resonant_amplitude_v": float(cfg["scanner"]["resonant_amplitude_v"]),
             "galvo_v": [float(v) for v in cfg["scanner"]["galvo_v"]],

@@ -20,7 +20,7 @@ from pyris.engine.vrcontrol.process import CRASHED, VRControlProcess
 from pyris.engine.vrcontrol.settings import VRCONTROL
 from test_vrcontrol import recording, until
 
-RIG = "rig1-wf-1c-4x-vrcontrol"
+RIG = "rig1-wf-1c-4x-aux"
 
 
 @pytest.fixture
@@ -217,8 +217,8 @@ def modes(w):
 def test_together_or_one_by_one(four):
     w = four
     w.tiles["C"].box.setChecked(False)
-    w.until(w.rec_btn.isEnabled)
-    w.rec_btn.click()
+    w.until(w.buttons["rec_btn"].isEnabled)
+    w.buttons["rec_btn"].click()
     assert modes(w) == ["feedback", "feedback", "", "feedback"]
     w.until(lambda: "Feedback" in w.tabs.tabText(1) and w.tabs.tabText(3) == "Setup C")
     w.wins["C"].rec_btn.click()  # by itself, on its page
@@ -231,6 +231,6 @@ def test_together_or_one_by_one(four):
     w.until(w.wins["B"].devices.connect_btn.isEnabled)
     w.wins["B"].devices.connect_btn.click()
     w.until(lambda: w.wins["B"].rec_btn.isEnabled())
-    w.until(w.stop_btn.isEnabled)
-    w.stop_btn.click()
+    w.until(w.buttons["stop_btn"].isEnabled)
+    w.buttons["stop_btn"].click()
     assert modes(w) == ["", "", "feedback", ""]  # C is not ticked

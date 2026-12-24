@@ -8,6 +8,7 @@ import re
 import numpy as np
 
 from ..device import Driver
+from ..sampling import InputLimits
 
 
 def input_problem(name: str, inputs=(), board: str = "", terminal: str = "") -> str:
@@ -42,6 +43,7 @@ class AnalogIn(Driver):
         self.rate = float(a["sample_rate_hz"])  # start() puts the rate here that the board really has
         self.block = max(1, round(self.rate * float(a["block_ms"]) / 1000))
         self.label = self.title
+        self.limits: InputLimits | None = None  # open() puts here what the board can do
 
     def open(self) -> str:
         """Find the board. Returns its name."""

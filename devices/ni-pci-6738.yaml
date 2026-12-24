@@ -1,0 +1,7 @@
+# Sound card of the tonotopy experiments (lab papers). Behind it, with nothing for pyRIS to control: amplifier TDT SA1, speaker TDT MF1.
+name: "NI PCI-6738, sound (amplifier TDT SA1, speaker TDT MF1)"
+what: Sound card for the tones and noise of the Stimulation page, with its own clock
+kind: sound_out
+driver: ni
+match: "6738"
+automatic: false

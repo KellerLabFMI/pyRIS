@@ -12,6 +12,7 @@ from test_playback import _make, _wait
 from pyris.engine import helpers, playback
 from pyris.engine.playback import Player, Region, find_recordings
 from pyris.engine.twophoton import register
+from pyris.engine.twophoton.binfile import BinWriter, write_ini
 
 
 @pytest.fixture(autouse=True)
@@ -117,8 +118,19 @@ def _results(entry, regions=REGIONS):
         p.shutdown()
 
 
-def test_playback_gives_the_same_on_many_cores(tmp_path, monkeypatch):
-    _make(tmp_path, n=700)
+def _make_two_photon(folder, n):
+    """Two piezo layers, and four lines of flyback."""
+    r = np.random.default_rng(1)
+    writer = BinWriter(folder / "S7-T1_ch525.bin", (44, 48))
+    for _ in range(2 * n):
+        writer.write(r.integers(-50, 2000, (44, 48)).astype(np.int16))
+    writer.close()
+    write_ini(folder / "S7-T1_ch525.ini", {"piezo.nbrlayers": 2, "pyris.flyback_lines": 4, "pyris.framerate_per_layer_hz": 30})
+
+
+@pytest.mark.parametrize("make", [_make, _make_two_photon])
+def test_playback_gives_the_same_on_many_cores(tmp_path, monkeypatch, make):
+    make(tmp_path, n=700)
     entry = find_recordings(tmp_path)[0]
     alone, used = _results(entry)
     assert not used

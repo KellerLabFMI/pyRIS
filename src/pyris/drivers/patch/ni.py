@@ -1,0 +1,153 @@
+"""Patch clamp with an NI board (nidaqmx): any amplifier with analog outputs and an input for an external command.
+
+  analog inputs   continuous, on the clock of the board. If the program does not fetch the samples in time, the driver reports an error
+                  instead of leaving some out
+  command         one analog output. Waveforms run on the sample clock of the inputs, so both stay together to the sample
+  pulses          one counter each, prepared beforehand and started by software
+  start trigger   one digital line
+
+Not yet run on a board. CHECK there:
+  - the internal channel that reads the output back (`_ao0_vs_aognd`) exists on this board, and how much it takes over from its neighbours
+  - finite pulses need two counters on boards of the M series (the other one is then not free), one on the X series
+  - a prepared output starts again after stop() without being written anew
+  - the output keeps the last value of a waveform when its task is closed, and stays there while the next waveform is prepared (committed)
+  - how long the start of prepared pulses and of a prepared waveform takes: "Start of the output" in the panel Closed loop
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from ...engine.device import Wire
+from ...engine.ephys import amplifier
+from ...engine.ephys.device import PatchBoard, missing
+from ..ni_outputs import NiOutputs, all_of
+
+
+class NiPatch(NiOutputs, PatchBoard):
+    driver, title = "ni", "NI board"
+    wiring = (Wire("patch.device", "Name in NI MAX", "board"),
+              Wire("channels.*.input", "Input", "ai"),
+              Wire("channels.*.per_volt", "Units for 1 V, without the gain", "number", start=True, needed=lambda cfg: not amplifier.has_one(cfg)),
+              Wire("command.output", "Output for the command", "ao"),
+              Wire("command.pa_per_v", "Command in current clamp: pA for 1 V", "number", start=True, needed=lambda cfg: not amplifier.has_one(cfg)),
+              Wire("command.mv_per_v", "Command in voltage clamp: mV for 1 V", "number", start=True, needed=lambda cfg: not amplifier.has_one(cfg)),
+              Wire("pulse_outputs.*.counter", "Counter of the pulses", "counter", needed=False),
+              Wire("pulse_outputs.*.terminal", "Terminal of the pulses", "terminal", needed=False),
+              Wire("patch.start_line", "pyRIS start trigger out", "do", needed=False, applies=lambda cfg: cfg["started_by"] == "here"))
+
+    def __init__(self, cfg: dict, **_):
+        super().__init__(cfg)
+        self._ai = self._ao = self._next = None  # _next: the waveform that _ao is prepared for
+
+    def open(self) -> str:
+        if gaps := missing(self.cfg):
+            raise RuntimeError(f"Not entered yet: {', '.join(gaps)}.")
+        import nidaqmx
+        import nidaqmx.system
+        dev = self.dev = str(self.cfg["patch"]["device"])
+        product = nidaqmx.system.Device(dev).product_type
+        self.check_identity(product)
+        self._ni = nidaqmx
+        self.hold(0.0)
+        if self.cfg["patch"]["start_line"]:
+            self._line = nidaqmx.Task()
+            self._line.do_channels.add_do_chan(f"{dev}/{self.cfg['patch']['start_line']}")
+            self._line.write(False, auto_start=True)
+        self.label = f"NI {product} ({dev})"
+        return self.label
+
+    # ------------------------------------------------------------------ inputs
+    def start(self) -> None:
+        from nidaqmx.constants import AcquisitionType, OverwriteMode, TerminalConfiguration
+        from nidaqmx.stream_readers import AnalogMultiChannelReader
+        p = self.cfg["patch"]
+        limit = float(p["range_v"])
+        self._ai = task = self._ni.Task()
+        try:
+            for c in self.cfg["channels"]:
+                own = str(c["input"]).startswith("_")  # a channel inside the board has its own way of measuring
+                task.ai_channels.add_ai_voltage_chan(
+                    f"{self.dev}/{c['input']}", min_val=-limit, max_val=limit,
+                    terminal_config=TerminalConfiguration["DEFAULT" if own else p["terminal"]])
+            size = max(10 * self.block, round(self.rate * float(p["buffer_s"])))
+            task.timing.cfg_samp_clk_timing(self.rate, sample_mode=AcquisitionType.CONTINUOUS, samps_per_chan=size)
+            task.in_stream.input_buf_size = size
+            task.in_stream.over_write = OverwriteMode.DO_NOT_OVERWRITE_UNREAD_SAMPLES
+            self.rate = float(task.timing.samp_clk_rate)
+            self._reader = AnalogMultiChannelReader(task.in_stream)
+            task.start()
+        except Exception:
+            self.stop()
+            raise
+
+    def read(self) -> np.ndarray:
+        n = self.due(self._ai.in_stream.avail_samp_per_chan)
+        volts = np.empty((len(self.cfg["channels"]), n))
+        self._reader.read_many_sample(volts, n, timeout=10.0 + n / self.rate)
+        return np.clip(np.rint(volts.T / self.step), -32768, 32767).astype(np.int16)
+
+    def now(self) -> int:
+        return int(self._ai.in_stream.total_samp_per_chan_acquired)
+
+    # ------------------------------------------------------------------ command
+    def _command_task(self):
+        task, self._ao, self._next = self._ao, None, None
+        if task is not None:
+            task.close()
+        task = self._ni.Task()
+        try:
+            task.ao_channels.add_ao_voltage_chan(f"{self.dev}/{self.cfg['command']['output']}", min_val=-10.0, max_val=10.0)
+        except Exception:
+            task.close()
+            raise
+        return task
+
+    def hold(self, volts: float) -> None:
+        with self._command_task() as task:
+            task.write(float(volts), auto_start=True)
+
+    def _waveform(self, volts: np.ndarray, again: bool, go) -> None:
+        from nidaqmx.constants import AcquisitionType
+        self._ao = task = self._command_task()
+        try:
+            task.timing.cfg_samp_clk_timing(self.rate, source=f"/{self.dev}/ai/SampleClock", samps_per_chan=len(volts),
+                                            sample_mode=AcquisitionType.CONTINUOUS if again else AcquisitionType.FINITE)
+            task.write(np.asarray(volts, dtype=float), auto_start=False)
+            go(task)
+        except Exception:
+            self._ao = None
+            task.close()
+            raise
+
+    def prepare(self, volts: np.ndarray) -> None:
+        from nidaqmx.constants import TaskMode
+        self._waveform(volts, False, lambda task: task.control(TaskMode.TASK_COMMIT))
+        self._next = volts
+
+    def play(self, volts: np.ndarray, again: bool = False) -> int:
+        if self._next is volts and not again:
+            self._next = None  # once: afterwards it is prepared anew
+            self._ao.start()
+        else:
+            self._waveform(volts, again, lambda task: task.start())
+        return self.now()
+
+    # ------------------------------------------------------------------ end
+    def stop(self) -> None:
+        if self._ni is None:
+            return
+
+        def ai():
+            task, self._ai = self._ai, None
+            if task is not None:
+                task.close()
+        all_of(lambda: self.hold(0.0), self.disarm, lambda: self.start_line(False), ai)
+
+    def close(self) -> None:
+        try:
+            self.stop()
+        finally:
+            line, self._line = self._line, None
+            if line is not None:
+                line.close()

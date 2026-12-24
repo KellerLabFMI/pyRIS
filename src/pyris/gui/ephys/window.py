@@ -1,0 +1,574 @@
+"""The window of a setup for electrophysiology: patch clamp, or electrodes (EEG, LFP). Its page ePhys has what is given to the cell or what is at
+the electrodes, and what is looked for, on the left; the signals on the right.
+
+It listens as soon as the board is there. Recordings are started by the start trigger of another program, or with Record, as chosen below the tabs.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+from PySide6 import QtCore, QtWidgets
+
+from labstyle import SIZE, icon, set_kind
+
+from ...drivers import choices
+from ...engine.auxrec.settings import LONGEST_S, START_IN
+from ...engine.config import START_OUT
+from ...engine.ephys.engine import ARMED
+from ...engine.ephys.settings import LOWEST_MS, check, kind
+from ...engine.files import SPACE, FolderWatch
+from ...engine.manipulator import INWARD, NAMES
+from .. import theme
+from ..base_window import BaseWindow
+from ..borders import SIDE, UP, Borders
+from ..detach import seen
+from ..live_view import NoView
+from ..log_panel import LogPanel
+from ..manipulator_panel import ManipulatorPanel
+from ..recording_list import RecordingsPanel
+from ..settings_page import RESTART, SettingsPage, _Field as F
+from ..stim_page import StimPage
+from .cell_panel import CellPanel
+from .channels_page import ChannelsPage
+from .electrode_panel import ElectrodePanel
+from .fields import Fields, Item
+from .lists import ACCEPTABLE, DetectorList, RuleList
+from .protocol_view import ProtocolView
+from .sites_view import SitesView
+from .starter import ask_to_end, called
+from .traces import Traces
+from .views import CellAnswers, ElectrodeAnswers, Signals
+
+PAGES = {"ePhys": "time-series", "Stim": "lightning", "Channels": "channels", "Log": "log", "Settings": "gear"}  # name: icon
+
+BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
+
+
+def sections(cfg: dict) -> list[tuple]:
+    return [
+        ("General", ("file_prefix", "records_folder", "current_stack_id_file", "stack_id_folder", "min_free_disk_gb"), RESTART, [
+            F(("current_stack_id_file",), "File with the stack ID of the running recording",
+              tip="Written by the program that starts the recordings, read by the others. Usually on the NAS"),
+            F(("stack_id_folder",), "Folder with the stack IDs", tip="Only needed if this program starts the recordings"),
+            F(("records_folder",), "Folder for events and settings of the recordings", tip="The save folder gets only the raw data"),
+            F(("file_prefix",), "File name prefix"),
+            F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
+        *(_patch_sections() if kind(cfg) == "patch" else _electrode_sections(cfg)),
+        ("Closed loop", ("closed_loop",), "The same field is on the page Electrophysiology, beside the rules.", [
+            F(("closed_loop", "latency_ms"), "Acceptable delay", "float", lo=0.01, hi=1000, decimals=2, suffix=" ms",
+              tip=f"{ACCEPTABLE}. The shortest possible is {LOWEST_MS:g} ms")]),
+        _manipulator_section(),
+        *([("Pulse outputs", ("pulse_outputs",), RESTART, [
+            F(("pulse_outputs", k, key), words, tip=tip) for k in range(len(cfg["pulse_outputs"])) for key, words, tip in (
+                ("name", "Name", "Of the output in the rules of the closed loop"), ("counter", "Counter of the board", "For example ctr0"),
+                ("terminal", "Terminal", "Where the pulses come out, for example PFI12"))])] if cfg["pulse_outputs"] else []),
+    ]
+
+
+def _patch_sections() -> list[tuple]:
+    return [
+        ("Board", ("hardware", "patch"), RESTART, [
+            F(("hardware", "patch"), "Board", "choice", choices("patch")),
+            F(("patch", "device"), "Name in NI MAX"),
+            F(("patch", "sample_rate_hz"), "Sampling rate per channel", "float", lo=100, hi=500000, decimals=0, suffix=" Hz"),
+            F(("patch", "range_v"), "Input range (plus and minus)", "float", lo=0.1, hi=10, suffix=" V"),
+            F(("patch", "terminal"), "Wiring of the inputs", "choice",
+              [("DIFF", "Differential"), ("RSE", "Against ground (RSE)"), ("NRSE", "Against AI SENSE (NRSE)"), ("DEFAULT", "Default of the board")]),
+            F(("patch", "block_ms"), "Read at once", "float", lo=0.5, hi=1000, decimals=1, suffix=" ms",
+              tip="While the closed loop is on, less is read at once: see its acceptable delay"),
+            F(("patch", "buffer_s"), "Memory of the driver", "float", lo=1, hi=600, decimals=0, suffix=" s"),
+            F(("patch", "start_line"), START_OUT, tip="For example port0/line0. High while a recording runs that was started here. Empty: none")]),
+        ("Amplifier", ("hardware", "amplifier", "command"), RESTART, [
+            F(("hardware", "amplifier"), "Tells its mode and gains", "choice", [(k, "No, they are entered by hand") if k == "none" else (k, words)
+                                                                            for k, words in choices("amplifier")]),
+            F(("amplifier", "primary"), "Input for its primary output", tip="Only if it tells its settings. It is the input of Vm or of Im"),
+            F(("amplifier", "secondary"), "Input for its secondary output", tip="Only if it tells its settings. It is the other one of Vm and Im"),
+            F(("amplifier", "channel"), "Channel of the amplifier", "choice", [(k, str(k)) for k in (1, 2)]),
+            F(("amplifier", "serial"), "Serial number", tip="Only if several amplifiers are connected to this computer"),
+            F(("command", "output"), "Output for the command"),
+            F(("command", "pa_per_v"), "Command in current clamp, pA for 1 V", "number", tip=BY_HAND),
+            F(("command", "mv_per_v"), "Command in voltage clamp, mV for 1 V", "number", tip=BY_HAND),
+            F(("command", "limit_pa"), "Highest current (plus and minus)", "float", lo=0, hi=1e5, decimals=0, suffix=" pA", tip="More is refused"),
+            F(("command", "limit_mv"), "Highest potential (plus and minus)", "float", lo=0, hi=1000, decimals=0, suffix=" mV", tip="More is refused")]),
+    ]
+
+
+def _manipulator_section() -> tuple:
+    def limit(key, words, suffix, tip=""):
+        return F(("manipulator", key), words, "float", lo=1, hi=20000, decimals=0, suffix=suffix, tip=tip)
+    units = [(None, "Not used"), *((n, str(n)) for n in range(1, 10))]
+    ways = [(None, "Not known"), (1, "Up"), (-1, "Down")]
+    return ("Micromanipulator", ("hardware", "manipulator"), RESTART, [
+        F(("hardware", "manipulator"), "Micromanipulator", "choice", choices("manipulator")),
+        F(("manipulator", "com_port"), "COM port", tip="Of the control box, for example COM3"),
+        *(F(("manipulator", "axes", a, "unit"), f"Number of {words} in the control box", "choice", units) for a, words in NAMES.items()),
+        *(F(("manipulator", "axes", a, "deeper"), f"The count of {NAMES[a]} goes, on the way into the brain", "choice", ways,
+            tip="Try it without a pipette. Until it is known, only single steps are possible") for a in INWARD),
+        F(("manipulator", "goes_in_with"), "Into the brain goes", "choice", [(a, NAMES[a]) for a in INWARD]),
+        limit("fastest_in_um_s", "Fastest inwards", " µm/s", "More is refused"),
+        limit("fastest_um_s", "Fastest otherwise", " µm/s", "More is refused"),
+        limit("deepest_um", "Deepest below the surface of the brain", " µm", "More is refused"),
+        limit("longest_um", "Longest way while no surface is set", " µm", "More is refused"),
+        limit("out_um", "Take out ends above the brain at", " µm")])
+
+
+def _electrode_sections(cfg: dict) -> list[tuple]:
+    line = "With the name of the NI board, for example Dev2/port0/line0. Empty: not used"
+    return [
+        ("Board", ("hardware", "electrodes"), RESTART, [
+            F(("hardware", "electrodes"), "Board", "choice", choices("electrodes")),
+            F(("electrodes", "sample_rate_hz"), "Sampling rate per channel", "float", lo=1000, hi=30000, decimals=0, suffix=" Hz"),
+            F(("electrodes", "low_hz"), "Band of the amplifiers from", "float", lo=0.09, hi=500, decimals=4, suffix=" Hz"),
+            F(("electrodes", "high_hz"), "to", "float", lo=100, hi=20000, decimals=1, suffix=" Hz"),
+            F(("electrodes", "dsp_hz"), "Offset filter of the headstage", "float", lo=0, hi=10000, decimals=4, suffix=" Hz",
+              tip="It takes out what is slower than this. 0: off. All three get the nearest value that the headstage can"),
+            F(("electrodes", "block_ms"), "Read at once", "float", lo=0.5, hi=1000, decimals=1, suffix=" ms",
+              tip="While the closed loop is on, less is read at once: see its acceptable delay"),
+            F(("electrodes", "impedance_hz"), "Impedances are measured at", "float", lo=20, hi=5000, decimals=0, suffix=" Hz"),
+            F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board only. Empty: where Open Ephys has put them")]),
+        ("Stimulator", ("stimulator",), RESTART, [
+            F(("stimulator", "limit_ua"), "Highest current of an electrode, µA", "number", tip="For the electrodes that are used. More is refused. Empty: not "
+              "known, then a real headstage gives no current"),
+            F(("stimulator", "limit_nc"), "Highest charge of a phase, nC", "number", tip="The current times the length of a phase: 100 µA for 100 µs are "
+              "10 nC. It follows from the area and the material of the electrode. More is refused"),
+            F(("stimulator", "recovery_ms"), "After the pulses the electrode is grounded for", "float", lo=0, hi=100, decimals=1, suffix=" ms",
+              tip="Through a small current source, for the charge that the two phases left. 0: not")]),
+        ("NI board beside it", ("hardware", "lines", "sync"), RESTART, [
+            F(("hardware", "lines"), "Digital lines", "choice", choices("lines")),
+            F(("lines", "sync"), "Sync pulse", tip="Goes to an input of this board and to the auxiliary recorder. " + line),
+            F(("sync", "shortest_s"), "It stays high, and low, for at least", "float", lo=0.05, hi=60, decimals=2, suffix=" s"),
+            F(("sync", "longest_s"), "and at most", "float", lo=0.05, hi=60, decimals=2, suffix=" s"),
+            F(("lines", "start_in"), START_IN, tip="Only if it does not come in at the board for the electrodes. " + line),
+            F(("lines", "start_line"), START_OUT, tip="High while a recording runs that was started here. " + line),
+            *([F(("lines", "device"), "Board of the pulse outputs", tip="Name in NI MAX")] if cfg["pulse_outputs"] else [])]),
+    ]
+
+
+class EphysWindow(BaseWindow):
+    DRAWN_S = 0.06
+
+    host_state = None  # in the top bar of the window that this one is a page of
+    ALONE_S = 2.0  # so long after the start of its recording the start trigger is missing for certain
+
+    def __init__(self, engine, host=None):
+        """host: the window with the page ePhys (page.py) that shows this one. Its page Stim has the stimulation then."""
+        self.PAGES = tuple(p for p in PAGES if p != "Stim" or engine.stim.keys() and host is None)
+        self.PAGE_ICONS = tuple(PAGES[p] for p in self.PAGES)
+        super().__init__(engine, host)
+        self.resize(1700, 1050)
+        if not self.engine.cell:
+            self.DRAWN_S = 0.1  # many lines
+        self._auto = True  # listen as soon as the board is connected
+        self._drawn = 0.0
+        self._listed = 0
+        self._tried = None  # save folder that was tried last while it listened
+        self._alone_since = self._alone_told = None  # the recording of the window around it that this one misses
+        self._followed = False  # it has recorded something while the window around it recorded
+        self.main_page = page = QtWidgets.QWidget()
+        row = QtWidgets.QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        columns = Borders(SIDE, "columns")
+        row.addWidget(columns)
+        side = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(side)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        self.parts = QtWidgets.QTabBar()
+        self.parts.setDrawBase(False)
+        self.parts.setExpanding(False)
+        lay.addWidget(self.parts)
+        self.stack = QtWidgets.QStackedWidget()
+        lay.addWidget(self.stack, 1)
+        self.source = CellPanel(engine, self._change, self._problem) if self.engine.cell else \
+            ElectrodePanel(engine, self._change, self._problem, self._listen)
+        self.part_names = ("Cell" if self.engine.cell else "Electrodes", "Events", "Closed loop", "Recordings")
+        self.detectors, self.rules = DetectorList(engine, self._change), RuleList(engine, self._change)
+        done = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first", kind="Recordings since the start")
+        self.table = done.table
+        for name, w in zip(self.part_names, (self.source, self.detectors, self.rules, done)):
+            area = QtWidgets.QScrollArea()
+            area.setWidgetResizable(True)
+            area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+            area.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            area.setWidget(w)
+            self.parts.addTab(name)
+            self.stack.addWidget(area)
+        self.parts.currentChanged.connect(self._part)
+        self.left = lay
+        self._build_recording()
+        columns.add(side, 480)
+        right = columns.add(Borders(UP, "rows"), share=1)
+        if self.engine.cell:
+            self.signals, self.answers = Signals(engine), CellAnswers(engine, self._problem)
+        else:
+            self.signals, self.answers = Traces(engine), ElectrodeAnswers(engine, self._problem)
+        right.add(self.signals, share=5)
+        right.add(self.answers, share=3)
+        self.live_view.cover = NoView(page, (self.signals, self.answers))
+        self.log = LogPanel(engine)
+        self.stim_views, self.tip, self.stim = {}, None, None
+        if engine.stim.keys():
+            self._build_stim_views()
+        if "Stim" in self.PAGES:
+            self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
+            self.stim.parts_made.connect(self.detach.restore)
+        for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.log,
+                  SettingsPage(engine, sections=sections(self.cfg), check=check, on_applied=self._applied)):
+            self.pages.addWidget(w)
+        self.page_list.opened.connect(self._page_changed)
+        self.outer.addWidget(self._build_footer())
+        self._start()
+
+    # ------------------------------------------------------------------ parts of the window
+    def _build_toolbar(self):
+        w = QtWidgets.QWidget()
+        lay = QtWidgets.QHBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        self.rec_btn = QtWidgets.QPushButton("Record")
+        self.rec_btn.clicked.connect(self._record)
+        self.listen_btn = QtWidgets.QPushButton("Listen")
+        self.listen_btn.clicked.connect(self._listen)
+        self.stop_btn = QtWidgets.QPushButton("Stop")
+        self.stop_btn.setIcon(icon("stop"))
+        self.stop_btn.setToolTip("Stop reading the board. " + ("The command goes to 0 V and the light off" if self.engine.cell else "All outputs go off"))
+        self.stop_btn.clicked.connect(self._stop)
+        for b in (self.rec_btn, self.listen_btn, self.stop_btn):
+            lay.addWidget(b)
+        self.state_label = theme.label("")
+        lay.addWidget(self.state_label, 1)
+        return w
+
+    @property
+    def here(self) -> bool:
+        """The recordings are started with the button of this window."""
+        return self.cfg["started_by"] == "here"
+
+    def _show_who(self) -> None:
+        """The buttons, for who starts the recordings."""
+        here = self.here
+        self.rec_btn.setIcon(icon("record", "on_accent" if here else "text"))
+        self.rec_btn.setToolTip(f"Take a stack ID, give {START_OUT} and save all channels" if here else
+                                f"Only {called(self.cfg)}, with a stack ID of its own, until End recording is pressed or a recording of the imaging "
+                                "starts. No images, and nobody else records along" + (". Live can go on" if self.host else ""))
+        self.listen_btn.setIcon(icon("play", "text" if here else "on_accent"))
+        self.listen_btn.setToolTip("Read the board, without saving" if here else f"Watch {START_IN} and record whenever it is high")
+        set_kind(self.rec_btn, "primary" if here else "")
+        set_kind(self.listen_btn, "" if here else "primary")
+        self.trigger_state.setVisible(not here)
+
+    def _who_changed(self, _) -> None:
+        """Whoever starts, the board has to be opened anew for it."""
+        by, again = self.who.currentData(), self.engine.listening
+        if by == self.cfg["started_by"]:
+            return
+        if self.engine.stim.armed:
+            self._problem(ARMED)
+        else:
+            if again:
+                self._do(self.engine.stop)
+            if self._change({"started_by": by}):
+                self._auto = again
+        self.who.setCurrentIndex(self.who.findData(self.cfg["started_by"]))
+        self._show_who()
+
+    @property
+    def connecting(self) -> bool:
+        """It will listen in a moment. A recording that starts now would begin without it."""
+        return self._auto or self.engine.starting
+
+    def show_starter(self, box) -> None:
+        """In place of the choice of this window: that of the imaging program around it."""
+        self.who.hide()
+        self.who_place.addWidget(box)
+        self.who = box
+
+    def _build_recording(self):
+        """Below the tabs, so that the save folder is seen whatever is set above."""
+        g = self._group("Recording")
+        self.who = QtWidgets.QComboBox()
+        self.who.setAccessibleName("Who starts a recording")
+        self.who.setToolTip("If it is set on two computers, both have to say the same")
+        self.who.addItem(f"Imaging starts, {called(self.cfg)} listens", "trigger")
+        self.who.addItem(f"{called(self.cfg)} starts, imaging listens", "here")
+        self.who.setCurrentIndex(self.who.findData(self.cfg["started_by"]))
+        self.who.activated.connect(self._who_changed)
+        self.who_place = QtWidgets.QVBoxLayout()
+        self.who_place.addWidget(self.who)
+        g.body.addLayout(self.who_place)
+        self.trigger_state = theme.Status("idle", "")
+        self.leader_state = theme.Status("idle", "")
+        g.body.addWidget(self.trigger_state)
+        g.body.addWidget(self.leader_state)
+        r = self.cfg["recorder"]
+        times = Fields([Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s"), Item("post_s", "After the end", high=LONGEST_S, suffix=" s"),
+                        Item("longest_s", "Ends by itself after", high=86400, suffix=" s", tip="If it was started in this window. 0: with End recording only")])
+        times.show_values(r)
+        times.changed.connect(lambda key, value: self._change({"recorder": {**self.cfg["recorder"], key: value}}))
+        g.body.addWidget(times)
+        self.folder_edit = theme.PathEdit(self._folder())
+        self.folder_edit.editingFinished.connect(self._folder_changed)
+        g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
+        self.folder_watch, self.folder_free = FolderWatch(), theme.Status(short=True)
+        g.body.addWidget(self.folder_free)
+        self._show_who()
+
+    def _build_stim_views(self):
+        m = self.engine.manipulator
+        self.stim_views = {k: ProtocolView(self.engine, self._change, self._problem) if k == "patch" else SitesView(self.engine, k)
+                           for k in self.engine.stim.keys()}
+        self.tip = ManipulatorPanel(m, self._problem) if m else None
+
+    def as_page(self, page) -> None:
+        """Into the page ePhys of another window, which has the top bar and the list of pages."""
+        from .page import tabs_of
+        self.setWindowFlags(QtCore.Qt.WindowType.Widget)
+        self.resources.hide()
+        self.header.hide()
+        self.page_list.hide()
+        self.body.setContentsMargins(0, 0, 0, SIZE["gap"])
+        at = self.body.indexOf(self.toolbar)
+        self.body.insertWidget(at, tabs_of(self, page))
+        self.stop_btn.setText("Stop listening")  # the window around has a Stop of its own
+
+    def _build_footer(self):
+        f = QtWidgets.QFrame()
+        set_kind(f, "bar")
+        lay = QtWidgets.QHBoxLayout(f)
+        lay.setSpacing(2 * SIZE["gap"])
+        self.f_board, self.f_rate, self.f_behind, self.f_queue, self.f_disk = (theme.label("–", "numbers") for _ in range(5))
+        self.f_behind.setToolTip("Samples that the board has taken and the program has not looked at yet")
+        self.f_dropped = theme.label("0", "numbers")  # for the log file of the program: nothing is ever left out, reading ends instead
+        for words, value in (("Board", self.f_board), ("Rate per channel", self.f_rate), ("Behind the board", self.f_behind),
+                             ("Waits for the disk", self.f_queue), ("Disk free", self.f_disk)):
+            lay.addWidget(theme.label(words))
+            lay.addWidget(value)
+        lay.addStretch(1)
+        return f
+
+    def _show_state(self, kind: str, words: str) -> None:
+        super()._show_state(kind, words)
+        if self.host_state is not None:
+            self.host_state.set_status(kind, f"{self.engine.cfg['file_ending']}: {words[0].lower()}{words[1:]}")
+
+    def _problem(self, message):
+        """Also where the user is, if that is another page of the window around this one."""
+        super()._problem(message)
+        if self.host is not None and not seen(self.main_page):
+            self.host._problem(f"ePhys: {message}")
+
+    # ------------------------------------------------------------------ what the user does
+    def _params(self):
+        """Every input writes its setting at once."""
+
+    def _part(self, i):
+        self.stack.setCurrentIndex(i)
+
+    def _change(self, sections: dict) -> bool:
+        """New settings for the engine. What it refuses is told, and the settings stay as they were."""
+        try:
+            self.engine.apply(sections)
+        except Exception as error:
+            self._problem(error)
+            return False
+        if "event_detectors" in sections:
+            self.signals.thresholds()
+            self.rules.fill(max(0, self.rules.at))
+        return True
+
+    def _applied(self, changed: set) -> None:
+        """On the page Settings, for something that needs no restart."""
+        if "closed_loop" in changed:
+            self._change({"closed_loop": self.cfg["closed_loop"]})
+            self.rules.show_acceptable()
+
+    def _own_folder(self) -> str:
+        """The folder of this source alone, empty without one."""
+        return str(self.cfg["save_folders"].get(self.engine.source) or "").strip()
+
+    def _common_folder(self) -> str:
+        """Where a source without a folder of its own saves: in the window of another program that is the folder of the program."""
+        return self.engine.host.folder(self.engine.source) if self.host else str(self.cfg["save_folder"])
+
+    def _folder(self) -> str:
+        return self.engine.folder_text().strip()
+
+    def _folder_changed(self):
+        folder = self.folder_edit.text().strip()
+        if folder == self._folder():
+            return
+        if self.host or self._own_folder():
+            own = "" if folder == self._common_folder() else folder  # that of the program follows when it is changed there
+            self.cfg["save_folders"] = {**self.cfg["save_folders"], self.engine.source: own}
+            self._show_folder()
+        else:
+            self.cfg["save_folder"] = folder
+        self._disk_t = 0.0  # and see _use_folder
+
+    def _show_folder(self):
+        """Also when that of the program around this window was changed. Not while somebody types."""
+        if not self.folder_edit.hasFocus():
+            if self.folder_edit.text() != self._folder():
+                self.folder_edit.setText(self._folder())
+            if self.host:
+                self.folder_edit.setToolTip(self._folder() + "\n" + (
+                    "Only for these recordings. Leave it empty to use the save folder of the program" if self._own_folder() else
+                    "The save folder of the program. Enter another one to keep these recordings apart"))
+
+    def _use_folder(self):
+        """While the board is read already: the next recording goes to the folder that is shown. Tried in a thread, since a file server may hang."""
+        folder = self.engine.folder()
+        if folder == self._tried or not self.engine.listening or self.engine.state == "recording":
+            return
+        self._tried = folder
+
+        def work():
+            try:
+                self.engine.use_folder()
+            except Exception as error:
+                self.engine._msg(f"{error} Recordings still go to the folder before.", "ERROR")
+        threading.Thread(target=work, name="save folder", daemon=True).start()
+
+    def _choose_folder(self):
+        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", str(self.engine.folder()))
+        if path:
+            self.folder_edit.setText(path)
+            self._folder_changed()
+
+    def _listen(self):
+        if self.engine.device_error:
+            self._auto = True
+            self.engine.connect()
+            return
+        self._do(self.engine.listen)
+
+    def _record(self):
+        self._do(self.engine.end_recording if self.engine.alone else self.engine.record)
+
+    def _do(self, what):
+        try:
+            what()
+        except Exception as error:
+            self._problem(error)
+
+    def _stop(self):
+        self._auto = False
+        if self.engine.state == "recording":
+            if not ask_to_end(self, "A recording is running.", "The holding value and the light are switched off." if self.engine.cell else
+                              "All outputs are switched off."):
+                return
+        self._do(self.engine.stop)
+
+    # ------------------------------------------------------------------ display
+    def frames_saved(self) -> int:
+        return 0
+
+    def _needs_the_cores(self) -> bool:
+        return super()._needs_the_cores() or self.engine.listening and self.engine.cfg["closed_loop"]["on"]  # it answers without a recording too
+
+    def _tick(self):
+        e, now = self.engine, time.monotonic()
+        state = e.state
+        if self._auto and not e.starting and not (e.amplifier and e.amplifier.told is None and not e.device_error):
+            self._auto = False
+            if not e.device_error:
+                self._listen()
+        busy = state in ("live", "recording")
+        e.drawing.look(state == "recording", e.now.get("loop", {}))
+        self.listen_btn.setEnabled(state == "idle" and not e.measuring)
+        self.listen_btn.setText("Connect" if e.device_error else "Listen")
+        self.rec_btn.setEnabled(state == "live" or e.alone)
+        self.rec_btn.setText("End recording" if e.alone else "Record" if self.here else "Record alone")
+        if self.host is None or self.host.starter is None:
+            self.who.setEnabled(state != "recording" and not e.starting and not e.measuring)
+        self.stop_btn.setEnabled(busy)
+        for w in (self.folder_edit, self.folder_edit.browse):
+            w.setEnabled(state != "recording")
+        if self._new_log_entries():
+            self.log.refresh()
+        self._show_list()
+        words = {"starting": ("idle", "Connecting"), "live": ("idle", "Listening, not saving"), "recording": ("active", "Recording")}
+        if e.measuring:
+            words["idle"] = ("active", "Measuring the impedances")
+        elif self._auto and e.amplifier and e.amplifier.told is None:
+            words["idle"] = ("idle", "Waiting for the amplifier")
+        self._show_state(*words.get(state, ("error", "Board not connected") if e.device_error else ("idle", "Not listening")))
+        self._watch_host(state, now)
+        last, seconds = e.recordings[-1] if e.recordings else None, e.now.get("seconds", 0.0)
+        if state == "recording":
+            number, name, saved = e.current_stack_id(), e.current_name(), f"{seconds:.1f} s"
+        elif last:
+            number, name, saved = last["stack_id"], f"Last: {last['base']}", f"{last['seconds']:.1f} s"
+        else:
+            number, name, saved = None, "", ""
+        self.rec_name.set(name, () if number is None else (number,))
+        self.counter.setText(saved)
+        self._show_clock(seconds if state == "recording" else 0)
+        longest = float(self.cfg["recorder"]["longest_s"]) if e.alone else 0
+        self.live_view.instead(state == "recording", min(1.0, seconds / longest) if longest else self.host.done_share() if self.host else None, saved)
+        if now - self._drawn > self.DRAWN_S:
+            self._drawn = now
+            if self.stim and seen(self.stim):
+                self.stim.update_state()
+            for w in (*self.stim_views.values(), *([self.tip] if self.tip else [])):
+                if w.isVisible():
+                    w.update_state()
+            self._draw(busy)
+        if now - self._disk_t > 2:
+            self._disk_t = now
+            self._show_slow()
+
+    def _watch_host(self, state: str, now: float) -> None:
+        """The window around this one records and the board does not: told while that recording can still be started again."""
+        runs = self.host is not None and self.engine.host.running()
+        self._followed = runs and (self._followed or state == "recording")
+        if not runs or state == "recording" or self.here and self._followed:  # its recording may be the shorter one if it was started here
+            self._alone_since = None
+            return
+        self._alone_since = self._alone_since or now
+        if now - self._alone_since > self.ALONE_S:
+            what = self.engine.cfg["file_ending"]
+            self.host_state.set_status("error", f"{what}: not recorded")
+            if self._alone_since != self._alone_told:
+                self._alone_told = self._alone_since
+                self.host._problem(f"{what} is not recorded: " + ("it is not listening." if state != "live" else f"it is set to start the recordings, but the "
+                                   "imaging has started." if self.here else f"no start trigger came on {START_IN}."))
+
+    def _draw(self, busy):
+        for w in (self.source, self.detectors, self.rules):
+            w.update_status()
+        now = self.engine.now
+        self.f_behind.setText(f"{max(0.0, now['behind_ms']):.0f} ms" if "behind_ms" in now else "–")
+        self.f_queue.setText(f"{now['waiting_mb']:.1f} MB" if "waiting_mb" in now else "–")
+        if not busy:
+            self.trigger_state.set("idle", f"{START_IN}: not watched")
+            return
+        if not self.here:
+            high = bool(self.engine.now.get("trigger"))
+            self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
+        if seen(self.main_page) and self.live_view.due("signals"):
+            self.signals.draw()
+            self.answers.draw()
+
+    def _show_list(self):
+        done = self.engine.recordings
+        if len(done) != self._listed:
+            self._listed = len(done)
+            self.table.set_recordings([{**r, "duration_s": r["seconds"]} for r in reversed(done)])
+
+    def _show_slow(self):
+        e = self.engine
+        self.leader_state.set(*e.leader_state())
+        self.f_board.setText(e.label or "–")
+        self.f_rate.setText(f"{e.rate:,.0f} Hz")
+        free = SPACE.of(e.folder())[1]
+        self.f_disk.setText("–" if free is None else f"{free / 1e9:,.0f} GB")
+        self._show_folder()
+        self._use_folder()
+        if e.folder_text().strip():
+            self.folder_free.set(*self.folder_watch.state(e.folder(), float(self.cfg["min_free_disk_gb"])))
+        else:
+            self.folder_free.set("error", "Enter a save folder.")
+        self._show_profile()

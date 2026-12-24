@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import yaml
+from test_recorded import found_of
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -45,19 +46,6 @@ def engine(tmp_path):
     e.wait_ready()
     yield e
     e.shutdown()
-
-
-def grey_with_reason(page):
-    """Nothing in it can be used, and the mouse finds the reason everywhere."""
-    from PySide6 import QtCore, QtGui, QtWidgets
-    widgets = [page, *page.findChildren(QtWidgets.QWidget)]
-    for w in widgets:
-        QtWidgets.QToolTip.hideText()
-        ev = QtGui.QHelpEvent(QtCore.QEvent.Type.ToolTip, QtCore.QPoint(1, 1), w.mapToGlobal(QtCore.QPoint(1, 1)))
-        QtWidgets.QApplication.sendEvent(w, ev)
-        if w.isEnabled() or (w.isVisible() and "auxiliary computer" not in QtWidgets.QToolTip.text()):
-            return False
-    return True
 
 
 def light(e):
@@ -102,6 +90,7 @@ def test_time_series_in_several_files(engine):
         mean = np.mean([BinReader(m["files"]["ch525"]).frame(i) for i in range(m["frames_per_channel"])], axis=0)
         assert "regions" not in back and back["roi"] == (200, 114, 128, 66)  # without the flyback
         assert np.abs(back["images"]["ch525"][0].astype(float) - np.clip(mean[14:], 0, None)).max() < 1  # the reference
+        assert not found_of(m["base"], e_folder(e), about(e)).problems
     assert e.world[WORLD.index("shutter")] == 0
 
 
@@ -650,9 +639,7 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
         w.nav.setCurrentRow(0)
         until(lambda: traced() == [False, False])
         assert not len(w.panels[1].hist.plot.getData()[0])
-        with pytest.raises(ValueError, match="No channel is ticked"):
-            e.start_recording()
-        assert e.state == "idle"
+        assert w.rec_btn.text() == "Record without images"
     finally:
         w.close()
         app.processEvents()
