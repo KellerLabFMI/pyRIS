@@ -19,17 +19,49 @@ def app():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
-def test_open_it_is_the_logo_and_closed_it_has_no_pupil():
+def test_open_it_is_the_logo():
     from labstyle import COLOR
-    from pyris.gui.iris import TILE, fibres
+    from pyris.gui.iris import PUPIL, TILE, fibres
     svg = (ROOT / "docs" / "logo" / "pyris-icon.svg").read_text(encoding="utf-8")
     logo = re.findall(r'<line x1="(.+?)" y1="(.+?)" x2="(.+?)" y2="(.+?)" stroke="(.+?)"', svg)
-    assert len(logo) == len(fibres(1.0)) == 40
-    for (*ends, colour), (angle, inner, outer, bright) in zip(logo, fibres(1.0)):
-        mine = [TILE / 2 + r * f(angle) for r in (inner, outer) for f in (math.cos, math.sin)]
+    assert len(logo) == len(fibres()) == 40
+    for (*ends, colour), (angle, tip, bright) in zip(logo, fibres()):
+        mine = [TILE / 2 + r * f(math.radians(angle)) for r in (PUPIL, tip) for f in (math.cos, math.sin)]
         assert mine == pytest.approx([float(x) for x in ends], abs=0.01)
         assert colour == COLOR["accent" if bright else "accent_pressed"]
-    assert all(inner == 0 and outer > 0 for _, inner, outer, _ in fibres(0.0))
+
+
+def test_stiff_blades_close_the_pupil_completely():
+    from pyris.gui.iris import BEHIND, BLADES, PUPIL, blades
+    smallest = []
+    for i in range(101):
+        outline, *edges = blades(i / 100)
+        smallest.append(min((math.hypot(*at) for at in outline), default=0))
+        assert len(edges) in (0, BLADES)  # none: all hidden behind the fibres
+        for edge in edges:
+            assert math.hypot(*edge[0]) == pytest.approx(BEHIND)
+            (x1, y1), (x2, y2), (x3, y3) = edge[0], edge[8], edge[16]  # the circle through them: always the same bend
+            sides = math.dist(edge[0], edge[8]) * math.dist(edge[8], edge[16]) * math.dist(edge[0], edge[16])
+            assert sides / 2 / abs((x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1)) == pytest.approx(PUPIL)
+            assert outline == [] or min(math.dist(edge[16], at) for at in outline) < 1e-6  # it ends at a corner of the opening
+    assert smallest[0] == 0 and smallest[-1] == pytest.approx(PUPIL) and smallest == sorted(smallest)
+
+
+def test_the_last_picture_has_nothing_but_the_logo(app):
+    """Painted with the blades and dark lines and without them."""
+    from PySide6 import QtGui
+
+    from pyris.gui.iris import TILE, paint_logo
+    pictures = []
+    for opening in (0.0, 0.99999, 1.0):
+        picture = QtGui.QImage(TILE, TILE, QtGui.QImage.Format.Format_ARGB32)
+        picture.fill(0)
+        p = QtGui.QPainter(picture)
+        paint_logo(p, opening)
+        p.end()
+        pictures.append(picture)
+    middle = [picture.pixelColor(TILE // 2 + 12, TILE // 2 + 5).lightness() for picture in pictures]
+    assert middle[0] > 100 > 40 > middle[1] == middle[2]
 
 
 def test_closing_is_opening_backwards(app):
@@ -39,9 +71,9 @@ def test_closing_is_opening_backwards(app):
     for ms in range(0, Iris.LASTS + 1, 20):
         opens.show_at(ms)
         closes.show_at(Iris.LASTS - ms)
-        assert (closes.opening, closes.turned) == (opens.opening, opens.turned)
+        assert closes.opening == opens.opening
         seen.append(opens.opening)
-    assert seen[0] == 0 and seen[-1] == 1 and max(seen) < 1.1
+    assert seen[0] == 0 and seen[-1] == 1 and seen == sorted(seen)
 
 
 def test_it_turns_counter_clockwise_to_open_and_clockwise_to_close(app):
@@ -50,7 +82,7 @@ def test_it_turns_counter_clockwise_to_open_and_clockwise_to_close(app):
         film, angles = Iris(closing), []
         for i in range(int(Iris.LASTS * 0.06) + 2):  # the pictures of a screen with 60 per second
             film.show_at(i / 0.06)
-            angles.append(film.turned)  # clockwise
+            angles.append(TURN * (1 - film.opening))  # clockwise, as in paint_logo
         steps = [(b - a) * (1 if closing else -1) for a, b in zip(angles, angles[1:])]
         assert (angles[0], angles[-1]) == ((0, TURN) if closing else (TURN, 0))
         assert min(steps) >= 0 and max(steps) < 360 / FIBRES / 2  # more would look like turning the other way
