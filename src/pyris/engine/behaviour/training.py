@@ -84,13 +84,14 @@ class Shared:
     def wanted(self, me: str, patience_s: float) -> dict:
         """The request, if nobody has done it or is at it. A computer that has been silent for longer than patience_s has given up."""
         request, status = self.request(), self.status()
-        if not request or status.get("id") == request["id"] and (status.get("state") in ("done", "failed") or status.get("computer") != me and
-                                                                time.time() - (self.folder / STATUS).stat().st_mtime < patience_s):
-            return {}
+        if request and status.get("id") == request["id"]:
+            state, at_it = status.get("state"), status.get("computer") != me
+            if state in ("done", "failed") or state == "training" and at_it and time.time() - (self.folder / STATUS).stat().st_mtime < patience_s:
+                return {}
         return request
 
     def say(self, request: dict, state: str, **more) -> None:
-        """state: training | done | failed. more: epoch, epochs, off_px, words"""
+        """state: training | stopped (somebody has ended it, any computer may take it) | done | failed. more: epoch, epochs, off_px, words"""
         _write(self.folder / STATUS, {"id": request["id"], "state": state, "computer": socket.gethostname().lower(), "count": time.monotonic(), **more})
 
     def give(self, request: dict, network: bytes, about: dict) -> None:
@@ -102,7 +103,7 @@ class Shared:
     # ------------------------------------------------------------------ both
     def request(self) -> dict:
         got = _read(self.folder / REQUEST)
-        return got if got.get("id") else {}
+        return got if re.fullmatch(r"[\w-]+", str(got.get("id", ""))) else {}  # files get this name
 
     def status(self) -> dict:
         return _read(self.folder / STATUS)
@@ -225,7 +226,7 @@ class Training:
         if not request:
             return "idle", "Nothing was sent yet"
         what = f"{request.get('images', 0)} images"
-        if status.get("id") != request["id"]:
+        if status.get("id") != request["id"] or status["state"] == "stopped":
             return "busy", f"{what} are waiting for the computer that trains"
         if status["state"] == "failed":
             return "error", f"The training failed: {status.get('words', '')}"

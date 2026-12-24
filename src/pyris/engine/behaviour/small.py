@@ -30,3 +30,11 @@ def in_the_image(points: np.ndarray, region, width: int, height: int, binning: i
     out = np.array(points, float)
     out[:, :2] = out[:, :2] * binning + (binning - 1) / 2 + (x, y)
     return out
+
+
+def in_the_small_image(points: np.ndarray, region, width: int, height: int, binning: int) -> np.ndarray:
+    """The other way round: places in the camera image, as places in the small one. What is outside of the region is outside of it there too."""
+    x, y, _, _ = part_of(region, width, height, binning)
+    out = np.array(points, float)
+    out[:, :2] = (out[:, :2] - (x, y) - (binning - 1) / 2) / binning
+    return out
