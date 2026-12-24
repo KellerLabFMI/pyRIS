@@ -1,6 +1,7 @@
 # pco.panda 4.2, USB 3.1. Values from its user manual (chapter 6, 7 and A1) and data sheet; not yet run on the rig.
 # The 4.2 bi has another sensor but nearly the same timing (12.174 us per line). A panda 26 would need its own file.
 name: pco.panda 4.2
+what: "sCMOS camera, 2048 x 2048, about 40 Hz at full frame, USB 3"
 kind: camera
 driver: pco
 match: panda 4.2  # CHECK on the rig; the Devices page shows the name the camera gives

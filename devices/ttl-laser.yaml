@@ -1,5 +1,6 @@
 # A laser whose power is set by hand. It cannot be found automatically: name it in the rig file (laser: ttl-laser).
 name: Laser with TTL only
+what: "Any laser with a TTL input for optogenetic stimulation; its power is set by hand"
 kind: laser
 driver: gate_only
 automatic: false

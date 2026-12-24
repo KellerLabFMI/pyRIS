@@ -5,13 +5,16 @@ from __future__ import annotations
 import threading
 import time
 
-from ...engine.laser import Laser
+from ...engine.config import plays_opto
+from ...engine.device import Wire
+from ...engine.laser import OPTO_FROM, Laser
 
 
 class ObisLaser(Laser):
     """Coherent OBIS. CHECK on the rig: the laser should be in DIGITAL (or MIXED) mode."""
 
     driver, title = "obis", "Coherent OBIS"
+    wiring = (OPTO_FROM, Wire("laser.com_port", "COM port of the opto laser", "com", needed=False, applies=plays_opto, hint="Empty: found by itself"),)
     label = "OBIS"
     COMMANDS = {
         "identity": "*IDN?",

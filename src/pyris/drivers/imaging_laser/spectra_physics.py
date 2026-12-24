@@ -9,11 +9,13 @@ Not yet run on a rig. CHECK there: the answers' exact form, and the port.
 import re
 import time
 
+from ...engine.device import Wire
 from ...engine.twophoton.devices import ImagingLaser
 
 
 class SpectraPhysics(ImagingLaser):
     driver, title = "spectra_physics", "Spectra-Physics Mai Tai or InSight"
+    wiring = (Wire("imaging_laser.com_port", "COM port of the imaging laser", "com"),)
     port = None
 
     def open(self):

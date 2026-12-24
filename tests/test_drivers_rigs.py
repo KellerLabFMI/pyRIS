@@ -61,6 +61,8 @@ def test_every_driver_and_device_file_can_be_used():
     known = drivers.devices()
     assert known
     for d in known.values():
+        if d.kind in drivers.ENTRY_KINDS:
+            continue  # an entry of a list: test_catalogue.py
         # its settings go into sections that exist; the opto lasers are on both kinds of setups
         engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol") if all(k == "camera" or k in defaults(e) for k in d.settings)
                    and d.kind in defaults(e)["hardware"]]

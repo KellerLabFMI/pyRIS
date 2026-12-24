@@ -1,0 +1,6 @@
+# The current is set by hand on its LED driver; the board only switches the TTL input.
+name: LED 405 nm
+what: "Violet light, for the hemodynamic response; switched by TTL"
+kind: led
+entry:
+  leds: {name: LED 405, do_line: '', suffix: ch405, center_nm: 405, fwhm_nm: 15}

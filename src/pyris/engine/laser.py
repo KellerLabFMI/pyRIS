@@ -10,7 +10,11 @@ Emission is switched off when the program closes.
 
 from __future__ import annotations
 
-from .device import Driver
+from .config import has_opto
+from .device import Driver, Wire
+
+OPTO_FROM = Wire("hardware.opto_from", "Its pulses come from", "choice", start=True, applies=has_opto,
+                 options=(("imaging", "the board of this computer"), ("aux", "the auxiliary computer: pyRIS leaves this laser alone")))
 
 
 class Laser(Driver):
