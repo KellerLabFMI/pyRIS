@@ -55,7 +55,7 @@ class Recorder:
     ("live", zero of the clock), ("began", {...}), ("fell", file), ("ended", {...}), ("now", {...}), ("missed", why),
     ("error", text), ("stopped", why)"""
 
-    QUEUE_S = 20.0  # of images may wait for the disk
+    WAITING_BYTES = 1e9  # of images that wait for the disk. What comes then is not saved, so that the memory does not fill up; the recording goes on
     POLL_S = 0.002
     MISSED_S = 0.009  # not looked at the signal for so long: the gap of 10 ms between two files may have been missed
     SILENT_S = 5.0  # no image for so long is an error
@@ -87,6 +87,7 @@ class Recorder:
         self._zero = time.perf_counter()  # of the clock in the files
         self._halt = halt = threading.Event()
         images: queue.Queue = queue.Queue()
+        self._taken = self._done = 0  # images that the reader has put into the queue, and that the writer has taken out of it
         self.trigger.start()
         self.camera.start()
         self.send(("live", self._zero))
@@ -147,9 +148,11 @@ class Recorder:
                         raise RuntimeError(f"no image for {self.SILENT_S:g} s")
                     continue
                 last = now
+                if (self._taken - self._done) * got[0].nbytes > self.WAITING_BYTES:
+                    got = (None, *got[1:])
+                else:
+                    self._taken += 1
                 images.put(got)
-                if images.qsize() > self.QUEUE_S * max(self.fps, 10.0):
-                    raise RuntimeError("the disk does not keep up with the images")
         except Exception as error:
             reason = str(error) or type(error).__name__
         finally:
@@ -176,7 +179,8 @@ class Recorder:
                 if isinstance(got, str):
                     reason = got
                     break
-                image, number, t = got
+                image, number, t = got  # image None: there was no memory for it
+                self._done += image is not None
                 while self._looked < t:
                     time.sleep(0.0005)
                 self._follow_signal(t)
@@ -185,7 +189,7 @@ class Recorder:
                 self.lost += missing
                 f = self._file
                 saved = self._save(f, image, t, missing) if f is not None else -1
-                if images.empty():
+                if images.empty() and image is not None:
                     self.give(image, number, t, f.number if f else 0, f.count - 1 if f else -1, saved)
                 times.append(t)
                 if t - told > self.TOLD_S:
@@ -257,7 +261,9 @@ class Recorder:
             f.first_t = t
         f.last_t = t
         f.count += 1
-        if f.failed:
+        if f.failed or image is None:
+            if not f.failed and not f.unsaved:
+                self.send(("error", f"{f.base}: images are being lost, writing them to the disk is too slow."))
             f.unsaved += 1
             return -1
         if f.save["images"] == "some" and f.images.images and t - f.saved_t < float(f.save["some_every_s"]):

@@ -334,6 +334,24 @@ def test_a_disk_that_fails_is_told_and_the_rest_goes_on(tmp_path, monkeypatch):
     assert sum(m[0] == "error" for m in told if "images are being lost" in str(m[1])) == 1 and len(given) > 50
 
 
+def test_a_disk_that_is_too_slow_costs_images_and_not_the_recording(tmp_path, monkeypatch):
+    write, read, taken = EyeWriter.write, Camera.read, [0]
+
+    def slow(self, image, *times):
+        if image[0, 0] == 10:
+            until(lambda: taken[-1] >= 35)
+        write(self, image, *times)
+    monkeypatch.setattr(EyeWriter, "write", slow)
+    monkeypatch.setattr(Camera, "read", lambda self: taken.append(self.n) or read(self))
+    monkeypatch.setattr(Recorder, "WAITING_BYTES", 5 * 32)  # five images
+    began, ended, given, told = record(tmp_path, [(10.5, 50.5)])
+    saved = list(read_eye(tmp_path / f"{began[0]['base']}.eye")[1][:, 0, 0])
+    assert saved[:7] == list(range(10, 17)) and saved[-1] == 49 and saved == sorted(saved)
+    assert ended[0]["images"] == 40 and ended[0]["unsaved"] == 40 - len(saved) >= 18 and not ended[0]["lost"]
+    assert [m[1] for m in told if m[0] == "error" and "no image" not in m[1]] == [f"{began[0]['base']}: images are being lost, writing them to the disk is too slow."]
+    assert all(saved[place] == number for number, _, file, _, place in given if file and place >= 0)
+
+
 # ------------------------------------------------------------------ the engine with its processes
 @pytest.fixture
 def make(tmp_path):
@@ -424,6 +442,19 @@ def test_nothing_is_lost_while_the_tracking_is_much_too_slow(make, tmp_path):
     images = read_eye(tmp_path / "data" / "S1-T1.eye")[1]
     first = next(k for k in range(12) if (images[0] == read_eye(tmp_path / "film.eye")[1][k]).all())
     assert all((images[k] == read_eye(tmp_path / "film.eye")[1][(first + k) % 12]).all() for k in range(0, len(images), 17))
+
+
+def test_a_computer_too_busy_for_the_tracking_is_told(make, monkeypatch):
+    monkeypatch.setattr(BehaviourEngine, "STUCK_S", 0.3)
+    e = make(period_s=60, listen=False)
+    e._take = lambda *_: None  # no points come
+    e.listen()
+    until(lambda: e.tracking_state()[0] == "warning")
+    until(lambda: e.recordings)
+    assert e.recordings[0]["status"] == "Saved" and e.recordings[0]["images"] > 25 and not e.recordings[0]["followed"]
+    until(lambda: any(level == "WARN" and "too busy to follow" in text for _, level, text in e.log))
+    del e._take
+    until(lambda: e.tracking_state()[1].endswith("after they arrive"))
 
 
 def test_the_recording_goes_on_when_the_tracking_process_dies(make, tmp_path):

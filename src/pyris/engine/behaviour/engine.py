@@ -63,6 +63,7 @@ class _File:
         self.closed = False  # points that come now are too late
         self.newest_t = 0.0  # of the images with points, also those after this recording
         self.delays: list[float] = []
+        self.follow = False  # body parts should have been followed from the beginning
         self.problems: list[str] = []
 
 
@@ -70,6 +71,7 @@ class _File:
 class BehaviourEngine(StartsUp):
     LOOK_S = 5.0  # try again to read the leader's file
     LATE_S = 1.0  # points of the last image may come so late, or three times what the tracking takes for one image
+    STUCK_S = 5.0  # no points for so long, or for three images: it is said
     OPEN_S = 30.0
     # no fault of the program or the setup
     NO_FAULT = ("listening was stopped", "the signal was high already when listening started")
@@ -97,6 +99,7 @@ class BehaviourEngine(StartsUp):
         self._current: _File | None = None
         self._zero = 0.0
         self._points: collections.deque = collections.deque(maxlen=SHOWN)  # (t, delay, took, points, others) of the present tracker
+        self._follow_from = 0.0  # since then there should be points
         self._images = self._results = None  # Frames
         self._shown: Frame | None = None
         self._ctx = mp.get_context("spawn")
@@ -143,7 +146,13 @@ class BehaviourEngine(StartsUp):
             return "busy", "Loading"
         with self._lock:
             newest = list(self._points)[-60:]
-        if not self.listening or len(newest) < 2 or time.perf_counter() - newest[-1][0] > 5:
+        if not self.listening:
+            return "ok", "Ready"
+        silent = time.perf_counter() - max(self._follow_from, newest[-1][0] if newest else 0.0)
+        rate, took = min(self.now["fps"] or 1.0, float(self.cfg["tracking"]["max_rate_hz"])), newest[-1][2] / 1000 if newest else 0.0
+        if silent > max(self.STUCK_S, 3 / rate, 3 * took):
+            return "warning", f"No points for {silent:.0f} s: this computer is too busy"
+        if len(newest) < 2:
             return "ok", "Ready"
         rate = (len(newest) - 1) / max(newest[-1][0] - newest[0][0], 1e-6)
         return "ok", f"{rate:.0f} images per second, {np.median([p[1] for p in newest]):.0f} ms after they arrive"
@@ -281,6 +290,7 @@ class BehaviourEngine(StartsUp):
 
     def _began(self, told: dict) -> None:
         f = _File({**told, "zero": self._zero})
+        f.follow = self.tracking_status == "ready"
         if not f.by_hand:
             f.look = self.follower.rise(told["follows"], told["seen"])
         with self._lock:
@@ -297,7 +307,7 @@ class BehaviourEngine(StartsUp):
             with self._lock:
                 self.tracker = value
                 self._points.clear()
-            self.tracking_status = "ready"
+            self.tracking_status, self._follow_from = "ready", time.perf_counter()
             self._msg(f"Following {', '.join(value['parts'])} with {value['name']}.")
         elif what == "off":
             self.tracking_status = "off"
@@ -373,7 +383,7 @@ class BehaviourEngine(StartsUp):
         self._leader_thread.start()
         with self._lock:
             self._points.clear()
-        self.listening = True
+        self.listening, self._follow_from = True, time.perf_counter()
         self._commands.put(("listen", str(self.folder()), copy.deepcopy(self.cfg["save"]), (self._images.max_pixels, self._images.name)))
         self._msg("Listening.")
 
@@ -646,6 +656,9 @@ class BehaviourEngine(StartsUp):
         self._msg(f"{f.base}: {about['images']} images in {about['seconds']:.1f} s" +
                   (f", body parts followed in {tracking['images']}" if tracking.get("images") else "") +
                   "".join(f"; {p}" for p in f.problems) + ".", "ERROR" if f.problems else "INFO")
+        if f.follow and self.tracking_status == "ready" and about["images"] and not tracking["images"]:
+            self._msg(f"{f.base}: this computer was too busy to follow the body parts. The images are saved, and the body parts can be found in them "
+                      "afterwards, see docs/behaviour-camera.md.", "WARN")
 
     def _about(self, f, temporary, number) -> dict:
         told, c = f.told, self.cfg

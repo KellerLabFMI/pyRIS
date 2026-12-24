@@ -1,5 +1,5 @@
 """Simulated behaviour camera: a drawn eye in fur, with a bright pupil that moves and changes its size, a small reflection and
-noise. truth() says what was drawn. With simulation.file it plays a real recording (.avi, .eye) instead, over and over.
+noise. truth() says what was drawn. With simulation.file it plays the beginning of a real recording (.avi, .eye) instead, over and over.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from ...engine.config import resolve_path
 
 class SimulatedBehaviourCamera(BehaviourCamera):
     driver, title, simulated = "simulated", "Simulated behaviour camera", True
+    MOVIE_BYTES = 4e8  # so much of a recording is played: from the memory, because a camera does not wait for the disk
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
@@ -27,8 +28,9 @@ class SimulatedBehaviourCamera(BehaviourCamera):
     def open(self) -> str:
         self.width, self.height = int(self.s["width"]), int(self.s["height"])
         if self.s["file"]:
-            self._movie = read_images(resolve_path(self.cfg, self.s["file"]))[1]
-            self.height, self.width = self._movie.shape[1:]
+            movie = read_images(resolve_path(self.cfg, self.s["file"]))[1]
+            self.height, self.width = movie.shape[1:]
+            self._movie = np.array([movie[k] for k in range(min(len(movie), int(self.MOVIE_BYTES // (self.height * self.width)) or 1))])
             self.label = f"Playing a recorded file, {self.width} x {self.height}"
         else:
             self._scene()
@@ -42,7 +44,7 @@ class SimulatedBehaviourCamera(BehaviourCamera):
             self._n += 1
         n = self._n
         self._n += 1
-        image = self.draw(n) if self._movie is None else np.array(self._movie[n % len(self._movie)])
+        image = self.draw(n) if self._movie is None else self._movie[n % len(self._movie)].copy()
         wait = self._t0 + (n + 1) / float(self.s["fps"]) / float(self.s["speed"]) - time.perf_counter()
         if wait > 0:
             time.sleep(wait)
