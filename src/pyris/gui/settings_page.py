@@ -38,8 +38,9 @@ def _set(cfg, path, value):
 class _Field:
     """One input bound to a config path."""
 
-    def __init__(self, path, label, kind="text", options=None, lo=None, hi=None, decimals=2, suffix="", tip="", warning=""):
-        """kind "not": a tick box for a setting that is off with the tick, and on while nothing was entered. warning: a line below a tick box."""
+    def __init__(self, path, label, kind="text", options=None, lo=None, hi=None, decimals=2, suffix="", tip="", warning="", off=None):
+        """kind "not": a tick box for a setting that is off with the tick, and on while nothing was entered. warning: a line below a tick box.
+        off: {value: why} of a choice: shown, but it cannot be chosen."""
         self.path, self.label, self.kind = path, label, kind
         self.options = options or []
         self.tip, self.warning = tip, warning
@@ -53,6 +54,10 @@ class _Field:
                     w.addItem(opt[1], opt[0])
                 else:
                     w.addItem(str(opt), opt)
+            for value, why in (off or {}).items():
+                i = w.findData(value)
+                w.model().item(i).setEnabled(False)
+                w.setItemData(i, why, QtCore.Qt.ItemDataRole.ToolTipRole)
         elif kind == "int":
             w = QtWidgets.QSpinBox()
             w.setRange(int(lo if lo is not None else 0), int(hi if hi is not None else 2_000_000_000))

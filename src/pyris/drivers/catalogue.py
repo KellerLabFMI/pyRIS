@@ -151,6 +151,10 @@ def problems(cfg: dict) -> list[str]:
     """What was entered and cannot be right: a value of the wrong form, or one output for two signals."""
     out, used = [], {}
     board = {"board": "board.device", "scanner": "scanner.device", "modulation": "modulation.device"}  # to tell Dev1/ao0 from Dev2/ao0
+    if "digitizer" in cfg["hardware"]:
+        scanner, digitizer = (next((load(k, d) for k, d in _drivers_of(cfg) if k == kind), None) for kind in ("scanner", "digitizer"))
+        if scanner and digitizer and not set(scanner.mirrors) & set(digitizer.mirrors):
+            out.append(f"Scanner and digitizer do not fit together: {scanner.title}, {digitizer.title}. Choose another one of them.")
     for p in places(cfg):
         value = p.value(cfg)
         if value is None:

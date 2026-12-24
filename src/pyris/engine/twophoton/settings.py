@@ -40,6 +40,11 @@ TWOPHOTON: dict = {
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name
     "scan": {
+        "mirrors": "resonant_galvo",  # resonant_galvo | galvo_galvo | resonant_resonant (not possible yet): see scan.py. The scanner in devices/ says it
+        "mirror_types": ["resonant_galvo", "galvo_galvo", "resonant_resonant"],  # what the scan head of this setup can be; others are refused
+        "pixel_us": 2.0,  # two galvos: time for a pixel
+        "turn_us": 200.0,  # two galvos: to turn round at the end of each line, where nothing is recorded
+        "mirror_lag_us": 100.0,  # two galvos: by so much they follow their voltage late; brings the two directions in line
         "resonance_hz": 12000,  # 12000 or 8000: lines are recorded in both directions, so twice as many per second
         "pixels": 750,  # of the full field
         "lines": 400,  # of the full field, with the flyback of the y galvo
@@ -52,6 +57,7 @@ TWOPHOTON: dict = {
     },
     "scanner": {  # NI board of the scanner
         "device": "Dev2",
+        "galvo_x": "",  # only with two galvos
         "galvo_y": "ao0",
         "resonant_amplitude": "ao2",
         "piezo": "ao3",
@@ -60,6 +66,7 @@ TWOPHOTON: dict = {
         "resonant_amplitude_v": 4.5,
         "resonant_limit_v": 5.0,
         "galvo_v": [-1.75, 1.75],  # at the first and the last line of the full field
+        "galvo_x_v": [-1.75, 1.75],  # two galvos: at the first and the last pixel of the full field
         "galvo_delay_lines": 0,  # by so many lines the y galvo follows its voltage late; the voltage is given that much earlier
         "galvo_park_v": 0.0,
         "galvo_limit_v": 5.0,
@@ -102,6 +109,12 @@ TWOPHOTON: dict = {
         "packing": "",  # interleaved | two_int16: how the FPGA puts its two channels into its 32 bit FIFO
         "cosine": [],  # coefficients of the 80 MHz filter
         "sine": [],
+        # Detectors on analog inputs of the scanner's board, for two galvos. samples_per_pixel, sample_rate_mhz and start_delay follow from
+        # scan.pixel_us, input_rate_mhz and scan.mirror_lag_us (scan.set_timing)
+        "inputs": ["", ""],  # one per detector, for example ai0
+        "input_range_v": 10.0,  # + and -
+        "input_rate_mhz": 1.0,  # samples of each input; those of a pixel are averaged
+        "polarity": None,  # 1: more light gives a higher voltage. -1: a lower one
         "buffer_s": 2.0,
     },
     "detectors": [  # one per channel
