@@ -6,13 +6,13 @@
 rig:
   title: Auxiliary recorder of rig 4
   engine: auxrec
-  computers: []  # Windows name of the PC: in the private pyRIS-config
+  computers: []  # Windows name of the PC: in the lab's private settings
   ready: false  # true once everything is checked; until then only simulated devices
 
 hardware:
   analog_in: ni
 
-# current_stack_id_file: a path in the lab's network, so it is in the private pyRIS-config, not here.
+# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
 
 analog_in:
   device: Dev2

@@ -3,7 +3,7 @@
 rig:
   title: "Widefield, one camera, 470 and 530 nm, opto stimulation"
   engine: widefield
-  computers: []  # Windows name of the setup's PC
+  computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # true once the wiring is entered; until then only simulated devices
 hardware:
   camera: auto
