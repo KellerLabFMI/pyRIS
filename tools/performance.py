@@ -39,6 +39,13 @@ SINCE = "e7ebe2e183fe78babb745e45e2a0eb2dbfd3cbbe"  # 24 December 2026, with the
 
 
 # ------------------------------------------------------------------ what is measured, each in a process of its own
+def _folders() -> dict:
+    """Settings by which nothing is written outside the folder of this measurement, see run()."""
+    folder = Path(tempfile.gettempdir())
+    return dict(save_folder=str(folder), records_folder=str(folder / "records"), min_free_disk_gb=0, test_stack_id_folder=str(folder / "ids"),
+                lost_frames_folder=str(folder / "lost"))
+
+
 def _window(rig: str):
     """A setup as main.py opens it, with simulated devices. Gives (seconds until it is drawn, application, engine, window)."""
     began = time.perf_counter()
@@ -57,9 +64,7 @@ def _window(rig: str):
     else:
         from pyris.engine.config import load_config
         cfg = load_config(known.path)
-        folder = Path(tempfile.gettempdir())  # of this measurement, see run()
-        cfg.update(_simulate=True, save_folder=str(folder), records_folder=str(folder / "records"), min_free_disk_gb=0,
-                   test_stack_id_folder=str(folder / "ids"), lost_frames_folder=str(folder / "lost"))
+        cfg.update(_simulate=True, **_folders())
         engines = [rigs.load_class(known.engine)(cfg)]
         window = rigs.load_class(known.engine, window=True)(engines[0])
     window.resize(1920, 1010)
@@ -117,6 +122,45 @@ def measure_two_photon():
     rng = np.random.default_rng(0)
     images = [(rng.gamma(2, 200, (400, 750)) - 100).astype(np.int16) for _ in range(4)]
     _live("rig2-2p", images, lambda p, image, i: p.show_frame(image, [0, 0, 750, 400], 1, {"frame": i, "saturated": 0}))
+
+
+def measure_start():
+    """The whole program from its start on, by main.py, with a user who takes no time to choose. The other measurements open a window
+    without the logo and the choice before it, and load everything first."""
+    began, out = time.perf_counter(), {}
+
+    def there(what):
+        out.setdefault(f"start to {what}, s", time.perf_counter() - began)
+    from PySide6 import QtWidgets
+
+    from pyris.engine import config, pace, profiles
+    from pyris.gui import iris
+
+    def paint(film, event, by=iris.Iris.paintEvent):
+        by(film, event)
+        there("logo")
+
+    def choose(dialog):
+        dialog.show()
+        QtWidgets.QApplication.processEvents()
+        there("choice of user")
+        dialog.accept()
+        return QtWidgets.QDialog.DialogCode.Accepted
+
+    def end(_steps):  # main.py calls it when the window has been drawn
+        there("window")
+        print(RESULT + json.dumps(out), flush=True)
+        engines = [w.engine for w in QtWidgets.QApplication.topLevelWidgets() if hasattr(w, "engine")]
+        for e in engines:
+            e.wait_ready()
+        _end(engines)
+    load_config = config.load_config
+    config.load_config = lambda path: load_config(path) | _folders()
+    iris.Iris.paintEvent, QtWidgets.QDialog.exec, pace.Steps.end = paint, choose, end
+    profiles.remember = lambda *_: None
+    from pyris import main
+    main.main(["--rig", "rig1-wf-2c", "--simulate"])
+    raise SystemExit("The program has ended without a window.")
 
 
 def measure_four_setups():
