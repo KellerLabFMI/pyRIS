@@ -472,11 +472,16 @@ class Engine(StartsUp):
                        min_period_s=(gen.burst_ticks + 2) / sched.sample_rate_hz if gen.follows is not None else 0.0)
         return job
 
-    def _generator(self, sched: Schedule, n_cycles: int | None, table=None, **kw):
+    def _generator(self, sched: Schedule, n_cycles: int | None, table=None, dark=False, **kw):
         """What the board plays. With a camera that runs at its own rate: a pattern for each of its exposures, or, for
-        one LED that stays on and no exposure output, on the board's own clock until the camera has all its frames."""
+        one LED that stays on and no exposure output, on the board's own clock until the camera has all its frames.
+        dark: neither cameras nor LEDs, only the start trigger and the stimulation, on the board's own clock."""
         lines = OutputLines.from_config(self.cfg)
         kw["park_v"] = self.cfg["galvo"]["park_v"]
+        if dark:
+            lines = replace(lines, camera_trigger=[None] * len(lines.camera_trigger), led=[None] * len(lines.led), marker=None, active=None,
+                            shutters={n: sh for n, sh in lines.shutters.items() if table is not None and len(table.laser_on) and "laser" in sh["covers"]})
+            return Generator(sched, lines, n_cycles, table, **kw)
         if not self.camera_timed:
             return Generator(sched, lines, n_cycles, table, **kw)
         cam = sched.cameras[0]["camera"]
@@ -579,7 +584,9 @@ class Engine(StartsUp):
         sched = solve(params, self.sensor)
         if not sched.ok:
             raise ValueError("\n".join(sched.errors))
-        self._require_devices({e["camera"] for e in sched.cameras})
+        # with no channel ticked nothing is saved, and without the live view no camera is triggered and no LED is on; everything else goes on
+        dark = {e["suffix"] for e in self.channel_list(sched)} <= self.unsaved and not self.cfg["display"].get("live_during_recording", True)
+        self._require_devices(() if dark else {e["camera"] for e in sched.cameras})
         n_cycles = int(round(duration_s * sched.fps))
         if n_cycles < 1:
             raise ValueError("The recording is shorter than one frame.")
@@ -601,15 +608,15 @@ class Engine(StartsUp):
         if any(e["slot"] is None for e in chans):
             raise ValueError("Not enough display slots for these channels.")
         saved = [e for e in chans if e["suffix"] not in self.unsaved]
-        if not saved:
-            raise ValueError("No channel is ticked, so nothing would be recorded. Tick at least one above the images.")
         # the timing is the same whatever is saved: every camera and LED of the plan runs
-        by_cam, all_by_cam = self.channels_by_camera(saved), self.channels_by_camera(chans)
+        by_cam, all_by_cam = self.channels_by_camera(saved), {} if dark else self.channels_by_camera(chans)
         cams = list(by_cam)
         roi = (params.roi or full_roi(self.sensor))
         frame_bytes = (roi.width // params.binning) * (roi.height // params.binning) * 2 + 4
-        check_save_folder(self.cfg)
-        needs = [(resolve_path(self.cfg, self.cfg["save_folder"]), 0)]
+        needs = []
+        if saved:
+            check_save_folder(self.cfg)
+            needs.append((resolve_path(self.cfg, self.cfg["save_folder"]), 0))
         needs += [(camera_folder(self.cfg, e["camera"]), frame_bytes * n_cycles) for e in saved]
         needs += self.other_needs()
         err = check_disks(needs, float(self.cfg["min_free_disk_gb"]), also=[records_folder(self.cfg)], meanwhile=self.meanwhile)
@@ -617,12 +624,13 @@ class Engine(StartsUp):
             raise RuntimeError(err)
 
         OutputLines.from_config(self.cfg)  # line assignments are checked before anything is switched
-        self._check_leds(chans)
-        per_file = int(round(float(self.cfg["storage"].get("max_file_min", 5.0)) * 60 * sched.fps))
+        if not dark:
+            self._check_leds(chans)
+        per_file = int(round(float(self.cfg["storage"].get("max_file_min", 5.0)) * 60 * sched.fps)) if saved else 0
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
         stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans), meanwhile=self.meanwhile)
         self._tell_auxiliary(self.cfg, names["base"], [stack], self.meanwhile)
-        gen = self._generator(sched, n_cycles, table,
+        gen = self._generator(sched, n_cycles, table, dark=dark,
                               blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
                               power_analog=self._power_analog(), active_signal=True, recording_signal=True,
                               cycles_per_file=per_file,
@@ -668,8 +676,11 @@ class Engine(StartsUp):
             self._start_compressors(self.job, [e["channel"] for e in saved])
         files = f", in {self.job['n_files']} files" if self.job["n_files"] > 1 else ""
         off = [e["suffix"] for e in chans if e not in saved]
-        self._msg(f"Recording {names['base']}: {n_cycles} frames per channel ({', '.join(e['suffix'] for e in saved)}), "
-                  f"{duration_s:.1f} s{files}, {sched.mode}" + (f". Not saved: {', '.join(off)}" if off else ""))
+        if saved:
+            self._msg(f"Recording {names['base']}: {n_cycles} frames per channel ({', '.join(e['suffix'] for e in saved)}), "
+                      f"{duration_s:.1f} s{files}, {sched.mode}" + (f". Not saved: {', '.join(off)}" if off else ""))
+        else:
+            self._msg(f"{names['base']}: {duration_s:.1f} s without images" + (", cameras and LEDs off" if dark else ", shown but not saved"))
         return {"stack": stack, "names": {k: str(v) for k, v in names.items()}, "frames": n_cycles,
                 "files": self.job["n_files"]}
 
@@ -958,6 +969,14 @@ class Engine(StartsUp):
         if job is None:
             return
         self._check_frames_come(job)
+        if job["kind"] == "record" and not job["cams"] and not job.get("board_done") and not job.get("stop_requested"):
+            # no camera says when it is over: the board does, or the clock where the board plays until it is stopped
+            timed = job["gen"].total_ticks is None
+            if job.get("running_since") and not job.get("board_told") and \
+                    time.time() - job["running_since"] > job["duration_s"] * (1 if timed else 1.05) + (0 if timed else 10):
+                job["board_told"] = True
+                self.board_cmd.put(("stop",))
+            return
         if job["kind"] == "pulse":
             if job.get("board_done"):
                 self.job, self.state = None, "idle"
@@ -1184,14 +1203,15 @@ class Engine(StartsUp):
         if cfg["storage"]["save_details"]:
             with open(names["json"], "w", encoding="utf-8") as f:
                 json.dump(meta, f, indent=2, default=str)
-        self._msg(f"Saved {names['base']}" + (": " + "; ".join(problems) if problems else ": all frames saved"),
+        self._msg((f"Saved {names['base']}" if job["channels"] else f"{names['base']} has ended")
+                  + (": " + "; ".join(problems) if problems else ": all frames saved" if job["channels"] else ", without images"),
                   "WARN" if problems else "INFO")
         self.recordings.append({
             "base": names["base"], "folder": str(names["folder"]), "started": meta["started"],
             "duration_s": meta["duration_s"], "channels": [e["suffix"] for e in job["channels"]],
             "frames": min((c["written"] for c in summary["channels"].values()), default=0),
             "frames_planned": part["frames"], "mouse": meta["session"].get("mouse_id", ""),
-            "status": "Problem" if problems else "Saved", "problems": problems})
+            "status": "Problem" if problems else "Saved" if job["channels"] else "No images", "problems": problems})
         part["with_run"] = ended
         part["saved"] = time.time()
 

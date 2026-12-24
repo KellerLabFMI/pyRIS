@@ -462,7 +462,11 @@ display already gets; they never touch the camera queues or the files.
 The channel ticks set `Engine.unsaved` (suffixes), which `start_recording` reads once. The board runs the same plan whatever is
 ticked. A camera of which nothing is saved (`job["shown"]`) runs as in the live view until the recording ends, and an error of it does
 not end the recording. A multiplexed camera with one unsaved channel writes the frames of the others (`record["saved"]`); the counters of
-all its frames are still checked for losses. `_acq.json` names what was not saved in `channels_not_recorded`. No channel ticked: refused. Engine messages carry a
+all its frames are still checked for losses. `_acq.json` names what was not saved in `channels_not_recorded`. No channel ticked: a recording
+without images (`job["saved"]` empty). It has one file, so one stack ID, whatever its length, needs no space on the disk, and ends as planned with its
+board plan, or by the clock if the board follows the images. Without the live view during recordings (`job["dark"]`) the cameras are not
+started, and their lines, those of the LEDs, marker and acquisition active stay low; start trigger, stimulation and stack ID are given on the
+board's own clock. Engine messages carry a
 level (INFO, WARN, ERROR) for the Devices log. The mouse ID of the Acquire page goes into
 `_acq.json` under `session`; it is empty at every start. Experimenter, project, experiment, state and notes (`session_info`) go there
 too when `display.session_details` is on; off (the default), the form and the note field are hidden, what was entered stays in the
@@ -774,7 +778,8 @@ wider than high (`Region.aspect`).
 **Channels that are recorded.** The ticks above the images set `TwoPhotonEngine.saved_channels`. `start_recording` copies it into the job, so all
 files of a recording have the same channels; the digitizer always reads all, and `Writer` writes those of `part["channels"]`. A channel
 without the tick is shown with words above its image (`ImagePanel.set_mark`), side by side with the others also if *Overlay* is on, without the last frame, its histogram and the traces once no new ones come (`_clear_unsaved`), and has no `.bin`, no `.ini` and no reference image; `_acq.json` names it in
-`channels_not_recorded`. *Find reference* then compares only the channels that the reference has. No channel ticked: refused.
+`channels_not_recorded`. *Find reference* then compares only the channels that the reference has. No channel ticked: a recording without images. The
+scan runs all the same, since the shutter line of the FPGA is the start trigger.
 
 **Flip of the view.** `display.flip_x` and `flip_y` (Settings, Image view) mirror how the images of all PMTs are shown, for a microscope whose
 image comes out mirrored. Both PMTs flip together, as they come from the same scan. It is done in the view alone (`ImagePanel.set_flip` turns the

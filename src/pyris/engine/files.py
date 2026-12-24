@@ -134,7 +134,7 @@ def _from_details(m: dict, folder: Path) -> dict:
             "frames": min((c.get("written", 0) for c in chans.values()), default=0),
             "frames_planned": m.get("frames_per_channel", 0),
             "mouse": (m.get("session") or {}).get("mouse_id", ""),
-            "status": "Problem" if probs else "Saved", "problems": probs}
+            "status": "Problem" if probs else "Saved" if chans else "No images", "problems": probs}
 
 
 def _from_movies(entry: dict, cfg: dict) -> dict:

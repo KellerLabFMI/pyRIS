@@ -74,6 +74,11 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - A channel without its tick stays on screen, with "Not saving" in grey above its image, and gets no file.
 - It shows only what its camera or PMT gives now. Without live view or recording, its image, histogram and trace are empty.
 - The ticks cannot be changed during a recording. All are set again when the program starts.
+- **No tick at all: a recording without images.** *Record without images* gives everything else as usual: the start trigger, the stack ID, the stimulation,
+  and with them the auxiliary recorder and the [ePhys](ephys.md). Use it to record ePhys alone, or to try the other programs.
+  - Widefield: cameras and LEDs run for the live view. Untick *Live view during recording* too, and they stay off.
+  - Two-photon: the scanner runs, because its shutter line is the start trigger. Laser and PMTs are as you set them.
+  - *Recordings* lists it as "No images".
 
 ## Recording
 

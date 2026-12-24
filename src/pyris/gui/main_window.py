@@ -105,6 +105,7 @@ class MainWindow(BaseWindow):
         self._placing = None
         self._sched = None
         self._rec_t0 = None
+        self._ran_s = 0.0  # of a recording without images
         self._last_dropped = None
         self.recording = ""  # name of the recording that the footer is about
         self._rec_base = "Recording"
@@ -504,6 +505,7 @@ class MainWindow(BaseWindow):
                                  "the same either way. The live view slows down or pauses by itself while the "
                                  "recording is behind. Can be changed during a recording.")
         self.live_rec.toggled.connect(self.engine.set_live_during_recording)
+        self.live_rec.toggled.connect(lambda _: self.engine.state != "recording" and self._update_timing())
         v.addWidget(self.live_rec)
         self.numbers_note = theme.Status(short=True)
         if self.engine.test_numbers:
@@ -650,9 +652,16 @@ class MainWindow(BaseWindow):
         in_files = f" in {files} files" if files > 1 else ""
         size = (f"{frame_b * n * ncam / 1e9:.1f} GB{in_files}, {n:,} frames per channel, "
                 f"{frame_b * sched.fps * ncam / 1e6:.0f} MB/s")
-        self.size_label.setText(size, detail=f"{size}, {ncam} channel{'s' if ncam != 1 else ''}"
-                                + (f"\nEach file holds up to {minutes:g} min; there is no gap between them."
-                                   if files > 1 else ""))
+        if saved:
+            self.size_label.setText(size, detail=f"{size}, {ncam} channel{'s' if ncam != 1 else ''}"
+                                    + (f"\nEach file holds up to {minutes:g} min; there is no gap between them."
+                                       if files > 1 else ""))
+        else:
+            self.size_label.setText(f"No images are saved. Cameras and LEDs {'run for the live view' if self.live_rec.isChecked() else 'stay off'}",
+                                    detail="No channel is ticked. The start trigger, the stack ID, ePhys, the auxiliary recorder and the "
+                                           "stimulation are the same as with images. With the live view the cameras and LEDs run and the "
+                                           "images are shown; without it they stay off.")
+        self.rec_btn.setText("Record" if saved else "Record without images")
         self.rec_btn.setEnabled(sched.ok and self._can_record())
         self.live_btn.setEnabled(sched.ok and self.engine.state == "idle")
 
@@ -686,6 +695,7 @@ class MainWindow(BaseWindow):
                 cb = QtWidgets.QCheckBox(f"Record {suffix}")
                 cb.setChecked(True)  # at every start and for other channels, so that none is missed by accident
                 cb.setToolTip("Save this channel when you record. Without the tick it is shown but gets no file. "
+                              "Without any tick Record starts everything else: ePhys, auxiliary recorder, stimulation. "
                               "It cannot be changed during a recording.")
                 cb.toggled.connect(self._saving_changed)
                 self.show_row.addWidget(cb)
@@ -1027,6 +1037,13 @@ class MainWindow(BaseWindow):
                 if done != self._files_done:  # a file of this recording is finished: into the day's list
                     self._files_done = done
                     self.session.refresh()
+            elif self.engine.job:  # no images are saved
+                job = self.engine.job
+                self._ran_s = min(job["duration_s"], time.time() - job["running_since"]) if job.get("running_since") else 0.0
+                self.progress.setValue(int(job["n_frames"] * self._ran_s / job["duration_s"]))
+                self.recording = job["names"]["base"]
+                self._show_running("")
+                self.counter.setText(f"{self._ran_s:.1f} of {job['duration_s']:.1f} s, no images")
         elif before == "recording" and state == "idle":
             r = self.engine.last_result or {}
             probs = r.get("problems")
@@ -1041,6 +1058,8 @@ class MainWindow(BaseWindow):
                 planned = int(r.get("frames_planned", min(written)))
                 self.f_frames.setText(f"{min(written):,} / {planned:,}")
                 self.counter.setText(f"{min(written):,} of {planned:,} frames saved")
+            else:
+                self.counter.setText(f"{self._ran_s:.1f} s, no images")
             self.f_dropped.setText(f"{self._last_dropped:,} frames")
             self.f_queue.setText("0 frames")
             self.session.refresh()
@@ -1052,7 +1071,9 @@ class MainWindow(BaseWindow):
             if self._last_dropped:
                 self._final = ("error", f"Saved with {self._last_dropped} frames lost")
             elif probs:
-                self._final = ("error", "Saved with problems")
+                self._final = ("error", "Saved with problems" if written else "Ended with problems")
+            elif not written:
+                self._final = ("ok", "Ended, no images")
             else:
                 self._final = ("ok", "Saved")
             if self.cfg["display"].get("playback_after_recording"):

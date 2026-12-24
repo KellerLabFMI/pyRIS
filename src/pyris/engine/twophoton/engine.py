@@ -849,8 +849,9 @@ class TwoPhotonEngine(StartsUp):
             raise ValueError("No channel is ticked, so nothing would be recorded. Tick at least one above the images.")
 
     def check_space(self, need: int) -> None:
-        check_save_folder(self.cfg)
-        problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need), *self.other_needs()], float(self.cfg["min_free_disk_gb"]),
+        if need:
+            check_save_folder(self.cfg)
+        problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need)] * bool(need) + self.other_needs(), float(self.cfg["min_free_disk_gb"]),
                               also=[records_folder(self.cfg)])
         if problem:
             raise RuntimeError(problem)
@@ -863,10 +864,11 @@ class TwoPhotonEngine(StartsUp):
         if self._way is not None:
             raise RuntimeError("The stage is still on its way: wait, or press Stop stage.")
         self._need("scanner", "digitizer")
-        self.check_channels()
         self.stim.for_recording()
         saved = [s for s in self.channels if s in self.saved_channels]  # stays so until the end, also in the next files
         settings = settings or self.cfg
+        if not saved:  # the scanner runs, because its shutter line is the start signal; nothing is written, so there is no second file
+            settings = {**settings, "storage": {**settings["storage"], "max_file_min": 1e6}}
         scan, plan = self.plan(settings)
         if plan.errors:
             raise ValueError("\n".join(plan.errors))
@@ -919,7 +921,7 @@ class TwoPhotonEngine(StartsUp):
                     break
             job["leader"] = threading.Thread(target=self._lead, args=(job,), name="z series", daemon=True)
             job["leader"].start()
-        self._msg(f"Recording {names['base']} ({', '.join(saved)}): {plan.rounds} frames per channel"
+        self._msg(f"Recording {names['base']} ({', '.join(saved) or 'without images'}): {plan.rounds} frames per channel"
                   + (f" and layer, {scan.layers} layers" if scan.layers > 1 else "")
                   + (f", {len(plan.depths)} depths" if plan.uses_z else "")
                   + (f", in {len(plan.files)} files" if len(plan.files) > 1 else ""))
@@ -1218,13 +1220,14 @@ class TwoPhotonEngine(StartsUp):
         if cfg["storage"]["save_details"]:
             with open(names["json"], "w", encoding="utf-8") as f:
                 json.dump(meta, f, indent=2, default=str)
-        self._msg(f"Saved {names['base']}" + (": " + "; ".join(problems) if problems else ": all frames saved"),
+        self._msg((f"Saved {names['base']}" if job["channels"] else f"{names['base']} has ended")
+                  + (": " + "; ".join(problems) if problems else ": all frames saved" if job["channels"] else ", without images"),
                   "WARN" if problems else "INFO")
         self.recordings.append({
             "base": names["base"], "folder": str(names["folder"]), "started": meta["started"],
             "duration_s": meta["duration_s"], "channels": list(job["channels"]), "frames": written,
             "frames_planned": part["rounds"], "mouse": job["session"].get("mouse_id", ""),
-            "status": "Problem" if problems else "Saved", "problems": problems})
+            "status": "Problem" if problems else "Saved" if job["channels"] else "No images", "problems": problems})
         part["saved"], part["problems"] = time.time(), problems
 
     def finished_files(self) -> list[dict]:

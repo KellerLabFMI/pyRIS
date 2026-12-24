@@ -398,9 +398,13 @@ class TwoPhotonWindow(BaseWindow):
         size, rate = getattr(self, "_load", (0, 0))
         if self.acq.across.isChecked():
             size = self.tour.bytes
-        self.size_label.setText(f"{size / 1e9:.2f} GB, {rate / 1e6:.0f} MB/s" if size else "")
+        saved = bool(self.engine.saved_channels)
+        self.size_label.setText("No images are saved. The scanner runs" if not saved else f"{size / 1e9:.2f} GB, {rate / 1e6:.0f} MB/s" if size else "")
+        self.size_label.setToolTip("" if saved else "No channel is ticked. The start signal, the stack ID, ePhys, the auxiliary recorder and the "
+                                   "stimulation are the same as with images. The scanner has to run, because its shutter line is the start "
+                                   "signal. Laser and PMTs stay as you set them.")
         n = len(self.tour.chosen()) if self.acq.across.isChecked() else 0
-        self.rec_btn.setText(f"Record {n} location{'s' if n > 1 else ''}" if n else "Record")
+        self.rec_btn.setText(f"Record {n} location{'s' if n > 1 else ''}" if n else "Record" if saved else "Record without images")
 
     def _toggle_draw(self, on):
         p = next((x for x in self.panels if not x.isHidden()), self.panels[0]) if on else self._roi_panel
@@ -716,7 +720,7 @@ class TwoPhotonWindow(BaseWindow):
         if depth:
             depth += "   "
         self._show_running(part)
-        self.counter.setText(f"{depth}{saved:,} of {n:,} frames saved")
+        self.counter.setText(f"{depth}{saved:,} of {n:,} frames {'saved' if job['channels'] else 'scanned, no images'}")
         done = sum(bool(p["saved"]) for p in job["parts"])
         if done != self._files_done:
             self._files_done = done
@@ -732,7 +736,8 @@ class TwoPhotonWindow(BaseWindow):
         self.f_queue.setText("0 frames")
         self.f_dropped.setText(f"{lost:,} frames")
         self._show_name(self._rec_base, files)
-        self.counter.setText(f"{frames:,} of {planned:,} frames saved")
+        images = any(d["channels"] for d in self.engine.recordings[-1:])
+        self.counter.setText(f"{frames:,} of {planned:,} frames {'saved' if images else 'scanned, no images'}")
         self.session.refresh()
         self._rec_t0 = None
         for p in problems:
@@ -740,7 +745,7 @@ class TwoPhotonWindow(BaseWindow):
         if r.get("lost_in"):
             self._warn_lost(r["lost_in"])
         self._final = ("error", f"Saved with {lost} frames lost") if lost else ("error", "Saved with problems") if problems \
-            else ("ok", "Saved")
+            else ("ok", "Saved") if images else ("ok", "Ended, no images")
         if self.cfg["display"].get("playback_after_recording") and not self.engine.tour.busy:
             self.nav.setCurrentRow(PAGES.index("Playback"))
 

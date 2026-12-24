@@ -10,6 +10,7 @@ go side by side. QT_SCALE_FACTOR=2 gives pictures with twice as many pixels.
 """
 
 import argparse
+import dataclasses
 import getpass
 import os
 import re
@@ -47,6 +48,19 @@ def until(done, what: str, timeout_s: float = 60) -> None:
         if time.time() > end:
             raise TimeoutError(what)
         pump(0.05)
+
+
+def copy_ephys_setups() -> None:
+    """The page ePhys opens copies of the ePhys setups: the last settings beside the real ones stay as they are."""
+    from pyris.engine.ephys import host
+    known = {}
+    for name, rig in host.setups().items():
+        path = WORK / "ephys_setups" / name / "rig.yaml"
+        if rig.path != path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(rig.path, path)
+        known[name] = dataclasses.replace(rig, path=path)
+    host.setups = lambda: known
 
 
 class Mouse:
@@ -103,6 +117,7 @@ class Program:
         rig["acquisition"]["roi"] = list(REGION)
         change(rig)
         (work / "rig.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
+        copy_ephys_setups()
         cfg = load_config(work / "rig.yaml")
         cfg["_simulate"] = True  # as with the box in the start dialog: no hardware is used
         self.cfg, self.engine = cfg, Engine(cfg)

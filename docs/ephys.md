@@ -21,6 +21,8 @@ with the same settings and files.
   this setup. The program of that computer controls it; the other one says where that is. In `rig.yaml`: `ephys: {rig2-eeg: aux}`. A change needs a new start of pyRIS.
 - **One Record.** The board waits for the start trigger of the imaging, on a wire also when both are on one computer, and takes the stack ID of that
   recording. The top bar shows on every page what it does. If the images record and the board does not, a message says so within about 2 s.
+- **ePhys without images:** untick all channels on the page of the imaging and press *Record without images*. Start trigger and stack ID are given as
+  usual, so the board, the auxiliary recorder and the stimulation follow; no image is saved. [More](window.md#which-channels-are-saved)
 - **Save folder:** the tab *Recording* on the page has one for this source (EEG, LFP or patch clamp). An empty one is that of the program. The space on the disk
   is checked for images and ePhys together before a recording starts.
 - **Raw data come first.** The board is read by a process of its own, with a higher priority than the window. A slow window cannot stop it.

@@ -35,7 +35,7 @@ def test_the_setups_name_only_ephys_setups_that_exist():
 
 
 @pytest.fixture
-def start(tmp_path, monkeypatch):
+def start(tmp_path, monkeypatch, copied_ephys_setups):
     """start(kind, ephys) opens the window of the program as main.py does."""
     from PySide6 import QtWidgets
 

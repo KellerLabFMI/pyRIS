@@ -44,3 +44,19 @@ def private_settings(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:  # not the fixture monkeypatch: it would then be undone after windows_are_freed
         patch.setenv("LAB_CONFIG", str(folder))
         yield folder
+
+
+@pytest.fixture
+def copied_ephys_setups(tmp_path, monkeypatch):
+    """The page ePhys of a window opens copies of the ePhys setups, so that the last settings beside the real ones stay as they are."""
+    import dataclasses
+    import shutil
+
+    from pyris.engine.ephys import host
+    known = {}
+    for name, rig in host.setups().items():
+        path = tmp_path / "ephys_setups" / name / "rig.yaml"
+        path.parent.mkdir(parents=True)
+        shutil.copy(rig.path, path)
+        known[name] = dataclasses.replace(rig, path=path)
+    monkeypatch.setattr(host, "setups", lambda: known)

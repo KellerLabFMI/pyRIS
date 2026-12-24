@@ -636,9 +636,7 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
         w.nav.setCurrentRow(0)
         until(lambda: traced() == [False, False])
         assert not len(w.panels[1].hist.plot.getData()[0])
-        with pytest.raises(ValueError, match="No channel is ticked"):
-            e.start_recording()
-        assert e.state == "idle"
+        assert w.rec_btn.text() == "Record without images"
     finally:
         w.close()
         app.processEvents()
