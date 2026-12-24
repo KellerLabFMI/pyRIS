@@ -102,6 +102,34 @@ def test_a_click_ends_it(app):
     assert over == [True] and film.isHidden()
 
 
+@pytest.mark.parametrize("loading, click", [(0, False), (1.8, False), (1.8, True)])
+def test_it_stays_open_until_the_program_is_loaded(app, monkeypatch, loading, click):
+    from PySide6 import QtCore
+
+    from pyris.gui import iris
+    start, seen = time.monotonic(), []
+
+    class Film(iris.Iris):
+        def __init__(self, *a):
+            super().__init__(*a)
+            seen.append(self)
+            if click:
+                QtCore.QTimer.singleShot(200, self._end)
+    monkeypatch.setattr(iris, "Iris", Film)
+
+    def prepare():
+        seen.append((time.monotonic() - start, seen[0].opening, seen[0].isHidden()))
+        time.sleep(0.4)  # the dialog is made; the film must not jump over its end
+    iris.play(ready=lambda: time.monotonic() - start > loading, prepare=prepare)
+    whole = time.monotonic() - start
+    (film, (at, opening, hidden)), opened = seen, iris.OPENED / 1000
+    if click:  # nothing to see any more, but what comes next needs the modules
+        assert hidden and loading < at < loading + 0.5 and whole < at + 0.4 + 0.3
+        return
+    assert opening == 1 and not hidden and max(loading, opened) <= at < max(loading, opened) + 0.5
+    assert film.isHidden() and at + 0.4 + iris.FADE / 1000 - 0.05 <= whole < at + 0.4 + 0.6
+
+
 @pytest.mark.parametrize("answer", ["open", "cancel"])
 def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, answer, monkeypatch):
     """main() with the windows replaced: the order in which things are shown."""
@@ -144,7 +172,11 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
                          (startup_panel, "start_up"), (startup_panel, "opened"),
                          (profiles, "remember"), (rigs, "remember"), (journal, "start"), (actions, "Actions")):
         monkeypatch.setattr(module, name, lambda *_: None)
-    monkeypatch.setattr(iris, "play", lambda closing=False: order.append("iris closes" if closing else "iris opens"))
+
+    def play(closing=False, ready=None, prepare=lambda: None):
+        order.append("iris closes" if closing else "iris opens")
+        prepare()
+    monkeypatch.setattr(iris, "play", play)
     monkeypatch.setattr(profile_dialog, "ProfileDialog", Dialog)
     monkeypatch.setattr(rigs, "load_class", lambda _name, window=False: Window if window else lambda cfg: None)
     assert main.main(["--rig", "rig1-wf-2c", "--simulate"]) == 0

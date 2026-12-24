@@ -16,6 +16,10 @@ import sys
 from pathlib import Path
 
 
+WINDOWS = ("pyqtgraph", "pyris.gui.actions", "pyris.gui.base_window", "pyris.gui.profile_dialog", "pyris.gui.startup_panel")
+# ^ what is needed after the logo, before the setup is known
+
+
 def main(argv=None) -> int:
     mp.freeze_support()
     p = argparse.ArgumentParser(description="pyRIS, the acquisition program of the lab's setups")
@@ -75,7 +79,7 @@ def main(argv=None) -> int:
     steps("ready for the logo")
     gc.disable()  # else the loading thread may delete Qt objects of this one; free_memory_between_events takes over below
     loader = Loader()
-    windows = loader.load(*(f"pyris.gui.{m}" for m in ("theme", "actions", "base_window", "profile_dialog", "startup_panel")), "pyqtgraph")
+    windows = loader.load(*WINDOWS)
     if rig:
         loader.load(*rigs.modules(known[rig]))  # most likely the one that will be opened
     dialog = None
@@ -95,12 +99,13 @@ def main(argv=None) -> int:
             from .gui.profile_dialog import ProfileDialog
             users.wait_first(1)
             dialog = ProfileDialog(path, rigs=offered, simulate=simulate, on_rig=lambda r: loader.load(*rigs.modules(r)))
-        steps("dialog for the profile made" if dialog else "ready for the window")
+        steps("dialog for the profile made" if name is None else "ready for the window")
     iris.play(ready=windows.is_set, prepare=prepare)
     steps("rest of the logo", own=False)
     from .gui.startup_panel import opened, start_up
-    if dialog:
+    if dialog is not None:
         if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            loader.wait()  # Python must not end in the middle of it
             return 0
         name, path, simulate = dialog.chosen, dialog.cfg_path, dialog.simulate
         theme.wear(app, theme_of(name))

@@ -158,11 +158,12 @@ def play(closing: bool = False, ready=None, prepare=lambda: None) -> None:
     if ready:
         iris.waiting = True
         look = QtCore.QTimer()
-        look.timeout.connect(lambda: ready() and (iris.at() >= OPENED or iris.isHidden()) and loop.quit())
+        look.timeout.connect(lambda: ready() and (iris.opening >= 1 or iris.isHidden()) and loop.quit())
         look.start(5)
         iris.play()
         loop.exec()
         look.stop()
+        iris.repaint()
         prepare()
         iris.hold()
         iris.waiting = False
