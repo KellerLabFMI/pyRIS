@@ -29,6 +29,12 @@ As in the present program unless it is changed (decided on 24 December 2026):
   - [ ] B, left and right
   - [ ] C, left and right
   - [ ] D, left and right
+- [ ] Do the four setups get one shared display signal (a splitter), or does each have its own? If it is shared, they cannot show different pictures: *Own
+      gratings for each setup* has no effect then, and the stripes of all four follow the running of one mouse. The present program opens a window on eight
+      different displays and moves the stripes of each setup with its own mouse, which speaks for separate signals, but that has to be seen at the rig
+  - [ ] Count the displays in the display settings of Windows: eight (or four wide ones) are separate, two (or one wide one) are shared
+  - [ ] Follow the cables from the graphics card to the displays, and look for a splitter
+  - [ ] Let *Identify* of Windows show its numbers: is any number on more than one setup?
 - [ ] Name of the computer that draws: `rig.computers` in the lab's private settings, not here
 - [ ] Gap where the two displays meet, both frames together (`screen.flat.gap_cm`), for A, B, C and D. The present program says 0.5 cm in a comment but uses 1.7 cm
 - [ ] Width of the visible part of a display: is it 21.6 cm in A, B, C and D (`screen.flat.width_cm`)?
