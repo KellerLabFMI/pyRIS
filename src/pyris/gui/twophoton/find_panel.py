@@ -31,6 +31,56 @@ def signed(v: float) -> str:
     return f"{v:+,.1f}" if abs(v) >= SMALL_UM else "0.0"
 
 
+def calibrate_button(engine) -> QtWidgets.QPushButton:
+    b = QtWidgets.QPushButton("Calibrate")
+    b.setToolTip(f"Measure how the image moves with the stage. It moves {engine.cfg['stage']['calibration_um']:g} µm in x and y and returns, "
+                 "and the laser scans meanwhile. Needed once, and after the stage was rotated or the optics were changed.")
+    return b
+
+
+def is_free(engine) -> bool:
+    return not engine.finder.busy and engine.state in ("idle", "live") and engine.links["stage"].connected
+
+
+class CalibrationPart(QtWidgets.QWidget):
+    """Of the Settings page, section Stage: when it was last measured how the image moves with the stage, and the button for it."""
+
+    def __init__(self, engine):
+        super().__init__()
+        self.engine, self._asked = engine, False
+        self.button = calibrate_button(engine)
+        self.button.clicked.connect(self._start)
+        self.status = theme.Status()
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.status, 1)
+        lay.addWidget(self.button)
+        self.update_state()
+
+    def _start(self):
+        self._asked = True
+        try:
+            self.engine.finder.calibrate()
+        except Exception as error:
+            self.engine.finder.error = str(error)
+        self.update_state()
+
+    def update_state(self):
+        e, f = self.engine, self.engine.finder
+        self.button.setEnabled(is_free(e))
+        theme.lock([self.button], LOCKED if e.stage_locked else "")
+        c = e.map.calibration
+        if self._asked and (f.busy or f.error):
+            self.status.set("active" if f.busy else "error", f.busy or f.error)
+        elif not c:
+            self.status.set("warning", "Not yet measured how the image moves with the stage. Find reference needs it")
+        elif f.px_per_um is None:
+            self.status.set("warning", f"Calibrated {c['measured']}, but at another rotation of the stage")
+        else:
+            x, y = f.um_per_px()
+            self.status.set("ok", f"Calibrated {c['measured']}: a pixel is {x:.3f} x {y:.3f} µm")
+
+
 class FindPanel(theme.Fold):
     found = QtCore.Signal()  # the reference has a (new) place
     alone_switched = QtCore.Signal(bool)  # the reference in place of the live images
@@ -41,9 +91,9 @@ class FindPanel(theme.Fold):
         self.engine, self.finder, self.problem = engine, engine.finder, problem
         v = self.body
         self.caret.setChecked(True)
-        self.alone = QtWidgets.QPushButton("Reference")
+        self.alone = QtWidgets.QPushButton("Show saved image")
         self.alone.setCheckable(True)
-        self.alone.setToolTip("Show the reference image in place of the live one. Display only.")
+        self.alone.setToolTip("Show the image that was saved with this location in place of the live one. Click again for the live image. Display only.")
         self.alone.toggled.connect(self.alone_switched)
         self.over = QtWidgets.QPushButton("Lay over live image")
         self.over.setCheckable(True)
@@ -51,7 +101,7 @@ class FindPanel(theme.Fold):
         self.over.setToolTip("Show the reference over the live images, in the colour opposite to that of the channel: magenta over "
                              "green, cyan over red. Where they agree it is white. Display only.")
         self.over.toggled.connect(self.lay_over)
-        v.addLayout(theme.side_by_side((self.alone, 1), (self.over, 2)))
+        v.addLayout(theme.side_by_side((self.alone, 1), (self.over, 1)))
         self.range = QtWidgets.QSpinBox()
         self.range.setRange(0, 200)
         self.range.setValue(30)
@@ -90,10 +140,7 @@ class FindPanel(theme.Fold):
         self.here.setToolTip("Take the present location as that of the reference: found by eye, or after Move there. All other "
                              "locations of the list move with it.")
         self.here.clicked.connect(self._here)
-        self.calibrate = QtWidgets.QPushButton("Calibrate")
-        self.calibrate.setToolTip("Measure how the image moves with the stage. It moves "
-                                  f"{engine.cfg['stage']['calibration_um']:g} µm in x and y and returns. Needed once, and after the "
-                                  "stage was rotated or the optics were changed.")
+        self.calibrate = calibrate_button(engine)  # only while there is none; later in Settings, Stage
         self.calibrate.clicked.connect(lambda: self._try(self.finder.calibrate))
         v.addLayout(theme.side_by_side((self.measure, 1), (self.move, 1)))
         v.addLayout(theme.side_by_side((self.range, 1), (self.calibrate, 1), (self.here, 1)))
@@ -127,10 +174,11 @@ class FindPanel(theme.Fold):
         for b in (self.alone, self.over):
             b.setEnabled(images)
         r, e = f.result, self.engine
-        free = not f.busy and e.state in ("idle", "live") and e.links["stage"].connected
+        free = is_free(e)
         calibrated = f.px_per_um is not None
         self.measure.setEnabled(free and calibrated and images)
         self.range.setEnabled(free)
+        self.calibrate.setVisible(not calibrated)
         self.calibrate.setEnabled(free)
         self.here.setEnabled(free and bool(f.file and f.file["stage"].get("position")))
         self.move.setEnabled(free and r is not None and r.clear and bool(r.target))

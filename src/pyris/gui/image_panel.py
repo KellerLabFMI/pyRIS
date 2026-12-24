@@ -367,7 +367,7 @@ class _LutItem(pg.HistogramLUTItem):
             return super().getLookupTable(img, n, alpha)
         if self.lut is None:
             if self.gamma == 1.0:
-                self.lut = self.cmap.getLookupTable(0, 1, 512)
+                self.lut = self.cmap.getLookupTable(0, 1, 256)  # with more, pyqtgraph draws an image in another way that takes longer
             else:  # fine steps: a low gamma stretches the dark end
                 at = np.linspace(0, 1, 4096) ** self.gamma
                 self.lut = self.cmap.getLookupTable(0, 1, 1024)[np.rint(at * 1023).astype(int)]
