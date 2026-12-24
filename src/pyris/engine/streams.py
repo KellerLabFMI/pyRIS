@@ -69,7 +69,7 @@ def device_words(cfg: dict) -> str:
     if choice in known:
         words = known[choice].name
     elif choice in drivers.drivers(kind) and choice != drivers.SIMULATED:
-        words = drivers.load(kind, choice).title
+        words = drivers.title(kind, choice)
     else:
         words = KIND_WORDS[kind]
     name = str((cfg.get(section) or {}).get("device") or "") if section else ""

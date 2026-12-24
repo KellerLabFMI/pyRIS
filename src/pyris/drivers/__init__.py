@@ -38,6 +38,7 @@ from __future__ import annotations
 import copy
 import importlib
 import pkgutil
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -85,6 +86,14 @@ def load(kind: str, name: str) -> type:
     """The class of one driver."""
     module = importlib.import_module(f"{__name__}.{kind}.{name}")
     return next(c for c in vars(module).values() if isinstance(c, type) and c.__dict__.get("driver") == name)
+
+
+@lru_cache
+def title(kind: str, name: str) -> str:
+    """What the driver calls its device, without loading it."""
+    text = (Path(__file__).parent / kind / f"{name}.py").read_text(encoding="utf-8")
+    found = re.search(rf'driver, title(?:, simulated)? = "{re.escape(name)}", "([^"]+)"', text)
+    return found[1] if found else name
 
 
 def devices(kind: str | None = None, folder: Path | None = None) -> dict:

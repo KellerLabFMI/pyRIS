@@ -12,10 +12,13 @@ this list is done.
       Enter them on the page *Channels*; the two channels there now are only an example
 - [ ] Is `terminal: RSE` right for all inputs?
 - [ ] `current_stack_id_file` in the lab's private settings: the file that rig1-wf-2c writes, in a folder that both computers reach
-- [ ] Stimulation lines (`stim_lines`, `pulse_out.start_in`): the open points are in the [list of rig1-wf-2c](../rig1-wf-2c/TODO.md)
 
 **To check with the real board**
 
 - [ ] The board samples for some hours without an error, also while the window is moved and used
 - [ ] The same shutter signal recorded by AuxRec and by pyRIS: same channels, same values in volts
 - [ ] The stack ID is that of the leader, for several recordings in a row, and for one with several files
+
+**Stimulation (Stim page)**
+
+- [ ] No line is entered yet. What is known about ECT, TMS and the start trigger on this computer is in the [list of rig1-wf-2c](../rig1-wf-2c/TODO.md)

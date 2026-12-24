@@ -44,6 +44,13 @@ def test_wrong_settings_lock_the_page_and_stop_nothing():
     assert "belongs to rig4-2p yet" in reasons("rig4-2p", "imaging", auxrec={"rig4-aux": None})["Record"]
 
 
+def test_every_driver_tells_its_title_without_being_loaded():
+    from pyris import drivers
+    for kind in drivers.KINDS:
+        for name in drivers.drivers(kind):
+            assert drivers.title(kind, name) == drivers.load(kind, name).title, (kind, name)
+
+
 def test_the_rig_files_name_only_recorders_that_exist():
     for rig in rigs.rigs().values():
         assert {name for name, _ in rig.auxrec} <= set(streams.setups("auxrec")), rig.id
