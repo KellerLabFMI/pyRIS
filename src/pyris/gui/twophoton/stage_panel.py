@@ -180,13 +180,13 @@ class StagePanel(theme.Panel):
         for r, row in enumerate(rows):
             for c, a in enumerate(row):
                 value = self.values[a] = theme.label("–", "numbers")
-                grid.addWidget(theme.form_field({**NAMES, "z": "z (fine + coarse)"}[a], value), r, c)
-        for c, wide in enumerate((4, 5, 4)):  # the middle one has the words about the kept z
-            grid.setColumnStretch(c, wide)
+                if a != "z":
+                    grid.addWidget(theme.form_field(NAMES[a], value), r, c)
+        for c in range(3):
+            grid.setColumnStretch(c, 1)
         v.addLayout(grid)
-        self.depth = theme.ElidedLabel()  # above the kept z: how far it is from here; or that there is no stage
-        if not at_z:
-            grid.addWidget(self.depth, 2, 1, 1, 2)
+        self.depth = theme.ElidedLabel()  # how far the kept z is from here; or that there is no stage
+        grid.addWidget(self.depth, 2, 2 if at_z else 1)
         if at_z:
             self.relative = theme.label("-999.9 µm", "numbers")
             self.relative.setMinimumWidth(self.relative.sizeHint().width())  # so the button close to it rarely moves
@@ -202,16 +202,19 @@ class StagePanel(theme.Panel):
             self.back = theme.icon_button("go-to", "Go to the kept z, with fine z alone", lambda: self._try(engine.go_to_z))
             self.kept = theme.label("–", "numbers")
             self.kept.setToolTip("The z that was kept (fine + coarse)")
-            c = rows[1].index("z")
-            grid.addWidget(theme.form_field(self.depth, self.kept), 2, c)
-            for r, b in ((1, self.keep), (2, self.back)):  # each beside the z that it is about
-                grid.addWidget(b, r, c + 1, QtCore.Qt.AlignmentFlag.AlignLeft)
+            fields = [theme.form_field(words, w) for words, w in (("z (fine + coarse)", self.values["z"]), ("Kept z", self.kept))]
+            width = max(self.relative.minimumWidth(), fields[0].sizeHint().width())
+            for r, (f, b) in enumerate(zip(fields, (self.keep, self.back)), 1):  # each button close to the z that it is about
+                f.setMinimumWidth(width)
+                grid.addLayout(theme.side_by_side((f, 0), (b, 0), (QtWidgets.QWidget(), 1)), r, rows[1].index("z"))
         self.origin = QtWidgets.QPushButton("Set origin")
         self.origin.setIcon(theme.own_icon("origin"))
-        self.origin.setToolTip("Count from here: all axes show 0 at the present location. The stage does not move, and saved "
-                               "locations stay where they are.")
+        self.origin.setToolTip("Count from here: x, y, z and rotation show 0 at the present location, and every position is shown from there. "
+                               "The stage does not move and its controller keeps its own count; saved locations stay where they are.")
         self.origin.clicked.connect(self._set_origin)
-        v.addLayout(theme.side_by_side(*(((theme.form_field("Relative z", self.relative), 0), (self.zero, 0)) if at_z else ()), (self.origin, 1)))
+        if at_z:
+            v.addLayout(theme.side_by_side((theme.form_field("Relative z", self.relative), 0), (self.zero, 0), (QtWidgets.QWidget(), 1)))
+        v.addWidget(self.origin)
 
         self.fold = theme.Fold("Move with pyRIS")
         v.addWidget(self.fold)
@@ -326,9 +329,8 @@ class StagePanel(theme.Panel):
         if shown:
             kept = self.engine.map.kept_z
             by = 0.0 if kept is None else kept - depth(self.engine.position())
-            far = "" if kept is None else ", here" if abs(by) < 0.1 else \
-                f", {abs(by):,.{int(abs(by) < 100)}f} µm {'deeper' if by > 0 else 'higher'}"
-            self.depth.setText(f"Kept z{far}" if "z" in self.values else "")
+            self.depth.setText("" if kept is None or "z" not in self.values else "Here" if abs(by) < 0.1 else
+                               f"{abs(by):,.{int(abs(by) < 100)}f} µm {'deeper' if by > 0 else 'higher'}")
             if "z" in self.values:
                 self.kept.setText("–" if kept is None else number(kept - depth(self.engine.map.origin)))
         else:
