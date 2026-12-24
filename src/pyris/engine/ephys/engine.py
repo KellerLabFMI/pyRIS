@@ -594,7 +594,8 @@ class EphysEngine(StartsUp):
         """Of the running recording, as soon as it is known."""
         for f in reversed(list(self._files.values())):
             return f["number"] if f["look"] is None else f["look"].number
-        return None
+        series = self._series if self._changes else None
+        return None if series is None else series.number
 
     def current_name(self) -> str:
         number = self.current_stack_id()
@@ -628,6 +629,22 @@ class EphysEngine(StartsUp):
         if problem := check_folders([folder, records_folder(self.cfg)]):
             raise RuntimeError(problem)
         return folder
+
+    @property
+    def current_file(self) -> int:
+        """Which file of the running recording this is, from 1. 0: not known."""
+        for f in reversed(list(self._files.values())):
+            return f["file"] or 0 if f["look"] is None else f["look"].index + 1 if f["look"].number is not None else 0
+        return 0
+
+    @property
+    def file_minutes(self) -> float:
+        """Longest time of a file of a recording that is started here, 0: no limit. An imaging program has one setting for all that it records."""
+        return file_minutes(self.host.cfg if self.host and self.host.here == "imaging" else self.cfg)
+
+    @property
+    def file_bytes_per_s(self) -> float:
+        return needs(self.cfg, 1.0)
 
     def needs(self, seconds: float) -> list[tuple]:
         """(folder, bytes) that a recording of this length will take, for the program around this one."""
@@ -858,7 +875,7 @@ class EphysEngine(StartsUp):
         if names := self.stim.not_armed():
             raise RuntimeError(f"{', '.join(names)} is chosen on the Stimulation page, but not armed. Arm it, or leave it out.")
         self.use_folder()
-        (cfg, test), minutes = self._numbers(), file_minutes(self.cfg)
+        (cfg, test), minutes = self._numbers(), self.file_minutes
 
         def take() -> int:
             return stackid.in_time(lambda: stackid.take_next(cfg, test, {"setup": rig_name(self.cfg)}))

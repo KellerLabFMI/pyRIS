@@ -99,23 +99,25 @@ class Follower:
                 look.recording.name = look.recording.name or name
                 look.recording.blind = "the file with the stack ID could not be read before the recording started"
                 return None, look.recording.blind
-            r = look.recording
+            r, late = look.recording, look is not self._newest or time.monotonic() - look.began > SOON_S
             if name != r.name:
                 if name in self._seen:
                     if r.name is not None or not r.blind:
                         return None, r.blind or "the leader has not written a new stack ID"
                 elif r.name is not None or r.blind:
-                    if look is not self._newest or r.blind and (r.rises == 1 or len(ids) > 1):
+                    if look is not self._newest:
                         return None, r.blind or "the leader has gone on to another recording"
-                    r = look.recording = self._now = _Recording()  # another recording, right after the last one
-                    r.rises, look.index = 1, 0
+                    if not r.blind or r.rises > 1 and not (late and len(ids) > 1):
+                        r = look.recording = self._now = _Recording()  # another recording, right after the last one
+                        r.rises, look.index = 1, 0
+                    r.there = None  # otherwise it is the one that was joined late: the leader could not write it sooner
                 r.name = name
                 self._seen.add(name)
             if look is self._newest and r.there is None:
                 r.there = len(ids)
             if r.blind:
                 new = look.before is not None and len(ids) > look.before and float(told.get("file_min") or 0) >= SHORTEST_MIN
-                if not new or look is not self._newest or time.monotonic() - look.began > SOON_S:
+                if late or not new:
                     prefix = name.removesuffix(str(ids[0])) if ids else ""
                     return None, r.blind + (f", probably {' or '.join(f'{prefix}{n}' for n in ids[-2:])}" if ids else "")
                 r.blind, r.rises, look.index = "", len(ids), len(ids) - 1  # from here on they are known

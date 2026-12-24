@@ -342,6 +342,27 @@ def test_the_stim_page_has_dbs_and_transcranial_for_electrodes(make):
     assert not s.armed and w.problem_text() == ""  # a new list has to be armed again
 
 
+def test_a_long_recording_in_several_files(make):
+    from pyris.gui.settings_page import SettingsPage
+    w = make(ELECTRODES, started_by="here", storage={"limit_file": True, "max_file_min": 1 / 60})
+    e, page = w.engine, w.findChild(SettingsPage)
+    page.nav.setCurrentRow([page.nav.item(i).text() for i in range(page.nav.count())].index("Storage"))
+    limit, longest = page.fields["Storage"]
+    assert "A longer recording goes on in a new file with its own stack ID, without a gap." in limit.status.text()
+    w.until(lambda: e.now.get("pos", 0) > 1.1 * e.rate)
+    w.rec_btn.click()
+    w.until(lambda: e.current_name() == "S1-T2" and "(file 2)" in w.counter.text())
+    assert w.rec_btn.text() == "End recording"
+    w.until(lambda: w.clock.text() == "00:00:02")  # of the whole recording
+    limit.widget.setChecked(False)
+    assert "No limit: a recording is one file" in limit.status.text() and "memory" in limit.status.text() and not longest.widget.isEnabled()
+    page.apply()
+    assert e.cfg["storage"]["limit_file"] is False and e.state == "recording"  # for the next one
+    w.rec_btn.click()
+    w.until(lambda: e.state == "live" and len(e.recordings) >= 3)
+    w.until(lambda: w.table.rowCount() == len(e.recordings))
+
+
 def test_an_electrode_that_starts_at_events_is_an_output_of_the_rules(make):
     crossing = {**DEFAULTS["crossing"], "name": "Sync", "kind": "crossing", "on": True, "channel": "ADC1", "threshold": 2.5}
     w = make(ELECTRODES, started_by="here", hardware={"electrodes": "simulated", "lines": "simulated", "manipulator": "none"}, event_detectors=[crossing],

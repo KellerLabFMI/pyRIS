@@ -35,6 +35,11 @@ class Series:
             threading.Thread(target=self._prepare, args=(file,), name="next stack ID", daemon=True).start()
         return number, k
 
+    @property
+    def number(self) -> int:
+        """Stack ID of the newest file that has begun."""
+        return self.numbers[max(0, self._files - 1)]
+
     def _prepare(self, file: int) -> None:
         if self._over.wait(max(self.limit_s - EARLY_S, self.limit_s / 2)):
             return

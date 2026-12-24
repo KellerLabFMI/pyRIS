@@ -8,7 +8,9 @@ import numpy as np
 import pytest
 from test_electrical_recording import DBS, armed, follows, listed, rules_of
 from test_electrodes import make, until  # noqa: F401
+from test_ephys_page import start  # noqa: F401
 from test_ephys_safe import taken  # noqa: F401
+from test_who_starts import choose, quick
 
 from pyris.engine import stackid
 from pyris.engine.ephys import core, oefile, series
@@ -274,3 +276,76 @@ def test_a_protocol_goes_on_and_one_that_waits_starts_once(make, tmp_path):  # n
     assert begun[0] == [] and begun[1] == begun[2] and len(begun[1]) == 1  # it began in the second file and went on in the third
     at, exact = begun[1][0]
     assert exact and abs(at / e.rate - 1.3) < 0.01 and details[2]["protocols"][0]["at_sample"] < 0
+
+
+# ------------------------------------------------------------------ the imaging listens to an ePhys on the other computer
+class Says:
+    """The file of the leader."""
+
+    def __init__(self, **told):
+        self.told, self.broken = told, False  # a server that is away
+
+    def __call__(self):
+        if self.broken:
+            raise RuntimeError("The folder cannot be reached")
+        return dict(self.told) if self.told else None
+
+
+def test_what_the_leader_says_about_its_files():
+    says = Says(stack_ids=[41], recording="S1-T41", file_min=5.0)
+    said = []
+    assert stackid.Led.of(None, says, None) is None  # nobody leads
+    led = stackid.Led.of(41, says, said.append)
+    assert led.minutes == 5.0 and led.number(0, 0.0) == 41 and led.number(1, 0.0) is None and led.may_tell()
+    says.told["stack_ids"] = [41, 42]
+    assert led.number(1, 0.0) == 42
+    says.broken = True
+    assert led.number(1, 0.3) is None  # it goes on asking
+    says.broken = False
+    assert led.number(2, 5.0, lambda: True) is None
+    says.told["stack_ids"] = [50]
+    start = time.monotonic()
+    assert led.number(1, 5.0) is None and time.monotonic() - start < 1 and not led.may_tell()  # it has gone on to another recording
+    assert stackid.Led.of(50, Says(stack_ids=[50], recording="S1-T50"), None) is None  # an older pyRIS, or one that does not divide
+    assert stackid.Led.of(50, Says(stack_ids=[50], recording="S1-T50", file_min=0), None) is None
+    assert stackid.Led.of(50, Says(), None) is None
+    says.broken = True
+    assert stackid.Led.of(50, says, lambda *a: said.append(a)) is None and "is not known" in said[-1][0] and said[-1][1] == "WARN"
+
+
+@pytest.mark.parametrize("kind", ["widefield", "twophoton"])
+def test_the_images_have_the_files_of_the_leader(start, tmp_path, kind):  # noqa: F811
+    w = start(kind, {"rig2-eeg": "aux"})
+    file = w.engine._follower_file(w.cfg)
+    stackid.write_current(file, "S1-T40", "rig2-eeg", [40])
+    choose(w, "rig2-eeg")
+    quick(w, 5.0)
+    w.until(w.rec_btn.isEnabled)
+    w.rec_btn.click()
+    w.until(lambda: w.state_shown() == ("active", "Waits until EEG starts"))
+    time.sleep(0.3)
+    stackid.write_current(file, "S1-T41", "rig2-eeg", [41], 2 / 60)
+    w.until(lambda: w.engine.state == "recording")
+    stackid.write_current(file, "S1-T41", "rig2-eeg", [41, 42], 2 / 60)  # and no third one: the ePhys has ended its recording
+    w.until(lambda: w.engine.state == "idle", 40)
+    names = sorted({p.name.split("_")[0] for p in (tmp_path / "raw").iterdir()})
+    own, = set(names) - {"S1-T41", "S1-T42"}
+    said = stackid.read_current(file)
+    assert len(names) == 3 and said["stack_ids"][:2] == [41, 42]
+    assert said["stack_ids"][2:] == ([int(own.removeprefix("S1-T"))] if kind == "widefield" else [])
+    assert w.engine.job is None or w.engine.job["led"].minutes == 2 / 60
+
+
+def test_one_limit_for_all_recordings_of_an_imaging_program(start):  # noqa: F811
+    from pyris.gui.settings_page import SettingsPage
+    w = start("widefield", {"rig2-eeg": "imaging"})
+    guest, = w.guests
+    guest.cfg["storage"].update(limit_file=False, max_file_min=1.0)
+    assert guest.engine.file_minutes == 5.0
+    w.cfg["storage"]["limit_file"] = False
+    assert guest.engine.file_minutes == 0
+    page = guest.findChild(SettingsPage)
+    page.nav.setCurrentRow([page.nav.item(i).text() for i in range(page.nav.count())].index("Storage"))
+    assert page.fields["Storage"] == [] and "for all recordings of this program together" in page.note.text()
+    page.apply()
+    assert guest.engine.file_minutes == 0

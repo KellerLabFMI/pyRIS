@@ -641,10 +641,13 @@ class Engine(StartsUp):
         OutputLines.from_config(self.cfg)  # line assignments are checked before anything is switched
         if not dark:
             self._check_leds(chans)
-        per_file = int(round(file_minutes(self.cfg) * 60 * sched.fps)) if saved else 0
+        led = stackid.Led.of(stack, self.read_leader, self._msg, self.meanwhile)
+        minutes = led.minutes if led else file_minutes(self.cfg)
+        per_file = int(round(minutes * 60 * sched.fps)) if saved else 0
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
         stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans, stack), meanwhile=self.meanwhile)
-        self._tell_auxiliary(self.cfg, names["base"], [stack], self.meanwhile)
+        if led is None:
+            self._tell_auxiliary(self.cfg, names["base"], [stack], minutes if per_file < n_cycles else 0.0, self.meanwhile)
         gen = self._generator(sched, n_cycles, table, dark=dark,
                               blank_laser_during_led=bool(self.cfg["acquisition"].get("blank_laser_during_led")),
                               power_analog=self._power_analog(), active_signal=True, recording_signal=True,
@@ -667,7 +670,7 @@ class Engine(StartsUp):
                     "frame_bytes": frame_bytes,
                     "session": dict(self.session),
                     "led_sources": {self.cfg["leds"][j]["name"]: s.status() for j, s in self.led_sources.items()},
-                    "per_file": per_file, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None}
+                    "per_file": per_file, "file_min": minutes, "led": led, "n_files": -(-n_cycles // per_file), "parts": [], "reserve": None}
         part = self._add_part(self.job, stack, names)
         self._no_reading_until = 0.0
         self.cam_progress = [{} for _ in range(self.n_cams)]
@@ -776,10 +779,10 @@ class Engine(StartsUp):
             return None  # made with the first recording; on a real setup a missing folder is a file server that cannot be reached
         return stackid.read_current(file)
 
-    def _tell_auxiliary(self, cfg, recording, stack_ids, meanwhile=None) -> None:
+    def _tell_auxiliary(self, cfg, recording, stack_ids, file_min: float, meanwhile=None) -> None:
         file = self._follower_file(cfg)
         try:
-            stackid.in_time(lambda: stackid.write_current(file, recording, rig_name(cfg), stack_ids),
+            stackid.in_time(lambda: stackid.write_current(file, recording, rig_name(cfg), stack_ids, file_min),
                             what=f"The folder {file.parent}", meanwhile=meanwhile)
         except (OSError, RuntimeError) as error:  # the recording does not depend on it
             self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
@@ -836,14 +839,18 @@ class Engine(StartsUp):
                         for c, es in self.channels_by_camera(job["channels"]).items()), default=0)
             if seen < len(job["parts"]) * job["per_file"] - min(60 * job["schedule"].fps, job["per_file"] / 2):
                 return
-            told = bool(r)
+            told, led = bool(r), job["led"]
             r = job["reserve"] = {}
 
             def get():
                 try:
-                    files = self._new_files(job["cfg"], job["all_channels"])
-                    self._tell_auxiliary(job["cfg"], job["parts"][0]["names"]["base"],
-                                         [p["stack"] for p in job["parts"]] + [files[0]])
+                    number = None
+                    if led and not told:  # that of the leader, if it comes in time
+                        number = led.number(len(job["parts"]), min(60, 30 * job["file_min"]) / 2, lambda: job.get("stop_requested"))
+                    files = self._new_files(job["cfg"], job["all_channels"], number)
+                    if not led or number is None and led.may_tell():
+                        self._tell_auxiliary(job["cfg"], job["parts"][0]["names"]["base"],
+                                             [p["stack"] for p in job["parts"]] + [files[0]], job["file_min"])
                     r["files"] = files
                 except Exception as error:
                     r["retry"] = time.time() + 1
