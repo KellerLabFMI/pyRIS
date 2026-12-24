@@ -1,11 +1,13 @@
-"""ROIs drawn with the mouse, the same on the Acquire page of the two-photon setups and on Playback."""
+"""ROIs drawn on the images to see their activity, the same on the Acquire page of the two-photon setups and on Playback. They are a
+view for the moment and are not saved."""
 
 from __future__ import annotations
 
 import numpy as np
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.playback import Region
+from ..engine.twophoton.rois import moved
 from labstyle import icon
 
 from . import theme
@@ -59,13 +61,73 @@ def shape_buttons(chosen) -> dict:
     return out
 
 
-def delete_button(one, all_) -> tuple:
-    """The button with the two ways to delete ROIs, and the entry for the selected one."""
+def delete_buttons(one, all_) -> tuple:
+    """For the selected ROI, and for all of them."""
     b = QtWidgets.QPushButton()
     b.setIcon(icon("trash"))
     b.setAccessibleName("Delete ROI")
-    menu = QtWidgets.QMenu(b)
-    first = menu.addAction("Delete the selected ROI", one)
-    menu.addAction("Delete all ROIs", all_)
-    b.setMenu(menu)
-    return b, first
+    b.setToolTip("Delete the selected ROI (Delete key)")
+    b.clicked.connect(lambda: one())
+    every = QtWidgets.QPushButton("Delete all")
+    every.setToolTip("Delete all ROIs")
+    every.clicked.connect(lambda: all_())
+    return b, every
+
+
+def at_point(regions, x: float, y: float, near: float = 3.0) -> int | None:
+    """Number of the ROI at this point of the image; the smallest if there are several. near: so many pixels beside it count too."""
+    found = []
+    for i, r in enumerate(regions):
+        if r.shape == "polygon":
+            shape = QtGui.QPolygonF([QtCore.QPointF(*c) for c in r.corners])
+            hit, size = shape.containsPoint(QtCore.QPointF(x, y), QtCore.Qt.FillRule.OddEvenFill), r.width * r.height
+        elif r.shape == "circle":
+            high = r.radius * r.aspect
+            hit, size = np.hypot((x - r.x) / (r.radius + near), (y - r.y) / (high + near)) <= 1, 4 * r.radius * high
+        else:
+            hit, size = abs(x - r.x) <= r.width / 2 + near and abs(y - r.y) <= r.height / 2 + near, r.width * r.height
+        if hit:
+            found.append((size, i))
+    return min(found)[1] if found else None
+
+
+class RoiHands(QtCore.QObject):
+    """A click on an ROI selects it, one beside it none. The arrow keys move the selected one by a pixel, with Shift by ten, and the
+    Delete key deletes it. The keys belong to the image that was clicked last, so they do nothing while something is typed."""
+
+    WAYS = {QtCore.Qt.Key.Key_Left: (-1, 0), QtCore.Qt.Key.Key_Right: (1, 0), QtCore.Qt.Key.Key_Up: (0, -1), QtCore.Qt.Key.Key_Down: (0, 1)}
+
+    def __init__(self, parent, shown, selected, select, change, delete):
+        """shown(): the ROIs on the images. selected(): number of the selected one among them, or None. select(number or None).
+        change(number, region). delete(): the selected one."""
+        super().__init__(parent)
+        self.shown, self.selected, self.select, self.change, self.delete = shown, selected, select, change, delete
+        self.panels = {}
+
+    def add(self, panel) -> None:
+        self.panels[panel.glw] = panel
+        panel.clicked.connect(lambda x, y, p=panel: self._clicked(p, x, y))
+        panel.glw.installEventFilter(self)
+
+    def _clicked(self, panel, x, y):
+        if panel.vb.shape_to_draw is None:
+            panel.glw.setFocus()
+            # after the mouse handler has returned: the items are replaced
+            QtCore.QTimer.singleShot(0, lambda: self.select(at_point(self.shown(), x, y)))
+
+    def eventFilter(self, view, ev):
+        if ev.type() not in (QtCore.QEvent.Type.KeyPress, QtCore.QEvent.Type.ShortcutOverride):
+            return False
+        i, way = self.selected(), self.WAYS.get(ev.key())
+        delete = ev.key() == QtCore.Qt.Key.Key_Delete
+        if i is None or not (way or delete):
+            return False
+        ev.accept()
+        if ev.type() == QtCore.QEvent.Type.KeyPress:
+            if delete:
+                self.delete()
+            else:
+                step = 10 if ev.modifiers() & QtCore.Qt.KeyboardModifier.ShiftModifier else 1
+                flip = self.panels[view].flip  # to where it goes on the screen
+                self.change(i, moved(self.shown()[i], *(-step * d if f else step * d for d, f in zip(way, flip))))
+        return True

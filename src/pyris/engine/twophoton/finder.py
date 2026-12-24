@@ -143,17 +143,12 @@ class Finder(StageJob):
         """Everything that was saved with the loaded file. Where it is now, once the reference was found; as saved before."""
         f = self.file
         if f is None or not f["stage"].get("position") or f.get("place") is not None:
-            return []  # the places of a mouse are the saved locations themselves
+            return []  # it is one of the saved locations itself
         at = f["stage"]["position"]
         out = [Location(f["path"].name.removesuffix("_rois.json"), at, f["saved"][:16], kept={"file": f["path"]})]
-        out += [Location(d["name"], d["at"], d.get("saved", ""), d.get("mouse", ""), None, d.get("record") or {}) for d in f["stage"].get("locations") or []]
+        out += [Location(d["name"], d["at"], d.get("saved", ""), d.get("mouse", ""), None, d.get("record") or {}, d.get("kept") or {})
+                for d in f["stage"].get("locations") or []]
         out += self._others
-        m = f["stage"].get("px_per_um") or (None if self.px_per_um is None else self.px_per_um.tolist())
-        if m is not None and "x" in at and "y" in at:
-            middle = (np.array(f["full"], float) - 1) / 2
-            for r in f["regions"]:
-                x, y = move_for(np.array([r.x, r.y]) - middle, m)
-                out.append(Location(f"ROI {r.name}", {**at, "x": at["x"] + float(x), "y": at["y"] + float(y)}, f["saved"][:16]))
         if self.anchor is None:
             return out
         return [Location(p.name, at, p.saved, p.mouse, None, deeper(p.record, depth(at) - depth(p.at)), p.kept)
@@ -185,7 +180,7 @@ class Finder(StageJob):
     def _set_anchor(self, now, angle) -> None:
         """angle None: not measured."""
         saved = (self.file or {}).get("stage", {}).get("position")
-        if saved and now and self.file.get("place") is not None:  # of a mouse: all its places move with this one
+        if saved and now and self.file.get("place") is not None:  # a saved location: all of them move with this one
             self.e.mouse.found(self.file["place"], now, angle)
             self.file["stage"]["position"] = dict(now)
             self.anchor = Anchor(dict(now), dict(now), 0.0, self._key(self.file))

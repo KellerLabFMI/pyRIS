@@ -100,7 +100,7 @@ def test_time_series_in_several_files(engine):
             assert float(read_ini(p.replace(".bin", ".ini"))["pyris.framerate_hz"]) == 200
         back = load_rois(about(e) / f"{m['base']}_rois.json")
         mean = np.mean([BinReader(m["files"]["ch525"]).frame(i) for i in range(m["frames_per_channel"])], axis=0)
-        assert back["regions"] == e.regions and back["roi"] == (200, 114, 128, 66)  # without the flyback
+        assert "regions" not in back and back["roi"] == (200, 114, 128, 66)  # without the flyback
         assert np.abs(back["images"]["ch525"][0].astype(float) - np.clip(mean[14:], 0, None)).max() < 1  # the reference
     assert e.world[WORLD.index("shutter")] == 0
 
@@ -384,7 +384,7 @@ def test_reference_is_found_again_and_the_other_places_with_it(tmp_path):
         b = {p.name: p.at for p in f.places()}
         assert np.allclose([b["S1-T1"]["x"], b["S1-T1"]["y"]], now_at(100, 50), atol=0.3)
         assert np.allclose([b["B"]["x"], b["B"]["y"]], now_at(400, -150), atol=0.8)
-        assert abs(b["B"]["z_fine"] - 175.3) < 1.0 and "ROI R1" in b
+        assert abs(b["B"]["z_fine"] - 175.3) < 1.0 and not any(n.startswith("ROI") for n in b)  # what was drawn for the traces is no place
         f.move()
         until(e, lambda: not f.busy)
         assert f.result.remaining and max(abs(v) for v in f.result.move.values()) < 0.3
@@ -508,17 +508,15 @@ def test_window(tmp_path, rig):
         assert e.last_result["problems"] == [] and not w.problem_text()
         w._tick()
         assert w.state_shown() == ("ok", "Saved")
-        # its ROIs come back, in Playback and on Acquire
+        # the ROIs were only for the screen: Playback begins without any, and its row is that of Acquire
         w.nav.setCurrentRow(PAGES.index("Playback"))
         until(lambda: w.playback._rec is not None and w.playback._frames)
-        r = w.playback.regions[0]
-        assert (r.x, r.y) == (20, 6)  # from the corner of the image, 14 lines below that of the region
+        assert w.playback.regions == []
         w.nav.setCurrentRow(0)
-        w.rois.set_regions([])
-        w.rois.load(next(about(e).glob("*_rois.json")))
-        assert e.regions[0].x == 220 and e.reference["images"]
-        w.rois.update_state()
-        w.rois.ref_btn.click()
+        w.locations.load(next(about(e).glob("*_rois.json")))
+        assert [r.name for r in e.regions] == ["R1"] and e.reference["images"]
+        w.locations.update_state()
+        w.find.alone.click()
         assert "reference" in w.panels[0].info.text()
         for i in range(len(PAGES)):
             w.nav.setCurrentRow(i)

@@ -27,7 +27,7 @@ class Location:
     mouse: str = ""
     roi: list | None = None  # imaging region
     record: dict = field(default_factory=dict)  # what is recorded here when several locations are, see tour.py
-    kept: dict = field(default_factory=dict)  # of a mouse: drawn ROIs and reference images of this place, see mouse.py
+    kept: dict = field(default_factory=dict)  # its reference image: see mouse.py; without a mouse "file", the _rois.json with it
 
 
 def depth(at: dict) -> float:
@@ -64,7 +64,8 @@ class StageMap:
         write_text(self.path, yaml.safe_dump(self.to_dict(), sort_keys=False, allow_unicode=True))
 
     def to_dict(self) -> dict:
-        locations = [{k: v for k, v in asdict(x).items() if k != "kept"} for x in self.locations]
+        locations = [{**{k: v for k, v in asdict(x).items() if k != "kept"}, **({"kept": {"file": str(x.kept["file"])}} if x.kept.get("file") else {})}
+                     for x in self.locations]
         return {"origin": dict(self.origin), "locations": locations,
                 "kept_z": self.kept_z, "zero_z": self.zero_z, "calibration": dict(self.calibration)}
 

@@ -975,7 +975,7 @@ def twophoton(shots: Path) -> None:
     try:
         w, e = p.w, p.engine
         p.live(1)
-        w.rois.load(reference)
+        w.locations.load(reference)
         for button in (w.find.calibrate, w.find.measure):
             until(button.isEnabled, "the button")
             button.click()

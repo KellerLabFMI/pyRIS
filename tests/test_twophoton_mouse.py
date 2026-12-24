@@ -88,7 +88,6 @@ def show(e, place):
     found = e.mouse.shown(place)
     e.reference = {"images": found["images"], "roi": found["roi"], "name": place.name}
     e.finder.set_file(place.name, found)
-    e.set_regions(found["regions"])
 
 
 def find(e, um):
@@ -100,14 +99,14 @@ def find(e, um):
 
 
 def first_day(e):
-    """An origin and a place B with two ROIs."""
+    """An origin and a place B."""
     e.finder.calibrate()
     until(e, lambda: not e.finder.busy)
     choose(e)
     to(e, x=100.0, y=50.0, z_fine=150.0)
     e.set_origin(screen(e))
     to(e, x=250.0, y=-60.0, z_fine=165.0)
-    e.set_regions([Region("R1", "circle", 250, 130, radius=8), Region("R2", "rect", 500, 300, width=20, height=10)])
+    e.set_regions([Region("R1", "circle", 250, 130, radius=8)])  # only for the screen: never saved
     b = e.save_location("B", screen(e))
     e.keep_z()
     return b
@@ -144,7 +143,7 @@ def test_the_places_of_a_mouse_from_one_day_to_the_next(start, tmp_path):
     o, p = d["places"]
     assert (d["mouse"], d["user"], d["rig"], o["name"], o["origin"]) == (MOUSE, USER, "rig2-2p", "Origin", True)
     assert [p[k] for k in ("x_um", "y_um", "z_um")] == pytest.approx([150, -110, 15], abs=0.05)
-    assert len(p["rois"]) == 2 and p["site_id"] == 1 and set(p["reference"]) == {"ch525", "ch610"}
+    assert "rois" not in p and p["site_id"] == 1 and set(p["reference"]) == {"ch525", "ch610"}
     assert all((first.parent / n[0]).is_file() for x in (o, p) for n in x["reference"].values())
     s = yaml.safe_load((first.parent / "stage_rig2-2p.yaml").read_text(encoding="utf-8"))
     assert s["origin"]["x"] == pytest.approx(100, abs=0.05) and s["kept_z_um"] == pytest.approx(15, abs=0.05) and s["calibration"]["px_per_um"]
@@ -156,14 +155,13 @@ def test_the_places_of_a_mouse_from_one_day_to_the_next(start, tmp_path):
     choose(e)
     assert e.map.calibration == s["calibration"] == e.mouse.own.calibration  # this computer had lost it
     origin, b = e.map.locations
-    assert e.mouse.hold and b.at["x"] == pytest.approx(250, abs=0.05) and len(b.kept["rois"]) == 2
-    for refused in (e.go_to_z, e.keep_z, e.save_location, e.set_origin, lambda: e.tour.start([b]), lambda: e.save_here({})):
+    assert e.mouse.hold and b.at["x"] == pytest.approx(250, abs=0.05)
+    for refused in (e.go_to_z, e.keep_z, e.save_location, e.set_origin, lambda: e.tour.start([b]), lambda: e.save_image(b, {})):
         with pytest.raises(RuntimeError, match="not known yet"):
             refused()
     assert len(files(tmp_path)) == 1  # looking changes nothing
     to(e, x=260.0, y=-50.0, z_fine=165.0)
     show(e, b)  # any place will do, it need not be the origin
-    assert [r.name for r in e.regions] == ["R1", "R2"]
     deeper = find(e, 12).target["z_fine"] - 165
     assert not e.mouse.hold and b.kept["turned"] == pytest.approx(2, abs=0.1) == origin.kept["turned"]
     assert [b.at["x"], b.at["y"]] == pytest.approx(turned(250, -60, 2, [21.4, -12.6]), abs=0.5)
@@ -181,10 +179,11 @@ def test_the_places_of_a_mouse_from_one_day_to_the_next(start, tmp_path):
     screen(e)
     r = find(e, 0)
     assert np.hypot(r.move["x"], r.move["y"]) < 1 and r.angle == pytest.approx(2, abs=0.1)  # the other one is where it should be
-    # new ROIs at a place that is there: it keeps its name, and its image is of today
-    e.set_regions([Region("R1", "circle", 300, 130, radius=8)])
-    place, new = e.save_here(screen(e))
-    assert place is origin and not new and origin.kept["turned"] == 0 and b.kept["turned"] == pytest.approx(2, abs=0.1)
+    # a new image for a place: it keeps its name, and its image is of today
+    with pytest.raises(RuntimeError, match="not at B"):
+        e.save_image(b, screen(e))
+    e.save_image(origin, screen(e))
+    assert origin.kept["turned"] == 0 and b.kept["turned"] == pytest.approx(2, abs=0.1)
     with pytest.raises(RuntimeError):
         e.mouse.take_iris([], "")
     e.shutdown()
@@ -263,20 +262,16 @@ def test_window_compares_and_lays_the_reference_over(start, app):
         wait(lambda: e.state == "idle")
         first_day(e)
         e.map.add({**e.position(), "x": 0.0}, "bare")
-        w._mouse_places()
+        w.locations.show_own()
         origin, b, _ = e.map.locations
         e.set_regions([Region("mine", "circle", 300, 130, radius=8)])
         w.locations.table.selectRow(2)
-        w.locations.update_state()
-        assert not w.locations.look.isEnabled() and "without an image" in w.locations.look.toolTip()
-        w.locations.table.selectRow(0)
-        w.locations.update_state()
+        assert "without an image" in w.find.title.text() and not w.find.over.isEnabled() and not w.find.measure.isEnabled()
         at = e.position()
-        w.locations.look.click()
-        w.find.update_state()
-        assert e.finder.file["place"] is origin and w.find.file.text() == "Origin" and [r.name for r in e.regions] == ["mine"]
+        w.locations.table.selectRow(0)
+        assert e.finder.file["place"] is origin and w.find.title.text() == "Find reference: Origin" and [r.name for r in e.regions] == ["mine"]
         assert e.position() == at and w.locations.selected() == 0
-        wait(lambda: w.find.isVisible() and w.locations.height() == w.locations.minimumSizeHint().height())
+        wait(lambda: w.find.isVisible())
         bottom = w.locations.mapTo(w.right_scroll.viewport(), w.locations.rect().bottomLeft()).y()
         assert 0 < bottom <= w.right_scroll.viewport().height() and w.right_scroll.verticalScrollBar().value() == 0  # in view without scrolling
         assert "from here" in w.find.status.text()
@@ -291,11 +286,10 @@ def test_window_compares_and_lays_the_reference_over(start, app):
         assert w.panels[1]._shown_in is w.panels[1].vb
         shown = w.panels[0]._over.image
         w.locations.table.selectRow(1)
-        w.locations.look.click()
         wait(lambda: w.panels[0]._over.image is not shown)  # that of the other place
-        w.rois.ref_btn.click()  # the reference alone, and back
+        w.find.alone.click()  # the reference alone, and back
         assert not w.find.over.isChecked() and all(p._over is None for p in w.panels) and [p.color for p in w.panels] == colors
-        w.rois.ref_btn.click()
+        w.find.alone.click()
         # the word beside each value is the arrow button that makes it smaller, in every view
         for flip in ((False, False), (True, False), (False, True)):
             e.cfg["display"]["flip_x"], e.cfg["display"]["flip_y"] = flip
@@ -312,8 +306,6 @@ def test_window_compares_and_lays_the_reference_over(start, app):
         assert e.cfg["display"]["check_after_go_to"]
         w.locations.table.selectRow(0)
         w.locations.update_state()
-        w.locations.show_place.disconnect()  # it would ask about the ROIs
-        w.locations.show_place.connect(w.rois.compare)
         w.locations.go.click()
         wait(lambda: e.finder.result is not None and not e.finder.busy)
         r = e.finder.result
@@ -353,8 +345,6 @@ def test_on_another_setup(start, tmp_path):
     z = find(e, 12).target["z_fine"]
     assert not e.mouse.hold and z == pytest.approx(142, abs=4)
     assert [b.at["x"], b.at["y"]] == pytest.approx([550, -20], abs=1.0) and depth(b.at) == pytest.approx(z + 15, abs=0.05)
-    show(e, b)
-    assert e.regions[0].radius == pytest.approx(8 * 0.5 / 0.6, rel=0.02)
     e.shutdown()
     folder = files(tmp_path)[0].parent
     assert {p.name for p in folder.glob("stage_*.yaml")} == {"stage_rig2-2p.yaml", "stage_rig4-2p.yaml"}
@@ -367,12 +357,12 @@ def test_conversion_between_setups():
     assert np.allclose(np.array(b) @ between(a, b) @ move, [10.0, 4.0])  # the image moves by as many µm
     image = np.zeros((40, 60), np.uint16)
     image[10:20, 20:40] = 1000
-    found = {"regions": [Region("R", "rect", 30, 15, width=20, height=10)], "images": {"c": [image]}, "roi": (0, 0, 60, 40), "full": (60, 40)}
+    found = {"images": {"c": [image]}, "roi": (0, 0, 60, 40), "full": (60, 40)}
     out = rescaled(found, [0.5, 0.5], (60, 40))
-    r, (x, y, w, h) = out["regions"][0], out["roi"]
-    assert (r.width, r.height) == (10, 5) and out["images"]["c"][0].shape == (h, w)
+    x, y, w, h = out["roi"]
+    assert out["images"]["c"][0].shape == (h, w)
     ys, xs = np.nonzero(out["images"]["c"][0] > 500)
-    assert abs(xs.mean() + x - r.x) < 1 and abs(ys.mean() + y - r.y) < 1
+    assert abs(xs.mean() + x - 29.5) < 1 and abs(ys.mean() + y - 17) < 1 and np.ptp(xs) in (9, 10) and np.ptp(ys) in (4, 5)
 
 
 def test_new_origin_and_another_setup_meanwhile(start, tmp_path):
@@ -412,7 +402,7 @@ def test_places_saved_before_the_mouse_and_lists_of_iris(start, tmp_path):
     choose(e, keep=True)
     assert [x.name for x in e.map.locations] == ["Origin", "V1"] and not e.mouse.hold and e.mouse.own.locations == []
     found = e.mouse.shown(e.map.locations[1])
-    assert found["images"] == {} and found["regions"] == []
+    assert found["images"] == {}
     # a mouse that Iris knows
     folder = tmp_path / "nas" / "tomasnow" / "TS_261020_007"
     folder.mkdir(parents=True)
@@ -485,7 +475,7 @@ def test_window(start, app, monkeypatch, tmp_path):
         assert len(asked) == len(said) == 1 and e.session["mouse_id"] == MOUSE == w.mouse.id.text() and e.mouse.user == USER
         assert e.map.locations[0].name == "L1"
         w.find.update_state()
-        assert "without an image" in w.find.file.text() and not w.find.overlay.isVisible()
+        assert "without an image" in w.find.title.text() and not w.find.over.isEnabled()
         w.locations.save.click()
         assert "Start Live first" in w.problem_text() and len(e.map.locations) == 1
         w.live_btn.click()
@@ -494,28 +484,31 @@ def test_window(start, app, monkeypatch, tmp_path):
         assert [x.name for x in e.map.locations] == ["Origin", "L1"] and w.locations.table.item(0, 0).text() == "Origin"
         w.locations.table.selectRow(0)
         w.locations.update_state()
-        assert not w.locations.delete.isEnabled()
+        assert not w.locations.delete.isEnabled() and w.locations.save.text() == "New image"
+        before = dict(e.map.locations[0].kept["reference"])
         w.rois._drawn("rect", 210, 110, 230, 130)
-        w.rois.save_btn.click()  # the origin and L1 are the same place: one of them gets it
-        assert sum(len(x.kept.get("rois") or []) for x in e.map.locations) == 1
+        time.sleep(1.1)  # its file name has the time
+        w.locations.save.click()
+        assert e.map.locations[0].kept["reference"] != before and len(e.map.locations) == 2 and "rois" not in e.map.locations[0].kept
         w.stage._step("x", 1)
         w.stage._step("x", 1)
         wait(lambda: abs(e.position()["x"] - e.map.origin["x"] - 20) < 0.1)
-        w.rois.save_btn.click()
-        assert len(e.map.locations) == 3 and w.locations.table.rowCount() == 3
+        w.locations.update_state()
+        assert w.locations.save.text() == "Save here"
+        w.locations.save.click()
+        assert w.locations.selected() == 2 and len(e.map.locations) == 3 and w.locations.table.rowCount() == 3
         # opened again: held back until something was found
         enter(MOUSE)
-        assert len(asked) == 1 and e.mouse.hold and w.mouse.same.isVisible() and not w.find.isHidden()
+        assert len(asked) == 1 and e.mouse.hold and w.mouse.same.isVisible() and w.locations.selected() == 0
         w.locations.table.selectRow(2)
         w.locations.update_state()
-        assert w.locations.go.text() == "Show" and w.locations.go.isEnabled() and not w.locations.go_z.isEnabled()
-        w.locations.go.click()
-        assert e.finder.file["place"] is e.map.locations[2] and [r.name for r in e.regions] == ["R1"]
+        assert not w.locations.go.isEnabled() and not w.locations.go_z.isEnabled()
+        assert e.finder.file["place"] is e.map.locations[2] and e.reference["images"] and [r.name for r in e.regions] == ["R1"]
         w.mouse.same.click()
         assert not e.mouse.hold and not w.mouse.same.isVisible()
         w.locations.table.selectRow(2)
-        w.locations.go.click()
-        assert w.locations.go.text() == "Go to"
+        w.locations.update_state()
+        assert w.locations.go.isEnabled()
         # two users with the same initials
         for user in ("mariexyz", "marieque"):
             (tmp_path / "nas" / user).mkdir(exist_ok=True)

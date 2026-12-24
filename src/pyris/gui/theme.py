@@ -351,7 +351,7 @@ class Fold(QtWidgets.QWidget):
         self.caret.setCheckable(True)
         self.caret.setFixedWidth(28)
         self.caret.setAccessibleName(title)
-        self.title = label(title, "")
+        self.title = ElidedLabel(title, "")
         self.mark = QtWidgets.QLabel()
         self.head = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(self.head)

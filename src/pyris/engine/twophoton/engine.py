@@ -109,8 +109,8 @@ class TwoPhotonEngine(StartsUp):
         self.sample_power = PowerMeasurement(self)
         self.sample_power.log  # noqa: B018 - read now: the limit in mW holds from the start
         self.traces = LiveTraces()
-        self.regions: list[Region] = []  # in pixels of the full field
-        self.reference = None  # {"images", "roi"} of loaded ROIs
+        self.regions: list[Region] = []  # drawn for the live traces, in pixels of the full field; not saved
+        self.reference = None  # {"images", "roi", "name", "place"} of the chosen location, to be found again
         self._run = 0
         self._target = None  # of the last step by hand: axis, position, time
         self._stops = 0  # how often the stage was stopped: a move that was ordered before that is dropped
@@ -632,7 +632,7 @@ class TwoPhotonEngine(StartsUp):
         self._msg("Origin of the stage set at the current location")
 
     def save_location(self, name: str = "", images: dict | None = None):
-        """images: those on screen. With a mouse they and the drawn ROIs are saved with the place."""
+        """images: those on screen, to find it again: in the folder of the mouse, or without one in the folder for records."""
         at = self.position()
         if not at:
             raise RuntimeError("The stage gives no position.")
@@ -642,20 +642,33 @@ class TwoPhotonEngine(StartsUp):
         if self.mouse.mouse:
             self.mouse.store(place, images)
             self.map.save()
+        elif images:
+            place.kept = {"file": str(self._save_images(images))}
+            self.map.save()
         return place
 
-    def save_here(self, images: dict | None = None):
-        """ROIs and images of the place of the mouse at which the stage is; a new place if there is none. (place, is it new)"""
+    def save_image(self, place, images: dict) -> None:
+        """A new reference image for the saved location at which the stage is."""
         self.mouse.check()
-        place = self.mouse.here()
-        if place is None:
-            return self.save_location(images=images), True
-        self.mouse.store(place, images)
-        place.at = {a: round(float(v), 3) for a, v in self.position().items()} if images else place.at
+        if place is not self.mouse.here():
+            raise RuntimeError(f"The stage is not at {place.name}: go there first.")
+        if self.mouse.mouse:
+            self.mouse.store(place, images)
+        else:
+            place.kept = {**place.kept, "file": str(self._save_images(images)), "turned": 0.0}
+        place.at = {a: round(float(v), 3) for a, v in self.position().items()}
         if place.kept.get("origin"):
             self.map.origin = dict(place.at)
         self.map.save()
-        return place, False
+
+    def _save_images(self, images: dict) -> Path:
+        folder, stamp, n = records_folder(self.cfg), time.strftime("%Y%m%d_%H%M%S"), 1
+        folder.mkdir(parents=True, exist_ok=True)
+        while (path := folder / f"{stamp}{f'_{n}' if n > 1 else ''}_rois.json").exists():
+            n += 1
+        scan, _ = self.plan()
+        roi, full = (scan.shown, scan.full) if scan else ((0, 0, 0, 0), (0, 0))
+        return save_rois(path, roi, full, images, self._stage_info(), "The reference image of a saved location.")[0]
 
     def keep_location(self, place):
         """A place of the loaded file becomes a saved location of this setup, with what was recorded there if the file says it."""
@@ -664,7 +677,11 @@ class TwoPhotonEngine(StartsUp):
         while name in names:
             name, n = f"{place.name} ({n})", n + 1
         record = place.record if "kind" in place.record else present_settings(self, place.at)
-        return self.map.add(place.at, name, place.mouse, place.roi, {**record, "on": True})
+        new = self.map.add(place.at, name, place.mouse, place.roi, {**record, "on": True})
+        if place.kept.get("file") and not self.mouse.mouse:
+            new.kept = {"file": str(place.kept["file"])}
+            self.map.save()
+        return new
 
     # ------------------------------------------------------------------ planning, ROIs, display
     def plan(self, settings: dict | None = None) -> tuple[ScanPlan | None, Acquisition]:
@@ -749,12 +766,6 @@ class TwoPhotonEngine(StartsUp):
             return None
         self._seq[i] = got[0]
         return got[1], got[2]
-
-    def save_rois(self, path, images: dict | None = None) -> list:
-        """The ROIs with the images on screen as reference."""
-        scan, _ = self.plan()
-        roi, full = (scan.shown, scan.full) if scan else ((0, 0, 0, 0), (0, 0))
-        return save_rois(path, self.regions, roi, full, images, self._stage_info())
 
     def _stage_info(self) -> dict:
         m = self.finder.px_per_um
@@ -877,7 +888,7 @@ class TwoPhotonEngine(StartsUp):
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
                               opto_plan=copy.deepcopy(self.opto_plan), place=place,
-                              session=dict(self.session), at_start=self._settings_now(), segments_done=0, regions=list(self.regions))
+                              session=dict(self.session), at_start=self._settings_now(), segments_done=0)
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds,
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
@@ -1144,10 +1155,10 @@ class TwoPhotonEngine(StartsUp):
             stage, z = job["at_start"]["stage"], self._reference_of(plan, part)[2]
             if z is not None:
                 stage = {**stage, "position": {**stage["position"], "z_fine": z - float(stage["position"].get("z_coarse", 0.0))}}
-            save_rois(names["rois"], job["regions"], scan.shown, scan.full, images, stage,
+            save_rois(names["rois"], scan.shown, scan.full, images, stage,
                       "The reference images are the mean of " + ("this file." if z is None else f"the frames at z {z:g} µm (fine + coarse)."))
         except OSError as error:
-            problems.append(f"ROIs and reference images: {error}")
+            problems.append(f"Reference images and position: {error}")
         segments, at = [], 0  # which frames of this file were recorded where
         for s in plan.segments:
             a, b = max(at, part["first"]), min(at + s.rounds, part["first"] + part["rounds"])

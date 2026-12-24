@@ -1,11 +1,11 @@
-"""Origin, saved locations, drawn ROIs and reference images of a mouse, in its folder (../mousefolder.py).
+"""Origin, saved locations and reference images of a mouse, in its folder (../mousefolder.py).
 
   <date>_<time>_<setup>_rois.json   all places of the mouse. The origin is one of them, the first. One file for each session: a later
                                     session writes a new one, so nothing of an earlier day is lost. The newest one counts.
   stage_<setup>.yaml                what only this setup can know: where its controller had the origin, its calibration, the kept z
   images/...png                     reference images, one for each channel and layer; never written over
 
-In the ROI file a place is so many µm from the origin, so it is the same for every setup and after the mouse was mounted again.
+In the _rois.json file a place is so many µm from the origin, so it is the same for every setup and after the mouse was mounted again.
 While a mouse is chosen, engine.map is a MouseMap. Its places are positions of the controller, like those of the setup:
 position of the origin + distance from it. After the mouse was mounted again these are all wrong by the same shift and turn. So
 they are held back (`hold`) until one of the places was found by its reference image, which moves all of them with it.
@@ -35,7 +35,7 @@ from ..mousefolder import SUB, Found, MouseFolders
 from ..savefile import write_text
 from . import irislist
 from .finder import Anchor, deeper
-from .rois import read_png16, region_dict, region_from
+from .rois import load_rois, read_png16
 from .stage import Location, StageMap, depth
 from .stagejob import pixel_um
 
@@ -78,7 +78,7 @@ class Opened:
     """What was read from the folder of a mouse."""
     mouse: str
     user: str
-    data: dict | None  # of the newest ROI file
+    data: dict | None  # of the newest _rois.json file
     stage: dict  # of this setup
     iris: list = field(default_factory=list)  # lists of the program Iris, the newest first
     server: bool = True
@@ -92,7 +92,7 @@ class MousePlaces:
         self.mouse = self.user = ""
         self.hold = ""  # why the positions cannot be used yet
         self.note = ""  # for the user, about the files
-        self.at: Location | None = None  # whose ROIs and image are shown
+        self.at: Location | None = None  # whose image is the reference
         self._file: Path | None = None  # of this session, once something was saved
         self._came_from = ""
         self._data: dict = {}  # as it was read
@@ -189,7 +189,8 @@ class MousePlaces:
             elif keep_places:
                 for p in self.before(self.mouse):
                     self.own.locations.remove(p)
-                    m.locations.append(Location(p.name, dict(p.at), p.saved, self.mouse, p.roi, p.record, {"rig": self.rig}))
+                    m.locations.append(Location(p.name, dict(p.at), p.saved, self.mouse, p.roi, p.record,
+                                                {"rig": self.rig, **self._image_of(p)}))
                 m.origin, m.kept_z, m.zero_z = dict(self.own.origin), self.own.kept_z, self.own.zero_z
                 if m.origin:
                     m.locations.insert(0, Location(ORIGIN, dict(m.origin), time.strftime("%Y-%m-%d %H:%M"), self.mouse, None, {},
@@ -197,6 +198,18 @@ class MousePlaces:
                 self.own.save()
                 self.save()
         self.e._msg(f"Mouse {self.mouse} ({self.user}): {len(e.map.locations)} places")
+
+    def _image_of(self, p: Location) -> dict:
+        """The reference image that a place got before the mouse was chosen, now in the folder of the mouse."""
+        try:
+            found = load_rois(p.kept["file"]) if p.kept.get("file") else {"images": {}}
+        except ValueError as error:
+            self.e._msg(f"The reference image of {p.name} cannot be read: {error}", "WARN")
+            return {}
+        if not found["images"]:
+            return {}
+        return {"reference": self._write_images(p.name, time.strftime("%Y%m%d_%H%M%S"), found["images"]), "imaged_region": list(found["roi"]),
+                "full_field": list(found["full"]), "px_per_um": self.own.calibration.get("px_per_um"), "turned": p.kept.get("turned", 0.0)}
 
     def leave(self) -> None:
         """No mouse: the places of the setup again."""
@@ -287,11 +300,13 @@ class MousePlaces:
                 p.kept["turned"] = round(float(p.kept.get("turned", 0.0)) + turn, 3)
             if self.origin is not None:
                 m.origin = dict(self.origin.at)
+            elif not self.mouse and m.origin:
+                m.origin = {**m.origin, **{k: round(float(v), 3) for k, v in a.present(m.origin).items()}}
             m.kept_z, m.zero_z = (None if z is None else round(z + dz, 3) for z in (m.kept_z, m.zero_z))
             if self.hold and self.hold != HOLD:  # it is not known how that setup counts: only this place is right
                 self.note = self.hold
             self.hold = ""
-            self.save()
+            m.save()
 
     # ------------------------------------------------------------------ saving a place
     def here(self) -> Location | None:
@@ -307,11 +322,11 @@ class MousePlaces:
         return max(abs(p.at.get("x", 0.0) - now.get("x", 0.0)), abs(p.at.get("y", 0.0) - now.get("y", 0.0)), abs(depth(p.at) - depth(now)))
 
     def store(self, place: Location, images: dict | None) -> None:
-        """The drawn ROIs and the images on screen belong to this place from now on. Does not write the list."""
+        """The images on screen belong to this place from now on. Does not write the list."""
         e, stamp = self.e, time.strftime("%Y%m%d_%H%M%S")
         scan, _ = e.plan()
         roi, full = (scan.shown, scan.full) if scan else ((0, 0, 0, 0), (0, 0))
-        kept = {"rois": [region_dict(r) for r in e.regions], "rig": self.rig, "turned": 0.0}
+        kept = {"rig": self.rig, "turned": 0.0}
         if images:
             m = e.finder.px_per_um
             kept.update(reference=self._write_images(place.name, stamp, images), imaged_region=list(roi), full_field=list(full),
@@ -382,9 +397,9 @@ class MousePlaces:
             if near:
                 self.save()
 
-    # ------------------------------------------------------------------ the file of a place, as if ROIs had been loaded
+    # ------------------------------------------------------------------ the image of a place, as if the file of a recording had been loaded
     def shown(self, place: Location) -> dict:
-        """ROIs and reference images of a place, like rois.load_rois gives them. Those of another setup in pixels of this one."""
+        """The reference images of a place, like rois.load_rois gives them. Those of another setup in pixels of this one."""
         k = place.kept
         full = (self.e.sensor.width, self.e.sensor.height)
         images = {}
@@ -393,7 +408,7 @@ class MousePlaces:
                 images[suffix] = [read_png16(self.folders.fetch(f"{self.user}/{self.mouse}/{SUB}/{n}")) for n in names]
             except (OSError, ValueError, RuntimeError) as error:
                 self.e._msg(f"The reference image of {place.name} cannot be read: {error}", "WARN")
-        out = {"regions": [region_from(r) for r in k.get("rois") or []], "roi": tuple(k.get("imaged_region") or (0, 0, *full)),
+        out = {"roi": tuple(k.get("imaged_region") or (0, 0, *full)),
                "full": tuple(k.get("full_field") or full), "saved": place.saved, "images": images, "place": place,
                "stage": {"position": dict(place.at), "mouse": self.mouse}}
         own = self.map.calibration.get("px_per_um")
@@ -419,7 +434,7 @@ class MousePlaces:
         return {"mouse": self.mouse, "user": self.user, "rig": self.rig, "saved": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "simulated": self.test, "before": self._came_from,
                 "positions": "µm from the first place, as the stage of this rig counts; z = fine + coarse, larger is deeper",
-                "coordinates": "ROIs: pixels of the full field", "px_per_um": m.calibration.get("px_per_um"), "places": places}
+                "px_per_um": m.calibration.get("px_per_um"), "places": places}
 
     def save(self) -> None:
         with self._lock:
@@ -483,7 +498,7 @@ class MousePlaces:
                 images = {} if r.image is None or r.image.shape != (self.e.sensor.height, self.e.sensor.width) else \
                     {self.e.channels[0]: [r.image[int(self.e.cfg["scan"]["flyback_lines"]):]]}
                 at = {**now, "x": now.get("x", 0.0) + r.x, "y": now.get("y", 0.0) + r.y, "z_fine": now.get("z_fine", 0.0) + r.z}
-                kept = {"rois": [], "rig": self.rig, "turned": 0.0, "from_iris": name, "note": r.note}
+                kept = {"rig": self.rig, "turned": 0.0, "from_iris": name, "note": r.note}
                 if r.number == 0:
                     kept["origin"] = True
                 if images:
@@ -509,18 +524,12 @@ def between(theirs, own) -> np.ndarray:
 
 
 def rescaled(found: dict, factor, full) -> dict:
-    """ROIs and images of another setup in pixels of this one: the middles of both fields are the same point."""
+    """Images of another setup in pixels of this one: the middles of both fields are the same point."""
     fx, fy = (float(v) for v in factor)
     c0, c1 = (np.array(found["full"], float) - 1) / 2, (np.array(full, float) - 1) / 2
 
     def to(x, y):
         return c1[0] + (x - c0[0]) * fx, c1[1] + (y - c0[1]) * fy
-    regions = []
-    for r in found["regions"]:
-        x, y = to(r.x, r.y)
-        aspect = r.aspect * fy / fx if r.shape == "circle" else r.aspect
-        regions.append(type(r)(r.name, r.shape, x, y, r.radius * fx, r.width * fx, r.height * fy, tuple(to(*c) for c in r.corners),
-                               r.layer, aspect))
     x, y, w, h = found["roi"]
     (left, top), (right, bottom) = to(x, y), to(x + w - 1, y + h - 1)
     left, top = max(0, int(np.ceil(left))), max(0, int(np.ceil(top)))
@@ -534,4 +543,4 @@ def rescaled(found: dict, factor, full) -> dict:
         f = (ys - k)[:, None]
         return np.round(a[k] * (1 - f) + a[k + 1] * f).astype(np.uint16)
     images = {s: [sampled(i) for i in stack] for s, stack in found["images"].items()}
-    return {**found, "regions": regions, "images": images, "roi": (left, top, right - left + 1, bottom - top + 1), "full": tuple(full)}
+    return {**found, "images": images, "roi": (left, top, right - left + 1, bottom - top + 1), "full": tuple(full)}

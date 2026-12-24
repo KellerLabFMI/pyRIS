@@ -27,9 +27,9 @@ from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
-from .find_panel import FindPanel
 from .flicker_panel import FlickerPanel
 from .laser_panel import LaserPanel
+from .locations_panel import LocationsPanel
 from .mouse_panel import MousePanel
 from .optics_page import OpticsPage
 from .opto_page import OptoPage
@@ -38,7 +38,7 @@ from .power_page import PowerPage
 from .psf_page import PsfPage
 from .roi_bar import LiveTraces, RoiBar
 from .settings import sections
-from .stage_panel import LocationsPanel, StagePanel
+from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
 PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
@@ -160,8 +160,7 @@ class TwoPhotonWindow(BaseWindow):
             p.color_chosen.connect(self._color_chosen)
             self.panels.append(p)
             images.addWidget(p, 1)
-        self.rois = RoiBar(engine, self.panels, self._flash, self._problem)
-        self.rois.reference_switched.connect(self._show_reference)
+        self.rois = RoiBar(engine, self.panels, self._flash)
         middle.addWidget(mark(self.rois, "ROIs"))
         self.tour = TourPanel(engine, self._problem)
         self.tour.hide()
@@ -192,30 +191,20 @@ class TwoPhotonWindow(BaseWindow):
         rl.setContentsMargins(0, 0, 4, 0)
         rl.setSpacing(SIZE["gap"])
         self.mouse = MousePanel(engine, self._problem)
-        self.stage = StagePanel(engine, self._problem, self.rois.on_screen)
-        self.locations = LocationsPanel(engine, self._problem, self.rois.on_screen)
-        self.find = FindPanel(engine, self.panels, self._problem)
-        self.rois.loaded.connect(self.locations.file_loaded)
-        self.find.found.connect(self.locations.file_loaded)
+        self.locations = LocationsPanel(engine, self.panels, self._flash, self._problem)
+        self.find = self.locations.find
+        self.stage = StagePanel(engine, self._problem, self.locations.on_screen)
         self.stage.origin_changed.connect(self.locations.fill)
         self.stage.origin_changed.connect(self.acq.show_places)
         self.locations.edited.connect(self._locations_edited)
         self.stage.origin_changed.connect(self._locations_edited)
-        self.find.found.connect(self._locations_edited)
-        self.locations.show_place.connect(self.rois.show_place)
-        self.locations.compare.connect(self.rois.compare)
-        self.locations.arrived.connect(self.find.check)
         self._laid = None  # which reference lies over the images
         self.find.lay_over.connect(self._lay_over)
-        self.rois.placed.connect(self._mouse_places)
+        self.find.alone_switched.connect(self._show_reference)
         self.mouse.changed.connect(self._mouse_changed)
         rl.addWidget(self.mouse)
         rl.addWidget(self.stage)
-        rl.addWidget(self.locations, 1000)
-        rl.addWidget(self.find)  # last: it comes and goes, and the locations stay where they are
-        rl.addStretch(1)
-        self._look_at_find = 0
-        self.rois.file_read.connect(lambda: setattr(self, "_look_at_find", 2))
+        rl.addWidget(self.locations, 1)
         row.addWidget(self.right_scroll)
 
         self.save_boxes = {}
@@ -392,17 +381,12 @@ class TwoPhotonWindow(BaseWindow):
             self.tour.fill()
         self._settings_changed()
 
-    def _mouse_places(self):
-        self.locations.fill()
-        self._locations_edited()
-
     def _mouse_changed(self):
         """Its origin is shown first: with it the places are found again."""
-        mouse = self.engine.mouse
-        self.rois.show_place((mouse.origin or next(iter(self.engine.map.locations), None)) if mouse.mouse else None)
+        self.locations.show_own(select=0 if self.engine.mouse.mouse and self.engine.map.locations else None)
         self.acq.show_places()
         self.session.refresh()
-        self._mouse_places()
+        self._locations_edited()
 
     def _locations_edited(self):
         if self.acq.across.isChecked():
@@ -478,7 +462,7 @@ class TwoPhotonWindow(BaseWindow):
         """A channel that is not saved shows what comes from the scanner now, never an older frame."""
         for p in self.panels:
             if p.live is not None and not self.save_boxes[p.channel].isChecked():
-                p.forget_live(shown=not self.rois.ref_btn.isChecked())
+                p.forget_live(shown=not self.find.alone.isChecked())
 
     def _mark_unsaved(self):
         """Says above the image which channel is not saved."""
@@ -538,19 +522,9 @@ class TwoPhotonWindow(BaseWindow):
     def _lay_over(self, on):
         """The reference over the live images, each channel over its own: side by side meanwhile."""
         if on:
-            self.rois.ref_btn.setChecked(False)
+            self.find.alone.setChecked(False)
         self._apply_show()
         self._update_laid()
-
-    def _share_right(self):
-        """While the reference is shown, the locations take only the height they need. After ROIs were loaded the reference comes into view."""
-        there = not self.find.isHidden() and not self.detach.is_out(self.find) and not self.detach.is_out(self.locations)
-        high = self.locations.minimumSizeHint().height() if there else 16777215  # Qt: no limit
-        if self.locations.maximumHeight() != high:
-            self.locations.setMaximumHeight(high)
-        if self._look_at_find and not self.find.isHidden():
-            self._look_at_find -= 1  # twice: only then has everything its place
-            self.right_scroll.ensureWidgetVisible(self.find, 0, 0)
 
     def _update_laid(self):
         """Another reference or layer: that one lies over the images now."""
@@ -608,7 +582,7 @@ class TwoPhotonWindow(BaseWindow):
         try:
             self._params()
             self.engine.start_live()
-            self.rois.ref_btn.setChecked(False)
+            self.find.alone.setChecked(False)
         except Exception as error:
             self._error(error)
 
@@ -671,16 +645,15 @@ class TwoPhotonWindow(BaseWindow):
                 continue
             self.psf.add_frame(got[0][running.flyback_lines:], running.shown, got[1], i)
             if running.zoom == 1:  # the small field for beads is only for the PSF page
-                p.show_live(got[0][running.flyback_lines:], running.shown, got[1], shown=not self.rois.ref_btn.isChecked())
+                p.show_live(got[0][running.flyback_lines:], running.shown, got[1], shown=not self.find.alone.isChecked())
                 if self.opto:
                     self.opto.add_frame(*p.live, 1, got[1], True, k=i)
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
-            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.mouse, self.stage, self.find, self.locations, self.rois, self.tour):
+            for w in (self.laser, self.scan_box, self.flicker, self.acq, self.mouse, self.stage, self.locations, self.tour):
                 w.update_state()
             self._update_laid()
-            self._share_right()
             if self.opto:
                 self.opto.update_state()
             self.psf.update_state()

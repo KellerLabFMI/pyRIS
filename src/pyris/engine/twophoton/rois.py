@@ -1,7 +1,8 @@
-"""ROIs with a reference image, saved with each recording (in records_folder) and loaded again; and their live traces.
+"""Where a recording was made, with a reference image to find it again (in records_folder); and the live traces of drawn ROIs.
 
 <recording>_rois.json and one picture per channel and piezo layer, <recording>_ref_ch525.png (16 bit, the mean of the file;
-negative values are 0). ROIs are in pixels of the full field, so they fit whatever region is imaged later.
+negative values are 0). In the lab's words a ROI is such a place too. The ROIs drawn on the images are something else: a view for the
+moment, in pixels of the full field, and never saved.
 """
 
 from __future__ import annotations
@@ -36,19 +37,10 @@ def mouse_doubt(name: str, saved: str, chosen: str) -> str:
     return f"{name} does not say of which mouse it is" + (f". The mouse here is {chosen}." if chosen else ", and there is no mouse ID here.")
 
 
-def region_dict(r: Region) -> dict:
-    return {"name": r.name, "shape": r.shape, "layer": r.layer + 1, "x": r.x, "y": r.y, "radius": r.radius, "aspect": r.aspect,
-            "width": r.width, "height": r.height, "corners": [list(c) for c in r.corners]}
-
-
-def region_from(r: dict) -> Region:
-    return Region(r["name"], r["shape"], float(r["x"]), float(r["y"]), float(r["radius"]), float(r["width"]),
-                  float(r["height"]), tuple((float(x), float(y)) for x, y in r["corners"]), int(r["layer"]) - 1,
-                  float(r.get("aspect", 1.0)))
-
-
-def save_rois(path, regions, roi, full, images: dict | None = None, stage: dict | None = None, note: str = "") -> list[Path]:
-    """images: {"ch525": [layer, line, pixel]} of the region `roi`. Nothing is written over."""
+def save_rois(path, roi, full, images: dict | None = None, stage: dict | None = None, note: str = "") -> list[Path]:
+    """Where it was recorded (stage: position, origin, saved locations) and what it looked like there, to find it again.
+    images: {"ch525": [layer, line, pixel]} of the region `roi`. Nothing is written over. The ROIs drawn on the images are only for the
+    screen and are not saved; "rois" stays, empty, for programs that expect it."""
     path = Path(path)
     base = path.name.removesuffix(".json").removesuffix("_rois")
     refs, out = {}, []
@@ -63,30 +55,29 @@ def save_rois(path, regions, roi, full, images: dict | None = None, stage: dict 
             out.append(p)
     data = {"saved": time.strftime("%Y-%m-%d %H:%M:%S"), "coordinates": "pixels of the full field", "note": note,
             "full_field": list(full), "imaged_region": list(roi), "stage": stage or {}, "reference": refs,
-            "rois": [region_dict(r) for r in regions]}
+            "rois": []}
     with open(path, "x", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
     return [path, *out]
 
 
 def load_rois(path, images: bool = True) -> dict:
-    """{"regions", "roi", "full", "saved", "stage", "images": {suffix: [layer][line, pixel]}}. ValueError if it is no ROI file."""
+    """{"roi", "full", "saved", "stage", "images": {suffix: [layer][line, pixel]}}. ValueError if it is no ROI file."""
     path = Path(path)
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
         if "places" in d:
             raise ValueError(f"it holds all places of mouse {d.get('mouse')}. Enter the mouse ID on the Acquire page instead")
-        regions = [region_from(r) for r in d["rois"]]
         roi, full = tuple(d["imaged_region"]), tuple(d["full_field"])
     except (OSError, ValueError, KeyError, TypeError) as error:
-        raise ValueError(f"{path.name} is not a file with ROIs: {error}") from None
+        raise ValueError(f"{path.name} is not the _rois.json file of a recording: {error}") from None
     found = {}
     for suffix, names in ((d.get("reference") or {}) if images else {}).items():
         try:
             found[suffix] = [read_png16(path.with_name(n)) for n in names]
         except (OSError, ValueError):
-            pass  # the ROIs can be used without it
-    return {"regions": regions, "roi": roi, "full": full, "saved": str(d.get("saved", "")), "stage": d.get("stage") or {},
+            pass  # the position can be used without it
+    return {"roi": roi, "full": full, "saved": str(d.get("saved", "")), "stage": d.get("stage") or {},
             "images": found}
 
 
