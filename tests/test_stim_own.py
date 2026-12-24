@@ -10,7 +10,7 @@ from pyris.engine.config import load_config
 from pyris.engine.stim.control import Play, write_given
 from pyris.engine.stim.modules import MODULES
 from pyris.engine.stim.own import SHAPES, STEP, OwnModule, wave
-from pyris.engine.stim.rows import Row, rows_of_files, rows_of_run
+from pyris.engine.stim.rows import Row, rows_of_files, rows_of_run, source_nm
 from test_rig_options import config as widefield
 from test_rig_options import start  # noqa: F401
 from test_stim import aux, rows  # noqa: F401
@@ -190,6 +190,21 @@ def test_the_function_generator(aux, app):  # noqa: F811
 
 
 # ------------------------------------------------------------------ in line with the traces
+def test_light_has_the_colour_of_its_wavelength(tmp_path, app):
+    from pyris.engine.optics import wavelength_color
+    from pyris.gui.stim_trace import color_of
+    assert [source_nm({}, "own_1", n) for n in ("LED 595", "470 nm", "laser 638nm", "LED ramp", "Module 500", "TMS")] == [595, 470, 638, None, None, None]
+    assert source_nm({}, "opto") is None
+    cfg = load_config("rigs/rig1-wf-optostim/rig.yaml")
+    cfg.update(optics_file=str(tmp_path / "optics.yaml"))
+    cfg["laser"]["wavelength_nm"] = 0
+    (tmp_path / "optics.yaml").write_text("current: x\nmicroscopes: [{name: x, laser_nm: 638}]\n", encoding="utf-8")
+    assert source_nm(cfg, "opto") == 638
+    red, blue = (color_of(Row("Opto", np.zeros(1), np.ones(1), nm=nm)) for nm in (638, 470))
+    assert red == wavelength_color(638) and int(red[1:3], 16) > 2 * int(red[5:7], 16) and int(blue[5:7], 16) > 2 * int(blue[1:3], 16)
+    assert color_of(Row("ECT", np.zeros(1), np.ones(1)), 1) != color_of(Row("ECT", np.zeros(1), np.ones(1)), 0)
+
+
 def test_the_strip_follows_its_plot_and_its_button(app):
     from pyris.gui.stim_trace import DRAWN, StimStrip, StimSwitch
     cfg = {"display": {}}

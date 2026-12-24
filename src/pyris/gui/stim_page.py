@@ -14,7 +14,7 @@ from labstyle import SIZE, set_kind
 
 from ..engine.stim.control import PLACES
 from ..engine.stim.modules import MODULES
-from ..engine.stim.rows import Row, line_name
+from ..engine.stim.rows import Row, line_name, source_nm
 from . import theme
 from .detach import seen
 from .stim_generator import ArmRow, GeneratorView, number_box
@@ -347,9 +347,9 @@ class StimPage(QtWidgets.QWidget):
         m = self.stim.modules[key]
         if key in self.own:
             give = getattr(self.own[key], "pulses", None)
-            return [Row(m.name, *give())] if give else []
+            return [Row(m.name, *give(), nm=source_nm(self.engine.cfg, key, m.name))] if give else []
         rate, lines, forms = self.stim.rate(), self.stim.lines(key), m.forms(self.stim.settings(key))
-        return [Row(line_name(m, signal), on / rate, off / rate, forms.get(signal, ()))
+        return [Row(line_name(m, signal), on / rate, off / rate, forms.get(signal, ()), source_nm(self.engine.cfg, key, m.name))
                 for signal, (on, off) in self.stim.edges(key).items() if signal == "trigger" or signal in lines]
 
     def _draw(self) -> None:

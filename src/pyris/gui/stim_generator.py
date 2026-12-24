@@ -12,7 +12,9 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, set_kind
 
+from ..engine.optics import wavelength_color
 from ..engine.stim.own import BOARD_V, BOTH_SIDES, FIELDS, OUTPUTS, SHAPES, STEP, wave
+from ..engine.stim.rows import source_nm
 from . import tables, theme
 
 POINTS = 60  # of one pulse in a plot
@@ -369,8 +371,9 @@ class GeneratorView(QtWidgets.QWidget):
         n = min(int(step["pulses_per_burst"]), 200)
         whole = (n - 1) * every + width
         edge = 0.1 * whole
+        nm = source_nm(self.stim.cfg, self.key, self.module.name)
         self.burst.plot(np.concatenate([[-edge], *(k * every + x * width for k in range(n)), [whole + edge]]),
-                        np.concatenate([[0], np.tile(y, n), [0]]), pen=pg.mkPen(theme.SET2[0], width=1.5))
+                        np.concatenate([[0], np.tile(y, n), [0]]), pen=pg.mkPen(wavelength_color(nm) if nm else theme.SET2[0], width=1.5))
         low = -abs(volts) if step["shape"] in BOTH_SIDES else min(0.0, volts)
         self.burst.setYRange(low, abs(volts) if step["shape"] in BOTH_SIDES else max(0.0, volts), padding=0.1)
         self.burst.setXRange(-edge, whole + edge, padding=0)

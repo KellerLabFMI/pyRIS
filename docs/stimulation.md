@@ -109,6 +109,8 @@ The stimulation is shown in line with the traces of the images, below them, with
 
 The button with the lightning shows or hides it. Without stimulation there is nothing below the traces.
 
+Light is drawn in the colour of its wavelength: opto in that of the laser on the *Optics* page, your own module if its name says it, such as *LED 595*.
+
 ## What is saved
 
 The pulses that were given are in `<recording>_estim.csv`, beside the recording of the computer that gave them: module, line, begin and end, shape and volts (`ttl` for a trigger). On

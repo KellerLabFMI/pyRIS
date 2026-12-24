@@ -3,20 +3,32 @@
 from __future__ import annotations
 
 import csv
+import re
 from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
 
+from ..optics import laser_nm, load_optics, microscope
 from .modules import MODULES
 
 
 class Row(NamedTuple):
-    """The pulses of one line, in s from the start of the recording, in the order in which they begin. forms: as in control.Play; empty: TTL."""
+    """The pulses of one line, in s from the start of the recording, in the order in which they begin. forms: as in control.Play; empty: TTL.
+    nm: the wavelength of its light, if it is known: its colour is that of the light."""
     name: str
     on: np.ndarray
     off: np.ndarray
     forms: tuple = ()
+    nm: float | None = None
+
+
+def source_nm(cfg: dict, key: str, name: str = "") -> float | None:
+    """The wavelength of the light that a module gives: of opto that of the laser on the Optics page, of an own module the one in its name (LED 595)."""
+    if key == "opto":
+        return laser_nm(cfg, microscope(load_optics(cfg))) if cfg.get("laser") else None
+    light = re.search(r"\b([3-7]\d\d) ?nm\b|\b(?:led|laser|light|obis|solis) ?([3-7]\d\d)\b", name, re.IGNORECASE)
+    return float(light[1] or light[2]) if light else None
 
 
 def line_name(module, signal: str) -> str:
@@ -32,12 +44,15 @@ def rows_of_run(engine) -> list[Row]:
         return out
     pulses, table = job.get("pulses"), job.get("table")
     if pulses is not None:  # two-photon: timed by the lines of the scanner
-        out.append(Row(MODULES["opto"].name, pulses.on / pulses.line_rate_hz, pulses.off / pulses.line_rate_hz))
+        out.append(Row(MODULES["opto"].name, pulses.on / pulses.line_rate_hz, pulses.off / pulses.line_rate_hz, nm=source_nm(engine.cfg, "opto")))
     elif table is not None and table.log:
         on, off = np.array([row[:2] for row in table.log], float).T / job["schedule"].sample_rate_hz
-        out.append(Row(MODULES["opto"].name, on, off))
+        out.append(Row(MODULES["opto"].name, on, off, nm=source_nm(engine.cfg, "opto")))
     rate = stim.rate() if job.get("stim") else 1.0
-    return out + [Row(line_name(stim.modules[p.module], p.signal), p.on / rate, p.off / rate, p.forms) for p in job.get("stim") or ()]
+    for p in job.get("stim") or ():
+        name = line_name(stim.modules[p.module], p.signal)
+        out.append(Row(name, p.on / rate, p.off / rate, p.forms, source_nm(engine.cfg, p.module, name)))
+    return out
 
 
 def _forms(lines) -> tuple:
@@ -53,8 +68,9 @@ def _forms(lines) -> tuple:
     return tuple(out)
 
 
-def rows_of_files(folders, base: str, modules=MODULES) -> list[Row]:
-    """What was given in a recording: laser pulses (_stim.csv) and all other modules (_estim.csv). modules: of the setup, for the names of own ones.
+def rows_of_files(folders, base: str, modules=MODULES, cfg: dict | None = None) -> list[Row]:
+    """What was given in a recording: laser pulses (_stim.csv) and all other modules (_estim.csv). modules: of the setup, for the names of own ones. cfg: for the
+    wavelength of its laser.
     Raises OSError or ValueError if a file cannot be read."""
     out = []
     for ending in ("stim", "estim"):
@@ -69,7 +85,7 @@ def rows_of_files(folders, base: str, modules=MODULES) -> list[Row]:
             try:
                 on, off = (np.array([float(r[k]) for r in rs]) for k in ("on_s", "off_s"))
                 name = line_name(modules[key], signal) if key in modules else key
-                out.append(Row(name, on, off, _forms(rs)))
+                out.append(Row(name, on, off, _forms(rs), source_nm(cfg or {}, key, name)))
             except (KeyError, TypeError) as error:
                 raise ValueError(f"{path.name} has no {error}") from error
     return out

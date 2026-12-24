@@ -406,7 +406,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def _show_stim(self):
         rec = self._rec
         try:
-            rows = rows_of_files((rec.records, rec.folder), rec.base, self.engine.stim.modules)
+            rows = rows_of_files((rec.records, rec.folder), rec.base, self.engine.stim.modules, self.engine.cfg)
         except (OSError, ValueError) as error:
             rows = []
             self._problem_of_stim = f"the stimulation cannot be read: {error}"
