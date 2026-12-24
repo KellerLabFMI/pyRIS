@@ -61,7 +61,9 @@ class Signals(theme.Panel):
                 p.hideAxis("bottom")
             else:
                 p.setLabel("bottom", "Time (s)")
-                p.setMinimumHeight(24 + p.getAxis("bottom").height())
+                p.getAxis("bottom").setHeight(42)
+                p.setMinimumHeight(24 + 42)
+                p.setPreferredHeight(40 * share + 42)
             self.graphs.ci.layout.setRowStretchFactor(k, share)
             line = p.plot(pen=plot_pen(k), skipFiniteCheck=True)
             line.curve.setSegmentedLineMode("on")
