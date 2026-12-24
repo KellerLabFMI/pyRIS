@@ -248,11 +248,11 @@ def test_recordings_of_today_without_the_file_with_the_details(tmp_path):
     cfg = {"save_folder": str(tmp_path), "records_folder": str(tmp_path / "records"), "cameras": [{"suffix": "ch525"}]}
     _make(tmp_path, n=10, suffixes=("ch525",))
     (r,) = recordings_today(cfg)
-    assert (r["base"], r["frames"], r["frames_planned"], r["status"], r["channels"]) == ("S1-T1", 10, 10, "Done", ["ch525"])
+    assert (r["base"], r["frames"], r["frames_planned"], r["status"], r["channels"]) == ("S1-T1", 10, 10, "Saved", ["ch525"])
     with open(tmp_path / "S1-T1_ch525.wii", "a") as f:
         f.write("Frames_planned = 12\n")
     (r,) = recordings_today(cfg)
-    assert r["status"] == "Incomplete" and r["problems"] == ["10 of 12 frames saved"]
+    assert r["status"] == "Problem" and r["problems"] == ["10 of 12 frames saved"]
 
 
 def test_a_recording_faster_than_the_drive_is_told(tmp_path):

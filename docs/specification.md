@@ -412,6 +412,11 @@ do not apply to the mode are hidden. Long texts end in an ellipsis with the whol
 The timing diagram gives way first when height is short (`_SettingsColumn`, 130 down to 72 px) and is
 hidden while the schedule is refused. Below about 940 px window height the column can still scroll.
 
+Panels that several windows have are one class with one title: the list of recordings (gui/recording_list.py: Recordings page, Playback,
+auxiliary recorder; each shows the columns it knows, and `part_kind` keeps the names under which profiles store detached windows), the log
+(gui/log_panel.py) and the row for a folder (`theme.folder_row`). Playback shows when a file was written ("Saved"), not when the recording
+started: only the folder is read for its list.
+
 Pages (gui/main_window.py): Acquire, Opto stimulation, Calibration, Optics, Recordings
 (gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The
 intensity strip and Snapshot on Acquire use only the preview frames the

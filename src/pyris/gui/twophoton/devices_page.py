@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from PySide6 import QtWidgets
 
-from labstyle import icon, set_kind
+from labstyle import icon
 
 from ...drivers import is_simulated
 from ...engine.twophoton.engine import NAMES
 from ...engine.twophoton.settings import pmt_name
 from .. import theme
 from ..devices_page import _Card
+from ..log_panel import LogPanel
 
 
 class DevicesPage(QtWidgets.QWidget):
@@ -46,13 +47,8 @@ class DevicesPage(QtWidgets.QWidget):
                                        else "Change in Settings, General."), wrap=True))
         v.addStretch(1)
         lay.addWidget(p)
-        p2 = theme.Panel("Log")
-        self.log = QtWidgets.QPlainTextEdit()
-        self.log.setReadOnly(True)
-        set_kind(self.log, "log")
-        theme.body_layout(p2).addWidget(self.log)
-        lay.addWidget(p2, 1)
-        self._n = 0
+        self.log = LogPanel(engine)
+        lay.addWidget(self.log, 1)
 
     def _connect_all(self):
         try:
@@ -92,11 +88,3 @@ class DevicesPage(QtWidgets.QWidget):
             else:
                 c.set("error", "Not found", d["error"])
         self.connect_btn.setEnabled(self.engine.state == "idle")
-
-    def update_log(self):
-        log = self.engine.log
-        for when, level, text in log[self._n:]:
-            self.log.appendPlainText(f"{when}  {level:<5}  {text}")
-        if len(log) != self._n:
-            self._n = len(log)
-            self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())

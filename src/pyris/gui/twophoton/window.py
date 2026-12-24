@@ -12,7 +12,7 @@ import time
 import numpy as np
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, icon
+from labstyle import SIZE
 
 from ...engine.config import resolve_path
 from ...engine.twophoton.settings import check_channels, pmt_name
@@ -254,10 +254,10 @@ class TwoPhotonWindow(BaseWindow):
         self.roi_label = theme.ElidedLabel(kind="numbers")
         self.draw_btn = QtWidgets.QPushButton("Region")
         self.draw_btn.setCheckable(True)
-        self.draw_btn.setToolTip("Draw the imaging region: drag the box on the first image, then press the button again to use it. Fewer lines are "
+        self.draw_btn.setToolTip("Draw the recording region: drag the box on the first image, then press the button again to use it. Fewer lines are "
                                  "faster; a narrower region only makes smaller files.")
         self.draw_btn.toggled.connect(self._toggle_draw)
-        self.full_btn = QtWidgets.QPushButton("Full")
+        self.full_btn = QtWidgets.QPushButton("Full frame")
         self.full_btn.setToolTip("Image the full field")
         self.full_btn.clicked.connect(self._full_field)
         lay.addWidget(self.roi_label)
@@ -271,13 +271,8 @@ class TwoPhotonWindow(BaseWindow):
         self.folder = theme.PathEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
         self.folder.setToolTip(self._save_folder_tip(".bin", ".ini"))
         self.folder.editingFinished.connect(self._folder_changed)
-        browse = QtWidgets.QPushButton()
-        browse.setIcon(icon("folder-open"))
-        browse.setToolTip("Choose the folder")
-        browse.setAccessibleName("Browse")
-        browse.clicked.connect(self._browse)
         v.addWidget(theme.label("Save folder"))
-        v.addLayout(theme.side_by_side((self.folder, 1), (browse, 0)))
+        v.addLayout(theme.folder_row(self.folder, self._browse))
         self.folder_free = theme.Status(short=True)
         v.addWidget(self.folder_free)
         self.notes = QtWidgets.QLineEdit()
@@ -496,7 +491,7 @@ class TwoPhotonWindow(BaseWindow):
     def page_opened(self, i):
         if PAGES[i] == "Devices":
             self.devices.update_status()
-            self.devices.update_log()
+            self.devices.log.refresh()
         elif PAGES[i] == "Opto stimulation" and self.opto:
             self.opto.check()  # the length of the recording may have changed
         elif PAGES[i] == "Laser power":
@@ -626,7 +621,7 @@ class TwoPhotonWindow(BaseWindow):
         self._update_header(state)
         on_devices = seen(self.devices)
         if self._new_log_entries() and on_devices:
-            self.devices.update_log()
+            self.devices.log.refresh()
         if on_devices and now - self._slow_t > 1:
             self._slow_t = now
             self.devices.update_status()

@@ -8,11 +8,11 @@ import re
 from PySide6 import QtCore, QtWidgets
 
 from ..engine.files import recordings_today, stack_id_of
-from labstyle import StatusDot, icon
+from labstyle import icon
 
 from . import theme
+from .recording_list import RecordingsPanel
 
-STATUS = {"Done": "ok", "Incomplete": "error", "Failed": "error", "Recording": "active"}
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-\.]*$")
 DETAILS = ("experimenter", "project", "experiment", "state", "notes")
 
@@ -111,21 +111,9 @@ class SessionPage(QtWidgets.QWidget):
         p.setMaximumHeight(560)
 
         # ---- recordings today
-        p2 = theme.Panel("Recordings today")
-        v2 = theme.body_layout(p2)
-        self.table = QtWidgets.QTableWidget(0, 8)
-        self.table.setHorizontalHeaderLabels(["#", "Recording", "Mouse", "Channels", "Started", "Duration",
-                                              "Frames", "Status"])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setShowGrid(False)
-        self.table.setAlternatingRowColors(False)
-        hh = self.table.horizontalHeader()
-        hh.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        for c, w in ((0, 44), (2, 110), (3, 150), (4, 90), (5, 90), (6, 120), (7, 130)):
-            self.table.setColumnWidth(c, w)
-        v2.addWidget(self.table)
+        p2 = RecordingsPanel(("name", "started", "duration", "mouse", "channels", "frames", "status"),
+                             "Made today, newest first", kind="Recordings today")
+        self.table = p2.table
         lay.addWidget(p2, 1)
 
         self.save_btn.setIcon(icon("floppy-disk"))
@@ -231,26 +219,6 @@ class SessionPage(QtWidgets.QWidget):
         rows = {r["base"]: r for r in self._today}
         for r in self.engine.recordings:
             rows[r["base"]] = r
-        items = sorted(rows.values(), key=lambda r: r.get("started", "")) + self._extra
-        if running:
-            items.append(running)
-        self.table.setRowCount(len(items))
-        for i, r in enumerate(items):
-            dur = int(round(float(r.get("duration_s") or 0)))
-            vals = [str(i + 1), r["base"], r.get("mouse", ""), ", ".join(r.get("channels", [])),
-                    (r.get("started") or "")[-8:], f"{dur // 60:02d}:{dur % 60:02d}",
-                    f"{int(r.get('frames', 0)):,} / {int(r.get('frames_planned', 0)):,}"]
-            for c, val in enumerate(vals):
-                it = QtWidgets.QTableWidgetItem(val)
-                if c in (0, 4, 5, 6):
-                    it.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
-                if r.get("problems"):
-                    it.setToolTip("\n".join(r["problems"]))
-                self.table.setItem(i, c, it)
-            theme.copy_in_cell(self.table, i, 1, stack_id_of(r["base"]))
-            lab = StatusDot(STATUS.get(r["status"], "idle"), r["status"])
-            lab.setContentsMargins(8, 0, 0, 0)
-            if r.get("problems"):
-                lab.setToolTip("\n".join(r["problems"]))
-            self.table.setCellWidget(i, 7, lab)
-        self.table.scrollToBottom()
+        items = [*rows.values(), *self._extra, *([running] if running else [])]
+        items.sort(key=lambda r: r.get("started", ""), reverse=True)
+        self.table.set_recordings([{**r, "stack_id": stack_id_of(r["base"])} for r in items])

@@ -201,6 +201,12 @@ def side_by_side(*cells) -> QtWidgets.QHBoxLayout:
     return row
 
 
+def folder_row(edit: QtWidgets.QLineEdit, choose) -> QtWidgets.QHBoxLayout:
+    """The input for a folder with the button that opens the dialog to choose it (edit.browse)."""
+    edit.browse = icon_button("folder-open", "Choose the folder", choose, own=False)
+    return side_by_side((edit, 1), (edit.browse, 0))
+
+
 def set_error(widget: QtWidgets.QWidget, on: bool) -> None:
     set_state(widget, "error" if on else "")
 
@@ -411,15 +417,15 @@ class _CopyCell(QtWidgets.QWidget):
         self.copy.set_role("on_accent" if on else "text")
 
 
-def copy_in_cell(table: QtWidgets.QTableWidget, row: int, column: int, stack_id: int | None) -> None:
-    """The copy button right behind the text of a cell. A click elsewhere in the cell still selects the row."""
+def copy_in_cell(table: QtWidgets.QTableWidget, row: int, column: int, stack_id: int | None, space: int = 0) -> None:
+    """The copy button right behind the text of a cell. space: left of the text, more than Qt leaves. A click elsewhere in the cell still selects the row."""
     if stack_id is None:
         table.removeCellWidget(row, column)
         return
     table.ensurePolished()
     cell = _CopyCell(table, stack_id)
     lay = QtWidgets.QHBoxLayout(cell)
-    lay.setContentsMargins(table.fontMetrics().horizontalAdvance(table.item(row, column).text()) + 10, 0, 2, 0)
+    lay.setContentsMargins(table.fontMetrics().horizontalAdvance(table.item(row, column).text()) + space + 10, 0, 2, 0)
     lay.addWidget(cell.copy)
     lay.addStretch(1)
     table.setCellWidget(row, column, cell)

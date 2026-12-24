@@ -486,7 +486,8 @@ class AuxRecEngine(StartsUp):
                     "problems": "; ".join(f.problems), **vr_start}, vr)
             except OSError as error:
                 f.problems.append(f"the .ach file could not be written: {error}")
-        self.recordings.append({"base": f.base, "started": f.started.strftime("%H:%M:%S"), "seconds": samples / f.rate,
-                                "stack_id": number, "problems": list(f.problems), "folder": str(folder)})
+        self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": samples / f.rate,
+                                "stack_id": number, "status": "Problem" if f.problems else "Saved",
+                                "problems": list(f.problems), "folder": str(folder)})
         self._msg(f"{f.base}: {samples / f.rate:.1f} s saved" + "".join(f"; {p}" for p in f.problems) + ".",
                   "ERROR" if f.problems else "INFO")

@@ -115,7 +115,7 @@ def _from_details(m: dict, folder: Path) -> dict:
             "frames": min((c.get("written", 0) for c in chans.values()), default=0),
             "frames_planned": m.get("frames_per_channel", 0),
             "mouse": (m.get("session") or {}).get("mouse_id", ""),
-            "status": "Incomplete" if probs else "Done", "problems": probs}
+            "status": "Problem" if probs else "Saved", "problems": probs}
 
 
 def _from_movies(entry: dict, cfg: dict) -> dict:
@@ -138,7 +138,7 @@ def _from_movies(entry: dict, cfg: dict) -> dict:
     started = info.get("time", "")[:19] or datetime.datetime.fromtimestamp(entry["modified"] - frames / rec.fps).strftime("%Y-%m-%d %H:%M:%S")
     return {"base": rec.base, "folder": str(rec.folder), "started": started, "duration_s": planned / rec.fps,
             "channels": list(entry["channels"]), "frames": frames, "frames_planned": planned, "mouse": rec.mouse,
-            "status": "Incomplete" if problems else "Done", "problems": problems}
+            "status": "Problem" if problems else "Saved", "problems": problems}
 
 
 def check_disks(needs: list[tuple], min_free_gb: float) -> str | None:

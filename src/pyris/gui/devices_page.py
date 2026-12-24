@@ -10,6 +10,7 @@ from labstyle import StatusDot, icon, set_kind
 from ..drivers import is_simulated, kinds
 from ..engine.board import SINE_MAX_HZ, exposure_inputs
 from . import theme
+from .log_panel import LogPanel
 
 
 class _Card(QtWidgets.QWidget):
@@ -245,14 +246,8 @@ class DevicesPage(QtWidgets.QWidget):
         self.tests.setFixedWidth(500)
         lay.addWidget(self.tests)
 
-        p2 = theme.Panel("Log")
-        v2 = theme.body_layout(p2)
-        self.log = QtWidgets.QPlainTextEdit()
-        self.log.setReadOnly(True)
-        set_kind(self.log, "log")
-        v2.addWidget(self.log)
-        lay.addWidget(p2, 1)
-        self._n = 0
+        self.log = LogPanel(engine)
+        lay.addWidget(self.log, 1)
         self.rescan.clicked.connect(self.update_status)
         self.connect_btn.clicked.connect(self._connect_all)
 
@@ -334,16 +329,6 @@ class DevicesPage(QtWidgets.QWidget):
             if c is not None:
                 c.set("ok" if sh["open"] else "idle", "Open" if sh["open"] else "Closed",
                       "covers " + ", ".join(sh["covers"]))
-
-    def update_log(self):
-        log = self.engine.log
-        if len(log) == self._n:
-            return
-        for when, level, text in log[self._n:]:
-            self.log.appendPlainText(f"{when}  {level:<5}  {text}")
-        self._n = len(log)
-        sb = self.log.verticalScrollBar()
-        sb.setValue(sb.maximum())
 
 
 class StopDialog(QtWidgets.QDialog):

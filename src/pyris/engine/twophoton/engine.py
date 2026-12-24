@@ -1178,7 +1178,7 @@ class TwoPhotonEngine(StartsUp):
             "base": names["base"], "folder": str(names["folder"]), "started": meta["started"],
             "duration_s": meta["duration_s"], "channels": list(job["channels"]), "frames": written,
             "frames_planned": part["rounds"], "mouse": job["session"].get("mouse_id", ""),
-            "status": "Incomplete" if problems else "Done", "problems": problems})
+            "status": "Problem" if problems else "Saved", "problems": problems})
         part["saved"], part["problems"] = time.time(), problems
 
     def finished_files(self) -> list[dict]:
