@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import yaml
+from test_recorded import found_of
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -89,6 +90,7 @@ def test_time_series_in_several_files(engine):
         mean = np.mean([BinReader(m["files"]["ch525"]).frame(i) for i in range(m["frames_per_channel"])], axis=0)
         assert "regions" not in back and back["roi"] == (200, 114, 128, 66)  # without the flyback
         assert np.abs(back["images"]["ch525"][0].astype(float) - np.clip(mean[14:], 0, None)).max() < 1  # the reference
+        assert not found_of(m["base"], e_folder(e), about(e)).problems
     assert e.world[WORLD.index("shutter")] == 0
 
 
@@ -310,17 +312,18 @@ def test_go_to_uses_fine_z_only(engine):
     assert e.position()["z_coarse"] == 970
     # the depths of a z series are the same places as well
     e.cfg["acquisition"]["type"] = "z"
-    e.cfg["zseries"].update(start_um=1140.0, stop_um=1160.0, step_um=10.0, frames=4)
+    e.cfg["zseries"].update(start_um=1140.0, stop_um=1160.0, step_um=10.0, frames=40)  # long enough to see it at rest
     e.start_recording()
     seen, before = set(), None
     while e.state == "recording":
         e.poll()
-        z = e.position()["z_fine"]
-        if e.progress.get("saving") and z == before:  # at rest: the news of the saving can be 0.1 s old
-            seen.add(round(z))
-        before = z
+        read = e.links["stage"].state  # a new one with every reading of the stage
+        if read is not before:
+            if e.progress.get("saving") and before and read["z_fine"] == before["z_fine"]:
+                seen.add(round(read["z_fine"]))  # at rest for two readings: the news of the saving can be 0.1 s old
+            before = read
         time.sleep(0.01)
-    assert e.last_result["problems"] == [] and seen <= {170, 180, 190} and e.position()["z_coarse"] == 970
+    assert e.last_result["problems"] == [] and seen == {170, 180, 190} and e.position()["z_coarse"] == 970
 
 
 def test_reference_is_found_again_and_the_other_places_with_it(tmp_path):

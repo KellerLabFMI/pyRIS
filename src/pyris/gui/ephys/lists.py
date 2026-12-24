@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import copy
+import time
 
 from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon
 
-from ...engine.ephys.detectors import DEFAULTS, KINDS, channels_of
-from ...engine.ephys.settings import COMMAND, MODES, kind
+from ...engine.ephys.detectors import DEFAULTS, KINDS, channels_of, waits_ms
+from ...engine.ephys.drawing import FULL_MS, WORDS
+from ...engine.ephys.settings import COMMAND, LOWEST_MS, MODES, TOO_QUICK, kind, latency_ms
 from .. import tables, theme
 from .fields import Fields, Item
 
+ACCEPTABLE = ("Longest delay from an event to the start of the pulses that your experiment accepts. The shorter, the fewer samples are read at once. "
+              f"From {FULL_MS:g} ms on a recording has the full live view, below it is drawn twice per second. If the computer does not reach the "
+              "delay, less and less is drawn, down to a progress bar. All raw data are saved in any case")
+REFUSED_S = 20.0  # so long the window says why it has not taken a value
 MS = {"suffix": " ms", "high": 60000.0}
 TIMEOUT = Item("timeout_ms", "Then not again for", **MS)
 STAYS = Item("stay_ms", "Has to stay so for", tip="0: at once. The event comes later by this time", **MS)
@@ -229,22 +235,75 @@ class RuleList(_List):
         row.addWidget(self.on_btn)
         row.addWidget(self.state, 1)
         p.body.addLayout(row)
+        ask = QtWidgets.QHBoxLayout()
+        ask.setSpacing(SIZE["gap"])
+        self.asked = QtWidgets.QDoubleSpinBox()
+        self.asked.setAccessibleName("Acceptable delay")
+        self.asked.setRange(0.01, 1000)
+        self.asked.setDecimals(2)
+        self.asked.setSingleStep(0.5)
+        self.asked.setSuffix(" ms")
+        self.asked.setKeyboardTracking(False)
+        self.asked.setToolTip(ACCEPTABLE)
+        self.asked.setValue(latency_ms(self.cfg))
+        self.asked.valueChanged.connect(self._ask)
+        ask.addWidget(theme.label("Acceptable delay"))
+        ask.addWidget(self.asked)
+        ask.addWidget(theme.label(f"Shortest possible: {LOWEST_MS:g} ms"))
+        ask.addStretch(1)
+        p.body.addLayout(ask)
+        self.ask_note, self._refused, self._until = theme.Status(), "", 0.0  # what was refused, and how long that is said
+        self.ask_note.hide()
+        p.body.addWidget(self.ask_note)
         cells = QtWidgets.QGridLayout()
         self.values = {}
         for n, (key, words, tip) in enumerate((
                 ("done", "Given", ""), ("sham", "Left out by chance", "Decided by the probability of the rule; written down like the others"),
                 ("failed", "Failed", "The output was still busy"),
                 ("delay_ms", "Delay", "Median, from the event to the start of the output, without the delay that is set. As this computer sees it: "
-                                      "the recorded pulses tell the true time"), ("slowest_ms", "Longest delay", "Of the last 200"))):
+                                      "the recorded pulses tell the true time"), ("slowest_ms", "Longest delay", "Of the last 200"),
+                ("late", "Too late", "Answers that began later than the acceptable delay"),
+                ("reached_ms", "Reached", "Measured all the time, also without events: 99 of 100 answers would begin within this. The way through the cables "
+                                          "and the board comes on top"),
+                ("start_ms", "Start of the output", "The part of the delay that the board of the output needs to start it, median. Boards in a slot of the "
+                                                    "computer start more quickly than those at a USB port"))):
             v = self.values[key] = theme.label("–", "numbers")
             cell = theme.form_field(words, v)
             cell.setToolTip(tip)
-            cells.addWidget(cell, 0, n)
+            cells.addWidget(cell, n // 4, n % 4)
         p.body.addLayout(cells)
         self.lay.addWidget(p)
         self.outputs = tuple((o["name"], o["name"]) for o in self.cfg["pulse_outputs"])
         if kind(self.cfg) == "patch":
             self.outputs += ((COMMAND, "Command of the amplifier"),)
+
+    def _ask(self, ms: float) -> None:
+        """Another acceptable delay. What is not possible is refused, and the field shows again what counts."""
+        if ms < LOWEST_MS:
+            self._refused, self._until = TOO_QUICK.format(ms), time.monotonic() + REFUSED_S
+            self._show_asked()
+            self.show_acceptable()
+            return
+        self._refused = ""
+        self.change({"closed_loop": {**self.cfg["closed_loop"], "latency_ms": ms}})
+        self._show_asked()
+
+    def show_acceptable(self) -> None:
+        """What is set, here or on the page Settings."""
+        self.asked.blockSignals(True)
+        self.asked.setValue(latency_ms(self.cfg))
+        self.asked.blockSignals(False)
+
+    def _show_asked(self) -> None:
+        """What is refused, what this computer does not reach, or what is not drawn for it."""
+        d, on = self.engine.drawing, self.cfg["closed_loop"]["on"]
+        if time.monotonic() > self._until:
+            self._refused = ""
+        kind_, words = ("error", self._refused) if self._refused else \
+            ("error", f"{latency_ms(self.cfg):g} ms are not reached, the answers come within {d.missed:.1f} ms. See the log") if on and d.missed is not None else \
+            ("active", f"{WORDS[d.level]}, so that this is reached. Switch the closed loop off and on for the full view") if on and d.level else ("", "")
+        self.ask_note.set(kind_, words)
+        self.ask_note.setVisible(bool(words))
 
     def rows(self):
         return self.cfg["closed_loop"]["rules"]
@@ -292,6 +351,17 @@ class RuleList(_List):
             b.clicked.connect(lambda: self.give(name))
             b.setEnabled(on)
             self.fields.layout().addWidget(b, self.fields.layout().rowCount(), 0)
+            if words := self.waiting(self.rows()[self.at]):
+                self.fields.layout().addWidget(theme.label(words, wrap=True), self.fields.layout().rowCount(), 0, 1, -1)
+
+    def waiting(self, rule: dict) -> str:
+        """What takes time before an answer can begin, besides the computer."""
+        d = next((d for d in self.cfg["event_detectors"] if d["name"] == rule["detector"]), None)
+        ms = waits_ms(d, int(rule["spike_unit"])) if d else 0.0
+        if not ms:
+            return ""
+        return (f"The unit of a spike is known {ms:g} ms after it. Unit 0, every spike, is answered as soon as a spike begins." if d["kind"] == "spikes" else
+                f"{d['name']} waits {ms:g} ms until it is sure. Only then the delay begins.")
 
     def give(self, name):
         try:
@@ -309,4 +379,5 @@ class RuleList(_List):
         self.on_btn.setText(f"Closed loop {'on' if on else 'off'}")
         for key, v in self.values.items():
             value = now.get(key)
-            v.setText("–" if value is None else f"{value:.1f} ms" if key.endswith("_ms") else f"{value:,}")
+            v.setText("–" if value is None else f"{value:,}" if not key.endswith("_ms") else f"{value:.{2 if value < 10 else 1}f} ms")
+        self._show_asked()

@@ -21,6 +21,7 @@ from ..config import has_opto, save_overrides
 from ..journal import commands
 from .modules import MODULES
 from .own import PREFIX, check_module, own_modules
+from .precision import STIMULATOR, Need, Precision
 
 EVENTS_ELSEWHERE = "Events are found in the inputs of the auxiliary recorder: put the line on the auxiliary computer."
 SOUND_ELSEWHERE = "Sound comes from a card of its own: put the line on the auxiliary computer."
@@ -48,7 +49,7 @@ def place_of(cfg: dict, key: str) -> str:
 
 
 @commands(but=("keys", "chosen", "uses", "place", "is_here", "lines", "settings", "rate", "cannot", "own_page", "line_problem", "problems", "edges",
-               "state", "plays", "busy", "own_refused"), name="stim")
+               "state", "plays", "busy", "own_refused", "precision", "look_around"), name="stim")
 class StimControl:
     here = "imaging"
 
@@ -90,9 +91,23 @@ class StimControl:
     def settings(self, key: str) -> dict:
         return {**self.modules[key].defaults(), **(self.cfg["stim"].get(key) or {})}
 
+    def look_around(self, at_once: bool = False) -> None:
+        """Asked now and then while the page is seen: what other programs say that counts for the settings here."""
+
     def rate(self) -> float:
         """Samples per second of the board that plays the pulses."""
         return float(self.cfg["board"]["sample_rate_hz"])
+
+    def precision(self, key: str, us: float | None = None) -> Precision:
+        """How exactly this module is timed, and what that needs; us: with this step in place of the present one."""
+        return Precision(1e6 / self.rate())
+
+    def set_step(self, key: str, us: float) -> None:
+        """Another step for the pulses, where precision() gives a choice."""
+        raise RuntimeError("The step of the pulses cannot be chosen here.")
+
+    def ask_board(self, key: str) -> None:
+        """Look up what the board of this module can do, for precision(). Nothing is switched."""
 
     def cannot(self, key: str) -> str:
         """Why the board of this computer cannot play this module at all, or an empty text."""
@@ -308,6 +323,13 @@ class StimControl:
 class ImagingStim(StimControl):
     """On the widefield board, whose digital lines carry the whole recording: the pulses are part of what the board plays."""
 
+    def precision(self, key, us=None):
+        cannot = self.cannot(key)
+        needs = (Need(f"Digital lines with {self.rate():,.0f} samples per second", None, "tried when the board is connected (Settings, Board)."),
+                 STIMULATOR)
+        return Precision(1e6 / self.rate(), after_start="none, the pulses are played together with the triggers of the cameras",
+                         needs=(Need("A line on this computer", False, cannot),) if cannot else needs, limit="It is one sample of the board (Settings, Board).")
+
     def cannot(self, key):
         module, s = self.modules[key], self.settings(key)
         if module.board != "pulse_out":
@@ -353,6 +375,16 @@ class ImagingStim(StimControl):
 
 class NoBoardStim(StimControl):
     """Two-photon: the pulses of the opto laser are planned by the engine; nothing else can be played by its board yet."""
+
+    def rate(self):
+        """Lines of the resonant scanner, by which the pulses are timed."""
+        return 2 * float(self.cfg["scan"]["resonance_hz"])
+
+    def precision(self, key, us=None):
+        cannot = self.cannot(key)
+        return Precision(1e6 / self.rate(), after_start="none, the pulses are counted in lines of the scanner",
+                         needs=(Need("A line on this computer", False, cannot),) if cannot else (STIMULATOR,),
+                         limit="A pulse begins and ends with a line of the scanner. For steps of 10 µs put the line of the laser on the auxiliary computer.")
 
     def cannot(self, key):
         return "" if self.own_page(key) else \

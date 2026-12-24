@@ -1,6 +1,6 @@
 # Files
 
-**On this page:** [Where they are](#where-they-are) · [Widefield](#widefield) · [Two-photon](#two-photon) ·
+**On this page:** [Where they are](#where-they-are) · [Widefield](#widefield) · [Two-photon](#two-photon) · [Fiber photometry](fiber.md#files) ·
 [Lost frames](#lost-frames) · [PSF](#psf-measurements) · [Laser power](#laser-power) · [Compression](#compression) · [Stack IDs](#stack-ids)
 
 The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder), those of ePhys
@@ -12,7 +12,7 @@ All files of one recording share the name `S1-T<stackID>`.
 
 | Folder | What is in it |
 |---|---|
-| save folder of the Imaging page | the movies with their settings (`.wid` and `.wii`, or `.bin` and `.ini`), and what is switched on in Settings, *Storage*: `_acq.json` and the compressed copy |
+| save folder of the Imaging page | the movies with their settings (`.wid` and `.wii`, `.bin` and `.ini`, or `.tif` and `.h5`), and what is switched on in Settings, *Storage*: `_acq.json` and the compressed copy |
 | folder for the details of recordings (`records_folder`; Settings, *General*) | everything else, in subfolders of 1000 stack IDs: `data/records/350/S1-T350012_rois.json` |
 
 - **Each program has its own save folder**, on its Imaging or Record page: widefield, two-photon and the auxiliary recorder. It is kept with
@@ -22,7 +22,7 @@ All files of one recording share the name `S1-T<stackID>`.
 - Several programs may save to one folder: their files differ in the ending, and none writes over a file that is there.
 - The folder for the details is `data/records` in the pyRIS folder unless you change it. **It is on this computer only: include it in the
   backup**, or enter one on the file server.
-- Playback finds the details from the name of the movie.
+- Playback finds the details from the name of the recording, and lists all of its files, also those in the folders of other computers.
 - Older recordings have these files beside the movies and are read as they are.
 
 ## Widefield

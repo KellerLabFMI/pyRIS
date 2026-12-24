@@ -1,0 +1,10 @@
+name: "Start signal of the recording"
+what: "High during a recording of the leader; the auxiliary recorder follows it"
+kind: signal
+entry:
+  channels:
+    name: "shutter"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0 1]"
+    key: "[closed,open]"
+    description: "Digital shutter signal, triggers 2P and aux recording"

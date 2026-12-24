@@ -46,6 +46,13 @@ class Host:
         """Stack ID of the running recording, as stackid.read_current."""
         return self.engine.read_leader()
 
+    def numbers(self) -> tuple[dict, bool] | None:
+        """(settings, test) for stackid.take_next, None if this program takes none: the auxiliary recorder only follows."""
+        return (self.cfg, self.engine.test_numbers) if self.here == "imaging" else None
+
+    def recording(self) -> bool:
+        return self.engine.state == "recording"
+
     def running(self) -> bool:
         """For simulated boards, in place of the wire with the start trigger."""
         job = getattr(self.engine, "job", None)
@@ -90,7 +97,10 @@ def own_settings(rig, simulate: bool, profile: str = "") -> dict:
 def open_engine(host: Host, rig, simulate: bool, profile: str = ""):
     """The ePhys engine of this setup, for the profile of the same name as in the program around it."""
     from .engine import EphysEngine
-    return EphysEngine(own_settings(rig, simulate, profile), host)
+    cfg = own_settings(rig, simulate, profile)
+    if host.here == "imaging":
+        cfg["started_by"] = "trigger"  # also if it starts the recordings: the imaging gives the start trigger, see EphysEngine.start_first
+    return EphysEngine(cfg, host)
 
 
 def needs(cfg: dict, seconds: float) -> int:

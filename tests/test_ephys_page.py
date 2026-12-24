@@ -107,6 +107,10 @@ def test_one_recording_of_images_and_electrodes(start, tmp_path):
     assert {p.name for p in (tmp_path / "raw").iterdir()} == {"S1-T1_ch525.wid", "S1-T1_ch525.wii", "S1-T1_ch610.wid", "S1-T1_ch610.wii"}
     times = np.load(tmp_path / "eeg" / "S1-T1_EEG.npy")
     assert len(times) * 2 * 40 == (tmp_path / "eeg" / "S1-T1_EEG.dat").stat().st_size and np.allclose(np.diff(times), 1 / 30000)
+    # Playback finds the EEG in its own folder, with the images
+    w.show_page("Playback")
+    w.until(lambda: w.playback._rec is not None and w.playback.files.paths and w.playback.ephys.data)
+    assert len(w.playback.files.paths) == 11 and w.playback.table.text(0, "channels") == "ch525, ch610, EEG"
     # its longer recording holds the whole one of the images
     details = json.loads(next((tmp_path / "records").rglob("S1-T1_EEG_ephys.json")).read_text(encoding="utf-8"))
     assert details["stack_id"] == 1 and len(times) / 30000 >= 1.4
@@ -171,7 +175,7 @@ def test_the_stimulation_of_the_board_is_on_the_page_of_the_program(start):
 def test_an_empty_save_folder_is_that_of_the_program(start, tmp_path):
     w = start("auxrec", ephys={"rig4-ephys": "aux"})
     guest, = w.guests
-    assert guest.folder_edit.text() == "" and guest.engine.folder() == tmp_path / "raw"
+    assert guest.folder_edit.text() == str(tmp_path / "raw") and guest.engine.folder() == tmp_path / "raw"
     guest.folder_edit.setText(str(tmp_path / "cells"))
     guest._folder_changed()
     assert guest.engine.folder() == tmp_path / "cells" and w.cfg["save_folder"] == str(tmp_path / "raw")
@@ -189,3 +193,34 @@ def test_the_space_for_the_ephys_is_looked_for_as_well(start):
     w.duration.setValue(10)
     w._update_timing()
     assert all(n in w.engine.other_needs() for n in needed)
+
+
+def test_another_save_folder_counts_from_the_next_recording_on(start, tmp_path):
+    """The board is read all the time, so the folder cannot wait for the next Listen."""
+    w = start(ephys={"rig2-eeg": "imaging"})
+    guest, = w.guests
+    page(w, "ePhys")
+    assert guest.folder_edit.isVisible() and guest.folder_free.isVisible()  # whatever is set above
+    guest.engine.apply({"recorder": {**guest.cfg["recorder"], "pre_s": 0.0}})
+    w.duration.setValue(1.5)
+    w._record(asked=True)
+    w.until(lambda: guest.engine.state == "recording")
+    guest.folder_edit.setText(str(tmp_path / "eeg"))  # the running one stays where it is
+    guest._folder_changed()
+    w.until(lambda: w.engine.state == "idle" and len(guest.engine.recordings) == 1)
+    assert (tmp_path / "raw" / "S1-T1_EEG.dat").exists() and not guest.engine.recordings[0]["problems"]
+    w._record(asked=True)
+    w.until(lambda: w.engine.state == "idle" and len(guest.engine.recordings) == 2)
+    assert (tmp_path / "eeg" / "S1-T2_EEG.dat").exists() and (tmp_path / "raw" / "S1-T2_ch525.wid").exists()
+    guest.folder_edit.setText("")  # that of the images again, also when it is changed
+    guest._folder_changed()
+    assert guest.folder_edit.text() == str(tmp_path / "raw")
+    w.folder.setText(str(tmp_path / "other"))
+    w._folders_changed()
+    w.until(lambda: guest.folder_edit.text() == str(tmp_path / "other") and guest.engine._saves_to == tmp_path / "other")
+    # one that cannot be used: the recording is refused, and the board goes on with the folder before
+    (tmp_path / "file").write_text("")
+    guest.folder_edit.setText(str(tmp_path / "file" / "below"))
+    guest._folder_changed()
+    w._record(asked=True)
+    assert w.engine.state == "idle" and "cannot be" in w.problem_text() and guest.engine._saves_to == tmp_path / "other"

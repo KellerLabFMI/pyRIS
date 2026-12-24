@@ -12,11 +12,14 @@ from __future__ import annotations
 import threading
 
 from ...engine.auxrec.sound_out import SoundOut, split_output
+from ...engine.device import Wire
 from ...engine.stim.own import BOARD_V
 
 
 class NiSoundOut(SoundOut):
     driver, title = "ni", "NI board"
+    wiring = (Wire("sound_out.start_in", "Input of the start trigger", "terminal", full=True),)
+    note = "The output of the speaker is entered on the Stimulation page, with the module sound."
     BUFFER_S, PIECE_S = 4.0, 0.5
 
     def __init__(self, cfg: dict, **_):
@@ -103,7 +106,7 @@ class NiSoundOut(SoundOut):
         thread, self._thread = self._thread, None
         if thread is not None:
             thread.join(timeout=10)
-        task, self._task = self._task, None
+        task, self._task, self._problem = self._task, None, ""
         try:
             if task is not None:
                 task.close()

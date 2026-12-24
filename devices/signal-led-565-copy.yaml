@@ -1,0 +1,10 @@
+name: "Copy of the 565 nm LED signal"
+what: "Which widefield frames were taken with the 565 nm LED"
+kind: signal
+entry:
+  channels:
+    name: "565_LED"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0 5]"
+    key: "[off, on]"
+    description: "Reports the timing at which the 565 nm LED for RFP was switched on for widefield imaging."

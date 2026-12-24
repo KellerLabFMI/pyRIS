@@ -57,7 +57,8 @@ def test_bursts_and_trains(tmp_path):
     assert [(n, shape.split(",")[0], v) for n, shape, v in forms] == [(6, f"tone {hz} Hz", v) for hz, v in ((4000, 0.2), (8000, 0.5), (16000, 0.3), (32000, 0.1), (4000, 0.2))]
     assert M.needs(TRAINS, {}) >= keys and not M.needs(TRAINS, {}) & {"gap_s", "repeats"} and not M.needs(SET, {}) & (keys - {"start_delay_s", "pulse_ms"})
     card = SimulatedSoundOut(config(tmp_path))
-    y = card.chunk([Play("sound", "trigger", "", on, off, forms)], int(on[6]) * 20, 1000)[0]  # the first sound of the second train
+    on, off = M.edges(TRAINS, card.base)["trigger"]
+    y = card.chunk([Play("sound", "trigger", "", on, off, forms)], int(on[6]) * card.factor, 1000)[0]  # the first sound of the second train
     assert np.array_equal(y, waveform(tone(8000, 5), 0.5, 10000, card.rate)[:1000])
 
 
@@ -78,7 +79,7 @@ def test_a_sound_rises_and_falls_and_has_its_frequency_and_volts():
 def test_the_pieces_of_the_card_make_the_whole(tmp_path):
     card = SimulatedSoundOut(config(tmp_path))
     s = {**SET, "repeats": 2, "start_delay_s": 0.01, "pulse_ms": 20.0, "gap_s": 0.05, "level_db": 60}
-    e, f = M.edges(s, 1e4), M.forms(s)
+    e, f = M.edges(s, card.base), M.forms(s)
     plays = [Play("sound", k, "", *e[k], f[k]) for k in ("trigger",)]
     whole = card.chunk(plays, 0, card.length(plays))
     assert (whole[:, -1] == 0).all() and np.array_equal(whole, np.concatenate([card.chunk(plays, i, min(777, whole.shape[1] - i)) for i in range(0, whole.shape[1], 777)], 1))
@@ -113,7 +114,7 @@ def test_sound_and_pulses_together(still, tmp_path):
     assert [p.module for p in s.board.plays] == ["opto"] and [p.module for p in s.sound.plays] == ["sound"]
     s.feed(np.ones(500, bool), 1000.0)
     run = s.run
-    until(lambda: s.sound.played() >= 8000)
+    until(lambda: s.sound.played() >= 0.8 * s.rate())
     s.feed(np.zeros(1200, bool), 1000.0)
     assert not run.saved and s.armed == {"sound", "opto"} and s.sound.played() == 0  # loaded again
     s.file_saved(50, tmp_path / "S1-T1", 1000.0)
@@ -217,7 +218,7 @@ def test_the_card_is_supplied_piece_by_piece(tmp_path):
         return t
     card._ni = types.SimpleNamespace(Task=task)
     s = {**SET, "start_delay_s": 1.0}
-    (on, off), forms = M.edges(s, 1e4)["trigger"], M.forms(s)["trigger"]
+    (on, off), forms = M.edges(s, card.base)["trigger"], M.forms(s)["trigger"]
     plays = [Play("sound", "trigger", "Dev4/ao14", on[:4], off[:4], forms[:4])]
     card.load(plays)
     until(lambda: not card._thread.is_alive())

@@ -1,0 +1,8 @@
+# In the settings files of the LabVIEW programs of rig1-wf-1c-4x, rig1-wf-optostim and rig2-wf-1c (`rms.AI_rotary_decoder`). A LabVIEW program had
+# 25.42 cm/s per volt for it. This is not confirmed: calibrate the ball in the VR controller and compare.
+name: Rotary encoder at the ball
+what: Encoder at the axis of the ball or wheel, whose decoder gives the running speed as a voltage on an analog input
+kind: ball
+driver: rotary_encoder
+automatic: false
+settings: {}

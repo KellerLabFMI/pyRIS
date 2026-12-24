@@ -1,0 +1,10 @@
+name: "Place in the virtual reality, y"
+what: "Place along the tunnel"
+kind: signal
+entry:
+  channels:
+    name: "VRypos"  # as in the lab's .ach files: the analysis looks for it
+    input: ''
+    values: "[0:0.1:5]"
+    key: "analog"
+    description: "Y position of the VR - length of the tunnel"

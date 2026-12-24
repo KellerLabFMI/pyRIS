@@ -1,7 +1,24 @@
-# Setup rig8-fiber. Not defined yet: work through TODO.md beside this file.
-# rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the program's default.
+# Setup rig8-fiber: fiber photometry through many fibers with one camera, and laser stimulation of single fibers.
+# Its devices are entered, the wiring is not: work through TODO.md beside this file.
+# rigs/rig1-wf-2c/rig.yaml shows every setting with its explanation; what is not said here has the default of
+# src/pyris/engine/fiber/settings.py.
 rig:
   title: Fibre photometry
   engine: fiber
   computers: []  # Windows name of the setup's PC: in the lab's private settings
   ready: false  # true once the wiring is entered; until then only simulated devices
+hardware:
+  camera: auto
+  usual_camera: prime-95b  # tried first, and simulated
+  board: auto  # NI PCIe-6321 with a BNC-2090A
+  laser: obis-473
+board:  # planned lines, nothing of it is confirmed (TODO.md)
+  camera_trigger_lines: [port0/line1]
+  # board: a trigger for every frame, needed for laser pulses. camera: it runs at its own rate, as with FiberQuest until now
+  frames_started_by: board
+  camera_exposure_in: ['']  # the camera's Expose Out on a PFI input, e.g. PFI0; not known if it is wired
+  laser_line: port0/line0  # as in FiberQuest's settings
+  galvo_x: ao0  # Thorlabs GVS002
+  galvo_y: ao1
+leds:
+- {name: LED 595, do_line: '', suffix: fibers, center_nm: 595, fwhm_nm: 30}  # no line: it is on all the time

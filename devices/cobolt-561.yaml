@@ -1,0 +1,16 @@
+# Widefield excitation or opto stimulation at 561 nm. Its light is switched by a shutter on a digital line (`wid.561laser_shutter` in the
+# LabVIEW settings of rig1-wf-2c and rig2-wf-1c; confirmed on 24 December 2026: a physical shutter, controlled with a TTL), its power is set
+# over the COM port. The shutter belongs to the setup: its times go into the rig file (laser.shutter_open_ms, shutter_close_ms).
+name: Cobolt 561 nm
+what: "Yellow laser whose power pyRIS sets over a COM port; the board opens a shutter in its beam"
+kind: laser
+driver: cobolt
+match: '561'  # must be in its model or serial number. CHECK on the rig
+automatic: false
+settings:
+  laser:
+    name: Cobolt 561
+    wavelength_nm: 561
+    max_power_mw: 50.0  # CHECK against its data sheet; the lower one of this and the rig file's value holds
+    switched_by: shutter
+    min_pulse_us: 10000  # a guess, never below the opening time. CHECK on the rig

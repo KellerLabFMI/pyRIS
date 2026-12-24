@@ -7,6 +7,8 @@ that plot. One switch per window shows or hides all of its strips; it is kept in
     layout.addWidget(switch.button())
     layout.addWidget(strip := StimStrip(plot, switch))
     strip.set_rows(rows_of_run(engine))      # or rows_of_files(...), see engine/stim/rows.py
+
+EventSwitch and the same strip show the digital inputs, events and spikes of a finished recording.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from .stim_generator import outline
 
 DRAWN = 2000  # pulses of one line in a plot; if there are more, those that lie too close to be told apart are drawn as one
 ROW_PX = 20
+MOST = 8  # rows that are seen at once
 
 
 def _seen(row: Row, first: float, last: float) -> tuple[np.ndarray, np.ndarray, tuple]:
@@ -69,6 +72,9 @@ def draw(plot, rows, first: float, last: float) -> None:
 
 class StimSwitch(QtCore.QObject):
     """Are the strips of this window shown? All of its buttons say the same."""
+    KEY, ICON = "stim_trace", "lightning"  # KEY: in the section display
+    WHAT = "Stimulation"
+    WORDS = "Stimulation in line with the traces. Shows or hides the pulses of all modules that this computer gives."
     changed = QtCore.Signal(bool)
 
     def __init__(self, cfg: dict, parent=None):
@@ -77,15 +83,14 @@ class StimSwitch(QtCore.QObject):
 
     @property
     def on(self) -> bool:
-        return bool(self.cfg["display"].get("stim_trace", True))
+        return bool(self.cfg["display"].get(self.KEY, True))
 
     def set(self, on: bool) -> None:
-        self.cfg["display"]["stim_trace"] = bool(on)
+        self.cfg["display"][self.KEY] = bool(on)
         self.changed.emit(bool(on))
 
     def button(self) -> QtWidgets.QPushButton:
-        b = theme.icon_button("lightning", "Stimulation in line with the traces. Shows or hides the pulses of all modules that this computer gives.",
-                              lambda: None)
+        b = theme.icon_button(self.ICON, self.WORDS, lambda: None)
         b.setCheckable(True)
         b.setChecked(self.on)
         b.clicked.connect(self.set)
@@ -93,12 +98,19 @@ class StimSwitch(QtCore.QObject):
         return b
 
 
+class EventSwitch(StimSwitch):
+    KEY, ICON = "event_trace", "pulse"
+    WHAT = "Digital inputs, events and spikes"
+    WORDS = "Digital inputs, events and spikes in line with the traces."
+
+
 class StimStrip(pg.PlotWidget):
-    """The stimulation below a plot. It takes no room while there is none."""
+    """The stimulation below a plot, or whatever its switch is for. It takes no room while there is none. The mouse wheel goes through its lines if there
+    are more than MOST."""
 
     def __init__(self, plot, switch: StimSwitch):
         super().__init__()
-        self.above, self.switch, self.rows, self._allowed = plot, switch, [], True
+        self.above, self.switch, self.rows, self._allowed, self._first = plot, switch, [], True, 0
         self.hideAxis("bottom")
         self.setMouseEnabled(x=False, y=False)
         self.setMenuEnabled(False)
@@ -110,15 +122,31 @@ class StimStrip(pg.PlotWidget):
 
     def set_rows(self, rows) -> None:
         """Rows without a pulse are left out."""
-        self.rows = [r for r in rows if len(r.on)]
+        self.rows, self._first = [r for r in rows if len(r.on)], 0
+        self._names()
+        self._show()
+
+    @property
+    def seen(self) -> list[Row]:
+        return self.rows[self._first:self._first + MOST]
+
+    def wheelEvent(self, ev) -> None:
+        first = max(0, min(self._first - (1 if ev.angleDelta().y() > 0 else -1), len(self.rows) - MOST))
+        if len(self.rows) > MOST and first != self._first:
+            self._first = first
+            self._names()
+            self._follow()
+        ev.accept()
+
+    def _names(self) -> None:
         axis, above = self.getAxis("left"), self.above.getPlotItem().getAxis("left")
         width = int(above.fixedWidth or above.width())
         axis.setWidth(width)
         short = self.fontMetrics().elidedText
-        axis.setTicks([[(-k - 0.6, short(r.name, QtCore.Qt.TextElideMode.ElideRight, width - 6)) for k, r in enumerate(self.rows)]])
-        self.setToolTip("\n".join(["Stimulation", *(r.name for r in self.rows)]))
-        self.setFixedHeight(ROW_PX * max(1, len(self.rows)) + 6)
-        self._show()
+        axis.setTicks([[(-k - 0.6, short(r.name, QtCore.Qt.TextElideMode.ElideRight, width - 6)) for k, r in enumerate(self.seen)]])
+        more = f"{len(self.seen)} of {len(self.rows)} are seen, the mouse wheel shows the others" if len(self.rows) > MOST else ""
+        self.setToolTip("\n".join([self.switch.WHAT, *([more] if more else []), *(r.name for r in self.rows)]))
+        self.setFixedHeight(ROW_PX * max(1, len(self.seen)) + 6)
 
     def allowed(self, on: bool) -> None:
         """Off while the plot above it is hidden."""
@@ -133,4 +161,4 @@ class StimStrip(pg.PlotWidget):
         if self.rows and self.switch.on and self._allowed:
             first, last = self.above.getPlotItem().getViewBox().viewRange()[0]
             self.setXRange(first, last, padding=0)
-            draw(self, self.rows, first, last)
+            draw(self, self.seen, first, last)

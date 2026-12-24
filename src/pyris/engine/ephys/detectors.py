@@ -60,6 +60,14 @@ def channels_of(d: dict) -> list[str]:
     return [c for c in (x.strip() for x in str(d.get("channel") or "").split(",")) if c]
 
 
+def waits_ms(d: dict, unit: int = 0) -> float:
+    """So long the detector itself has to wait until it is sure, or until the unit of a spike is known. What its filter takes is not in it."""
+    v = {**DEFAULTS[d["kind"]], **d}
+    if d["kind"] == "spikes":
+        return max(float(v["after_ms"]), float(v["timeout_ms"])) if unit else 0.0
+    return float(v.get("stay_ms", 0.0))
+
+
 def make(d: dict, rate: float):
     return {"crossing": Crossing, "band": Band, "phase": Phase, "spikes": Spikes}[d["kind"]]({**DEFAULTS[d["kind"]], **d}, rate)
 
@@ -68,15 +76,16 @@ class _Filter:
     """A filter that goes on from block to block. The first sample counts as if it had been there for ever."""
 
     def __init__(self, order: int, hz, kind: str, rate: float):
-        from scipy.signal import butter, sosfilt, sosfilt_zi
-        self._run, self.sos = sosfilt, butter(order, hz, kind, fs=rate, output="sos")
+        from scipy.signal import butter, lfilter, sosfilt_zi
+        self._run, self.sos = lfilter, butter(order, hz, kind, fs=rate, output="sos")
         self._zi, self._state = sosfilt_zi(self.sos), None
 
     def __call__(self, x: np.ndarray) -> np.ndarray:
         if self._state is None:
-            self._state = self._zi.reshape(self._zi.shape + (1,) * (x.ndim - 1)) * x[:1] if x.ndim > 1 else self._zi * x[0]
-        out, self._state = self._run(self.sos, x, axis=0, zi=self._state)
-        return out
+            self._state = list(self._zi[..., None] * x[:1] if x.ndim > 1 else self._zi * x[0])
+        for k, s in enumerate(self.sos):  # as sosfilt, which takes much longer for the few samples of a block
+            x, self._state[k] = self._run(s[:3], s[3:], x, axis=0, zi=self._state[k])
+        return x
 
 
 class _Edges:
@@ -281,7 +290,8 @@ class Phase:
 
 class Spikes:
     """Negative peaks below `threshold` times the noise, on any channel of the group. An event is a finished spike: its time is that of the
-    peak, and the waveform of all channels of the group comes with it (self.found)."""
+    peak, and the waveform of all channels of the group comes with it (self.found). That is known after_ms or timeout_ms later. For an answer that
+    must not wait so long, self.begun has the samples at which the signal went below the threshold."""
 
     def __init__(self, d: dict, rate: float):
         self.d, self.rate = d, rate
@@ -292,6 +302,8 @@ class Spikes:
         self.sorter = Sorter(int(d["learn_spikes"]), int(d["max_units"]))
         self._have = None
         self._free = 0
+        # The peak comes up to before_ms after the threshold, and the echo of the filter until timeout_ms after the peak
+        self._edges, self.begun = _Edges(0, self.before + self.dead), []  # of the last block
         self.found: list[tuple] = []  # of the last block: (sample, channel in the group, unit, waveform [samples x channels])
 
     @property
@@ -303,8 +315,10 @@ class Spikes:
         return -float(self.d["threshold"]) * self.noise.sigma if self.ready else np.nan
 
     def feed(self, x: np.ndarray, start: int) -> list[tuple[int, float]]:
-        y, self.found = self.filter(x), []
+        y, self.found, self.begun = self.filter(x), [], []
         for a, b in self.noise.parts(len(y)):
+            if self.ready:
+                self.begun += self._edges((y[a:b] < self.level).any(axis=1), start + a)
             self._find(y[a:b], start + a)
             self.noise.add(y[a:b])
         return [(at, float(w[self.before, c])) for at, c, _, w in self.found]

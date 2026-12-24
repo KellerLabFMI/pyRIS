@@ -50,9 +50,8 @@ class AuxRecPage(QtWidgets.QWidget):
         if why := host.why_not(known[name], simulate):
             self.refused = why
             return
-        from .window import AuxRecWindow
         engine = host.open_engine(Host(win.engine, win.HERE), known[name], simulate, win.cfg.get("_profile", ""))
-        self.name, self.guest = name, AuxRecWindow(engine, win)
+        self.name, self.guest = name, rigs.load_class(known[name].engine, window=True)(engine, win)
         self.guest.host_state = StatusDot("idle", "")
         win.guest_states.addWidget(self.guest.host_state)
         win.guests.append(self.guest)

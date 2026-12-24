@@ -22,11 +22,20 @@ from .lostframes import LostFrames
 from .widfile import WidWriter, check_counters, write_wii
 
 
+def open_writer(output: dict):
+    """The writer of one movie: write(frame), frames, close(wait_for_disk). One that also has write_row(row) and
+    finish(extra) keeps the frame list and the details of the recording in files of its own (fiber/fiberfile.py)."""
+    if "fiber" in output:
+        from .fiber.fiberfile import FiberWriter
+        return FiberWriter(output["wid"], output["wii"], **output["fiber"])
+    return WidWriter(output["wid"])
+
+
 class _Part:
     def __init__(self, spec: dict, last_counter: int | None):
         self.index = spec["index"]
         self.outputs = spec["outputs"]
-        self.writers = [WidWriter(o["wid"]) for o in self.outputs]
+        self.writers = [open_writer(o) for o in self.outputs]
         self.rows = [[] for _ in self.outputs]
         self.lost = LostFrames(spec["lost_file"])  # numbers in this file; before a gap in the counter: of the next frame
         self.counters: list[int] = []
@@ -170,7 +179,10 @@ class Recorder:
             before.left.add(k)
             if len(before.left) == len(before.outputs):
                 self._finish.put(self._open.pop(index - 1))
-        part.writers[k].write(frame)
+        writer = part.writers[k]
+        writer.write(frame)
+        if hasattr(writer, "write_row"):
+            writer.write_row(frame, row)
         part.rows[k].append(row)
         if row["status"] == BLANK:
             self._blank += 1
@@ -197,7 +209,10 @@ class Recorder:
                     extra["Frames_saved"] = part.writers[k].frames
                     extra["Frames_blank"] = result["blank_per_channel"][k]
                     extra["Frames_missing_camera_counter"] = result["missing"]
-                    self.write_info(o["wii"], extra)
+                    if hasattr(part.writers[k], "finish"):
+                        part.writers[k].finish(result)
+                    else:
+                        self.write_info(o["wii"], extra)
                     if self.done_marker:  # tells the online compressor that the file is complete
                         with open(str(o["wid"]) + ".done", "w") as f:
                             f.write(str(part.writers[k].frames))

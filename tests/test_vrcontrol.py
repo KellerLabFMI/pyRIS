@@ -17,6 +17,7 @@ from pyris.drivers.ball.simulated import SimulatedBall
 from pyris.engine.auxrec.lvdfile import LvdWriter, write_ach
 from pyris.engine.auxrec.settings import AUXREC
 from pyris.engine.vrcontrol import status
+from pyris.engine.vrcontrol.calibration import FORWARD, ROTATION, BallCalibration, Measurement, Turned, calibration, measure
 from pyris.engine.vrcontrol.engine import VRControlEngine
 from pyris.engine.vrcontrol.settings import VRCONTROL, check
 from pyris.engine.vrcontrol.signals import Deglitch, Perturbations, advance, read_playback, signed
@@ -148,6 +149,7 @@ def make(tmp_path):
     def engine(**changes):
         cfg = copy.deepcopy(VRCONTROL)
         cfg["vr_controller_file"] = str(tmp_path / "vr.json")
+        cfg["ball"]["calibration_file"] = str(tmp_path / "ball.yaml")
         for section, values in changes.items():
             cfg[section].update(values)
         e = VRControlEngine(cfg)
@@ -261,6 +263,80 @@ def test_the_recorder_gets_the_settings(make, tmp_path):
     assert status.file_for(file, False) == file  # a real recorder does not see the file of a simulated controller
 
 
+# ------------------------------------------------------------------ calibration of the ball
+def turned(forward, rotation, reports=1000, seconds=5.0):
+    t = Turned()
+    for i in range(reports):
+        t.add(i * seconds / reports, forward / reports, rotation / reports)
+    return t
+
+
+def test_turns_give_cm_and_degrees_per_count():
+    round_20 = np.pi * 20
+    m = measure(FORWARD, turned(-10000, 300), 5, round_20, limit=127)
+    assert m.value == pytest.approx(-5 * round_20 / 10000) and m.crosstalk == pytest.approx(0.03)
+    assert m.fastest == pytest.approx(127 * 200 * abs(m.value), rel=0.03)  # 200 reports per second
+    assert measure(ROTATION, turned(100, 9000), 5, round_20).value == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("got, words", [((-100, 0), "only 100 counts"), ((-1000, 5000), "other direction"), ((-125000, 0), "too fast")])
+def test_turns_that_cannot_be_used_are_refused(got, words):
+    with pytest.raises(ValueError, match=words):
+        measure(FORWARD, turned(*got), 5, 60, limit=127)
+
+
+def test_measurements_have_to_agree():
+    a, b = Measurement(-0.010, 0, 100), Measurement(-0.011, 0, 80)
+    c = calibration([a, b], [], 20, {})
+    assert c.cm_per_count == pytest.approx(-0.0105) and c.spread_percent == pytest.approx(4.76) and c.fastest_cm_s == 80
+    with pytest.raises(ValueError, match="different directions"):
+        calibration([a, Measurement(0.01, 0, 0)], [], 20, {})
+    with pytest.raises(ValueError, match="forward first"):
+        calibration([], [a], 20, {})
+
+
+def test_the_recorded_voltage_gives_the_way_of_the_ball():
+    """What an analysis does with cm per volt from the .ach file."""
+    c, gain, position, volts = BallCalibration(-0.0314), 2.5, 0.0, [0.0]
+    counts = [-14, -20, -13, 7] * 300
+    for n in counts:
+        volts.append(position := advance(position, n, gain))
+    steps = np.diff(volts)
+    steps -= 20 * np.round(steps / 20)  # it wraps at +-10 V
+    assert np.ptp(volts) > 15 and steps.sum() * c.cm_per_v(gain) == pytest.approx(-0.0314 * sum(counts))
+
+
+def test_calibration_with_the_engine(make, tmp_path):
+    file = tmp_path / "ball.yaml"
+    e = make(ball={"calibration_file": str(file)}, feedback={"speed_gain": 2.0})
+    assert e.calibration is None and status.ach_lines(e.cfg, "", "", None)["VR_controller.pyris_running_cm_per_V"] == ""
+    left = script(e, [(-100, 3)] * 50)  # sudden values are not halved here
+    e.start_calibration()
+    until(lambda: not left)
+    time.sleep(0.03)
+    assert e.state == "live" and not any(e.outputs.volts.values())
+    with pytest.raises(RuntimeError, match="Stop first"):
+        e.calibrate([], [], 20)
+    e.stop()
+    assert (e.turned.forward, e.turned.rotation, e.state) == (-5000, 150, "idle")
+    e.calibrate([measure(FORWARD, e.turned, 5, 60, e.ball.LARGEST)], [], 20)
+    assert e.calibration.cm_per_count == pytest.approx(-0.06) and not file.exists()  # a simulated ball has its own file
+    lines = status.ach_lines(e.cfg, "", "", e.calibration)
+    assert float(lines["VR_controller.pyris_running_cm_per_V"]) == pytest.approx(0.06 * 128)
+    # the speed: 40 counts every 4 ms or a little more
+    e.ball.read = lambda timeout_s: time.sleep(0.004) or [(-40, 0)]
+    e.start()
+    until(lambda: e.speed[0] > 200)
+    assert e.runs and e.speed[0] <= 40 * 0.06 / 0.004 * 1.05
+    e.stop()
+    again = make(ball={"calibration_file": str(file)})
+    assert again.calibration == e.calibration
+    other = make(ball={"calibration_file": str(file), "forward_byte": 5})
+    assert other.calibration is None and any("another sensor" in text for *_, text in other.log)
+    (tmp_path / "ball_simulated.yaml").write_text("{")
+    assert "cannot be read" in str(make(ball={"calibration_file": str(file)}).log)
+
+
 def test_simulated_ball_gives_every_report_once():
     ball = SimulatedBall(copy.deepcopy(VRCONTROL))
     ball.open()
@@ -308,6 +384,46 @@ def test_visa_mouse_reads_the_bytes_of_each_report(monkeypatch):
     assert ball.read(0.01) == [(5, -5), (-56, 3)] and ball.read(0.01) == []
     ball.close()
     assert sensor.closed
+
+
+
+def test_rotary_encoder_gives_the_way(monkeypatch):
+    volts = [np.full(40, 1.0), np.full(8, 0.01), np.full(4, -2.0)]
+    asked = {}
+
+    class Task:
+        def __init__(self):
+            self.ai_channels = types.SimpleNamespace(add_ai_voltage_chan=lambda line, **k: asked.update(line=line, **k))
+            self.timing = types.SimpleNamespace(cfg_samp_clk_timing=lambda rate, **k: None, samp_clk_rate=1000.0)
+            self.in_stream = types.SimpleNamespace()
+
+        def start(self): pass
+        def stop(self): pass
+        def close(self): asked["closed"] = True
+
+    class Reader:
+        def __init__(self, stream): pass
+        def read_many_sample(self, data, n, timeout): data[:] = volts.pop(0)
+    monkeypatch.setitem(sys.modules, "nidaqmx", types.SimpleNamespace(Task=Task))
+    monkeypatch.setitem(sys.modules, "nidaqmx.constants", types.SimpleNamespace(
+        AcquisitionType=types.SimpleNamespace(CONTINUOUS=1), TerminalConfiguration={"RSE": 2}))
+    monkeypatch.setitem(sys.modules, "nidaqmx.stream_readers", types.SimpleNamespace(AnalogSingleChannelReader=Reader))
+    from pyris.drivers.ball.rotary_encoder import RotaryEncoder
+    cfg = copy.deepcopy(VRCONTROL)
+    with pytest.raises(RuntimeError, match="not entered"):
+        RotaryEncoder(cfg).open()
+    cfg["ball"]["input"] = "Dev3/ai0"
+    ball = RotaryEncoder(cfg)
+    ball.open()
+    ball.start()
+    got = []
+    for n in (43, 8, 4):
+        ball.task.in_stream.avail_samp_per_chan = n
+        got.append(ball.read(0.004))
+    assert got == [[(-4.0, 0.0)] * 10, [], [(8.0, 0.0)]]  # 1 V for 40 ms is 40 counts; within the dead band: at rest
+    ball.close()
+    assert asked["line"] == "Dev3/ai0" and asked["closed"]
+
 
 # ------------------------------------------------------------------ window
 @pytest.fixture
@@ -454,3 +570,37 @@ def test_the_checklist_says_when_the_outputs_are_not_at_0_volts(make):
     items = {i.name: i for i in e.shutdown().items}
     assert items["Outputs"].state == "failed" and "board is gone" in items["Outputs"].text
     assert [items[n].state for n in ("Settings for the recorder", "Sensor", "Board")] == ["done", "done", "failed"]
+
+
+def test_the_ball_is_calibrated_in_the_window(window):
+    from pyris.gui.vrcontrol.ball_dialog import BallDialog
+    w, e, pumped = window()
+    assert w.ball_btn.isEnabled() and w.threshold.suffix() == " counts"
+    d = BallDialog(e, w)
+    assert not d.keep.isEnabled()
+    for counts in (-5000, -5100, 5000, -100):
+        left = script(e, [(counts / 50, 0)] * 50)
+        d.go.click()
+        assert d.go.text() == "Turned" and not d.keep.isEnabled() and not d.turns.isEnabled()
+        pumped(lambda: not left)
+        time.sleep(0.02)
+        d.go.click()
+        assert e.state == "idle"
+    assert "only 100 counts" in d.problem._label.text() and d.table.rowCount() == 3  # that one is not in the list
+    assert "different directions" in d.result.text() and not d.keep.isEnabled()
+    d.undo.click()
+    assert d.keep.isEnabled() and "measured 2 times" in d.result.text() and not d.diameter.isEnabled()
+    d.keep.click()
+    assert e.calibration.measurements == 2
+    w._tick()
+    assert "calibrated on" in w.ball_words.text() and w.threshold.suffix() == " cm/s"
+    w.threshold.setValue(3)
+    assert e.cfg["feedback"]["running_threshold_cm_s"] == 3 and e.cfg["feedback"]["running_threshold"] == 1
+    w.rec_btn.click()
+    pumped(lambda: w.f["Forward"].text().endswith("cm/s"))
+    assert not w.ball_btn.isEnabled()
+    e.stop()
+    d = BallDialog(e, w)
+    d.go.click()
+    d.reject()  # while it counts
+    assert e.state == "idle"

@@ -24,6 +24,7 @@ import sys
 import time
 from ctypes import c_char, c_double, c_size_t, c_ssize_t, c_uint32, c_void_p
 
+from ...engine.device import Wire
 from ...engine.ephys.amplifier import AmplifierDevice, Output, Told
 
 MESSAGES = {k: f"MultiClampTelegraph{k.capitalize()}Msg" for k in ("OPEN", "CLOSE", "REQUEST", "BROADCAST", "RECONNECT", "ID")}
@@ -75,6 +76,8 @@ def read(packet: Packet) -> Told:
 
 class MultiClamp(AmplifierDevice):
     driver, title = "multiclamp", "MultiClamp 700B"
+    wiring = (Wire("amplifier.primary", "Input that gets its primary output", "ai"),
+              Wire("amplifier.secondary", "Input that gets its secondary output", "ai", needed=False))
     ANSWER_S = 3.0
     ASK_S = 2.0  # is the Commander still there?
     LOST_S = 7.0

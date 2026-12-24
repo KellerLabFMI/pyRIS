@@ -7,7 +7,7 @@ what is on the other computer, comes from the program's own engine.
 from __future__ import annotations
 
 OF_ONE = ("place", "is_here", "own_page", "lines", "settings", "cannot", "line_problem", "uses", "use", "change", "set_lines", "problems", "edges", "state",
-          "arm", "disarm", "edit", "remove")  # methods whose first argument is the module
+          "arm", "disarm", "edit", "remove", "precision", "set_step", "ask_board")  # methods whose first argument is the module
 
 
 class JoinedStim:

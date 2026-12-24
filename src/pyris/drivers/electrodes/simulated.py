@@ -18,6 +18,7 @@ from ..stim_sequencer import MANUAL, Sequencer, registers
 BIT = {"uV": float(np.float32(0.195)), "mV": 19.23, "V": 5 / 32768}
 CELLS = 5
 RIPPLE_S, RIPPLE_EVERY_S, RIPPLE_HZ = 0.06, 1.7, 180.0
+AHEAD_S = 0.005  # the brain is computed for so long at once, while the program waits for the next samples: a real one takes no time of the computer
 SEEN_UV = 30.0  # of 1 uA, at the electrode itself. The amplifier takes 6.4 mV
 
 
@@ -64,6 +65,7 @@ class SimulatedElectrodes(ElectrodeBoard):
             near = np.exp(-np.abs(np.arange(n) - (c + 0.5) * n / CELLS) / 0.8)
             self._spikes.append((wave[:, None] * near * (120 + 25 * c)).astype(np.float32))
         self._over = np.zeros((len(t), n), np.float32)  # spikes that go on into the next block
+        self._ahead = np.zeros((0, n), np.float32)  # uV [samples x electrodes] that come next
         self._white = rng.normal(0, 9, (4096, max(n, 1))).astype(np.float32)  # used again and again, from another place each time
 
     def now(self) -> int:
@@ -72,7 +74,10 @@ class SimulatedElectrodes(ElectrodeBoard):
         return max(self.pos, int((time.perf_counter() - self._t0) * self.rate * float(self.cfg["simulation"]["speed"])))
 
     def read(self) -> np.ndarray:
-        n = self.block
+        n = self.due(self.now() - self.pos)
+        while len(self._ahead) < n:
+            m, first = round(AHEAD_S * self.rate), self.pos + len(self._ahead)
+            self._ahead = np.concatenate([self._ahead, self._brain(np.arange(first, first + m) / self.rate, m)])
         wait = (self.pos + n) / self.rate / float(self.cfg["simulation"]["speed"]) - (time.perf_counter() - self._t0)
         if wait > 0:
             time.sleep(wait)
@@ -84,7 +89,8 @@ class SimulatedElectrodes(ElectrodeBoard):
             high = np.full(n, self.lines is not None and self.lines.start_high)
         out = np.zeros((n, len(self.inputs) + 1))
         if len(self._amp):
-            out[:, self._amp] = (self._brain(i / self.rate, n) + self._stimulate(n)) / BIT["uV"]
+            out[:, self._amp] = (self._ahead[:n] + self._stimulate(n)) / BIT["uV"]
+        self._ahead = self._ahead[n:]
         for k, (kind, _, number) in enumerate(self.inputs):
             if kind == "adc":
                 volts = 5.0 * (self.lines is not None and self.lines.sync_high) if number == 1 else 5.0 * high if number == 2 else 0.0

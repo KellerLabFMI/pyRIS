@@ -134,6 +134,23 @@ def test_a_recorder_on_the_imaging_computer_is_a_page_and_records_along(start, t
     assert (tmp_path / "raw" / "S1-T1_ch525.wid").exists()
 
 
+def test_electrophysiology_and_recorder_on_the_imaging_computer_record_together(start, tmp_path, monkeypatch, copied_ephys_setups):
+    from pyris.engine.auxrec import host
+    from pyris.gui.photometry.window import PhotometryWindow
+    settings = host.own_settings
+    monkeypatch.setattr(host, "own_settings", lambda *a: {**settings(*a), "save_folder": str(tmp_path / "aux"),
+                                                             "_path": str(tmp_path / "photometry" / "rig.yaml")})
+    (tmp_path / "photometry").mkdir()
+    w = start(ephys={"rig2-eeg": "imaging"}, auxrec={"rig1-wf-optostim-photometry": "imaging"})
+    eeg, aux = w.guests
+    assert w.ephys.guests == [eeg] and isinstance(aux, PhotometryWindow) and not w.page_list.locked
+    w.until(lambda: eeg.engine.listening and aux.engine.listening)
+    w.duration.setValue(1.5)
+    w._record(asked=True)
+    w.until(lambda: w.engine.state == "idle" and eeg.engine.recordings and aux.engine.recordings)
+    assert aux.engine.recordings[0]["base"] == "S1-T1" and w.problem_text() == ""
+
+
 def test_a_device_that_does_not_answer_locks_its_page_until_it_does(start, monkeypatch):
     from pyris.engine.engine import Engine
     why = ["no camera found"]

@@ -5,16 +5,21 @@ rig.yaml and its comments are not touched. Device settings take effect after a r
 from __future__ import annotations
 
 import copy
+import re
 
 from PySide6 import QtCore, QtWidgets
 
-from ..drivers import choices, drivers, fixed_settings
+from ..drivers import catalogue, choices, devices, drivers, fixed_settings
+from ..engine import newrig
 from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, save_overrides
 from . import tables, theme
 from .ephys_traces import SETTING as EPHYS_FOLDERS
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
 LIVE = "Takes effect when applied."
+NO_LASER = {"name": "", "wavelength_nm": None, "com_port": ""}  # of one laser only
+NO_CAMERA = {"serial": 0, "interface": "", "fan_speed": "", "temperature_c": ""}  # of one camera only
+_FROM_NM = re.compile(r"LED \d+( \d+)?|led\d+(-\d+)?")  # a name that is only the wavelength, with a number if another LED has it too
 
 
 def _get(cfg, path):
@@ -39,9 +44,10 @@ class _Field:
         self.path, self.label, self.kind = path, label, kind
         self.options = options or []
         self.tip, self.warning = tip, warning
+        self.new_row, self.box = kind == "light", None  # box: its cell on the page; hidden while it does not apply
         if kind in ("bool", "not"):
             w = QtWidgets.QCheckBox(label)
-        elif kind == "choice":
+        elif kind in ("choice", "light"):  # light: the LED's device, which fills the fields of that LED
             w = QtWidgets.QComboBox()
             for opt in self.options:
                 if isinstance(opt, tuple):
@@ -69,12 +75,16 @@ class _Field:
         self.widget = w
 
     def load(self, cfg):
-        v = _get(cfg, self.path)
+        self.show(_get(cfg, self.path))
+
+    def show(self, v):
         w = self.widget
         if self.kind == "bool":
             w.setChecked(bool(v))
         elif self.kind == "not":
             w.setChecked(v is False)
+        elif self.kind == "light":
+            w.setCurrentIndex(w.findData(catalogue.light(v)))
         elif self.kind == "choice":
             i = w.findData(v)
             w.setCurrentIndex(max(0, i))
@@ -93,7 +103,7 @@ class _Field:
             return w.isChecked()
         if self.kind == "not":
             return not w.isChecked()
-        if self.kind == "choice":
+        if self.kind in ("choice", "light"):
             return w.currentData()
         if self.kind in ("int", "float"):
             return w.value()
@@ -119,9 +129,12 @@ class _Field:
             lay.addWidget(self.widget)
             lay.addWidget(theme.Status("warning", self.warning))
             return box
-        if self.kind in ("bool", "not"):
-            return self.widget
-        return theme.form_field(self.label, self.widget)
+        self.box = self.widget if self.kind in ("bool", "not") else theme.form_field(self.label, self.widget)
+        return self.box
+
+    def say(self, label: str) -> None:
+        """Other words above it, for what is only known while the program runs. Of a field with a label above, once it is on its page."""
+        self.box.layout().itemAt(0).widget().setText(label)
 
 
 def default_sections(cfg):
@@ -146,7 +159,9 @@ def default_sections(cfg):
              _Field(("sensor", "fifo_frames"), "Driver buffer", "int", lo=10, hi=100000, suffix=" frames")]
     leds = []
     for j, _ in enumerate(cfg["leds"]):
-        leds += [_Field(("leds", j, "name"), f"LED {j}: name"),
+        leds += [_Field(("leds", j), f"LED {j}: light source", "light", [(d.id, d.name) for d in devices("led").values()],
+                        tip="From the devices that pyRIS knows. It fills in the fields below; the line and a file suffix of your own stay."),
+                 _Field(("leds", j, "name"), f"LED {j}: name"),
                  _Field(("leds", j, "do_line"), f"LED {j}: TTL line"),
                  _Field(("leds", j, "suffix"), f"LED {j}: file suffix when multiplexed"),
                  _Field(("leds", j, "center_nm"), f"LED {j}: centre", "float", lo=200, hi=1100, decimals=0,
@@ -155,16 +170,17 @@ def default_sections(cfg):
                         suffix=" nm"),
                  _Field(("leds", j, "driver"), f"LED {j}: current source set by the program", "choice",
                         [("", "None, set by hand")] + [(n, n.upper()) for n in drivers("led") if n != "simulated"],
-                        tip="It is put into TTL mode when the program starts.")]
-        if cfg["leds"][j].get("driver"):
-            leds += [_Field(("leds", j, "current_percent"), f"LED {j}: current", "float", lo=1, hi=100, decimals=0,
-                            suffix=" % of the limit"),
-                     _Field(("leds", j, "driver_serial"), f"LED {j}: serial number of the source (if several)")]
-    leds += [_Field(("led_limits", "max_rate_hz"), "Maximum switching rate", "float", lo=1, hi=100000, decimals=0,
+                        tip="It is put into TTL mode when the program starts."),
+                 # only with a source that the program sets
+                 _Field(("leds", j, "current_percent"), f"LED {j}: current", "float", lo=1, hi=100, decimals=0,
+                        suffix=" % of the limit"),
+                 _Field(("leds", j, "driver_serial"), f"LED {j}: serial number of the source (if several)")]
+    limits = [_Field(("led_limits", "max_rate_hz"), "Maximum switching rate", "float", lo=1, hi=100000, decimals=0,
                     suffix=" Hz"),
              _Field(("led_limits", "min_on_us"), "Shortest on time", "float", lo=0, hi=100000, decimals=0, suffix=" µs"),
              _Field(("led_limits", "min_off_us"), "Shortest off time", "float", lo=0, hi=100000, decimals=0,
                     suffix=" µs")]
+    limits[0].new_row = True
     sections = [
         ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
@@ -176,8 +192,8 @@ def default_sections(cfg):
                    tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                        "Recordings made before a change are then found only without these."),
             _Field(("ephys_folders",), EPHYS_FOLDERS,
-                   tip="Where the ePhys program saves: its save folder, and its folder for events and settings, with ; between them. Playback then "
-                       "shows EEG, LFP and patch clamp in line with the images."),
+                   tip="Where the ePhys program and the auxiliary recorder of other computers save: their save folders, and the folder of the ePhys "
+                       "program for events and settings, with ; between them. Playback then shows EEG, LFP, patch clamp and the auxiliary channels in line with the images."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             _Field(("hardware", "camera"), "Cameras", "choice", choices("camera")),
             _Field(("hardware", "board"), "Board", "choice", choices("board")),
@@ -190,12 +206,16 @@ def default_sections(cfg):
                    tip="On the auxiliary board: pyRIS leaves the laser alone, and only the Stimulation page says so."),
         ]),
         ("Cameras", ("cameras", "sensor", "board"), RESTART, cams),
-        ("LEDs", ("leds", "led_limits"), RESTART, leds),
+        ("LEDs", ("leds", "led_limits"), RESTART, leds + limits),
         ("Laser", ("laser", "board"), RESTART, [
             _Field(("laser", "name"), "Name"),
             _Field(("laser", "com_port"), "Serial port"),
             _Field(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW"),
             _Field(("laser", "min_pulse_us"), "Shortest pulse", "float", lo=1, hi=1e6, decimals=0, suffix=" µs"),
+            _Field(("laser", "shutter_open_ms"), "Shutter: opening time", "float", lo=0, hi=1000, suffix=" ms",
+              tip="Only for a laser whose TTL line moves a shutter: from the edge of the TTL until the light is full"),
+            _Field(("laser", "shutter_close_ms"), "Shutter: closing time", "float", lo=0, hi=1000, suffix=" ms",
+              tip="From the edge of the TTL until the light is gone"),
             _Field(("board", "laser_line"), "TTL line"),
         ]),
         ("Galvo", ("galvo", "board"), RESTART, [
@@ -262,12 +282,21 @@ def default_sections(cfg):
     return [s for s in sections if s[0] not in ("Laser", "Galvo") or has_opto(cfg)]
 
 
+def _check_leds(cfg):
+    """Two channels must not write into one file."""
+    suffixes = [led.get("suffix") or f"led{j}" for j, led in enumerate(cfg["leds"])]
+    for j, suffix in enumerate(suffixes):
+        if suffix in suffixes[:j]:
+            raise ValueError(f"LED {j}: the file suffix {suffix} belongs to another LED already.")
+
+
 class SettingsPage(QtWidgets.QWidget):
-    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None, check=None, before_save=None, parts=None):
+    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None, check=None, before_save=None, parts=None,
+                 on_applied=None):
         """check(cfg): raises ValueError with the reason when the settings cannot be used. before_save(old, new): False if they are not to be saved.
         parts: section -> a widget below its fields, which does something at once and is not a setting."""
         super().__init__(parent)
-        self.check, self.before_save = check, before_save
+        self.check, self.before_save, self.on_applied = check, before_save, on_applied  # on_applied(changed top-level keys)
         self.engine = engine
         self.cfg = engine.cfg
         self.on_display = on_display
@@ -304,7 +333,7 @@ class SettingsPage(QtWidgets.QWidget):
         lay.addLayout(col, 1)
 
         self.sections = sections or default_sections(self.cfg)
-        self.fields = {}
+        self.fields, self._loading = {}, True
         for name, _keys, _note, spec in self.sections:
             self.nav.addItem(name)
             page = QtWidgets.QWidget()
@@ -319,9 +348,9 @@ class SettingsPage(QtWidgets.QWidget):
                     grid.setColumnStretch(k, 1)
                 r = c = 0
                 for f in spec:
+                    if c == 1 and (f.new_row or f.kind in ("bool", "not")):
+                        r, c = r + 1, 0
                     if f.kind in ("bool", "not"):
-                        if c == 1:
-                            r, c = r + 1, 0
                         grid.addWidget(f.cell(), r, 0, 1, 2)
                         r += 1
                         continue
@@ -334,11 +363,55 @@ class SettingsPage(QtWidgets.QWidget):
                 grid.setRowStretch(r + 2, 1)
                 self.fields[name] = spec
             self.stack.addWidget(page)
+        self._link_leds()
         self.nav.currentRowChanged.connect(self._show)
         self.apply_btn.clicked.connect(self.apply)
         self.cancel_btn.clicked.connect(self.load)
         self.defaults_btn.clicked.connect(self.restore_defaults)
         self.nav.setCurrentRow(0)
+
+    # ------------------------------------------------------------------ light sources
+    def _link_leds(self):
+        """Choosing a light source fills in the fields of its LED."""
+        fields = {f.path: f for f in self.fields.get("LEDs", ()) if f.path[0] == "leds"}
+        self._leds = [{p[2] if len(p) == 3 else "light": f for p, f in fields.items() if p[1] == j}
+                      for j in range(len({p[1] for p in fields}))]
+        for of in self._leds:
+            of["light"].widget.activated.connect(lambda _i, of=of: self._light_chosen(of))
+            of["center_nm"].widget.valueChanged.connect(lambda _nm, of=of: self._light_edited(of))
+            of["driver"].widget.currentIndexChanged.connect(lambda _i, of=of: self._light_edited(of))
+            self._light_edited(of)
+        self._loading = False
+
+    def _light_chosen(self, of):
+        device, nm = devices()[of["light"].value()], max(300, int(of["center_nm"].value()))
+        entry = newrig.new_entry(device, nm if newrig.asks_wavelength(device) else None)[1]
+        newrig.tell_apart(entry, self._other_leds(of))
+        known = {catalogue.entry(d)[1]["suffix"] for d in devices("led").values()}
+        if re.sub(r"-\d+$", "", of["suffix"].value()) not in known and not _FROM_NM.fullmatch(of["suffix"].value()):
+            del entry["suffix"]  # one of the setup's own stays
+        self._loading = True
+        for key, value in {"driver": "", "driver_serial": "", **entry}.items():
+            if key in of and key != "do_line":  # the line belongs to the setup
+                of[key].show(value)
+        self._loading = False
+        self._light_edited(of)
+
+    def _light_edited(self, of):
+        for key in ("current_percent", "driver_serial"):  # only for a source that the program sets
+            of[key].box.setVisible(bool(of["driver"].value()))
+        if self._loading:
+            return
+        nm = int(of["center_nm"].value())
+        of["light"].show({"center_nm": nm, "driver": of["driver"].value()})
+        entry = {"name": f"LED {nm}", "suffix": f"led{nm}"}
+        newrig.tell_apart(entry, self._other_leds(of))
+        for key, name in entry.items():
+            if _FROM_NM.fullmatch(of[key].value()):
+                of[key].show(name)
+
+    def _other_leds(self, of) -> list[dict]:
+        return [{k: other[k].value() for k in ("name", "suffix")} for other in self._leds if other is not of]
 
     # ------------------------------------------------------------------ shutters table
     def _build_shutters(self, page):
@@ -409,6 +482,16 @@ class SettingsPage(QtWidgets.QWidget):
         self.msg.clear()
         self.load()
 
+    def show_field(self, path) -> None:
+        """Opens the section of one setting, with the setting ready to be changed."""
+        for row, (name, *_rest) in enumerate(self.sections):
+            for f in self.fields.get(name, ()):
+                if tuple(f.path) == tuple(path):
+                    self.nav.setCurrentRow(row)
+                    f.widget.setFocus()
+                    return
+        raise KeyError(path)
+
     def _wanted(self) -> dict:
         """The settings with the device settings that were applied but wait for a restart."""
         return {**self.cfg, **(self.cfg.get("_pending") or {})}
@@ -422,6 +505,7 @@ class SettingsPage(QtWidgets.QWidget):
                 self._sh_row(sh)
         else:
             fixed = fixed_settings(self.cfg)
+            self._loading = True
             for f in spec:
                 device = fixed.get(tuple(f.path))
                 lab = f.path[0] in self.cfg.get("_lab", ())
@@ -432,6 +516,7 @@ class SettingsPage(QtWidgets.QWidget):
                     f.load(cfg)
                 except (KeyError, IndexError, TypeError):
                     pass
+            self._loading = False
         self.msg.clear()
 
     def restore_defaults(self):
@@ -444,6 +529,36 @@ class SettingsPage(QtWidgets.QWidget):
         self.load(complete(d))
         self.msg.setText("Defaults shown. Apply to keep them.")
 
+    def _other_devices(self, old, new) -> list[str]:
+        """Another camera, laser or LED: what was entered for the one before is taken out of `new`, because it does not describe this one
+        (its own file in devices/ comes on top at the start). Returns what the user has to know."""
+        def before(kind):
+            running = old["hardware"][kind] == self.cfg["hardware"][kind]
+            return catalogue.in_use(self.cfg if running else {**old, "_devices": {}}, kind)
+        for kind, section in (("camera", "cameras"), ("laser", "laser")):
+            if kind not in old["hardware"] or section not in new or new["hardware"][kind] == old["hardware"][kind] \
+                    or catalogue.in_use({**new, "_devices": {}}, kind) == before(kind):
+                continue
+            if kind == "laser":
+                new["laser"].update({k: v for k, v in NO_LASER.items() if k in new["laser"]})
+                continue
+            for camera in new["cameras"]:
+                camera.update({k: v for k, v in NO_CAMERA.items() if k in camera})
+            new["sensor"]["trigger_delay_us"] = 0  # was measured with the other one
+        notes = []
+        for j, (led, other) in enumerate(zip(old.get("leds") or [], new.get("leds") or [])):
+            for i, camera in enumerate(new["cameras"] if led["suffix"] != other["suffix"] else []):
+                if camera["led"] == j and camera["suffix"] == led["suffix"] \
+                        and other["suffix"] not in [c["suffix"] for c in new["cameras"]]:
+                    camera["suffix"] = other["suffix"]
+                    notes.append(f"Files of camera {i} now end in _{other['suffix']}.")
+        if new.get("leds") != old.get("leds") or new["hardware"] != old["hardware"]:
+            known = catalogue.missing(old) + catalogue.problems(old)
+            open_ = [t for t in catalogue.missing(new) + catalogue.problems(new) if t not in known]
+            if open_:
+                notes.append(f"Still to be entered: {'; '.join(open_)}.")
+        return notes
+
     def apply(self):
         name, keys, note, spec = self._current()
         old = self._wanted()
@@ -453,7 +568,10 @@ class SettingsPage(QtWidgets.QWidget):
                 new["shutters"] = self._sh_values()
             else:
                 for f in spec:
-                    _set(new, f.path, f.value())
+                    if f.kind != "light" and not (f.box and f.box.isHidden()):
+                        _set(new, f.path, f.value())
+            if name == "LEDs":
+                _check_leds(new)
             if self.check is not None:
                 self.check(new)
         except Exception as error:
@@ -465,6 +583,8 @@ class SettingsPage(QtWidgets.QWidget):
         if name == "Laser" and hasattr(self.engine, "laser") and float(new["laser"]["max_power_mw"]) < float(self.engine.laser.status()["power_mw"]):
             self.msg.set("error", "The laser is set above this maximum now; lower its power first.")
             return
+        notes = self._other_devices(old, new)
+        keys = {**dict.fromkeys(keys), **dict.fromkeys(k for k in ("cameras", "sensor", "laser") if k in new)}
         changed = {k: new[k] for k in keys if new.get(k) != old.get(k)}
         if not changed:
             self.msg.setText("Nothing changed.")
@@ -488,8 +608,10 @@ class SettingsPage(QtWidgets.QWidget):
                 self.on_display()
             if "storage" in changed and self.on_storage:
                 self.on_storage()
+            if self.on_applied is not None:
+                self.on_applied(set(changed))
             self.msg.set("ok", "Applied and saved.")
         else:
             # device settings: saved for the next start, the running program keeps what it opened
             self.cfg.setdefault("_pending", {}).update(copy.deepcopy(changed))
-            self.msg.set("warning", f"Saved to {path.name}. Restart the program to use them.")
+            self.msg.set("warning", " ".join([f"Saved to {path.name}. Restart the program to use them.", *notes]))

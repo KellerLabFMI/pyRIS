@@ -22,6 +22,7 @@ class FakeCamera:
     """Delivers its frames at once; the disk is what takes the time."""
     frame_shape = (8, 8)
     gc_was_on = None
+    frame_time_s = None
 
     def __init__(self, n):
         self.n, self.i = n, 0
@@ -33,6 +34,9 @@ class FakeCamera:
     def stop(self): ...
 
     def close(self): ...
+
+    def cool(self):
+        return {}
 
     def backlog(self):
         return 0

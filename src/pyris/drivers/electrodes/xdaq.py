@@ -34,7 +34,7 @@ import time
 
 import numpy as np
 
-from ...engine.ephys.settings import input_of
+from ...engine.ephys.settings import at_once, input_of
 from ..counted import CountedBoard
 from ..stim_sequencer import OFF, registers
 
@@ -50,6 +50,7 @@ END_S = 0.005  # for the last command to the headstage, that ends the current
 
 class Xdaq(CountedBoard):
     driver, title = "xdaq", "XDAQ"
+    note = "Which electrodes are recorded, and under which names, is chosen on the page Channels: 1-7 is electrode 7 of the headstage at port 1."
     digital, can_measure, can_stimulate = 16, True, True
     stream = "XDAQ"
     opens_s = 300  # the maker: "can take a few minutes", if it was used last with headstages that only record
@@ -59,6 +60,7 @@ class Xdaq(CountedBoard):
         self.xdaq = None
         self._receiving = None
         self._blocks: queue.SimpleQueue = queue.SimpleQueue()  # from the thread of pyxdaq
+        self._wrong: RuntimeError | None = None  # what comes with the next read()
         self.found: dict[str, int] = {}  # port: electrodes
         self._places: dict = {}  # (port, which chip there): (its column in the data, its number for the registers)
         self._sites: list[list[tuple]] = []  # of each one that is loaded: (column of the chip, number of the chip, electrode there)
@@ -153,9 +155,11 @@ class Xdaq(CountedBoard):
     # ------------------------------------------------------------------ samples
     def start(self) -> None:
         self._blocks = blocks = queue.SimpleQueue()
+        self._wrong = None
         self._triggers_off()
         self.xdaq.flush()
-        size = self.block * self.xdaq.sample_size_in_bytes()
+        self.sends = at_once(self.cfg, self.rate)
+        size = self.sends * self.xdaq.sample_size_in_bytes()
         receiving = self.xdaq.start_receiving_samples([lambda s: blocks.put(s)], on_error=blocks.put, chunk_size=size)
         receiving.__enter__()
         self._receiving = receiving
@@ -167,6 +171,28 @@ class Xdaq(CountedBoard):
         self.begin(first=None)
 
     def read(self) -> np.ndarray:
+        wrong, self._wrong = self._wrong, None
+        if wrong is not None:
+            raise wrong
+        blocks, marks = [], []
+        n = self.due(self.now() - self._taken)
+        while n > 0:  # what the XDAQ sends at once may be less than a block
+            try:
+                blocks.append(self._next_ones())
+            except RuntimeError as error:
+                if not blocks:
+                    raise
+                self._wrong = error  # first what has come
+                break
+            marks.append((self.current, self.weak))
+            n -= len(blocks[-1])
+        if len(blocks) == 1:
+            return blocks[0]
+        if self._sites:
+            self.current, self.weak = (np.concatenate(m) for m in zip(*marks))
+        return np.concatenate(blocks)
+
+    def _next_ones(self) -> np.ndarray:
         try:
             s = self._blocks.get(timeout=NO_DATA_S + self.block / self.rate)
         except queue.Empty:

@@ -9,6 +9,7 @@ from ..device import Driver
 from . import amplifier
 from .settings import input_of
 
+CATCH_UP_S = 0.02  # at most so much is read at once by a program that is late
 SIMULATED_SCALE = {"mV": 100.0, "pA": 1000.0}  # units per V at the inputs
 
 
@@ -18,6 +19,13 @@ class EphysBoard(Driver):
     digital = 0  # number of digital inputs, up to 16. If there are any, read() gives one column more at the end: bit 0 is line 1
     source = stream = ""  # as Open Ephys calls them in the .oebin file; empty: the name of the board
     lost = 0  # samples that the board has left out since start(). They are filled with the last ones, so that the time stays right
+    rate = 0.0
+    block = 1  # so many samples are read at once. May be changed while sampling
+    sends = 0  # so many come at once from a board for which that has to be set before it starts
+
+    def due(self, waiting: int) -> int:
+        """How many samples to read now: a block, or all that wait if the program is late, so that it catches up."""
+        return max(self.block, min(int(waiting), round(CATCH_UP_S * self.rate)))
 
     def open(self) -> str:
         """Find the board, outputs low. Returns its name."""
@@ -63,6 +71,9 @@ class Outputs:
         after the start, if it is the one that samples."""
         raise NotImplementedError
 
+    def ready(self) -> None:
+        """Called again and again when nothing has to be answered at once: what was given is prepared for the next time."""
+
     def disarm(self) -> None:
         """All pulse outputs low, nothing prepared any more."""
         raise NotImplementedError
@@ -104,6 +115,9 @@ class PatchBoard(EphysBoard, Outputs):
     def hold(self, volts: float) -> None:
         """A constant command. Ends a waveform."""
         raise NotImplementedError
+
+    def prepare(self, volts: np.ndarray) -> None:
+        """Make everything ready for play() of this very array, so that it starts at once. Until then the command stays as it is. Ends a waveform."""
 
     def play(self, volts: np.ndarray, again: bool = False) -> int:
         """Start a waveform for the command, once or again and again, while sampling. Ends one that is running. The last value of it stays.
@@ -190,9 +204,12 @@ def missing(cfg: dict) -> list[str]:
     """What has to be entered before a real board may be used. Never guessed."""
     p, tells = cfg["patch"], amplifier.has_one(cfg)
     out = [] if str(p["device"]).strip() else ["the name of the board"]
+    out += [f"the input of the channel {c['name']}" for c in cfg["channels"] if not str(c.get("input") or "").strip()]
     out += [f"units per volt of the channel {c['name']}" for c in cfg["channels"]
             if c.get("per_volt") is None and not (tells and c["name"] in (p["vm"], p["im"]))]
     out += [f"units per volt of the command ({k})" for k in ("pa_per_v", "mv_per_v") if cfg["command"][k] is None and not tells]
     if not cfg["command"]["output"]:
         out.append("the output for the command")
+    if tells and not all(str(cfg["amplifier"][k]).strip() for k in ("primary", "secondary")):
+        out.append("the inputs that get the two outputs of the amplifier")
     return out

@@ -43,16 +43,31 @@ drive of the save folder, and below it the MB/s that all programs together write
 - Both close by themselves after 2 s if all is well, and stay open if a step failed.
 - The iris of the logo opens at the start and closes at the end, for about a second. A click skips it.
 
-## Profiles
+## Users, profiles and themes
 
-A profile holds all settings: imaging, channels, folders, colours, devices, optics, experimenter, order of the pages, and detached windows. It is one file in
-`profiles/` of the setup.
+Choose the user first, then the setup. That opens the profile this user has on this setup.
 
-- At every start the program asks which profile to open. `uv run pyris --profile NAME` skips the question.
-- The profile button in the top bar updates the profile, saves the present settings under a new name, or changes to another profile. The
-  devices are then opened again.
-- Closing asks when settings were changed.
-- Mouse ID, notes and the stimulation plan are never part of a profile.
+| Belongs to | What |
+|---|---|
+| the user, on every setup | the theme |
+| the user on one setup (the profile) | everything else: imaging, channels, folders, colours, devices, optics, order of the pages, detached windows |
+| the animal or experiment, in no profile | mouse ID, notes, stimulation plan |
+
+- **New user:** enter a name and choose a theme: Graphite (default, the look of the lab), Carbon or Chalk.
+- **A user who is new to a setup** starts there with the settings of the setup. Only the theme comes along.
+- **Several profiles on one setup,** for different uses: *New profile* in the start window, or *Save as new profile* with the profile
+  button in the top bar. The first one is called Standard.
+- **The profile button** also updates the profile, changes to another profile or user, and changes the theme. The window is then opened
+  again, with the devices.
+- **Closing** asks when settings were changed.
+- `uv run pyris --rig SETUP --profile USER` (or `USER/PROFILE`) skips the questions.
+- Profiles from before there were users are carried over at the first start. Each one became a user of that name; "Anna opto" became
+  the profile *opto* of Anna if there is an Anna. The old files in `rigs/<setup>/profiles/` stay as they are.
+
+**On the NAS:** profiles are saved on this computer and copied to the NAS, so a user finds them on every PC. pyRIS opens without the NAS too,
+and copies them later. If a profile was changed on two PCs meanwhile, the one saved last is used; the other one is kept in
+`users/.replaced`, and the start window says so. The folder on the NAS is still a dummy
+([how to enter the real one](setups-and-devices.md#private-settings)).
 
 ## Images and contrast
 
@@ -79,6 +94,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
   - Widefield: cameras and LEDs run for the live view. Untick *Live view during recording* too, and they stay off.
   - Two-photon: the scanner runs, because its shutter line is the start trigger. Laser and PMTs are as you set them.
   - *Recordings* lists it as "No images".
+  - If the [ePhys starts the recordings](ephys.md#who-starts-a-recording), the button says *Record EEG only*: the imaging does nothing then, and *Live* can go on.
 
 ## Recording
 
@@ -92,8 +108,11 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - **Recordings page:** today's recordings with their status.
 - **Playback page:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
   every pixel divided by its median over the recording (baseline 1). Settings, Display can open it whenever a recording has ended (off by
-  default). EEG, LFP and patch clamp of the same recording can be shown below the traces or over them: [In line with the
-  images](ephys.md#in-line-with-the-images).
+  default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers,
+  the channels of the auxiliary recorder, digital inputs, events, spikes and stimulation. See [In line with the
+  images](ephys.md#in-line-with-the-images). *Files of this recording* lists every file with this stack ID, and what it is.
+- **Playback without images:** a recording of ePhys or auxiliary channels alone is in the list too, with what it has under *Channels*. Its signals
+  then stand under each other on the whole page. One with stimulation alone is in the list until pyRIS is closed, afterwards use *Open file* with any of its files.
 
 ![Recordings](screenshots/recordings.png)
 ![Playback with regions and traces](screenshots/playback.png)

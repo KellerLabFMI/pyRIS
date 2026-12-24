@@ -260,6 +260,7 @@ def test_dragging_a_limit_switches_auto_contrast_off_while_frames_come(window):
         return p.hist_view.mapFromScene(p.hist.vb.mapViewToScene(QtCore.QPointF(counts, 0.5)))
     start, end = at(drawn[1]), at(50000)
     QtTest.QTest.mouseMove(port, start)
+    lower = p.levels()[0]  # if the first move begins the drag already
     QtTest.QTest.mousePress(port, left, pos=start)
     for k in range(1, 11):
         QtTest.QTest.mouseMove(port, start + (end - start) * k / 10)
@@ -363,3 +364,26 @@ def test_the_compressed_copy_is_only_mentioned_when_it_is_on(window):
     st["online_compression"] = False
     w._storage_settings_changed()
     assert w.compression_note.isHidden()
+
+
+def test_light_has_the_colour_of_its_wavelength(window):
+    from PySide6 import QtWidgets
+
+    from pyris.engine.optics import wavelength_color
+    w = window
+    w.cfg["leds"][0]["center_nm"], w.cfg["leds"][1]["center_nm"] = 595, 0
+    w._update_timing()
+
+    def colors():
+        return {i.brush().color().name().upper() for i in w.diag.getPlotItem().items if isinstance(i, QtWidgets.QGraphicsRectItem)}
+    from pyris.gui import theme
+    assert colors() == {wavelength_color(595), theme.current().text2.upper()}  # not known: grey
+    w.cfg["leds"][1]["center_nm"] = 470
+    w.nav.setCurrentRow(w.PAGES.index("Optics"))
+    w.pump()
+    explorer = w.optics.explorer
+    for key in ("led:0", "dye:GCaMP6s / 6f (Ca-bound)"):
+        explorer.show_key(key)
+    shown = {name: color for name, _, color in explorer._visible}
+    assert shown["GCaMP6s / 6f (Ca-bound) em"] == wavelength_color(515) and shown["GCaMP6s / 6f (Ca-bound) ex"] == wavelength_color(497)
+    assert shown["LED 470 at the sample"] == wavelength_color(470)

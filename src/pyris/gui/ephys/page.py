@@ -106,6 +106,7 @@ class EphysPage(QtWidgets.QWidget):
         super().__init__()
         self.win = win
         self.names: list[str] = []  # of the setups that are open here
+        self.guests: list[EphysWindow] = []  # their windows
         self.refused: dict[str, str] = {}  # and of those that could not be opened, why
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -113,7 +114,7 @@ class EphysPage(QtWidgets.QWidget):
         lay.addWidget(self.stack)
         self.boards = None  # made when it is looked at
         self._open()
-        for g in win.guests:
+        for g in self.guests:
             self.stack.addWidget(g)
 
     def showEvent(self, ev) -> None:
@@ -149,12 +150,19 @@ class EphysPage(QtWidgets.QWidget):
             guest = EphysWindow(engine, win)
             guest.host_state = StatusDot("idle", "")
             win.guest_states.addWidget(guest.host_state)
+            self.guests.append(guest)
             win.guests.append(guest)
-        if win.guests and hasattr(win.engine, "other_needs"):  # the space for both is looked for before a recording starts
+        if self.guests and hasattr(win.engine, "other_needs"):  # the space for both is looked for before a recording starts
             before = win.engine.other_needs
-            win.engine.other_needs = lambda: [*before(), *(n for g in win.guests for n in g.engine.needs(win.planned_s()))]
-        for g in win.guests:
+            win.engine.other_needs = lambda: [*before(), *self._needs()]
+        for g in self.guests:
             g.as_page(self)
+
+    def _needs(self) -> list[tuple]:
+        """The program around this page is about to record: what the boards will write meanwhile, and into the folders that are entered now."""
+        for g in self.guests:
+            g.engine.use_folder()
+        return [n for g in self.guests for n in g.engine.needs(self.win.planned_s())]
 
     def show_guest(self, i: int) -> None:
         self.stack.setCurrentIndex(i)
@@ -169,7 +177,7 @@ class EphysPage(QtWidgets.QWidget):
     def stim_page(self, views: dict | None = None) -> StimPage:
         """The page Stim of the window: with the modules that come from the boards of this page."""
         engine, views, panels = self.win.engine, dict(views or {}), []
-        others = [g for g in self.win.guests if g.engine.stim.keys()]
+        others = [g for g in self.guests if g.engine.stim.keys()]
         if not others:
             return StimPage(engine, views)
         for g in others:
@@ -197,11 +205,11 @@ def tabs_of(window, page: EphysPage) -> QtWidgets.QWidget:
     lay = QtWidgets.QHBoxLayout(w)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(SIZE["gap"])
-    if len(page.win.guests) > 1:
+    if len(page.guests) > 1:
         which = QtWidgets.QComboBox()
         which.setAccessibleName("Setup")
         which.addItems(page.names)
-        at = page.win.guests.index(window)
+        at = page.guests.index(window)
         which.setCurrentIndex(at)
         which.activated.connect(lambda i: (page.show_guest(i), which.setCurrentIndex(at)))
         lay.addWidget(which)

@@ -7,7 +7,7 @@ Like every page it can be [detached](window.md) into a window of its own.
 
 | Module | What pyRIS gives | Offered |
 |---|---|---|
-| Opto | pulses for the laser; on the imaging computer also targets, power and a sequence | on setups with an opto laser (`hardware.opto`) |
+| Opto | pulses for the laser; on the imaging computer also targets, power and a sequence | on setups with an opto laser (`hardware.opto`), also rig8-fiber |
 | [Photoconversion](#photoconversion) | violet light at fixed times, or at running onset, visual onset or mismatch; two mirrors, if the setup has them | on setups that name it in `stim_lines`: rig4, rig2-wf-1c, rig1-wf-optostim |
 | ECT | one trigger for the shock generator, and a relay that disconnects the EEG from 200 ms before to 200 ms after | everywhere |
 | TMS | one trigger per pulse, in bursts and trains | everywhere |
@@ -61,8 +61,36 @@ two-photon setups, and with a camera that runs at its own rate, use the auxiliar
 Patch clamp is not armed either: *Run protocol* starts it, at once or with the next recording. Beside it is the panel of the
 [micromanipulator](ephys.md#micromanipulator).
 
-Opto on the imaging computer is not armed. It follows its own plan: see [Widefield](widefield.md#opto-stimulation) and
-[Two-photon](two-photon.md#opto-stimulation).
+Opto on the imaging computer is not armed. It follows its own plan: see [Widefield](widefield.md#opto-stimulation),
+[Two-photon](two-photon.md#opto-stimulation) and, with protocols for single fibers, [Fiber photometry](fiber.md#protocols).
+
+## Steps and delays
+
+The bar *Timing* at the bottom of the page says how exactly the module that is shown is timed. Two numbers are kept apart: the **step**, on which each pulse begins and
+ends, and the **delay** before the first pulse.
+
+| Line on | Step | Delay after the start trigger |
+|---|---|---|
+| Auxiliary computer | 10 µs; 0.1 ms can be chosen for a board that cannot | less than one step: the trigger starts the board itself |
+| Imaging computer, widefield and fiber photometry | 10 µs, one sample of its board | none: the pulses are played with the triggers of the cameras |
+| Imaging computer, two-photon (opto) | 42 µs at 12 kHz, one line of the scanner | none: counted in lines of the scanner |
+
+These are the values by design. They have not been measured on a board.
+
+- **Requirements:** *Requirements and limits…* lists what the step needs. pyRIS asks the connected board and marks each point as met, not met, or to be checked by you.
+  The list also opens before a shorter step is used.
+- **What the board cannot do is refused when you arm,** with the reason. For steps of 10 µs on digital lines it needs a clock for them, as NI X Series boards (63xx) have.
+  M Series boards (62xx) have none; their analog outputs can be used in place of it.
+- **Pulse width:** a width that is not a whole number of steps is refused, and the two nearest are named. The times between pulses may be anything: each pulse
+  begins on the nearest step.
+- **Long patterns:** up to 4 h. The board has the next 20 s in its memory, and pyRIS adds to it while it plays. If the computer ever stops for longer, the board stops between two pulses, all lines
+  go low, and an error says so. Nothing is played twice or moved.
+- **After an event** (light at running onset, visual onset or mismatch): up to about 0.1 s, whatever the step, because the program finds the event in the inputs.
+- **To see such steps in the recording** the auxiliary recorder needs as many samples per second, 100,000 for 10 µs. The tip *What to know at the limit* works out for your board and
+  channels what that means: the fastest possible rate, the time between two inputs, crosstalk, and the size of the file. The same tip is in Settings, *Board*, for rates above 10,000 Hz. The pulses do not
+  need it.
+
+![What steps of 10 µs need](screenshots/stim_timing.png)
 
 ## Photoconversion
 
@@ -81,7 +109,8 @@ LabVIEW programs for photoconversion. The presets are those of
 
 - **Number of stimuli** counts for one recording. With events it is the most that are given.
 - **Time between stimuli** is the shortest time from one to the next with events. An event within it gets no light.
-- **Running signal:** centimetres for one volt, from the calibration of the ball. Without it light at events is refused.
+- **Running signal:** centimetres for one volt. At 0 it is taken from the VR controller on this computer, if its [ball is calibrated](auxiliary-and-vr.md), for the gain it has when you
+  arm. Without a calibration, light at events is refused until you enter the number.
 - **Mirrors:** with a line for X and Y the light goes to two places in turn, 60 times per second. Enter the volts of both places. Between the stimuli the
   laser is off and the mirrors are at 0 V.
 - **Alone:** while it waits for events no other module can be armed on that board. At fixed times it can be combined.
@@ -128,7 +157,8 @@ Sound that follows the running of the mouse is not part of this.
 | Inter burst frequency | bursts (or single pulses) per second in a train |
 | Train on, train off, number of trains | how long a train lasts, the pause after it, and how many there are |
 
-Settings that do not fit each other are refused, not changed. An example is a burst that is longer than the time to the next one.
+Settings that do not fit each other are refused, not changed. An example is a burst that is longer than the time to the next one. So is a pulse width between two
+[steps](#steps-and-delays) of the board.
 
 ## Your own module
 

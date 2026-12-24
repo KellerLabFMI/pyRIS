@@ -11,5 +11,5 @@ from ..ephys.host import own_settings, why_not  # noqa: F401, the same rules for
 
 def open_engine(host, rig, simulate: bool, profile: str = ""):
     """The engine of this auxiliary recorder, for the profile of the same name as in the program around it."""
-    from .engine import AuxRecEngine
-    return AuxRecEngine(own_settings(rig, simulate, profile), host)
+    from ... import rigs
+    return rigs.load_class(rig.engine)(own_settings(rig, simulate, profile), host)

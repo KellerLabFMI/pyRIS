@@ -7,6 +7,7 @@ import time
 
 import numpy as np
 import pytest
+from test_recorded import found_of
 
 from pyris import rigs
 from pyris.engine.config import load_config
@@ -33,6 +34,7 @@ def make(tmp_path, monkeypatch):
         cfg = copy.deepcopy(cfg or ELECTRODES)
         cfg.update(save_folder=str(tmp_path / "raw"), records_folder=str(tmp_path / "records"), test_stack_id_folder=str(tmp_path / "ids"),
                    min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"), _simulate=True)
+        cfg["hardware"]["lines"] = "simulated"
         cfg["simulation"].update(first_s=1.0, high_s=3.0, period_s=50.0)
         cfg["recorder"].update(pre_s=0.5, post_s=0.25)
         for k, v in changes.items():
@@ -54,7 +56,8 @@ def make(tmp_path, monkeypatch):
     (lambda c: c.update(reference="ADC1"), "ADC1 is not one of the electrodes"),
     (lambda c: c["trigger"].update(channel=""), "not entered where the start trigger comes in"),
     (lambda c: c["lines"].update(sync="PFI3"), "PFI3 is not a line"),
-    (lambda c: c["lines"].update(sync="Dev1/port0/line1", start_in="dev1/port0/line1"), "same line"),
+    (lambda c: c["lines"].update(sync="Dev1/port0/line1"), "no NI board is chosen"),
+    (lambda c: (c["hardware"].update(lines="ni"), c["lines"].update(sync="Dev1/port0/line1", start_in="dev1/port0/line1")), "same line"),
     (lambda c: c["electrodes"].update(high_hz=50.0), "upper end of the band"),
     (lambda c: c["sync"].update(longest_s=0.1), "longest time of the sync pulse"),
 ])
@@ -102,6 +105,7 @@ def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
     assert found == [os.path.join(*p.split("/")) for p in (
         "raw/S1-T1_DIs.npy", "raw/S1-T1_DIt.npy", "raw/S1-T1_EEG.dat", "raw/S1-T1_EEG.npy", "raw/S1-T1_EEG.oebin", "records/0/S1-T1_EEG_ephys.json",
         "records/0/S1-T1_EEG_events.csv")]
+    assert [s.kind for s in found_of("S1-T1", tmp_path / "raw", tmp_path / "records").sources] == ["EEG"]
     r = oefile.read(tmp_path / "raw" / "S1-T1_EEG")
     assert [c["channel_name"] for c in r["channels"]] == [f"CH{k}" for k in range(1, 33)] + [f"ADC{k}" for k in range(1, 9)]
     assert [c["units"] for c in r["channels"]] == ["uV"] * 32 + ["V"] * 8 and r["rate"] == 30000

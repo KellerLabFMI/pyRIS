@@ -34,7 +34,8 @@ DEFAULTS: dict = {
     # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
     "ephys": {},
     "auxrec": {},  # the same for the setup of the auxiliary recorder: {rig4-aux: aux}. See streams.py
-    "ephys_folders": "",  # where the recordings of the ePhys program are, for Playback; several with ; between them
+    "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
+    "ephys_folders": "",  # for Playback: where the ePhys program and the auxiliary recorder of other computers save, with ; between the folders
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
@@ -52,6 +53,7 @@ DEFAULTS: dict = {
     },
     # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
     # 'led' is the index of the LED that excites the fluorophore this camera records.
+    # 'fan_speed', 'temperature_c': cooling, set on the Devices page as far as the camera has it; empty: left as it is.
     # 'installed': False = this rig does not have the camera; the others keep their numbers.
     "cameras": [
         {"suffix": "ch525", "serial": 0, "interface": "Camera Link ME4", "led": 0, "installed": True},
@@ -138,6 +140,9 @@ DEFAULTS: dict = {
         "com_port": "",
         "max_power_mw": 50.0,
         "min_pulse_us": 20,
+        "switched_by": "modulation",  # what its TTL line does: modulation | shutter (in the beam, see engine/laser.py)
+        "shutter_open_ms": 0.0,  # from the edge of the TTL until the light is full; 0: not measured
+        "shutter_close_ms": 0.0,  # until it is gone
     },
     "acquisition": {
         # separate: one channel per camera | single: one camera + one LED |
@@ -188,7 +193,9 @@ DEFAULTS: dict = {
         "live_during_recording": True,  # update the images while recording (display copies only)
         "playback_after_recording": False,  # show the new recording on the Playback page when it has ended
         "stim_trace": True,  # the stimulation in line with the traces (gui/stim_trace.py)
-        "ephys_traces": {},  # Playback: which of them are shown, and where (gui/ephys_traces.py)
+        "event_trace": True,  # Playback: digital inputs, events and spikes in line with the traces
+        "signals_keep_percent": 1,  # Playback: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
+        "ephys_traces": {},  # Playback: which signals are shown, and where (gui/ephys_traces.py)
         "page_names": False,  # page list on the left: names next to the icons, or icons only
         "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
@@ -229,6 +236,20 @@ def camera_timed(cfg: dict) -> bool:
     return by == "camera"
 
 
+def stands_in(cfg: dict) -> bool:
+    """A setup from the start window that runs simulated: a line that nobody has entered yet is taken as if it were there. Only while the
+    program runs, never in the settings, so that it cannot get into a rig file or a profile and from there to real hardware."""
+    return bool(cfg.get("_simulate")) and bool((cfg.get("rig") or {}).get("made_in_pyris"))
+
+
+def exposure_inputs(cfg: dict) -> list[str]:
+    """Counter input terminal of each camera's exposure output ('' = not wired)."""
+    ins = list(cfg["board"].get("camera_exposure_in") or [])
+    if stands_in(cfg) and camera_timed(cfg):
+        ins = [ins[i] if i < len(ins) and ins[i] else "a simulated input" for i in range(len(cfg["cameras"]))]
+    return [str(ins[i]).strip() if i < len(ins) and ins[i] else "" for i in range(len(cfg["cameras"]))]
+
+
 def has_opto(cfg: dict) -> bool:
     """Laser and galvos are on this rig, whoever controls them."""
     return bool(cfg["hardware"].get("opto", True))
@@ -267,13 +288,19 @@ def defaults(engine: str) -> dict:
     if engine == "electrodes":
         from .ephys.settings import ELECTRODES
         return ELECTRODES
+    if engine == "fiber":
+        from .fiber.settings import FIBER
+        return FIBER
+    if engine == "photometry":
+        from .photometry.settings import PHOTOMETRY
+        return PHOTOMETRY
     return DEFAULTS
 
 
 def complete(cfg: dict) -> dict:
     """Entries of the camera list replace the defaults as a whole: add what an older file does not say."""
     for c in cfg.get("cameras", []):  # a two-photon setup has none
-        for key, value in {"installed": True, "serial": 0, "interface": ""}.items():
+        for key, value in {"installed": True, "serial": 0, "interface": "", "fan_speed": "", "temperature_c": ""}.items():
             c.setdefault(key, value)
     for led in cfg.get("leds", []):
         for key, value in {"driver": "", "driver_serial": "", "current_percent": 80}.items():
@@ -341,12 +368,20 @@ def read_rig(path: Path) -> dict:
     for p in (whole_setup(path), path):
         if p is not None:
             data = _merge(_merge(data, read_yaml(p)), read_yaml(private_file(p)))
-    cfg = _merge(defaults((data.get("rig") or {}).get("engine", "widefield")), data)
+    rig = data.get("rig") or {}
+    base = defaults(rig.get("engine", "widefield"))
+    if rig.get("made_in_pyris"):  # newrig.py: a line that nobody has entered is empty, also one that a later version of the program adds
+        from ..drivers.catalogue import blank
+        base = complete(copy.deepcopy(base))
+        blank(base)
+    cfg = _merge(base, data)
     if path.name == "rig.yaml":
         if "optics_file" not in data:
             cfg["optics_file"] = _short(path.with_name("optics.yaml"))
         if "calibration" in cfg and "file" not in (data.get("calibration") or {}):
             cfg["calibration"]["file"] = _short(path.with_name("galvo_calibration.yaml"))
+        if "calibration_file" in cfg.get("ball", {}) and "calibration_file" not in (data.get("ball") or {}):
+            cfg["ball"]["calibration_file"] = _short(path.with_name("ball_calibration.yaml"))
     return cfg
 
 
@@ -363,23 +398,25 @@ def rig_name(cfg: dict) -> str:
     return p.parent.name if p.name == "rig.yaml" else ""
 
 
-def load_config(path: str | Path | None = None) -> dict:
+def load_config(path: str | Path | None = None, session: bool = True) -> dict:
+    """The settings of a setup. session: with those that were used last without a profile."""
     path = Path(path) if path else DEFAULT_CONFIG_PATH
     cfg = read_rig(path)
     overrides = path.with_name("settings.yaml")  # written by the Settings page
     if overrides.exists():
         with open(overrides, "r", encoding="utf-8") as f:
             cfg = _merge(cfg, yaml.safe_load(f) or {})
-    session = path.with_name("session.yaml")  # last values used in the app (written on close)
-    if session.exists():
-        with open(session, "r", encoding="utf-8") as f:
+    last = path.with_name("session.yaml")  # last values used in the app (written on close)
+    if session and last.exists():
+        with open(last, "r", encoding="utf-8") as f:
             cfg = _merge(cfg, yaml.safe_load(f) or {})
     cfg["_path"] = str(path)
     return complete(apply_lab(cfg, path))
 
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
-                "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop")
+                "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop",
+                "fiber", "photometry")
 
 
 SESSION_KEYS += ("save_folders",)  # of the sources with a folder of their own, see files.raw_folder
