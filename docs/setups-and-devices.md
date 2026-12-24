@@ -114,7 +114,8 @@ In each file, `what` says in one sentence what the device is for, and `tried: tr
 **In the start window:** press New setup beside the list of setups.
 
 1. Choose what it does (widefield, two-photon, ...), a short name and a title.
-2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open.
+2. Choose its devices from those that pyRIS supports. What you do not know yet can stay open. For an LED that is not in the list, take LED of
+   another wavelength and enter it.
 3. Enter the lines and ports that you know. Look on this computer lists its NI boards and COM ports; it opens and switches nothing.
 4. Save. The setup is in the list at once, with simulated devices.
 
