@@ -176,7 +176,7 @@ def measure_files():
         while not done():
             errors = player.take_errors()
             assert not errors and time.perf_counter() < end, errors or "Playback does not answer"
-            time.sleep(0.0005)
+            time.sleep(0)  # let its threads work; a real sleep here lasts about as long as a frame takes, and would be what is measured
 
     def show(n):
         for i in range(n):
@@ -185,12 +185,14 @@ def measure_files():
     try:
         player.open(str(path))
         until(player.take_frames)
-        out["Playback, 20 frames, ms"] = _shortest(lambda: show(20), 3) * 1000
-        began = time.perf_counter()
-        roi = Region("a", "circle", 300, 300, radius=20)
-        player.set_regions([roi])
-        until(lambda: (t := player.trace(0, roi)) and t.complete)
-        out["Playback, trace of a ROI, ms"] = (time.perf_counter() - began) * 1000
+        out["Playback, 20 frames, ms"] = _shortest(lambda: show(20), 10) * 1000
+        rois = iter([Region(name, "circle", x, 300, radius=20) for name, x in zip("abcde", range(200, 700, 100))])
+
+        def trace():
+            roi = next(rois)  # a new one each time, because a trace is calculated once
+            player.set_regions([roi])
+            until(lambda: (t := player.trace(0, roi)) and t.complete)
+        out["Playback, trace of a ROI, ms"] = _shortest(trace, 5) * 1000
     finally:
         player.shutdown()
     return out
