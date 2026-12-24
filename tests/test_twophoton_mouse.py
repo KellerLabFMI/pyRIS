@@ -262,7 +262,9 @@ def test_window_compares_and_lays_the_reference_over(start, app):
         w.overlay_btn.setChecked(True)
         colors = [p.color for p in w.panels]
         w.find.over.click()
-        assert all(p._over is not None and p.color == "green" for p in w.panels) and not w.overlay_btn.isEnabled()
+        assert all(p._over is not None for p in w.panels) and not w.overlay_btn.isEnabled()
+        assert [p.color for p in w.panels] == colors == ["green", "red"]  # every channel keeps its own; the reference has the opposite one
+        assert [tuple(p._over.getColorMap().map(1.0)[:3]) for p in w.panels] == [(255, 0, 255), (0, 255, 255)]
         assert w.panels[1]._shown_in is w.panels[1].vb
         shown = w.panels[0]._over.image
         w.locations.table.selectRow(1)

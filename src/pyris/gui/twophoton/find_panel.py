@@ -50,18 +50,21 @@ class Overlay(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
         self.setFixedHeight(self.HEIGHT)
-        self.setToolTip("Left: the reference image. Right: the reference in magenta and the live image in green. Where they "
-                        "agree it is white.")
+        self.setToolTip("Left: the reference image. Right: the live image in the colour of its channel and the reference in the opposite "
+                        "colour. Where they agree it is white.")
         self.images, self.high = None, 1.0  # height / width
         self.flip = (False, False)
 
-    def show_pair(self, reference, ref_roi, live, live_roi, full, first_line=0):
-        """first_line: the field begins there, below the flyback."""
-        r = field_part(reference, ref_roi, full)
-        g = field_part(live, live_roi, full) if live is not None else np.zeros_like(r)
+    def show_pair(self, reference, ref_roi, live, live_roi, full, color, first_line=0):
+        """color: of the channel. first_line: the field begins there, below the flyback."""
+        r = field_part(reference, ref_roi, full)[first_line // 2:]
+        both = np.zeros((*r.shape, 3), np.float32)
+        for image, name in zip((live, reference), theme.over_colors(color)):
+            if image is not None:
+                part = r if image is reference else field_part(live, live_roi, full)[first_line // 2:]
+                both += part[..., None] * (np.array(theme.rgb(name), np.float32) / 255)
         self.images = []
-        for layers in ([r, r, r], [r, g, r]):
-            a = np.ascontiguousarray(np.dstack(layers)[first_line // 2:])
+        for a in (np.dstack([r, r, r]), np.clip(both, 0, 255).astype(np.uint8)):
             self.images.append(QtGui.QImage(a.data, a.shape[1], a.shape[0], 3 * a.shape[1], QtGui.QImage.Format.Format_RGB888).copy())
         self.high = 1 - first_line / full[1]  # the field with the flyback is a square
         self.update()
@@ -96,8 +99,8 @@ class FindPanel(theme.Panel):
         self.over = QtWidgets.QPushButton("Lay over live image")
         self.over.setCheckable(True)
         self.over.setIcon(theme.own_icon("overlay"))
-        self.over.setToolTip("Show the reference in magenta over the large live images, which are green meanwhile. Where they agree it is "
-                             "white. Display only.")
+        self.over.setToolTip("Show the reference over the large live images, in the colour opposite to that of the channel: magenta over "
+                             "green, cyan over red. Where they agree it is white. Display only.")
         self.over.toggled.connect(self.lay_over)
         v.addWidget(self.over)
         self.range = QtWidgets.QSpinBox()
@@ -222,4 +225,4 @@ class FindPanel(theme.Panel):
                 live, roi = p.live or (None, None)
                 self.overlay.flip = flip
                 self.overlay.show_pair(stack[min(e.layer, len(stack) - 1)], ref["roi"], live, roi, (e.sensor.width, e.sensor.height),
-                                       int(e.cfg["scan"]["flyback_lines"]))
+                                       theme.channel_color(e.cfg, p.channel), int(e.cfg["scan"]["flyback_lines"]))

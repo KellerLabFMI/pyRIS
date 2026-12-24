@@ -882,8 +882,9 @@ after Go to* the comparison starts by itself on arrival; not if the way ended el
   *Calibrate*, so it does not matter which way an axis counts. The turn of the tissue is shown and never corrected.
 - *Saved locations stay* when one of them is checked. They move with a measurement only while they are held back, after the mouse was mounted again. If a
   check shows that the mouse has slipped: *Move there*, then *Here it is* moves all of them.
-- *Preview*: the panel shows the reference alone and with the live image over it. *Lay over live image* does the same in the large images: reference magenta,
-  live green, white where they agree; the channels are side by side meanwhile. It works while the stage is moved by hand. Display only.
+- *Preview*: the panel shows the reference alone and with the live image over it. *Lay over live image* does the same in the large images. Every
+  channel keeps its colour and the reference gets the opposite one (magenta over green, cyan over red), so that it is white where they agree; for grey, magma and
+  pale or dark colours it is magenta over green. The channels are side by side meanwhile. It works while the stage is moved by hand. Display only.
 
 **Places of a mouse** (`engine/mousefolder.py`, `mouse.py`, `irislist.py`, `gui/twophoton/mouse_panel.py`). Origin, saved locations, drawn ROIs and
 reference images belong to the mouse, not to the setup. With a mouse ID in the *Mouse* field of the Acquire page they come from the folder of

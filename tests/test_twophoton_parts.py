@@ -508,3 +508,11 @@ def test_optics_file_of_a_two_photon_setup(cfg, tmp_path):
     optics["microscopes"][0]["name"] = optics["current"] = "Rig 2"
     om.save_optics(cfg, optics)
     assert om.load_optics(cfg) == optics
+
+
+def test_reference_has_the_colour_that_gives_white_with_the_channel():
+    from pyris.gui import theme
+    assert theme.over_colors("green") == ("green", "magenta") and theme.over_colors("red") == ("red", "cyan")
+    assert theme.over_colors("blue") == ("blue", "yellow") and theme.over_colors("#ff8800") == ("#ff8800", "#0077ff")
+    for name in ("grey", "magma", "#ffffff", "#202020"):
+        assert theme.over_colors(name) == ("green", "magenta")
