@@ -134,8 +134,13 @@ class FiberWindow(MainWindow):
         """There is one camera and one light: here is the laser instead."""
         self.laser_panel = LaserPanel(self.engine)
         self.laser_panel.problem.connect(self._problem)
+        self.laser_panel.choice_wanted.connect(self._choose_laser)
         self.left.addWidget(self.laser_panel)
         self.laser_panel.setVisible(self.engine.has_opto)
+
+    def _choose_laser(self):
+        self.nav.setCurrentRow(self.PAGES.index("Settings"))
+        self.settings.show_field(("hardware", "laser"))
 
     def _build_roi(self):
         super()._build_roi()
@@ -235,7 +240,7 @@ class FiberWindow(MainWindow):
             self.pulse_text.setText("")
         else:
             wrong = stimulation.problems(sched, self.cfg)
-            self.pulse_text.setText(wrong[0] if wrong else stimulation.budget(sched, self.cfg["fiber"]))
+            self.pulse_text.setText(wrong[0] if wrong else stimulation.budget(sched, self.cfg))
         self.pulse_text.setVisible(bool(self.pulse_text.text()))
         self.timing_text.setVisible(self.pulse_text.isHidden())  # one line, so that the column stays in view
 

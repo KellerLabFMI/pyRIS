@@ -14,6 +14,7 @@ from . import tables, theme
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
 LIVE = "Takes effect when applied."
+NO_LASER = {"name": "", "wavelength_nm": None, "com_port": ""}  # of one laser only
 
 
 def _get(cfg, path):
@@ -406,6 +407,16 @@ class SettingsPage(QtWidgets.QWidget):
         self.msg.clear()
         self.load()
 
+    def show_field(self, path) -> None:
+        """Opens the section of one setting, with the setting ready to be changed."""
+        for row, (name, *_rest) in enumerate(self.sections):
+            for f in self.fields.get(name, ()):
+                if tuple(f.path) == tuple(path):
+                    self.nav.setCurrentRow(row)
+                    f.widget.setFocus()
+                    return
+        raise KeyError(path)
+
     def _wanted(self) -> dict:
         """The settings with the device settings that were applied but wait for a restart."""
         return {**self.cfg, **(self.cfg.get("_pending") or {})}
@@ -463,6 +474,9 @@ class SettingsPage(QtWidgets.QWidget):
             self.msg.set("error", "The laser is set above this maximum now; lower its power first.")
             return
         changed = {k: new[k] for k in keys if new.get(k) != old.get(k)}
+        if "laser" in new and new["hardware"].get("laser") != old["hardware"].get("laser"):
+            # what was entered for the laser before does not describe this one; its own file in devices/ comes on top at the start
+            changed["laser"] = {**new["laser"], **{k: v for k, v in NO_LASER.items() if k in new["laser"]}}
         if not changed:
             self.msg.setText("Nothing changed.")
             return
