@@ -610,7 +610,7 @@ after a restart because devices are opened at start.
 
 ## Speed (tools/performance.py)
 
-- Compares two versions on one computer, in turns, with simulated devices: opening the windows, live images, Find reference, writing files,
+- Compares two versions on one computer, in turns, with simulated devices: the start of the program (logo, choice of user, window), opening the windows, live images, Find reference, writing files,
   Playback, and memory. Times of different computers cannot be compared, only the versions that were measured in one run.
 - A time is the shortest of three rounds. Much slower means by over a quarter and by over 0.15 s, 1 ms or 25 MB; it is measured six
   more times before it is reported.
