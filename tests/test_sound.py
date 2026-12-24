@@ -30,7 +30,7 @@ def test_the_list_in_turn_and_shuffled():
     e, f = M.edges({**SET, "repeats": 2}, 1e4), M.forms({**SET, "repeats": 2, "level_db": 70})
     assert e["trigger"][0].tolist() == [10000 + 20000 * k for k in range(8)] and (e["trigger"][1] - e["trigger"][0] == 5000).all()
     assert f["trigger"][:2] == ((1, "tone 4000 Hz, ramp 5 ms", 0.2), (1, "tone 8000 Hz, ramp 5 ms", 0.5))
-    assert f["copy"][3] == (1, "tone 320 Hz, ramp 0 ms", 7.0)  # as the channel TonotopyID is described
+    assert set(e) == set(f) == {"trigger"}  # the recorder gets the same output through a T junction
     a, b = (M.order({**SET, "repeats": 50, "shuffle": n}) for n in (3, 3))
     assert a == b and a != M.order({**SET, "repeats": 50}) and all(sorted(a[i:i + 4]) == sorted(a[:4]) for i in range(0, 200, 4))
     assert {hz for hz, _ in a[::4]} == {4000, 8000, 16000, 32000}  # another order in each repetition
@@ -38,7 +38,7 @@ def test_the_list_in_turn_and_shuffled():
 
 @pytest.mark.parametrize("change, lines, word", [
     ({"volts": ""}, {}, "calibration"), ({"volts": "1, 2"}, {}, "4 sounds, but 2"), ({"hz": "4000, x"}, {}, "x is not a number"), ({"hz": ""}, {}, "frequencies"),
-    ({"volts": "-1"}, {}, "above 0"), ({"gap_s": 0.5}, {}, "before this one ends"), ({"ramp_ms": 300}, {}, "too short"), ({}, {"copy": "Dev4/ao17"}, "shows the level")])
+    ({"volts": "-1"}, {}, "above 0"), ({"gap_s": 0.5}, {}, "before this one ends"), ({"ramp_ms": 300}, {}, "too short")])
 def test_what_is_refused(change, lines, word):
     assert word in " ".join(M.problems({**SET, **change}, lines, 1e4))
 
@@ -55,7 +55,7 @@ def test_the_pieces_of_the_card_make_the_whole(tmp_path):
     card = SimulatedSoundOut(config(tmp_path))
     s = {**SET, "repeats": 2, "start_delay_s": 0.01, "pulse_ms": 20.0, "gap_s": 0.05, "level_db": 60}
     e, f = M.edges(s, 1e4), M.forms(s)
-    plays = [Play("sound", k, "", *e[k], f[k]) for k in ("trigger", "copy")]
+    plays = [Play("sound", k, "", *e[k], f[k]) for k in ("trigger",)]
     whole = card.chunk(plays, 0, card.length(plays))
     assert (whole[:, -1] == 0).all() and np.array_equal(whole, np.concatenate([card.chunk(plays, i, min(777, whole.shape[1] - i)) for i in range(0, whole.shape[1], 777)], 1))
     on = int(e["trigger"][0][1]) * card.factor

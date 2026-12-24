@@ -1,8 +1,7 @@
 """Sounds for the animal: tones and white noise, from a sound card of its own (engine/auxrec/sound_out.py) through an amplifier to a speaker.
 
 As the tonotopy program of the lab in LabVIEW: a list of frequencies, each with the volts that give the wanted level at the ear, edges that rise and fall
-as a cosine, several repetitions, in turn or shuffled. A second output gives the slow copy for the auxiliary recorder: a hundredth of the
-frequency, and as amplitude the level in dB SPL divided by 10, as its channel TonotopyID describes it.
+as a cosine, several repetitions, in turn or shuffled. The recorder gets the same output through a T junction.
 """
 
 from __future__ import annotations
@@ -61,13 +60,12 @@ def waveform(shape: str, volts: float, n: int, rate: float, which: int = 0) -> n
 class Sound(Module):
     key, name = "sound", "Sound"
     about = "Tones or white noise from a sound card, through an amplifier to a speaker. The volts of each tone come from the calibration with a microphone."
-    signals = {"trigger": "Sound output", "copy": "Copy for the recorder"}
+    signals = {"trigger": "Sound output"}
     board = "sound_out"
     fields = (
         Field("what", "Sound", choices={TONES: "Tones", NOISE: "White noise"}, start=TONES),
         Field("hz", "Frequencies (Hz)", text=True, start="4000, 8000, 16000, 32000", tip="One after the other, with commas between them"),
-        Field("level_db", "Level", " dB SPL", hi=130, decimals=1, start=0.0, tip="At the ear, as measured with these volts. pyRIS only writes it down and gives it on "
-              "the copy for the recorder. 0: not measured"),
+        Field("level_db", "Level", " dB SPL", hi=130, decimals=1, start=0.0, tip="At the ear, as measured with these volts. pyRIS only writes it down. 0: not measured"),
         Field("volts", "Peak volts of each", text=True, start="", tip="As many as there are frequencies, or one for all. Those of the calibration at the wanted level"),
         Field("start_delay_s", "First sound after", " s", start=1.0, tip="Counted from the start of the recording (its start trigger)"),
         Field("pulse_ms", "Length of a sound", " ms", start=500.0),
@@ -122,8 +120,6 @@ class Sound(Module):
             out.append("At least one repetition, not before the start trigger.")
         if int(s["repeats"]) * len(sounds) > MOST_PULSES:
             out.append(f"More than {MOST_PULSES:,} sounds.")
-        if lines.get("copy") and not 0 < float(s["level_db"]) <= 100:
-            out.append("The copy for the recorder shows the level: enter it, 100 dB at most.")
         return out
 
     def order(self, s) -> list[tuple[float, float]]:
@@ -136,12 +132,11 @@ class Sound(Module):
         n = int(s["repeats"]) * len(self.sounds(s))
         on = np.rint((float(s["start_delay_s"]) + np.arange(n) * float(s["gap_s"])) * rate).astype(np.int64)
         off = on + round(float(s["pulse_ms"]) / 1000 * rate)
-        return {"trigger": (on, off), "copy": (on, off)}
+        return {"trigger": (on, off)}
 
     def forms(self, s):
         try:
-            order, ramp, level = self.order(s), float(s["ramp_ms"]), float(s["level_db"]) / 10
+            order, ramp = self.order(s), float(s["ramp_ms"])
         except ValueError:
             return {}
-        return {"trigger": tuple((1, tone(hz, ramp) if hz else noise(ramp), v) for hz, v in order),
-                "copy": tuple((1, tone(hz / 100, 0) if hz else "square", level) for hz, _ in order)}
+        return {"trigger": tuple((1, tone(hz, ramp) if hz else noise(ramp), v) for hz, v in order)}

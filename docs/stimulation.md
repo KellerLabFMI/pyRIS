@@ -99,8 +99,9 @@ computer; choose it in Settings, *Stimulation*, with the input that gets the sta
   preset. More than `sound_out.highest_v` is refused.
 - **Level:** what was measured with these volts. pyRIS writes it down, but does not know whether it is right.
 - **Shuffle:** 0 keeps the order of the list. Another number gives each repetition an order of its own, and the same number gives the same orders again.
-- **Copy for the recorder:** a slow copy of the tone on a second output: a hundredth of the frequency, and a tenth of the level in volts. 32 kHz at 70 dB is
-  320 Hz with 7 V.
+- **On the recorder:** split the sound output with a T junction to an input of the auxiliary recorder. At 1000 samples per second that input cannot show the tone, and
+  4, 8, 16 and 32 kHz can look like a flat line, because each sample falls on the same point of the wave. To see when a sound was on, record at another rate, for
+  example 1100 Hz; to see the wave itself, at more than twice the highest tone. Frequency, volts and planned times are in `_estim.csv` in any case.
 - **Together** with other modules: yes, the start trigger starts both boards.
 
 Sound that follows the running of the mouse is not part of this.

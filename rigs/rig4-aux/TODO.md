@@ -49,8 +49,10 @@ The pulses are played by Dev2 and started by the start trigger. The driver (`dri
 - [ ] Record each trigger on an input of its own: the trace shows what was really given
 - [ ] With an oscilloscope, nothing connected to an animal: first pulse after the start trigger, all lines low after the last pulse, after *Stop stimulation*,
       after an error and when the program is closed; only one run of pulses in a recording of several files
-- [ ] Sound: on which computer is the sound card (NI PCI-6738, amplifier TDT SA1, speaker TDT MF1)? The LabVIEW programs name `Dev4/ao14` and, for the copy to the
-      recorder, `Dev4/ao17` or `ao18`, but no setup. **Placeholder** until then. It needs a start trigger on a PFI input of the card (`sound_out.start_in`)
+- [ ] Sound: on which computer is the sound card (NI PCI-6738, amplifier TDT SA1, speaker TDT MF1)? The LabVIEW programs name `Dev4/ao14`,
+      but no setup. **Placeholder** until then. It needs a start trigger on a PFI input of the card (`sound_out.start_in`)
 - [ ] Sound: volts of each tone at the wanted level. The calibration tables (`FIR_tonotopy.csv`, 2022) have three levels, but do not say which. Calibrate with the
       microphone (PCB 378C01), and set `sound_out.highest_v` to what amplifier and speaker take
 - [ ] White noise of the air puffer (`airpuffer.noise_output`, `Dev2/ao1`): the VR controller gives the visual flow on this output, so pyRIS does not use it for noise
+- [ ] Sound: T junction from the sound output to an input of the auxiliary recorder (which one?). At 1000 samples per second 4, 8, 16 and 32 kHz can look like a flat
+      line there: another rate, for example 1100 Hz, shows when a sound was on

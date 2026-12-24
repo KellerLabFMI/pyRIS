@@ -918,7 +918,7 @@ def stim(shots: Path) -> None:
         pump(1)
         w.grab().save(str(shots / "stim_photoconversion.png"))
         s.use("photoconversion", False)
-        s.set_lines("sound", "aux", trigger="Dev4/ao14", copy="Dev4/ao17")
+        s.set_lines("sound", "aux", trigger="Dev4/ao14")
         s.use("sound", True)
         s.change("sound", volts="0.17, 0.45, 0.23, 0.18", level_db=70.0, repeats=3, shuffle=1)  # the level is an example
         s.arm("sound")
