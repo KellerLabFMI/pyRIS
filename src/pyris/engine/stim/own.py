@@ -11,11 +11,11 @@ from dataclasses import fields
 
 import numpy as np
 
+from .current import BOARD_V, block_of
 from .modules import PULSES, Field, Module
 from .pattern import MOST_PULSES, Timing
 
 PREFIX = "own_"  # of its key in the settings
-BOARD_V = 10.0  # no analog output of the boards gives more
 OUTPUTS = {"digital": "Digital (TTL)", "analog": "Analog (volts)"}
 
 
@@ -44,7 +44,9 @@ FIELDS = (Field("start_delay_s", "Pause before", " s", tip="From the end of the 
 
 def wave(shape: str, volts: float, n: int, first: int = 0, last: int | None = None) -> np.ndarray:
     """The volts of one pulse of n samples, sample by sample, or of a part of it (without `last`)."""
-    return volts * SHAPES[shape][1](np.arange(first, n if last is None else last), n)
+    i = np.arange(first, n if last is None else last)
+    block = block_of(shape)
+    return volts * (block.samples(i, n) if block else SHAPES[shape][1](i, n))
 
 
 class OwnModule(Module):
