@@ -674,6 +674,17 @@ def test_the_ni_board_tells_that_it_has_given_up_a_waveform_and_keeps_a_cell_hel
     assert FakeTask.made[-1].calls[-1] == ("write", 0.0, True) and all(t.closed for t in FakeTask.made)
 
 
+def test_the_ni_board_gives_a_pulse_by_hand_while_it_does_not_read(ni):
+    b = ni(settings())
+    b.open()
+    b.arm("Opto", 0.0, 0.1, 1, 1.0)
+    pulse = FakeTask.made[-1]
+    assert b.fire("Opto") == 0 and pulse.calls[-1] == ("start",)  # no sample of the inputs that it could belong to
+    b.disarm()
+    assert pulse.closed
+    b.close()
+
+
 def test_the_ni_board_looks_again_and_again_for_short_blocks_only(ni, monkeypatch):
     b = ni(settings())
     b.open()

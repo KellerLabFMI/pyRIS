@@ -9,7 +9,7 @@ simulated devices, never with a real board (issue #116).
 
 It is also a page of the imaging programs and of the auxiliary recorder, see [below](#as-a-page-of-the-imaging-program).
 
-**On this page:** [As a page](#as-a-page-of-the-imaging-program) · [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Micromanipulator](#micromanipulator) · [Recording](#recording) ·
+**On this page:** [As a page](#as-a-page-of-the-imaging-program) · [Devices](#devices-and-wiring) · [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Micromanipulator](#micromanipulator) · [Recording](#recording) ·
 [Events](#events) · [Spike sorting](#spike-sorting) · [Closed loop](#closed-loop) · [Around an event](#around-an-event) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
 
 ## As a page of the imaging program
@@ -28,6 +28,20 @@ with the same settings and files.
   go back. A change counts from the next recording on. The space on the disk is checked for images and ePhys together before a recording starts.
 - **Raw data come first.** The board is read by a process of its own, with a higher priority than the window. A slow window cannot stop it.
 - **Stimulation** with the board (patch clamp, DBS, transcranial) is on the page [Stimulation](stimulation.md) of the program, together with the other modules.
+
+## Devices and wiring
+
+The page *Devices* (a tab, if the ePhys is a page of another program) has every device of the setup: the board, the NI board for the lines, the amplifier, the
+micromanipulator.
+
+- **State** of each: running, connected, or why it does not answer. *Connect all* looks again for what is missing.
+- **Wires:** below each device, which line or input of it is used for what, as entered in `rig.yaml`. *not entered* has to be entered before the real device can be
+  used. The inputs of the channels are on the page *Channels*.
+- **Test outputs**, to check the wires with a scope or by eye: start trigger, sync pulse and pulse outputs. Press *Stop* first, because this is only possible while the
+  board is not read. A line stays high until you switch it off, a pulse output gives one pulse of 0.1 s. All go off when you leave the page, and before the
+  program listens again. A start trigger given by hand starts the other programs as a real one does.
+- The command to a cell and the current of electrodes are not among them. For the first use a [seal test](#patch-clamp), for the second a train on the page Stimulation.
+- **Log:** what happened, with the time.
 
 ## Patch clamp
 

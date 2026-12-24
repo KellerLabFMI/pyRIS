@@ -46,7 +46,7 @@ import numpy as np
 from ... import drivers
 from .. import journal, savefile, stackid
 from ..auxrec.follower import Follower
-from ..config import resolve_path, rig_name, save_session
+from ..config import START_OUT, resolve_path, rig_name, save_session
 from ..files import SPACE, check_folders, file_minutes, record_folder, records_folder
 from ..journal import commands
 from ..manipulator import Manipulator, has_one
@@ -55,7 +55,7 @@ from ..startup import StartsUp
 from ..stim.rows import Row, forms_of, name_of
 from . import amplifier
 from .around import KEPT, PULSES, Around, Came
-from .core import DISK, MAY_GO_ON, Given, run
+from .core import DISK, MAY_GO_ON, START_LINE, SYNC_LINE, TEST_S, Given, run
 from .drawing import Drawing
 from .oefile import endings, repair
 from .protocol import command_hz, holding_volts, locate, protocol_volts, pulses, seal_volts, seen
@@ -107,7 +107,8 @@ def _views(memory, shape) -> tuple[np.ndarray, np.ndarray]:
     return np.ndarray(shape, np.int16, memory.buf, 8), np.ndarray(1, np.int64, memory.buf)
 
 
-@commands(but=("wait_ready", "leader_state", "folder", "folder_text", "use_folder", "needs", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around"))
+@commands(but=("wait_ready", "leader_state", "folder", "folder_text", "use_folder", "needs", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around",
+               "outputs"))
 class EphysEngine(StartsUp):
     PROCESS = True  # False (tests): the core runs in a thread of this process
     # what ending in the middle of a recording, or a start shortly before, does to a file
@@ -160,6 +161,7 @@ class EphysEngine(StartsUp):
         self.impedances: dict = {}  # name of the channel: (ohm, degrees), as measured last
         self.measuring = False  # impedances
         self._loading = False  # listening stops for a moment, to get the stimulator ready
+        self._tests: dict = {}  # outputs that were switched on by hand: until when (time.monotonic())
         self._leader = None  # of the simulated leader
         self._files: dict = {}  # number: what is known about a recording
         self._protocols: list[dict] = []  # since the start of listening
@@ -218,6 +220,7 @@ class EphysEngine(StartsUp):
         """again: listening begins again after the board has stopped by itself, so the command to a cell goes to its holding value, not to 0."""
         self.starting, self.device_error, self.label = True, "", ""
         self.stim.armed.clear()  # the board forgets what it was ready for
+        self._tests.clear()
         self._ready = threading.Event()
         try:
             check(self.cfg)
@@ -867,6 +870,7 @@ class EphysEngine(StartsUp):
         self.forget_around()
         stops = self._stops
         about = self._ask("listen", self._loading or bool(self.stim.armed), within=self.LISTEN_S)
+        self._tests.clear()  # it has switched them off first
         self.rate, self.digital = about["rate"], about["digital"]
         self._use_scale(about["per_bit"])
         self._amplified = [(0, self._amplifier_about(self.amplifier.told))] if self.amplifier else []
@@ -1078,6 +1082,44 @@ class EphysEngine(StartsUp):
 
     def set_loop(self, on: bool) -> None:
         self.apply({"closed_loop": {**self.cfg["closed_loop"], "on": bool(on)}})
+
+    # ------------------------------------------------------------------ outputs by hand, to check the wires
+    @property
+    def board_ok(self) -> bool:
+        return not self.starting and not self.device_error
+
+    @property
+    def testing(self) -> bool:
+        """Something was switched on by hand, and nothing has switched it off yet."""
+        return bool(self._tests)
+
+    def outputs(self) -> list[dict]:
+        """What can be switched by hand while the board is not read: key, name, line, kind (trigger: it stays on | pulse: one pulse), and whether it is on.
+        The command to a cell and the current of electrodes are not among them, they have tests of their own."""
+        cfg, now = self.cfg, time.monotonic()
+        lines = [(START_LINE, START_OUT, cfg["patch" if self.cell else "lines"]["start_line"], "trigger")]
+        if not self.cell:
+            lines.append((SYNC_LINE, "Sync pulse", cfg["lines"]["sync"], "trigger"))
+        rows = [r for r in lines if str(r[2]).strip() or r[0] == START_LINE and cfg["started_by"] == "here"]
+        rows += [(o["name"], o["name"], f"{o['counter']}, {o['terminal']}", "pulse") for o in cfg["pulse_outputs"]]
+        return [{"key": key, "name": name, "line": str(line).strip(), "kind": kind, "on": now < self._tests.get(key, 0.0)} for key, name, line, kind in rows]
+
+    def set_output(self, key: str, on: bool, power_mw: float | None = None) -> None:
+        """power_mw: as other engines have it, here it means nothing."""
+        o = next((o for o in self.outputs() if o["key"] == key), None)
+        if o is None or not o["line"]:
+            raise ValueError(f"{o['name']} has no line." if o else f"No output called {key}.")
+        if self.state != "idle":
+            raise RuntimeError("Not while the board is read. Press Stop first.")
+        self._ask("test", key, bool(on))
+        pulse = o["kind"] == "pulse"
+        self._tests[key] = (time.monotonic() + TEST_S if pulse else math.inf) if on else 0.0
+        self._msg(f"Test: {o['name']} ({o['line']}) {'one pulse' if pulse else 'on' if on else 'off'}")
+
+    def tests_off(self) -> None:
+        if self._tests and self.state == "idle" and self.board_ok:
+            self._ask("tests_off")
+        self._tests.clear()
 
     def set_gain(self, channel: str, gain: float) -> None:
         """As it is set at the amplifier, if that cannot tell it itself."""

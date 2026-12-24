@@ -82,6 +82,8 @@ STILL_S = 5.0  # a call that has not come back for so long is told
 LATE = {"listen": ("stop",), "load": ("abort", "it was ready too late"), "arm": ("abort", "it was ready too late"), "record": ("record", False),
         "seal": ("seal", None, ""), "protocol": ("protocol", None, "", None), "give": (), "impedances": ()}
 FLAT_S = 0.5  # a headstage whose electrodes all stay at the same number for so long gives no signal
+START_LINE, SYNC_LINE = "line:start", "line:sync"  # what test() takes beside the names of the pulse outputs
+TEST_S = 0.1  # a pulse by hand: long enough to be seen
 EVENTS_HEAD = "sample,time_s,kind,name,value,unit\n"
 GIVEN_HEAD = (*HEAD, "current_ua")  # of _estim.csv
 RULES = "Closed loop"  # instead of the module
@@ -362,10 +364,10 @@ class Core:
         elif uses_lines(self.cfg):
             try:
                 self.out, lines, _ = drivers.connect(self.cfg, "lines")
-            except Exception:
+            except Exception as error:
                 device, self.device = self.device, None
                 device.close()
-                raise
+                raise RuntimeError(f"{drivers.KIND_NAMES['lines']}: {error}") from error
             self.out.device, self.device.lines = self.device, self.out
             label = f"{label}, {lines}"
         return label
@@ -381,6 +383,25 @@ class Core:
         self._loaded, self._sites = [], []  # it changes the settings of the headstage
         found = self.device.impedances(float(self.cfg["electrodes"]["impedance_hz"]))
         return {c["name"]: found[c["input"]] for c in self.cfg["channels"] if c["input"] in found}
+
+    def test(self, output: str, on: bool) -> None:
+        """An output by hand, to check its wire: START_LINE and SYNC_LINE stay as they are set, a pulse output gives one pulse of TEST_S."""
+        if self.listening:
+            raise RuntimeError("Not while listening.")
+        if output == START_LINE:
+            self.out.start_line(on)
+        elif output == SYNC_LINE:
+            self.out.sync(on)
+        elif on:
+            self.out.arm(output, 0.0, TEST_S, 1, 1.0)
+            self.out.fire(output)
+
+    def tests_off(self) -> None:
+        if self.out is not None and not self.listening:
+            self.out.disarm()
+            self.out.start_line(False)
+            if self.out is not self.device:
+                self.out.sync(False)
 
     def arm(self, programs: list) -> bool:
         """These sites get current in the next recordings, and only these. False: load() is needed first."""
@@ -426,6 +447,7 @@ class Core:
         self.names = [c["name"] for c in self.cfg["channels"]]
         if not armed:
             self._sites = []
+        self.tests_off()
         try:
             self.device.start()
             return self._listen()

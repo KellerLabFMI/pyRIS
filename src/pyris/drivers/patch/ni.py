@@ -125,7 +125,7 @@ class NiPatch(NiOutputs, PatchBoard):
         return np.clip(np.rint(volts.T / self.step), -32768, 32767).astype(np.int16)
 
     def now(self) -> int:
-        return int(self._ai.in_stream.total_samp_per_chan_acquired)
+        return 0 if self._ai is None else int(self._ai.in_stream.total_samp_per_chan_acquired)
 
     # ------------------------------------------------------------------ command
     def _command_task(self):

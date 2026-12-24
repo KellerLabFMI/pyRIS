@@ -25,13 +25,13 @@ from ..base_window import BaseWindow
 from ..borders import SIDE, UP, Borders
 from ..detach import seen
 from ..live_view import NoView
-from ..log_panel import LogPanel
 from ..manipulator_panel import ManipulatorPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F, file_limit
 from ..stim_page import StimPage
 from .cell_panel import CellPanel
 from .channels_page import ChannelsPage
+from .devices_page import DevicesPage
 from .electrode_panel import ElectrodePanel
 from .fields import Fields, Item
 from .lists import ACCEPTABLE, DetectorList, RuleList
@@ -41,7 +41,7 @@ from .starter import ask_to_end, called
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
-PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "channels", "Log": "log", "Settings": "gear"}  # name: icon
+PAGES = {"ePhys": "ephys", "Stim": "lightning", "Channels": "channels", "Devices": "plug", "Settings": "gear"}  # name: icon
 
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
@@ -213,14 +213,14 @@ class EphysWindow(BaseWindow):
         right.add(self.signals, share=5)
         right.add(self.answers, share=3)
         self.live_view.cover = NoView(page, (self.signals, self.answers))
-        self.log = LogPanel(engine)
+        self.devices = DevicesPage(engine, self._connect_all)
         self.stim_views, self.tip, self.stim = {}, None, None
         if engine.stim.keys():
             self._build_stim_views()
         if "Stim" in self.PAGES:
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
-        for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.log,
+        for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.devices,
                   SettingsPage(engine, sections=sections(self.cfg, host is not None and engine.host.here == "imaging"), check=check,
                                on_applied=self._applied)):
             self.pages.addWidget(w)
@@ -455,6 +455,13 @@ class EphysWindow(BaseWindow):
             return
         self._do(self.engine.listen)
 
+    def _connect_all(self):
+        """What is not connected is looked for again."""
+        if self.engine.device_error:
+            self._listen()
+        if (m := self.engine.manipulator) and not m.connected and not m.starting:
+            self._do(m.connect)
+
     def _record(self):
         self._do(self.engine.end_recording if self.engine.alone else self.engine.record)
 
@@ -495,7 +502,9 @@ class EphysWindow(BaseWindow):
         for w in (self.folder_edit, self.folder_edit.browse):
             w.setEnabled(state != "recording")
         if self._new_log_entries():
-            self.log.refresh()
+            self.devices.log.refresh()
+        if e.testing and not seen(self.devices):
+            self._do(e.tests_off)  # nothing stays on behind the user's back
         self._show_list()
         words = {"starting": ("idle", "Connecting"), "live": ("idle", "Listening, not saving"), "recording": ("active", "Recording")}
         if e.measuring:
@@ -521,6 +530,8 @@ class EphysWindow(BaseWindow):
             self._drawn = now
             if self.stim and seen(self.stim):
                 self.stim.update_state()
+            if seen(self.devices):
+                self.devices.update_status()
             for w in (*self.stim_views.values(), *([self.tip] if self.tip else [])):
                 if w.isVisible():
                     w.update_state()

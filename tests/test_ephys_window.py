@@ -282,7 +282,7 @@ def test_channels_page_of_electrodes(make):
 
 def test_the_stim_page_has_the_protocol_and_the_micromanipulator(make):
     w = make(started_by="here", hardware={"patch": "simulated", "manipulator": "simulated"})
-    assert w.PAGES == ("ePhys", "Stim", "Channels", "Log", "Settings")
+    assert w.PAGES == ("ePhys", "Stim", "Channels", "Devices", "Settings")
     w.nav.setCurrentRow(1)
     view = w.stim_views["patch"]
     w.until(lambda: view.run.button.isEnabled() and w.tip.state.text() == "Moved by the hand control")
