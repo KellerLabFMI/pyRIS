@@ -192,6 +192,10 @@ def _sections(cfg):
             _Field(("laser", "com_port"), "Serial port"),
             _Field(("laser", "max_power_mw"), "Maximum power (refused above)", "float", lo=0, hi=10000, suffix=" mW"),
             _Field(("laser", "min_pulse_us"), "Shortest pulse", "float", lo=1, hi=1e6, decimals=0, suffix=" µs"),
+            _Field(("laser", "shutter_open_ms"), "Shutter: opening time", "float", lo=0, hi=1000, suffix=" ms",
+              tip="Only for a laser whose TTL line moves a shutter: from the edge of the TTL until the light is full"),
+            _Field(("laser", "shutter_close_ms"), "Shutter: closing time", "float", lo=0, hi=1000, suffix=" ms",
+              tip="From the edge of the TTL until the light is gone"),
             _Field(("board", "laser_line"), "TTL line"),
         ]),
         ("Galvo", ("galvo", "board"), RESTART, [

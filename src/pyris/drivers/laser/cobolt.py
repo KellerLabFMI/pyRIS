@@ -1,8 +1,8 @@
 """Cobolt laser over a COM port. Commands: Cobolt's own Python package (github.com/cobolt-lasers/pycobolt); the power goes to it in watts, as
 in 561LaserPower.vi of the lab.
 
-Only power and emission are set here. Many Cobolt lasers cannot be switched fast: then the board's laser line opens a shutter in the beam, and
-the shortest pulse in devices/ has to be that of the shutter.
+Only power and emission are set here. The board's laser line opens a shutter in the beam (laser.switched_by in devices/), so the laser stays on
+behind it, and the times of the shutter have to be measured.
 
 Not yet run with a laser. CHECK there: its start (`@cob1`) can take minutes until there is light, and needs the key.
 """
@@ -16,7 +16,9 @@ from ...engine.laser import OPTO_FROM, Laser
 
 class CoboltLaser(Laser):
     driver, title = "cobolt", "Cobolt"
-    wiring = (OPTO_FROM, Wire("laser.com_port", "COM port of the opto laser", "com", applies=plays_opto))
+    wiring = (OPTO_FROM, Wire("laser.com_port", "COM port of the opto laser", "com", applies=plays_opto),
+              Wire("laser.shutter_open_ms", "Opening time of its shutter (ms)", "number", applies=plays_opto, hint="From the edge of the TTL until the light is full"),
+              Wire("laser.shutter_close_ms", "Closing time of its shutter (ms)", "number", applies=plays_opto, hint="From the edge of the TTL until the light is gone"))
     label = "Cobolt"
     port = None
 
