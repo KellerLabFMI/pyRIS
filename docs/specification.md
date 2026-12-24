@@ -1135,6 +1135,11 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
   show, set the marker outputs. It returns from showing only when the picture was taken, so none wait in a queue. At the start 40 pictures
   are timed; if they do not come at the projector's rate, the projector is not used and the program says why.
 - **Late pictures** are counted, shown in the footer and told in the log.
+- **Replica** (`replica.py`): a process of its own with low priority draws what the animal sees (`view: 1` of the shader, the inverse of the mapping) and the
+  small copy of the projector's picture. The process that draws for the animal only writes the numbers of the shader into shared memory with each
+  picture, without a lock; it never reads a picture back. The replica starts at the first look and rests while no page shows it.
+- **Turned and flipped** (`screen.rotate_deg`, `screen.mirrored`): the shader turns the place of each pixel, about the middle of the ring or of each flat
+  display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
 - Not run with a real projector or board: `rigs/rig4-vr/TODO.md`. Not there yet: patches on the walls, sparse noise, other tunnels.

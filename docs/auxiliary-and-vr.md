@@ -94,6 +94,12 @@ It draws the picture for the projector, which a spherical mirror throws onto the
 - **Own settings:** save them as a profile. That replaces the sections with initials in the settings files of the present programs.
 - **Ring on the projector:** place and size of the ring, changed on the projector at once.
 - **Late pictures** are counted in the footer. More than a few: see `margin_ms` on the Settings page.
+- **What the mouse sees:** a replica of the picture from the place of the mouse, straightened, and beside it a small copy of what goes to the projector.
+  Both also run while the picture is in full screen on the projector. They show what pyRIS computes, not what a camera would see: if the mirror or the
+  projector stands wrong, the replica does not show it.
+- **Projector:** choose the screen of the computer that the picture fills. *Rotate left*, *Rotate right*, *Flip horizontal* and *Flip vertical* change the
+  picture on the projector as it is at that moment, also while a stimulus is shown. What the mouse should see stays the same, so the replica of it
+  does not turn. With flat displays each display is turned by itself: left stays left.
 
 ### Two flat displays instead of the toroidal screen
 

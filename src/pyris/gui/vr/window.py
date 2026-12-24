@@ -1,6 +1,7 @@
 """The window of the virtual reality, laid out like those of the other setups (base_window.py).
 
-Stimulus: what is shown and its settings on the left, a small copy of the picture on the right. Then Devices and Settings.
+Stimulus: what is shown and its settings on the left; on the right a replica of what the mouse sees and of what goes to the projector, and beside it on
+which screen of the computer the picture is, turned and flipped as it has to be. Then Devices and Settings.
 Nothing is saved here, and the top bar says so.
 """
 
@@ -15,7 +16,8 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, icon, set_kind
 
 from ...drivers import is_simulated
-from ...engine.vr.settings import FLAT, FOLLOWS, LONGEST_S, ON_DISPLAYS, check, flat_of
+from ...engine.vr.replica import LOOKS
+from ...engine.vr.settings import FLAT, FOLLOWS, LONGEST_S, ON_DISPLAYS, check, flat_of, sees
 from .. import theme
 from ..base_window import BaseWindow
 from ..devices_page import _Card
@@ -180,33 +182,121 @@ class GratingSettings(QtWidgets.QWidget):
 
 
 class Picture(pg.GraphicsLayoutWidget):
-    """The small copy of what is on the screen."""
+    """The replica of what goes to the projector, or of what the animal sees (view "animal")."""
 
-    def __init__(self, engine):
+    def __init__(self, engine, view: str = "projector"):
         super().__init__()
-        self.engine = engine
+        self.engine, self.view = engine, view
         self.box = self.addViewBox(lockAspect=True, invertY=True, enableMouse=False, enableMenu=False)
         self.image = pg.ImageItem(axisOrder="row-major")
         self.image.setLevels((0, 255))
         self.box.addItem(self.image)
         self._shape = None
 
-    def draw(self):
-        picture = self.engine.picture()
-        if picture is None:
-            return
-        self.image.setImage(picture, autoLevels=False)
+    def _size(self, picture) -> tuple:
+        """Width and height as they really are: the displays may be of another shape than the picture in memory."""
         h, w = picture.shape
-        if self.engine.cfg["screen"]["shape"] == "flat":  # the copy has the size of the ring's picture; the displays are wider
+        if self.view == "projector" and self.engine.cfg["screen"]["shape"] == "flat":
             try:
                 f = flat_of(self.engine.cfg)
                 w = h * 2 * f["width_cm"] / f["height_cm"]
             except (ValueError, TypeError):
                 pass  # not all is entered yet
+        return w, h
+
+    def draw(self):
+        picture = self.engine.picture(self.view)
+        if picture is None:
+            return
+        self.image.setImage(picture, autoLevels=False)
+        w, h = self._size(picture)
         if (w, h) != self._shape:
             self._shape = (w, h)
             self.image.setRect(QtCore.QRectF(0, 0, w, h))
             self.box.autoRange(padding=0.02)
+
+
+class ScreenPanel(theme.Panel):
+    """On which screen of the computer the picture is, and how it is turned."""
+
+    TURNS = (("Rotate left", "left", "By 90°, counterclockwise"), ("Rotate right", "right", "By 90°, clockwise"),
+             ("Flip horizontal", "across", "Exchange left and right"), ("Flip vertical", "over", "Exchange top and bottom"))
+
+    def __init__(self, engine, flash):
+        self.flat = engine.cfg["screen"]["shape"] == "flat"
+        super().__init__("Displays" if self.flat else "Projector")
+        self.engine, self.flash = engine, flash
+        self._screens = None
+        v = theme.body_layout(self)
+        self.choice = {}
+        for key, words in (("left_monitor", "Left display"), ("right_monitor", "Right display")) if self.flat else (("monitor", "Screen of this computer"),):
+            c = self.choice[key] = theme.ShortCombo()
+            c.setAccessibleName(words)
+            c.setToolTip("The picture fills the chosen screen. It cannot be changed while a stimulus is shown.")
+            c.activated.connect(self._chosen)
+            v.addWidget(theme.form_field(words, c))
+        self.turns = {}
+        for pair in (self.TURNS[:2], self.TURNS[2:]):
+            row = QtWidgets.QHBoxLayout()
+            for words, how, tip in pair:
+                b = self.turns[how] = QtWidgets.QPushButton(words)
+                b.setToolTip(tip + (", on each display" if self.flat else "") + ". At once, also while a stimulus is shown")
+                b.clicked.connect(lambda _=False, how=how: self._turn(how))
+                row.addWidget(b, 1)
+            v.addLayout(row)
+        self.words = theme.label(wrap=True)
+        v.addWidget(self.words)
+        v.addStretch(1)
+
+    def update_status(self, ready: bool) -> None:
+        e, screens = self.engine, self.engine.screens()
+        now = (screens, e.on_screens())
+        if now != self._screens:
+            self._screens = now
+            for key, c in self.choice.items():
+                c.clear()
+                c.addItem("None: one wide screen" if key == "right_monitor" else "Not chosen", 0)
+                for n, m in enumerate(screens, 1):
+                    c.addItem(f"{n}: {m['name']}, {m['width']} x {m['height']}, {m['hz']} Hz", n)
+                if now[1][key] > len(screens):  # entered, but not there now
+                    c.addItem(f"{now[1][key]}: not connected", now[1][key])
+                c.setCurrentIndex(c.findData(now[1][key]))
+        for w in self.choice.values():
+            w.setEnabled(not e.showing and not e.starting and not e.ended)
+        for w in self.turns.values():
+            w.setEnabled(ready)
+        s = e.cfg["screen"]
+        turned = [f"rotated by {s['rotate_deg']}° clockwise"] if s["rotate_deg"] else []
+        turned = (["flipped horizontally"] if s["mirrored"] else []) + turned
+        text = f"The picture is {' and then '.join(turned)}." if turned else "The picture is neither rotated nor flipped."
+        if is_simulated(e.cfg, "vr_screen"):
+            text += " The devices are simulated: a screen that is chosen here is only for trying and is not kept."
+        self.words.setText(text)
+
+    def _turn(self, how: str) -> None:
+        try:
+            self.engine.turn(how)
+        except (ValueError, RuntimeError) as error:
+            self.flash(str(error))
+
+    def _chosen(self) -> None:
+        numbers = {key: c.currentData() for key, c in self.choice.items()}
+        before = self.engine.on_screens()
+        if numbers == before:
+            return
+        self._screens = None  # the lists show again what is true
+        if self.flat and numbers["left_monitor"] and numbers["left_monitor"] == numbers["right_monitor"]:
+            self.flash("Both displays cannot be the same screen.")
+            return
+        own = self.window().screen().geometry().topLeft()
+        for key, n in numbers.items():
+            if n and n != before[key] and self.engine.screens()[n - 1:n] and tuple(self.engine.screens()[n - 1]["at"]) == (own.x(), own.y()):
+                self.flash("The window of pyRIS is on this screen and would be covered. Move the window to another screen first.")
+                return
+        try:
+            self.engine.move_to(numbers)
+        except (ValueError, RuntimeError) as error:
+            self.flash(str(error))
 
 
 class DevicesPage(QtWidgets.QWidget):
@@ -431,15 +521,49 @@ class VRWindow(BaseWindow):
             self._flash(str(error))
 
     def _build_picture(self):
+        right = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(right)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(SIZE["gap"])
+        p = theme.Panel("What the mouse sees")
+        self.seen = Picture(self.engine, "animal")
+        body = theme.body_layout(p)
+        body.addWidget(self.seen, 1)
+        self.seen_words = theme.label(wrap=True)
+        body.addWidget(self.seen_words)
+        v.addWidget(p, 3)
         p = theme.Panel("On the displays" if self.flat else "On the projector")
         self.picture = Picture(self.engine)
-        v = theme.body_layout(p)
-        v.addWidget(self.picture, 1)
-        self.picture_words = theme.label("Small copy, ten times a second. " + (
-            "Left half: left display, right half: right display. They meet in the middle, ahead of the animal." if self.flat else
-            "Ahead of the animal is at the bottom of the ring, up is outside."))
-        v.addWidget(self.picture_words)
-        return p
+        body = theme.body_layout(p)
+        body.addWidget(self.picture, 1)
+        body.addWidget(theme.label("Left half: left display, right half: right display. They meet in the middle, ahead of the mouse." if self.flat else
+                                   "Ahead of the mouse is at the bottom of the ring, up is outside, unless the picture is turned.", wrap=True))
+        self.screen_panel = ScreenPanel(self.engine, self._flash)
+        self.screen_panel.setFixedWidth(330)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        row.addWidget(p, 1)
+        row.addWidget(self.screen_panel)
+        v.addLayout(row, 2)
+        return right
+
+    def _show_replica(self):
+        """Drawn by a process of its own (engine/vr/replica.py), never by the one that draws for the mouse."""
+        side, low, high = LOOKS["flat" if self.flat else "ring"]
+        seen, problem = sees(self.cfg), self.engine.replica.problem
+        self.seen.setVisible(seen and not problem)
+        self.picture.setVisible(not problem)
+        missing = ", ".join(FLAT[k][0] for k, x in self.cfg["screen"]["flat"].items() if x is None) if self.flat else ""
+        words = f"Left to right: {side}° to the left to {side}° to the right of the mouse. Bottom to top: {-low}° down to {high}° up."
+        if not seen:
+            words = f"Can be worked out once the place of the displays is entered: {missing}."
+        elif missing:
+            words += f" Simulated displays: made-up values stand for what is not entered ({missing})."
+        self.seen_words.setText(problem or words)
+        if not problem:
+            self.picture.draw()
+            if seen:
+                self.seen.draw()
 
     # ------------------------------------------------------------------ what BaseWindow needs
     def _params(self):
@@ -503,7 +627,8 @@ class VRWindow(BaseWindow):
         self.devices.update_status()
         n = e.numbers()
         if self.pages.currentIndex() == 0:
-            self.picture.draw()
+            self._show_replica()
+            self.screen_panel.update_status(ready)
         self.f["Pictures"].setText(f"{n['rate_hz']:.1f} Hz" if ready else "–")
         self.f["Late"].setText(f"{n['late']:.0f}" if showing else "–")
         self.f["Longest delay"].setText(f"{n['slowest_ms']:.1f} ms" if showing else "–")
