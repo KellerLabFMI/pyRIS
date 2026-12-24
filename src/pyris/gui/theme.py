@@ -352,8 +352,9 @@ class Fold(QtWidgets.QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(4)
         row.addWidget(self.caret)
-        row.addWidget(self.title, 1)
+        row.addWidget(self.title)
         row.addWidget(self.mark)
+        row.addStretch(1)
         self.content = QtWidgets.QWidget()
         self.body = QtWidgets.QVBoxLayout(self.content)
         self.body.setContentsMargins(0, 0, 0, 0)
@@ -371,7 +372,7 @@ class Fold(QtWidgets.QWidget):
         self.caret.setIcon(icon("caret-down" if on else "caret-right"))
 
     def set_mark(self, name: str) -> None:
-        """An own icon at the end of the heading; empty: none."""
+        """An own icon beside the heading; empty: none."""
         self.mark.setPixmap(own_icon(name, "text_secondary").pixmap(SIZE["icon"], SIZE["icon"]) if name else QtGui.QPixmap())
 
     def mousePressEvent(self, ev):

@@ -172,3 +172,15 @@ def test_kept_z_is_shown_below_z_with_its_buttons_beside(window, app):
         return w.mapTo(p, w.rect().center())
     z, kept, keep, back = (middle(w) for w in (p.values["z"], p.kept, p.keep, p.back))
     assert abs(keep.y() - z.y()) < 20 and abs(back.y() - kept.y()) < 20 and z.y() < kept.y() and min(keep.x(), back.x()) > z.x()
+
+
+def test_relative_z_has_its_unit_and_its_button_close(window, app):
+    p = window.stage
+    p.update_state()
+    assert p.relative.text() == "– µm"
+    p.zero.click()
+    p.update_state()
+    app.processEvents()
+    assert p.relative.text() == "0.0 µm"
+    right = p.relative.mapTo(p, p.relative.rect().topRight()).x()
+    assert 0 < p.zero.mapTo(p, p.zero.rect().topLeft()).x() - right < 20

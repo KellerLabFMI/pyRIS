@@ -188,7 +188,9 @@ class StagePanel(theme.Panel):
         if not at_z:
             grid.addWidget(self.depth, 2, 1, 1, 2)
         if at_z:
-            self.relative = theme.label("–", "numbers")
+            self.relative = theme.label("-999.9 µm", "numbers")
+            self.relative.setMinimumWidth(self.relative.sizeHint().width())  # so the button close to it rarely moves
+            self.relative.setText("– µm")
             self.relative.setToolTip("Fine + coarse z from where it was last set to 0")
             self.zero = theme.icon_button("arrow-clockwise", "Set the relative z to 0: count it from the present position. The stage does not "
                                           "move; the origin, saved locations and the kept z stay as they are.",
@@ -209,7 +211,7 @@ class StagePanel(theme.Panel):
         self.origin.setToolTip("Count from here: all axes show 0 at the present location. The stage does not move, and saved "
                                "locations stay where they are.")
         self.origin.clicked.connect(self._set_origin)
-        v.addLayout(theme.side_by_side(*(((theme.form_field("Relative z", self.relative), 3), (self.zero, 0)) if at_z else ()), (self.origin, 5)))
+        v.addLayout(theme.side_by_side(*(((theme.form_field("Relative z", self.relative), 0), (self.zero, 0)) if at_z else ()), (self.origin, 1)))
 
         self.fold = theme.Fold("Move with pyRIS")
         v.addWidget(self.fold)
@@ -317,7 +319,7 @@ class StagePanel(theme.Panel):
             if w.text() != text:
                 w.setText(text)
         if "z" in self.values:
-            text = number(self.engine.relative_z)
+            text = "– µm" if self.engine.relative_z is None else number(self.engine.relative_z)
             if self.relative.text() != text:
                 self.relative.setText(text)
             self.zero.setEnabled(link.connected)
