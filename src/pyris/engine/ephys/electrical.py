@@ -7,7 +7,7 @@ current, so that no charge stays behind.
 The stimulator in the FPGA of the XDAQ (Intan's, see drivers/stim_sequencer.py) plays *runs*: up to 256 pulses with a fixed period,
 then a pause. While the trigger of a site is on, one run follows the other without a gap. When it is off, the run that has begun is completed
 and none follows. The program switches only this trigger: on at the start of a train, off during its last run. So every pulse within a train
-is exact to the sample. Only the start of a train is given by the program, some milliseconds after the time that was set. When the
+is exact to the sample. Only the start of a train is given by the program, a fraction of a millisecond after the time that was set. When the
 pulses really came is read back from the stimulator, and compared with what was planned.
 """
 
@@ -304,7 +304,6 @@ class _Way:
         self.edge = 0  # the next one of the train
         self.high = self.current = False  # the trigger; the current at the last sample
         self.given = self.weak = self.unseen = 0  # pulses
-        self.late = 0  # samples that the latest train began after its time
         self.last = -1  # the last pulse
         self._told = -1  # and the last one that was counted as weak
 
@@ -314,7 +313,7 @@ class _Way:
 
 
 class Runner:
-    """All sites in one recording. feed() gets what the stimulator says about each sample, and switches the triggers.
+    """All sites in one recording. begin() starts the trains that are due, feed() gets what the stimulator says about each sample, and ends them.
 
     switch(site, on) is called with the number of the site. Failed is raised when the stimulator does something else than planned; the caller then has
     to end all current."""
@@ -326,6 +325,7 @@ class Runner:
         self.programs = programs
         self.ways, self.rise, self.switch = [_Way(p) for p in programs], rise, switch
         self.over = ""  # why it ended early
+        self.late: list[int] = []  # of each train that began: samples after its time
 
     @property
     def done(self) -> bool:
@@ -336,10 +336,22 @@ class Runner:
         """Is one of the triggers on?"""
         return any(w.high for w in self.ways)
 
-    def feed(self, on: np.ndarray, weak: np.ndarray, first: int, now: int, lost: bool = False) -> list[tuple[int, int, int]]:
+    @property
+    def due(self) -> float:
+        """The sample at which the next train is to begin. inf: none is left, or first those that run have to end."""
+        waiting = [] if self.over else [self.rise + w.p.starts[w.train] for w in self.ways if not w.done and w.asked is None]
+        return min(waiting, default=math.inf)
+
+    def begin(self, now: int) -> None:
+        """Start the trains that are due. now: sample at which the board is."""
+        for k, w in enumerate([] if self.over else self.ways):
+            if not w.done and w.asked is None and now >= self.rise + w.p.starts[w.train]:
+                self.switch(k, True)
+                w.high, w.asked = True, now
+
+    def feed(self, on: np.ndarray, weak: np.ndarray, first: int, lost: bool = False) -> list[tuple[int, int, int]]:
         """on, weak: [samples x sites], whether the current was on, and whether the voltage did not suffice for it. first: number of the first
-        sample. now: sample at which the board is by now. lost: some of the samples are missing. Returns (site, first sample, first sample without
-        it) of each pulse that began."""
+        sample. lost: some of the samples are missing. Returns (site, first sample, first sample without it) of each pulse that began."""
         rows = []
         if self.over:
             return rows
@@ -349,9 +361,6 @@ class Runner:
             rows += [(k, at, at + w.p.width) for at in new]
             if weak[:, k].any():
                 self._weak(w, np.array([*pulses, *new]), first + np.flatnonzero(weak[:, k]))
-            if not w.done and w.asked is None and now >= self.rise + w.p.starts[w.train] - len(on) // 2:
-                self.switch(k, True)
-                w.high, w.asked = True, now
         return rows
 
     def _follow(self, k, w, on, first, lost) -> list[int]:
@@ -364,7 +373,7 @@ class Runner:
                 if w.asked is None:
                     raise Failed(f"{p.name}: current without a trigger.")
                 w.since, w.edge = at, 0
-                w.late = at - self.rise - p.starts[w.train]
+                self.late.append(at - self.rise - p.starts[w.train])
             if lost:
                 break
             if w.edge >= p.edges:

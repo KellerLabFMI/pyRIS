@@ -158,7 +158,7 @@ class Xdaq(CountedBoard):
         self._wrong = None
         self._triggers_off()
         self.xdaq.flush()
-        self.sends = at_once(self.cfg, self.rate)
+        self.sends = at_once(self.cfg, self.rate, bool(self._sites))
         size = self.sends * self.xdaq.sample_size_in_bytes()
         receiving = self.xdaq.start_receiving_samples([lambda s: blocks.put(s)], on_error=blocks.put, chunk_size=size)
         receiving.__enter__()

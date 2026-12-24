@@ -8,10 +8,14 @@ from ..engine import stackid
 from ..engine.config import resolve_path
 
 
+TELLS_S = 0.02  # its file comes so long after its start trigger: when the trigger comes, the program may have to start something at once
+
+
 class SimulatedLeader:
     def __init__(self, cfg: dict, rate: float):
         self.cfg, self.rate = cfg, rate
         self.told: dict | None = None  # as the leader's file on the NAS
+        self._tells_at: float | None = None  # at this sample it gets a new one
         # On the page ePhys of an imaging program its recordings lead: is one running? None: this leader has its own
         self.led: bool | None = False if cfg.get("_led") else None
 
@@ -24,11 +28,14 @@ class SimulatedLeader:
         return (t >= 0) & (t % float(s["period_s"]) < float(s["high_s"]))
 
     def look(self, first: int, n: int) -> None:
-        """Take a stack ID if the signal rises in these samples."""
+        """Take a stack ID soon after the signal has risen in these samples."""
         if self.led is not None:
             return
         high = self.high(np.arange(first - 1, first + n))
         if (high[1:] & ~high[:-1]).any():
+            self._tells_at = first + TELLS_S * self.rate
+        if self._tells_at is not None and first + n > self._tells_at:
+            self._tells_at = None
             folder = resolve_path(self.cfg, self.cfg["test_stack_id_folder"])
             folder.mkdir(parents=True, exist_ok=True)
             number = stackid.take(folder, 1, {"setup": "simulated"})

@@ -155,7 +155,9 @@ class Board:
             weak = np.zeros_like(on)
             lost = self.spoil(self.at, on, weak)
             self.at += n
-            self.rows += self.runner.feed(on, weak, self.at - n, self.at, lost)
+            self.rows += self.runner.feed(on, weak, self.at - n, lost)
+            if self.runner.due <= self.at:
+                self.runner.begin(self.at)
         return self.runner
 
 
@@ -173,7 +175,8 @@ def test_the_runner_plays_every_site_at_its_own_times():
         late = rows[:, 0] - 1000 - p.onsets()
         assert 0 <= late.min() and late.max() <= 300  # two blocks
         assert len(set(late)) <= len(p.starts)  # exact to the sample within a train
-    assert b.play().feed(np.zeros((9, 4), bool), np.zeros((9, 4), bool), b.at, b.at + 9) == []
+    assert b.play().feed(np.zeros((9, 4), bool), np.zeros((9, 4), bool), b.at) == [] and r.due == np.inf
+    assert len(r.late) == sum(len(p.starts) for p in b.programs) and 0 <= min(r.late) and max(r.late) <= 300
 
 
 def test_the_runner_notices_what_was_not_planned():

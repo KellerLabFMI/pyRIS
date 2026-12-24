@@ -99,7 +99,7 @@ def core(tmp_path):
         for k, v in {**changes, **more}.items():
             cfg[k] = {**cfg[k], **v} if isinstance(v, dict) else v
         cfg["hardware"]["lines"] = "simulated"
-        cfg["_simulate"] = True
+        cfg.update(_simulate=True, _folder=str(tmp_path / "raw"), _records=str(tmp_path / "records"))
         said = []
         c = Core(cfg, lambda kind, content=None: said.append((kind, content)))
         c.said = said
@@ -256,7 +256,7 @@ def test_the_command_is_prepared_whenever_no_waveform_runs(core):
     c.hold()
     for _ in range(20):
         c.step()
-    assert [w[1][0] for w in c.said if w[0] == "log"] == ["The next output of the closed loop could not be prepared: ZeroDivisionError division by zero"]
+    assert [w[1][0] for w in c.said if w[0] == "log"] == ["The next output could not be prepared: ZeroDivisionError division by zero"]
 
 
 # ------------------------------------------------------------------ boards that send in blocks

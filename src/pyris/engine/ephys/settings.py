@@ -252,9 +252,10 @@ def block_of(cfg: dict, rate: float, quick: bool = False) -> int:
     return max(1, round(rate * min(ms, latency_ms(cfg) / BLOCKS) / 1000 if quick else rate * ms / 1000))
 
 
-def at_once(cfg: dict, rate: float) -> int:
-    """How many samples a board is to send at once, where that has to be set before it starts: few if there is a rule, which may be switched on."""
-    return block_of(cfg, rate, bool(cfg["closed_loop"]["rules"]))
+def at_once(cfg: dict, rate: float, waits: bool = False) -> int:
+    """How many samples a board is to send at once, where that has to be set before it starts: few if there is a rule, which may be switched on, or if
+    something waits for the start trigger."""
+    return block_of(cfg, rate, waits or bool(cfg["closed_loop"]["rules"]))
 
 
 def number(value, what: str, low: float = -math.inf, high: float = math.inf, above: bool = False) -> float:
