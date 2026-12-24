@@ -340,6 +340,13 @@ def test_a_recording_without_images_is_played(window, tmp_path):  # noqa: F811
     assert p.isVisible() and e.channel.text() == "10 of 10" and len(e.stacks["dff"]) == 10
     assert e.status.text() == ("EEG: lined up by the start trigger. Auxiliary recorder: lined up by the start trigger and its end. "
                                "EEG: 500 µV from one line to the next. The others each have a scale of their own.")
+    told, e.scales = e.status.text(), {}
+    for k, r in enumerate(e.readers):  # all of them at once
+        r.take = lambda got={c: trace for (n, c), trace in e.data.items() if n == k}: got
+    e.tick()
+    assert e.status.text() == told  # the words belong to what is drawn now, not to what was drawn before
+    for r in e.readers:
+        del r.take
     assert [r.name for r in page.stim_strips["dff"].rows] == ["TMS"] and [r.name for r in page.event_strips["dff"].rows] == ["EEG input 1", "EEG input 3"]
     assert edges(p) == edges(page.stim_strips["dff"]) == edges(page.event_strips["dff"])
     assert {f.name for f in page.files.paths} == {f.name for f in tmp_path.rglob("S1-T5*")} and page.files.table.item(0, 1).text() == "Pulses of the stimulation"

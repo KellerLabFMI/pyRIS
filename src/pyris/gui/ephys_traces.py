@@ -228,9 +228,9 @@ class EphysTraces(QtCore.QObject):
             if p in self.overlays:
                 self.overlays[p].clear()
             reserve(p.getPlotItem(), over)
-        self._words()
         self._want()
         self.draw()
+        self._words()
 
     def _want(self, *_) -> None:
         """Ask for what is on the screen."""
@@ -259,8 +259,8 @@ class EphysTraces(QtCore.QObject):
                 new = True
                 self.data.update({(k, c): trace for c, trace in got.items()})
         if new:
-            self._words()
             self.draw()
+            self._words()  # they tell the scale of what was drawn
         elif any(r.error for r in self.readers):
             self._words()
 
