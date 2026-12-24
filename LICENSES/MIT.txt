@@ -1,3 +1,9 @@
+pyRIS as a whole is under the GNU General Public License, see ../LICENSE. This is the notice of the code that was published under the MIT License
+before: everything that was in the branch master until pull request 117 (December 2026). That code stays under the MIT License. It is also the text
+that is meant where the top of a file names the MIT License, with the copyright that is written there.
+
+----------------------------------------------------------------------------------------------------------------------------------------------------
+
 MIT License
 
 Copyright (c) 2026 Keller Lab, FMI
