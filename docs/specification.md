@@ -771,8 +771,12 @@ after a restart because devices are opened at start.
   thread of each camera changes files, at the same frame number in every channel (`engine/recorder.py`), so no
   frame, LED pulse or laser pulse is touched. A second thread flushes and describes the old file meanwhile.
 - The engine takes the next stack ID 60 s (or half a file) before it is needed, in a thread, because the file
-  server can be slow. If there is none after 10 s of waiting at the change (or once the write
-  queue is half full), the recording ends with an error. An ID taken
+  server can be slow, and tries again every second. If there is none at the change, the frames wait for 1 s in memory,
+  and then the recording goes on in the same file until the next change (`_stay_in_file`): it never ends because of a stack ID.
+  The engine decides this for all cameras; the writer asks for it, and goes on in its file if it hears nothing. .wii, .ini,
+  `_config.h5` and `_acq.json` have the true number of frames then. Files that were closed before still say how many files were
+  planned. The start signal has its short drop at each change all the same, so the auxiliary programs are told the number of the
+  running file once more. Two auxiliary files cannot have one name: the second keeps its temporary one, with the stack ID inside. An ID taken
   for a file that was not needed (stop just before the change) stays unused; the log says so. IDs whose files
   already exist are passed over.
 - A recording that is started by an ePhys setup is divided by it (`engine/ephys/series.py`), see "Files of a long recording" in the section ePhys.
