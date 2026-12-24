@@ -8,7 +8,8 @@ Known:
 - Light: 470 nm and 530 nm
 - Laser: Coherent OBIS, aimed by a Thorlabs galvo scan head
 
-Present wiring, from the settings file of the LabVIEW program (GK_RIG01_BE1.ini, March 2026):
+Present wiring, from the settings file of the LabVIEW program (GK_RIG01_STM.ini in the Iris repository, 7 December
+2026; earlier GK_RIG01_BE1.ini):
 
 | What | Line |
 |---|---|
@@ -18,9 +19,12 @@ Present wiring, from the settings file of the LabVIEW program (GK_RIG01_BE1.ini,
 | Laser trigger: analog output, and the input that reads it | Dev3/ao1, Dev3/ai0 |
 | Exposure output of the camera (input) | Dev6/port0/line9 |
 | Start of an experiment (output), shutter signal that starts a recording (**input**) | Dev6/port0/line0, line1 |
+| LED on before a recording (`wid.pre_recording_LEDon`) | Dev6/port0/line3 |
 | Eye camera triggers | Dev6/port0/line6, line7 |
+| Playback trigger (input) | Dev6/PFI0 |
 | Virtual reality: visual flow, running, perturbation (outputs) | Dev6/ao0, ao1, ao3 |
-| Arduino | COM4 |
+| Fibre photometry on the same computer: OBIS 405 nm and 561 nm | Dev4/ao0, Dev4/ao1 |
+| Arduino | COM5 |
 
 To do:
 
@@ -31,7 +35,7 @@ To do:
 - [ ] **One board for all.** pyRIS plays camera, LEDs, galvos and laser from one board; here they are on Dev2, Dev3 and Dev6. Either rewire
       to one board (Dev6 has its analog outputs in use for the virtual reality), or pyRIS learns to use several boards on one clock
 - [ ] pyRIS sets all lines of port0 as outputs: line1 and line9 of Dev6 are inputs now, so move their signals first. pyRIS's own defaults
-      also meet lines in use: line0 (camera trigger) and line6 (recording trigger)
+      also meet lines in use: line0 (camera trigger), line3 (LED 530) and line6 (recording trigger)
 - [ ] Laser power: how many mW is 5 V? Then `laser.analog_v_per_mw` and `analog_line`
 - [ ] The laser is switched by an analog output now (Dev3/ao1). pyRIS switches it with a digital line (`board.laser_line`)
 - [ ] Exposure output of the camera: pyRIS needs it on a PFI input (`board.camera_exposure_in`), it is on port0/line9
@@ -42,7 +46,7 @@ To do:
 - [ ] One emission filter for both channels: does it pass both emissions?
 - [ ] Galvo calibration with the fluorescent slide
 - [ ] Measure the laser power at the sample for a few settings
-- [ ] LEDs: is port0/line2 the 470 or the 530 nm one, and what switches the other (the Arduino on COM4?); highest switching rate
+- [ ] LEDs: is port0/line2 the 470 or the 530 nm one, and what switches the other (the Arduino on COM5?); highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
 - [ ] **NI boards: exact models of Dev2, Dev3 and Dev6**, as NI MAX shows them under "Devices and Interfaces". They follow later
       (told on 24 December 2026). They decide whether the three boards can share one clock (see "One board for all")
