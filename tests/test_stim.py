@@ -270,6 +270,7 @@ def test_the_next_file_does_not_start_the_pulses_again(still, tmp_path):
     loads = []
     load = s.board.load
     s.board.load = lambda plays: (loads.append(1), load(plays))
+    s.board.played = lambda: 10000  # the simulated board goes by the clock on the wall, which stands still here
     s.feed(np.ones(500, bool), 1000.0)
     run = s.run
     s.feed(np.zeros(10, bool), 1000.0)
