@@ -26,7 +26,7 @@ FIBER = _merge(DEFAULTS, {
                     "duration_s": 300.0, "cameras_enabled": [True]},
     "storage": {"max_file_min": 0},  # one movie, however long the recording is
     "display": {"channel_colors": {"fibers": "grey"}, "live_rate_hz": 20},
-    "simulation": {  # the simulated camera sees nine fibers, which answer to the laser
+    "simulation": {  # the simulated camera sees six fibers, which answer to the laser
         "fibers": True, "true_volts_to_px": [[249.66, -13.08, 612.0], [13.08, 249.66, 592.0]]},
     "fiber": {
         "sets_folder": "data/fiber_sets",  # named fiber sets, one .csv each (fiber_sets.py)

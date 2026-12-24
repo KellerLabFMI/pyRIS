@@ -27,7 +27,7 @@ def engine(tmp_path, request):
     cfg["board"].update(getattr(request, "param", {}))
     e = FiberEngine(cfg)
     e.wait_ready()
-    e.set_fibers([Roi(f"f{i}", *CENTRES[i], 20, number=i + 1) for i in (0, 2, 4, 7)])
+    e.set_fibers([Roi(f"f{i}", *CENTRES[i], 20, number=i + 1) for i in (0, 2, 3, 5)])
     yield e
     e.shutdown()
 
@@ -56,12 +56,12 @@ def test_scan_finds_the_fibers(engine):
     scanned(engine)
     fibers = {f["name"]: f for f in engine.scan_result["fibers"]}
     assert not fibers["empty"]["found"]
-    for i in (0, 2, 4, 7):
+    for i in (0, 2, 3, 5):
         assert np.hypot(*(spot(engine, engine.fiber_volts()[i + 1]) - CENTRES[i])) < 8
     assert engine.scan_result["fit_error_px"] < 8
     wait(engine, lambda: engine.hand_volts == (0.0, 0.0))
     assert not engine.laser.emission
-    assert np.hypot(*(spot(engine, engine.aim_pixel(*CENTRES[8])) - CENTRES[8])) < 12
+    assert np.hypot(*(spot(engine, engine.aim_pixel(*CENTRES[4])) - CENTRES[4])) < 12
     assert engine.scan_moved() == []
     engine.set_fibers([Roi("f0", 300, 550, 20, number=1)])
     assert engine.scan_moved() == ["f0"]
@@ -90,7 +90,7 @@ def test_protocol_is_recorded_with_everything(engine):
     assert movie.shape == (started["frames"], 160, 400) and tif.endswith(".tif")
     config = fiberfile.read_h5(tif[:-4] + "_config.h5")
     assert config["finished"] and config["frames_saved"] == len(movie) and config["frames_dropped"] == 0
-    assert config["fps"] == 50 and list(config["galvo_calibration"]["fiber_number"]) == [1, 3, 5, 8]
+    assert config["fps"] == 50 and list(config["galvo_calibration"]["fiber_number"]) == [1, 3, 4, 6]
     trials = config["protocol"]["trials"]
     assert config["protocol"]["seed"] == 3
     assert events == [(f + 1, mw) for f, mw in zip(trials["stim_frame"], trials["power_mw"])]
@@ -102,7 +102,7 @@ def test_protocol_is_recorded_with_everything(engine):
     # the fiber that was stimulated answers, from the frame after the first pulse on
     for fiber, mw, at, n in zip(trials["fiber"], trials["power_mw"], trials["stim_frame"], trials["stim_frames"]):
         if mw == 20:
-            k = [1, 3, 5, 8].index(fiber)
+            k = [1, 3, 4, 6].index(fiber)
             assert means[at + 2:at + n, k].mean() > 1.3 * means[at - 10:at + 1, k].mean()
     # no light during an exposure: the pulses are in the dark gap of their frame
     sched = engine.plan()
@@ -198,7 +198,7 @@ def test_scan_with_a_camera_at_its_own_rate(engine):
     e.cfg["fiber"]["scan"].update(fine_points=7)
     scanned(e)
     assert e.scan_result["fit_error_px"] < 8
-    for i in (0, 2, 4, 7):
+    for i in (0, 2, 3, 5):
         assert np.hypot(*(spot(e, e.fiber_volts()[i + 1]) - CENTRES[i])) < 8
     wait(e, lambda: e.hand_volts == (0.0, 0.0) and not e.hand_laser and not e.board_static["laser"])
     e.run_fiber_scan()

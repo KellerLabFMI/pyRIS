@@ -1,11 +1,12 @@
-"""What the simulated camera sees on a fiber photometry setup: nine fibers with slow activity, which glow when the laser is on
+"""What the simulated camera sees on a fiber photometry setup: six fibers with slow activity, which glow when the laser is on
 them and answer to laser pulses. From FiberQuest's simulated camera."""
 
 from __future__ import annotations
 
 import numpy as np
 
-CENTRES = [(480 + 120 * i, 550 + 50 * j) for j in range(3) for i in range(3)]
+# four at equal distances, and below them one between the first two and one between the last two
+CENTRES = [(480, 550), (560, 550), (640, 550), (720, 550), (520, 650), (680, 650)]
 RADIUS = 18  # sensor pixels
 BACKGROUND, NOISE = 100.0, 5.0
 SPOT_GAIN = 4.0
