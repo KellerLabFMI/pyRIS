@@ -7,7 +7,7 @@ import pytest
 
 from pyris.drivers import oni
 from pyris.drivers.electrodes import openephys
-from pyris.drivers.rhd2000 import Registers
+from pyris.drivers.rhd2000 import OWN_F, SCALES, SINE_V, Registers
 from pyris.engine.ephys.settings import ELECTRODES
 
 # What the plugin rhythm-oni-plugin of Open Ephys writes into the registers 0, 1, 2, 4, 5 and 7 to 13 of the chip, from a run of its own code
@@ -34,9 +34,11 @@ class Board:
     CHIP = {0: 1, 4: 4}  # A1: 32 electrodes, C1: 64
     version = 0x0100
     skip: dict = {}  # number of a sample: how many are left out from there on
+    electrodes: dict = {}  # (number of the headstage, electrode from 0): ohm, at the frequency of the test
 
     def __init__(self, library=None):
         self.registers, self.options = {}, []
+        self.chips = {}  # number of the headstage: what is in the registers of its chip
         self.running = self.closed = False
         self.t = 0
 
@@ -68,6 +70,27 @@ class Board:
     def of(self, address):
         return self.registers.get((openephys.RHYTHM, address), 0)
 
+    def _list(self, slot, h):
+        first = openephys.COMMANDS + (slot << 14) + ((self.of(openephys.BANK + slot) >> 4 * (h // 2) & 15) << 10)
+        return [self.of(first + k) for k in range(self.of(openephys.LENGTH + slot) + 1)]
+
+    def _voltages(self, count):
+        """[samples x electrodes x headstages] in steps of 0.195 uV: what the current of the test does at the electrode that it goes to."""
+        out = np.zeros((count, 64, 8))
+        for h in self.CHIP:
+            now = self.chips[h] = {c >> 8 & 63: c & 255 for c in self._list(2, h) if c >> 14 == 2}
+            sine = np.array([(c & 255) - 128 for c in self._list(0, h) if c >> 8 == 0x86])
+            ohm = self.electrodes.get((h, now[7]))
+            if now[5] & 1 and ohm and len(sine):
+                turn = 2 * np.pi / len(sine)
+                volts = 2 * np.mean(sine * np.exp(-1j * turn * np.arange(len(sine)))) * SINE_V / 128
+                w = turn * 30000
+                beside = 1 / (1 / ohm + 1j * w * OWN_F)
+                volts *= beside / (beside + 1 / (1j * w * dict(SCALES)[now[5] >> 3 & 3]))
+                t = self.t + np.arange(count)
+                out[:, now[7], h] = np.where(t < 60, 0, (volts * np.exp(1j * turn * (t - 3))).real / 0.195e-6)
+        return out
+
     def _answer(self, slot, source, t):
         h, second = source % 8, source >= 8
         late = 1 + (self.version <= 4)
@@ -87,7 +110,8 @@ class Board:
         sources = [self.of(openephys.SOURCE + k // 8) >> 4 * (k % 8) & 15 for k in range(16) if on >> k & 1]
         out = np.zeros((count, 4 + 4 + 2 + 36 * len(sources) + 10), "<u2")
         assert out.shape[1] * 2 == size
-        for row in out:
+        tested = self._voltages(count) if self.electrodes else None
+        for i, row in enumerate(out):
             self.t += self.skip.get(self.t, 0)
             t = self.t
             row[4:8] = np.array([openephys.MAGIC], "<u8").view("<u2")
@@ -95,7 +119,10 @@ class Board:
             s = len(sources)
             if t < 200:
                 row[10:10 + 3 * s] = [self._answer(slot, x, t) for slot in range(3) for x in sources]
-            row[10 + 3 * s:10 + 35 * s] = [(32768 + 100 * x + k + t) & 0xFFFF for k in range(32) for x in sources]
+            if tested is None:
+                row[10 + 3 * s:10 + 35 * s] = [(32768 + 100 * x + k + t) & 0xFFFF for k in range(32) for x in sources]
+            else:
+                row[10 + 3 * s:10 + 35 * s] = [np.clip(32768 + round(tested[i, k + 32 * (x >= 8), x % 8]), 0, 65535) for k in range(32) for x in sources]
             row[10 + 36 * s:18 + 36 * s] = 35452 + 1000 * np.arange(8) + t % 7
             row[18 + 36 * s] = t // 5 % 2
             self.t += 1
@@ -171,6 +198,39 @@ def test_samples_that_got_lost_are_filled_and_counted(make):
     b.stop()
     b.start()  # and again from 0
     assert b.read()[0, 0] == 0 and b.lost == 3
+
+
+def test_impedances(make):
+    """Electrodes made of a resistor and a capacitor. The computation gives the same as the plugin's own, compiled and run beside it."""
+    b = make(["C1-40", "ADC1", "A1-1", "A1-7", "C1-7", "A1-9"])
+    b.open()
+    before = dict(b.imitation.registers)
+    b.imitation.electrodes = {(0, 0): 5e3, (0, 6): 1e5 - 1.6e5j, (4, 6): 4e5 - 3e5j, (4, 39): 2e6 - 1.5e6j, (0, 8): 1e12}
+    got = b.impedances(1000)
+    assert list(got) == ["C1-40", "A1-1", "A1-7", "C1-7", "A1-9"]  # an analog input has none
+    for name, ohm in (("A1-1", 5e3), ("A1-7", 1e5 - 1.6e5j), ("C1-7", 4e5 - 3e5j), ("C1-40", 2e6 - 1.5e6j)):
+        assert got[name] == (pytest.approx(abs(ohm), rel=0.05), pytest.approx(np.degrees(np.angle(ohm)), abs=2)), name
+    assert got["A1-9"][0] > 1e8  # no contact
+    # no current any more, and everything as it was
+    assert all(b.imitation.chips[h][5] == 64 and b.imitation.chips[h][7] == 0 for h in (0, 4)) and not b.imitation.running
+    b.imitation.electrodes = {}
+    b.start()
+    assert b.read()[:2].tolist() == [[1207, 0, 0, 6, 406, 8, 0], [1208, 1, 1, 7, 407, 9, 0]]
+    lists = range(openephys.COMMANDS + (1 << 10), openephys.COMMANDS + (2 << 10)), range(openephys.COMMANDS + (2 << 14) + (openephys.TEST << 10),
+                                                                                         openephys.COMMANDS + (2 << 14) + (openephys.TEST + 1 << 10))
+    after = {k: v for k, v in b.imitation.registers.items() if k[1] not in lists[0] and k[1] not in lists[1]}
+    changed = {k[1] for k in after if after[k] != before.get(k)}
+    assert changed <= {openephys.MODE, openephys.MAX_STEP, openephys.BANK + 2}  # those that listening sets
+    b.close()
+
+
+def test_impedances_only_where_the_filters_let_the_signal_through(make):
+    b = make(["A1-1"], low_hz=100, high_hz=3000)
+    b.open()
+    for hz in (100, 3000):
+        with pytest.raises(RuntimeError, match=r"from 1[45]\d to [12],\d\d\d Hz"):
+            b.impedances(hz)
+    b.close()
 
 
 def test_what_cannot_be_used_is_refused(make):

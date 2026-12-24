@@ -28,7 +28,8 @@ def samples(seconds=30, reference=""):
     cfg = {**ELECTRODES, "channels": [*ELECTRODES["channels"][:4], ELECTRODES["channels"][32]], "reference": reference}
     x = np.stack([1000 + (k + 1) * 100 * np.sin(2 * np.pi * 3 * t) + 200 * np.sin(2 * np.pi * 40 * t) for k in range(4)] + [5000.0 * (t % 2 < 1)], axis=1)
     raw = np.round(x).astype(np.int16)
-    return Samples(cfg, RATE, np.array([0.5] * 4 + [1e-3]), lambda first, n, columns=None: raw[first:first + n, slice(None) if columns is None else columns].copy()), raw
+    return Samples(cfg, RATE, np.array([0.5] * 4 + [1e-3]),
+                   lambda first, n, columns=None: raw[first:first + n, slice(None) if columns is None else columns].copy()), raw
 
 
 def size(t, v, hz):

@@ -124,7 +124,8 @@ class Held(Samples):
 
     def __init__(self, live: Samples, end: int, n: int):
         raw = live.read(end - n, n, None)
-        super().__init__(live.cfg, live.rate, live.per_bit, lambda first, n, columns=None: raw[first - self.first:][:n, slice(None) if columns is None else columns])
+        super().__init__(live.cfg, live.rate, live.per_bit,
+                         lambda first, n, columns=None: raw[first - self.first:][:n, slice(None) if columns is None else columns])
         self.first, self.end, self.seconds = end - n, end, n / live.rate
 
     def look(self, begin_s: float, end_s: float, points: int, columns=None, band=(0.0, 0.0)) -> tuple[np.ndarray, np.ndarray]:

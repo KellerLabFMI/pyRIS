@@ -73,12 +73,19 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 | XDAQ of KonteX | `uv sync --extra xdaq`, and the maker's driver |
 | for the lines below: any NI board | NI-DAQmx |
 
-- **Display:** all electrodes under each other, the other inputs below. Beside them the spectrum of one electrode, or the sorted spikes.
+- **Display:** all electrodes under each other, the other inputs below. Beside them the spectrum of one electrode, or the sorted spikes. What is chosen for
+  the display changes nothing in the file, the detectors or the closed loop:
+  - *Signals*: which ones are drawn. A channel keeps its colour.
+  - *Pause* (button at the right): the picture stands still. The wheel of the mouse zooms and dragging moves, up to 57 s back. The recording and everything
+    else go on. The same button goes back to the live view.
+  - *Drawn from*, *to* (panel *Reference and view*): a filter for the electrodes in the picture only. *Negative upwards* turns them over, as is usual for an EEG.
+- **At the end of the range:** the window names each electrode that reached the largest number that the file can hold within the last 2 s. Its signal is cut
+  off there, in the file, too.
 - **Band and offset filter** are set in the headstage, which only knows certain steps. The page shows what it really is.
 - **Reference:** the mean of all or some electrodes can be taken off, for the display and the detectors. **The file always has what the headstage
   gives.**
-- **Impedances:** *Measure* sends a small current through one electrode after the other. Listening stops meanwhile. They are written into the
-  details of the recordings after that.
+- **Impedances:** *Measure* sends a small current through one electrode after the other, some seconds for 32 of them, with both boards. Listening stops
+  meanwhile. They are written into the details of the recordings after that.
 - **Sync pulse:** a line of an NI board goes high and low for random times (0.5 to 1 s each) while the program listens. Recorded by this board
   and by the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), it tells afterwards which sample of one belongs to which of the other.
 - **Lost samples:** the boards number their samples. If some got lost, their place is filled with the last value and a message says how many, so the
@@ -370,8 +377,19 @@ The raw data come first. Each of these was tried with simulated boards:
 ## What comes from Open Ephys
 
 How to talk to its acquisition board is taken from the plugin of that board (GPL-3.0). With both reading the same imitated board, the samples were identical
-in seven settings (1 to 30 kHz, one or three headstages).
+in seven settings (1 to 30 kHz, one or three headstages). Impedances are computed as the plugin does it: with 28 electrodes made up from resistors and
+capacitors, its own code gave the same numbers.
 
 The detectors, the spike sorting and the file format do the work of its plugins Crossing Detector, Ripple Detector, Phase Detector, Spike
-Detector, Spike Sorter, Online PSTH, Spectrum Viewer, Common Average Reference and Record Node. The code is new. Differences: the phase is computed instead of guessed from peaks, all times are
-counted in samples, and units are found by the program instead of drawn by hand.
+Detector, Spike Sorter, Online PSTH, Spectrum Viewer, LFP Viewer, Common Average Reference, Bandpass Filter and Record Node. The code is new. Differences: the
+phase is computed instead of guessed from peaks, all times are counted in samples, and units are found by the program instead of drawn by hand.
+
+What HACER-MAN did is part of the program: it names the files with the stack ID, starts with the imaging, gives the sync pulse and shows the time.
+
+Left out, because the lab's recordings do not need it:
+
+- the editor for a chain of plugins, and other people's plugins. A new kind of analysis is written into pyRIS
+- several viewers beside each other, and other colours for the signals
+- the accelerometer of the headstage
+- signals, sound and clock at the outputs of the board, and *TTL settle* and *DSP settle*
+- notes that are typed during a recording. Open Ephys can do it, HACER-MAN did not keep them

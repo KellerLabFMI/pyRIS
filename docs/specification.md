@@ -1420,7 +1420,14 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
 - **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.
 - **Sync pulse** (`sync.py`): high and low for a random time between 0.5 and 1 s, as measured in a recording made with HACER-MAN. It comes from the program,
   so its lengths go in steps of 5 ms. That does not matter, because both recorders see the same line.
-- **Impedances:** listening stops, because the headstage needs other filters for them.
+- **View** (`view.py`, issue #233): `Samples.picture` gives the columns that are chosen, less the reference, filtered (Butterworth, second order, looks only at the
+  past) and reduced to the largest and smallest value of each stretch. It keeps the last picture and computes only what is new: 40 signals at 30 kHz over 5 s
+  take 0.3 ms ten times a second, with a filter 1.1 ms. `Held` is a copy of the memory for the pause (57 s, 36 ms once), so the live signal
+  can go on. All of this is in the process of the window; the one that reads the board knows nothing of it.
+- **Impedances:** listening stops, because the headstage needs other filters for them (XDAQ) or the board other lists of commands (Open Ephys board). There
+  `openephys.impedances` does what the plugin does: the chip makes a sine that goes through one of three small capacitors to one electrode, and the size and
+  phase of what is measured there give the impedance. At the end a short run with the usual list tells the chips to switch the current off. The formula
+  (`rhd2000.impedance`) is the plugin's, with its corrections found by trying; compiled and run beside this one, it gave the same for 28 made-up electrodes.
 - Not run with real boards: `rigs/rig2-eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
 
 ### Stimulation through electrodes

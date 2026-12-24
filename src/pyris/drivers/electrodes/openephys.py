@@ -8,11 +8,12 @@ as the plugin does and writes the same numbers as Open Ephys, so a recording can
 
 Names of the inputs: A1-1 to A1-32 is the first headstage at port A, A2-1 the second one (with a splitter); ADC1 to ADC8.
 
-Follows the plugin rhythm-oni-plugin 0.2 of Open Ephys (github.com/open-ephys-plugins; DeviceThread.cpp, rhd2000ONIboard.cpp; GPL-3.0 or later,
-Copyright (C) 2016 Open Ephys), written new in Python. Its register addresses are those of gateware 0.3 to 1.x of the board. The same steps were
+Follows the plugin rhythm-oni-plugin 0.2 of Open Ephys (github.com/open-ephys-plugins; DeviceThread.cpp, rhd2000ONIboard.cpp, ImpedanceMeter.cpp;
+GPL-3.0 or later, Copyright (C) 2016 Open Ephys), written new in Python. Its register addresses are those of gateware 0.3 to 1.x of the board. The same steps were
 compared register by register with the plugin's code against an imitation of the board. Not yet run with a real one. CHECK there:
   - the version of the gateware: newer plugins need 2.0 and have other addresses; this driver then refuses the board
   - the same signal recorded with Open Ephys and with pyRIS, electrodes and analog inputs
+  - the impedances of known resistors, and that the signals are the same before and after
   - after Stop and Listen again, and after the program was ended in the Task Manager, the board can be opened
   - the USB cable pulled out while listening: an error, not a program that stands still
   - the closed loop, with a rule in the list: the board then sends at least USB_LEAST at once instead of USB_BLOCK. Does its driver take that, does
@@ -21,6 +22,7 @@ compared register by register with the plugin's code against an imitation of the
 
 from __future__ import annotations
 
+import math
 import time
 
 import numpy as np
@@ -28,7 +30,7 @@ import numpy as np
 from ...engine.ephys.settings import at_once
 from .. import oni
 from ..counted import CountedBoard
-from ..rhd2000 import CHIPS, MISO_A, Registers
+from ..rhd2000 import CHIPS, MISO_A, SCALES, Registers, impedance
 
 RHYTHM, TTL_OUT, HUB, INFO = 0x0101, 0x0102, 0x01FE, 254  # devices in the board
 CLOCK, CLOCK_BUSY = 0x2000, 0x2001  # of HUB
@@ -49,12 +51,13 @@ ADC_OFFSET, ADC_BIT = 35452, 5 / 32768
 RATES = {1000: (1, 2, 9), 1250: (1, 1, 9), 1500: (1, 0, 9), 2000: (1, 2, 4), 2500: (1, 1, 4), 3000: (1, 0, 4), 5000: (1, 2, 1), 6250: (1, 1, 1),
          10000: (1, 2, 0), 12500: (1, 1, 0), 15000: (1, 0, 0), 20000: (0, 2, 0), 25000: (0, 1, 0), 30000: (0, 0, 0)}
 LOOK = 64  # samples to find a headstage
+TEST = 3  # bank of the list that sets the chips for an impedance
 
 
 class OpenEphys(CountedBoard):
     driver, title = "openephys", "Open Ephys acquisition board"
     note = "Which electrodes and analog inputs are recorded, and under which names, is chosen on the page Channels: A1-7 is electrode 7 of headstage A1."
-    digital = 8
+    digital, can_measure = 8, True
     source, stream = "OE FPGA Acquisition Board", "Rhythm Data"
 
     def __init__(self, cfg: dict, **_):
@@ -124,13 +127,19 @@ class OpenEphys(CountedBoard):
         r = Registers(self.rate)
         self.band = r.set_band(float(e["low_hz"]), float(e["high_hz"]))
         self.dsp = r.set_dsp(float(e["dsp_hz"]))
+        self._registers = r
         for slot, lists in enumerate(((r.output_low(),), (r.temperature(),), (r.configuration(calibrate=True), r.configuration()))):
             for bank, commands in enumerate(lists):
-                for k, command in enumerate(commands):
-                    b.write(RHYTHM, COMMANDS + (slot << 14) + (bank << 10) + k, command)
+                self._write_list(slot, bank, commands)
             b.write(RHYTHM, LOOP + slot, 0)
             b.write(RHYTHM, LENGTH + slot, len(lists[0]) - 1)
             b.write(RHYTHM, BANK + slot, 0)
+
+    def _write_list(self, slot: int, bank: int, commands: list[int], old: list[int] = ()) -> None:
+        """old: what is there already."""
+        for k, command in enumerate(commands):
+            if k >= len(old) or old[k] != command:
+                self.board.write(RHYTHM, COMMANDS + (slot << 14) + (bank << 10) + k, command)
 
     def _bank(self, k: int) -> None:
         """0: the chips are set and calibrated, 1: only set. For all ports."""
@@ -218,6 +227,52 @@ class OpenEphys(CountedBoard):
     def per_bit(self, channel) -> float:
         # as Open Ephys writes it, a float32: 0.1949999928474426
         return ADC_BIT if channel["units"] == "V" else float(np.float32(0.195))
+
+    def impedances(self, hz: float) -> dict:
+        """As the plugin measures them: one electrode of each headstage after the other, with three sizes of the current, and of each the one that fits best.
+        Some 4 s for 32 electrodes at 30 kHz."""
+        b, r, period = self.board, self._registers, round(self.rate / hz)
+        lowest, highest = max(1.5 * max(self.band[0], self.dsp), self.rate / 1024), min(self.band[1] / 1.5, self.rate / 4)
+        if not lowest <= self.rate / period <= highest:
+            raise RuntimeError(f"With this rate and this band, impedances can be measured from {math.ceil(lowest):,} to {int(highest):,} Hz.")
+        wanted = [(c["input"], HEADSTAGES.index(headstage), number - 1)
+                  for c, (kind, headstage, number) in zip(self.cfg["channels"], self.inputs) if kind == "amp"]
+        periods = max(5, int(0.02 * self.rate / period))
+        n = max(2, -(-(periods + 2) * period // 256)) * 256
+        begin = period * -(-(n - period - periods * period + 1) // period)  # the last whole periods; before them, the chips change to the electrode
+        wave = np.exp(-2j * np.pi * np.arange(begin, begin + periods * period) / period) * 2 / (periods * period)
+        seen = {}  # (scale, headstage, electrode): uV
+        s, commands = len(self.streams), []
+        try:
+            self._write_list(0, 1, r.sine(period))
+            b.write(RHYTHM, LENGTH, period - 1)
+            b.write(RHYTHM, BANK, 0x1111)
+            b.write(RHYTHM, BANK + 2, TEST * 0x1111)
+            for scale, _ in SCALES:
+                for electrode in sorted({e for *_, e in wanted}):
+                    r.test, old = (scale, electrode), commands
+                    commands = r.configuration()
+                    self._write_list(2, TEST, commands, old)
+                    self._run(False, 128 * n)
+                    try:
+                        _, words = self._frames(n)
+                    finally:
+                        self._halt()
+                    for _, h, e in wanted:
+                        if e == electrode:
+                            x = words[begin:begin + len(wave), 3 * s + e % 32 * s + self.streams.index(h + SECOND * (e >= 32))]
+                            seen[scale, h, e] = complex(np.sum((x.astype(float) - OFFSET) * wave)) * 0.195
+        finally:
+            r.test = None
+            b.write(RHYTHM, BANK, 0)
+            b.write(RHYTHM, LENGTH, 59)
+            self._bank(1)
+            self._run(False, 128 * 256)  # the chips are told at once: no current any more
+            try:
+                self._frames(256)
+            finally:
+                self._halt()
+        return {name: impedance([seen[scale, h, e] for scale, _ in SCALES], period, self.rate) for name, h, e in wanted}
 
     # ------------------------------------------------------------------ samples
     def _usb_block(self) -> int:
