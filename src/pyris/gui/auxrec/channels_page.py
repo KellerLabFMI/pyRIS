@@ -18,26 +18,46 @@ TIPS = {"show": "Draw this channel on the Record page", "save": "Write this chan
         "name": "Choose a known signal, or type a new name: it stays in the list", "input": "Input of the board, for example ai5",
         "values": "Only written to the .ach file", "key": "Only written to the .ach file",
         "description": "Only written to the .ach file"}
-SHOW, SAVE, NAME = range(3)
+SHOW, SAVE, NAME, INPUT = range(4)
 
 
-class _Name(QtWidgets.QComboBox):
-    """The name of a channel: one of the known signals, or anything else that is typed."""
+class _Choice(QtWidgets.QComboBox):
+    """One of the choices, or anything else that is typed."""
 
-    def __init__(self, known: dict, name: str):
+    def __init__(self, choices, text: str):
+        """choices: called each time the list opens, gives {text: tooltip}."""
         super().__init__()
+        self.choices = choices
         self.setEditable(True)
         self.setInsertPolicy(QtWidgets.QComboBox.InsertPolicy.NoInsert)
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
-        for n, about in known.items():
-            self.addItem(n)
-            self.setItemData(self.count() - 1, about.get("what") or about["description"], QtCore.Qt.ItemDataRole.ToolTipRole)
+        self.fill()
         # suggestions in a list below, never typed into the field: "Laser" must not become "Laser405"
         self.completer().setCompletionMode(QtWidgets.QCompleter.CompletionMode.PopupCompletion)
         self.completer().setFilterMode(QtCore.Qt.MatchFlag.MatchContains)
-        self.setCurrentIndex(self.findText(name, QtCore.Qt.MatchFlag.MatchExactly | QtCore.Qt.MatchFlag.MatchCaseSensitive))
-        self.setEditText(name)
+        self._put(text)
         self.lineEdit().setPlaceholderText("Choose or type")
+
+    def _put(self, text: str) -> None:
+        self.setCurrentIndex(self.findText(text, QtCore.Qt.MatchFlag.MatchExactly | QtCore.Qt.MatchFlag.MatchCaseSensitive))
+        self.setEditText(text)
+
+    def fill(self) -> None:
+        new = self.choices()
+        if list(new) == [self.itemText(i) for i in range(self.count())]:
+            return
+        text = self.currentText()
+        self.blockSignals(True)
+        self.clear()
+        for words, tip in new.items():
+            self.addItem(words)
+            self.setItemData(self.count() - 1, tip, QtCore.Qt.ItemDataRole.ToolTipRole)
+        self._put(text)
+        self.blockSignals(False)
+
+    def showPopup(self):
+        self.fill()
+        super().showPopup()
 
     def wheelEvent(self, ev):
         ev.ignore()  # it scrolls the table
@@ -53,7 +73,7 @@ class ChannelsPage(QtWidgets.QWidget):
         panel = theme.Panel("Channels")
         lay.addWidget(panel)
         panel.body.addWidget(theme.label(
-            "In the order in which they are in the file. Values, key and description are only written to the .ach file.", wrap=True))
+            "Every field can be changed here; Apply uses the changes. The order is that in the file. Values, key and description are only written to the .ach file.", wrap=True))
         self.table = QtWidgets.QTableWidget()
         tables.set_up(self.table, HEADERS)
         for c, key in enumerate(COLUMNS):
@@ -61,7 +81,7 @@ class ChannelsPage(QtWidgets.QWidget):
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.verticalHeader().setDefaultSectionSize(SIZE["control_height"] + 4)
         head = self.table.horizontalHeader()
-        for c, width in enumerate((62, 62, 210, 90, 130, 260)):
+        for c, width in enumerate((62, 62, 210, 130, 150, 260)):
             self.table.setColumnWidth(c, width)
         head.setStretchLastSection(True)
         panel.body.addWidget(self.table, 1)
@@ -115,22 +135,45 @@ class ChannelsPage(QtWidgets.QWidget):
             lay.setContentsMargins(0, 0, 0, 0)
             lay.addWidget(tick, 0, QtCore.Qt.AlignmentFlag.AlignCenter)
             cell.tick = tick
+            tick.installEventFilter(self)
             self.table.setCellWidget(r, col, cell)
         known = known_signals(self.cfg)
-        name = _Name(known, c.get("name", ""))
+        name = _Choice(lambda: {n: about.get("what") or about["description"] for n, about in known.items()}, c.get("name", ""))
         name.setAccessibleName("Name")
         name.last = name.currentText()
         name.activated.connect(lambda _=0, n=name: self._chosen(n, known))
         name.editTextChanged.connect(lambda _="": self._names())
         self.table.setCellWidget(r, NAME, name)
-        for col in range(NAME + 1, len(COLUMNS)):
-            self.table.setItem(r, col, QtWidgets.QTableWidgetItem(str(c.get(COLUMNS[col]) or "")))
+        plug = _Choice(self._inputs, str(c.get("input") or ""))
+        plug.setAccessibleName("Input")
+        self.table.setCellWidget(r, INPUT, plug)
+        for col in range(INPUT + 1, len(COLUMNS)):
+            field = theme.PathEdit(str(c.get(COLUMNS[col]) or ""))
+            field.setAccessibleName(HEADERS[col])
+            field.installEventFilter(self)
+            self.table.setCellWidget(r, col, field)
+        for box in (name, plug):
+            box.lineEdit().installEventFilter(self)
         if channel is None:
             self.table.setCurrentCell(r, NAME)
             self.table.scrollToBottom()
             name.setFocus()
 
-    def _chosen(self, name: _Name, known: dict) -> None:
+    def _inputs(self) -> dict:
+        """Those of the board, once it is connected."""
+        return dict.fromkeys(self.engine.device.inputs if self.engine.device is not None else (), "")
+
+    def eventFilter(self, w, ev):
+        """The row in which something is changed is the chosen one: Remove channel takes that."""
+        if ev.type() == QtCore.QEvent.Type.FocusIn:
+            for r in range(self.table.rowCount()):
+                if any(cell is not None and (cell is w or cell.isAncestorOf(w)) for cell in
+                       (self.table.cellWidget(r, c) for c in range(len(COLUMNS)))):
+                    self.table.selectRow(r)
+                    break
+        return super().eventFilter(w, ev)
+
+    def _chosen(self, name: _Choice, known: dict) -> None:
         """A known signal brings along what is known about it."""
         text = name.currentText()
         row = next((r for r in range(self.table.rowCount()) if self.table.cellWidget(r, NAME) is name), None)
@@ -138,7 +181,7 @@ class ChannelsPage(QtWidgets.QWidget):
             return
         name.last = text
         for key in ABOUT:
-            self.table.item(row, COLUMNS.index(key)).setText(str(known[text][key]))
+            self.table.cellWidget(row, COLUMNS.index(key)).setText(str(known[text][key]))
 
     def _remove(self) -> None:
         for r in sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True):
@@ -146,10 +189,8 @@ class ChannelsPage(QtWidgets.QWidget):
         self._names()
 
     def _text(self, r: int, c: int) -> str:
-        if c == NAME:
-            return self.table.cellWidget(r, c).currentText().strip()
-        item = self.table.item(r, c)
-        return item.text().strip() if item is not None else ""
+        cell = self.table.cellWidget(r, c)
+        return (cell.currentText() if c in (NAME, INPUT) else cell.text()).strip()
 
     def _names(self) -> None:
         """The trigger is one of the channels, and follows it when it gets another name."""

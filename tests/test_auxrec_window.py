@@ -74,7 +74,7 @@ def test_channels_are_kept_for_the_next_start(window, tmp_path):
     page.apply()
     assert "no name" in page.msg.text()
     page.table.cellWidget(2, 2).setEditText("Lick")
-    page.table.item(2, 3).setText("ai5")
+    page.table.cellWidget(2, 3).setEditText("ai5")
     page.trigger.setCurrentText("Lick")
     page.apply()
     assert "settings.yaml" in page.msg.text()
@@ -120,7 +120,7 @@ def test_signals_go_on_in_a_window_of_their_own(window):
 def table(page):
     """Shorthand for what the user does in a row."""
     t = page.table
-    return (lambda r, col, on: t.cellWidget(r, col).tick.setChecked(on)), (lambda r: t.cellWidget(r, 2)), (lambda r, c: t.item(r, c).text())
+    return (lambda r, col, on: t.cellWidget(r, col).tick.setChecked(on)), (lambda r: t.cellWidget(r, 2)), (lambda r, c: t.cellWidget(r, c).text())
 
 
 def test_show_and_save_are_chosen_for_each_channel(window):
@@ -167,15 +167,15 @@ def test_a_name_is_chosen_from_the_known_signals_or_typed(window):
     box.setCurrentIndex(k)
     box.activated.emit(k)
     assert text(2, 6) and text(2, 5)  # what the lab knows about it
-    page.table.item(2, 3).setText("ai5")
+    page.table.cellWidget(2, 3).setEditText("ai5")
     page._add()
     edit = name(3).lineEdit()
     QtTest.QTest.keyClicks(edit, "Laser")  # the beginning of a known name stays as it was typed
     QtTest.QTest.keyClick(edit, "\r")
     edit.editingFinished.emit()
     assert name(3).currentText() == "Laser"
-    page.table.item(3, 3).setText("ai6")
-    page.table.item(3, 6).setText("a new one")
+    page.table.cellWidget(3, 3).setEditText("ai6")
+    page.table.cellWidget(3, 6).setText("a new one")
     page.apply()
     assert [c["name"] for c in w.cfg["channels"]] == ["shutter", "Running", "Reward", "Laser"], page.msg.text()
     page.table.selectRow(3)
@@ -209,7 +209,7 @@ def test_channels_and_names_are_in_the_open_profile(window, tmp_path):
     assert w._store_profile("Ada")
     page._add()
     name(2).setEditText("My sensor")
-    page.table.item(2, 3).setText("ai7")
+    page.table.cellWidget(2, 3).setEditText("ai7")
     tick(1, 0, False)
     tick(2, 1, False)
     page.apply()
@@ -234,3 +234,30 @@ def test_what_is_shown_and_saved_is_no_difference_of_the_devices(tmp_path):
     cfg["channels"][1]["input"] = "ai9"
     profiles.save("Ada", cfg, None)
     assert profiles.device_differences("Ada", path) == [("channels 1 input", "ai1", "ai9")]
+
+
+def test_every_field_is_changed_in_the_table(window):
+    from PySide6 import QtTest
+    w, page = window, window.pages.widget(1)
+    w.until(lambda: w.engine.listening)
+    w.nav.setCurrentRow(1)
+    plug, field = page.table.cellWidget(1, 3), page.table.cellWidget(1, 6)
+    plug.fill()  # as when the list opens
+    assert plug.currentText() == "ai1" and [plug.itemText(i) for i in range(3)] == ["ai0", "ai1", "ai2"]
+    k = plug.findText("ai12")
+    plug.setCurrentIndex(k)
+    field.clear()
+    QtTest.QTest.keyClicks(field, "at the wheel")
+    page.apply()
+    c = w.cfg["channels"][1]
+    assert (c["name"], c["input"], c["description"]) == ("Running", "ai12", "at the wheel"), page.msg.text()
+    assert w.engine.device.cfg["channels"][1]["input"] == "ai12" and w.engine.listening
+
+
+def test_the_row_that_is_being_changed_is_the_one_to_remove(window):
+    from PySide6 import QtCore, QtGui, QtWidgets
+    page = window.pages.widget(1)
+    page.table.selectRow(0)
+    QtWidgets.QApplication.sendEvent(page.table.cellWidget(1, 6), QtGui.QFocusEvent(QtCore.QEvent.Type.FocusIn))
+    page._remove()
+    assert page.table.rowCount() == 1 and page._text(0, 2) == "shutter"

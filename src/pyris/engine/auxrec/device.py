@@ -12,6 +12,8 @@ from ..device import Driver
 class AnalogIn(Driver):
     """The board samples all channels on its own clock into the memory of its driver; read() empties that."""
 
+    inputs: tuple = ()  # names of all inputs of the board, known once it is open
+
     def __init__(self, cfg: dict, **_):
         self.cfg = cfg
         a = cfg["analog_in"]
