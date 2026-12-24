@@ -138,6 +138,11 @@ def unit_problems(cfgs: dict) -> list[str]:
     return out
 
 
+def modules(rig: Rig) -> list[str]:
+    """What load_class and the window of this setup need, to be loaded in advance (loader.py)."""
+    return [name.split(":")[0] for name in ENGINES[rig.engine]] + (["pyris.gui.units_window"] if rig.units else [])
+
+
 def load_class(engine: str, window: bool = False):
     """The engine (or window) class of a setup. Imported only when it is used."""
     import importlib

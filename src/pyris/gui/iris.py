@@ -28,6 +28,7 @@ TRANSIENTS = ((0.02, 1), (0.27, 0.62), (0.42, 0.95), (0.68, 0.75), (0.84, 0.45))
 TURN = 45  # degrees that the ring turns
 SIDE = 320  # px on the screen
 FADE, SHUT, OPENING, OPEN = 120, 100, 700, 300  # ms: comes up closed, stays so, opens, stays open, goes
+OPENED = FADE + SHUT + OPENING
 
 
 def lines() -> list[tuple[float, float, bool]]:
@@ -89,6 +90,8 @@ class Iris(QtWidgets.QWidget):
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_QuitOnClose, False)  # the program goes on after it
         self.setWindowTitle("pyRIS")
         self.closing, self.opening = closing, 0.0
+        self.waiting = False  # stay open, do not end
+        self.held = 0  # ms by which the end of the film was put off
         # From one picture to the next, at 60 per second, never more than half the distance between two lines (4.5 degrees):
         # otherwise it seems to turn the other way.
         self.curve = QtCore.QEasingCurve(QtCore.QEasingCurve.Type.InOutSine)
@@ -117,9 +120,18 @@ class Iris(QtWidgets.QWidget):
         self.clock.start()
         self.timer.start(16)
 
+    def at(self) -> int:
+        """Place in the film, by the clock: a slow computer shows fewer pictures, not a longer film."""
+        return self.clock.elapsed() - self.held
+
+    def hold(self) -> None:
+        """It has been open until now for another reason; from here it goes on, beginning with what is left of standing still."""
+        self.held += max(0, self.at() - (self.LASTS - FADE))
+
     def _next(self) -> None:
-        self.show_at(self.clock.elapsed())  # by the clock: a slow computer shows fewer pictures, not a longer film
-        if self.clock.elapsed() >= self.LASTS:
+        at = self.at()
+        self.show_at(min(at, self.LASTS - FADE) if self.waiting else at)
+        if at >= self.LASTS and not self.waiting:
             self._end()
 
     def _end(self) -> None:
@@ -137,10 +149,26 @@ class Iris(QtWidgets.QWidget):
         paint_logo(p, self.opening)
 
 
-def play(closing: bool = False) -> None:
-    """Show the film and return when it is over."""
+def play(closing: bool = False, ready=None, prepare=lambda: None) -> None:
+    """Show the film and return when it is over.
+
+    ready: the logo stays open until this gives True. Then prepare() is called, which may take a moment: the logo stands still. If the
+    film was ended by a click, both are still waited for."""
     iris, loop = Iris(closing), QtCore.QEventLoop()
-    iris.finished.connect(loop.quit)
-    iris.play()
-    loop.exec()
+    if ready:
+        iris.waiting = True
+        look = QtCore.QTimer()
+        look.timeout.connect(lambda: ready() and (iris.at() >= OPENED or iris.isHidden()) and loop.quit())
+        look.start(5)
+        iris.play()
+        loop.exec()
+        look.stop()
+        prepare()
+        iris.hold()
+        iris.waiting = False
+    else:
+        iris.play()
+    if not iris.isHidden():
+        iris.finished.connect(loop.quit)
+        loop.exec()
     iris.deleteLater()
