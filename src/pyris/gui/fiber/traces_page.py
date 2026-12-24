@@ -14,6 +14,7 @@ from labstyle import SIZE
 
 from .. import theme
 from ..detach import mark, seen
+from ..reset_view import ResetView
 from .roi_table import RoiTable, color_of
 
 KEPT = 20000  # frames
@@ -147,7 +148,8 @@ class TracesPage(QtWidgets.QWidget):
 
         self.plot = pg.PlotWidget(viewBox=_SidewaysBox())
         self.plot.setLabel("bottom", "Frame")
-        self.plot.hideButtons()
+        self.reset = ResetView(self._follow)
+        self.reset.add(self.plot)
         self.plot.setToolTip("Drag to look at earlier frames, double click to come back")
         self.plot.getViewBox().sigRangeChangedManually.connect(self._drag)
         self.plot.scene().sigMouseClicked.connect(self._clicked)
@@ -244,6 +246,7 @@ class TracesPage(QtWidgets.QWidget):
         self.numbers, self.means = np.zeros(0, dtype=np.int64), np.zeros((0, len(self.rois)))
         self.aligned.reset(self.rois)
         self._dragged = False
+        self.reset.clear()
 
     def add(self, numbers, means, events) -> None:
         """What came since the last time (FiberEngine.new_samples, new_stim_events)."""
@@ -276,8 +279,11 @@ class TracesPage(QtWidgets.QWidget):
 
     def _clicked(self, ev):
         if ev.double():
-            self._dragged = False
-            self.redraw()
+            self.reset.reset()
+
+    def _follow(self):
+        self._dragged = False
+        self.redraw()
 
     def redraw(self, *_) -> None:
         self._stale = False

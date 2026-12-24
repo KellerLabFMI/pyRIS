@@ -579,6 +579,9 @@ after a restart because devices are opened at start.
 - Under the save folder, or under each camera's folder, Acquire shows the free space of its drive and how long it
   lasts at the present data rate (less the `min_free_disk_gb` reserve). Cameras on one drive are added up. Red when
   the planned recording does not fit.
+- After a zoom or pan by the user, every image and graph shows the same small button in its upper left corner, which brings the first view
+  back (`gui/reset_view.py`). A graph that the mouse can zoom gets it with `ResetView(home).add(plot)`; `tests/test_reset_view.py` finds
+  those without. pyqtgraph's own "A" button is hidden there.
 - Playback ROIs: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
   follows the even-odd rule. The ROI row stands under the images, as on the two-photon Acquire page.
@@ -755,6 +758,10 @@ region in a user profile has no effect, and the Acquire page has no Region panel
 program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
 `pyris.flyback_lines` are shown whole. The galvo follows its voltage late (rig4: 4 lines), so the voltage of every line is given `scanner.galvo_delay_lines`
 earlier; otherwise the first lines after the flyback still show the way back.
+
+The user can show them above the image (`ImagePanel.offer_flyback`, off at every start, on Acquire and Playback): only the frame that is drawn and the
+field of the view change (`ScanPanel.place`, `PlaybackPage._place`). Places keep their coordinates, contrast and thumbnail follow the image
+without these lines (`show_frame(skip=...)`). Sizes that are named (`750 x 400 px`) are those of the raw frames, never those of the image shown.
 
 **Proportions of the image.** The scanned field (750 x 400 pixels) is taken as a square. The lines of the flyback are not shown, so the
 full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 lines. This holds in live view, playback, thumbnails and

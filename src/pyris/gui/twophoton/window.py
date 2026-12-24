@@ -49,6 +49,7 @@ class ScanPanel(ImagePanel):
     """One channel. live: (frame, region) that came last; the reference image can be shown in its place."""
 
     live = None
+    _whole = None  # that frame with the lines of the flyback, its region, and how many lines these are
     _over = None  # item with the reference image
 
     def lay_reference(self, image, roi=None):
@@ -77,14 +78,31 @@ class ScanPanel(ImagePanel):
             self._over.setColorMap(theme.colormap(over))
         self.set_color(name)
 
-    def show_live(self, frame, roi, info, shown=True):
-        self.live = (frame, roi)
+    def show_live(self, frame, scan, info, shown=True):
+        """frame: as recorded, with the lines of the flyback. They are drawn only while their button is on."""
+        self.live = (frame[scan.flyback_lines:], scan.shown)
+        self._whole = (frame, scan.roi, scan.flyback_lines)
         if shown:
-            self.show_frame(frame, roi, 1, info)
+            self.draw_live(info)
+
+    def draw_live(self, info=None):
+        if self.flyback_btn.isChecked():
+            frame, roi, skip = self._whole
+            self.show_frame(frame, roi, 1, info, skip)
+        else:
+            self.show_frame(*self.live, 1, info)
+
+    def place(self, scan):
+        """Where the images of this scan lie. All places count from the first line of the scan, with or without the flyback on the screen."""
+        on = self.flyback_btn.isChecked()
+        skip = 0 if on else scan.flyback_lines
+        self.set_aspect(scan.aspect)
+        self.set_field((0, skip, scan.full[0], scan.full[1] - skip))
+        self.set_region(scan.roi if on else scan.shown, keep_view=True)
 
     def forget_live(self, shown=True):
         """The last frame is not kept; shown=False: the reference is on screen and stays."""
-        self.live = None
+        self.live = self._whole = None
         if shown:
             self.clear_frame()
 
@@ -158,6 +176,8 @@ class TwoPhotonWindow(BaseWindow):
             p = ScanPanel(pmt_name(self.cfg, k), full, kind="int16")
             p.set_channel(suffix, theme.channel_color(self.cfg, suffix))
             p.color_chosen.connect(self._color_chosen)
+            p.offer_flyback(int(self.cfg["scan"]["flyback_lines"]))  # off at every start
+            p.flyback_wanted.connect(self._show_flyback)
             self.panels.append(p)
             images.addWidget(p, 1)
         self.rois = RoiBar(engine, self.panels, self._flash)
@@ -343,17 +363,16 @@ class TwoPhotonWindow(BaseWindow):
         self.acq.show_plan(scan, plan)
         self.scan_box.show_plan(scan)
         if scan is not None:
-            x, y, w, h = scan.shown
+            x, y, w, h = scan.roi
             skip = scan.flyback_lines
             if self.thumb:
-                self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}. The .bin files have {skip} lines "
-                                       "more at the top of every frame, in which the galvo flies back.")
-                self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
+                self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}, as in the .bin files. In the first {skip} "
+                                       "lines the galvo flies back; the image shows them only with the button above it.")
+                self.thumb.set_roi((x, y, w, h - skip), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
             self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else ""))
             for p in self.panels:
-                p.set_aspect(scan.aspect)
-                p.set_field((0, skip, scan.full[0], scan.full[1] - skip))
-                p.set_region(scan.shown)
+                p.offer_flyback(skip, p.flyback_btn.isChecked())
+                p.place(scan)
             self.rois.set_layers(scan.layers)
             self.psf.show_scan(scan)
             if self.opto:
@@ -520,6 +539,15 @@ class TwoPhotonWindow(BaseWindow):
         box.exec()
         return box.clickedButton() is yes
 
+    def _show_flyback(self, on):
+        """In the images of all channels alike."""
+        for p in self.panels:
+            p.flyback_btn.setChecked(on)
+            if self._scan is not None:
+                p.place(self._scan)
+            if p.live is not None and not self.find.alone.isChecked():
+                p.draw_live()
+
     def _lay_over(self, on):
         """The reference over the live images, each channel over its own: side by side meanwhile."""
         if on:
@@ -552,7 +580,7 @@ class TwoPhotonWindow(BaseWindow):
                 p.show_frame(image, ref["roi"], 1)
                 p.info.setText(f"reference of {ref['name']}")
             elif p.live is not None:
-                p.show_frame(p.live[0], p.live[1], 1)
+                p.draw_live()
                 p.info.setText("")
             elif not on:
                 p.clear_frame()
@@ -644,11 +672,12 @@ class TwoPhotonWindow(BaseWindow):
             got = self.engine.latest_frame(i)
             if got is None or running is None or got[0].shape != running.shape:
                 continue
-            self.psf.add_frame(got[0][running.flyback_lines:], running.shown, got[1], i)
+            info = {**got[1], "size": running.roi[2:]}
+            self.psf.add_frame(got[0][running.flyback_lines:], running.shown, info, i)
             if running.zoom == 1:  # the small field for beads is only for the PSF page
-                p.show_live(got[0][running.flyback_lines:], running.shown, got[1], shown=not self.find.alone.isChecked())
+                p.show_live(got[0], running, info, shown=not self.find.alone.isChecked())
                 if self.opto:
-                    self.opto.add_frame(*p.live, 1, got[1], True, k=i)
+                    self.opto.add_frame(*p.live, 1, info, True, k=i)
         self.locations.image_taken()
         if now - self._trace_t > 0.2:
             self._trace_t = now

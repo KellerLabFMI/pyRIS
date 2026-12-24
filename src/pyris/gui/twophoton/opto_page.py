@@ -97,7 +97,7 @@ class OptoPage(OptoTab):
 
     def __init__(self, engine, problem):
         self.problem = problem
-        self._placing = None
+        self._placing, self._seconds = None, 0.0
         super().__init__(engine, targets=engine.has_scan_head)
         self.channel = QtWidgets.QComboBox()
         self.channel.addItem("Both channels", None)
@@ -163,9 +163,13 @@ class OptoPage(OptoTab):
         return out
 
     # ------------------------------------------------------------ plan
+    def _whole(self):
+        super()._whole()
+        self.plot.setXRange(0, max(1.0, self._seconds))  # the recording
+
     def _expand(self, duration_s):
         scan, plan = self.engine.plan()
-        self.plot.setXRange(0, max(1.0, plan.seconds))
+        self._seconds = plan.seconds
         if scan is None or not self.plan.events or plan.uses_z:
             return [], 1.0, plan.errors, ""
         pulses, errors, warnings = self.engine.opto_pulses(scan, self.plan, plan.seconds)

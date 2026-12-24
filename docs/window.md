@@ -80,6 +80,9 @@ and copies them later. If a profile was changed on two PCs meanwhile, the one sa
 - **Auto contrast** (on at the start): the image follows its brightness all the time. The limits drawn in the histogram move only when they
   are off by more than 8 % of its axis. Dragging a limit switches it off.
 
+- **Back after a zoom:** the mouse wheel zooms an image or graph, dragging moves it. Then a small house appears in its upper left corner;
+  it shows everything again and goes away. It is the same in every image and graph that can be zoomed.
+
 All of this is display only and never changes the files.
 
 ## Which channels are saved

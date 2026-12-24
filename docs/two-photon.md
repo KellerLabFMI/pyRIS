@@ -67,8 +67,11 @@ region is drawn on the image, and a thumbnail shows it in the full field. Fewer 
   stands above each image.
 - **Proportions:** the scanned field is shown as a square, less the lines of the flyback, so the image is 3.5 % lower than wide.
   The files keep their pixels.
-- **Flyback:** the lines in which the galvo flies back to the top (now 14 of 400) are only in the `.bin` files. They are not shown and
-  not in the reference images. `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
+- **Flyback:** the lines in which the galvo flies back to the top (now 14 of 400) are in the `.bin` files, not in the reference images. The
+  small button at the upper right of an image (Acquire and Playback) shows them above the image; it is off at every start. Display only.
+  `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
+- **Size:** the size above the images and in Playback is that of the raw frames as acquired, with the lines of the flyback, for example
+  750 x 400 px.
 - **ROIs** drawn on the images (Acquire and Playback) show the activity of cells. They are not saved. Click one to select it, move it
   with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key.
 

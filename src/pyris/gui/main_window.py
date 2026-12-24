@@ -34,6 +34,7 @@ from .settings_page import SettingsPage
 from labstyle import SIZE, plot_pen
 
 from . import theme
+from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
                   "multiplexed": "One camera, LEDs multiplexed"}
@@ -353,6 +354,8 @@ class MainWindow(BaseWindow):
         self.left_scroll.diagram = self.diag
         self.diag.hideAxis("left")
         self.diag.setMouseEnabled(x=True, y=False)
+        self.reset_diag = ResetView(self._whole_diagram)
+        self.reset_diag.add(self.diag)
         v.addWidget(self.diag)
         for w in (self.mode, self.sim_led, self.binning):
             w.currentIndexChanged.connect(self._update_timing)
@@ -792,9 +795,16 @@ class MainWindow(BaseWindow):
             label.setPos(-d["lead_ms"], y)
             self.diag.addItem(label)
             y += 1
-        self.diag.setXRange(-0.5 * d["cycle_ms"], 2 * d["cycle_ms"])
-        self.diag.setYRange(-0.2, y + 0.2)
+        self._diag_range = (-0.5 * d["cycle_ms"], 2 * d["cycle_ms"]), (-0.2, y + 0.2)
         self.diag.invertY(True)
+        self.reset_diag.reset()
+
+    _diag_range = (0, 1), (0, 1)
+
+    def _whole_diagram(self):
+        x, y = self._diag_range
+        self.diag.setXRange(*x)
+        self.diag.setYRange(*y)
 
     # ------------------------------------------------------------------ ROI and targets
     def _toggle_draw(self, on):

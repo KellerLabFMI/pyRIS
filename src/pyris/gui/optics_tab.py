@@ -16,6 +16,7 @@ from ..engine.timing import channels_from_config
 from . import tables, theme
 from .legend import ToggleLegend
 from .lightpath import LightPathView
+from .reset_view import ResetView
 from .spectrum_view import SpectrumExplorer
 
 TYPES = ["bandpass", "multiband", "longpass", "shortpass", "dichroic", "measured"]
@@ -120,9 +121,10 @@ class OpticsTab(QtWidgets.QWidget):
         self.plot = pg.PlotWidget()
         self.plot.setLabel("bottom", "wavelength (nm)")
         self.plot.setLabel("left", "relative")
-        self.plot.setXRange(*self.PLOT_NM)
-        self.plot.setYRange(0, 1.05)
         self.plot.setMouseEnabled(y=False)
+        self.reset = ResetView(self._whole)
+        self.reset.add(self.plot)
+        self._whole()
         self.legend = ToggleLegend(self.plot)
         self.view_bar = QtWidgets.QTabBar()
         self.view_bar.setDrawBase(False)
@@ -648,6 +650,11 @@ class OpticsTab(QtWidgets.QWidget):
 
     def show_view(self, index):
         self.view_bar.setCurrentIndex(index)
+
+    def _whole(self):
+        """All wavelengths of the plot of the channels."""
+        self.plot.setXRange(*self.PLOT_NM)
+        self.plot.setYRange(0, 1.05)
 
     def refresh(self, errors=()):
         """errors: of what was just typed; they are shown above the assessment."""

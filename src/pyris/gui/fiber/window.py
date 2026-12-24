@@ -19,6 +19,7 @@ from .. import theme
 from ..detach import seen
 from ..main_window import MainWindow, _MsAxis, _SettingsColumn
 from ..regions import go_on
+from ..reset_view import ResetView
 from . import settings
 from .fibers_panel import FibersPanel
 from .laser_panel import LaserPanel
@@ -128,6 +129,8 @@ class FiberWindow(MainWindow):
         self.left_scroll.diagram = self.diag
         self.diag.hideAxis("left")
         self.diag.setMouseEnabled(x=True, y=False)
+        self.reset_diag = ResetView(self._whole_diagram)
+        self.reset_diag.add(self.diag)
         v.addWidget(self.diag)
 
     def _build_channels(self):
