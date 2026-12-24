@@ -974,7 +974,7 @@ def shutter(rig: dict) -> None:
 
 def triggered(rig: dict) -> None:
     """Opto stimulation is only possible with cameras that the board triggers (#52)."""
-    rig["board"].update(frames_started_by="board", camera_exposure_in=["", ""])
+    rig["board"].update(frames_started_by="board", camera_exposure_in=["", ""], recording_trigger_line="")  # its line is that of the trigger
 
 
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
