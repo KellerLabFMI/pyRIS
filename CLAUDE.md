@@ -32,6 +32,8 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
   of the PC). If the private settings are missing, the program says so and uses no hardware.
 - Do not guess hardware or wiring of a setup: what is not known goes into its `TODO.md`, and `ready` stays false.
 - Every device has a simulated version; keep them in step with the real ones.
+- The licence is the GPL-3.0 or later. A file with code from elsewhere (Open Ephys, for example) names the project, the file and its licence at
+  its top. Only code whose licence fits the GPL-3.0 may be taken over; the maker's libraries of a device are installed, never copied into git.
 
 ## Working in parallel
 

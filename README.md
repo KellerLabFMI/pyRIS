@@ -78,5 +78,9 @@ work plan. `uv run pytest` runs the tests.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). In `labstyle/` are the fonts Source Sans 3 and JetBrains Mono (SIL Open Font License 1.1) and icons of
-Phosphor (MIT); their licences are beside them. PySide6 (LGPL v3) and the drivers of the devices are not part of this repository.
+GPL-3.0 or later, see [LICENSE](LICENSE). pyRIS may therefore contain code of [Open Ephys](https://open-ephys.org) and its plugins; a file
+with such code says where it comes from. What was written before the change (issue 115, December 2026) can still be used under the MIT licence
+as well: [LICENSE-MIT](LICENSE-MIT).
+
+In `labstyle/` are the fonts Source Sans 3 and JetBrains Mono (SIL Open Font License 1.1) and icons of Phosphor (MIT); their licences are
+beside them. PySide6 (LGPL v3) and the drivers of the devices are not part of this repository.
