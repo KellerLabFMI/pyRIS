@@ -9,6 +9,7 @@
   drivers/analog_in/  of the auxiliary recorder: classes of engine.auxrec.device.AnalogIn
   drivers/ball/, analog_out/  of the VR controller: classes of engine.vrcontrol.device
   drivers/modulation/  of the fibre photometry with a detector: classes of engine.photometry.device.Modulation
+  drivers/behaviour_camera/, trigger_in/  of the behaviour camera: classes of engine.behaviour.device
 
 A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed. Its `wiring` lists
 what has to be entered for it at a setup (engine.device.Wire); catalogue.py and the window for a new setup go by that.
@@ -44,12 +45,13 @@ from ..engine.config import REPO_ROOT
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
-         "analog_in", "ball", "analog_out", "modulation")
+         "analog_in", "ball", "analog_out", "modulation", "behaviour_camera", "trigger_in")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
               "power_meter": "Power meter", "analog_in": "Board for the inputs", "ball": "Sensor at the ball",
-              "analog_out": "Board for the outputs", "modulation": "Board for lights in turn", "led": "Light source", "signal": "Signal"}
+              "analog_out": "Board for the outputs", "modulation": "Board for lights in turn",
+              "behaviour_camera": "Behaviour camera", "trigger_in": "Input for the start signal", "led": "Light source", "signal": "Signal"}
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"

@@ -1,0 +1,87 @@
+"""Defaults of a setup with the behaviour camera, each with its explanation, and what makes settings unusable."""
+
+from __future__ import annotations
+
+EXAMPLE = "example"  # as tracking.model: a network that nobody trained and that finds the brightest spot, to try the program
+
+BEHAVIOUR: dict = {
+    "save_folder": "data",
+    "file_prefix": "S1-T",
+    "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
+    # Written by the leader (the computer that starts the recordings) before the start signal rises: see engine/stackid.py,
+    # write_current. Usually on the NAS. Its path does not belong into the repository.
+    "current_stack_id_file": "",
+    "test_stack_id_folder": "data/stackid_test",  # a simulated start signal takes its numbers here
+    "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
+    "hardware": {"behaviour_camera": "simulated", "trigger_in": "simulated"},  # a file in devices/, imaqdx | ni, or simulated
+    "camera": {
+        "name": "",  # in NI MAX
+        # LabVIEW's eye_monitor used this attribute, in seconds. Others: NI MAX, Camera Attributes
+        "exposure_attribute": "CameraAttributes::Exposure::Value",
+        "exposure_unit_ms": 1000.0,  # one unit of the attribute in ms
+        "buffers": 200,  # images that the driver keeps while the program is busy
+    },
+    "exposure_ms": 0.0,  # 0: left as it is in the camera
+    "trigger": {"device": "Dev1", "line": "port0/line1"},  # high: the leader records, images are saved
+    "save": {
+        "images": "all",  # all | some: only one image every some_every_s. The points of every image that was followed are saved all the same
+        "some_every_s": 10.0,
+        "region": None,  # [x, y, width, height] in pixels of the camera image. None: the whole image
+        "ending": "eye",  # of the files with the images. As in LabVIEW: eye, and eyeR for the right eye. Any other word for other views
+    },
+    # Body parts are followed live. This never holds up the recording: an image is saved first, and images are left out here when the
+    # tracking is not fast enough. See docs/behaviour-camera.md.
+    "tracking": {
+        "on": True,
+        "method": "network",  # network: trained in DeepLabCut on another computer | pupil: bright pupil and whisker pad, needs no training
+        "model": "",  # the .onnx file made by tools/deeplabcut/export_model.py. Empty: there is none
+        "region": None,  # [x, y, width, height] in pixels of the camera image: where to look. None: the whole image
+        "binning": 2,  # so many pixels in x and y become one for the tracking. The images are saved at full size all the same
+        "max_rate_hz": 30.0,  # images per second that are given to the tracking at most
+        "threads": 2,  # processor cores that a network may use at a time
+        "min_likelihood": 0.6,  # points below are not drawn; they are saved all the same, with their likelihood
+        "pupil": {  # for the method pupil, in pixels of the camera image
+            "min_diameter": 12.0,  # larger than the reflection of a lamp
+            "max_diameter": 150.0,
+            "min_contrast": 10.0,  # pupil against its surround, in grey levels of 255
+            "pad": None,  # region of the whisker pad. None: it is not followed
+            "max_pad_shift": 20.0,
+        },
+    },
+    "session_info": {},
+    "display": {"page_names": False, "seconds": 20.0, "windows": []},
+    "simulation": {"first_s": 3.0, "high_s": 8.0, "period_s": 14.0, "speed": 1.0, "fps": 30.0, "width": 744, "height": 480,
+                   "lose_frames": [], "file": ""},  # file: play this .eye file of a real recording
+}
+
+METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network"}
+SMALLEST = 32  # pixels of a region, after binning
+
+
+def check(cfg: dict) -> None:
+    """ValueError with the reason when these settings cannot be used."""
+    t, save = cfg["tracking"], cfg["save"]
+    if t["method"] not in METHODS:
+        raise ValueError(f"tracking.method is one of {', '.join(METHODS)}, not {t['method']!r}.")
+    if not 1 <= int(t["binning"]) <= 16:
+        raise ValueError("The binning for the tracking has to be between 1 and 16.")
+    if not 1 <= int(t["threads"]) <= 64:
+        raise ValueError("The network needs at least one processor core.")
+    if not 0 < float(t["max_rate_hz"]) <= 1000:
+        raise ValueError("The highest rate of the tracking has to be above 0.")
+    if not 0 <= float(t["min_likelihood"]) <= 1:
+        raise ValueError("The likelihood is between 0 and 1.")
+    if not 4 <= float(t["pupil"]["min_diameter"]) < float(t["pupil"]["max_diameter"]):
+        raise ValueError("The smallest pupil has to be at least 4 pixels, and smaller than the largest one.")
+    least = SMALLEST * int(t["binning"])
+    for name, region, pixels in (("tracking", t["region"], least), ("whisker pad", t["pupil"]["pad"], least), ("saved image", save["region"], 16)):
+        if region is not None and (len(region) != 4 or min(region[:2]) < 0 or min(region[2:]) < pixels):
+            raise ValueError(f"The region for the {name} has to be inside the image and at least {pixels} pixels wide and high.")
+    if save["images"] not in ("all", "some"):
+        raise ValueError(f"save.images is all or some, not {save['images']!r}.")
+    if float(save["some_every_s"]) <= 0:
+        raise ValueError("The time between two saved images has to be above 0.")
+    if not str(save["ending"]).isalnum():
+        raise ValueError("The ending of the files has to be letters and digits.")
+    if float(cfg["camera"]["exposure_unit_ms"]) <= 0 or int(cfg["camera"]["buffers"]) < 2:
+        raise ValueError("The unit of the exposure has to be above 0, and the driver needs at least 2 images.")

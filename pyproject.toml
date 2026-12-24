@@ -35,6 +35,10 @@ photometrics = [
 twophoton = [
     "nifpga",
 ]
+# For the behaviour camera: runs networks that were trained in DeepLabCut on another computer. Without it the camera only records.
+behaviour = [
+    "onnxruntime",
+]
 # For the VR controller. Also needs NI-VISA and the driver for the mouse at the ball installed on the computer.
 vrcontrol = [
     "pyvisa",

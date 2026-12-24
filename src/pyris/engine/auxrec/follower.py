@@ -23,6 +23,7 @@ class _Recording:
         self.name = None  # as in the leader's file, once it was read
         self.rises = 0
         self.blind = blind  # why it is not known which of its numbers is next
+        self.unsure = ""  # why a rise may have been missed: then only its first number is certain
 
 
 class Follower:
@@ -77,6 +78,12 @@ class Follower:
         self._newest.start()
         return self._newest
 
+    def may_have_missed(self, why: str) -> None:
+        """The signal may have fallen and risen again without being seen: the count of the rises is not certain any more."""
+        with self._lock:
+            if self._now is not None:
+                self._now.unsure = why
+
     def _number(self, look: "Lookup", told: dict | None) -> tuple[int | None, str]:
         """(number, or why there is none)"""
         if not told:
@@ -102,6 +109,8 @@ class Follower:
                 self._seen.add(name)
             if look.recording.blind:
                 return None, look.recording.blind
+            if look.recording.unsure and look.index:
+                return None, look.recording.unsure
             if look.index >= len(ids):
                 return None, "the leader has not written the stack ID of this file"
             return int(ids[look.index]), ""

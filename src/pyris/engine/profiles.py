@@ -26,7 +26,7 @@ from .users import check_name  # noqa: F401  of one part of the name
 DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "laser", "galvo", "shutters",
                "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "detectors", "detector",
                "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs",
-               "lights", "modulation")
+               "lights", "modulation", "camera")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 MAIN = "Standard"
 
