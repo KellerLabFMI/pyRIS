@@ -341,22 +341,31 @@ def test_the_page_shows_controls_only_for_lines_of_this_computer(tmp_path, start
         app.processEvents()
         v = p.views["tms"]
         assert v.elsewhere.isVisible() and "auxiliary computer" in v.elsewhere.text()
-        assert not v.controls.isVisible() and not p.ticks["tms"].isVisible()
+        assert not v.controls.isVisible()
         v.place.setCurrentIndex(v.place.findData("imaging"))
         v._moved()
         v.edits["trigger"].setText("port0/line22")
         v._edited()
         v.apply_btn.click()
         app.processEvents()
-        assert v.controls.isVisible() and not v.elsewhere.isVisible() and p.ticks["tms"].isVisible() and not v.arm_btn.isEnabled()
-        p.ticks["tms"].click()
+        assert v.controls.isVisible() and not v.elsewhere.isVisible() and not v.arm_btn.isEnabled()
+        p.buttons["tms"].click()
         v.arm_btn.click()
         assert e.stim.armed == {"tms"} and not v.boxes["pulse_ms"].isEnabled() and v.disarm_btn.isVisible()
         v.disarm_btn.click()
         v.boxes["pulse_ms"].setValue(3)
         assert e.cfg["stim"]["tms"]["pulse_ms"] == 3 and not e.stim.armed
-        p.ticks["opto"].click()  # shown, and grey while it is not used
-        assert p.stack.currentWidget() is own and not own.isEnabled() and not e.stim.uses("opto")
+        v.arm_btn.click()
+        p.buttons["opto"].click()  # used, but not shown before: nothing changes
+        assert p.stack.currentWidget() is own and own.isEnabled() and e.stim.uses("opto")
+        p.buttons["opto"].click()
+        assert not own.isEnabled() and not e.stim.uses("opto")
+        p.buttons["tms"].click()
+        assert p.shown == "tms" and e.stim.armed == {"tms"}  # looking at it does not disarm it
+        p.buttons["tms"].click()
+        assert not e.stim.uses("tms") and not e.stim.armed
+        p.buttons["dbs"].click()  # its line is on the other computer
+        assert p.shown == "dbs" and not e.stim.uses("dbs")
     finally:
         p.close()
         p.deleteLater()

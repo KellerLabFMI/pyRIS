@@ -1,6 +1,7 @@
 # Stimulation
 
-All stimulation is on one page, **Stim**. It is made of modules. Tick one, or several together, for your experiment.
+All stimulation is on one page, **Stim**. It is made of modules. Use one, or several together, for your experiment.
+Like every page it can be [detached](window.md) into a window of its own.
 
 ![The Stim page of the auxiliary recorder](screenshots/stim.png)
 
@@ -38,15 +39,16 @@ two-photon setups, and with a camera that runs at its own rate, use the auxiliar
 
 ## Giving pulses
 
-1. Tick the module.
-2. Set its times. They count from the start of the recording. The plot shows the pulses of all ticked modules together.
+1. Press the button of the module. It is lit while the experiment uses it. Press it again to leave it out. If another module is shown, the first
+   press only shows this one.
+2. Set its times. They count from the start of the recording. The plot shows the pulses of all used modules together.
 3. Press *Arm*. On the auxiliary computer *Listen* has to be on, and the start trigger low.
 4. Start the recording on the imaging computer.
 
 - **Armed until you change something:** a new setting or line, *Disarm*, or a restart disarms the module. TMS, DBS, transcranial and opto stay armed
   for the next recordings.
 - **ECT is armed for one recording.** It gives one shock. Its duration has no preset: enter it.
-- **Ticked but not armed:** the imaging computer refuses to record. The auxiliary computer cannot refuse, so it reports an error.
+- **Used but not armed:** the imaging computer refuses to record. The auxiliary computer cannot refuse, so it reports an error.
 - **Recording in several files:** the pulses go through. A new file does not start them again.
 - **To stop:** on the auxiliary computer *Stop stimulation* sets all lines low, and the recording goes on. On the imaging computer the pulses are
   part of the recording, so *Stop recording* ends both.

@@ -76,7 +76,8 @@ enough, started by the start trigger of the recording; then the times are exact 
 - [ ] ECT: `Dev1/port0/line8` of the **auxiliary computer**, and `Dev1/port0/line12` for the relay that disconnects the EEG (`ect.trigger_line` and
       `ect.disconnection_line` in GK_RIG02_WFX.ini). Recommended place: there, with the start trigger, because the EEG and the relay are there too
 - [ ] EEG relay: is high = disconnected? pyRIS sets it from 200 ms before to 200 ms after the shock, as in the settings file
-- [ ] TMS: `Dev1/ao3` of the auxiliary computer (lab book of 28 May 2026 and `TMS_screen.vi`: 5 V pulses). The settings file uses the same output for the
+- [ ] TMS: `Dev1/ao3` of the auxiliary computer (lab book of 28 May 2026 and `TMS_screen.vi`: 5 V pulses;
+      `rTMS_stim.vi`, `rTMS_sweep.vi` and `aiTBS.vi` name the same output, but no setup). The settings file uses the same output for the
       running speed in playback (`rms.AO_running_Playback`), so both cannot be used together: confirm it or choose another line
 - [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
       computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line

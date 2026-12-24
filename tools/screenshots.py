@@ -994,7 +994,7 @@ def stim(shots: Path) -> None:
         s.arm("tms")
         w.nav.setCurrentRow(PAGES.index("Stim"))
         w.stim.select("tms")
-        pump(0.5)
+        pump(6)  # the top bar has its first numbers after a few seconds
         w.grab().save(str(shots / "stim.png"))
     finally:
         w._may_close = True

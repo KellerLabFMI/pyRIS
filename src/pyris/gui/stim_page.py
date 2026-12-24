@@ -1,6 +1,6 @@
 """The Stim page: all stimulation of a setup, in every window that has some.
 
-On the left the modules (engine/stim/modules.py), each with a tick for the experiment and its state. On the right the chosen one: its
+On the left the modules (engine/stim/modules.py), each a button that is lit while the experiment uses it, and its state. On the right the shown one: its
 times, its lines, arming, and below them the pulses of all modules that are used. A module that has a page of its own (opto on an
 imaging computer) is shown with that. Of a module whose line is on another computer there are no controls here, only where they are.
 """
@@ -189,11 +189,11 @@ class ModuleView(QtWidgets.QWidget):
         if self._refused:
             self.status.set("error", self._refused)
         elif not used:
-            self.status.set("idle", "Not used in this experiment. Tick it on the left to arm it.")
+            self.status.set("idle", "Not used in this experiment. Press its button on the left to use it.")
         elif problems and not armed:
             self.status.set("warning", " ".join(problems))
         elif not armed:
-            self.status.set("warning", "Not armed" + (": recordings are refused until it is armed or unticked" if s.here == "imaging" else
+            self.status.set("warning", "Not armed" + (": recordings are refused until it is armed or no longer used" if s.here == "imaging" else
                                                       ": recordings get no pulses"))
         else:
             self.status.set(*s.state(key))
@@ -203,7 +203,7 @@ class StimPage(QtWidgets.QWidget):
     def __init__(self, engine, views: dict | None = None, panels=()):
         """views: module -> widget that is shown for it when it is controlled by this program, in place of the common one.
         panels: (widget, modules): a device that belongs to these modules, such as a micromanipulator. It is on the right while one of them
-        is shown, wherever their lines are, and also while they are not ticked: an electrode is placed before the experiment."""
+        is shown, wherever their lines are, and also while they are not used: an electrode is placed before the experiment."""
         super().__init__()
         self.engine, self.stim = engine, engine.stim
         self.own = {k: w for k, w in (views or {}).items() if w is not None}
@@ -215,29 +215,19 @@ class StimPage(QtWidgets.QWidget):
 
         self.list_panel = theme.Panel("Modules")
         self.list_panel.setFixedWidth(300)
-        self.about = theme.label("Tick what this experiment uses, one or several.", wrap=True)
+        self.about = theme.label("Press what this experiment uses, one or several. Press again to leave it out.", wrap=True)
         self.list_panel.body.addWidget(self.about)
-        self.ticks, self.buttons, self.states = {}, {}, {}
-        self.choice = QtWidgets.QButtonGroup(self)  # which one is shown on the right
+        self.buttons, self.states = {}, {}
         grid = QtWidgets.QGridLayout()
-        grid.setHorizontalSpacing(SIZE["gap"])
         grid.setVerticalSpacing(4)
-        grid.setColumnStretch(1, 1)
         for r, key in enumerate(self.keys):
             name = MODULES[key].name
-            tick, button = QtWidgets.QCheckBox(), QtWidgets.QPushButton(name)
-            tick.setAccessibleName(f"Use {name}")
-            tick.setToolTip(f"Use {name} in this experiment")
-            tick.toggled.connect(lambda on, k=key: self._ticked(k, on))
-            button.setCheckable(True)
-            button.setToolTip(f"Show {name}")
-            self.choice.addButton(button, r)
-            self.ticks[key], self.buttons[key], self.states[key] = tick, button, theme.Status(short=True)
-            grid.addWidget(tick, 3 * r, 0)
-            grid.addWidget(button, 3 * r, 1)
-            grid.addWidget(self.states[key], 3 * r + 1, 1)
+            button = QtWidgets.QPushButton(name)
+            button.clicked.connect(lambda _, k=key: self._clicked(k))
+            self.buttons[key], self.states[key] = button, theme.Status(short=True)
+            grid.addWidget(button, 3 * r, 0)
+            grid.addWidget(self.states[key], 3 * r + 1, 0)
             grid.setRowMinimumHeight(3 * r + 2, SIZE["gap"])
-        self.choice.idClicked.connect(lambda _: self._select())
         self.list_panel.body.addLayout(grid)
         self.list_panel.body.addStretch(1)
         lay.addWidget(self.list_panel)
@@ -281,13 +271,9 @@ class StimPage(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ choice
     def select(self, key: str) -> None:
-        self.buttons[key].setChecked(True)
-        self._select()
-
-    def _select(self):
-        self.shown = key = self.keys[self.choice.checkedId()]
-        for k, b in self.buttons.items():
-            set_kind(b, "" if k == key else "quiet")
+        """Show this module on the right."""
+        self.shown = key
+        self._mark()
         for w, modules in self.panels:
             w.setVisible(key in modules)
         if key in self.own:
@@ -300,15 +286,29 @@ class StimPage(QtWidgets.QWidget):
                 v.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, ignored)
             self._draw()
 
-    def _ticked(self, key, on):
-        try:
-            self.stim.use(key, on)
-        except Exception as error:
-            self.refresh()
-            self.states[key].set("error", str(error))
-            return
+    def _clicked(self, key):
+        """Use this module and show it. A module that is used but not shown is only shown: nothing is disarmed by looking at it."""
+        s, shown = self.stim, self.shown == key
+        on = not s.uses(key)
         self.select(key)
+        if s.is_here(key) and not s.busy() and (on or shown):
+            try:
+                s.use(key, on)
+            except Exception as error:
+                self.refresh()
+                self.states[key].set("error", str(error))
+                return
         self.refresh()
+
+    def _mark(self):
+        """Lit: used. The arrow points to the module that is shown."""
+        s = self.stim
+        for key, b in self.buttons.items():
+            name, used = MODULES[key].name, s.uses(key)
+            set_kind(b, "primary" if used else "")
+            b.setText(f"{name}  \u203a" if key == self.shown else name)
+            b.setToolTip(f"Show {name}" if not s.is_here(key) or s.busy() or used and key != self.shown else
+                         f"Leave {name} out of this experiment" if used else f"Use {name} in this experiment")
 
     # ------------------------------------------------------------------ display
     def update_state(self) -> None:
@@ -323,13 +323,8 @@ class StimPage(QtWidgets.QWidget):
 
     def refresh(self) -> None:
         s = self.stim
-        for key, tick in self.ticks.items():
-            here = s.is_here(key)
-            tick.blockSignals(True)
-            tick.setChecked(s.uses(key))
-            tick.blockSignals(False)
-            tick.setVisible(here)  # otherwise there is nothing to choose here
-            tick.setEnabled(not s.busy())
+        self._mark()
+        for key in self.keys:
             self.states[key].set(*s.state(key))
         self.about.setVisible(any(map(s.is_here, self.keys)))
         for key, w in self.own.items():

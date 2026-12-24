@@ -103,7 +103,7 @@ later, see [Files](files.md#compression).
 
 ## Opto stimulation
 
-On the page *Stim*, module *Opto*, together with [all other stimulation](stimulation.md). Untick it to record without laser pulses.
+On the page *Stim*, module *Opto*, together with [all other stimulation](stimulation.md). Leave it out to record without laser pulses.
 
 1. **Targets:** draw points, circles or rectangles on the camera image. The image is a live frame, or a max or mean projection of the
    last seconds; *Hold* keeps it while you place them.
