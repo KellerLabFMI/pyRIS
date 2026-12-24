@@ -25,7 +25,8 @@ from .users import check_name  # noqa: F401  of one part of the name
 # what describes the rig, not the user: differences are shown before a profile is opened
 DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "laser", "galvo", "shutters",
                "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "detectors", "detector",
-               "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs")
+               "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs",
+               "lights", "modulation")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 MAIN = "Standard"
 

@@ -273,6 +273,9 @@ def defaults(engine: str) -> dict:
     if engine == "fiber":
         from .fiber.settings import FIBER
         return FIBER
+    if engine == "photometry":
+        from .photometry.settings import PHOTOMETRY
+        return PHOTOMETRY
     return DEFAULTS
 
 
@@ -394,7 +397,7 @@ def load_config(path: str | Path | None = None, session: bool = True) -> dict:
 
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
-                "feedback", "perturbation", "playback", "fiber")
+                "feedback", "perturbation", "playback", "fiber", "photometry")
 
 
 SESSION_KEYS += ("save_folders",)  # of the sources with a folder of their own, see files.raw_folder

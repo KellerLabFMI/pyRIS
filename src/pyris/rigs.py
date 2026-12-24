@@ -27,9 +27,10 @@ ENGINES = {
     "auxrec": ("pyris.engine.auxrec.engine:AuxRecEngine", "pyris.gui.auxrec.window:AuxRecWindow"),
     "vrcontrol": ("pyris.engine.vrcontrol.engine:VRControlEngine", "pyris.gui.vrcontrol.window:VRControlWindow"),
     "fiber": ("pyris.engine.fiber.engine:FiberEngine", "pyris.gui.fiber.window:FiberWindow"),
+    "photometry": ("pyris.engine.photometry.engine:PhotometryEngine", "pyris.gui.photometry.window:PhotometryWindow"),
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
-                "vrcontrol": "VR controller",
+                "vrcontrol": "VR controller", "photometry": "fibre photometry with a detector",
                 "fiber": "fibre photometry"}
 
 

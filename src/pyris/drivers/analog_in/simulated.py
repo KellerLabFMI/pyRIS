@@ -18,8 +18,10 @@ from ...engine.config import resolve_path
 class SimulatedAnalogIn(AnalogIn):
     driver, title, simulated = "simulated", "Simulated board", True
 
-    def __init__(self, cfg: dict, **_):
+    def __init__(self, cfg: dict, wires=lambda name, t: None, **_):
+        """wires(channel, times in s): volts that another simulated device puts on it, or None."""
         super().__init__(cfg)
+        self._wires = wires
         self.told = None
 
     def open(self) -> str:
@@ -39,7 +41,9 @@ class SimulatedAnalogIn(AnalogIn):
         i = np.arange(start, start + n)
         out = np.empty((n, len(self.cfg["channels"])))
         for c, channel in enumerate(self.cfg["channels"]):
-            if "analog" in str(channel.get("key", "")):
+            if (volts := self._wires(channel["name"], i / self.rate)) is not None:
+                out[:, c] = volts
+            elif "analog" in str(channel.get("key", "")):
                 period = 0.7 + 0.45 * c
                 out[:, c] = 20 * ((i / self.rate / period) % 1) - 10
             else:

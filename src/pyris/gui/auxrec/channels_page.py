@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
-from ...engine.auxrec.settings import ABOUT, START_IN, known_signals, saves, with_new_names
+from ...engine.auxrec.settings import ABOUT, START_IN, always_saved, known_signals, saves, with_new_names
 from ...engine import profiles
 from ...engine.config import save_overrides
 from .. import tables, theme
@@ -165,15 +165,18 @@ class ChannelsPage(QtWidgets.QWidget):
         self._trigger_is_saved()
 
     def _trigger_is_saved(self, _="") -> None:
+        needed = always_saved(self.cfg) - {self.cfg["trigger"]["channel"]}
         for r in range(self.table.rowCount()):
             cell = self.table.cellWidget(r, SAVE)
             if cell is None:
                 continue
-            always = r == self.trigger.currentIndex()
+            trigger = r == self.trigger.currentIndex()
+            always = trigger or self._text(r, NAME) in needed
             if always:
                 cell.tick.setChecked(True)
             cell.tick.setEnabled(not always)
-            cell.setToolTip("Always saved: the analysis programs look for the trigger channel" if always else TIPS["save"])
+            cell.setToolTip("Always saved: the analysis programs look for the trigger channel" if trigger
+                            else "Always saved: the traces of the lights are made from it" if always else TIPS["save"])
 
     # ------------------------------------------------------------------ apply
     def _entered(self) -> list:

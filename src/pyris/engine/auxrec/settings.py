@@ -52,9 +52,18 @@ LONGEST_S = 60.0  # before and after the signal
 ABOUT = ("values", "key", "description")  # what a channel says about its signal
 
 
+def always_saved(cfg: dict) -> set:
+    """Names of the channels that are in the files whatever is ticked: the trigger, because the analysis programs look for it, and with
+    fibre photometry (../photometry/settings.py) the detector and the copies of the lights, because the traces are made from the file."""
+    names = {cfg["trigger"]["channel"]}
+    if "photometry" in cfg:
+        names |= {cfg["photometry"]["detector"], *(light["channel"] for light in cfg["lights"])}
+    return names
+
+
 def saves(cfg: dict, channel: dict) -> bool:
-    """Is this channel in the files? The trigger channel always is: the analysis programs look for it."""
-    return bool(channel.get("save", True)) or channel["name"] == cfg["trigger"]["channel"]
+    """Is this channel in the files?"""
+    return bool(channel.get("save", True)) or channel["name"] in always_saved(cfg)
 
 
 def known_signals(cfg: dict) -> dict:
