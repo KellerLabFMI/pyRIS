@@ -267,7 +267,7 @@ class ImagingStim(StimControl):
             if problems:
                 raise ValueError(f"{name} is chosen on the Stim page, but cannot be given. " + " ".join(problems))
             if key not in self.armed:
-                raise RuntimeError(f"{name} is chosen on the Stim page, but not armed. Arm it, or untick it.")
+                raise RuntimeError(f"{name} is chosen on the Stim page, but not armed. Arm it, or leave it out.")
             end = max(int(off.max()) for _, off in self.edges(key).values()) / self.rate()
             if end > seconds:
                 raise ValueError(f"{name} ends after {end:.2f} s, the recording after {seconds:.2f} s. Record longer or change the pulses.")
