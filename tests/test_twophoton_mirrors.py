@@ -22,7 +22,7 @@ from pyris.engine.twophoton import flicker  # noqa: E402
 from pyris.engine.twophoton.binfile import BinReader, read_ini  # noqa: E402
 from pyris.engine.twophoton.engine import TwoPhotonEngine  # noqa: E402
 from pyris.engine.twophoton.opto import OptoPlan, make_pulses, turn_round  # noqa: E402
-from pyris.engine.twophoton.scan import GALVOS, RESONANT, TWO_RESONANT, make_plan, set_timing, waveforms, zoomed_plan  # noqa: E402
+from pyris.engine.twophoton.scan import GALVOS, RESONANT, make_plan, set_timing, waveforms, zoomed_plan  # noqa: E402
 from pyris.engine.twophoton.settings import TWOPHOTON  # noqa: E402
 
 
@@ -107,16 +107,12 @@ def test_the_setups_of_the_lab_stay_resonant_and_galvo(name):
     plan = make_plan(c)
     assert plan.line_rate_hz == 24000 and not {"mirrors", "pixel_us", "turn_px"} & set(plan.to_dict())
     assert set(waveforms(plan, c["scanner"], c["piezo"])) == {"galvo_y"} and len(waveforms(plan, c["scanner"], c["piezo"])["galvo_y"]) == 400
-    for other in (GALVOS, TWO_RESONANT):
-        c["scan"]["mirrors"] = other
-        with pytest.raises(ValueError, match="does not have them"):
-            make_plan(c)
+    c["scan"]["mirrors"] = GALVOS
+    with pytest.raises(ValueError, match="does not have them"):
+        make_plan(c)
 
 
-def test_two_resonant_mirrors_are_refused_with_the_reason(cfg):
-    cfg["scan"].update(mirrors=TWO_RESONANT, mirror_types=[RESONANT, GALVOS, TWO_RESONANT])
-    with pytest.raises(ValueError, match="Lissajous"):
-        make_plan(cfg)
+def test_unknown_mirrors_are_refused(cfg):
     cfg["scan"]["mirrors"] = "three"
     with pytest.raises(ValueError, match="not one of"):
         make_plan(cfg)
@@ -450,11 +446,11 @@ def test_settings_show_what_the_setup_can_have(tmp_path):
         w = f.widget
         return {w.itemData(i): w.model().item(i).isEnabled() for i in range(w.count())}
     lab = load_config(rigs.RIG_FOLDER / "rig2-2p" / "rig.yaml")
-    assert can(field(lab, "scan", "mirrors")) == {RESONANT: True, GALVOS: False, TWO_RESONANT: False}
+    assert can(field(lab, "scan", "mirrors")) == {RESONANT: True, GALVOS: False}
     assert not can(field(lab, "hardware", "scanner"))["ni-galvos"] and not can(field(lab, "hardware", "digitizer"))["ni_analog"]
     assert can(field(lab, "hardware", "scanner"))["ni-resonant"] and field(lab, "scan", "resonance_hz") and not field(lab, "scan", "pixel_us")
     new = new_setup(tmp_path)
-    assert can(field(new, "scan", "mirrors")) == {RESONANT: True, GALVOS: True, TWO_RESONANT: False}
+    assert can(field(new, "scan", "mirrors")) == {RESONANT: True, GALVOS: True}
     assert can(field(new, "hardware", "scanner"))["ni-galvos"]
     new["scan"]["mirrors"] = GALVOS
     assert field(new, "scan", "pixel_us") and field(new, "digitizer", "inputs") and not field(new, "scan", "resonance_hz")
