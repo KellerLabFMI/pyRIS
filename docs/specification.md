@@ -610,10 +610,14 @@ after a restart because devices are opened at start.
 ## Speed (tools/performance.py)
 
 - Compares two versions on one computer, in turns, with simulated devices: opening the windows, live images, Find reference, writing files,
-  Playback, and memory. Times of different computers cannot be compared, so no numbers are kept in the repository.
+  Playback, and memory. Times of different computers cannot be compared, only the versions that were measured in one run.
 - A time is the shortest of three rounds. Much slower means by over a quarter and by over 0.15 s, 1 ms or 25 MB; it is measured six
-  more times before it is reported. Smaller losses that add up over many merges are found with `--against` an older commit.
-- GitHub runs it in the merge queue. If something is much slower the merge waits for a person (CLAUDE.md).
+  more times before it is reported.
+- `--since` measures a fixed older version too (`SINCE`), so that small losses which add up over many merges are seen.
+- GitHub runs it in the merge queue, with `--since`. If something is much slower than `master` the merge waits for a person (CLAUDE.md). A loss
+  against the fixed version is only reported.
+- After the merge, `.github/workflows/speed-note.yml` writes the table as a comment on the pull request and adds it to the branch
+  `speed-history` (`tools/speed_note.py`): all values in `history.csv`, and in its `README.md` the change of each merge against the fixed version.
 
 ## User profiles
 

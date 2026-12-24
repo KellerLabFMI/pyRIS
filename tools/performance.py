@@ -2,6 +2,7 @@
 
     uv run --extra twophoton python tools/performance.py                        (against origin/master)
     uv run --extra twophoton python tools/performance.py --against 1a2b3c4      (any commit, branch or tag)
+    uv run --extra twophoton python tools/performance.py --since                (measures the fixed older version SINCE too)
 
 Everything is simulated: no device is opened, no setting of this pyRIS is changed. It takes a few minutes; let the computer do nothing
 else meanwhile. A time is the shortest of several rounds, because other programs can only make it longer. What looks much slower is measured
@@ -9,6 +10,9 @@ again before it is reported.
 
 Much slower: by more than a quarter, and by more than what is lost in the noise of a computer (`least` below). Exit code 1 then, 2 if
 something could not be measured, else 0. GitHub does this for pull requests (.github/workflows/tests.yml); CLAUDE.md says what follows.
+
+Many small losses in a row are never much slower than the version just before. They show against SINCE, which stays the same over many
+merges. That is reported, but does not change the exit code. tools/speed_note.py keeps the results of all merges.
 
 A measurement is a function `measure_...` that gives {name: value}. It is run with the code of both versions, so it should use what
 seldom changes. What the other version does not have yet is shown as new. Results have the unit at the end of their name.
@@ -30,6 +34,8 @@ HERE = Path(__file__).resolve().parents[1]
 MUCH = 1.25
 LEAST = {"s": 0.15, "ms": 1.0, "MB": 25.0}  # smaller differences are noise
 RESULT = "RESULT "
+# The fixed version. A newer one hides what was lost until then, so only the user decides to move it (CLAUDE.md).
+SINCE = "e7ebe2e183fe78babb745e45e2a0eb2dbfd3cbbe"  # 24 December 2026, with the speed work of #93
 
 
 # ------------------------------------------------------------------ what is measured, each in a process of its own
@@ -193,7 +199,7 @@ def measure_files():
 MEASURE = {n.removeprefix("measure_"): f for n, f in list(globals().items()) if n.startswith("measure_")}
 
 
-# ------------------------------------------------------------------ both versions in turns
+# ------------------------------------------------------------------ the versions in turns
 def run(what: str, code: Path) -> dict:
     """One measurement with the code in this folder; {"error": text} if it failed."""
     folder = tempfile.mkdtemp(prefix="pyris_speed_")
@@ -220,16 +226,19 @@ def much_more(old: float, new: float, unit: str) -> bool:
 
 
 class Comparison:
-    def __init__(self, old: Path, new: Path, measure=run):
-        self.code, self.measure = {"old": old, "new": new}, measure
-        self.values: dict = {}  # name: {"old": [...], "new": [...]}
+    """old: the version before, new: this one, fixed: the one that stays the same over many merges, if it is measured."""
+
+    def __init__(self, old: Path, new: Path, fixed: Path | None = None, measure=run):
+        self.code = {"old": old, "new": new} | ({"fixed": fixed} if fixed else {})
+        self.measure = measure
+        self.values: dict = {}  # name: {"old": [...], "new": [...], "fixed": [...]}
         self.errors: dict = {}  # (measurement, version): text
         self.of: dict = {}  # name: measurement
 
     def rounds(self, whats, n: int) -> None:
         for k in range(n):
             for what in whats:
-                for version in ("old", "new") if k % 2 == 0 else ("new", "old"):
+                for version in list(self.code)[::1 if k % 2 == 0 else -1]:
                     print(f"{what}, {version} version", flush=True)
                     got = self.measure(what, self.code[version])
                     if "error" in got:
@@ -237,61 +246,87 @@ class Comparison:
                         continue
                     for name, value in got.items():
                         self.of[name] = what
-                        self.values.setdefault(name, {"old": [], "new": []})[version].append(value)
+                        self.values.setdefault(name, {"old": [], "new": [], "fixed": []})[version].append(value)
 
-    def rows(self) -> list[tuple]:
-        """(name, unit, old or None, new or None, verdict)"""
-        out = []
-        for name, v in self.values.items():
-            unit = name.rsplit(", ", 1)[1]
-            old, new = (min(v[k], default=None) for k in ("old", "new"))
-            verdict = "new" if old is None else "not measured any more" if new is None else \
-                "MUCH MORE" if much_more(old, new, unit) else "much less" if much_more(new, old, unit) else ""
-            out.append((name.rsplit(", ", 1)[0], unit, old, new, verdict))
-        return out
+    def best(self) -> dict:
+        """{name: {"old": the lowest value or None, "new": ..., "fixed": ...}}"""
+        return {name: {k: min(x, default=None) for k, x in v.items()} for name, v in self.values.items()}
 
     def slower(self) -> list[str]:
-        return [f"{n}, {u}" for n, u, _, _, verdict in self.rows() if verdict == "MUCH MORE"]
+        return more(self.best(), "old")
+
+    def crept(self) -> list[str]:
+        return more(self.best(), "fixed")
 
     def failed(self) -> dict:
-        """Only what this version cannot do; the other one may not have it yet."""
+        """Only what this version cannot do; the others may not have it yet."""
         return {what: text for (what, version), text in self.errors.items() if version == "new"}
 
     def table(self) -> str:
-        def number(x, unit):
-            return "–" if x is None else f"{x:.2f} {unit}" if unit == "s" else f"{x:.1f} {unit}" if x < 100 else f"{x:.0f} {unit}"
-        lines = ["| | Before | Now | Change | |", "|---|---:|---:|---:|---|"]
-        for name, unit, old, new, verdict in self.rows():
-            change = f"{100 * (new / old - 1):+.0f} %" if old and new else ""
-            lines.append(f"| {name} | {number(old, unit)} | {number(new, unit)} | {change} | {'**much more**' if verdict == 'MUCH MORE' else verdict} |")
+        lines = [table(self.best(), "fixed" in self.code)]
         for what, text in self.failed().items():
-            lines.append(f"| {what} | | could not be measured | | {text.splitlines()[-1].replace('|', '/')} |")
+            lines.append(f"| {what} | | could not be measured | | {'| ' if 'fixed' in self.code else ''}{text.splitlines()[-1].replace('|', '/')} |")
         return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ what the values say; also for tools/speed_note.py
+def more(best: dict, than: str) -> list[str]:
+    """The names of what is much more now than in that version ("old" or "fixed")."""
+    return [name for name, v in best.items()
+            if v[than] is not None and v["new"] is not None and much_more(v[than], v["new"], name.rsplit(", ", 1)[1])]
+
+
+def change(before: float | None, now: float | None) -> str:
+    return f"{100 * (now / before - 1):+.0f} %" if before and now else ""
+
+
+def table(best: dict, fixed: bool) -> str:
+    def number(x, unit):
+        return "–" if x is None else f"{x:.2f} {unit}" if unit == "s" else f"{x:.1f} {unit}" if x < 100 else f"{x:.0f} {unit}"
+    slower, crept = more(best, "old"), more(best, "fixed")
+    lines = [f"| | Before | Now | Change |{' Since the fixed version |' if fixed else ''} |", f"|---|---:|---:|---:|{'---:|' if fixed else ''}---|"]
+    for name, v in best.items():
+        what, unit = name.rsplit(", ", 1)
+        old, new = v["old"], v["new"]
+        verdict = "new" if old is None else "not measured any more" if new is None else "**much more**" if name in slower else \
+            "**much more since the fixed version**" if name in crept else "much less" if much_more(new, old, unit) else ""
+        since = f" {change(v['fixed'], new)} |" if fixed else ""
+        lines.append(f"| {what} | {number(old, unit)} | {number(new, unit)} | {change(old, new)} |{since} {verdict} |")
+    return "\n".join(lines)
+
+
+def names(of: list[str]) -> str:
+    return "; ".join(n.rsplit(", ", 1)[0] for n in of)
 
 
 def _git(*args) -> str:
     return subprocess.run(["git", *args], cwd=HERE, check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
 
 
-def copies(commit: str, to: Path) -> tuple[Path, Path]:
-    """That version, and this one with what is not committed yet. Copies without the settings and profiles of this computer, which only
-    this one would have."""
-    old, new = to / "before", to / "now"
-    _git("archive", "--format=zip", "-o", str(to / "before.zip"), commit)
-    shutil.unpack_archive(to / "before.zip", old)
+def copies(to: Path, *commits: str) -> list[Path]:
+    """This version, with what is not committed yet, and those versions. Copies without the settings and profiles of this computer, which
+    only this one would have."""
+    new = to / "now"
     for name in _git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0"):
         if name and (HERE / name).is_file():
             (new / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(HERE / name, new / name)
-    return old, new
+    out = [new]
+    for i, commit in enumerate(commits):
+        _git("archive", "--format=zip", "-o", str(to / f"{i}.zip"), commit)
+        shutil.unpack_archive(to / f"{i}.zip", to / f"before{i}")
+        out.append(to / f"before{i}")
+    return out
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--against", default="origin/master", help="the version to compare with: commit, branch or tag")
+    p.add_argument("--since", nargs="?", const=SINCE, help="measure a fixed older version too (without a commit: SINCE in this file)")
     p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--only", nargs="*", choices=list(MEASURE), default=list(MEASURE))
     p.add_argument("--summary", type=Path, help="add the table to this file (Markdown)")
+    p.add_argument("--json", type=Path, help="write the results to this file, for tools/speed_note.py")
     p.add_argument("--measure", choices=list(MEASURE), help=argparse.SUPPRESS)
     a = p.parse_args()
     if a.measure:
@@ -303,24 +338,32 @@ def main() -> int:
             print(RESULT + json.dumps(result), flush=True)
         return 0
     commit = _git("rev-parse", "--short", a.against + "^{commit}")
+    since = _git("rev-parse", "--short", a.since + "^{commit}") if a.since else None
     parent = Path(tempfile.mkdtemp(prefix="pyris_versions_"))
     try:
-        c = Comparison(*copies(commit, parent))
+        new, old, *fixed = copies(parent, commit, *([since] if since else []))
+        c = Comparison(old, new, *fixed)
         c.rounds(a.only, a.rounds)
-        again = sorted({c.of[name] for name in c.slower()})
+        again = sorted({c.of[name] for name in c.slower() + c.crept()})
         if again:
             print("Much slower, so measured again:", ", ".join(again))
             c.rounds(again, 2 * a.rounds)
     finally:
         shutil.rmtree(parent, ignore_errors=True)
     slower, failed = c.slower(), c.failed()
-    end = ("Much slower than before: " + "; ".join(n.rsplit(", ", 1)[0] for n in slower) + ". A person has to review this before the merge."
+    end = (f"Much slower than before: {names(slower)}. A person has to review this before the merge."
            if slower else "Something could not be measured." if failed else "Nothing is much slower.")
+    if since:
+        end += f" The fixed version is {since}."
+    if c.crept():
+        end += f" Much slower than the fixed version: {names(c.crept())}."
     text = f"## Speed against {a.against} ({commit})\n\n{c.table()}\n\n{end}\n"
     print("\n" + text)
     if a.summary:
         with open(a.summary, "a", encoding="utf-8") as f:
             f.write(text)
+    if a.json:
+        a.json.write_text(json.dumps({"before": commit, "fixed": since, "values": c.best()}, indent=1), encoding="utf-8")
     return 1 if slower else 2 if failed else 0
 
 
