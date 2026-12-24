@@ -6,6 +6,7 @@ Nothing is saved here, and the top bar says so.
 
 from __future__ import annotations
 
+import copy
 import time
 
 import pyqtgraph as pg
@@ -329,11 +330,31 @@ class VRWindow(BaseWindow):
             self.forms.addWidget(self._stripes_form())
             self.screen_gratings = GratingSettings(self.cfg, "screen_gratings")
             self.forms.addWidget(self.screen_gratings)
+        self.slow = QtWidgets.QCheckBox("Slow running moves the picture too")
+        self.slow.setToolTip("On: small changes of the voltage are kept until they have added up to the noise of the input (Settings, Tunnel).\n"
+                             "Off: a change from picture to picture that is smaller than the noise is dropped, so the picture stands still\n"
+                             "while the animal runs very slowly. The programs VR_HAS and VR_core do that.")
+        self.slow.setChecked(bool(p["keep_small_changes"]))
+        self.slow.toggled.connect(lambda on: p.update(keep_small_changes=on))
         self.kind.currentIndexChanged.connect(self._choose)
         self.kind.setCurrentIndex(self.kind.findData(self.cfg["stimulus"]))
         self._choose(self.kind.currentIndex())
+        v.addWidget(self.slow)
         self.note = theme.Status()
         v.addWidget(self.note)
+
+    def take_gratings(self, kind: str, settings: dict) -> None:
+        """Those of another setup, into the settings and the form."""
+        self.cfg[kind].clear()
+        self.cfg[kind].update(copy.deepcopy(settings))
+        old = getattr(self, kind, None)
+        if old is not None:
+            at = self.forms.indexOf(old)
+            self.forms.removeWidget(old)
+            old.deleteLater()
+            setattr(self, kind, GratingSettings(self.cfg, kind))
+            self.forms.insertWidget(at, getattr(self, kind))
+            self._choose(self.kind.currentIndex())
 
     def _stripes_form(self):
         s, form = self.cfg["stripes"], QtWidgets.QWidget()
@@ -351,6 +372,7 @@ class VRWindow(BaseWindow):
     def _choose(self, i):
         self.cfg["stimulus"] = self.kind.itemData(i)
         self.forms.setCurrentIndex(i)
+        self.slow.setVisible(self.cfg["stimulus"] in FOLLOWS)
         for k in range(self.forms.count()):  # the panel is only as high as the form that is open
             policy = QtWidgets.QSizePolicy.Policy.Preferred if k == i else QtWidgets.QSizePolicy.Policy.Ignored
             self.forms.widget(k).setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, policy)

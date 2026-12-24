@@ -45,6 +45,7 @@ class VREngine(StartsUp):
         self._problem = ""  # of the end of the process
         self._closing = False
         self._late_told = 0.0
+        self.common = lambda kind: None  # several setups in one window: (seed, start) of the sequence that all show, or RuntimeError
         ctx = mp.get_context("spawn")
         self._commands, self._events = ctx.Queue(), ctx.Queue()
         self._shared = Shared(ctx)
@@ -93,7 +94,8 @@ class VREngine(StartsUp):
         for needed in ("vr_screen", "vr_position" if kind in FOLLOWS else "vr_marker"):
             if needed in self.errors:
                 raise RuntimeError(f"{self.words[needed]} cannot be used: {self.errors[needed]}")
-        self._commands.put(("show", copy.deepcopy({k: self.cfg[k] for k in SENT})))
+        common = None if kind in FOLLOWS else self.common(kind)
+        self._commands.put(("show", copy.deepcopy({k: self.cfg[k] for k in SENT}), common))
         self.showing = kind
         self._msg(f"On the screen: {SAID.get(kind, kind)}.")
         if kind not in FOLLOWS and not self.cfg["marker"]["lines"]:

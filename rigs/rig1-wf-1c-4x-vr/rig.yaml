@@ -24,4 +24,5 @@ stimulus: stripes  # as infinite_tunnels_main.py; screen_gratings is movgratings
 
 position:
   terminal: RSE
-  dead_band_v: 0.013  # noise of the input, as in VR_HAS
+  dead_band_v: 0.013  # a smaller change from picture to picture is noise of the input, as in VR_HAS
+  keep_small_changes: false  # it is dropped, as in VR_HAS; to be changed on the page Stimulus (Slow running moves the picture too)

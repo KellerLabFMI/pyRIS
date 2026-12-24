@@ -120,5 +120,11 @@ the glass, not for the eye, so they do not need the angle, the distance and the 
 - **Stripes on the displays:** upright, over the whole height. They move outwards when the mouse runs forward.
 - **Gratings on the displays:** one grating over both, in eight directions, with the voltages of the present program on the marker output.
 
+**The same in all four.** Gratings and patches have the same settings on all pages, and all setups show the same one at the same time, also one that is
+started later. Tick *Own gratings for each setup* on the overview to give each its own settings and order.
+
+**Slow running.** On rig1-wf-1c-4x small changes of the visual flow are dropped as noise, as in the present program. Tick *Slow running moves the picture
+too* on the page Stimulus to keep them until they have added up.
+
 **One board for the inputs of all four.** A board gives its inputs to one program only, so one process reads them and passes them on. If the board is
 unplugged, the stimuli that move stop with a message; pyRIS opens it again by itself, and *Show* goes on.

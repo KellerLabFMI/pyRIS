@@ -3,7 +3,8 @@
 For each picture: wait until shortly before the projector takes the next one, read the position, draw, show, set the marker
 outputs. So the position on the screen is as new as it can be.
 
-The engine sends commands: ("show", settings), ("screen", settings), ("blank",), ("open",), ("end",). It gets events back:
+The engine sends commands: ("show", settings, start of a common sequence or None), ("screen", settings), ("blank",), ("open",), ("end",).
+It gets events back:
 ("opened", {kind: label}, {kind: error}), ("log", text, level), ("stopped", reason), ("ended", problem). Numbers that
 change all the time are in Shared.
 """
@@ -115,7 +116,7 @@ class Display:
             self.cfg.update(args[0])
             self.showing = self.cfg["stimulus"]
             self.position = Position()
-            self.sequence = None if self.showing in FOLLOWS else Sequence(self.showing, self.cfg[self.showing])
+            self.sequence = None if self.showing in FOLLOWS else Sequence(self.showing, self.cfg[self.showing], common=args[1])
             self._slowest = 0.0
             self.shared.put(late=0, shown=0, units=0)
         elif name == "blank":

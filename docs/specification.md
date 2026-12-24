@@ -1145,6 +1145,10 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
   rig1-wf-1c-4x (VR_HAS, revision 608). That code has no licence, so nothing of it was copied: its pictures were measured (4 stripes over a display, 0.754 cm
   outwards for one volt; gratings 3.73 Hz, 0° is down, 90° left) and `tests/test_vr_flat.py` compares the shader with these numbers. Only the places that a
   stimulus needs have to be entered (`measures_for`).
+- **Defaults of rig1-wf-1c-4x as in the present program** (decided 2026-12-24): changes below the noise are dropped (`position.keep_small_changes: false`),
+  and gratings are the same in all four. For that the window gives every process the same seed and start time; the sequence then depends on the clock only,
+  so that none has to wait for another one, and one that is started later joins. The settings are mirrored between the pages. While some still show
+  the settings from before a change, Show is refused. `own_gratings` switches all of this off.
 - **Several on one computer**: `gui/vr/units_window.py`. Two with the same screen, input or marker output are refused. A board gives its inputs to one task
   only, so one process of its own reads the inputs of all (`engine/vr/inputs.py`) about every ms and passes the newest voltage on through shared memory. A
   value older than 0.3 s is an error, never shown as rest. The process is started again if it ends.

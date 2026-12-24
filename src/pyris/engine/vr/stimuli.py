@@ -36,22 +36,28 @@ class Position:
         return max(values) - min(values)
 
     def __call__(self, volts: float, cfg: dict) -> float:
-        """A change below the dead band is kept until it has become larger, so that slow running is not lost."""
+        """A change below the dead band is kept until it has become larger, so that slow running is not lost, or is dropped at once."""
         if self.last is None:
             self.last = volts
         step = (volts - self.last + RANGE_V / 2) % RANGE_V - RANGE_V / 2
         if abs(step) >= float(cfg["dead_band_v"]):
             self.last = volts
             self.units += step * float(cfg["units_per_volt"])
+        elif not cfg["keep_small_changes"]:
+            self.last = volts
         return self.units
 
 
 class Sequence:
-    """Gratings or patches, one after the other, with a gap before each. Call it with the time of every picture."""
+    """Gratings or patches, one after the other, with a gap before each. Call it with the time of every picture.
 
-    def __init__(self, kind: str, cfg: dict, rng=None):
+    common: (seed, time of its start), the same for several setups. Then it depends on the clock only, not on the pictures, so that all of them
+    show the same at the same time, also one that begins later. The clock is time.perf_counter, one for all processes of the computer."""
+
+    def __init__(self, kind: str, cfg: dict, rng=None, common=None):
         self.kind, self.cfg = kind, cfg
-        self.rng = rng or np.random.default_rng()
+        seed, self._start = common or (None, None)
+        self.rng = rng or np.random.default_rng(seed)
         self.shown = 0  # stimuli so far
         self.on = False
         self._left: list[int] = []
@@ -73,18 +79,26 @@ class Sequence:
 
     def __call__(self, now: float) -> bool:
         """True when a stimulus or a gap begins with this picture."""
-        if self._ends is None:  # it begins with a gap
-            self._begin(now, "gap_s")
-            return True
-        if now < self._ends:
-            return False
+        new = self._ends is None
+        if new:  # it begins with a gap
+            self._begin(now if self._start is None else self._start, "gap_s")
+        if self._start is None:
+            if not new and now >= self._ends:
+                self._step(now)
+                new = True
+            return new
+        while now >= self._ends:
+            self._step(self._ends)
+            new = True
+        return new
+
+    def _step(self, at):
         if self.on:
             self.index = self._next()
         else:
             self.shown += 1
         self.on = not self.on
-        self._begin(now, "stimulus_s" if self.on else "gap_s")
-        return True
+        self._begin(at, "stimulus_s" if self.on else "gap_s")
 
     def _begin(self, now, duration):
         self.since = now

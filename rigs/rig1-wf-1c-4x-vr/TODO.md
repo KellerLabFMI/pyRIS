@@ -15,17 +15,23 @@ Known, from the present program (VR_HAS of the lab's VirtualReality code, state 
 - Displays by their Windows names, right and left: A 1 and 4, B 3 and 2, C 5 and 8, D 6 and 7. That program warns that they can change when the computer
   was off
 
-Different from the present program:
+As in the present program unless it is changed (decided on 24 December 2026):
 
-- Each setup has its own sequence of gratings; there all four show the same grating at the same time
-- A slow movement is not lost: there a change of less than 0.013 V from picture to picture is left out, here it counts once it has added up
+- All four show the same grating at the same time. *Own gratings for each setup* on the overview gives each its own order and settings (`own_gratings`)
+- A change of the visual flow of less than 0.013 V from picture to picture is dropped as noise, so very slow running does not move the stripes. *Slow running
+  moves the picture too* on the page Stimulus keeps these changes until they have added up (`position.keep_small_changes`)
 
-**To enter or measure, for each of the four** (page Stimulus and Settings, or `screen`)
+**Still needed from the rig**
 
-- [ ] Numbers of the two displays among the screens of the computer. The two of a setup have to stand side by side on the desktop of Windows, with the same
-      resolution and rate
-- [ ] Width of the visible part of one display: is it 21.6 cm?
-- [ ] What is not visible where they meet, both frames together, for the gratings. The present program says about 0.5 cm, but leaves out 1.7 cm of the grating
+- [ ] Screen numbers of the eight displays (page Settings, or `screen.left_monitor` and `right_monitor` in `A/rig.yaml` to `D/rig.yaml`). The two of a setup have
+      to stand side by side on the desktop of Windows, with the same resolution and rate
+  - [ ] A, left and right
+  - [ ] B, left and right
+  - [ ] C, left and right
+  - [ ] D, left and right
+- [ ] Name of the computer that draws: `rig.computers` in the lab's private settings, not here
+- [ ] Gap where the two displays meet, both frames together (`screen.flat.gap_cm`), for A, B, C and D. The present program says 0.5 cm in a comment but uses 1.7 cm
+- [ ] Width of the visible part of a display: is it 21.6 cm in A, B, C and D (`screen.flat.width_cm`)?
 
 Only for the tunnel, gratings all around and patches, which are drawn for the eye of the mouse:
 
@@ -36,7 +42,6 @@ Only for the tunnel, gratings all around and patches, which are drawn for the ey
 
 **To find out**
 
-- [ ] Windows name of the computer that draws: `rig.computers` in the lab's private settings
 - [ ] The catalogue describes the recorded grating (`StimulusID`) with 0 to 4 V, the present program gives 0 and 1.5 to 5 V. Which one does the analysis use?
 - [ ] `position.units_per_volt`: how far the tunnel moves for one volt. The value here is that of rig 4
 - [ ] Is the graphics card fast enough for all eight displays at once?
@@ -50,4 +55,7 @@ Only for the tunnel, gratings all around and patches, which are drawn for the ey
 - [ ] Time from the voltage to the light, with the photodiode
 - [ ] Stop or restart one: the other three go on
 - [ ] One reading of the four inputs takes less than 2 ms, and the outputs of one board can be set by two processes (A and B, C and D)
+- [ ] The present program compares two readings each time it draws. How many pictures per second does it really draw? The slowest running that moves the
+      stripes depends on it
+- [ ] The same grating begins at the same time on all eight displays, seen with the photodiodes
 - [ ] Turn the ball by a known way: the stripes move as far as with the present program, 0.75 cm for each volt, in the same direction

@@ -104,6 +104,7 @@ class TogetherWindow(UnitsWindow):
             b.setToolTip(tip)
             b.clicked.connect(lambda _=False, name=name: self._press(name))
             row.addWidget(b)
+        self.build_options(row)
         row.addStretch(1)
         lay.addLayout(row)
         grid = QtWidgets.QGridLayout()
@@ -113,6 +114,9 @@ class TogetherWindow(UnitsWindow):
             grid.addWidget(tile, i // columns, i % columns)
         lay.addLayout(grid, 1)
         return w
+
+    def build_options(self, row) -> None:
+        """A subclass can put more beside the buttons."""
 
     def _tab_changed(self, i: int) -> None:
         self.pages.setCurrentIndex(i)

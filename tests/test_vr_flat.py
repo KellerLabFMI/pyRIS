@@ -14,9 +14,9 @@ import pytest
 from pyris import rigs
 from pyris.engine.config import load_config
 from pyris.engine.vr.engine import VREngine
-from pyris.engine.vr.settings import VR, check, flat_of
 from pyris.engine.vr.inputs import Inputs
-from pyris.engine.vr.stimuli import screen_picture, stripes_picture, tunnel_picture
+from pyris.engine.vr.settings import VR, check, flat_of
+from pyris.engine.vr.stimuli import Position, Sequence, screen_picture, stripes_picture, tunnel_picture
 from test_vr import Task, ni, painter, sequence, until  # noqa: F401
 
 RIG = "rig1-wf-1c-4x-vr"
@@ -157,6 +157,28 @@ def test_what_has_to_be_measured_depends_on_the_stimulus():
     cfg["screen"]["shape"] = "ring"
     with pytest.raises(ValueError, match="flat displays only"):
         check(cfg)
+
+
+def test_small_changes_are_dropped_or_kept():
+    p = load_config(next(iter(rigs.rigs()[RIG].units.values())))["position"]
+    assert p["keep_small_changes"] is False and VR["position"]["keep_small_changes"] is True
+    ways = {}
+    for keep in (False, True):
+        position = Position()
+        for volts in [0.012 * n for n in range(101)] + [1.2 + 0.014 * n for n in range(1, 11)]:
+            way = position(volts, {**p, "keep_small_changes": keep, "units_per_volt": 1.0})
+        ways[keep] = way
+    assert ways[False] == pytest.approx(0.14) and ways[True] == pytest.approx(1.34, abs=0.014)
+
+
+def test_a_common_sequence_depends_on_the_clock_only():
+    """Two setups with pictures at different times and rates, one of which begins later, have the same grating with the same phase."""
+    def begins(start, end, every, seed=7):
+        q = Sequence("screen_gratings", VR["screen_gratings"], common=(seed, 100.0))
+        return [(q.since, q.on, q.index, q.shown) for t in np.arange(start, end, every) if q(t)]
+    first, later = begins(100.0, 700.0, 0.01), begins(400.0, 700.0, 0.05)
+    assert later == first[-len(later):] and 40 < len(later) < len(first)
+    assert begins(100.0, 700.0, 0.01, seed=8) != first
 
 
 # ------------------------------------------------------------------ inputs of several setups on one board
@@ -356,6 +378,39 @@ def test_one_window_for_the_four(tmp_path, monkeypatch):
         w._tick()
         w.buttons["stop_btn"].click()
         assert not any(x.engine.showing for x in w.wins.values())
+        # the same gratings in all, also in one that is started later
+        a, c, d = (w.wins[n] for n in "ACD")
+        for x in (a, c, d):
+            x.kind.setCurrentIndex(x.kind.findData("screen_gratings"))
+        c.screen_gratings.settings.update(stimulus_s=[0.3, 0.5], gap_s=[0.1, 0.2])  # as its form does
+        w._tick()
+        assert not w.own.isChecked() and a.cfg["screen_gratings"] == d.cfg["screen_gratings"] == c.cfg["screen_gratings"]
+        assert d.screen_gratings.settings is d.cfg["screen_gratings"] and d.forms.currentWidget() is d.screen_gratings
+
+        def shown(x):
+            return [line[2].split(": ", 1)[1] for line in x.engine.log if line[1] == "SHOWN"]
+        a.engine.start(), c.engine.start()
+        wait(lambda: a.engine.numbers()["shown"] > 3)
+        d.engine.start()
+        wait(lambda: len(shown(d)) > 6)
+        n = min(len(shown(a)), len(shown(c)))
+        assert shown(a)[:n] == shown(c)[:n]
+        assert " | ".join(shown(d)[1:5]) in " | ".join(shown(a))
+        # changed while the others show the old ones
+        d.cfg["screen_gratings"]["blank"] = 100
+        with pytest.raises(RuntimeError, match="Setup A, C: showing with the settings from before"):
+            d.engine.start()
+        w.own.setChecked(True)
+        d.engine.start()
+        d.cfg["screen_gratings"]["blank"] = 90
+        w._tick()
+        assert a.cfg["screen_gratings"]["blank"] == 100 and d.cfg["own_gratings"] and w._sequence("D", "screen_gratings") is None
+        w.own.setChecked(False)
+        assert d.cfg["screen_gratings"]["blank"] == 100 and not a.cfg["own_gratings"]
+        a.kind.setCurrentIndex(a.kind.findData("stripes"))
+        assert not a.slow.isHidden() and not a.slow.isChecked() and c.slow.isHidden()
+        a.slow.click()
+        assert a.cfg["position"]["keep_small_changes"] and not c.cfg["position"]["keep_small_changes"]
     finally:
         w._closing = False
         w.close()

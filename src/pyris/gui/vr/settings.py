@@ -28,7 +28,7 @@ def sections(cfg: dict) -> list[tuple]:
               tip="They tell the auxiliary recorder which grating is shown. For example Dev1/ao0; several with commas")]),
         ("Tunnel", ("position", "tunnel"), LIVE, [
             F(("position", "dead_band_v"), "Noise of the input", "float", lo=0, hi=1, decimals=3, suffix=" V",
-              tip="A smaller change counts once it has added up to this"),
+              tip="A smaller change from picture to picture is noise. Whether it is dropped or kept: page Stimulus"),
             F(("tunnel", "half_width"), "Half its width", "float", lo=0.1, hi=100, decimals=1, suffix=" units"),
             F(("tunnel", "height"), "Its height", "float", lo=0.1, hi=100, decimals=1, suffix=" units", tip="The eye is at 4")]),
     ]

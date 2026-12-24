@@ -46,7 +46,8 @@ VR: dict = {
         "input": "",  # visual flow from the VR controller, for example Dev1/ai0
         "terminal": "RSE",
         "units_per_volt": 0.4,  # the tunnel is 12 units wide, its stripes repeat every 5
-        "dead_band_v": 0.05,  # smaller changes are noise of the input: they count once they have added up to this
+        "dead_band_v": 0.05,  # a smaller change from picture to picture is noise of the input
+        "keep_small_changes": True,  # they count once they have added up to it, so that slow running is seen. False: they are dropped
     },
     "marker": {"lines": []},  # analog outputs that tell the auxiliary recorder which stimulus is shown, for example [Dev1/ao0]
     "stimulus": "tunnel",  # tunnel | gratings | patches, and for two flat displays also stripes | screen_gratings
@@ -94,6 +95,7 @@ VR: dict = {
         "order": "random",
         "conditions": _directions(),
     },
+    "own_gratings": False,  # several setups in one window: each has its own order and settings of gratings and patches. False: all show the same at once
     "session_info": {},
     "display": {"page_names": False},
     "simulation": {"refresh_hz": 60.0,
