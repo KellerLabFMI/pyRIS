@@ -171,17 +171,17 @@ def measure_files():
 
     player = Player()
 
-    def until(done):
+    def until(done, pause=0.0005):
         end = time.perf_counter() + 60
         while not done():
             errors = player.take_errors()
             assert not errors and time.perf_counter() < end, errors or "Playback does not answer"
-            time.sleep(0)  # let its threads work; a real sleep here lasts about as long as a frame takes, and would be what is measured
+            time.sleep(pause)
 
     def show(n):
         for i in range(n):
             player.request(i)
-            until(player.take_frames)
+            until(player.take_frames, 0)  # a pause lasts about as long as a frame takes, and would be what is measured
     try:
         player.open(str(path))
         until(player.take_frames)
