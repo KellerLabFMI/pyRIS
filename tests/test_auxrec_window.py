@@ -85,6 +85,13 @@ def test_channels_are_kept_for_the_next_start(window, tmp_path):
     assert len(w.cfg["channels"]) == 2  # the running program keeps what it opened
 
 
+def test_the_trigger_channel_is_called_start_trigger_in_and_keeps_its_name_in_the_file(window):
+    w = window
+    w.until(lambda: w.trigger_state.text().endswith((": high", ": low")))
+    assert w.trigger_state.text().startswith("pyRIS start trigger in: ")
+    assert w.cfg["trigger"]["channel"] == "shutter"  # the lab's analysis looks for it
+
+
 def test_signals_go_on_in_a_window_of_their_own(window):
     w = window
     w.until(lambda: w.engine.state != "idle" and w.lines[0][1].xData is not None)

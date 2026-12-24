@@ -27,7 +27,7 @@ from . import opto as opto_mod, stackid
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
-from .config import (camera_timed, check_save_folder, installed_cameras, on_aux, plays_opto, resolve_path, rig_name,
+from .config import (START_OUT, camera_timed, check_save_folder, installed_cameras, on_aux, plays_opto, resolve_path, rig_name,
                      save_session)
 from .files import camera_folder, check_disks, recording_folders, recording_names, records_folder
 from .laser import MissingLaser, NoLaser
@@ -1168,7 +1168,7 @@ class Engine:
                         "kind": "light", "on": bool(st.get("laser"))})
         out += [{"key": f"shutter:{n}", "name": n, "bit": sh["line"], "kind": "shutter", "on": sh["open"]}
                 for n, sh in self.shutters().items()]
-        names = {"recording": "Recording trigger", "active": "Acquisition active", "marker": "Frame marker",
+        names = {"recording": START_OUT, "active": "Acquisition active", "marker": "Frame marker",
                  **{f"camera:{i}": f"Camera {i} trigger" for i in self.installed}}
         out += [{"key": k, "name": names[k], "bit": b, "kind": "trigger", "on": bool(tests.get(k))}
                 for k, b in hand_outputs(lines).items() if k in names]

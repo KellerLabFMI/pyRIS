@@ -99,6 +99,7 @@ DEFAULTS: dict = {
         # (also low after Stop, an error or closing the program). Empty = not used.
         "acquisition_active_line": "port0/line5",
         "acquisition_active_in_live": False,  # also high during Live view
+        # START_OUT, "pyRIS start trigger out" in the window.
         # For an auxiliary program that records along: high from the first camera trigger of a recording to its
         # end. Between two files of one recording it is low for the last gap_ms of the old file and rises with
         # the first trigger of the new one: one rising edge per stack ID. Only in recordings. Empty = not used.
@@ -268,6 +269,7 @@ def whole_setup(path: Path) -> Path | None:
 
 
 LAB_REPO = "lab-config"  # the lab's private repository on GitHub, and the folder of its clone. Also named in README.md
+START_OUT = "pyRIS start trigger out"  # name of board.recording_trigger_line in the window
 
 
 def private_file(path: Path) -> Path | None:

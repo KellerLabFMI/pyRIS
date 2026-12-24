@@ -1,6 +1,6 @@
 """The window of the auxiliary recorder: the signals of all channels, and whether they are being saved.
 
-It listens as soon as the board is there. A recording starts and ends with the shutter signal, never with a button.
+It listens as soon as the board is there. A recording starts and ends with the start trigger, never with a button.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, icon, plot_pen, set_kind
 
 from ...drivers import choices
-from ...engine.auxrec.settings import LONGEST_S, check
+from ...engine.auxrec.settings import LONGEST_S, START_IN, check
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen
@@ -29,7 +29,7 @@ def sections(cfg: dict) -> list[tuple]:
     return [
         ("General", ("file_prefix", "current_stack_id_file", "min_free_disk_gb"), RESTART, [
             F(("current_stack_id_file",), "File with the stack ID, written by the leader",
-              tip="The computer that starts the recordings writes it before the shutter signal rises. Usually on the NAS."),
+              tip=f"The computer that starts the recordings writes it before {START_IN} rises. Usually on the NAS."),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         ("Board", ("hardware", "analog_in"), RESTART, [
@@ -83,7 +83,7 @@ class AuxRecWindow(BaseWindow):
         self.listen_btn = QtWidgets.QPushButton("Listen")
         set_kind(self.listen_btn, "primary")
         self.listen_btn.setIcon(icon("play", "on_accent"))
-        self.listen_btn.setToolTip("Watch the shutter signal and record whenever it is high")
+        self.listen_btn.setToolTip(f"Watch {START_IN} and record whenever it is high")
         self.listen_btn.clicked.connect(self._listen)
         self.stop_btn = QtWidgets.QPushButton("Stop listening")
         self.stop_btn.setIcon(icon("stop"))
@@ -153,7 +153,8 @@ class AuxRecWindow(BaseWindow):
         self.lines = []
         for k, c in enumerate(self.cfg["channels"]):
             p = self.graphs.addPlot(row=2 * k + 1, col=0)
-            self.graphs.addLabel(c["name"], row=2 * k, col=0, justify="left")
+            words = f"{START_IN} ({c['name']})" if c["name"] == self.cfg["trigger"]["channel"] else c["name"]
+            self.graphs.addLabel(words, row=2 * k, col=0, justify="left")
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()
@@ -257,11 +258,11 @@ class AuxRecWindow(BaseWindow):
         name, limit = self.cfg["trigger"]["channel"], float(self.cfg["trigger"]["threshold_v"])
         t, v = self.engine.latest(self.seconds.value()) if busy else ((), ())
         if not len(t):
-            self.trigger_state.set("idle", f"{name}: not watched")
+            self.trigger_state.set("idle", f"{START_IN}: not watched")
             return
         k = [c["name"] for c in self.cfg["channels"]].index(name)
         high = v[-1, k] > limit
-        self.trigger_state.set("active" if high else "idle", f"{name}: {'high' if high else 'low'}")
+        self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
         if not seen(self.record_page):
             return
         for c, (plot, line) in enumerate(self.lines):

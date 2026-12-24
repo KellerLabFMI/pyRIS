@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE
 
-from ...engine.auxrec.settings import check
+from ...engine.auxrec.settings import START_IN, check
 from ...engine.config import save_overrides
 from .. import theme
 
@@ -40,7 +40,7 @@ class ChannelsPage(QtWidgets.QWidget):
         self.threshold = QtWidgets.QDoubleSpinBox()
         self.threshold.setRange(-10, 10)
         self.threshold.setSuffix(" V")
-        trigger.addWidget(theme.form_field("Trigger channel", self.trigger))
+        trigger.addWidget(theme.form_field(START_IN, self.trigger))
         trigger.addWidget(theme.form_field("High above", self.threshold))
         trigger.addStretch(1)
         panel.body.addLayout(trigger)

@@ -18,7 +18,7 @@ Present wiring, from the settings file of the LabVIEW program (GK_RIG01_STM.ini 
 | Laser power, 0 to 5 V; 5 V is the power set in Coherent Connection | Dev3/ao0 |
 | Laser trigger: analog output, and the input that reads it | Dev3/ao1, Dev3/ai0 |
 | Exposure output of the camera (input) | Dev6/port0/line9 |
-| Start of an experiment (output), shutter signal that starts a recording (**input**) | Dev6/port0/line0, line1 |
+| Start signal of a recording (output), shutter signal that starts a recording (**input**) | Dev6/port0/line0, line1 |
 | LED on before a recording (`wid.pre_recording_LEDon`) | Dev6/port0/line3 |
 | Eye camera triggers | Dev6/port0/line6, line7 |
 | Playback trigger (input) | Dev6/PFI0 |
@@ -37,8 +37,11 @@ To do:
 - [ ] Laser: wavelength and highest power, then a file in `devices/` if it is not the OBIS 594. Until then the program refuses any other OBIS
 - [ ] **One board for all.** pyRIS plays camera, LEDs, galvos and laser from one board; here they are on Dev2, Dev3 and Dev6. Either rewire
       to one board (Dev6 has its analog outputs in use for the virtual reality), or pyRIS learns to use several boards on one clock
-- [ ] pyRIS sets all lines of port0 as outputs: line1 and line9 of Dev6 are inputs now, so move their signals first. pyRIS's own defaults
-      also meet lines in use: line3 (LED 530) and line6 (recording trigger)
+- [ ] pyRIS sets all lines of port0 as outputs: line1 and line9 of Dev6 are inputs now, so move their signals first. pyRIS's own default
+      for LED 530 also meets a line in use: line3
+- [ ] **pyRIS start trigger out**: pyRIS sends it on line0, high during a recording, and the auxiliary recorder follows (told on 24 December 2026;
+      `board.recording_trigger_line`). StartWidefieldExp.vi must not run together with pyRIS
+- [ ] The eye camera triggers are on line6 and line7: what sends them when pyRIS has all of port0?
 - [ ] Laser power: how many mW is 5 V? Then `laser.analog_v_per_mw` and `analog_line`
 - [ ] The laser is switched by an analog output now (Dev3/ao1). pyRIS switches it with a digital line (`board.laser_line`)
 - [ ] Exposure output of the camera: move it from port0/line9 to the PFI input
