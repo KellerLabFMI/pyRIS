@@ -141,7 +141,8 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
     monkeypatch.setattr(QtWidgets, "QApplication", App)
     for module, name in ((theme, "set_program_icon"), (labstyle, "apply_style"), (labstyle, "apply_plot_style"),
                          (base_window, "tell_unexpected_errors"), (base_window, "free_memory_between_events"),
-                         (startup_panel, "start_up"), (profiles, "remember"), (rigs, "remember"), (journal, "start"), (actions, "Actions")):
+                         (startup_panel, "start_up"), (startup_panel, "opened"),
+                         (profiles, "remember"), (rigs, "remember"), (journal, "start"), (actions, "Actions")):
         monkeypatch.setattr(module, name, lambda *_: None)
     monkeypatch.setattr(iris, "play", lambda closing=False: order.append("iris closes" if closing else "iris opens"))
     monkeypatch.setattr(profile_dialog, "ProfileDialog", Dialog)

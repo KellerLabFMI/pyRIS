@@ -592,8 +592,13 @@ after a restart because devices are opened at start.
 - Each start of the program writes one file, `logs/pyris_<date>_<time>_<process>.log` in the pyRIS folder (not in git), in every mode.
   A file goes on in a next one at 20 MB; files over 90 days, or beyond 500 MB together, are deleted at the start.
 - Kinds of lines: ACTION (pressed, chosen, typed), COMMAND, then DONE or REFUSED (a method of an engine that a window or a job calls, with
-  the result or the error), DEVICE (what is sent to the board, a camera or a driver), CHECK (steps of the checklist), INFO, WARN and ERROR
-  (messages of the engines), TRACE (an error that no code expected).
+  the result or the error and how long it took), DEVICE (what is sent to the board, a camera or a driver), CHECK (steps of the checklist), INFO, WARN and ERROR
+  (messages of the engines), TIME (see below), TRACE (an error that no code expected).
+- TIME (engine/pace.py) says how quickly the program runs. At the start: each step, and the sum without the logo and without waiting for the
+  user. For each window, once a minute during live and recording, every 10 minutes when idle, and when it begins to do something else: how
+  long its updates (planned every 33 ms) took, the longest time from one to the next, the most frames that waited to be written, dropped
+  frames, and the memory of the program. At once: a window that stood still for over half a second. To compare two versions, use
+  `tools/performance.py`.
 - Command line: with `--debug` the lines of the file, else one in short words per command (`words.py`) and the messages.
 - `@commands(but=...)` on a class writes all its public methods, new ones too. A method that only answers, or that a timer calls, goes into
   `but`. Put a new command into `words.WORDS`; without that it is shown by its name.

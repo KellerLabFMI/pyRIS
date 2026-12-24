@@ -18,6 +18,7 @@ from ..drivers import fixed_settings
 from ..engine import journal, profiles
 from ..engine.config import rig_name
 from ..engine.files import records_folder, stack_id_of
+from ..engine.pace import Pace
 from ..engine.shutdown import Checklist
 from .detach import Detacher
 from .devices_page import StopDialog
@@ -184,13 +185,25 @@ class BaseWindow(QtWidgets.QMainWindow):
     def _start(self):
         """At the end of the subclass's __init__."""
         self.timer = QtCore.QTimer(self)
-        self.timer.timeout.connect(self._tick)
+        self.pace = Pace(f"Window {rig_name(self.cfg)}".strip(), self._how_it_goes)
+        self.timer.timeout.connect(self._timed_tick)
         self.timer.start(33)
         self._params()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
         self.detach.place_main()
         QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
+
+    def _timed_tick(self):
+        self.pace.tick(self._tick)
+
+    def _how_it_goes(self) -> tuple[str, int, str]:
+        """For the log file: what the window does, frames that wait to be written, rate and dropped frames as in the footer."""
+        state = getattr(self.engine, "mode", "") or self.engine.state  # the VR controller has modes
+        if state != "recording" or not hasattr(self, "f_queue"):
+            return state, 0, ""
+        waiting = self.f_queue.text().split()[0].replace(",", "")
+        return state, int(waiting) if waiting.isdigit() else 0, f"rate {self.f_rate.text()}, dropped {self.f_dropped.text()}"
 
     def _page_changed(self, i):
         self.pages.setCurrentIndex(i)
