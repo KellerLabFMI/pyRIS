@@ -24,6 +24,7 @@ from .devices_page import StopDialog
 from .image_panel import ImagePanel
 from .main_window import MainWindow
 from .shutdown_panel import shut_down
+from .startup_panel import start_up
 
 
 class _Tile(QtWidgets.QFrame):
@@ -284,6 +285,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         old.deleteLater()
         profile = old.next_profile if old.next_profile is not None else old.cfg.get("_profile", "")
         self._open_or_plain(name, profile)
+        start_up([self.wins[name]], self)
 
     def _open_or_plain(self, name: str, profile: str) -> None:
         try:
@@ -562,4 +564,5 @@ def start(app, rig, simulate: bool) -> int:
             return 1
     win = UnitsWindow(rig, simulate)
     win.show()
+    start_up(win.wins.values(), win)
     return app.exec()

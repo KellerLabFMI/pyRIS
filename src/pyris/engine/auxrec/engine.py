@@ -30,6 +30,7 @@ from ... import drivers
 from .. import savefile, stackid
 from ..config import check_save_folder, resolve_path, save_session
 from ..shutdown import Checklist, NotUsed
+from ..startup import StartsUp
 from .follower import Follower
 from .lvdfile import LvdWriter, write_ach
 from .settings import check
@@ -53,7 +54,7 @@ class _File:
         self.started = datetime.datetime.now()
 
 
-class AuxRecEngine:
+class AuxRecEngine(StartsUp):
     QUEUE_S = 30.0  # blocks that may wait for the disk; the driver holds analog_in.buffer_s more
     # what closing in the middle of a recording, or a start shortly before, does to a file
     NO_FAULT = ("listening was stopped", "listening started", "listening had only just started")
@@ -210,11 +211,21 @@ class AuxRecEngine:
     def save_settings(self) -> None:
         save_session(self.cfg)
 
+    def _startup_steps(self) -> list:
+        return [("Board", self._start_board)]
+
+    def _start_board(self, item) -> str:
+        self._await(lambda: not self.starting, self.READY_S, "The board does not answer.")
+        if self.device is None:
+            raise RuntimeError(f"Not connected: {self.device_error}")
+        return f"{self.label}: connected, it has no outputs to set"
+
     def shutdown(self, checklist: Checklist | None = None) -> Checklist:
         """Every file is closed and named when this returns. Step by step, see ../shutdown.py."""
         c = checklist if checklist is not None else Checklist()
         if not self._ending:
             self._ending = True
+            self._end_startup()
             c.work(("Recording", self._end_recording), ("Files", self._end_files), ("Board", self._end_board))
             for item in c.failed:
                 self._msg(f"Closing, {item.name}: {item.text}", "ERROR")

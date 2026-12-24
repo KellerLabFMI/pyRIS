@@ -33,13 +33,14 @@ from .files import camera_folder, check_disks, recording_folders, recording_name
 from .laser import MissingLaser, NoLaser
 from .playback import Player
 from .shutdown import Checklist, NotUsed, end_process, files_told, wait_for
+from .startup import StartsUp
 from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, channels_from_config, full_roi,
                      snap_roi, solve)
 from .waveforms import ExposureClocked, Generator, OutputLines, calibration_generator, pulse_generator
 from .workers import Preview, board_worker, camera_worker
 
 
-class Engine:
+class Engine(StartsUp):
     CLOSING_S = 10  # at the end of the program: for a process to close its device
 
     def __init__(self, cfg: dict):
@@ -87,6 +88,7 @@ class Engine:
         self._preview_seq = [-1] * self.n_slots
         self.led_sources: dict = {}  # LED number: its current source, for LEDs that name a driver
         self._led_lock = threading.Lock()
+        self.led_answers: dict[int, tuple] = {}  # LED number: ("answer" | "failed", words) of its source, the last one
         self._open_laser()  # before the board process starts, which reads the laser's settings
         sim = drivers.is_simulated(cfg, "camera") or drivers.is_simulated(cfg, "board")
         self.trigger_queues = [self.ctx.Queue() for _ in range(self.n_cams)] if sim else [None] * self.n_cams
@@ -165,6 +167,7 @@ class Engine:
                 source = drivers.led_source(self.cfg, j)
             except ValueError as error:
                 self._msg(f"{led['name']}: {error}", "ERROR")
+                self.led_answers[j] = ("failed", str(error))
                 continue
             if source is not None:
                 self.led_sources[j] = source
@@ -201,19 +204,24 @@ class Engine:
 
     def _check_lines(self) -> None:
         """Line assignments that cannot work are told at the start, not at the first recording."""
+        for problem in self._line_problems():
+            self._msg(problem, "ERROR")
+
+    def _line_problems(self) -> list[str]:
         try:
             lines = OutputLines.from_config(self.cfg)
         except ValueError as error:
-            self._msg(str(error), "ERROR")
-            return
+            return [str(error)]
+        problems = []
         for i in self.installed:
             if lines.camera_trigger[i] is None and not self.camera_timed:
-                self._msg(f"Camera {i} has no trigger line (Settings, Cameras).", "ERROR")
+                problems.append(f"Camera {i} has no trigger line (Settings, Cameras).")
         serials = [int(self.cfg["cameras"][i].get("serial") or 0) for i in self.installed]
         if len(serials) > 1 and not drivers.is_simulated(self.cfg, "camera") and (
                 0 in serials or len(set(serials)) < len(serials)):
-            self._msg("Two cameras and no serial numbers: the program cannot know which one is which channel. "
-                      "Enter them in Settings, Cameras.", "ERROR")
+            problems.append("Two cameras and no serial numbers: the program cannot know which one is which channel. "
+                            "Enter them in Settings, Cameras.")
+        return problems
 
     # ------------------------------------------------------------------ status
     def _msg(self, text: str, level: str = "INFO") -> None:
@@ -314,6 +322,7 @@ class Engine:
                     self.job["armed"].add(i)  # nothing of it is saved: the recording goes on without its image
         elif src.startswith("led"):
             name = self.cfg["leds"][int(src[3:])]["name"]
+            self.led_answers[int(src[3:])] = (kind, data)
             if kind == "failed":
                 self._msg(f"{name}: its current source could not be set: {data}. Set it by hand to TTL mode, or connect "
                           "it and press Connect all on the Devices page.", "ERROR")
@@ -1488,12 +1497,74 @@ class Engine:
     def save_settings(self) -> None:
         save_session(self.cfg)
 
+    # ------------------------------------------------------------------ the check at the start (startup.py)
+    def _startup_steps(self) -> list:
+        steps = [("Line assignments", self._start_lines), ("Lights, shutters and board", self._start_board)]
+        if any(led.get("driver") for led in self.cfg["leds"]):
+            steps.append(("LED drivers", self._start_leds))
+        if self.has_opto or self.opto_on_aux:
+            steps.append(("Opto laser", self._start_laser))
+        return steps + [(f"Camera {i} ({self.cfg['cameras'][i]['suffix']})", lambda item, i=i: self._start_camera(i))
+                        for i in self.installed]
+
+    def _start_lines(self, item) -> str:
+        problems = self._line_problems()
+        if problems:
+            raise RuntimeError(" ".join(problems))
+        return "Complete"
+
+    def _start_board(self, item) -> str:
+        look = "Check that LEDs and laser are off."
+        self._await(lambda: self.board_ok or self.board_error, self.READY_S, f"The board does not answer. {look}")
+        if self.board_error:
+            raise RuntimeError(f"Not connected: {self.board_error}. {look}")
+        told, before = len(self.log), self.board_static
+
+        def refused():
+            return [text for _, level, text in self.log[told:] if level == "ERROR" and text.startswith("Board: ")]
+        self.board_cmd.put(("safe",))
+        self._await(lambda: self.board_static is not before or refused() or not self.board_proc.is_alive(), self.ANSWER_S,
+                    f"The board did not confirm that its outputs are off. {look}")
+        if self.board_static is before:
+            raise RuntimeError(f"{'; '.join(refused()) or 'The process of the board has ended'}. {look}")
+        return f"{self.board_label}: all lines low, shutters closed" + (", galvo parked" if self.has_opto else "")
+
+    def _start_leds(self, item) -> str:
+        leds = {j: led["name"] for j, led in enumerate(self.cfg["leds"]) if led.get("driver")}
+        if not self.board_ok:
+            raise RuntimeError(f"{', '.join(leds.values())}: not set, because the board is not connected. Check that the output is off.")
+        self._await(lambda: all(j in self.led_answers for j in leds), self.READY_S,
+                    f"{', '.join(leds.values())}: no answer. Check that it is in TTL mode.")
+        failed = [f"{name}: {self.led_answers[j][1]}" for j, name in leds.items() if self.led_answers[j][0] == "failed"]
+        if failed:
+            raise RuntimeError("; ".join(failed) + ". Set it by hand to TTL mode, or connect it.")
+        return "; ".join(f"{name}: {self.led_answers[j][1]}" for j, name in leds.items())
+
+    def _start_laser(self, item) -> str:
+        if self.opto_on_aux:
+            raise NotUsed("Switched by the auxiliary computer, pyRIS leaves it alone")
+        if not self.laser.connected:
+            raise RuntimeError(self.laser.message or "Not connected")
+        try:
+            self.laser.off()
+        except Exception as error:
+            raise RuntimeError(f"It did not confirm that its emission is off: {error}. Check the laser.") from error
+        return f"{self.laser.label}: emission off"
+
+    def _start_camera(self, i: int) -> str:
+        self._await(lambda: self.cam_info[i] or i in self.cam_error, self.READY_S,
+                    "It does not answer. Check that it is switched on and connected.")
+        if i in self.cam_error:
+            raise RuntimeError(f"Not connected: {self.cam_error[i]}")
+        return str(self.cam_info[i]["model"])
+
     def shutdown(self, checklist: Checklist | None = None) -> Checklist:
         """Everything off, closed and ended, step by step (shutdown.py). Light first; what takes long comes last."""
         c = checklist if checklist is not None else Checklist()
         if self._ending:
             return c
         self._ending = True  # nothing is opened any more
+        self._end_startup()
         steps = [("Recording", self._end_run), ("Lights, shutters and board", self._end_board)]
         if self.has_opto:
             steps.append(("Opto laser", self._end_laser))

@@ -29,11 +29,12 @@ from ..files import check_disks, recording_folders, write_png16
 from ..opto import OptoPlan
 from ..playback import Player, Region
 from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
+from ..startup import StartsUp
 from ..savefile import replace as replace_file
 from . import flicker
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import LostFrames, ini_values, remove, scan_block, write_frames_csv
-from .devices import AXES, WORLD, check_power, measured_nm, mw_at
+from .devices import AXES, WORLD, check_power, do_all, measured_nm, mw_at
 from .finder import Finder
 from .link import Link
 from .head import HeadCalibration, geometry
@@ -51,7 +52,7 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
          "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter"}
 
 
-class TwoPhotonEngine:
+class TwoPhotonEngine(StartsUp):
     SILENT_S = 30  # at the end of the program: the acquisition process gives no sign of life
     READING_MAX_WAITING = 10  # frames waiting: playback pauses
 
@@ -1268,6 +1269,80 @@ class TwoPhotonEngine:
     def save_settings(self) -> None:
         save_session(self.cfg)
 
+    # ---- the check at the start (../startup.py)
+    def _startup_steps(self) -> list:
+        """The scanner first: its shutter keeps the light from the sample. The check sends nothing to the stage."""
+        steps = [(k, do) for k, do in (("scanner", self._start_scanner), ("imaging_laser", self._start_imaging_laser),
+                                       ("power", self._start_power), ("detector", self._start_detector),
+                                       ("laser", self._start_opto_laser), ("digitizer", self._start_digitizer),
+                                       ("stage", self._start_stage)) if k in self.kinds or k == "laser" and self.opto_on_aux]
+        return [(NAMES[k], do) for k, do in steps]
+
+    def _opened(self, kind: str, look: str = "") -> str:
+        """Its label, once it is there."""
+        self._await(lambda: self.device_state(kind)["connected"] is not None, self.READY_S, f"It does not answer. {look}".strip())
+        s = self.device_state(kind)
+        if not s["connected"]:
+            raise RuntimeError(f"Not connected: {s['error']}. {look}".strip())
+        return s["label"]
+
+    def _told_to(self, kind: str, do, look: str):
+        """do(driver) in the thread of the device, and what it gave."""
+        done = self.links[kind].do(do, quiet=True)
+        self._await(done.done, self.ANSWER_S, f"It does not answer. {look}")
+        try:
+            return done.result()
+        except Exception as error:
+            raise RuntimeError(f"Not confirmed: {str(error) or type(error).__name__}. {look}") from error
+
+    def _start_scanner(self, item) -> str:
+        """Its driver switches everything off when it opens, and does not open if that fails."""
+        return f"{self._opened('scanner', 'Check that the shutter is closed and the scanner is off.')}: shutter closed, galvo parked, " \
+               "resonant scanner off"
+
+    def _start_digitizer(self, item) -> str:
+        return self._opened("digitizer")
+
+    def _start_imaging_laser(self, item) -> str:
+        look = "Check that its shutter is closed."
+        label = self._opened("imaging_laser", look)
+
+        def close(d):
+            d.set_shutter(False)
+            return d.status()
+        s = self._told_to("imaging_laser", close, look)
+        return f"{label}: shutter closed, {s['wavelength_nm']:.0f} nm. {s['text']}"
+
+    def _start_power(self, item) -> str:
+        """The driver goes to 0 when it opens; a rotation stage needs a moment for it."""
+        look = "Check the laser power before the first scan."
+        label, link = self._opened("power", look), self.links["power"]
+        self._await(lambda: not link.connected or link.state.get("percent") == 0 and link.state.get("arrived"), self.ANSWER_S,
+                    f"It did not arrive at 0 %. {look}")
+        if not link.connected:
+            raise RuntimeError(f"The connection was lost: {link.error}. {look}")
+        return f"{label}: 0 %"
+
+    def _start_detector(self, item) -> str:
+        look = "Check that the PMTs are off before the room light goes on."
+        label = self._opened("detector", look)
+
+        def off(d):
+            do_all(*(lambda k=k: d.set_on(k, False) for k in range(len(self.cfg["detectors"]))))
+        self._told_to("detector", off, look)
+        return f"{label}: all off"
+
+    def _start_opto_laser(self, item) -> str:
+        if self.opto_on_aux:
+            raise NotUsed("Switched by the auxiliary computer, pyRIS leaves it alone")
+        look = "Check that it is off."
+        label = self._opened("laser", look)
+        self._told_to("laser", lambda d: d.off(), look)
+        return f"{label}: emission off"
+
+    def _start_stage(self, item) -> str:
+        return f"{self._opened('stage')}: connected, it was not moved"
+
     def shutdown(self, checklist: Checklist | None = None) -> Checklist:
         """Everything off, step by step (../shutdown.py): shutters closed, PMTs off, laser power 0, galvo parked, stage
         standing. Dark first, the files may take longer."""
@@ -1275,6 +1350,7 @@ class TwoPhotonEngine:
         if self._closing.is_set():
             return c
         self._closing.set()
+        self._end_startup()
         self._was_recording = self.state == "recording"
 
         def link(kind, done, look):
