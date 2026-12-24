@@ -17,8 +17,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
       **that computer** (`rms.AO_opto` in its settings file of March 2026). Not the Dev2 of this PC, whose ao3 is the piezo.
       The gate that keeps its light out of the pixels is there already, as far as is known. The items about opto pulses from the scanner's board below only
       matter if the line is moved to it (`imaging`); its `ao1` is in neither the settings file of Iris nor `rig.yaml`
-- [ ] The gate of the opto laser: with an oscilloscope, light only in the turn-round while pyRIS scans instead of Iris. If the gate is
-      a flicker output of Iris, pyRIS has to play the same line
+- [ ] The gate of the opto laser: what drives it on this setup? The settings file of Iris has no second flicker output (`monitor.flickerer.DO2`), as rig2-2p has.
+      If it is a line of this PC's board, enter it as `flicker.second_line`. With an oscilloscope: light only in the turn-round
 - [ ] Power of the opto laser: pyRIS neither sets nor records it now. Which program does?
 - [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
       Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,

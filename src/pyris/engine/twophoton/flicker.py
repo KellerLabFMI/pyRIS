@@ -63,6 +63,11 @@ def pattern(times) -> np.ndarray:
     return np.repeat([True, False, True, False, True], [lit_1, dark_1, lit_2, dark_2, 1])
 
 
+def is_timed(mode: str, cfg: dict) -> bool:
+    """The board plays the pattern: for the monitor, or while it is dark for the second line alone."""
+    return mode == "flicker" or (mode == "dark" and bool(cfg["flicker"]["second_line"]))
+
+
 def lit_share(times, cfg: dict) -> float:
     """Of the time: how bright the monitor looks, compared with one that is always lit."""
     return 1 - (times[1] + times[3]) / period_us(cfg)

@@ -70,6 +70,7 @@ TWOPHOTON: dict = {
     "flicker": {  # of the monitor in front of the animal: dark while pixels are recorded (flicker.py). Lines of scanner.device
         "line": "",  # hardware timed digital line, high = lit
         "inverted_line": "",  # the opposite of it, for a projector; may stay empty
+        "second_line": "",  # flickers with the monitor, and goes on when the monitor is dark: for a gate of the opto laser; may stay empty
         "clock_in": "",  # terminal with one pulse per period of the resonant scanner, also between scans
         "counter": "",  # a free counter of the board: starts the times anew with every pulse
         "timing_us": None,  # lit, dark, lit, dark after the pulse, then lit until the next one; None: calculated from the start delay

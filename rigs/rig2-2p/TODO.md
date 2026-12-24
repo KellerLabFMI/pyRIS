@@ -16,8 +16,12 @@ refuses to guess: the device then stays "not found", with the missing setting in
       **that computer**, a second one on `Dev2/ao1` (`rms.AO_opto`, `rms.AO_opto2` in its settings file of March 2026). Not the Dev2 of this PC, whose ao0 is the y galvo.
       The gate that keeps its light out of the pixels is there already, as far as is known. The items about opto pulses from the scanner's board below only
       matter if the line is moved to it (`imaging`); its `ao1` is in neither the settings file of Iris nor `rig.yaml`
-- [ ] The gate of the opto laser: with an oscilloscope, light only in the turn-round while pyRIS scans instead of Iris. Iris has a second flicker output for it,
-      or so its name says (`monitor.flickerer.DO2`, `Dev2/port0/line12` of this PC); **pyRIS does not play that line**
+- [ ] **Confirm the second flicker line**, `Dev2/port0/line12` of this PC (`flicker.second_line`). It is `monitor.flickerer.DO2` in the settings file of
+      Iris of May 2020, which does not say what it is for; most likely it is the gate of the opto laser. Is it still in the settings file on
+      the PC, and does the cable go to the laser's gate?
+- [ ] With an oscilloscope at the laser's TTL input, while the auxiliary computer gives a long pulse: light only in the turn-round with *Flicker*
+      and with *Dark*. Is high = light allowed? Without either of them pyRIS leaves the line high, so the gate is open all the time, and before the first use
+      of the flicker it does not touch the line
 - [ ] Power of the opto laser: pyRIS neither sets nor records it now. Which program does?
 - [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
       Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
@@ -90,8 +94,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 
 **Not in the program yet**
 
-- [ ] Monitor flicker together with opto pulses: the NI board has only one timing for digital outputs, so pyRIS refuses it. Iris has a variant
-      for it (`monitor_flickerer_optoctrl.vi`, a second line `monitor.flickerer.DO2`), whose code was not readable
+- [ ] Monitor flicker together with opto pulses: the NI board has only one timing for digital outputs, so pyRIS refuses it. This only
+      matters with `opto_from: imaging`; pulses of the auxiliary computer go through the gate (`flicker.second_line`)
 - [ ] Monitor flicker: the monitor turned dark by an external signal, with a probability and for a set time (`monitor.flickerer.dark.trigger`)
 - [ ] A scan head for the opto laser (none now). The page, the plan, the files and the simulated scanner know it
       (`hardware.opto_scan_head: true`); its driver is not written. The calibration to the two-photon field is, but was only tried in the
