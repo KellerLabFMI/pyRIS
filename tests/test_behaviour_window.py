@@ -47,6 +47,11 @@ def make(tmp_path):
     app.processEvents()
 
 
+def drawn(line) -> int:
+    """Points of a trace: none before its first drawing."""
+    return 0 if line.xData is None else len(line.xData)
+
+
 def test_it_listens_by_itself_records_with_the_signal_and_shows_the_points(make):
     w = make()
     w.until(lambda: w.state_shown() == ("idle", "Listening, not saving"))
@@ -61,7 +66,7 @@ def test_it_listens_by_itself_records_with_the_signal_and_shows_the_points(make)
     w.until(lambda: w.table.rowCount() == 1)
     assert w.table.text(0, "name") == "S1-T1" and w.table.text(0, "status") == "Saved" and w.problem_text() == ""
     w.until(lambda: "GB per hour" in w.f_size.text())
-    w.until(lambda: len(w.plots) == 2 and len(w.plots[0][2][0].xData) > 10)
+    w.until(lambda: len(w.plots) == 2 and drawn(w.plots[0][2][0]) > 10)
     assert "images per second" in w.tracking_state.text() and "372 x 240" in w.sees.text()
 
 
@@ -141,7 +146,7 @@ def test_the_pupil_from_the_points_of_a_network(make):
     assert w.edge_value.text() == "Ellipse through 4 points" and not w.looks.isVisibleTo(w)
     truth = w.engine.latest().others[0]
     assert 0.08 * 480 < truth < 0.27 * 480 and abs(w.pupil.rect().width() - truth) < 8
-    w.until(lambda: len(w.plots[0][2][0].xData) > 5 and np.nanmax(w.plots[0][2][0].yData) < 0.27 * 480)
+    w.until(lambda: drawn(w.plots[0][2][0]) > 5 and np.nanmax(w.plots[0][2][0].yData) < 0.27 * 480)
     w.parts_table.boxes[2].setChecked(True)
     assert w.cfg["display"]["parts"] == {"bottom_2": True} and w.plots[1][2][2].isVisible() and not w.plots[1][2][1].isVisible()
     for name in ("bottom_2", "top_4"):  # two are left: that is no pupil

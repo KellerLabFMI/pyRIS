@@ -31,7 +31,7 @@ from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
 
 PAGES = ("Behaviour camera", "Log", "Settings")
-PAGE_ICONS = ("camera", "log", "gear")
+PAGE_ICONS = ("mouse-on-wheel", "log", "gear")
 SYMBOLS = ("o", "s", "t", "d", "star")  # after the last colour the next symbol
 CHANNEL = "behaviour camera"  # in display.channel_colors
 REGIONS = {"save": ("Saved part", "Whole image"), "look": ("Tracked part", "Whole image"), "pad": ("Whisker pad", "Not followed")}  # words, and without a region
@@ -143,7 +143,7 @@ class LowAxis(pg.AxisItem):
         if not steps:
             return steps
         step, first = steps[0]
-        while self.ROW * abs(hi - lo) / step > size and 4 * step <= abs(hi - lo):  # at least two
+        while self.ROW * abs(hi - lo) / step > size and 2 * step <= abs(hi - lo):  # at least one
             step *= 2
         return [(step, first)]
 
@@ -229,12 +229,19 @@ class BehaviourWindow(BaseWindow):
         draw.clicked.connect(lambda: self._draw_region(key))
         clear = theme.icon_button("x", f"Remove the rectangle: {none.lower()}", lambda: self._set_region(key, None), own=False)
         self.regions[key] = value, draw, clear
+        return self._value_row(words, value, clear, draw)
+
+    @staticmethod
+    def _value_row(words: str, value: QtWidgets.QWidget, *buttons) -> QtWidgets.QWidget:
+        """What is chosen now, and the buttons to change it."""
         w = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(w)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(SIZE["gap"])
-        for part, share in ((theme.label(words), 0), (value, 1), (clear, 0), (draw, 0)):
-            row.addWidget(part, share)
+        row.addWidget(theme.label(words))
+        row.addWidget(value, 1)
+        for b in buttons:
+            row.addWidget(b)
         return w
 
     def _build_recording(self):
@@ -315,10 +322,7 @@ class BehaviourWindow(BaseWindow):
         self.edge_menu = TickMenu(self.edge_btn)
         self.edge_menu.ticked.connect(lambda names: self._tracking(pupil_points=names))
         self.edge_btn.setMenu(self.edge_menu)
-        self.edge_field = QtWidgets.QWidget()
-        row = theme.side_by_side((theme.label("Pupil"), 0), (self.edge_value, 1), (self.edge_btn, 0))
-        row.setContentsMargins(0, 0, 0, 0)
-        self.edge_field.setLayout(row)
+        self.edge_field = self._value_row("Pupil", self.edge_value, self.edge_btn)
         g.body.addWidget(self.edge_field)
         self.pad_field = self._region_row("pad")
         g.body.addWidget(self.pad_field)
