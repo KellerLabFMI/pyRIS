@@ -621,9 +621,14 @@ after a restart because devices are opened at start.
 - Playback, Images "ΔF/F" (off by default): every pixel divided by its own median over the recording, baseline 1. The
   median image comes from 101 frames spread evenly over the recording (blank ones left out), whatever the downsampling;
   the traces use all shown frames, so the two baselines can differ slightly. It is computed once per recording in its
-  own thread, in strips of lines (11 s for two channels of 20,000 frames, 1200 x 1107), and waits during a recording like
-  all reading. Until then the images stay in counts. The time stamp pixels are shown as baseline. Limits start at 0.9 to
+  own thread, in strips of lines, on all cores (see below), and waits during a recording like all reading. Until then the images stay in counts. The time stamp pixels are shown as baseline. Limits start at 0.9 to
   1.1 and are kept apart from those of the counts.
+- **All cores, but never during a recording** (`engine/helpers.py`): the median images, the traces beyond the first about 500 frames, and the search
+  for a reference image are computed by processes of their own with a low priority, one per core. While this program or another pyRIS on the
+  same computer records, shows a virtual reality or has a closed loop switched on, Playback ends these processes and reads with one thread, at most 80 MB/s; the search tries one angle
+  after the other. Every window says what it does (`helpers.tell`), other programs see a file in the folder for temporary files that has to be new.
+  Results are the same, bit by bit, with and without these processes (tested). Lossless copies (.h5) can only be read in whole frames: their
+  median images are computed by one thread.
 - Gamma: the curve over the histogram is the brightness between black and white, `((v - lo) / (hi - lo)) ^ gamma`; its
   handle sets 0.1 to 5, a double click goes back to 1. Display only: files, snapshots and traces keep the counts.
 - `camera_folders` gives each camera its own folder for movies and .wii ("" = the save folder); `_acq.json` lists every movie's path.
