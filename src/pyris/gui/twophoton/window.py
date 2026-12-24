@@ -51,7 +51,7 @@ class ScanPanel(ImagePanel):
     _over = None  # item with the reference image
 
     def lay_reference(self, image, roi=None):
-        """A reference image in magenta over the live one, which is to be green meanwhile. None: away with it."""
+        """A reference image over the live one, see theme.over_colors. None: away with it."""
         if image is None:
             if self._over is not None:
                 self.vb.removeItem(self._over)
@@ -60,7 +60,6 @@ class ScanPanel(ImagePanel):
             return
         if self._over is None:
             self._over = pg.ImageItem()
-            self._over.setColorMap(theme.colormap("magenta"))
             self._over.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_Plus)
             self._over.setZValue(-1)  # under what is drawn on the image
             self.vb.addItem(self._over)
@@ -69,6 +68,13 @@ class ScanPanel(ImagePanel):
         self._over.setImage(np.asarray(image, np.float32), levels=(float(low), float(max(high, low + 1))))
         self._over.setRect(QtCore.QRectF(*roi))
         self.color_btn.setEnabled(False)
+
+    def show_color(self, name: str):
+        """The colour of the channel, also of what lies over it."""
+        if self._over is not None:
+            name, over = theme.over_colors(name)
+            self._over.setColorMap(theme.colormap(over))
+        self.set_color(name)
 
     def show_live(self, frame, roi, info, shown=True):
         self.live = (frame, roi)
@@ -496,8 +502,10 @@ class TwoPhotonWindow(BaseWindow):
         self.thumb.feed_from(next((p for p in self.panels if self.save_boxes[p.channel].isChecked()), self.panels[0]), self.panels)
 
     def _update_colors(self):
-        for p in self.panels + (self.opto.images if self.opto else []) + [self.psf.image]:
-            p.set_color("green" if getattr(p, "_over", None) is not None else theme.channel_color(self.cfg, p.channel))
+        for p in self.panels:
+            p.show_color(theme.channel_color(self.cfg, p.channel))
+        for p in (self.opto.images if self.opto else []) + [self.psf.image]:
+            p.set_color(theme.channel_color(self.cfg, p.channel))
         self.playback.update_colors()
 
     def _color_chosen(self, suffix, color):

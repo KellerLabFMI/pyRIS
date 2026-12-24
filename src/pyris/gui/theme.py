@@ -274,14 +274,28 @@ def color_name(name: str) -> str:
     return PSEUDOCOLORS[name][0] if name in PSEUDOCOLORS else f"Own colour {name}"
 
 
+def rgb(name: str) -> tuple | None:
+    """Of a pseudocolour or an own colour ("#rrggbb"). None: grey or magma."""
+    return PSEUDOCOLORS[name][1] if name in PSEUDOCOLORS else QtGui.QColor(name).getRgb()[:3]
+
+
+def over_colors(name: str) -> tuple[str, str]:
+    """(live, reference) for a reference laid over the live image of a channel. The channel keeps its colour; the reference gets the
+    one that gives white with it. Colours without such a partner (grey, magma, pale or dark ones) are green with magenta meanwhile."""
+    own = rgb(name)
+    if own is None or max(own) < 200 or min(own) > 100:
+        return "green", "magenta"
+    other = tuple(255 - c for c in own)
+    return name, next((k for k, (_, c) in PSEUDOCOLORS.items() if c == other), QtGui.QColor(*other).name())
+
+
 def colormap(name: str) -> pg.ColorMap:
     """Image colour map: a pseudocolour, an own colour ("#rrggbb"), grey or magma."""
     if name == IMAGE_COLORMAP_ALTERNATIVE:
         return pg.colormap.get("magma")
     if name == IMAGE_COLORMAP_DEFAULT:
         return pg.colormap.get("CET-L1")
-    rgb = PSEUDOCOLORS[name][1] if name in PSEUDOCOLORS else QtGui.QColor(name).getRgb()[:3]
-    return pg.ColorMap([0.0, 1.0], [(0, 0, 0), rgb])
+    return pg.ColorMap([0.0, 1.0], [(0, 0, 0), rgb(name)])
 
 
 def set_program_icon(app: QtWidgets.QApplication) -> None:
