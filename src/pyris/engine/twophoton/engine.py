@@ -32,7 +32,7 @@ from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..savefile import replace as replace_file
 from . import flicker
 from .acquisition import Acquisition, plan_acquisition
-from .binfile import ini_values
+from .binfile import LostFrames, ini_values, remove, scan_block, write_frames_csv
 from .devices import AXES, WORLD, check_power, measured_nm, mw_at
 from .finder import Finder
 from .link import Link
@@ -930,6 +930,7 @@ class TwoPhotonEngine:
                 extra.update(laser_power_percent=round(first.power, 3), laser_power_mw="see the _acq.json file")
             now = {**now, "detector": {"gain": first.gains or now["detector"].get("gain")}}
             extra.update(z_start_um=job["plan"].depths[0], z_stop_um=job["plan"].depths[-1], z_depths=len(job["plan"].depths))
+        block = scan_block(cfg, scan, job["plan"], job["channels"], job["at_start"], self.finder.um_per_px() or cfg["scan"]["um_per_px"])
         ini = []
         numbers = [self.channels.index(s) for s in job["channels"]]
         for k, path, suffix in zip(numbers, names["ini"], job["channels"]):
@@ -937,10 +938,15 @@ class TwoPhotonEngine:
             values = ini_values(cfg, scan, suffix, started, {**extra, "pmt_gain_percent": gains[k] if k < len(gains) else 0})
             if job["plan"].uses_z:
                 values["FPGA.framesperzstep"] = job["plan"].segments[0].rounds
+            values.update(block)
             ini.append({"path": str(path), "values": values, "time_now": job["plan"].uses_z})
         a, b, _ = self._reference_of(job["plan"], part)
         return {"index": part["index"], "frames": part["rounds"] * scan.layers, "mean_of": (a * scan.layers, b * scan.layers), "bin": [str(p) for p in names["bin"]],
+                "lost_file": str(self._lost_file(names)),
                 "ini": ini, "channels": numbers}
+
+    def _lost_file(self, names) -> Path:
+        return resolve_path(self.cfg, self.cfg["lost_frames_folder"]) / f"{names['base']}.txt"
 
     @staticmethod
     def _reference_of(plan, part) -> tuple:
@@ -1100,7 +1106,8 @@ class TwoPhotonEngine:
             if self.job is not None and "ended" not in self.job:
                 self.job["errors"].append("the acquisition process ended")
                 self.job["stop"].set()
-                self.job["ended"] = {"run": self.job["run"], "lost": 0, "saved": self._from_disk(self.job), "error": "the acquisition process ended"}
+                self.job["ended"] = {"run": self.job["run"], "saved": self._from_disk(self.job), "error": "the acquisition process ended"}
+                self.job["ended"]["lost"] = sum(p["result"]["lost"] for p in self.job.get("parts", []) if p["result"])
 
     def _read_messages(self) -> None:
         while True:
@@ -1117,7 +1124,14 @@ class TwoPhotonEngine:
         for part in job.get("parts", []):
             if part["result"] is None and all(p.exists() for p in part["names"]["bin"]):
                 frames = min((p.stat().st_size - 4) // job["scan"].frame_bytes for p in part["names"]["bin"])
-                part["result"] = {"index": part["index"], "written": max(0, frames), "lost": 0, "mean": None, "error": ""}
+                frames, file, error = max(0, frames), self._lost_file(part["names"]), ""
+                lost = [k for k in LostFrames.read(file) if k < frames]
+                try:
+                    write_frames_csv(part["names"]["bin"], lost, frames)
+                    remove(file)
+                except OSError as e:
+                    error = f"{e} (the lost frames are listed in {file})"
+                part["result"] = {"index": part["index"], "written": frames, "lost": len(lost), "mean": None, "error": error}
             saved += part["result"]["written"] if part["result"] else 0
         return saved
 
@@ -1229,6 +1243,7 @@ class TwoPhotonEngine:
         if not saved:
             problems.append("nothing was saved")
         self.last_result = {"files": [p["names"]["base"] for p in saved], "problems": problems, "lost": data["lost"],
+                            "lost_in": {p["names"]["base"]: p["result"]["lost"] for p in saved if p["result"]["lost"]},
                             "frames": data["saved"] // job["scan"].layers, "frames_planned": job["plan"].rounds,
                             "stopped": bool(job.get("stopped"))}
 

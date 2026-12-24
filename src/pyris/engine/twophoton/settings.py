@@ -11,6 +11,7 @@ TWOPHOTON: dict = {
     "test_stack_id_folder": "data/stackid_test",
     "stack_id_first": 350000,
     "current_stack_id_file": "data/current_stackid.json",
+    "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
     "rig": {},

@@ -6,7 +6,7 @@
 The recording comes first. The loop never waits for the display: it only hands over a reference to the frame. As soon as frames
 wait to be read or written, the display pauses for some seconds and goes on at half the rate; Python's search for unused memory is
 off while a recording runs. Only the display may skip frames. A frame that the digitizer lost is written as a blank one, so that all others stay at
-their time; blank frames are marked in <file>_frames.csv.
+their time; blank frames are marked in <file>_frames.csv (binfile.LostFrames).
 
 Commands: ("open",) ("start", job) ("segment", {...}) ("part", {...}) ("grab", {...}) ("line_offset", samples)
 ("display", {...}) ("flicker", (mode, times)) ("stop",) ("quit",)
@@ -24,7 +24,7 @@ import numpy as np
 
 from ... import drivers
 from ..workers import Preview, _high_priority, _keep_awake, _program_gone, _queue_bytes
-from .binfile import BinWriter, ini_time, write_ini
+from .binfile import BinWriter, LostFrames, ini_time, write_ini
 
 
 class BinPreview(Preview):
@@ -70,20 +70,16 @@ class Writer(threading.Thread):
                     raise RuntimeError("no stack ID for the next file") from None
 
     def run(self):
-        part, files, n, blank, total, count = None, [], 0, [], None, None  # count: frames in the mean of each layer
+        part, files, n, lost, total, count = None, [], 0, None, None, None  # count: frames in the mean of each layer
 
         def close():
             for f in files:
                 f.close()
             if part is None:
                 return
-            if blank:
-                for f in files:
-                    with open(f.path.with_name(f.path.stem + "_frames.csv"), "x", encoding="utf-8", newline="") as csv:
-                        csv.write("frame,status\n" + "".join(
-                            f"{k},{'blank' if k in lost else 'ok'}\n" for lost in [set(blank)] for k in range(n)))
+            lost.finish([f.path for f in files], n)
             mean = None if total is None else np.clip(total / np.maximum(count, 1)[:, None, None, None], -32768, 32767).astype(np.int16)
-            self.tell("part_done", {"index": part["index"], "written": n, "lost": len(blank), "mean": mean,
+            self.tell("part_done", {"index": part["index"], "written": n, "lost": len(lost.numbers), "mean": mean,
                                     "error": self.error})
         try:
             while True:
@@ -94,7 +90,7 @@ class Writer(threading.Thread):
                     continue  # empties the queue; what is on the disk stays valid
                 if part is None:
                     part = self._next_part()
-                    n, blank, files = 0, [], []
+                    n, lost, files = 0, LostFrames(part["lost_file"]), []
                     total = np.zeros((self.plan.layers, self.plan.channels, *self.plan.shape), np.int64)
                     count = np.zeros(self.plan.layers, int)
                     for path, ini in zip(part["bin"], part["ini"]):
@@ -104,7 +100,7 @@ class Writer(threading.Thread):
                         write_ini(ini["path"], ini["values"])
                     self.tell("part_started", {"index": part["index"]})
                 if frame is None:
-                    blank.append(n)
+                    lost.add(n)
                     frame = np.zeros((self.plan.channels, *self.plan.shape), np.int16)
                 elif part["mean_of"][0] <= n < part["mean_of"][1]:
                     total[n % self.plan.layers] += frame
