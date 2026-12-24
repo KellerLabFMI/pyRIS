@@ -44,6 +44,8 @@ one of the repository is for rig 2, and is where the signals of this file come f
       into the brain (`deeper`: 1 up, -1 down). Without a pipette
 - [ ] Does the hand control work while the PC is connected ("Connection to PC is established" in the display)? And after *Leave to the hand*?
 - [ ] Stop during a way; the serial cable pulled out during a way; the program ended in the Task Manager during a way: it stands still within one small step
+- [ ] The serial cable pulled out and put back: *Take control* brings it back without a restart of pyRIS
+- [ ] Does the control box disturb the recording? Noise of Vm and Im with a model cell in three cases: pyRIS has control, the hand control has it, the box is off
 - [ ] A step of 2 µm and a way of 500 µm at 30 µm/s: size and time. The slow speed that is set at the box is the upper limit
 - [ ] Limits: 1000 µm deep, 50 µm/s inwards, 200 µm/s otherwise are a guess (`manipulator`)
 

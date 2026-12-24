@@ -8,12 +8,13 @@ What keeps a tip and the brain whole:
   - A way is gone in small steps: the next one is ordered when the last one has arrived. If the program, the cable or the computer fails, the
     tip stops at the end of a step, not at the end of the way.
   - Every order names a place, not a distance, so an order that is sent again moves nothing twice.
-  - Stop comes before everything else that waits.
+  - Stop comes before everything else that waits, and what waited is not done any more. The same holds for an order that nobody waits for any more.
   - If an axis is somewhere it was not sent to (the hand control was used, or its counter was set to 0), the way ends.
   - The surface of the brain is where the user says. Below it only the axis that goes in moves, never sideways. How deep, how far and how fast
     is limited; more is refused, not cut off. Once the tip is out, the surface is forgotten: the next pipette has another length.
 
-One thread talks to the control box. The others ask it and get its answer or the reason why not.
+One thread talks to the control box. The others ask it and get its answer or the reason why not. That may take seconds: a window asks in a
+thread of its own.
 
     m = Manipulator(cfg, print); m.connect(); m.take(); m.step("x", 10); m.set_surface(); m.go_to_depth(300); ...; m.close()
 """
@@ -114,6 +115,10 @@ class Refused(RuntimeError):
     """The user asked for something that is not possible. Nothing has moved."""
 
 
+class NotDone(Refused):
+    """Stop was pressed before it began."""
+
+
 def check(cfg: dict) -> None:
     """ValueError with the reason when these settings cannot be used."""
     s = cfg["manipulator"]
@@ -138,6 +143,7 @@ class Manipulator:
     """Which axes there are, and all numbers for the window, are plain values that its thread sets: at, surface, busy, taken, error."""
 
     LOOK_S = 0.2  # between two readings while nothing moves
+    QUIET_S = 2.0  # the same during a recording, which might pick up the messages. The control box ends the connection after 3 s without one
     PERIOD_S = 0.1  # between two steps of a way
     SMALLEST_UM = 1.0  # step of a way: a slow way has fewer steps per second, not smaller ones
     ARRIVED_UM = 0.3
@@ -145,7 +151,8 @@ class Manipulator:
     ANSWER_S = 5.0
     CORRECTED_UM = 50.0  # the surface can still be set anew when the tip is only so deep: it was set too early
 
-    def __init__(self, cfg: dict, tell=lambda text, level="INFO": None):
+    def __init__(self, cfg: dict, tell=lambda text, level="INFO": None, quiet=lambda: False):
+        """quiet(): a recording runs, the control box is asked as rarely as possible."""
         self.cfg, self.s, self._tell = cfg, cfg["manipulator"], tell
         self.simulated = drivers.is_simulated(cfg, "manipulator")
         self.label = self.error = ""
@@ -157,6 +164,9 @@ class Manipulator:
         self._ended = ""  # why the last way ended early
         self._offsets: dict = {}  # axis: difference of its two counters
         self._turn = 0  # which axis is looked at next, where not all are
+        self._quiet, self._looked = quiet, 0.0
+        self._until = math.inf  # what is ordered now has to begin before this (time.monotonic())
+        self._broken = False  # the last contact ended with an error
         self._device: ManipulatorDevice | None = None
         self._jobs: queue.Queue = queue.Queue()
         self._halt, self._end = threading.Event(), threading.Event()
@@ -197,6 +207,11 @@ class Manipulator:
         return self._ended
 
     @property
+    def may_move(self) -> bool:
+        """pyRIS has control, or a stop was not confirmed."""
+        return self.taken or bool(self._stop_error)
+
+    @property
     def depth(self) -> float | None:
         """µm below the surface of the brain; None: not known."""
         at, surface = self.at.get(self.axis), self.surface
@@ -233,8 +248,10 @@ class Manipulator:
 
     def leave(self) -> None:
         """Stop, and leave it to the hand control. The positions are not read any more."""
-        self.stop()
-        self._ask(self._leave)
+        try:
+            self.stop()
+        finally:
+            self._ask(self._leave, always=True)
 
     def step(self, axis: str, um: float) -> None:
         """One step in the direction of the count. A further one on the same axis is added to the one that is under way."""
@@ -264,11 +281,15 @@ class Manipulator:
         """Which axis goes in."""
         self._ask(self._set_axis, axis)
 
+    def halt(self) -> None:
+        """Stop, without waiting until the control box confirms it. What was ordered and has not begun is not done any more."""
+        self._halted.clear()
+        self._halt.set()
+
     def stop(self) -> None:
         """Every axis stands still when this returns; an error if the control box did not confirm it."""
-        if self.connected and self.taken:
-            self._halted.clear()
-            self._halt.set()
+        if self.connected:
+            self.halt()
             if not self._halted.wait(self.ANSWER_S):
                 raise RuntimeError(self.NO_ANSWER)
             if self._stop_error:
@@ -287,17 +308,18 @@ class Manipulator:
             raise RuntimeError(self._stop_error)
         return "Stands still, left to the hand control" if self.label else ""
 
-    def _ask(self, do, *args):
+    def _ask(self, do, *args, always: bool = False):
+        """always: also when it comes late. Everything else is not done any more once this has given up waiting."""
         if self._end.is_set():
             raise RuntimeError("The program is closing.")
         answer: queue.Queue = queue.Queue()
-        self._jobs.put((do, args, answer))
+        self._jobs.put((do, args, answer, math.inf if always else time.monotonic() + 0.9 * self.ANSWER_S))
         try:
             error = answer.get(timeout=self.ANSWER_S)
         except queue.Empty:
             raise RuntimeError(self.NO_ANSWER) from None
         if error is not None:
-            raise RuntimeError(str(error)) from None
+            raise error if isinstance(error, NotDone) else RuntimeError(str(error)) from None
 
     # ------------------------------------------------------------------ its thread
     def _run(self) -> None:
@@ -305,21 +327,26 @@ class Manipulator:
         self._ready.set()
         while not self._end.is_set():
             if self._halt.is_set():
-                self._stop_all("Stopped.")
                 self._halt.clear()
+                self._forget_orders()
+                if self.may_move:
+                    self._stop_all("Stopped.")
                 self._halted.set()
             try:
-                do, args, answer = self._jobs.get(timeout=0.005 if self._way else self.LOOK_S)
+                do, args, answer, self._until = self._jobs.get(timeout=0.005 if self._way else self.LOOK_S)
             except queue.Empty:
                 pass
             else:
-                answer.put(self._try(do, *args))
+                answer.put(self._try(self._in_time) or self._try(do, *args))
             try:
-                self._way_on() if self._way else self._look() if self.taken else None
+                if self._way:
+                    self._way_on()
+                elif self.taken and not (self._quiet() and time.monotonic() - self._looked < self.QUIET_S):
+                    self._look()
             except Exception as error:
                 self._lost(error)
         if self.connected:
-            if self.taken:
+            if self.may_move:
                 self._stop_all("")
                 self._try(self._leave)
             self._try(self._device.close)
@@ -335,8 +362,21 @@ class Manipulator:
             return error
         return None
 
+    def _in_time(self) -> None:
+        if time.monotonic() > self._until:
+            raise Refused("The control box took too long. Nothing was ordered.")
+
+    def _forget_orders(self) -> None:
+        while True:
+            try:
+                *_, answer, _ = self._jobs.get_nowait()
+            except queue.Empty:
+                return
+            answer.put(NotDone("Not done, because Stop was pressed."))
+
     def _lost(self, error) -> None:
         """Something is wrong with the control box or with a position: stop, and move nothing until the user takes control again."""
+        self._broken = True
         self._stop_all(str(error))
         forgotten = self.surface is not None
         self.taken, self.at = False, {}
@@ -349,15 +389,17 @@ class Manipulator:
                    + (self.FORGOTTEN if forgotten else ""), "ERROR")
 
     def _stop_all(self, why: str) -> None:
-        moved, self._way = self._way is not None, None
+        moved, self._way = self._way, None
         if moved:
             self._ended = why
-        self._stop_error = ""
-        for a in self._device.axes if self.connected else ():
+        problem = ""
+        self._looked = 0.0  # where it is now is read soon, also during a recording
+        for a in sorted(self._device.axes, key=lambda a: moved is None or a != moved.axis) if self.connected else ():  # the one that moves first
             try:
                 self._device.stop(a)
             except Exception as error:
-                self._stop_error = f"Stop of {NAMES[a]} was not confirmed ({error}). If it moves, stop it at the control box."
+                problem = problem or f"Stop of {NAMES[a]} was not confirmed ({error}). If it moves, stop it at the control box."
+        self._stop_error = problem
         if self._stop_error:
             self._tell(f"Micromanipulator: {self._stop_error}", "ERROR")
         elif moved and why == "Stopped.":
@@ -368,7 +410,7 @@ class Manipulator:
         try:
             check(self.cfg)
             device, self.label, _ = drivers.connect(self.cfg, "manipulator")
-            self._device = device
+            self._device, self._broken = device, False
             self._tell(f"{self.label} is connected. The hand control has it.")
         except Exception as error:
             self.error = str(error) or type(error).__name__
@@ -377,9 +419,17 @@ class Manipulator:
         finally:
             self.starting = False
 
+    def _open_again(self) -> None:
+        """The cable may have been out since the last contact. Its old port does not work any more then, although the cable is back."""
+        device, self._device = self._device, None
+        self._try(device.close)
+        self._open()
+
     def _take(self) -> None:
         if not self.connected:
             raise Refused(self.error or "It is not connected yet.")
+        if self._broken:
+            self._open_again()
         d = self._device
         d.take()
         first = {a: d.position(a) for a in d.axes}
@@ -389,9 +439,8 @@ class Manipulator:
             d.leave()
             raise Refused("The manipulator is moving. Wait until it stands still, then take control.")
         self._offsets = {}
-        for a in at:
-            self._counted_anew(a)
-        self.at, self.taken, self._ended = at, True, ""
+        self._read(d.axes)
+        self.taken, self._ended, self._stop_error = True, "", ""
 
     def _leave(self) -> None:
         if (self.depth or 0) > 1 and not self._end.is_set():
@@ -403,11 +452,10 @@ class Manipulator:
 
     def _look(self) -> None:
         """The positions while nothing moves: the hand control may be used meanwhile."""
-        self.at = {a: self._device.position(a) for a in self._device.axes}
-        axis = self._next_of(self.at)
-        if self._counted_anew(axis) and self.surface is not None:
+        self._looked = time.monotonic()
+        if (anew := self._read([self._next_of(self._device.axes)])) and self.surface is not None:
             self._drop_surface()
-            self._tell(f"The control box counts {NAMES[axis]} from a new zero. Set the surface of the brain again.", "WARN")
+            self._tell(f"The control box counts {NAMES[anew]} from a new zero. Set the surface of the brain again.", "WARN")
         if self.surface is not None and self.depth < -float(self.s["out_um"]) - 1:
             self._drop_surface()
             self._tell("Micromanipulator: the tip is out. The surface is forgotten: set it again for the next pipette.")
@@ -416,14 +464,22 @@ class Manipulator:
         self._turn += 1
         return list(axes)[self._turn % len(axes)]
 
-    def _counted_anew(self, axis: str) -> bool:
-        """Has somebody set one of its counters to 0 since the last time?"""
-        d = self._device
-        first, second, again = d.position(axis), d.second(axis), d.position(axis)
-        if abs(first - again) > self.ARRIVED_UM:
-            return False  # it moves: next time
-        before, self._offsets[axis] = self._offsets.get(axis), first - second
-        return before is not None and abs(before - self._offsets[axis]) > 2 * self.ARRIVED_UM
+    def _read(self, axes) -> str:
+        """Where every axis is. Returns the first of these axes that somebody has given a new zero since the last time, or an empty text. If one of its
+        two counters is set to 0, their difference changes. If both are, it may not change, but both jump to 0: every axis is looked at for that."""
+        d, before, anew = self._device, self.at, ""
+        self.at = {a: d.position(a) for a in d.axes}
+        for a, v in self.at.items():
+            at_zero = abs(v) <= self.ARRIVED_UM < abs(before.get(a, 0.0))
+            if not at_zero and a not in axes:
+                continue
+            second, again = d.second(a), d.position(a)
+            if abs(v - again) > self.ARRIVED_UM:
+                continue  # it moves: next time
+            last, self._offsets[a] = self._offsets.get(a), v - second
+            if last is not None and abs(last - self._offsets[a]) > 2 * self.ARRIVED_UM or at_zero and abs(second) <= self.ARRIVED_UM:
+                anew = anew or a
+        return anew
 
     # ------------------------------------------------------------------ orders
     def _allowed(self, axis: str) -> None:
@@ -434,21 +490,20 @@ class Manipulator:
         if axis not in self._device.axes:
             raise Refused(f"The axis {NAMES.get(axis, axis)} is not entered in the settings of the setup (manipulator.axes).")
 
-    def _begin(self, axis: str, target: float, speed: float, words: str, step: bool = False, out: bool = False) -> None:
-        """target: as the control box counts. Every way goes through here."""
+    def _begin(self, axis: str, speed: float, words: str, to: float | None = None, by: float = 0.0, step: bool = False, out: bool = False) -> None:
+        """to: a place as the control box counts. Without it: by so far from here. Where here is comes from the same reading as all that is checked, so
+        a wrong one cannot make the way longer. Every way goes through here."""
         self._allowed(axis)
         if self._way is not None and not (step and self._way.step and self._way.axis == axis):
             raise Refused("It is moving. Stop it first.")
-        if not math.isfinite(target) or not math.isfinite(speed) or speed <= 0:
+        if not math.isfinite(by if to is None else to) or not math.isfinite(speed) or speed <= 0:
             raise Refused("Enter a number.")
         under_way = self._way
-        if under_way is None:
-            anew = [a for a in self._device.axes if self._counted_anew(a)]
-            if anew and self.surface is not None:
-                self._drop_surface()
-                raise Refused(f"The control box counts {NAMES[anew[0]]} from a new zero. Set the surface of the brain again.")
-            self.at = {a: self._device.position(a) for a in self._device.axes}
+        if under_way is None and (anew := self._read(self._device.axes)) and self.surface is not None:
+            self._drop_surface()
+            raise Refused(f"The control box counts {NAMES[anew]} from a new zero. Set the surface of the brain again.")
         here = self.at[axis]
+        target = to if to is not None else (here if under_way is None else under_way.target) + by
         deeper = self.deeper(axis)
         inwards = deeper is not None and (target - here) * deeper > 0
         depth = self.depth
@@ -464,6 +519,7 @@ class Manipulator:
         fastest = float(s["fastest_in_um_s" if inwards or axis in INWARD and deeper is None else "fastest_um_s"])
         if speed > fastest:
             raise Refused(f"{speed:g} µm/s is faster than allowed {'inwards ' if inwards else ''}({fastest:g} µm/s).")
+        self._in_time()
         self._ended = ""
         if under_way is not None:
             under_way.target = target
@@ -478,10 +534,8 @@ class Manipulator:
         largest = max(float(v) for v in self.s["steps_um"])
         if not 0 < abs(um) <= largest:
             raise Refused(f"A step has at most {largest:g} µm.")
-        way = self._way
-        start = way.target if way is not None else self._device.position(axis)
         speed = float(self.s["speed_um_s"])
-        self._begin(axis, start + um, min(speed, float(self.s["fastest_in_um_s"])) if axis in INWARD else speed, "One step", step=True)
+        self._begin(axis, min(speed, float(self.s["fastest_in_um_s"])) if axis in INWARD else speed, "One step", by=um, step=True)
 
     def _inward_axis(self) -> int:
         self._allowed(self.axis)
@@ -496,7 +550,7 @@ class Manipulator:
             raise Refused("The surface is set: enter a depth.")
         if um <= 0:
             raise Refused("Enter how far it goes in.")
-        self._begin(self.axis, self._device.position(self.axis) + deeper * um, speed, f"{um:g} µm inwards")
+        self._begin(self.axis, speed, f"{um:g} µm inwards", by=deeper * um)
 
     def _set_surface(self) -> None:
         self._inward_axis()
@@ -504,7 +558,9 @@ class Manipulator:
             raise Refused("It is moving. Stop it at the surface first.")
         if (self.depth or 0) > self.CORRECTED_UM:
             raise Refused(f"The tip is {self.depth:,.0f} µm deep already. Take it out first.")
-        self.at = {a: self._device.position(a) for a in self._device.axes}
+        self._read([self.axis])
+        if abs(self._device.position(self.axis) - self.at[self.axis]) > self.ARRIVED_UM:  # every depth hangs on this one
+            raise Refused("It moves. Wait until it stands still, then set the surface.")
         self.surface = self.at[self.axis]
         self._tell("Micromanipulator: the tip is at the surface of the brain.")
 
@@ -517,13 +573,13 @@ class Manipulator:
             raise Refused("Set the surface of the brain first.")
         if um < 0:
             raise Refused("A depth is counted from the surface downwards. To go back, take the tip out.")
-        self._begin(self.axis, self.surface + deeper * um, speed, f"To a depth of {um:,g} µm")
+        self._begin(self.axis, speed, f"To a depth of {um:,g} µm", to=self.surface + deeper * um)
 
     def _take_out(self, speed: float) -> None:
         deeper = self._inward_axis()
         if self.surface is None:
             raise Refused("The surface is not set, so it is not known how far out is.")
-        self._begin(self.axis, self.surface - deeper * float(self.s["out_um"]), speed, "Out of the brain", out=True)
+        self._begin(self.axis, speed, "Out of the brain", to=self.surface - deeper * float(self.s["out_um"]), out=True)
 
     def _set_axis(self, axis: str) -> None:
         if axis not in INWARD:
@@ -562,7 +618,7 @@ class Manipulator:
                 self._tell("Micromanipulator: " + (f"at a depth of {depth:,.0f} µm." if depth is not None else "arrived."))
             return
         size = max(self.SMALLEST_UM, w.speed * self.PERIOD_S)
-        if now - w.since < size / w.speed:  # not before its time: this is what makes the speed
+        if now - w.since < size / w.speed or self._halt.is_set():  # not before its time: this is what makes the speed
             return
         step = left if abs(left) < 1.5 * size else math.copysign(size, left)
         w.last, w.sent, w.since = at, at + step, now

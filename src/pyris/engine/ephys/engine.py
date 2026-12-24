@@ -180,7 +180,8 @@ class EphysEngine(StartsUp):
         self._heard = self._fewer = 0.0  # when the core has told last that it still writes, and that it has less to write than before
         self._waiting = 0
         self.drawing = Drawing(cfg, self._msg)  # what the windows may draw while the closed loop is on
-        self.manipulator = Manipulator(cfg, self._msg) if has_one(cfg) else None
+        self.manipulator = Manipulator(cfg, self._msg, quiet=lambda: bool(self._files)) if has_one(cfg) else None
+        self._tip: dict | None = None  # where the tip was when the program was closed
         self.stim = EphysStim(self)
         self._pipe = self._core = self._memory = None
         self.amplifier: amplifier.Amplifier | None = None  # one that tells its settings
@@ -512,7 +513,7 @@ class EphysEngine(StartsUp):
         number, about = content
         f = {**self._files.pop(number), **about, "protocols": list(self._protocols), "rate": self.rate, "amplifier": list(self._amplified)}
         if self.manipulator:
-            f["tip"] = {"at_start": f["tip"], "at_end": self.manipulator.where()}
+            f["tip"] = {"at_start": f["tip"], "at_end": self._tip or self.manipulator.where()}
         if f["look"] is not None:
             f["look"].fell.set()
         if not self._files and not self._changes:
@@ -1224,14 +1225,17 @@ class EphysEngine(StartsUp):
             self._ending = True
             self._over.set()
             self._end_startup()
-            c.work(*([("Micromanipulator", self._end_manipulator)] if self.manipulator else []),
-                   ("Outputs and recording", self._end_recording), ("Files", self._end_files), ("Board", self._end_board))
+            if self.manipulator:
+                self.manipulator.halt()  # at once. Whether it stands still is asked after the outputs, which must not wait for its control box
+            c.work(("Outputs and recording", self._end_recording), *([("Micromanipulator", self._end_manipulator)] if self.manipulator else []),
+                   ("Files", self._end_files), ("Board", self._end_board))
             for item in c.failed:
                 self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
             self._drop_memory()
         return c
 
     def _end_manipulator(self, item) -> str:
+        self._tip = self.manipulator.where()
         done = self.manipulator.close()
         if not done:
             raise NotUsed("Not connected")

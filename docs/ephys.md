@@ -147,8 +147,12 @@ the page *Stimulation*, beside the patch clamp or the stimulation through electr
   moves sideways while the tip is inside. The surface is forgotten when the tip is out, because the next pipette has another length.
 - **One step:** each press of an arrow is one step; further presses are added. Steps, *Go* and *Take out* use the slow speed of the control box, at most the
   speed that is entered.
-- **Stop** comes before everything else. A way also ends when the hand control is used meanwhile, when an axis does not arrive, and when the
-  cable or the program fails: it is gone in small steps, each at most a tenth of a second long.
+- **Stop** comes before everything else, and what was still waiting is not done any more. A way also ends when the hand control is used meanwhile, when an
+  axis does not arrive, and when the cable or the program fails: it is gone in small steps, each at most a tenth of a second long.
+- **The control box does not answer:** the rest of the window goes on, and an order that it answers too late is not done. If it says that a stop was not confirmed, look at
+  the tip and stop it at the control box; *Stop* can be pressed again. After the cable was out: *Take control*, or *Connect* first.
+- **During a recording** the control box is asked for the positions only every 2 s while nothing moves, because its messages might be heard in the signals. *Leave to the
+  hand* ends them altogether.
 - **Limits** (Settings, *Micromanipulator*): how fast, how deep, how far. More is refused.
 - **In the files:** `S1-T350012_patch_ephys.json` has the position and the depth at the start and at the end of the recording.
 

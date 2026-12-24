@@ -1502,13 +1502,19 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
   connection is given back with *Leave to the hand*.
 - **Small steps** (`engine/manipulator.py`): the box has no command that ends by itself when the PC falls silent. A way is therefore ordered in steps of
   at most 0.1 s (at least 1 µm), the next one after the last one has arrived. Every order names a place, never a distance, so repeating a message moves
-  nothing twice.
+  nothing twice. Where it starts comes from the same reading as all that is checked, so that a wrong one cannot make a way longer.
+- **Late is not done** (issue #241): `_ask` gives up after 5 s, and an order that has not begun by then is refused by the thread. Stop empties the queue. Both would otherwise
+  move the tip when nobody expects it any more. Only *Leave to the hand* is done however late.
+- **The window never waits:** the panel gives its orders in a thread of its own, one after the other; `halt()` does not wait at all. At the end of the program all is halted first,
+  then the outputs go off, then it is asked whether the tip stands still.
+- **After any error** the port is opened again when control is taken the next time: the port of a serial adapter that was pulled out does not come back with the cable.
 - **Nothing is set in the box.** It keeps its settings for good, and the hand control uses them too. The speed is made by the time between the
   steps; the box's slow speed is the most that can be reached.
-- **A new zero** that somebody gives a counter would shift all depths. The box has two counters for each axis; when their difference changes, the
+- **A new zero** that somebody gives a counter would shift all depths. The box has two counters for each axis; when their difference changes, or both jump to 0, the
   surface is forgotten.
 - **Driver** (`drivers/manipulator/sm5.py`): from the maker's description of the interface V1.8. The messages are compared in a test with those that
-  LandNSM5 (Michael Graupner) and holypipette (Romain Brette) send to real boxes.
+  LandNSM5 (Michael Graupner) and holypipette (Romain Brette) send to real boxes. An answer does not say to which message it belongs, except that to the beginning of a
+  connection: after silence everything begins with this one, so that a late answer is not taken for the next one.
 - Not run with a real box.
 
 ## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)

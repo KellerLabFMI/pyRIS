@@ -147,6 +147,7 @@ WORDS = {
     "manipulator.take_out": "Micromanipulator: out of the brain at {speed:g} µm/s",
     "manipulator.set_axis": "Micromanipulator: goes in with {axis}",
     "manipulator.stop": None,
+    "manipulator.halt": None,
     "manipulator.close": None,
     "playback.open": "Playback: opening a recording",
     "playback.close_recording": None,
