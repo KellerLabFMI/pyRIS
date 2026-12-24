@@ -66,7 +66,12 @@ refuses to guess: the device then stays "not found", with the missing setting in
       `digitizer.start_delay` and `scanner.turn_margin_us`), dark after Stop, after an error and when the program is closed; the
       mean power that the page shows
 - [ ] `mouse_folder` (the lab's folder with the mice on the NAS), in the lab's private settings. It has one folder per user, and in it one per mouse
-- [ ] Lists of Iris (Settings, *Mouse folder*): move the stage in x, y and z and compare the numbers in Iris and pyRIS, same or opposite direction
+- [ ] Lists of Iris: do x, y and z count in the same direction in Iris and in pyRIS? Needed only for reading these lists; until it is entered, none is read.
+      Nothing under the objective. In Iris, move one axis by a small step; note which way the stage goes and if its number gets larger. Close Iris (one
+      program at a time can use the stage), move it the same way in pyRIS, and enter *same* or *opposite* in Settings, *Mouse folder*.
+  - [ ] x
+  - [ ] y
+  - [ ] z (fine)
 - [ ] A mouse on two setups: do both show the tissue the same way round, not mirrored? Places are converted from one to the other assuming this
 - [ ] *Find reference* in real tissue: move the stage by a known way and compare. It was only tested on simulated tissue
 - [ ] Zoom for the PSF: does the field get smaller in proportion to `scanner.resonant_amplitude_v` (8 x zoom is 0.56 V)? Compare the measured size of
