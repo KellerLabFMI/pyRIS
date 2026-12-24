@@ -131,6 +131,11 @@ def save(name: str, cfg: dict, optics: dict) -> Path:
     return _write(name, {"config": snapshot(cfg), "optics": optics}, cfg.get("_path"))
 
 
+def rewrite(name: str, data: dict, cfg_path=None) -> Path:
+    """Write a profile again, as read() gave it, with changes."""
+    return _write(name, data, cfg_path)
+
+
 def update(cfg: dict, sections: dict | None = None, optics: dict | None = None) -> Path:
     """Replace only some sections, or the optics, of the open profile."""
     try:

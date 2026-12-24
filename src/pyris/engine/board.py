@@ -11,17 +11,12 @@ from __future__ import annotations
 import threading
 import time
 
+from .config import exposure_inputs
 from .device import Driver
 from .exposure_log import ExposureFollower, ExposureMatcher
 from .waveforms import Generator, OutputLines, SineGenerator
 
 SINE_MAX_HZ = 100.0  # galvo test
-
-
-def exposure_inputs(cfg: dict) -> list[str]:
-    """Counter input terminal of each camera's exposure output ('' = not wired)."""
-    ins = list(cfg["board"].get("camera_exposure_in") or [])
-    return [str(ins[i]).strip() if i < len(ins) and ins[i] else "" for i in range(len(cfg["cameras"]))]
 
 
 def hand_outputs(lines: OutputLines) -> dict:

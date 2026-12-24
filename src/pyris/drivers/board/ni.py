@@ -37,6 +37,8 @@ class NiBoard(Board):
     """Not yet run on the rig. Points to check there are marked CHECK."""
 
     driver, title = "ni", "NI board"
+    note = ("pyRIS sets all lines of port0 of this board as outputs, also those it does not use: nothing that sends a signal may be plugged "
+            "into port0.")
     wiring = (
         Wire("board.device", "Name in NI MAX", "board"),
         Wire("board.frames_started_by", "Each frame is started by", "choice", start=True,

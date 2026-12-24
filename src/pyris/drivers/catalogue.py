@@ -120,6 +120,11 @@ def _drivers_of(cfg: dict):
             yield "led", name
 
 
+def notes(cfg: dict, kind: str) -> list[str]:
+    """What has to be known before the devices of this kind are plugged in."""
+    return [n for k, d in _drivers_of(cfg) if k == kind and (n := load(k, d).note)]
+
+
 def places(cfg: dict) -> list[Place]:
     """Everything that has to be, or can be, entered for the devices of this setup."""
     out = {}
