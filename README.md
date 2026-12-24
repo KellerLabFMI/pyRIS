@@ -56,7 +56,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | rig4-2p | two-photon | [list](rigs/rig4-2p/TODO.md) |
 | rig4-aux | auxiliary recorder beside rig4-2p | [list](rigs/rig4-aux/TODO.md) |
 | rig4-vrcontrol | VR controller beside rig4-2p | [list](rigs/rig4-vrcontrol/TODO.md) |
-| rig8-fiber | fibre photometry (not written yet) | [list](rigs/rig8-fiber/TODO.md) |
+| rig8-fiber | fiber photometry | [list](rigs/rig8-fiber/TODO.md) |
 
 ## Read more
 
@@ -65,7 +65,8 @@ If something goes wrong, send the newest file in `logs/` along.
 | [Two-photon](docs/two-photon.md) | the two-photon window: scanning, stage, saved locations, opto stimulation, laser power, PSF |
 | [Stimulation](docs/stimulation.md) | the Stim page: opto, ECT, TMS, DBS and transcranial stimulation, and which computer gives the pulses |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
-| [The window](docs/window.md) | what both share: contrast, profiles, playback, settings, detached windows |
+| [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
+| [The window](docs/window.md) | what all share: contrast, profiles, playback, settings, detached windows |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |

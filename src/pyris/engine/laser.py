@@ -10,7 +10,11 @@ Emission is switched off when the program closes.
 
 from __future__ import annotations
 
-from .device import Driver
+from .config import has_opto
+from .device import Driver, Wire
+
+OPTO_FROM = Wire("hardware.opto_from", "Its pulses come from", "choice", start=True, applies=has_opto,
+                 options=(("imaging", "the board of this computer"), ("aux", "the auxiliary computer: pyRIS leaves this laser alone")))
 
 
 class Laser(Driver):
@@ -48,6 +52,18 @@ class Laser(Driver):
 
     def set_emission(self, on: bool) -> None:
         self.emission = bool(on)
+
+    # what the laser itself says, for those that can be asked. Slow (USB)
+    def check(self) -> str:
+        """Why no light may be used now (mode, interlock, fault), or an empty text."""
+        return ""
+
+    def read_power(self) -> float:
+        """The power setting, in mW."""
+        return self.power_mw
+
+    def read_emission(self) -> bool:
+        return self.emission
 
     def status(self) -> dict:
         return {"label": self.label, "connected": self.connected, "emission": self.emission,

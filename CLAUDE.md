@@ -1,7 +1,7 @@
 # pyRIS
 
-Acquisition software for all imaging setups of the lab (repository KellerLabFMI/pyRIS, package `pyris`). The widefield
-and the two-photon engine work with simulated devices; fibre photometry is planned (`rigs/*/TODO.md`).
+Acquisition software for all imaging setups of the lab (repository KellerLabFMI/pyRIS, package `pyris`). The widefield,
+the two-photon and the fiber photometry engine work with simulated devices (`rigs/*/TODO.md`).
 Design and decisions: `docs/specification.md`. Read the relevant section before changing a module.
 
 ## Environment
@@ -12,9 +12,12 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 ## Rules
 
 - The GUI follows the Keller lab GUI guidelines (see `AGENTS.md`). The look comes only from `labstyle/`
-  (an unchanged copy, never edited here); no colour codes, fonts or `setStyleSheet` in `src/pyris/gui/`.
+  (an unchanged copy, never edited here) and the themes for its colour roles in `gui/themes.yaml`; read colours when something is painted,
+  never into a constant; no colour codes, fonts or `setStyleSheet` in `src/pyris/gui/`.
   Red means error, data at risk or a destructive action, nothing else. Go through the guidelines checklist
   before calling GUI work finished.
+- Whatever stands for a wavelength (LED, laser, filter, dye) is drawn in the colour of that wavelength: `wavelength_color(nm)` in
+  `engine/optics.py`, no second function and no plot colours for it.
 
 - `src/pyris/engine/` has no Qt imports (tested). The GUI only shows engine data and sends commands.
 - The board is the only clock. Never time triggers, LEDs or laser pulses with sleeps or Qt timers. Exception: a camera without a trigger input

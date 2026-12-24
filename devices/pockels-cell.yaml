@@ -1,5 +1,6 @@
 # Laser power with a Pockels cell on an analog output.
 name: Pockels cell
+what: "Fast control of the laser power, on an analog output of an NI board"
 kind: power
 driver: pockels_cell
 automatic: false

@@ -43,6 +43,7 @@ from .link import Link
 from .mouse import MousePlaces
 from .head import HeadCalibration, geometry
 from .opto import Pulses, make_pulses, write_stim
+from .placeimage import PlaceImage, check_place
 from .powerlog import PowerMeasurement
 from .psf import PsfMeasurement
 from .rois import LiveTraces, moved, save_rois
@@ -105,6 +106,7 @@ class TwoPhotonEngine(StartsUp):
                 self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
         self.head = HeadCalibration(self)
         self.finder = Finder(self)
+        self.place_image = PlaceImage(self)
         self.mouse = MousePlaces(self, self.map)  # while a mouse is chosen, self.map is the one of the mouse
         self.psf = PsfMeasurement(self)
         self.tour = Tour(self)
@@ -374,7 +376,7 @@ class TwoPhotonEngine(StartsUp):
             raise RuntimeError(f"{what} cannot be changed during a recording.")
 
     def _not_finding(self):
-        for job in (self.finder, self.psf, self.sample_power):
+        for job in (self.finder, self.place_image, self.psf, self.sample_power):
             if job.busy:
                 raise RuntimeError(f"{job.busy}: wait, or press Stop.")
         self._not_touring()
@@ -395,10 +397,10 @@ class TwoPhotonEngine(StartsUp):
     @property
     def busy_with(self) -> str:
         """The job that has the stage or the live view for itself, in words."""
-        return self.finder.busy or self.psf.busy or self.head.busy or self.tour.busy or self.sample_power.busy
+        return self.finder.busy or self.place_image.busy or self.psf.busy or self.head.busy or self.tour.busy or self.sample_power.busy
 
     def _cancel_jobs(self) -> None:
-        for job in (self.finder, self.psf, self.tour, self.sample_power):
+        for job in (self.finder, self.place_image, self.psf, self.tour, self.sample_power):
             job.cancel()
 
     def _not_calibrating(self):
@@ -623,7 +625,7 @@ class TwoPhotonEngine(StartsUp):
         self.halt_stage()
 
     def set_origin(self, images: dict | None = None) -> None:
-        """images: those on screen. With a mouse they become the reference images of its origin."""
+        """images: of place_image, taken here. With a mouse they become the reference images of its origin."""
         at = self.position()
         if not at:
             raise RuntimeError("The stage gives no position.")
@@ -634,11 +636,12 @@ class TwoPhotonEngine(StartsUp):
         self._msg("Origin of the stage set at the current location")
 
     def save_location(self, name: str = "", images: dict | None = None):
-        """images: those on screen, to find it again: in the folder of the mouse, or without one in the folder for records."""
+        """images: of place_image, taken here, to find it again: in the folder of the mouse, or without one in the folder for records."""
         at = self.position()
         if not at:
             raise RuntimeError("The stage gives no position.")
         self.mouse.check()
+        check_place(images, at)
         place = self.map.add(at, name, self.session.get("mouse_id", ""), chosen_roi(self.cfg),
                              {"on": True, **present_settings(self, at)})
         if self.mouse.mouse:
@@ -654,6 +657,7 @@ class TwoPhotonEngine(StartsUp):
         self.mouse.check()
         if place is not self.mouse.here():
             raise RuntimeError(f"The stage is not at {place.name}: go there first.")
+        check_place(images, self.position())
         if self.mouse.mouse:
             self.mouse.store(place, images)
         else:

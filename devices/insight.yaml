@@ -1,4 +1,5 @@
 name: Spectra-Physics InSight
+what: "Tuneable laser for two-photon imaging, 680 to 1300 nm, over a COM port"
 kind: imaging_laser
 driver: spectra_physics
 match: InSight  # must be in its answer to *IDN?. CHECK on the rig

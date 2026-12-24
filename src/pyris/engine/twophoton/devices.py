@@ -328,6 +328,11 @@ class Stage(Device):
         self._mine()
         return at
 
+    @property
+    def arrived(self) -> bool:
+        """Nothing that was ordered from here is still under way. What the control box does is not known."""
+        return self._settling is None and all(low == high for low, high, _ in self._ways.values())
+
     def _rest(self, at) -> None:
         self._ways, self._settling, self._last = {a: (v, v, v) for a, v in at.items()}, None, None
 

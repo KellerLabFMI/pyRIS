@@ -13,11 +13,14 @@ from __future__ import annotations
 import numpy as np
 
 from ...engine.auxrec.pulse_out import PulseOut, split_line
+from ...engine.device import Wire
 from ...engine.stim.own import BOARD_V
 
 
 class NiPulseOut(PulseOut):
     driver, title = "ni", "NI board"
+    wiring = (Wire("pulse_out.start_in", "Input of the start trigger", "terminal", full=True),)
+    note = "The lines of the stimulation are entered on the Stim page, each with its module. They are on the board that gets the start trigger."
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)

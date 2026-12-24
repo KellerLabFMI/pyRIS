@@ -20,6 +20,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
 from ..engine.files import drive_use, recording_folders
+from ..engine.optics import wavelength_color
 from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
 from .base_window import BaseWindow
@@ -41,7 +42,6 @@ CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "sing
 MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
-LED_COLORS = theme.SET2
 PAGE_ICONS = ("camera", "play", "lightning", "crosshair", "prism", "clipboard", "plug", "gear")
 PAGES = ("Acquire", "Playback", "Stim", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
@@ -99,6 +99,7 @@ class MainWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     LOST_TEXT = "The _frames.csv files in {folder} show where: a blank frame, or a gap in the numbers of the camera counter."
     LIVE_TIP = "Live view with the real timing (board triggers, LEDs); nothing is saved"
+    CHOOSE_SAVED = True  # ticks for the channels that a recording saves
 
     def __init__(self, engine):
         super().__init__(engine)
@@ -149,6 +150,7 @@ class MainWindow(BaseWindow):
         for p in self.panels:
             cl.addWidget(p)
             p.color_chosen.connect(self._color_chosen)
+        self._build_beside_images(cl)
         self.panels[self.ref].clicked.connect(self._image_clicked)
         rl.addWidget(cams, 1)
         strip = QtWidgets.QHBoxLayout()
@@ -166,28 +168,29 @@ class MainWindow(BaseWindow):
         self.thumb = RoiThumbnail(sensor)  # the recording region is the same for all channels: shown once
         strip.addWidget(mark(self.thumb, "Region on the sensor", stretch=False))
         rl.addLayout(strip)
+        self._build_more_pages()
         self.playback = PlaybackPage(engine)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
         self.playback.opened.connect(self.detach.restore)
         self.pages.addWidget(self.playback)
         self.opto = self.calib = None  # only if this computer controls laser and galvos
-        self.stim = StimPage(engine, {"opto": self._opto_view()})
+        opto = self._opto_view()
+        self.stim = StimPage(engine, {"opto": opto})
         self.stim.parts_made.connect(self.detach.restore)
         self.pages.addWidget(self.stim)
-        if self.opto:
+        if opto is not None:
             self._build_calibration()
         else:
             self.pages.addWidget(QtWidgets.QWidget())  # an empty page keeps the numbers of the others
-            self.nav.item(PAGES.index("Calibration")).setHidden(True)
+            self.nav.item(self.pages.count() - 1).setHidden(True)
         self.optics = OpticsTab(engine)
         self.pages.addWidget(self.optics)
         self.session = SessionPage(engine)
         self.pages.addWidget(self.session)
         self.devices = DevicesPage(engine)
         self.pages.addWidget(self.devices)
-        self.settings = SettingsPage(engine, on_display=self._display_settings_changed,
-                                     on_storage=self._storage_settings_changed)
+        self.settings = self._settings_page()
         self.pages.addWidget(self.settings)
         self._devices_out = False
         self.nav.currentRowChanged.connect(self._page_changed)
@@ -201,6 +204,15 @@ class MainWindow(BaseWindow):
         self._update_timing()
         self._draw_targets()
         self._start()
+
+    def _build_beside_images(self, row) -> None:
+        """For what a subclass has at the right of the images of the Acquire page."""
+
+    def _build_more_pages(self) -> None:
+        """For pages that a subclass has between Acquire and Playback in its PAGES."""
+
+    def _settings_page(self, **more) -> SettingsPage:
+        return SettingsPage(self.engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed, **more)
 
     def _profile_optics(self):
         return self.optics.optics
@@ -218,7 +230,8 @@ class MainWindow(BaseWindow):
         self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
         return self.opto
 
-    def _build_calibration(self):
+    def _build_calibration(self) -> None:
+        """The page after Stim: where the laser goes. Only if this computer controls it."""
         from .calib_tab import CalibTab
         self.calib = CalibTab(self.engine)
         page = QtWidgets.QScrollArea()  # taller than a low screen: must not make the whole window that high
@@ -262,7 +275,7 @@ class MainWindow(BaseWindow):
         self.compression_note.setVisible(on)
 
     def _page_changed(self, i):
-        at = PAGES.index("Devices")
+        at = self.PAGES.index("Devices")
         if self.pages.currentIndex() == at and i != at and not self._devices_out:
             self.devices.tests.all_off()  # nothing stays lit behind the user's back
         super()._page_changed(i)
@@ -274,12 +287,12 @@ class MainWindow(BaseWindow):
             self.devices.tests.all_off()
 
     def page_opened(self, i):
-        if PAGES[i] == "Devices":
+        if self.PAGES[i] == "Devices":
             self.devices.update_status()
             self.devices.log.refresh()
-        elif PAGES[i] == "Recordings":
+        elif self.PAGES[i] == "Recordings":
             self.session.refresh()
-        elif PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
+        elif self.PAGES[i] == "Playback" and self.detach.is_out(self.playback):  # otherwise it sees that it is shown
             self.playback.look()
 
     def _update_colors(self):
@@ -591,6 +604,47 @@ class MainWindow(BaseWindow):
         params = self._params()
         sched = self.engine.plan(params)
         self._sched = sched
+        self._show_timing_fields(params, sched)
+        self._label_panels(sched)
+        ms = 1e3 / sched.sample_rate_hz
+        self.timing_text.setText(f"Cycle {sched.cycle_ticks * ms:.2f} ms, camera exposure "
+                                 f"{sched.exposure_ticks * ms:.2f} ms, readout {sched.readout_ticks * ms:.2f} ms",
+                                 detail=sched.describe())
+        self.timing_status.set_rows([("error", e) for e in sched.errors] + [("warning", w) for w in sched.warnings]
+                                    + self._faster_with_one_channel(params, sched))
+        self.diag.setVisible(not sched.errors)  # a refused schedule has no timing to show
+        self._draw_diagram(sched)
+        roi = params.roi or full_roi(self.engine.sensor)
+        b = params.binning
+        self.roi_label.setText(f"{roi.width} x {roi.height} at {roi.x0}, {roi.y0}",
+                               detail=f"x {roi.x0}, y {roi.y0}, {roi.width} x {roi.height} sensor px → "
+                                      f"frames {roi.width // b} x {roi.height // b} px")
+        for p in self.panels:
+            p.set_region(roi.as_list())
+        self.thumb.set_roi(roi.as_list(), (self.engine.sensor.width, self.engine.sensor.height))
+        n = int(round(self._duration_s() * sched.fps))
+        frame_b = (roi.width // b) * (roi.height // b) * 2 + 4
+        saved = [e for e in self._by_slot.values() if e["suffix"] not in self.engine.unsaved]
+        ncam = len(saved)
+        self._loads = {}  # camera: (bytes of the recording, bytes per second)
+        for e in saved:
+            size, rate = self._loads.get(e["camera"], (0, 0))
+            self._loads[e["camera"]] = (size + frame_b * n, rate + frame_b * sched.fps)
+        self._disk_t = 0.0
+        minutes = float(self.cfg["storage"].get("max_file_min", 5.0))
+        per_file = int(round(minutes * 60 * sched.fps))
+        files = -(-n // per_file) if per_file > 0 else 1
+        in_files = f" in {files} files" if files > 1 else ""
+        size = (f"{frame_b * n * ncam / 1e9:.1f} GB{in_files}, {n:,} frames per channel, "
+                f"{frame_b * sched.fps * ncam / 1e6:.0f} MB/s")
+        self.size_label.setText(size, detail=f"{size}, {ncam} channel{'s' if ncam != 1 else ''}"
+                                + (f"\nEach file holds up to {minutes:g} min; there is no gap between them."
+                                   if files > 1 else ""))
+        self.rec_btn.setEnabled(sched.ok and self._can_record())
+        self.live_btn.setEnabled(sched.ok and self.engine.state == "idle")
+
+    def _show_timing_fields(self, params, sched) -> None:
+        """What was computed, and only the fields that count in this mode."""
         # the field that is not enforced shows the computed maximum
         self.exp.blockSignals(True)
         self.fps.blockSignals(True)
@@ -612,45 +666,12 @@ class MainWindow(BaseWindow):
         self._cam_cell.setVisible(cm in ("single", "multiplexed"))
         self._led_cell.setVisible(cm == "single")
         self._leds_cell.setVisible(cm == "multiplexed")
-        self._label_panels(sched)
         self.guard.setEnabled(params.mode != "simultaneous")
         self._sim_cell.setVisible(params.mode == "simultaneous")
-        ms = 1e3 / sched.sample_rate_hz
-        self.timing_text.setText(f"Cycle {sched.cycle_ticks * ms:.2f} ms, camera exposure "
-                                 f"{sched.exposure_ticks * ms:.2f} ms, readout {sched.readout_ticks * ms:.2f} ms",
-                                 detail=sched.describe())
-        self.timing_status.set_rows([("error", e) for e in sched.errors] + [("warning", w) for w in sched.warnings]
-                                    + self._faster_with_one_channel(params, sched))
-        self.diag.setVisible(not sched.errors)  # a refused schedule has no timing to show
-        self._draw_diagram(sched)
-        roi = params.roi or full_roi(self.engine.sensor)
-        b = params.binning
-        self.roi_label.setText(f"{roi.width} x {roi.height} at {roi.x0}, {roi.y0}",
-                               detail=f"x {roi.x0}, y {roi.y0}, {roi.width} x {roi.height} sensor px → "
-                                      f"frames {roi.width // b} x {roi.height // b} px")
-        for p in self.panels:
-            p.set_region(roi.as_list())
-        self.thumb.set_roi(roi.as_list(), (self.engine.sensor.width, self.engine.sensor.height))
-        n = int(round(self.duration.value() * sched.fps))
-        frame_b = (roi.width // b) * (roi.height // b) * 2 + 4
-        saved = [e for e in self._by_slot.values() if e["suffix"] not in self.engine.unsaved]
-        ncam = len(saved)
-        self._loads = {}  # camera: (bytes of the recording, bytes per second)
-        for e in saved:
-            size, rate = self._loads.get(e["camera"], (0, 0))
-            self._loads[e["camera"]] = (size + frame_b * n, rate + frame_b * sched.fps)
-        self._disk_t = 0.0
-        minutes = float(self.cfg["storage"].get("max_file_min", 5.0))
-        per_file = int(round(minutes * 60 * sched.fps))
-        files = -(-n // per_file) if per_file > 0 else 1
-        in_files = f" in {files} files" if files > 1 else ""
-        size = (f"{frame_b * n * ncam / 1e9:.1f} GB{in_files}, {n:,} frames per channel, "
-                f"{frame_b * sched.fps * ncam / 1e6:.0f} MB/s")
-        self.size_label.setText(size, detail=f"{size}, {ncam} channel{'s' if ncam != 1 else ''}"
-                                + (f"\nEach file holds up to {minutes:g} min; there is no gap between them."
-                                   if files > 1 else ""))
-        self.rec_btn.setEnabled(sched.ok and self._can_record())
-        self.live_btn.setEnabled(sched.ok and self.engine.state == "idle")
+
+    def _duration_s(self) -> float:
+        """Of the next recording."""
+        return self.duration.value()
 
     def _faster_with_one_channel(self, params, sched) -> list:
         """With one channel there is no other LED to keep out: say what the LED pauses cost."""
@@ -670,7 +691,7 @@ class MainWindow(BaseWindow):
         by_slot = {e["slot"]: e for e in chans if e.get("slot") is not None}
         self._slot_names = {i: e["suffix"] for i, e in by_slot.items()}
         # ticks in the toolbar: which channels a recording saves
-        names = [(i, by_slot[i]["suffix"]) for i in sorted(by_slot)]
+        names = [(i, by_slot[i]["suffix"]) for i in sorted(by_slot)] if self.CHOOSE_SAVED else []
         if names != getattr(self, "_show_names", None):
             self._show_names = names
             for cb in self.save_boxes.values():
@@ -766,7 +787,8 @@ class MainWindow(BaseWindow):
             self.diag.addItem(label)
             y += 1
         for led, spans in d["leds"].items():
-            color = LED_COLORS[led % len(LED_COLORS)]
+            nm = self.cfg["leds"][led].get("center_nm")
+            color = wavelength_color(nm) if nm else t.text2
             for a, b in spans:
                 r = QtWidgets.QGraphicsRectItem(a, y + 0.1, b - a, 0.6)
                 r.setBrush(pg.mkBrush(color))
@@ -905,10 +927,10 @@ class MainWindow(BaseWindow):
                 box.addButton("Enter the mouse ID", QtWidgets.QMessageBox.ButtonRole.RejectRole)
                 box.exec()
                 if box.clickedButton() is not go:
-                    self.nav.setCurrentRow(PAGES.index("Acquire"))
+                    self.nav.setCurrentRow(self.PAGES.index("Acquire"))
                     self.mouse.id.setFocus()
                     return
-            info = self.engine.start_recording(self._params(), self.duration.value(), self.note())
+            info = self._start_recording()
             self._final = None
             self._files_done = 0
             self._rec_base = info["names"]["base"]
@@ -919,6 +941,9 @@ class MainWindow(BaseWindow):
             if self.engine.state == "idle":
                 self.session.add_failed(str(error))
             self._error(error)
+
+    def _start_recording(self) -> dict:
+        return self.engine.start_recording(self._params(), self._duration_s(), self.note())
 
     def _snapshot(self):
         """Frames on screen as 16-bit PNG, one per visible channel; display only, the recording is not touched."""
@@ -936,6 +961,23 @@ class MainWindow(BaseWindow):
             self._error(error)
 
     # ------------------------------------------------------------------ timer
+    def _live_region(self) -> tuple:
+        """(region, binning) that the frames have now."""
+        a = self.cfg["acquisition"]
+        return a.get("roi") or full_roi(self.engine.sensor).as_list(), a["binning"]
+
+    def _frame_shown(self, i, frame, roi, binning, info) -> None:
+        """A new frame is on the Acquire page: for the images of other pages."""
+        if self.opto and i == self.ref:  # targets are in this camera's coordinates
+            self.opto.add_frame(frame, roi, binning, info, self.engine.state in ("live", "recording"))
+
+    def _calibration_ended(self) -> None:
+        self.calib.calibration_finished(self.engine.last_result)
+        self._draw_targets()
+
+    def _fixed_while_recording(self) -> tuple:
+        return self.mode, self.binning, self.draw_btn, self.duration
+
     def _tick(self):
         before = self.engine.state
         self.engine.poll()
@@ -966,15 +1008,12 @@ class MainWindow(BaseWindow):
             got = self.engine.latest_frame(i)
             if got is not None:
                 frame, info = got
-                roi = self.cfg["acquisition"].get("roi") or full_roi(self.engine.sensor).as_list()
-                binning = self.cfg["acquisition"]["binning"]
+                roi, binning = self._live_region()
                 if frame.shape != (roi[3] // binning, roi[2] // binning):
                     continue  # from before the region or binning was changed
                 self._last_frames[i] = frame
                 p.show_frame(frame, roi, binning, info)
-                if self.opto and i == self.ref:  # targets are in this camera's coordinates
-                    self.opto.add_frame(frame, roi, binning, info,
-                                        state in ("live", "recording"))
+                self._frame_shown(i, frame, roi, binning, info)
                 if state in ("live", "recording"):
                     d = self._trace.setdefault(i, deque())
                     d.append(((info["frame"] - 1) * self._frame_s(), float(frame[::8, ::8].mean())))
@@ -990,7 +1029,7 @@ class MainWindow(BaseWindow):
         self.rec_btn.setEnabled(self._can_record() and bool(self._sched and self._sched.ok))
         if self.calib:
             self.calib.run.setEnabled(not busy)
-        for w in (self.mode, self.binning, self.draw_btn, self.duration):
+        for w in self._fixed_while_recording():
             w.setEnabled(state in ("idle", "live"))
         for cb in self.save_boxes.values():
             cb.setEnabled(state != "recording")
@@ -998,8 +1037,7 @@ class MainWindow(BaseWindow):
             self._record_pending = False
             QtCore.QTimer.singleShot(300, lambda: self._record(asked=self._record_asked))
         if before == "calibrating" and state == "idle":
-            self.calib.calibration_finished(self.engine.last_result)
-            self._draw_targets()
+            self._calibration_ended()
         if state == "recording":
             prog = [self.engine.cam_progress[c].get("written", 0) for c in self.engine.job.get("cams", [])] \
                 if self.engine.job else []
@@ -1052,7 +1090,7 @@ class MainWindow(BaseWindow):
             else:
                 self._final = ("ok", "Saved")
             if self.cfg["display"].get("playback_after_recording"):
-                self.nav.setCurrentRow(PAGES.index("Playback"))  # opens the newest recording
+                self.nav.setCurrentRow(self.PAGES.index("Playback"))  # opens the newest recording
         elif before == "live" and state == "idle":
             self._final = None
             self._clear_name()
@@ -1062,6 +1100,7 @@ class MainWindow(BaseWindow):
             self.devices.log.refresh()
         if seen(self.devices):
             self.devices.tests.update_state()
+            self.devices.cooling.update_state()
             if now - self._dev_t > 1.0:
                 self._dev_t = now
                 self.devices.update_status()
@@ -1072,9 +1111,13 @@ class MainWindow(BaseWindow):
         """Time from one frame of a channel to the next: the traces count from the first frame, as the stimulation does."""
         return ((self.engine.job or {}).get("schedule") or self._sched).cycle_s
 
+    def _stim_rows(self) -> list:
+        """The stimulation of this run, on the time axis of the traces."""
+        return rows_of_run(self.engine)
+
     def _stim_rows_changed(self):
         try:
-            self.stim_strip.set_rows(rows_of_run(self.engine))
+            self.stim_strip.set_rows(self._stim_rows())
         except Exception as error:  # the display must never stop the acquisition loop
             self._problem(f"Stimulation below the traces: {error}")
 

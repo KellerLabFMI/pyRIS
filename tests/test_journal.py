@@ -144,12 +144,13 @@ def test_words_belong_to_commands():
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.engine import Engine
     from pyris.engine.auxrec.stim import AuxStim
+    from pyris.engine.fiber.engine import FiberEngine
     from pyris.engine.playback import Player
     from pyris.engine.stim.control import ImagingStim
     from pyris.engine.twophoton import finder, head, mouse, powerlog, psf, stage, stagejob, tour
     from pyris.engine.twophoton.engine import TwoPhotonEngine
     from pyris.engine.vrcontrol.engine import VRControlEngine
-    owners = {"": (Engine, TwoPhotonEngine, AuxRecEngine, VRControlEngine), "finder": (finder.Finder,), "psf": (psf.PsfMeasurement,),
+    owners = {"": (Engine, FiberEngine, TwoPhotonEngine, AuxRecEngine, VRControlEngine), "finder": (finder.Finder,), "psf": (psf.PsfMeasurement,),
               "tour": (tour.Tour,), "sample_power": (powerlog.PowerMeasurement,), "head": (head.HeadCalibration,),
               "map": (stage.StageMap,), "mouse": (mouse.MousePlaces,), "job": (stagejob.StageJob,), "playback": (Player,),
               "stim": (AuxStim, ImagingStim)}

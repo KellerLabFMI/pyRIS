@@ -1,5 +1,6 @@
 # pco.edge 4.2, Camera Link. Used by every setup whose camera is 'auto' or 'pco-edge-42-cl'.
 name: pco.edge 4.2 CL
+what: "sCMOS camera, 2048 x 2048, about 100 Hz at full frame, Camera Link"
 kind: camera
 driver: pco
 match: edge 4.2  # the camera's own name must contain this. CHECK on the rig; the Devices page shows the name it gives

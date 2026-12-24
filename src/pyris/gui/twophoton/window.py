@@ -191,9 +191,9 @@ class TwoPhotonWindow(BaseWindow):
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 4, 0)
         rl.setSpacing(SIZE["gap"])
-        self.locations = LocationsPanel(engine, self.panels, self._flash, self._problem)
+        self.locations = LocationsPanel(engine, self._flash, self._problem)
         self.find, self.mouse = self.locations.find, self.locations.mouse
-        self.stage = StagePanel(engine, self._problem, self.locations.on_screen)
+        self.stage = StagePanel(engine, self._problem, self.locations.with_image)
         self.stage.origin_changed.connect(self.locations.fill)
         self.stage.origin_changed.connect(self.acq.show_places)
         self.locations.edited.connect(self._locations_edited)
@@ -647,6 +647,7 @@ class TwoPhotonWindow(BaseWindow):
                 p.show_live(got[0][running.flyback_lines:], running.shown, got[1], shown=not self.find.alone.isChecked())
                 if self.opto:
                     self.opto.add_frame(*p.live, 1, got[1], True, k=i)
+        self.locations.image_taken()
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])

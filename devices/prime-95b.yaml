@@ -1,5 +1,6 @@
 # Photometrics Prime 95B, 16 bit (combined gain). It reads row by row; only the number of rows matters for the speed.
 name: Photometrics Prime 95B
+what: "Back-illuminated sCMOS camera, 1200 x 1200, 16 bit"
 kind: camera
 driver: photometrics
 match: GS144BSI  # the name of its chip, the only one it gives (seen on the lab's other Prime 95B)
