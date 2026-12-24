@@ -32,6 +32,9 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
   of the PC). If the private settings are missing, the program says so and uses no hardware.
 - Do not guess hardware or wiring of a setup: what is not known goes into its `TODO.md`, and `ready` stays false.
 - Every device has a simulated version; keep them in step with the real ones.
+- All of pyRIS is under the GPL, version 3 only; files need no note about it. A file with code from elsewhere (Open Ephys, for example) names the
+  project, the file, its copyright and its licence at its top, and keeps the notice that its licence asks for. Only code whose licence fits the
+  GPL-3.0 may be taken over; the maker's libraries of a device are installed, never copied into git.
 
 ## Working in parallel
 
