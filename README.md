@@ -1,0 +1,14 @@
+# Speed of pyRIS, merge by merge
+
+How much more time or memory each version of `master` needs than a fixed older version, measured in the same run on the same
+computer of GitHub, with simulated devices. A minus is less. Bold: more by over a quarter. A few percent up or down are noise,
+for Playback more. The newest merge is at the top.
+
+Written by `tools/speed_note.py` after each merge. All values, also against the version just before: [history.csv](history.csv). Times
+of different merges cannot be compared, because each was measured on another computer.
+
+| Merged | Pull request | Fixed version | open rig1-wf-2c | live images rig1-wf-2c | memory rig1-wf-2c | open rig2-2p | live images rig2-2p | memory rig2-2p | open rig1-wf-1c-4x | Find reference, one image | write 100 frames .wid | write 200 frames .bin | Playback, 20 frames | Playback, trace of a ROI |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-24 | #129 | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| 2026-12-24 | #112 | – | – | – | – | – | – | – | – | – | – | – | – | – |
+| 2026-12-24 | #106 | e7ebe2e | +3 % | +1 % | +1 % | +0 % | -1 % | +1 % | +2 % | +1 % | +1 % | +2 % | -1 % | +0 % |

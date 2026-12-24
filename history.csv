@@ -1,0 +1,37 @@
+date,pull request,commit,fixed version,measurement,unit,before,now,fixed
+2026-12-24,106,53956f3,e7ebe2e,open rig1-wf-2c,s,1.38,1.42,1.38
+2026-12-24,106,53956f3,e7ebe2e,live images rig1-wf-2c,ms,15.5,15.7,15.5
+2026-12-24,106,53956f3,e7ebe2e,memory rig1-wf-2c,MB,204,207,204
+2026-12-24,106,53956f3,e7ebe2e,open rig2-2p,s,2,2,2
+2026-12-24,106,53956f3,e7ebe2e,live images rig2-2p,ms,17.4,17.3,17.4
+2026-12-24,106,53956f3,e7ebe2e,memory rig2-2p,MB,272,275,272
+2026-12-24,106,53956f3,e7ebe2e,open rig1-wf-1c-4x,s,4.17,4.26,4.17
+2026-12-24,106,53956f3,e7ebe2e,"Find reference, one image",ms,872,877,872
+2026-12-24,106,53956f3,e7ebe2e,write 100 frames .wid,ms,66.4,67.1,66.4
+2026-12-24,106,53956f3,e7ebe2e,write 200 frames .bin,ms,38.7,39.4,38.7
+2026-12-24,106,53956f3,e7ebe2e,"Playback, 20 frames",ms,24.1,23.9,24.1
+2026-12-24,106,53956f3,e7ebe2e,"Playback, trace of a ROI",ms,4.8,4.8,4.8
+2026-12-24,112,5c4567a,,open rig1-wf-2c,s,1.62,1.61,
+2026-12-24,112,5c4567a,,live images rig1-wf-2c,ms,15.2,15.1,
+2026-12-24,112,5c4567a,,memory rig1-wf-2c,MB,207,207,
+2026-12-24,112,5c4567a,,open rig2-2p,s,2.31,2.31,
+2026-12-24,112,5c4567a,,live images rig2-2p,ms,15.7,15.7,
+2026-12-24,112,5c4567a,,memory rig2-2p,MB,275,275,
+2026-12-24,112,5c4567a,,open rig1-wf-1c-4x,s,4.86,4.86,
+2026-12-24,112,5c4567a,,"Find reference, one image",ms,677,677,
+2026-12-24,112,5c4567a,,write 100 frames .wid,ms,52.2,51.4,
+2026-12-24,112,5c4567a,,write 200 frames .bin,ms,32,31.7,
+2026-12-24,112,5c4567a,,"Playback, 20 frames",ms,23.6,23.2,
+2026-12-24,112,5c4567a,,"Playback, trace of a ROI",ms,5.2,5.8,
+2026-12-24,129,6dc23da,,open rig1-wf-2c,s,1.18,1.23,
+2026-12-24,129,6dc23da,,live images rig1-wf-2c,ms,12.5,12.7,
+2026-12-24,129,6dc23da,,memory rig1-wf-2c,MB,206,206,
+2026-12-24,129,6dc23da,,open rig2-2p,s,1.71,1.7,
+2026-12-24,129,6dc23da,,live images rig2-2p,ms,12.6,12.5,
+2026-12-24,129,6dc23da,,memory rig2-2p,MB,275,275,
+2026-12-24,129,6dc23da,,open rig1-wf-1c-4x,s,3.54,3.55,
+2026-12-24,129,6dc23da,,"Find reference, one image",ms,575,575,
+2026-12-24,129,6dc23da,,write 100 frames .wid,ms,50.6,49.5,
+2026-12-24,129,6dc23da,,write 200 frames .bin,ms,28.8,29.6,
+2026-12-24,129,6dc23da,,"Playback, 20 frames",ms,21.9,13.2,
+2026-12-24,129,6dc23da,,"Playback, trace of a ROI",ms,3.6,4.2,
