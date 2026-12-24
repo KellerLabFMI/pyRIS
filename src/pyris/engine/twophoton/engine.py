@@ -1125,7 +1125,8 @@ class TwoPhotonEngine(StartsUp):
             gains = now["detector"].get("gain") or []
             values = ini_values(cfg, scan, suffix, started, {**extra, "pmt_gain_percent": gains[k] if k < len(gains) else 0})
             if job["plan"].uses_z:
-                values["FPGA.framesperzstep"] = job["plan"].segments[0].rounds
+                rounds = job["plan"].segments[0].rounds
+                values.update({"FPGA.framesperzstep": rounds, "FPGA.framesperlayer": rounds * scan.layers})
             values.update(block)
             ini.append({"path": str(path), "values": values, "time_now": job["plan"].uses_z})
         a, b, _ = self._reference_of(job["plan"], part)
