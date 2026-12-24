@@ -17,6 +17,8 @@ import time
 
 import numpy as np
 
+from ...engine.config import plays_opto
+from ...engine.device import Wire
 from ...engine.twophoton.devices import Device, Scanner, do_all
 from ...engine.twophoton.flicker import is_timed, pattern, problem
 from ...engine.twophoton.scan import waveforms
@@ -231,6 +233,24 @@ class MonitorOutput:
 
 class NiResonant(Scanner):
     driver, title = "ni_resonant", "Resonant scanner on an NI board"
+    wiring = (
+        Wire("scanner.device", "Name in NI MAX", "board"),
+        Wire("scan.resonance_hz", "Frequency of the resonant scanner", "choice", options=((12000, "12 kHz"), (8000, "8 kHz")), start=True),
+        Wire("scanner.resonant_amplitude", "Amplitude of the resonant scanner", "ao"),
+        Wire("scanner.resonant_amplitude_v", "Its voltage for the full field (V)", "number", start=True),
+        Wire("scanner.galvo_y", "Galvo y", "ao"),
+        Wire("scanner.shutter_line", "Shutter of the imaging laser", "do"),
+        Wire("scanner.line_clock_in", "Line pulse of the FPGA card", "terminal", full=True),
+        Wire("scanner.piezo", "Piezo", "ao", needed=False, hint="Without it there are no layers"),
+        Wire("scanner.opto_line", "TTL input of the opto laser", "do_timed", applies=plays_opto),
+        Wire("scanner.opto_counters.*", "Free counter for the opto pulses", "counter", needed=False, applies=plays_opto,
+             hint="Two, for light in the turn-round of the lines only"),
+        Wire("flicker.line", "Monitor flicker", "do_timed", needed=False),
+        Wire("flicker.inverted_line", "Monitor flicker, inverted", "do_timed", needed=False, hint="For a projector"),
+        Wire("flicker.second_line", "Monitor flicker, gate", "do_timed", needed=False, hint="Goes on when the monitor is dark"),
+        Wire("flicker.clock_in", "Pulse of the resonant scanner", "terminal", needed=False, full=True, hint="For the monitor flicker"),
+        Wire("flicker.counter", "Free counter for the monitor flicker", "counter", needed=False),
+    )
 
     def __init__(self, cfg, world=None):
         super().__init__(cfg, world)

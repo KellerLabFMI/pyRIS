@@ -21,9 +21,14 @@ PATH = REPO_ROOT / "rigs" / RIG / "rig.yaml"
 
 # The program with RIG ready for its hardware, whatever its file says at present
 READY = f"""
+import os
 import sys
 from dataclasses import replace
+from pathlib import Path
 from pyris import main, rigs
+from pyris.engine import profiles, users
+own = Path(os.environ["LAB_CONFIG"])  # the fixture own_users does not reach this process
+users.LOCAL, users.LAB_FILE, profiles.REPO_ROOT = own / "users", own / "lab.yaml", own
 known = rigs.rigs()
 known[{RIG!r}] = replace(known[{RIG!r}], ready=True)
 rigs.rigs = lambda: known

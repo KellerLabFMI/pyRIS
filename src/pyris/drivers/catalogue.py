@@ -1,0 +1,198 @@
+"""What pyRIS can use, for a person who puts a setup together: which devices fit a kind of setup, and what has to be entered for them.
+
+Nothing here is a list of its own. A kind of device belongs to every engine whose defaults name it under `hardware`; an entry (LED, signal)
+to every engine with a board that has a wire for its list; what has to be entered is the `wiring` of the driver classes.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass
+from functools import lru_cache
+
+from ..engine.config import defaults, has_opto
+from ..engine.device import Wire
+from . import KIND_NAMES, KINDS, SIMULATED, Device, _candidates, devices, drivers, kinds, load
+
+
+@dataclass(frozen=True)
+class Place:
+    """One wire of one setup: where its value is in the settings."""
+    wire: Wire
+    path: tuple  # ("leds", 0, "do_line")
+    kind: str  # of the device that it belongs to
+    label: str  # with the name of the entry: "LED 470: TTL input of the light"
+    needed: bool
+
+    def value(self, cfg: dict):
+        """None if nobody has entered it."""
+        at = cfg
+        for key in self.path:
+            try:
+                at = at[key]
+            except (KeyError, IndexError, TypeError):
+                return None
+        # a serial number of 0 is that of no camera
+        return None if at is None or at == "" or (at == 0 and self.wire.kind == "serial") else at
+
+
+def kind_name(kind: str) -> str:
+    return KIND_NAMES.get(kind, kind.replace("_", " ").capitalize())
+
+
+@lru_cache
+def _wiring(kind: str, driver: str) -> tuple:
+    return load(kind, driver).wiring
+
+
+def engine_kinds(engine: str) -> tuple:
+    """The kinds of devices that a setup with this engine has."""
+    return tuple(k for k in KINDS if k in defaults(engine)["hardware"])
+
+
+@lru_cache
+def _lists(engine: str) -> frozenset:
+    """Lists of the rig file with one wire for each entry."""
+    return frozenset(w.path.split(".")[0] for k in engine_kinds(engine) for d in drivers(k) for w in _wiring(k, d)
+                     if w.path.split(".")[1] == "*")
+
+
+def fits(device: Device, engine: str) -> bool:
+    if device.entry:
+        return set(device.entry) <= _lists(engine)
+    return device.kind in defaults(engine)["hardware"]
+
+
+def for_engine(engine: str) -> dict:
+    """Kind -> the devices of the lab that a setup with this engine can have."""
+    out: dict = {k: [] for k in engine_kinds(engine)}
+    for d in devices().values():
+        if fits(d, engine):
+            out.setdefault(d.kind, []).append(d)
+    return out
+
+
+def present(cfg: dict) -> tuple:
+    """The kinds of devices that this setup has. Without opto stimulation the laser is not one of them."""
+    return tuple(k for k in kinds(cfg) if k != "laser" or has_opto(cfg))
+
+
+def _expand(at, path: list, done: tuple = ()):
+    if not path:
+        yield done
+    elif path[0] == "*":
+        for key in range(len(at)) if isinstance(at, list) else list(at):
+            yield from _expand(at[key], path[1:], (*done, key))
+    elif isinstance(at, dict):
+        # a place that the rig file does not name is there all the same, only empty
+        yield from _expand(at.get(path[0], {} if len(path) > 1 else None), path[1:], (*done, path[0]))
+
+
+def _entry_name(cfg: dict, path: tuple) -> str:
+    """For a wire that several entries have: which one it is."""
+    if path[0] == "board" and path[1] in ("camera_trigger_lines", "camera_exposure_in") or path[0] == "cameras":
+        k = path[1] if path[0] == "cameras" else path[2]
+        return f"Camera {k}"
+    for i, key in enumerate(path[:-1]):
+        at = cfg
+        for k in path[:i + 1]:
+            at = at[k]
+        if isinstance(key, int) and isinstance(at, dict):
+            return str(at.get("name") or f"{path[0]} {key}")
+    if path[:2] == ("stage", "axes"):
+        return str(path[2]).replace("_", " ")
+    return f"{path[-1]}" if isinstance(path[-1], int) else ""
+
+
+def _there(cfg: dict, path: tuple) -> bool:
+    """False for the lines of a camera that the setup does not have."""
+    k = path[1] if path[0] == "cameras" else path[2] if path[:2] in (("board", "camera_trigger_lines"), ("board", "camera_exposure_in")) else None
+    return k is None or (k < len(cfg["cameras"]) and cfg["cameras"][k].get("installed", True))
+
+
+def _drivers_of(cfg: dict):
+    """(kind, driver) of what the rig file names. With `auto` it is any that can be found."""
+    for kind in present(cfg):
+        if cfg["hardware"][kind] != SIMULATED:
+            yield from dict.fromkeys((kind, driver) for _, driver in _candidates({**cfg, "_simulate": False}, kind))
+    for name in dict.fromkeys(led.get("driver") for led in cfg.get("leds") or []):
+        if name:
+            yield "led", name
+
+
+def notes(cfg: dict, kind: str) -> list[str]:
+    """What has to be known before the devices of this kind are plugged in."""
+    return [n for k, d in _drivers_of(cfg) if k == kind and (n := load(k, d).note)]
+
+
+def places(cfg: dict) -> list[Place]:
+    """Everything that has to be, or can be, entered for the devices of this setup."""
+    out = {}
+    for kind, driver in _drivers_of(cfg):
+        for w in _wiring(kind, driver):
+            if w.applies is not None and not w.applies(cfg):
+                continue
+            for path in _expand(cfg, w.path.split(".")):
+                if not _there(cfg, path) or (kind == "led" and cfg["leds"][path[1]].get("driver") != driver):
+                    continue
+                name = _entry_name(cfg, path)
+                needed = w.needed(cfg) if callable(w.needed) else w.needed
+                out.setdefault(path, Place(w, path, kind, f"{name}: {w.label}" if name else w.label, bool(needed)))
+    return list(out.values())
+
+
+def missing(cfg: dict) -> list[str]:
+    """What has to be entered or chosen before the setup can use its hardware, in words."""
+    out = [f"{kind_name(k)}: not chosen yet" for k in present(cfg) if cfg["hardware"][k] == SIMULATED]
+    return out + [f"{kind_name(p.kind)}: {p.label}" for p in places(cfg) if p.needed and p.value(cfg) is None]
+
+
+def problems(cfg: dict) -> list[str]:
+    """What was entered and cannot be right: a value of the wrong form, or one output for two signals."""
+    out, used = [], {}
+    board = {"board": "board.device", "scanner": "scanner.device"}  # to tell Dev1/ao0 from Dev2/ao0
+    for p in places(cfg):
+        value = p.value(cfg)
+        if value is None:
+            continue
+        if p.wire.kind == "choice":
+            if value not in [v for v, _ in p.wire.options]:
+                out.append(f"{p.label}: {value} is not one of the choices.")
+            continue
+        try:
+            p.wire.read(value)
+        except ValueError as error:
+            out.append(f"{p.label}: {error}")
+            continue
+        if p.wire.kind in ("do", "do_timed", "ao", "ai", "com", "visa", "counter", "serial"):
+            line = str(value).lower().strip("/")
+            if not p.wire.full and p.kind in board:
+                section, key = board[p.kind].split(".")
+                line = f"{str(cfg[section][key] or p.kind).lower()}/{line}"
+            elif p.wire.kind in ("ai", "serial"):
+                line = f"{p.kind}/{line}"
+            if line in used:
+                out.append(f"{used[line]} and {p.label} have the same {value}: give each its own.")
+            used.setdefault(line, p.label)
+    return out
+
+
+def blank(cfg: dict) -> None:
+    """Take every wire out of these settings that nobody has entered: a line of the engine's defaults is not one of this setup.
+    For all drivers of the engine's kinds, also those that are not chosen yet."""
+    for kind, driver in [(k, d) for k in (*kinds(cfg), "led") for d in drivers(k)]:
+        for w in _wiring(kind, driver):
+            if w.start or w.path.startswith("leds.") and not cfg.get("leds"):
+                continue
+            for path in _expand(cfg, w.path.split(".")):
+                at = cfg
+                for key in path[:-1]:
+                    at = at[key] if isinstance(at, list) else at.setdefault(key, {})
+                old = at[path[-1]] if isinstance(at, list) else at.get(path[-1])
+                at[path[-1]] = 0 if w.kind == "serial" and kind == "camera" else None if old is None or w.kind in ("number", "choice") else ""
+
+
+def entry(device: Device) -> tuple[str, dict]:
+    """(list of the rig file, a new entry for it)."""
+    (name, values), = device.entry.items()
+    return name, copy.deepcopy(values)

@@ -1,0 +1,6 @@
+name: NI board, analog inputs
+what: Any NI board with analog inputs, for the signals of the auxiliary recorder
+kind: analog_in
+driver: ni
+automatic: false
+settings: {}

@@ -309,7 +309,7 @@ def told(engine, name: str, to, but: tuple = ()):
 class _Device:
     """A driver whose calls are written. Only for the moment of a command, see Link."""
 
-    ASKED = ("position", "read", "follow", "status", "arrived", "read_mw")
+    ASKED = ("position", "read", "follow", "status", "arrived", "read_mw", "check", "read_power", "read_emission")
 
     def __init__(self, name, driver):
         object.__setattr__(self, "_told", (name, driver))

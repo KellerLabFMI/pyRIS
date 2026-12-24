@@ -683,35 +683,37 @@ class OpticsTab(QtWidgets.QWidget):
         """The channels plot."""
         wl = om.WL
         paths = res["paths"]
-        for k, ch in enumerate(self.channels()):
-            color = theme.SET2[k % len(theme.SET2)]
+        for ch in self.channels():
             det = paths.detection[ch["camera"]]
+            color = om.curve_color(det) or theme.current().text2
             fill = pg.mkColor(color)
             fill.setAlpha(40)
             self.plot.plot(wl, det, pen=pg.mkPen(color, width=1), fillLevel=0, brush=fill,
                                   name=f"{ch['suffix']} detection")
             led = paths.excitation[ch["led"]]
             if led.max() > 0:
-                c2 = pg.mkColor(color)
+                lit = om.wavelength_color(float(self.cfg["leds"][ch["led"]].get("center_nm") or 470))
+                c2 = pg.mkColor(lit)
                 c2.setAlpha(140)
-                self.plot.plot(wl, led / led.max(), pen=pg.mkPen(color, width=2), fillLevel=0,
+                self.plot.plot(wl, led / led.max(), pen=pg.mkPen(lit, width=2), fillLevel=0,
                                brush=c2, name=f"{self.cfg['leds'][ch['led']]['name']} delivered")
             dye = res["dyes"].get((self.optics.get("sample", {}).get("fluorophores", {}) or {}).get(ch["suffix"]) or "")
             if dye is not None:
-                self.plot.plot(wl, dye.ex, pen=pg.mkPen(color, width=1.5, style=QtCore.Qt.PenStyle.DashLine),
+                self.plot.plot(wl, dye.ex, pen=pg.mkPen(om.curve_color(dye.ex, peak=True), width=1.5, style=QtCore.Qt.PenStyle.DashLine),
                                name=f"{dye.name} excitation")
                 if dye.em is not None:
-                    self.plot.plot(wl, dye.em, pen=pg.mkPen(color, width=2.5), name=f"{dye.name} emission")
+                    self.plot.plot(wl, dye.em, pen=pg.mkPen(om.curve_color(dye.em, peak=True), width=2.5), name=f"{dye.name} emission")
         self._draw_opto(res)
 
     def _draw_opto(self, res):
-        t, wl = theme.current(), om.WL
+        wl = om.WL
         op = res["opsin"]
         if op is not None:
-            self.plot.plot(wl, op.ex, pen=pg.mkPen(t.text, width=2, style=QtCore.Qt.PenStyle.DotLine),
+            self.plot.plot(wl, op.ex, pen=pg.mkPen(om.curve_color(op.ex, peak=True), width=2, style=QtCore.Qt.PenStyle.DotLine),
                            name=f"{op.name} activation")
         if res["laser_nm"]:
-            line = pg.InfiniteLine(res["laser_nm"], angle=90, pen=pg.mkPen(t.accent, width=2))
+            pen = pg.mkPen(om.wavelength_color(res["laser_nm"]), width=2)
+            line = pg.InfiniteLine(res["laser_nm"], angle=90, pen=pen)
             self.plot.addItem(line)
-            self.legend.addItem(pg.PlotDataItem(pen=pg.mkPen(t.accent, width=2)), f"laser {res['laser_nm']:.0f} nm",
+            self.legend.addItem(pg.PlotDataItem(pen=pen), f"laser {res['laser_nm']:.0f} nm",
                                 also=[line])

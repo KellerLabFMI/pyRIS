@@ -64,7 +64,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass, field
 
-from .config import camera_timed
+from .config import camera_timed, exposure_inputs
 
 MODES = ("simultaneous", "minimal_crosstalk", "sequential")
 
@@ -227,7 +227,7 @@ class AcqParams:
             led_min_off_s=float(cfg["led_limits"]["min_off_us"]) * 1e-6,
             led_settle_s=float(cfg["led_limits"].get("settle_us", 100)) * 1e-6,
             camera_timed=camera_timed(cfg),
-            exposure_wired=tuple(i for i, term in enumerate(cfg["board"].get("camera_exposure_in") or []) if term),
+            exposure_wired=tuple(i for i, term in enumerate(exposure_inputs(cfg)) if term),
         )
 
 

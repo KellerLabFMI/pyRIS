@@ -1,5 +1,6 @@
 # Meter for the laser power at the sample. It is only connected on the Laser power page.
 name: Thorlabs power meter
+what: "Measures the laser power at the sample (PM100D and its relatives); connected only on the Laser power page"
 kind: power_meter
 driver: thorlabs
 automatic: true

@@ -1,6 +1,7 @@
 # FPGA card PXIe-7975R with an NI 5772 and the repaired pixel filter (rig4_5772_DFT_2ch_phase_v1.lvbitx, December 2026). The same light gives other
 # numbers than with the program in ni5772-7975r.yaml: recordings of the two cannot be compared in brightness.
 name: NI 5772 on PXIe-7975R, repaired filter
+what: "Reads two PMTs of a resonant scanner, with the repaired pixel filter; other brightness than the program of rig 4"
 kind: digitizer
 driver: iris_fpga
 automatic: false  # used only where a rig file names it

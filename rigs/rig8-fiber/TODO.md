@@ -1,15 +1,35 @@
 # rig8-fiber: to do
 
-Needs the fibre photometry engine, which is not written yet. The program lists this setup but cannot start it.
+The setup ran with FiberQuest (KellerLabFMI/i-fiberquest) before. Its functions are in pyRIS now (issue 113, `docs/fiber.md`).
+FiberQuest was used with the live view, without triggers from the board: everything marked *new* was never tried on this setup, by
+either program. Until the wiring is entered and checked, `ready` stays false.
 
-The lab already has a program for multisite fibre photometry with opto stimulation, FiberQuest
-(KellerLabFMI/i-fiberquest): Photometrics Prime 95B, NI PCIe-6321, OBIS LX 473 nm, Thorlabs GVS002 galvos, and the file
-formats `.pid`, `.pii`, `.lvd`, `.ach`.
+Wiring:
 
-- [ ] Is rig8-fiber the setup that FiberQuest was written for? Then its hardware list holds here
-- [ ] Decide: bring FiberQuest's engine into pyRIS, or keep it as a program of its own
-- [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings (is it the PC of rig8-wf-2c?)
-- [ ] Camera driver for the Prime 95B (PyVCAM) in `src/pyris/drivers/camera/`, and `devices/prime-95b.yaml`
-- [ ] `devices/obis-473.yaml` with the highest power allowed
-- [ ] Auxiliary inputs (`.lvd`): the board drivers here have outputs only
-- [ ] Fibre regions, traces, stimulation protocol: engine and window, entered under `fiber` in `src/pyris/rigs.py`
+- [ ] Windows name of the PC into `rig.computers` in the lab's private settings
+- [ ] Name of the board in NI MAX (`board.device`, now Dev1)
+- [ ] Who starts the frames (`board.frames_started_by`)? `board`, with a trigger cable: protocols with laser pulses are possible.
+      `camera`, without: live view, recordings, the fiber scan and the laser by hand, no pulses
+- [ ] Camera trigger: which port0 line goes to the trigger input of the Prime 95B? `port0/line1` is only a proposal (*new*)
+- [ ] Laser TTL: planned on `port0/line0` (P0.0, USER1 on the BNC-2090A). Is it wired?
+- [ ] Galvos on ao0 and ao1? Volts per degree set on the GVS002 boards (jumper)?
+- [x] LED 595 nm, laser OBIS 473 nm (told on 24 December 2026)
+- [ ] Width of the LED's spectrum (`leds: fwhm_nm`, 30 is a guess). Is it on all the time (no line, as entered now), or switched by the
+      board (`leds: do_line`)?
+- [ ] Exposure output of the camera to a PFI input (`board.camera_exposure_in`)? With it every lost frame is seen at its place
+- [ ] Start signal for the auxiliary computer (`board.recording_trigger_line`)?
+
+To try, laser off or with a power meter first:
+
+- [ ] Camera with triggers from the board at 50 Hz, 11 ms, 400 x 160: every frame arrives, none is lost (*new*)
+- [ ] Oscilloscope: the laser pulse is in the gap between "expose out" low and the next trigger (*new*)
+- [ ] OBIS: what it answers to `SYST:LOCK?` without an OBIS Remote (pyRIS reads ON as "interlock closed"), and the name of its
+      Digital mode (`SOUR:AM:SOUR?`). `tools/laser_check.py` prints the answers and never switches the emission on
+- [ ] OBIS: time from emission on to light, against the shortest pre time of a protocol
+- [ ] Find fibers with the real autofluorescence; compare with the voltages of FiberQuest
+- [ ] Fan speed and sensor temperature of the camera (`cameras: fan_speed, temperature_c`), empty now: the camera is left as it is. FiberQuest
+      set Medium and 0 °C. On the Devices page
+- [ ] Dark frame: what the camera adds to every pixel (`cameras: offset_counts`, 100 from the manual; only for ΔF/F on the screen)
+
+Later: the auxiliary signals of the animal (running, visual flow). FiberQuest did not record them either; the auxiliary recorder of
+pyRIS can.

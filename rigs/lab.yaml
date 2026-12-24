@@ -1,0 +1,6 @@
+# For all setups together. The lab's private settings may have a file of the same name (pyris/rigs/lab.yaml in lab-config),
+# which comes over this one: network folders are entered there, not here.
+
+# The users with their profiles and themes, on the NAS: see src/pyris/engine/users.py. Empty: they stay on this computer.
+# TODO: this is a DUMMY, a folder of pyRIS on this computer. Enter the real folder in lab-config; it must exist and be writable.
+user_folder: data/users_dummy_server
