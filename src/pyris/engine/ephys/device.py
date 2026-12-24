@@ -6,6 +6,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..device import Driver
+from ..stim.precision import BoardLimits
 from . import amplifier
 from .settings import input_of
 
@@ -30,6 +31,10 @@ class EphysBoard(Driver):
     def open(self) -> str:
         """Find the board, outputs low. Returns its name."""
         raise NotImplementedError
+
+    def limits(self) -> BoardLimits | None:
+        """What it can do for a command at an analog output. None: it has none, or is not open yet."""
+        return None
 
     def per_bit(self, channel: dict) -> float:
         """Units of the channel for 1 in the file."""
@@ -86,9 +91,9 @@ class Outputs:
 class PatchBoard(EphysBoard, Outputs):
     """One board that samples the inputs, gives the command to the amplifier, and gives digital pulses.
 
-    Everything runs on the clock of the inputs: a waveform for the command has one value for each sample. Only the start of a waveform
-    or of pulses is given by the program; both then say at which sample the board was. What was really given is recorded with the
-    readback channel, and pulses with an input that they are wired to."""
+    Everything runs on the clock of the board: a waveform for the command has one value for each sample of the inputs, or more of them, which then
+    come from the same oscillator. Only the start of a waveform or of pulses is given by the program; both then say at which sample the
+    board was. What was really given is recorded with the readback channel, and pulses with an input that they are wired to."""
 
     RANGE = 32000  # numbers for the range of the inputs: the rest up to 32767 is for the little more that a board measures
 
@@ -116,12 +121,12 @@ class PatchBoard(EphysBoard, Outputs):
         """A constant command. Ends a waveform."""
         raise NotImplementedError
 
-    def prepare(self, volts: np.ndarray) -> None:
+    def prepare(self, volts: np.ndarray, hz: float) -> None:
         """Make everything ready for play() of this very array, so that it starts at once. Until then the command stays as it is. Ends a waveform."""
 
-    def play(self, volts: np.ndarray, again: bool = False) -> int:
-        """Start a waveform for the command, once or again and again, while sampling. Ends one that is running. The last value of it stays.
-        Returns the sample at which the board was right after the start."""
+    def play(self, volts: np.ndarray, hz: float, again: bool = False) -> int:
+        """Start a waveform for the command, once or again and again, while sampling. hz: its values per second, `rate` or more. Ends one that is running.
+        The last value of it stays. Returns the sample of the inputs at which the board was right after the start."""
         raise NotImplementedError
 
 

@@ -69,6 +69,9 @@ EPHYS: dict = {
     # The input of the amplifier for an external command. per_volt null: not known yet, no command is given.
     "command": {
         "output": "ao0",
+        # Steps of a waveform in us. null: one for each sample of the inputs. Shorter, for example 10.0: from a clock of its own on the same board, and
+        # the inputs need not be faster for it
+        "step_us": None,
         "mode": "current",  # as set at the amplifier: current clamp (command in pA) or voltage clamp (in mV)
         "pa_per_v": 400.0,
         "mv_per_v": 20.0,
@@ -282,6 +285,7 @@ def check(cfg: dict) -> None:
     """ValueError with the reason when these settings cannot be used."""
     from .detectors import check_detector
     from .loop import check_rule, command_volts
+    from .protocol import command_hz
     p, r, cell = board(cfg), cfg["recorder"], kind(cfg) == "patch"
     if cfg["started_by"] not in STARTED_BY:
         raise ValueError(f"started_by is {' or '.join(STARTED_BY)}, not {cfg['started_by']}.")
@@ -333,13 +337,15 @@ def check(cfg: dict) -> None:
                 raise ValueError(f"The rules {other} and {rule['name']} both use the output {rule['output']}. Only one of them can be on.")
             c = cfg["command"] if cell else {}
             if rule["output"] == COMMAND and c[f"{MODES[c['mode']][1]}_per_v"] != 0:  # 0: off at the amplifier for now
-                command_volts(cfg, rule, float(p["sample_rate_hz"]))
+                command_volts(cfg, rule, command_hz(cfg, float(p["sample_rate_hz"])))
 
 
 def _check_command(cfg: dict, names: list[str]) -> None:
     c = cfg["command"]
     amplifier.check(cfg)
     number(cfg["patch"]["buffer_s"], "The memory of the driver in s", 1, 600)
+    if c.get("step_us") is not None:
+        number(c["step_us"], "The steps of the command in \u00b5s", 1, 10000)
     if c["mode"] not in MODES:
         raise ValueError(f"The mode of the amplifier is {' or '.join(MODES)}, not {c['mode']}.")
     for units, end in MODES.values():

@@ -182,6 +182,44 @@ def test_protocols_and_rules_are_listed_like_all_other_pulses(make, tmp_path):  
     assert start["low_at_sample"] > start["high_at_sample"]
 
 
+def test_a_command_in_steps_of_10_us(make, tmp_path):  # noqa: F811
+    """The inputs take 20,000 samples per second all the same. Each of them sees the mean of five steps."""
+    e = make(started_by="here", closed_loop={"on": False, "rules": [
+        {**EPHYS["closed_loop"]["rules"][0], "name": "Short", "output": "Command", "amplitude": 400.0, "delay_ms": 0.12, "width_ms": 0.03, "pulses": 4,
+         "frequency_hz": 1000.0}]})
+    e.apply({"command": {**e.cfg["command"], "step_us": 10.0}, "protocol": {
+        **e.cfg["protocol"], "shape": "pulses", "sweeps": 3, "first": 400.0, "increment": 0.0, "before_ms": 20.02, "on_ms": 0.07, "after_ms": 20.0,
+        "pulses": 5, "frequency_hz": 400.0, "start": "recording", "start_after_s": 0.2}})
+    e.listen()
+    assert e.limits.analog_hz >= 100000
+    e.start_protocol()
+    e.record()
+    until(lambda: len(e.given) == 15 and not e.now.get("protocol"))
+    e.give("Short")
+    until(lambda: len(e.given) == 19 and e.last_protocol()["sweeps"][2:])
+    assert {len(t) for t, *_ in e.last_protocol()["sweeps"]} == {1002}  # (20.02 + 4 / 400 + 0.07 + 20) ms at 20 kHz
+    e.end_recording()
+    until(lambda: e.recordings)
+    e.settle()
+    with open(tmp_path / "records/0/S1-T1_patch_estim.csv", encoding="utf-8", newline="") as f:
+        listed = list(csv.DictReader(f))
+    cell, short = ([r for r in listed if r["module"] == m] for m in ("patch", "Closed loop"))
+    on, off = (np.array([float(r[k]) for r in cell]) for k in ("on_s", "off_s"))
+    assert np.allclose(off - on, 70e-6, atol=2e-6) and np.allclose(np.diff(on)[:4], 0.0025, atol=2e-6)
+    assert np.allclose(on[5] - on[0], 0.05009, atol=2e-6)  # one sweep
+    begin, end = (np.array([float(r[k]) for r in short]) for k in ("on_s", "off_s"))
+    assert np.allclose(end - begin, 30e-6, atol=2e-6) and np.allclose(np.diff(begin), 0.001, atol=2e-6)
+    assert all(int(r["off_sample"]) - int(r["on_sample"]) in (1, 2) for r in short)  # the samples in which the pulse was
+    data = oefile.read(tmp_path / "raw" / "S1-T1_patch")
+    rise = json.loads((tmp_path / "raw" / "S1-T1_patch.oebin").read_text())["start_trigger"]["high_at_sample"]
+    pa = data["data"][:, 2] * data["channels"][2]["bit_volts"] * 400
+    for r, us in [*((r, 70) for r in cell), *((r, 30) for r in short)]:
+        a, b = (int(r[k]) + rise for k in ("on_sample", "off_sample"))
+        assert pa[a:b].sum() * 50 == pytest.approx(400 * us, rel=0.1) and np.abs(pa[[a - 1, b]]).max() < 5  # all of its charge is in these samples
+    about = json.loads((tmp_path / "records/0/S1-T1_patch_ephys.json").read_text())["protocols"]
+    assert [(p["step_us"], p["samples_per_sweep"], p["found_in_the_recorded_command"]) for p in about] == [(10.0, 1001.8, True)]
+
+
 # ------------------------------------------------------------------ Playback
 def images(folder, base="S1-T5", n=200, fps=20):
     w = WidWriter(folder / f"{base}_ch525.wid")

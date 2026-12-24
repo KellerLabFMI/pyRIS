@@ -15,6 +15,7 @@ All decisions about names, stack IDs and what is told to the user are made in th
 messages (kind, content):
 
     about           of a board for electrodes: what it has found and set
+    limits          of a board with an analog output for the command
     ready, failed   the board is open, or why not
     log             (words, level)
     listening       {rate}
@@ -35,6 +36,7 @@ import dataclasses
 import datetime
 import gc
 import io
+import math
 import queue
 import sys
 import threading
@@ -53,7 +55,7 @@ from . import detectors
 from .electrical import Failed, Runner
 from .loop import Loop, command_volts, used_channels
 from .oefile import GrowingFile, StreamWriter
-from .protocol import samples, seal_result, to_volts
+from .protocol import command_hz, samples, seal_result, to_volts
 from .settings import COMMAND, TTL, block_of, electrodes, input_of, kind, latency_ms, reference, uses_lines
 from .sync import RandomPulses
 
@@ -77,12 +79,12 @@ RULES = "Closed loop"  # instead of the module
 
 
 class Given(NamedTuple):
-    """A pulse that was given. on, off: samples since the start of listening."""
+    """A pulse that was given. on, off: samples since the start of listening, not always whole ones: outputs can have shorter steps than inputs."""
     module: str
     signal: str
     line: str
-    on: int
-    off: int
+    on: float
+    off: float
     shape: str = "ttl"
     volts: float | None = None
     ua: float | None = None
@@ -228,7 +230,8 @@ class Writer:
             f.given = f._lines("estim", out.getvalue())
             out = io.StringIO()
         csv.writer(out).writerows(
-            [g.module, g.signal, g.line, k, f"{(g.on - rise) / f.rate:.6f}", f"{(g.off - rise) / f.rate:.6f}", g.on - rise, g.off - rise, g.shape,
+            [g.module, g.signal, g.line, k, f"{(g.on - rise) / f.rate:.6f}", f"{(g.off - rise) / f.rate:.6f}",
+             math.floor(g.on - rise + 1e-6), math.ceil(g.off - rise - 1e-6), g.shape,  # the samples in which it was
              *("" if v is None else v for v in (g.volts, g.ua))] for k, g in rows)
         f.given.write(out.getvalue())
 
@@ -517,10 +520,11 @@ class Core:
         rules = [r for r in self.cfg["closed_loop"]["rules"] if r["on"]]
         self._rules = {r["name"]: r for r in rules}
         self._volts, self._next = {}, None
+        self._hz = command_hz(self.cfg, self.rate) if self.cell else self.rate  # values of the command per second
         for r in rules:
             if r["output"] == COMMAND:
                 try:
-                    self._volts[r["name"]] = command_volts(self.cfg, r, self.rate)
+                    self._volts[r["name"]] = command_volts(self.cfg, r, self._hz)
                 except ValueError as error:  # the amplifier was changed since: the rule fails when its event comes
                     self._volts[r["name"]] = error
         for r in rules:
@@ -539,7 +543,7 @@ class Core:
             if self._next is None and self.cell and self._seal is None and self._protocol is None and self.pos >= self._command_free:
                 self._next = next((name for name, volts in self._volts.items() if not isinstance(volts, ValueError)), "")  # one at a time
                 if self._next:
-                    self.device.prepare(self._volts[self._next])
+                    self.device.prepare(self._volts[self._next], self._hz)
         except Exception as error:  # neither the recording nor the rules depend on it: an output then takes longer to start
             self.tell("log", (f"The next output of the closed loop could not be prepared: {type(error).__name__} {error}", "WARN"))
 
@@ -562,12 +566,18 @@ class Core:
         elif isinstance(self._volts[rule], ValueError):
             raise RuntimeError(str(self._volts[rule]))
         else:
-            at, amount = self.device.play(self._volts[rule]), self._amount(float(r["amplitude"]))
-            self._next, self._command_free = None, at + len(self._volts[rule])
-        first, width, period = at + samples(r["delay_ms"], self.rate), samples(r["width_ms"], self.rate), self.rate / float(r["frequency_hz"])
-        begins = [first + round(k * (round(period) if amount else period)) for k in range(int(r["pulses"]))]  # a counter keeps its own time
-        self._plan(Given(RULES, rule, r["output"], a, a + width, **amount) for a in begins)
+            at, amount = self.device.play(self._volts[rule], self._hz), self._amount(float(r["amplitude"]))
+            self._next, self._command_free = None, at + self._lasts(self._volts[rule], self._hz)
+        delay, width, period = float(r["delay_ms"]) / 1000, float(r["width_ms"]) / 1000, 1 / float(r["frequency_hz"])  # s, as a counter keeps them
+        if amount:  # whole steps of the command
+            delay, width, period = (round(s * self._hz) / self._hz for s in (delay, width, period))
+        self._plan(Given(RULES, rule, r["output"], a, a + width * self.rate, **amount)
+                   for a in (at + (delay + k * period) * self.rate for k in range(int(r["pulses"]))))
         return at
+
+    def _lasts(self, volts, hz: float) -> int:
+        """Samples of the inputs that a waveform takes."""
+        return math.ceil(len(volts) * self.rate / hz - 1e-6)
 
     def _amount(self, value: float) -> dict:
         """value: in pA or mV, as the amplifier is set now."""
@@ -616,12 +626,13 @@ class Core:
                 self.hold()
                 self._note([("seal test", "end", self.pos, 0.0, "")])
             return
-        at = self.device.play(volts, again=True)
+        at = self.device.play(volts, self.rate, again=True)
         self._seal = {"n": len(volts), "from": at + len(volts), "mode": mode, "blocks": [], "have": 0, "result": None}
         self._note([("seal test", "start", at, 0.0, "")])
 
-    def protocol(self, volts, name: str, wait_s: float | None, pulses: list = ()) -> None:
-        """Start a protocol now, or wait_s after the next start trigger. None: end it. pulses: protocol.pulses() of it."""
+    def protocol(self, volts, name: str, wait_s: float | None, pulses: list = (), hz: float | None = None) -> None:
+        """Start a protocol now, or wait_s after the next start trigger. None: end it. pulses: (first sample of the inputs, first one after it, pA or
+        mV) of each pulse in it. hz: its values per second, if they are more than those of the inputs."""
         if volts is None:
             self._starts = None
             if self._protocol is not None:
@@ -631,18 +642,18 @@ class Core:
             return
         if self._protocol is not None:
             raise RuntimeError("A protocol is running already.")
-        self._starts = (volts, name, wait_s, pulses)
+        self._starts = (volts, name, wait_s, pulses, hz or self.rate)
         if wait_s is None:
             self._begin_protocol()
 
     def _begin_protocol(self) -> None:
-        (volts, name, _, pulses), self._starts = self._starts, None
+        (volts, name, _, pulses, hz), self._starts = self._starts, None
         self._seal = None
-        at = self.device.play(volts)
-        self._protocol = {"at": at, "end": at + len(volts)}
+        at, n = self.device.play(volts, hz), self._lasts(volts, hz)
+        self._protocol = {"at": at, "end": at + n}
         self._plan(Given("patch", "trigger", COMMAND, at + a, at + b, **self._amount(v)) for a, b, v in pulses)
-        self._note([("protocol", name, at, float(len(volts)), "samples")])
-        self.tell("protocol", (at, len(volts)))
+        self._note([("protocol", name, at, float(n), "samples")])
+        self.tell("protocol", (at, n))
 
     def lead(self, on: bool) -> None:
         """The start trigger of simulated boards while the program around this one records."""
@@ -1137,6 +1148,7 @@ def run(cfg: dict, pipe, ring=None, gone=lambda: False) -> None:
         try:
             label = core.open()
             core.tell("about", core.about())
+            core.tell("limits", core.device.limits())
             core.tell("ready", label)
         except Exception as error:
             core.tell("failed", str(error) or type(error).__name__)

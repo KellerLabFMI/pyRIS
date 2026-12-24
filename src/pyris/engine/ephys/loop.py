@@ -40,7 +40,7 @@ def check_rule(rule: dict, detectors: list[str], outputs: list[str], channels: l
 
 
 def command_volts(cfg: dict, rule: dict, rate: float) -> np.ndarray:
-    """The waveform of a rule that uses the command output. ValueError if it is beyond the limits."""
+    """The waveform of a rule that uses the command output, with this number of values per second. ValueError if it is beyond the limits."""
     pulses = pulse_train(rate, float(rule["delay_ms"]), float(rule["width_ms"]), int(rule["pulses"]), float(rule["frequency_hz"]))
     return to_volts(cfg, np.append(pulses * float(rule["amplitude"]), 0.0))
 

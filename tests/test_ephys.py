@@ -231,6 +231,37 @@ def test_protocols_to_the_sample():
     assert volts[-1] == 0 and len(volts) == 9 * 20000 + 1
 
 
+def test_steps_of_the_command_that_are_shorter_than_a_sample():
+    cfg = settings()
+    assert protocol.command_hz(cfg, RATE) == RATE
+    cfg["command"]["step_us"] = 50.0
+    assert protocol.command_hz(cfg, 20000.01) == 20000.01  # on the clock of the inputs
+    cfg["command"]["step_us"] = 10.0
+    hz = protocol.command_hz(cfg, RATE)
+    assert hz == 100000
+    p = cfg["protocol"]
+    p.update(shape="pulses", first=400.0, sweeps=2, increment=0.0, before_ms=1.0, on_ms=0.02, pulses=3, frequency_hz=5000.0, after_ms=0.5)
+    check(cfg)
+    with pytest.raises(ValueError, match=r"at least one step \(0.05 ms\)"):
+        protocol.protocol_volts(cfg, RATE)
+    volts = protocol.protocol_volts(cfg, hz)
+    assert np.flatnonzero(np.diff(volts, prepend=0)).tolist() == [k + a for k in (0, 192) for a in (100, 102, 120, 122, 140, 142)]
+    assert protocol.pulses(p, hz)[:2] == [(100, 102, 400.0), (120, 122, 400.0)]
+    # the inputs take a sample for five of them: what they see is the mean
+    whole = np.append(volts, np.zeros(-len(volts) % 5)).reshape(-1, 5).mean(axis=1)
+    assert np.allclose(protocol.seen(volts, 5), whole) and np.allclose(protocol.seen(volts, 5, 17, 30), whole[17:47])
+    assert np.allclose(protocol.seen(volts + 1, 5, 70, 20), np.append(whole, np.zeros(20))[70:90] + 1)  # the last value stays
+    x = np.arange(100.0)
+    assert np.allclose(protocol.seen(x, 10 / 3, 3, 3), [11.1, 14.45, 17.8], atol=0.1) and np.array_equal(protocol.seen(x, 1, 98, 4), [98, 99, 99, 99])
+    p.update(before_ms=1000, repeats=200)
+    with pytest.raises(ValueError, match="longer than 300 s, which is the most in steps of 10 µs"):
+        protocol.protocol_volts(cfg, hz)
+    for wrong in (0, -1, "short"):
+        cfg["command"]["step_us"] = wrong
+        with pytest.raises(ValueError, match="steps of the command"):
+            check(cfg)
+
+
 def test_the_seal_test_finds_the_resistances():
     cfg = settings()
     cfg["command"]["mode"] = "voltage"
@@ -497,9 +528,14 @@ class FakeTask:
                 return Note(self.path)
         for name in ("ai_channels", "ao_channels", "co_channels", "do_channels", "di_channels"):
             setattr(self, name, Note(name))
-        self.timing = types.SimpleNamespace(samp_clk_rate=20000.0, cfg_samp_clk_timing=lambda *a, **k: self.calls.append(("clock", a, k)),
+        self.timing = types.SimpleNamespace(samp_clk_rate=20000.0, cfg_samp_clk_timing=self._clock,
                                             cfg_implicit_timing=lambda **k: self.calls.append(("count", (), k)))
         self.in_stream = types.SimpleNamespace(total_samp_per_chan_acquired=1234, avail_samp_per_chan=0)
+
+    def _clock(self, rate, **k):
+        """As a board that divides 100 MHz."""
+        self.calls.append(("clock", (rate,), k))
+        self.timing.samp_clk_rate = 1e8 / round(1e8 / rate)
 
     def write(self, value, auto_start=False):
         self.calls.append(("write", value, auto_start))
@@ -547,7 +583,8 @@ def ni(monkeypatch):
     package = types.ModuleType("nidaqmx")
     package.Task = FakeTask
     package.system = types.ModuleType("nidaqmx.system")
-    package.system.Device = lambda name: types.SimpleNamespace(product_type="PCIe-6321")
+    package.system.Device = lambda name: types.SimpleNamespace(product_type="PCIe-6321", ao_max_rate=900000.0, ao_physical_chans=["ao0", "ao1"],
+                                                               bus_type=types.SimpleNamespace(name="PCIE"))
     constants = types.ModuleType("nidaqmx.constants")
     for name in ("AcquisitionType", "OverwriteMode", "TerminalConfiguration", "Level", "TaskMode"):
         setattr(constants, name, Names())
@@ -573,7 +610,7 @@ def test_the_ni_board(ni):
     assert channels[2][1] == ("Dev1/_ao0_vs_aognd",) and channels[2][2]["terminal_config"] == "DEFAULT"
     block = b.read()
     assert block.shape == (100, 8) and block.dtype == np.int16 and (block == 3200).all()  # 1 V of 10 V are 3200 of 32000
-    assert b.play(np.zeros(50)) == 1234
+    assert b.play(np.zeros(50), 20000.0) == 1234
     task = FakeTask.made[-1]
     clock = next(c for c in task.calls if c[0] == "clock")
     assert clock[2] == {"source": "/Dev1/ai/SampleClock", "samps_per_chan": 50, "sample_mode": "FINITE"} and task.calls[-1] == ("start",)
@@ -590,6 +627,23 @@ def test_the_ni_board(ni):
     assert all(t.closed for t in FakeTask.made)
     last = [t for t in FakeTask.made if any(c[0].endswith("add_ao_voltage_chan") for c in t.calls)][-1]
     assert last.calls[-1] == ("write", 0.0, True)
+
+
+def test_the_ni_board_gives_shorter_steps_from_a_clock_of_its_own(ni):
+    b = ni(settings())
+    b.open()
+    assert (b.limits().analog_hz, b.limits().inside) == (900000.0, True)
+    b.start()
+    wave = np.zeros(500)
+    b.prepare(wave, 100000.0)
+    clock = next(c for c in FakeTask.made[-1].calls if c[0] == "clock")
+    assert clock[1:] == ((100000.0,), {"samps_per_chan": 500, "sample_mode": "FINITE"})  # no source: the board's own
+    made = len(FakeTask.made)
+    assert b.play(wave, 100000.0) == 1234 and len(FakeTask.made) == made
+    with pytest.raises(RuntimeError, match="cannot give the command in steps of 3.3333 µs, only of 3.33 µs"):
+        b.play(wave, 1e6 / 3.3333)
+    assert FakeTask.made[-1].closed
+    b.close()
 
 
 def test_the_ni_board_is_not_opened_before_the_amplifier_is_known(ni):

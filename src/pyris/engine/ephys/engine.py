@@ -57,7 +57,7 @@ from .around import KEPT, PULSES, Around, Came
 from .core import DISK, MAY_GO_ON, Given, run
 from .drawing import Drawing
 from .oefile import endings, repair
-from .protocol import locate, protocol_volts, pulses, seal_volts
+from .protocol import command_hz, locate, protocol_volts, pulses, seal_volts, seen
 from .settings import COMMAND, board, check, electrodes, kind, reference, uses_lines
 from .host import needs, source_of
 from .stim import EphysStim
@@ -146,6 +146,7 @@ class EphysEngine(StartsUp):
         self.simulated = cfg["_simulated"] = drivers.is_simulated(cfg, kind(cfg))
         self.per_bit, self.rate, self.digital = np.ones(len(cfg["channels"])), float(board(cfg)["sample_rate_hz"]), 0
         self.about: dict = {}  # what a board for electrodes has found and set
+        self.limits = None  # BoardLimits of a board with an output for the command
         self.impedances: dict = {}  # name of the channel: (ohm, degrees), as measured last
         self.measuring = False  # impedances
         self._loading = False  # listening stops for a moment, to get the stimulator ready
@@ -360,6 +361,9 @@ class EphysEngine(StartsUp):
         self.about = content
         self.rate = content.get("sample_rate_hz", self.rate)
 
+    def _on_limits(self, limits):
+        self.limits = limits
+
     def _on_unarmed(self, why):
         """The stimulator did not do what was planned."""
         self.stim.armed.clear()
@@ -413,7 +417,7 @@ class EphysEngine(StartsUp):
         self.given += began
         for g in sorted(began, key=lambda g: g.on):
             name = PULSES + name_of(g.module, g.signal, self.stim.modules)
-            self._happened(Came(name, g.on, pause=g.on - self._last_on.get(name, -np.inf)))
+            self._happened(Came(name, round(g.on), pause=g.on - self._last_on.get(name, -np.inf)))
             self._last_on[name] = g.on
         self._longest = max(self._longest, *(g.off - g.on for g in began))
         if len(self.given) > 2 * SHOWN_PULSES:
@@ -724,15 +728,15 @@ class EphysEngine(StartsUp):
         p, end = self._protocols[-1], int(self._at[0])
         reach = round(REACH_S * self.rate)
         first = p["at"] if p["start"] is None else p["start"]
-        if p["start"] is None and end >= p["at"] + p["sweep"] + reach and self._in_memory(p["at"] - reach, end):
+        if p["start"] is None and end >= p["at"] + max(p["sweep"], min(reach, len(p["volts"]))) + reach and self._in_memory(p["at"] - reach, end):
             p["start"] = first = self._exact(p, lambda a, n: self._read(a, n)[:, self._column("readback")], 0, end)[0]
-        count = min(p["sweeps"], max(0, (end - first) // p["sweep"]))
+        count, n = min(p["sweeps"], max(0, int((end - first) / p["sweep"]))), round(p["sweep"])
         c = [self._column("vm"), self._column("im")]
         out = []
         for k in range(count):
-            a = first + k * p["sweep"]
+            a = first + round(k * p["sweep"])
             if self._in_memory(a, end):
-                part = self._read(a, p["sweep"])[:, c] * self.per_bit[c]
+                part = self._read(a, n)[:, c] * self.per_bit[c]
                 out.append((np.arange(len(part)) / self.rate * 1000, part[:, 0], part[:, 1]))
         return {"settings": p["settings"], "command": p["command"], "sweeps": out, "of": p["sweeps"]}
 
@@ -750,9 +754,9 @@ class EphysEngine(StartsUp):
         """(sample at which the waveform really began, True), from the recorded command between begin and end; what the program knew if it
         cannot be seen there, and False."""
         reach = round(REACH_S * self.rate)
-        a = p["at"] - reach
+        a = max(begin, p["at"] - reach)
         n = min(len(p["volts"]) + 2 * reach, round(10 * self.rate), end - a)
-        if a < begin or n < 3 * reach:
+        if n < 2 * reach + min(reach, len(p["volts"])):
             return p["at"], False
         found = locate(p["volts"], read(a, n) * self._volts_per_bit(), reach)
         return (p["at"], False) if found is None else (a + found, True)
@@ -929,12 +933,14 @@ class EphysEngine(StartsUp):
         with self._changing:
             self._needs_amplifier()
             p = copy.deepcopy(self.cfg["protocol"])
-            volts = protocol_volts(self.cfg, self.rate)
+            hz = command_hz(self.cfg, self.rate)
+            volts, per = protocol_volts(self.cfg, hz), hz / self.rate
             sweeps = int(p["sweeps"]) * int(p["repeats"])
-            self._armed = {"settings": p, "command": copy.deepcopy(self.cfg["command"]), "volts": volts, "sweeps": sweeps,
-                           "sweep": (len(volts) - 1) // sweeps}
+            # volts and sweep: in samples of the inputs, sweep not always a whole number of them
+            self._armed = {"settings": p, "command": copy.deepcopy(self.cfg["command"]), "volts": seen(volts, per), "sweeps": sweeps,
+                           "sweep": (len(volts) - 1) // sweeps / per, "step_us": 1e6 / hz}
             wait = float(p["start_after_s"]) if p["start"] == "recording" else None
-            self._ask("protocol", volts, f"{p['shape']}, {sweeps} sweeps", wait, pulses(p, self.rate))
+            self._ask("protocol", volts, f"{p['shape']}, {sweeps} sweeps", wait, [(a / per, b / per, v) for a, b, v in pulses(p, hz)], hz)
             self._msg(f"Protocol {'started' if wait is None else 'starts with the next recording'}: {p['shape']}, {sweeps} sweeps.")
 
     def stop_protocol(self) -> None:
@@ -1294,5 +1300,6 @@ class EphysEngine(StartsUp):
             except (OSError, ValueError, StopIteration):
                 pass
             out.append({"at_sample": int(at - f["first"]), "found_in_the_recorded_command": exact, "samples": p["samples"],
-                        "sweeps": p["sweeps"], "samples_per_sweep": p["sweep"], "protocol": p["settings"], "command": p["command"]})
+                        "sweeps": p["sweeps"], "samples_per_sweep": int(p["sweep"]) if p["sweep"] == int(p["sweep"]) else p["sweep"],
+                        "step_us": p["step_us"], "protocol": p["settings"], "command": p["command"]})
         return out

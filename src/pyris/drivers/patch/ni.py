@@ -2,7 +2,8 @@
 
   analog inputs   continuous, on the clock of the board. If the program does not fetch the samples in time, the driver reports an error
                   instead of leaving some out
-  command         one analog output. Waveforms run on the sample clock of the inputs, so both stay together to the sample
+  command         one analog output. Waveforms run on the sample clock of the inputs, so both stay together to the sample. Shorter steps come from
+                  the clock of the outputs, which the board makes from the same oscillator: the two do not drift apart
   pulses          one counter each, prepared beforehand and started by software
   start trigger   one digital line
 
@@ -12,6 +13,7 @@ Not yet run on a board. CHECK there:
   - a prepared output starts again after stop() without being written anew
   - the output keeps the last value of a waveform when its task is closed, and stays there while the next waveform is prepared (committed)
   - how long the start of prepared pulses and of a prepared waveform takes: "Start of the output" in the panel Closed loop
+  - with steps of 10 us for the command: a long protocol ends at the same sample of the recorded command as it should (no drift)
 """
 
 from __future__ import annotations
@@ -21,7 +23,11 @@ import numpy as np
 from ...engine.device import Wire
 from ...engine.ephys import amplifier
 from ...engine.ephys.device import PatchBoard, missing
-from ..ni_outputs import NiOutputs, all_of
+from ...engine.stim.precision import BoardLimits
+from ..ni_outputs import NiOutputs, all_of, ask
+
+
+INSIDE = {"PCI": True, "PCIE": True, "PXI": True, "PXIE": True, "USB": False, "COMPACT_DAQ": False, "TCPIP": False}  # BusType of nidaqmx
 
 
 class NiPatch(NiOutputs, PatchBoard):
@@ -39,6 +45,7 @@ class NiPatch(NiOutputs, PatchBoard):
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
         self._ai = self._ao = self._next = None  # _next: the waveform that _ao is prepared for
+        self._limits: BoardLimits | None = None
 
     def open(self) -> str:
         if gaps := missing(self.cfg):
@@ -46,9 +53,12 @@ class NiPatch(NiOutputs, PatchBoard):
         import nidaqmx
         import nidaqmx.system
         dev = self.dev = str(self.cfg["patch"]["device"])
-        product = nidaqmx.system.Device(dev).product_type
+        device = nidaqmx.system.Device(dev)
+        product = device.product_type
         self.check_identity(product)
         self._ni = nidaqmx
+        self._limits = BoardLimits(f"NI {product}", analog_hz=float(ask(lambda: device.ao_max_rate, 0.0)),
+                                   analog_lines=ask(lambda: len(device.ao_physical_chans), 0), inside=INSIDE.get(ask(lambda: device.bus_type.name, "")))
         self.hold(0.0)
         if self.cfg["patch"]["start_line"]:
             self._line = nidaqmx.Task()
@@ -107,12 +117,18 @@ class NiPatch(NiOutputs, PatchBoard):
         with self._command_task() as task:
             task.write(float(volts), auto_start=True)
 
-    def _waveform(self, volts: np.ndarray, again: bool, go) -> None:
+    def limits(self) -> BoardLimits | None:
+        return self._limits
+
+    def _waveform(self, volts: np.ndarray, hz: float, again: bool, go) -> None:
         from nidaqmx.constants import AcquisitionType
         self._ao = task = self._command_task()
         try:
-            task.timing.cfg_samp_clk_timing(self.rate, source=f"/{self.dev}/ai/SampleClock", samps_per_chan=len(volts),
+            clock = {"source": f"/{self.dev}/ai/SampleClock"} if hz == self.rate else {}  # otherwise that of the outputs
+            task.timing.cfg_samp_clk_timing(hz, **clock, samps_per_chan=len(volts),
                                             sample_mode=AcquisitionType.CONTINUOUS if again else AcquisitionType.FINITE)
+            if not clock and abs((real := float(task.timing.samp_clk_rate)) - hz) > 1e-6 * hz:
+                raise RuntimeError(f"The board cannot give the command in steps of {1e6 / hz:g} \u00b5s, only of {1e6 / real:.4g} \u00b5s.")
             task.write(np.asarray(volts, dtype=float), auto_start=False)
             go(task)
         except Exception:
@@ -120,17 +136,17 @@ class NiPatch(NiOutputs, PatchBoard):
             task.close()
             raise
 
-    def prepare(self, volts: np.ndarray) -> None:
+    def prepare(self, volts: np.ndarray, hz: float) -> None:
         from nidaqmx.constants import TaskMode
-        self._waveform(volts, False, lambda task: task.control(TaskMode.TASK_COMMIT))
+        self._waveform(volts, hz, False, lambda task: task.control(TaskMode.TASK_COMMIT))
         self._next = volts
 
-    def play(self, volts: np.ndarray, again: bool = False) -> int:
+    def play(self, volts: np.ndarray, hz: float, again: bool = False) -> int:
         if self._next is volts and not again:
             self._next = None  # once: afterwards it is prepared anew
             self._ao.start()
         else:
-            self._waveform(volts, again, lambda task: task.start())
+            self._waveform(volts, hz, again, lambda task: task.start())
         return self.now()
 
     # ------------------------------------------------------------------ end

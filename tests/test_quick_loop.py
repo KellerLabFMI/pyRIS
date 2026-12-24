@@ -218,17 +218,17 @@ def test_the_outputs_of_an_ni_board_have_only_to_be_started(ni):  # noqa: F811
     b.fire("Opto")
     assert pulses.calls[-2:] == [("stop",), ("start",)]
     wave, made = np.linspace(0, 1, 50), len(FakeTask.made)
-    b.prepare(wave)
+    b.prepare(wave, b.rate)
     task = FakeTask.made[-1]
     assert len(FakeTask.made) == made + 1 and task.calls[-1] == ("control", "TASK_COMMIT") and ("start",) not in task.calls
-    assert b.play(wave) == 1234 and task.calls[-1] == ("start",) and len(FakeTask.made) == made + 1
-    b.play(wave)  # not prepared again yet: as before
+    assert b.play(wave, b.rate) == 1234 and task.calls[-1] == ("start",) and len(FakeTask.made) == made + 1
+    b.play(wave, b.rate)  # not prepared again yet: as before
     assert len(FakeTask.made) == made + 2 and task.closed
-    b.prepare(wave)
-    b.play(np.zeros(20))  # something else
+    b.prepare(wave, b.rate)
+    b.play(np.zeros(20), b.rate)  # something else
     assert FakeTask.made[-2].closed and len(FakeTask.made[-1].calls) and next(
         c for c in FakeTask.made[-1].calls if c[0] == "clock")[2]["samps_per_chan"] == 20
-    b.prepare(wave)
+    b.prepare(wave, b.rate)
     b.hold(0.1)
     assert FakeTask.made[-2].closed and FakeTask.made[-1].calls[-1] == ("write", 0.1, True)
     b.close()
@@ -239,7 +239,7 @@ def test_the_command_is_prepared_whenever_no_waveform_runs(core):
     r = {**rule(), "output": COMMAND, "amplitude": 50.0, "detector": EPHYS["event_detectors"][0]["name"], "recording_only": False}
     c = core({}, EPHYS, closed_loop={"on": True, "rules": [r]})
     ready = []
-    c.device.prepare = lambda volts: ready.append((c.pos, volts))
+    c.device.prepare = lambda volts, hz: ready.append((c.pos, volts))
     c.listen()
     for _ in range(20):
         c.step()
@@ -252,7 +252,7 @@ def test_the_command_is_prepared_whenever_no_waveform_runs(core):
     for _ in range(20):
         c.step()
     assert len(ready) == 3
-    c.device.prepare = lambda volts: 1 / 0
+    c.device.prepare = lambda volts, hz: 1 / 0
     c.hold()
     for _ in range(20):
         c.step()

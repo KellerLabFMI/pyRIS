@@ -17,6 +17,14 @@ def all_of(*steps) -> None:
         raise RuntimeError("; ".join(problems))
 
 
+def ask(what, otherwise):
+    """A property of a board, or this if the package has none for a board that cannot do it."""
+    try:
+        return what()
+    except Exception:
+        return otherwise
+
+
 class NiOutputs(Outputs):
     """For a class with cfg. Its open() sets _ni (the package) and dev (name of the board), and _line if there is a start trigger to give."""
 

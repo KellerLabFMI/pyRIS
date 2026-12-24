@@ -44,6 +44,7 @@ class BoardLimits:
     analog_hz: float = 0.0
     digital_lines: int = 0
     analog_lines: int = 0
+    inside: bool | None = None  # in a slot of the computer, and not at a cable (USB, network). None: not known
 
 
 def in_words(us: float) -> str:
