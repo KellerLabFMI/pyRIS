@@ -272,7 +272,7 @@ class BaseWindow(QtWidgets.QMainWindow):
             lay.addWidget(b)
         self.state_label = theme.label("")  # short notes that are not problems
         lay.addWidget(self.state_label, 1)
-        self.show_boxes = {}
+        self.save_boxes = {}
         self.show_row = QtWidgets.QHBoxLayout()
         self.show_row.setSpacing(SIZE["padding"])
         lay.addLayout(self.show_row)

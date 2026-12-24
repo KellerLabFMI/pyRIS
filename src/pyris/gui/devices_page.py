@@ -270,10 +270,11 @@ class DevicesPage(QtWidgets.QWidget):
             c = self.cards.get(f"cam{i}")
             if c is None:
                 continue
-            busy = e.job is not None and i in e.job.get("cams", [])
+            shown = e.job is not None and i in e.job.get("shown", [])  # during a recording that does not save it
+            busy = shown or e.job is not None and i in e.job.get("cams", [])
             if info:
                 c.set("active" if busy else "ok", {"live": "Live", "record": "Recording", "calibration": "Calibrating"}
-                      .get(e.job["kind"], "Busy") if busy else "Connected",
+                      .get("live" if shown else e.job["kind"], "Busy") if busy else "Connected",
                       f"{info.get('model', '')}, external trigger from {self.cfg['board']['camera_trigger_lines'][i]}"
                       if i < len(self.cfg['board']['camera_trigger_lines']) else info.get("model", ""))
             elif e.state == "starting":

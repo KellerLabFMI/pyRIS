@@ -53,6 +53,28 @@ def test_files_follow_without_a_gap(tmp_path, n_out):
         assert frames == [list(range(10)), list(range(10)), list(range(5))]
 
 
+@pytest.mark.parametrize("saved", [0, 1])
+def test_a_channel_that_is_not_saved_leaves_no_gap(tmp_path, saved):
+    """Two channels on one camera, one of them only shown: its frames are not written, and are not taken for lost ones."""
+    r, sent, _ = _recorder(tmp_path, 10)
+    for i in (1, 2):
+        r.add_part(_part(tmp_path, i))
+    for c in range(50):
+        lost = c > 41  # one frame, in the last file
+        r.put(0 if c % 2 == saved else None, _frame(c) if c % 2 == saved else None,
+              {"frame": c // 2, "counter": c + 1 + lost, "arrival": c * 0.01, "status": "ok"})
+    r.close()
+    done = [d for kind, d in sent if kind == "part_done"]
+    assert r.error is None and r.written == [25]
+    assert [d["written_per_channel"] for d in done] == [[10], [10], [5]]
+    assert [d["lost"] for d in done] == [0, 0, 1]
+    values = []
+    for i in range(3):
+        w = WidReader(tmp_path / f"p{i}_c0.wid")
+        values += [int(w.frame(j)[2, 2]) for j in range(len(w))]
+    assert values == list(range(saved, 50, 2))
+
+
 def test_losses_belong_to_their_file(tmp_path):
     r, sent, _ = _recorder(tmp_path, 10)
     for i in (1, 2):

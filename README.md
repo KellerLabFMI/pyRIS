@@ -230,9 +230,12 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
 
 - **Acquire**: settings panels on the left (Imaging timing, Channels, Recording region, Recording), all in
   view on a 1080p screen; a text that ends in "…" is shown in full when the mouse rests on it;
-  Record, Live, Stop and Snapshot; a checkbox per channel to show or hide it (display only); the
+  Record, Live, Stop and Snapshot; a tick per channel that decides whether a recording saves it; the
   images; and a strip with the mean intensity of each channel over the last minute (display only,
-  from the preview frames). Snapshot saves the frames on screen as 16-bit PNG in
+  from the preview frames). A channel without its tick stays on screen, with "Not saving" in grey above its image, and
+  gets no file. It shows only what its camera gives now; without live view or recording its image, histogram and trace are
+  empty. Its camera and LED run as before, so the frame rate stays the same; for more speed choose a single channel under
+  Channels. The ticks cannot be changed during a recording, and all are set again when the program starts. Snapshot saves the frames on screen as 16-bit PNG in
   `<save folder>/snapshots`.
 - **Session**: mouse ID (required, checked), experimenter (remembered list), project, experiment,
   awake or anesthetized, notes. Saved with every recording under `session` in its `_acq.json` (the

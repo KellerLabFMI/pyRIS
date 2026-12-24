@@ -618,9 +618,10 @@ class MainWindow(BaseWindow):
         self.thumb.set_roi(roi.as_list(), (self.engine.sensor.width, self.engine.sensor.height))
         n = int(round(self.duration.value() * sched.fps))
         frame_b = (roi.width // b) * (roi.height // b) * 2 + 4
-        ncam = len(sched.cameras)
+        saved = [e for e in self._by_slot.values() if e["suffix"] not in self.engine.unsaved]
+        ncam = len(saved)
         self._loads = {}  # camera: (bytes of the recording, bytes per second)
-        for e in self._by_slot.values():
+        for e in saved:
             size, rate = self._loads.get(e["camera"], (0, 0))
             self._loads[e["camera"]] = (size + frame_b * n, rate + frame_b * sched.fps)
         self._disk_t = 0.0
@@ -653,21 +654,23 @@ class MainWindow(BaseWindow):
             return
         by_slot = {e["slot"]: e for e in chans if e.get("slot") is not None}
         self._slot_names = {i: e["suffix"] for i, e in by_slot.items()}
-        # channel checkboxes in the toolbar (display only: hiding a channel does not stop its recording)
+        # ticks in the toolbar: which channels a recording saves
         names = [(i, by_slot[i]["suffix"]) for i in sorted(by_slot)]
         if names != getattr(self, "_show_names", None):
             self._show_names = names
-            for cb in self.show_boxes.values():
+            for cb in self.save_boxes.values():
                 cb.hide()
                 cb.deleteLater()
-            self.show_boxes = {}
+            self.save_boxes = {}
+            self.engine.unsaved = set()
             for i, suffix in names:
-                cb = QtWidgets.QCheckBox(suffix)
-                cb.setChecked(True)
-                cb.setToolTip("Show this channel (display only, the recording keeps every channel)")
-                cb.toggled.connect(lambda _on: self._apply_show())
+                cb = QtWidgets.QCheckBox(f"Record {suffix}")
+                cb.setChecked(True)  # at every start and for other channels, so that none is missed by accident
+                cb.setToolTip("Save this channel when you record. Without the tick it is shown but gets no file. "
+                              "It cannot be changed during a recording.")
+                cb.toggled.connect(self._saving_changed)
                 self.show_row.addWidget(cb)
-                self.show_boxes[i] = cb
+                self.save_boxes[i] = cb
         for i, p in enumerate(self.panels):
             e = by_slot.get(i)
             if e is not None:
@@ -680,15 +683,44 @@ class MainWindow(BaseWindow):
         self._by_slot = by_slot
         self._apply_show()
 
+    def _saving_changed(self, *_):
+        """Which channels the next recording saves."""
+        self.engine.unsaved = {self._slot_names[i] for i in self._unsaved_slots()}
+        self._update_timing()  # size and data rate, and what stands above the images
+        self._clear_unsaved()
+
+    def _unsaved_slots(self) -> list[int]:
+        return [i for i, cb in self.save_boxes.items() if not cb.isChecked()]
+
+    def _clear_unsaved(self):
+        """A channel that is not saved shows what comes from its camera now, never an older image or trace."""
+        if self.engine.state in ("live", "calibrating") or self.engine.state == "recording" and self.live_rec.isChecked():
+            return
+        for i in self._unsaved_slots():
+            if self._last_frames.pop(i, None) is not None:
+                self.panels[i].clear_frame()
+                self._trace.pop(i, None)
+                self._draw_traces()
+
+    def mark_of(self, i: int) -> str | None:
+        """What stands above the image of a channel: that it is not saved. None: every channel is saved."""
+        off = self._unsaved_slots()
+        return f"Not saving: {self._slot_names[i]}" if i in off else "" if off else None
+
+    def _main_panel(self) -> ImagePanel:
+        """The first image that is recorded."""
+        off = self._unsaved_slots()
+        on = [p for i, p in enumerate(self.panels) if not p.isHidden()]
+        return next((p for p in on if self.panels.index(p) not in off), on[0] if on else self.panels[0])
+
     def _apply_show(self):
         by_slot = getattr(self, "_by_slot", {})
         for i, p in enumerate(self.panels):
-            cb = self.show_boxes.get(i)
-            p.setVisible((i in by_slot or not by_slot) and (cb is None or cb.isChecked()))
-        self.thumb.feed_from(next((p for p in self.panels if not p.isHidden()), self.panels[0]), self.panels)
+            p.setVisible(i in by_slot or not by_slot)
+            p.set_mark(self.mark_of(i))
+        self.thumb.feed_from(self._main_panel(), self.panels)
         for i, c in list(self._trace_curves.items()):
-            cb = self.show_boxes.get(i)
-            c.setVisible(i in by_slot and (cb is None or cb.isChecked()))
+            c.setVisible(i in by_slot)
 
     def _draw_diagram(self, sched):
         self.diag.clear()
@@ -736,7 +768,7 @@ class MainWindow(BaseWindow):
     # ------------------------------------------------------------------ ROI and targets
     def _toggle_draw(self, on):
         if on:  # the region is the same for all cameras: draw it on an image that is shown
-            self._roi_panel = next((x for x in self.panels if not x.isHidden()), self.panels[self.ref])
+            self._roi_panel = self._main_panel()
         p = getattr(self, "_roi_panel", self.panels[self.ref])
         if on:
             roi = self.cfg["acquisition"].get("roi")
@@ -879,8 +911,7 @@ class MainWindow(BaseWindow):
             return
         frames = {}
         for i, frame in self._last_frames.items():
-            cb = self.show_boxes.get(i)
-            if cb is None or cb.isChecked():
+            if not self.panels[i].isHidden():
                 frames[self._slot_names.get(i, f"slot{i}")] = np.array(frame, dtype=np.uint16)  # the display's copy
         try:
             saved = self.engine.save_snapshot(frames, self.folder.text() or self.cfg["save_folder"])
@@ -933,6 +964,7 @@ class MainWindow(BaseWindow):
                     d.append((now - self._trace_t0, float(frame[::8, ::8].mean())))
                     while d and d[-1][0] - d[0][0] > TRACE_WINDOW_S:
                         d.popleft()
+        self._clear_unsaved()
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self._draw_traces()
@@ -943,6 +975,8 @@ class MainWindow(BaseWindow):
             self.calib.run.setEnabled(not busy)
         for w in (self.mode, self.binning, self.draw_btn, self.duration, self.online, self.codec):
             w.setEnabled(state in ("idle", "live"))
+        for cb in self.save_boxes.values():
+            cb.setEnabled(state != "recording")
         if self._record_pending and state == "idle":
             self._record_pending = False
             QtCore.QTimer.singleShot(300, lambda: self._record(asked=self._record_asked))
@@ -1029,8 +1063,7 @@ class MainWindow(BaseWindow):
             else:
                 c.setData([], [])
         for i, c in self._trace_curves.items():
-            cb = self.show_boxes.get(i)
-            c.setVisible(i in by_slot and (cb is None or cb.isChecked()))
+            c.setVisible(i in by_slot)
 
     def _update_header(self, state):
         # the state in words (guidelines 4.3): the user can always see whether data is being saved
