@@ -130,7 +130,7 @@ With a fluorescent slide it finds which galvo volts belong to which camera pixel
 | Signal | What it does | Setting |
 |---|---|---|
 | Acquisition active | high while a recording acquires, low once it is complete or stopped | `board.acquisition_active_line` |
-| pyRIS start trigger out | for the auxiliary computer: high during a recording, with a 10 ms drop before each new file | `board.recording_trigger_line` (port0/line6) |
+| pyRIS start trigger out | for the auxiliary computer: high during a recording, with a 10 ms drop before each new file | `board.recording_trigger_line` (in the `rig.yaml` of the setup; port0/line6 if it says nothing) |
 
 ## Adapting to a rig
 

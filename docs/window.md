@@ -69,7 +69,7 @@ All of this is display only and never changes the files.
 
 ## Which channels are saved
 
-Each channel has a tick above its image. Only ticked channels are saved.
+Each channel has a tick at the top right, such as "Record ch525". Only ticked channels are saved.
 
 - A channel without its tick stays on screen, with "Not saving" in grey above its image, and gets no file.
 - It shows only what its camera or PMT gives now. Without live view or recording, its image, histogram and trace are empty.
