@@ -28,11 +28,12 @@ ENGINES = {
     "vrcontrol": ("pyris.engine.vrcontrol.engine:VRControlEngine", "pyris.gui.vrcontrol.window:VRControlWindow"),
     "ephys": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # patch clamp
     "electrodes": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # EEG, LFP: the same, with headstages
+    "vr": ("pyris.engine.vr.engine:VREngine", "pyris.gui.vr.window:VRWindow"),
     "fiber": ("pyris.engine.fiber.engine:FiberEngine", "pyris.gui.fiber.window:FiberWindow"),
     "photometry": ("pyris.engine.photometry.engine:PhotometryEngine", "pyris.gui.photometry.window:PhotometryWindow"),
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
-                "vrcontrol": "VR controller", "photometry": "fibre photometry with a detector",
+                "vrcontrol": "VR controller", "vr": "virtual reality", "photometry": "fibre photometry with a detector",
                 "ephys": "patch clamp", "electrodes": "EEG, LFP and other electrodes",
                 "fiber": "fibre photometry"}
 
@@ -46,6 +47,7 @@ class Rig:
     computers: tuple
     ready: bool  # False: its wiring is not entered yet, so it only runs with simulated devices
     auxrec: tuple = ()  # the auxiliary recorders that belong to it, (setup, imaging | aux): engine/streams.py
+    vr: tuple = ()  # and the virtual reality and VR controller, the same way
     made: bool = False  # in the start window, where it can be changed (engine/newrig.py)
     missing: str = ""  # its private settings are not on this computer: what to do about it. Then no hardware either
 
@@ -68,7 +70,7 @@ def read(path: Path) -> Rig:
     made = bool(data.get("made_in_pyris"))
     return Rig(id=path.parent.name, path=path, title=data.get("title", ""), engine=engine,
                computers=tuple(str(c).lower() for c in data.get("computers") or ()), made=made,
-               auxrec=tuple((whole.get("auxrec") or {}).items()),
+               auxrec=tuple((whole.get("auxrec") or {}).items()), vr=tuple((whole.get("vr") or {}).items()),
                ready=bool(data.get("ready")) and not (made and _incomplete(path)), missing=private_missing(path))
 
 
@@ -133,6 +135,9 @@ def unit_problems(cfgs: dict) -> list[str]:
     from .engine.config import installed_cameras
     if any("analog_out" in cfg["hardware"] for cfg in cfgs.values()):
         from .engine.vrcontrol.settings import shared_by_units
+        return shared_by_units(cfgs)
+    if any("vr_screen" in cfg["hardware"] for cfg in cfgs.values()):
+        from .engine.vr.settings import shared_by_units
         return shared_by_units(cfgs)
     out, cameras, boards = [], {}, {}
     for name, cfg in cfgs.items():

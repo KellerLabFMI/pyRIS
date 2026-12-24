@@ -25,11 +25,12 @@ from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
 from ..stim_page import StimPage
+from ..vr.page import VRPlace
 from .channels_page import ChannelsPage
 
-PAGES = ("Acquire", "ePhys", "Record", "Stim", "Channels", "Log", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "channels", "log", "gear")
-OF_PROGRAM = ("Acquire", "ePhys")  # not there when the window is itself a page of an imaging program
+PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Channels", "Log", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "channels", "log", "gear")
+OF_PROGRAM = ("Acquire", "ePhys", "VR")  # not there when the window is itself a page of an imaging program
 
 
 RATE = ("analog_in", "sample_rate_hz")
@@ -125,7 +126,8 @@ class AuxRecWindow(BaseWindow):
         for changed in (self.settings.nav.currentRowChanged, self.page_list.opened):
             changed.connect(self.rate_tip.work_out)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
-        for w in (*before, page, self.stim, ChannelsPage(engine, self._channels_changed), self.log, self.settings):
+        self.vr = VRPlace(self) if host is None else None
+        for w in (*before, page, self.stim, *([self.vr] if self.vr else []), ChannelsPage(engine, self._channels_changed), self.log, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())

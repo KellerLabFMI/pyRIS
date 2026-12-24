@@ -165,3 +165,6 @@ stim_lines:  # lines of the auxiliary computer in the LabVIEW settings (GK_RIG01
 
 # The auxiliary recorder that records along, and on which computer its board is (imaging or aux). Settings, Computers
 auxrec: {rig1-wf-2cx: aux}
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig1-wf-2c-vrcontrol: aux}

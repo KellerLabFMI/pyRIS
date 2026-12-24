@@ -1,6 +1,7 @@
-# Auxiliary recorder and VR controller
+# Auxiliary recorder, VR controller and virtual reality
 
-Two programs that run beside the imaging, usually on the same auxiliary computer. Neither has run with a real board or sensor yet.
+Three programs that run beside the imaging, on the auxiliary computer or, for the virtual reality, on one of its own. None has run with a real
+board, sensor or projector yet.
 
 ## Auxiliary recorder
 
@@ -42,6 +43,23 @@ run on the same computer or on another one.
   - Above 2,000 Hz the Record page draws the lowest and the highest value of each millisecond. The file has every sample.
 
 - **Stimulation:** the page *Stimulation* gives the pulses for ECT, TMS, opto and so on, started by the start trigger: see [Stimulation](stimulation.md).
+
+## The page VR controller
+
+The virtual reality and the VR controller, which are described below, are also a page of the auxiliary recorder and of the imaging programs, directly below
+*Stimulation*. It can be opened on the computer that has the projector or displays, or the board of the controller.
+
+- **Screen of the mouse** is the list at the top: *Dome: projector and mirror* (rig4-vr) or *Two flat displays in a V*, setups A to D (rig1-wf-1c-4x-vr). A change
+  asks first if a stimulus is on the screen.
+- **Display for the mouse** has the stimuli, what the mouse sees, the choice of the projector, and the buttons to rotate and flip.
+- **Ball and signals** is the VR controller that goes with this screen.
+- **Which setups belong to a setup** is in its `rig.yaml`, or chosen in *Settings, Computers*: `vr: {rig4-vr: aux, rig4-vrcontrol: aux}`. With real devices only these
+  open, and only when they are checked (`ready: true`). With simulated devices every screen can be tried.
+- **Recordings come first:** each picture is drawn in a process of its own. Nothing is opened or changed on this page while something is recorded; it follows when
+  the recording has ended. A stimulus can be started and stopped at any time.
+- On rig1-wf-1c-4x the four setups have this page together. It opens with the tab of the setup from which it was opened.
+
+Do not start the same virtual reality as a program of its own at the same time.
 
 ## VR controller
 
@@ -95,3 +113,59 @@ speed the sensor is right at least: a report of the mouse holds no more than 127
 
   The same goes for `pyris_rotation_deg_per_V`. Both are empty without a calibration. The recorded signal counts sudden values of the mouse half, as in
   LabVIEW, so it can show a little less than the ball moved at the very start of a run.
+
+## Virtual reality
+
+It draws the picture for the projector, which a spherical mirror throws onto the toroidal screen. It takes the place of the Panda3D programs
+`infinite_tunnel.py`, `movgrating_VR.py` and `localGratings_VR.py`.
+
+    uv run pyris --rig rig4-vr --simulate
+
+![Virtual reality](screenshots/vr.png)
+
+- **Tunnel:** has no end. It moves with the visual flow signal of the VR controller.
+- **Gratings all around** and **grating patches:** one of the conditions in the table is shown at a time, with grey or the next grating
+  standing still in between. Each condition has a voltage on the marker outputs, so that the recording says what was shown.
+- **Own settings:** save them as a profile. That replaces the sections with initials in the settings files of the present programs.
+- **Ring on the projector:** place and size of the ring, changed on the projector at once.
+- **Late pictures** are counted in the footer. More than a few: see `margin_ms` on the Settings page.
+- **What the mouse sees:** a replica of the picture from the place of the mouse, straightened, and beside it a small copy of what goes to the projector.
+  Both also run while the picture is in full screen on the projector. They show what pyRIS computes, not what a camera would see: if the mirror or the
+  projector stands wrong, the replica does not show it.
+- **Projector:** choose the screen of the computer that the picture fills. *Rotate left*, *Rotate right*, *Flip horizontal* and *Flip vertical* change the
+  picture on the projector as it is at that moment, also while a stimulus is shown. What the mouse should see stays the same, so the replica of it
+  does not turn. With flat displays each display is turned by itself: left stays left.
+
+### Two flat displays instead of the toroidal screen
+
+rig1-wf-1c-4x has two flat displays in front of each mouse, which meet in a V. The four virtual realities open in one window, each drawn in a process of
+its own:
+
+    uv run pyris --rig rig1-wf-1c-4x-vr --simulate
+
+The displays are like two windows to the tunnel or the gratings: each pixel shows what the mouse would see in its direction. For that pyRIS has to know where
+the displays are, so measure at each setup, and enter on the page Stimulus:
+
+- width and height of the visible part of one display,
+- the angle between the two,
+- the distance from the eye straight ahead to the edge where they meet,
+- the height of the eye above the lower edge of the visible part,
+- the gap: what is not visible where they meet, both frames together.
+
+Nothing is shown on real displays before what the chosen stimulus needs is entered. The tunnel, the gratings all around and the patches are the same as on the
+toroidal screen, in the same units, and need all of it.
+
+Two more stimuli are there for flat displays. They take the place of `infinite_tunnels_main.py` and `movgratings_main.py` (VR_HAS), and are drawn evenly on
+the glass, not for the eye, so they do not need the angle, the distance and the height of the eye:
+
+- **Stripes on the displays:** upright, over the whole height. They move outwards when the mouse runs forward.
+- **Gratings on the displays:** one grating over both, in eight directions, with the voltages of the present program on the marker output.
+
+**The same in all four.** Gratings and patches have the same settings on all pages, and all setups show the same one at the same time, also one that is
+started later. Tick *Own gratings for each setup* on the overview to give each its own settings and order.
+
+**Slow running.** On rig1-wf-1c-4x small changes of the visual flow are dropped as noise, as in the present program. Tick *Slow running moves the picture
+too* on the page Stimulus to keep them until they have added up.
+
+**One board for the inputs of all four.** A board gives its inputs to one program only, so one process reads them and passes them on. If the board is
+unplugged, the stimuli that move stop with a message; pyRIS opens it again by itself, and *Show* goes on.

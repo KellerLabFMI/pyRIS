@@ -43,6 +43,12 @@ To do:
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now
 
+**Virtual reality (page VR controller)**
+
+- [ ] Which computer draws the eight displays, and which one has the boards of the four controllers? `vr` in `rig.yaml` says the imaging computer for both. That is
+      not confirmed; if it is another one, write `aux` there (or Settings, Computers), and the page is locked here
+- [ ] Can one computer record four cameras and draw eight displays at the same time? Record all four with the pictures on, and compare lost frames and late pictures
+
 **Stimulation (Stim page)**
 
 Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is

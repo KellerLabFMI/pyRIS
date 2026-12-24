@@ -6,6 +6,7 @@ of each one is:
 
     ephys: {rig4-ephys: aux}
     auxrec: {rig4-aux: aux}
+    vr: {rig4-vr: aux, rig4-vrcontrol: aux}
 
 The setup of an auxiliary recorder needs no such line about the images: it is found from the other side, in the rig files. If the private settings name the computers
 of a setup (`rig.computers`), these count and not the word imaging or aux. The window locks the page of a stream whose device is not here, and shows
@@ -27,19 +28,21 @@ class Stream:
     page: str
     engines: tuple
     words: str
+    missing_locks: bool = True  # a device that does not answer locks the page. False: the devices are opened with the page, which says so itself
 
 
 STREAMS = {
     "imaging": Stream("Acquire", ("widefield", "twophoton", "fiber"), "images"),
     "ephys": Stream("ePhys", ("ephys", "electrodes"), "electrophysiology"),
     "auxrec": Stream("Record", ("auxrec", "photometry"), "auxiliary inputs"),
+    "vr": Stream("VR", ("vr", "vrcontrol"), "virtual reality", False),
 }
 # engine -> (kind of device that takes the data, section with its name in NI MAX)
 DEVICE = {"widefield": ("camera", ""), "fiber": ("camera", ""), "twophoton": ("scanner", "scanner"), "auxrec": ("analog_in", "analog_in"),
           "photometry": ("analog_in", "analog_in"),
-          "ephys": ("patch", "patch"), "electrodes": ("electrodes", "")}
+          "ephys": ("patch", "patch"), "electrodes": ("electrodes", ""), "vr": ("vr_screen", ""), "vrcontrol": ("analog_out", "")}
 KIND_WORDS = {"camera": "a camera", "scanner": "a scanner", "analog_in": "a board with analog inputs", "patch": "a board for patch clamp",
-              "electrodes": "a board for electrodes"}
+              "electrodes": "a board for electrodes", "vr_screen": "a projector or displays for the mouse", "analog_out": "a board with analog outputs"}
 
 
 def this_computer() -> str:

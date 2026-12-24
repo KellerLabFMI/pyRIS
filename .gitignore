@@ -1,5 +1,6 @@
 .venv/
 data/
+!/tests/data/
 /logs/
 __pycache__/
 *.pyc

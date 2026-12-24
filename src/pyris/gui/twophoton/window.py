@@ -27,6 +27,7 @@ from ..live_view import NoView
 from ..playback_page import PlaybackPage
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
+from ..vr.page import VRPlace
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import CalibrationPart
@@ -43,8 +44,8 @@ from .settings import sections
 from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "ePhys", "Record", "Stim", "Playback", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "play", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Playback", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "play", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -257,7 +258,8 @@ class TwoPhotonWindow(BaseWindow):
                                      sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._stage_control,
                                      parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE)})
         self.auxrec = AuxRecPage(self)
-        for w in (self.ephys, self.auxrec, self.stim, self.playback, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
+        self.vr = VRPlace(self)
+        for w in (self.ephys, self.auxrec, self.stim, self.vr, self.playback, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())

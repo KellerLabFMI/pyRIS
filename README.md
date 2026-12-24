@@ -57,11 +57,13 @@ If something goes wrong, send the newest file in `logs/` along.
 | rig4-aux | auxiliary recorder beside rig4-2p | [list](rigs/rig4-aux/TODO.md) |
 | rig1-wf-2cx | auxiliary recorder beside rig1-wf-2c | [list](rigs/rig1-wf-2cx/TODO.md) |
 | rig4-vrcontrol | VR controller beside rig4-2p | [list](rigs/rig4-vrcontrol/TODO.md) |
+| rig4-vr | virtual reality on the toroidal screen of rig4-2p | [list](rigs/rig4-vr/TODO.md) |
 | rig2-2p-vrcontrol | VR controller beside rig2-2p | [list](rigs/rig2-2p-vrcontrol/TODO.md) |
 | rig2-wf-1c-vrcontrol | VR controller beside rig2-wf-1c | [list](rigs/rig2-wf-1c-vrcontrol/TODO.md) |
 | rig1-wf-2c-vrcontrol | VR controller beside rig1-wf-2c | [list](rigs/rig1-wf-2c-vrcontrol/TODO.md) |
 | rig1-wf-1c-4x-vrcontrol | four VR controllers, one for each setup of rig1-wf-1c-4x | [list](rigs/rig1-wf-1c-4x-vrcontrol/TODO.md) |
 | rig1-wf-optostim-vrcontrol | VR controller beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
+| rig1-wf-1c-4x-vr | virtual reality of the four setups of rig1-wf-1c-4x, two flat displays each | [list](rigs/rig1-wf-1c-4x-vr/TODO.md) |
 | rig4-ephys | patch clamp with closed loop beside rig4-2p | [list](rigs/rig4-ephys/TODO.md) |
 | rig2-eeg | EEG beside rig2-wf-1c | [list](rigs/rig2-eeg/TODO.md) |
 | xdaq-lfp | electrodes with an XDAQ, on any rig | [list](rigs/xdaq-lfp/TODO.md) |

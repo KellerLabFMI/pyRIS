@@ -1228,13 +1228,22 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
 
 ### Pages by device (engine/streams.py, engine/auxrec/host.py, gui/base_window.py)
 
-- **Which page is open** is asked per stream of data (`STREAMS`: imaging, ephys, auxrec). A stream is on this computer if the private settings name it
-  for the setup (`rig.computers`), otherwise if the program for this side (`HERE`) is the one entered in `ephys:` or `auxrec:` of the imaging setup.
+- **Which page is open** is asked per stream of data (`STREAMS`: imaging, ephys, auxrec, vr). A stream is on this computer if the private settings name it
+  for the setup (`rig.computers`), otherwise if the program for this side (`HERE`) is the one entered in `ephys:`, `auxrec:` or `vr:` of the setup.
   Simulated devices ignore the names.
 - **A device that did not answer** (`not_found` of the engine) locks its page too, until it answers or the user opens the page without it. A failure
   after that locks nothing: a running recording keeps its page.
 - **A recorder in the imaging program** has its own engine, settings file and threads; it takes the stack ID straight from the imaging engine.
   The page is built when it is first opened.
+
+### The page VR controller (engine/vr/host.py, gui/vr/page.py)
+
+- **It holds the windows of the separate programs** (`VRWindow`, `VRControlWindow`, `UnitsWindow` of either), without their top bars. They are `guests` of the window
+  around them: started, asked and closed with it. Their engines draw and give signals in processes of their own.
+- **The list** has every setup with `engine: vr`; the controller is the one of this setup, or the one that a rig file names beside that screen.
+- **Made at the first look, never during a recording:** making the four setups takes about 2 s in the thread that calls `engine.poll()`.
+- **A device that does not answer does not lock it** (`Stream.missing_locks`): its devices are opened with the page, and the projector is chosen there.
+- **Several setups in one window** (rig1-wf-1c-4x) have one page, which goes to the setup that is looked at (`VRPlace.share`), because the four displays are drawn once.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 
@@ -1452,3 +1461,45 @@ the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
 - **Driver** (`drivers/manipulator/sm5.py`): from the maker's description of the interface V1.8. The messages are compared in a test with those that
   LandNSM5 (Michael Graupner) and holypipette (Romain Brette) send to real boxes.
 - Not run with a real box.
+
+## Virtual reality (engine/vr/, gui/vr/, drivers/vr_screen/, vr_position/, vr_marker/)
+
+In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, gratings all around, round patches.
+
+- **One shader** (`scene.frag`): for each pixel the place on the ring, the direction seen by the animal, and the grey value there. The old
+  programs drew 12 views of 256 x 256 pixels, put them on a 3D model of the ring and looked at that with a 13th camera.
+- **Mapping as before**, so that stimuli look the same. There is no model of the mirror in the old programs either: the ring has 12 tiles of
+  30°, each a flat view of 30° x 70°, bottom at the inner edge. Inner and outer radius are 0.245 and 0.98 of half the picture's height.
+  The edges of the tiles show as slight waves in horizontal lines. `tests/data/vr_present_programs.npz` has pictures of the old programs, and
+  a test compares the shader with them.
+- **Different on purpose**: the tunnel has no end, where the old one had a grey opening behind the animal that came back every 320 units.
+  A slow change of the voltage adds up, where the old program dropped changes below 0.05 V per picture. Stripes finer than a pixel fade to their
+  mean. Not taken over because no settings use them: standing gratings mixed in at random, and grey mixed with standing gratings between two.
+- **Units**: as in the old programs. Tunnel 12 wide, 12 high, eye at 4. Gratings on a cylinder of radius 20 over 270°, open behind the
+  animal. The old speed in radians per second is now a frequency (14 rad/s are 2.23 Hz). In `patches` the radius is the old `diskScale`.
+- **Own process for drawing** (`display.py`): wait until `margin_ms` before the projector takes the next picture, read the position, draw,
+  show, set the marker outputs. It returns from showing only when the picture was taken, so none wait in a queue. At the start 40 pictures
+  are timed; if they do not come at the projector's rate, the projector is not used and the program says why.
+- **Late pictures** are counted, shown in the footer and told in the log.
+- **Replica** (`replica.py`): a process of its own with low priority draws what the animal sees (`view: 1` of the shader, the inverse of the mapping) and the
+  small copy of the projector's picture. The process that draws for the animal only writes the numbers of the shader into shared memory with each
+  picture, without a lock; it never reads a picture back. The replica starts at the first look and rests while no page shows it.
+- **Turned and flipped** (`screen.rotate_deg`, `screen.mirrored`): the shader turns the place of each pixel, about the middle of the ring or of each flat
+  display. The page changes the screen of the computer only while nothing is shown, and refuses the one on which its own window is.
+- **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
+- **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
+- Not run with a real projector or board: `rigs/rig4-vr/TODO.md`. Not there yet: patches on the walls, sparse noise, other tunnels.
+- **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x-vr`): the shader takes the place of each pixel in
+  cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
+  together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.
+- **Drawn on the glass**: `stripes` and `screen_gratings`, for flat displays only, take the place of the two stimuli of the lab's program for
+  rig1-wf-1c-4x (VR_HAS, revision 608). That code has no licence, so nothing of it was copied: its pictures were measured (4 stripes over a display, 0.754 cm
+  outwards for one volt; gratings 3.73 Hz, 0° is down, 90° left) and `tests/test_vr_flat.py` compares the shader with these numbers. Only the places that a
+  stimulus needs have to be entered (`measures_for`).
+- **Defaults of rig1-wf-1c-4x as in the present program** (decided 2026-12-24): changes below the noise are dropped (`position.keep_small_changes: false`),
+  and gratings are the same in all four. For that the window gives every process the same seed and start time; the sequence then depends on the clock only,
+  so that none has to wait for another one, and one that is started later joins. The settings are mirrored between the pages. While some still show
+  the settings from before a change, Show is refused. `own_gratings` switches all of this off.
+- **Several on one computer**: `gui/vr/units_window.py`. Two with the same screen, input or marker output are refused. A board gives its inputs to one task
+  only, so one process of its own reads the inputs of all (`engine/vr/inputs.py`) about every ms and passes the newest voltage on through shared memory. A
+  value older than 0.3 s is an error, never shown as rest. The process is started again if it ends.

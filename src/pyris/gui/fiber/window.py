@@ -27,8 +27,8 @@ from .scan_page import ScanPage
 from .traces_page import TracesPage
 
 UNITS = (("ms", 1e-3), ("s", 1.0), ("min", 60.0))
-PAGES = ("Acquire", "Traces", "ePhys", "Record", "Stim", "Playback", "Fiber scan", "Optics", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "pulse", "ephys", "time-series", "lightning", "play", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "Traces", "ePhys", "Record", "Stim", "VR", "Playback", "Fiber scan", "Optics", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "pulse", "ephys", "time-series", "lightning", "virtual-reality", "play", "crosshair", "prism", "clipboard", "plug", "gear")
 
 
 class DurationField(QtWidgets.QWidget):

@@ -68,6 +68,12 @@ def free_memory_between_events():
     return GarbageCollector()
 
 
+def ask_to_stop(window) -> bool:
+    """False: what this window is doing has to go on, so nothing is closed."""
+    question = window.running_words()
+    return not question or QtWidgets.QMessageBox.question(window, *question) == QtWidgets.QMessageBox.StandardButton.Yes
+
+
 class BaseWindow(QtWidgets.QMainWindow):
     """One engine. A subclass has PAGES (their usual order; what they are called on the screen: page_list.py), PAGE_ICONS and LIVE_TIP,
     builds its pages in __init__ (self.pages, in the order of PAGES; self.left for the panels of _group), and ends with _start(). It
@@ -190,6 +196,8 @@ class BaseWindow(QtWidgets.QMainWindow):
     def _engines(self, page: str) -> list:
         """That take the data of this page."""
         s = next(s for s in STREAMS.values() if s.page == page)
+        if not s.missing_locks:
+            return []
         return [w.engine for w in self.windows if w.cfg.get("rig", {}).get("engine", "widefield") in s.engines]
 
     def _not_found(self, page: str) -> str:
@@ -594,8 +602,13 @@ class BaseWindow(QtWidgets.QMainWindow):
             if QtWidgets.QMessageBox.question(self, "Recording", "A recording is running. Stop it and quit?") != \
                     QtWidgets.QMessageBox.StandardButton.Yes:
                 return False
+        if not recording_asked and not all(ask_to_stop(w) for w in self.windows):
+            return False
         self._may_close = not self.cfg.get("_profile") or self._keep_changes()
         return self._may_close
+
+    def running_words(self) -> tuple[str, str] | None:
+        """(title, question) before closing, if something runs that closing ends. A recording is asked for elsewhere."""
 
     def begin_end(self) -> Checklist:
         """First part of closing, in the thread of the window. The rest is done by the engine with the checklist."""

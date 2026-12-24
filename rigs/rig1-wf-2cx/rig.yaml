@@ -48,3 +48,6 @@ pulse_out:
   start_in: /Dev1/PFI0  # rms.trigger_playback of the LabVIEW settings. CHECK that the start trigger arrives there; the VR playback uses it too
 stim_lines:
   ect: {trigger: Dev1/port0/line7}  # ECT_trig.DOout; no line for the EEG relay is named
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig1-wf-2c-vrcontrol: aux}

@@ -168,6 +168,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.setWindowTitle(f"pyRIS {rig.id}")
         self.resize(1700, 1000)
         self._closing = self._closed_all = False
+        self.guests: list = []  # windows of the page VR controller, which all setups have together
+        self.vr_page = None
         self.wins: dict[str, MainWindow] = {}
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -187,7 +189,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
                                                                    for f in recording_folders(w.cfg))))
         row.addWidget(self.resources)
         row.addSpacing(SIZE["padding"])
-        row.addWidget(QtWidgets.QLabel(f"pyRIS {rig.id}" + (" (simulated)" if simulate else "")))
+        self.title = QtWidgets.QLabel(f"pyRIS {rig.id}" + (" (simulated)" if simulate else ""))
+        row.addWidget(self.title)
         outer.addWidget(bar)
         self.pages = QtWidgets.QStackedWidget()
         outer.addWidget(self.pages, 1)
@@ -279,6 +282,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.wins[name] = win
         self.pages.insertWidget(at, win)
         win.closed.connect(lambda: self._closed(name))
+        if getattr(win, "vr", None) is not None:
+            win.vr.share = lambda: (self._vr_page(), name)
         self.page_made(name, win)
         if self.tabs.currentIndex() == at:
             self.pages.setCurrentIndex(at)
@@ -290,6 +295,16 @@ class UnitsWindow(QtWidgets.QMainWindow):
         engine.other_needs = lambda: [n for k, w in self.wins.items() if k != name for n in w.engine.still_needs()]
         return MainWindow(engine)
 
+    def _vr_page(self):
+        """One for all setups, on the page of the one that is looked at."""
+        if self.vr_page is None:
+            from .vr.page import VRPage
+            self.vr_page = VRPage(self, next(iter(self.wins.values())).cfg, "imaging")
+        return self.vr_page
+
+    def _problem(self, message) -> None:
+        self.problems.add(str(message))
+
     def page_made(self, name: str, win) -> None:
         self.tiles[name].main_panel(win).copy_contrast(self.tiles[name].panel)
 
@@ -300,6 +315,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
 
     def _reopen(self, name: str) -> None:
         old = self.wins.pop(name)
+        if getattr(old, "vr", None) is not None:
+            old.vr.let_go()
         self.pages.removeWidget(old)
         old.deleteLater()
         profile = old.next_profile if old.next_profile is not None else old.cfg.get("_profile", "")
@@ -589,9 +606,14 @@ class UnitsWindow(QtWidgets.QMainWindow):
                 w._may_close = False
             ev.ignore()
             return
+        if not all(g.may_close() for g in self.guests):
+            ev.ignore()
+            return
         self._closing = True
         self.timer.stop()
-        shut_down([x for w in self.wins.values() for x in w.windows], self)
+        shut_down([*(x for w in self.wins.values() for x in w.windows), *self.guests], self)
+        if self.vr_page is not None:
+            self.vr_page.end()
         for w in self.wins.values():
             w.close()
         self._closed_all = True
@@ -602,6 +624,9 @@ def window_class(engine: str):
     if engine == "vrcontrol":
         from .vrcontrol.units_window import VRUnitsWindow
         return VRUnitsWindow
+    if engine == "vr":
+        from .vr.units_window import VRSceneUnitsWindow
+        return VRSceneUnitsWindow
     return UnitsWindow
 
 

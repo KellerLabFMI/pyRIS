@@ -95,3 +95,6 @@ ephys: {rig4-ephys: aux}
 
 # The auxiliary recorder that records along, and on which computer its board is (imaging or aux). Settings, Computers
 auxrec: {rig4-aux: aux}
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig4-vr: aux, rig4-vrcontrol: aux}
