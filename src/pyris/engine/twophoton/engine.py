@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 from .. import stackid
 from ... import drivers
-from ..config import check_save_folder, has_opto, resolve_path, rig_name, save_overrides, save_session
+from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_name, save_overrides, save_session
 from ..calibration import GalvoCalibration
 from ..files import check_disks, recording_folders, write_png16
 from ..opto import OptoPlan
@@ -32,7 +32,7 @@ from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..savefile import replace as replace_file
 from . import flicker
 from .acquisition import Acquisition, plan_acquisition
-from .binfile import ini_values
+from .binfile import LostFrames, ini_values, remove, scan_block, write_frames_csv
 from .devices import AXES, WORLD, check_power, measured_nm, mw_at
 from .finder import Finder
 from .link import Link
@@ -65,13 +65,14 @@ class TwoPhotonEngine:
         self.last_result: dict | None = None
         self.progress: dict = {}
         self.channels = [c["suffix"] for c in cfg["channels"]]
+        self.saved_channels = list(self.channels)  # those ticked on the Acquire page: the next recording has files of these
         self.scan_state: dict[str, dict] = {}  # scanner, digitizer: {"label"} or {"error"}
         self.layer = 0  # on screen
         self.flicker = {"mode": "off", "times": []}  # of the monitor; off at every start
         self.opto_plan = OptoPlan()  # pulses of the opto laser in the next recording; never kept for the next start
-        self.has_opto = has_opto(cfg)
+        self.has_opto, self.opto_on_aux = plays_opto(cfg), on_aux(cfg)  # by pyRIS; by the auxiliary computer
         self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k != "laser" or self.has_opto))
-        for kind in self.kinds:
+        for kind in (*self.kinds, *(["laser"] if self.opto_on_aux else [])):  # its wavelength counts on the Optics page
             drivers.apply(cfg, drivers.expected(cfg, kind))
         folder = Path(cfg["_path"]).parent if cfg.get("_path") else None
         self.map = StageMap()
@@ -260,7 +261,8 @@ class TwoPhotonEngine:
     def opto_pulses(self, scan: ScanPlan, plan: OptoPlan, duration_s: float | None = None) -> tuple[Pulses | None, list, list]:
         """(pulses, errors, warnings) of a plan with the present settings."""
         if not self.has_opto:
-            return None, ["This setup has no opto laser (Settings, General)."], []
+            return None, ["the opto laser is controlled by the auxiliary computer (Settings, General)." if self.opto_on_aux
+                          else "This setup has no opto laser (Settings, General)."], []
         if self.flicker["mode"] == "flicker":
             return None, ["not while the monitor flickers: the NI board has only one timing for digital lines. Switch the flicker off."], []
         if self.calibration_outdated and any(ev.targets for ev in plan.events):
@@ -701,9 +703,12 @@ class TwoPhotonEngine:
         for v in (plan.depths[0], plan.depths[-1]) if plan.uses_z else ():
             self.links["stage"].driver.check({"z_fine": v - float(now.get("z_coarse", 0.0))})
 
-    @staticmethod
-    def bytes_of(scan: ScanPlan, plan: Acquisition) -> int:
-        return plan.rounds * scan.layers * scan.frame_bytes * scan.channels
+    def bytes_of(self, scan: ScanPlan, plan: Acquisition) -> int:
+        return plan.rounds * scan.layers * scan.frame_bytes * len(self.saved_channels)
+
+    def check_channels(self) -> None:
+        if not self.saved_channels:
+            raise ValueError("No channel is ticked, so nothing would be recorded. Tick at least one above the images.")
 
     def check_space(self, need: int) -> None:
         check_save_folder(self.cfg)
@@ -719,6 +724,8 @@ class TwoPhotonEngine:
         if self._way is not None:
             raise RuntimeError("The stage is still on its way: wait, or press Stop stage.")
         self._need("scanner", "digitizer")
+        self.check_channels()
+        saved = [s for s in self.channels if s in self.saved_channels]  # stays so until the end, also in the next files
         settings = settings or self.cfg
         scan, plan = self.plan(settings)
         if plan.errors:
@@ -739,11 +746,11 @@ class TwoPhotonEngine:
         try:
             if plan.pulses is not None:  # first: no stack ID is used up if the laser does not answer
                 self._arm_opto(plan.pulses)
-            names = stackid.in_time(lambda: self._new_files(cfg))
+            names = stackid.in_time(lambda: self._new_files(cfg, saved))
             self._tell_auxiliary(cfg, names["base"], [names["stack"]])
             if place:
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
-            job = self._begin(scan, "record", plan=plan, cfg=cfg, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
+            job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
                               opto_plan=copy.deepcopy(self.opto_plan), place=place,
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0, regions=list(self.regions))
             part = self._add_part(job, names)
@@ -771,7 +778,7 @@ class TwoPhotonEngine:
                     break
             job["leader"] = threading.Thread(target=self._lead, args=(job,), name="z series", daemon=True)
             job["leader"].start()
-        self._msg(f"Recording {names['base']}: {plan.rounds} frames per channel"
+        self._msg(f"Recording {names['base']} ({', '.join(saved)}): {plan.rounds} frames per channel"
                   + (f" and layer, {scan.layers} layers" if scan.layers > 1 else "")
                   + (f", {len(plan.depths)} depths" if plan.uses_z else "")
                   + (f", in {len(plan.files)} files" if len(plan.files) > 1 else ""))
@@ -861,8 +868,8 @@ class TwoPhotonEngine:
             self.links["laser"].do(lambda d: d.set_emission(False), "opto")
 
     # ------------------------------------------------------------------ files
-    def _new_files(self, cfg) -> dict:
-        """The next stack ID and its file names. One whose files exist is passed over: nothing is written over."""
+    def _new_files(self, cfg, channels) -> dict:
+        """The next stack ID and its file names, "bin" and "ini" for each of these channels. One whose files exist is passed over: nothing is written over."""
         info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
         while True:
             if self.test_numbers:
@@ -875,8 +882,8 @@ class TwoPhotonEngine:
             if not any(folder.glob(f"{base}_*")):
                 folder.mkdir(parents=True, exist_ok=True)
                 return {"stack": stack, "base": base, "folder": folder, "json": folder / f"{base}_acq.json",
-                        "bin": [folder / f"{base}_{s}.bin" for s in self.channels],
-                        "ini": [folder / f"{base}_{s}.ini" for s in self.channels], "rois": folder / f"{base}_rois.json",
+                        "bin": [folder / f"{base}_{s}.bin" for s in channels],
+                        "ini": [folder / f"{base}_{s}.ini" for s in channels], "rois": folder / f"{base}_rois.json",
                         "stim": folder / f"{base}_stim.csv", "opto": folder / f"{base}_opto.yaml",
                         "calibration": folder / f"{base}_galvo_calibration.yaml"}
             self._msg(f"{base} already exists: this stack ID is not used again.", "WARN")
@@ -923,16 +930,23 @@ class TwoPhotonEngine:
                 extra.update(laser_power_percent=round(first.power, 3), laser_power_mw="see the _acq.json file")
             now = {**now, "detector": {"gain": first.gains or now["detector"].get("gain")}}
             extra.update(z_start_um=job["plan"].depths[0], z_stop_um=job["plan"].depths[-1], z_depths=len(job["plan"].depths))
+        block = scan_block(cfg, scan, job["plan"], job["channels"], job["at_start"], self.finder.um_per_px() or cfg["scan"]["um_per_px"])
         ini = []
-        for k, (path, suffix) in enumerate(zip(names["ini"], self.channels)):
+        numbers = [self.channels.index(s) for s in job["channels"]]
+        for k, path, suffix in zip(numbers, names["ini"], job["channels"]):
             gains = now["detector"].get("gain") or []
             values = ini_values(cfg, scan, suffix, started, {**extra, "pmt_gain_percent": gains[k] if k < len(gains) else 0})
             if job["plan"].uses_z:
                 values["FPGA.framesperzstep"] = job["plan"].segments[0].rounds
+            values.update(block)
             ini.append({"path": str(path), "values": values, "time_now": job["plan"].uses_z})
         a, b, _ = self._reference_of(job["plan"], part)
         return {"index": part["index"], "frames": part["rounds"] * scan.layers, "mean_of": (a * scan.layers, b * scan.layers), "bin": [str(p) for p in names["bin"]],
-                "ini": ini}
+                "lost_file": str(self._lost_file(names)),
+                "ini": ini, "channels": numbers}
+
+    def _lost_file(self, names) -> Path:
+        return resolve_path(self.cfg, self.cfg["lost_frames_folder"]) / f"{names['base']}.txt"
 
     @staticmethod
     def _reference_of(plan, part) -> tuple:
@@ -953,7 +967,7 @@ class TwoPhotonEngine:
         def get():
             for attempt in range(20):
                 try:
-                    names = self._new_files(job["cfg"])
+                    names = self._new_files(job["cfg"], job["channels"])
                     break
                 except Exception as error:
                     if attempt == 0:
@@ -987,7 +1001,8 @@ class TwoPhotonEngine:
         if r["error"]:
             problems.append(f"write error: {r['error']}")
         problems += job["errors"] if ended else []
-        images = None if r["mean"] is None else {s: r["mean"][:, k, scan.flyback_lines:] for k, s in enumerate(self.channels)}
+        images = None if r["mean"] is None else {
+            s: r["mean"][:, self.channels.index(s), scan.flyback_lines:] for s in job["channels"]}
         try:
             stage, z = job["at_start"]["stage"], self._reference_of(plan, part)[2]
             if z is not None:
@@ -1030,13 +1045,14 @@ class TwoPhotonEngine:
                           "first_frame": part["first"], "frames_per_channel": plan.rounds},
             "location": job["place"],  # one of several, see tour.py
             "acquisition": plan.kind, "scan": {**scan.to_dict(), "line_offset": cfg["acquisition"]["line_offset"]}, "um_per_px": self.finder.um_per_px() or cfg["scan"]["um_per_px"],
-            "files": {s: str(p) for s, p in zip(self.channels, names["bin"])},
-            "segments": segments, "opto": opto, "zseries": cfg["zseries"] if plan.uses_z else None,
+            "files": {s: str(p) for s, p in zip(job["channels"], names["bin"])},
+            "channels_not_recorded": [s for s in self.channels if s not in job["channels"]],  # ticked off by the user
+            "segments": segments, "opto_from": cfg["hardware"]["opto_from"] if self.has_opto or self.opto_on_aux else None, "opto": opto, "zseries": cfg["zseries"] if plan.uses_z else None,
             "at_start": job["at_start"], "changes": [{k: v for k, v in c.items() if k != "key"} for c in job["changes"]],
             "laser_power_measured": self.sample_power.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
             "psf": self.psf.log.for_recording(job["at_start"]["imaging_laser"].get("wavelength_nm")),
             "stage_locations": self.map.to_dict()["locations"],
-            "result": {"channels": {s: {"written": written, "lost": r["lost"]} for s in self.channels}, "problems": problems},
+            "result": {"channels": {s: {"written": written, "lost": r["lost"]} for s in job["channels"]}, "problems": problems},
         }
         with open(names["json"], "w", encoding="utf-8") as f:
             json.dump(meta, f, indent=2, default=str)
@@ -1044,7 +1060,7 @@ class TwoPhotonEngine:
                   "WARN" if problems else "INFO")
         self.recordings.append({
             "base": names["base"], "folder": str(names["folder"]), "started": meta["started"],
-            "duration_s": meta["duration_s"], "channels": list(self.channels), "frames": written,
+            "duration_s": meta["duration_s"], "channels": list(job["channels"]), "frames": written,
             "frames_planned": part["rounds"], "mouse": job["session"].get("mouse_id", ""),
             "status": "Incomplete" if problems else "Done", "problems": problems})
         part["saved"], part["problems"] = time.time(), problems
@@ -1054,7 +1070,7 @@ class TwoPhotonEngine:
         if self.job is None or self.job["kind"] != "record":
             return []
         return [{"base": p["names"]["base"], "folder": str(p["names"]["folder"]), "modified": p["saved"],
-                 "meta": str(p["names"]["json"]), "channels": {s: str(b) for s, b in zip(self.channels, p["names"]["bin"])}}
+                 "meta": str(p["names"]["json"]), "channels": {s: str(b) for s, b in zip(self.job["channels"], p["names"]["bin"])}}
                 for p in reversed(self.job["parts"]) if p["saved"]]
 
     def _playback_waits(self) -> bool:
@@ -1090,7 +1106,8 @@ class TwoPhotonEngine:
             if self.job is not None and "ended" not in self.job:
                 self.job["errors"].append("the acquisition process ended")
                 self.job["stop"].set()
-                self.job["ended"] = {"run": self.job["run"], "lost": 0, "saved": self._from_disk(self.job), "error": "the acquisition process ended"}
+                self.job["ended"] = {"run": self.job["run"], "saved": self._from_disk(self.job), "error": "the acquisition process ended"}
+                self.job["ended"]["lost"] = sum(p["result"]["lost"] for p in self.job.get("parts", []) if p["result"])
 
     def _read_messages(self) -> None:
         while True:
@@ -1107,7 +1124,14 @@ class TwoPhotonEngine:
         for part in job.get("parts", []):
             if part["result"] is None and all(p.exists() for p in part["names"]["bin"]):
                 frames = min((p.stat().st_size - 4) // job["scan"].frame_bytes for p in part["names"]["bin"])
-                part["result"] = {"index": part["index"], "written": max(0, frames), "lost": 0, "mean": None, "error": ""}
+                frames, file, error = max(0, frames), self._lost_file(part["names"]), ""
+                lost = [k for k in LostFrames.read(file) if k < frames]
+                try:
+                    write_frames_csv(part["names"]["bin"], lost, frames)
+                    remove(file)
+                except OSError as e:
+                    error = f"{e} (the lost frames are listed in {file})"
+                part["result"] = {"index": part["index"], "written": frames, "lost": len(lost), "mean": None, "error": error}
             saved += part["result"]["written"] if part["result"] else 0
         return saved
 
@@ -1219,6 +1243,7 @@ class TwoPhotonEngine:
         if not saved:
             problems.append("nothing was saved")
         self.last_result = {"files": [p["names"]["base"] for p in saved], "problems": problems, "lost": data["lost"],
+                            "lost_in": {p["names"]["base"]: p["result"]["lost"] for p in saved if p["result"]["lost"]},
                             "frames": data["saved"] // job["scan"].layers, "frames_planned": job["plan"].rounds,
                             "stopped": bool(job.get("stopped"))}
 

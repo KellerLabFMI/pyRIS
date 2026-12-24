@@ -117,6 +117,7 @@ class Tour(StageJob):
             raise ValueError("No location is ticked.")
         if rounds < 1:
             raise ValueError("At least one round is needed.")
+        e.check_channels()
         now, need, places = e.position(), 0, copy.deepcopy(places)
         for p in places * min(rounds, 2):  # also the way from the last one back to the first
             try:

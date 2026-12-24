@@ -116,7 +116,7 @@ What differs from the widefield window:
 
 - **Laser and detectors**: PMT 1 (ch525) and PMT 2 (ch610). The channel in brackets also ends the file names; both names are in
   Settings, *Detectors*, and change after a restart. Wavelength and shutter of the tuneable laser, laser power (half-wave plate on a rotation stage, or
-  a Pockels cell), gain and on/off of each PMT (its button is green while it is on), power of the opto laser. Too much power or gain is refused, not reduced.
+  a Pockels cell), gain and on/off of each PMT (its button is green while it is on, like those of the laser shutter and the opto laser), power of the opto laser. Too much power or gain is refused, not reduced.
 - **Flip** (Settings, *Image view*): shows the images of both PMTs mirrored, left to right or top to bottom. **Only the view changes, never
   the saved files.** ROIs, thumbnail, playback, the map of the locations and the arrows of the stage follow the view, and "View flipped"
   stands above each image.
@@ -148,7 +148,11 @@ What differs from the widefield window:
 - **Proportions**: the scanned field of 750 x 400 pixels is shown as a square, less the lines of the flyback: the image is 3.5 %
   lower than wide. The files keep their pixels.
 - **Overlay** (above the images): both channels on top of each other in one image, each in its own colour and with its own contrast, in live view
-  and while recording. Again: side by side.
+  and while recording. Again: side by side. Off while fewer than two channels are ticked for the recording.
+- **Record ticks** (above the images): only the ticked channels are saved. A channel without the tick stays on screen, with
+  "Not saving" in grey above its image, and gets no `.bin`, `.ini` or reference image. It shows only what the scanner
+  gives now; without live view or recording its image, histogram and traces are empty. The ticks cannot be changed during a
+  recording, and all are set again when the program starts. Independent of the on/off button of the PMT.
 - **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
   The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
   not in the reference images; `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
@@ -226,9 +230,12 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
 
 - **Acquire**: settings panels on the left (Imaging timing, Channels, Recording region, Recording), all in
   view on a 1080p screen; a text that ends in "…" is shown in full when the mouse rests on it;
-  Record, Live, Stop and Snapshot; a checkbox per channel to show or hide it (display only); the
+  Record, Live, Stop and Snapshot; a tick per channel that decides whether a recording saves it; the
   images; and a strip with the mean intensity of each channel over the last minute (display only,
-  from the preview frames). Snapshot saves the frames on screen as 16-bit PNG in
+  from the preview frames). A channel without its tick stays on screen, with "Not saving" in grey above its image, and
+  gets no file. It shows only what its camera gives now; without live view or recording its image, histogram and trace are
+  empty. Its camera and LED run as before, so the frame rate stays the same; for more speed choose a single channel under
+  Channels. The ticks cannot be changed during a recording, and all are set again when the program starts. Snapshot saves the frames on screen as 16-bit PNG in
   `<save folder>/snapshots`.
 - **Session**: mouse ID (required, checked), experimenter (remembered list), project, experiment,
   awake or anesthetized, notes. Saved with every recording under `session` in its `_acq.json` (the
@@ -241,6 +248,8 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   Live or a recording.
 - **Rigs without opto stimulation or with one camera**: Settings, General ("Opto stimulation is on this rig") and
   Settings, Cameras ("Camera 1 is on this rig"), then restart. The pages and choices that need them disappear.
+- **Opto line on the imaging board or on the auxiliary board**: Settings, General ("The opto stimulation line is on"), for all setups with
+  opto stimulation, then restart. On the auxiliary board pyRIS leaves the laser alone, and its opto pages are grey and say so.
 - **Settings**: a side list (General, Cameras, LEDs, Laser, Galvo, Board, Shutters, Storage,
   Display) with Restore defaults, Cancel and Apply. Applied sections are kept in
   `settings.yaml` in the setup's folder, which is read over `rig.yaml` at start (so the comments in
@@ -266,7 +275,9 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   short recordings, but memory fills up in long ones, so Acquire warns. The 1200 x 1108 region at 100 Hz
   (530 MB/s) and both alternating modes are well below the limit. Settings, Storage, "Speed of one drive".
 - **Contrast**: drag the two edges on the histogram for black and white, and the handle on the curve between them for the
-  gamma (up brightens dark parts, double click for a straight curve). Display only.
+  gamma (up brightens dark parts, double click for a straight curve). The histogram always shows all possible values; the
+  magnifier beside "Full range" zooms it to the limits, which also makes room for the handle if they are close together. With "Auto contrast" (on at the start) the image follows its
+  brightness all the time; the limits drawn in the histogram move only when they are off by more than 8 % of its axis. Dragging a limit switches it off. Display only.
 - **ΔF/F images**: Playback, Images, "ΔF/F" shows every pixel divided by its median over the recording (baseline 1).
 - Settings, Display: show playback when a recording has ended (off by default).
 - Stop during a recording asks "Stop recording?" first (Keep recording, or Stop recording).
@@ -431,11 +442,15 @@ Two-photon (one pair of `.bin` and `.ini` per channel, the format of the present
 | File | Content |
 |---|---|
 | `_ch525.bin`, `_ch610.bin` | movies, with the lines of the flyback |
-| `_ch525.ini`, `_ch610.ini` | settings, existing keys as before; those of pyRIS start with `pyris.`: also the stage position, the location if it was one of several, and whether the view was flipped (the pixels in the file never are) |
+| `_ch525.ini`, `_ch610.ini` | settings, existing keys as before; those of pyRIS start with `pyris.`: also the stage position, the location if it was one of several, and whether the view was flipped (the pixels in the file never are). At the end a block with all settings of the scan, `pyris.scan.*`: region, rates, layers, gains, laser power, and for a z series its depths with the power and gain at each. In MATLAB: `ini = readini(file); ini.pyris.scan` |
 | `_acq.json` | everything: plan, depths, laser power and gain, stage positions, devices, result of the frame checks |
-| `_frames.csv` of each movie | only when frames were lost: which ones. A blank frame is in the place of each, so the times stay right |
+| `_frames.csv` of each movie | only when frames were lost: which ones. A blank frame is in the place of each, so the times stay right. A window warns of it after the recording |
 | `_rois.json`, `_ref_ch525.png`, `_ref_ch610.png` | ROIs, saved locations and stage position; the mean image of each channel (and piezo layer) as 16-bit PNG |
 | `_stim.csv`, `_opto.yaml` | only with opto stimulation: every pulse with its time, frame and line; the plan |
+
+While a two-photon recording runs, the numbers of lost frames are also in a temporary file, `data/lost_frames/S1-T<stackID>.txt` in the pyRIS
+folder. It is deleted once the recording is complete. One that is still there is from a recording during which the program or the computer
+was cut off; if it is empty, no frame had been lost until then.
 
 A PSF measurement has a folder of its own, `data/psf/<date>_<time>` (Settings, *PSF*): `psf_measured.tif` (average of the beads, still with the
 size of the bead in it), `psf_fitted.tif` (the fitted Gaussian, without it), `stack_<channel>.tif` (the raw images) and `psf.json`.

@@ -15,7 +15,7 @@ from itertools import zip_longest
 
 import numpy as np
 
-from .config import camera_timed, has_opto
+from .config import camera_timed, plays_opto
 from .opto import PulseTable
 from .timing import Schedule, rest_ticks
 
@@ -102,7 +102,7 @@ class OutputLines:
                             for c, x in zip_longest(cfg["cameras"], b["camera_trigger_lines"][:len(cfg["cameras"])],
                                                     fillvalue="")],
             led=[line_bit(x["do_line"]) for x in cfg["leds"]],
-            laser=line_bit(b["laser_line"]) if has_opto(cfg) else None,
+            laser=line_bit(b["laser_line"]) if plays_opto(cfg) else None,
             marker=line_bit(b.get("frame_marker_line", "")),
             active=line_bit(b.get("acquisition_active_line", "")),
             recording=line_bit(b.get("recording_trigger_line", "")),

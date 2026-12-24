@@ -22,7 +22,7 @@ import time
 import numpy as np
 
 from ...engine.board import Board, exposure_inputs
-from ...engine.config import has_opto
+from ...engine.config import plays_opto
 from ...engine.exposure_log import edge_ticks
 from ...engine.waveforms import Generator
 
@@ -38,7 +38,7 @@ class NiBoard(Board):
         self.nidaqmx = None
         self.dev = str(cfg["board"]["device"])
         lp = cfg["laser"]
-        self.opto = has_opto(cfg)
+        self.opto = plays_opto(cfg)
         self.power_line = lp.get("analog_line") if self.opto and lp.get("power_control") == "analog" else None
 
     def _ao_names(self):

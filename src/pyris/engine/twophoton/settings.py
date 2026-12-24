@@ -11,6 +11,7 @@ TWOPHOTON: dict = {
     "test_stack_id_folder": "data/stackid_test",
     "stack_id_first": 350000,
     "current_stack_id_file": "data/current_stackid.json",
+    "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
     "rig": {},
@@ -24,6 +25,7 @@ TWOPHOTON: dict = {
         "power_meter": "simulated",  # for the power at the sample; connected only when it is used
         "laser": "simulated",  # the optogenetic laser
         "opto": True,
+        "opto_from": "imaging",  # board with the line of its pulses. aux: that of the auxiliary computer, which then controls the laser
         "opto_scan_head": False,  # True: the opto laser has galvos of its own and is aimed at targets. Else it lights the whole field
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name

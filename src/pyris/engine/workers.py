@@ -303,7 +303,9 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
     calib = job.get("calib")
     n_target = record["n_frames"] if record else (calib["n_frames"] if calib else None)
     # channels on this camera (several when LEDs are multiplexed): frame i belongs to channel i % n_out
-    n_out = max(1, len(record["part"]["outputs"]) if record else int(job.get("n_outputs", 1)))
+    n_out = max(1, int(job.get("n_outputs") or (len(record["part"]["outputs"]) if record else 1)))
+    # the channels that get a file, and which output that is; the others are only shown
+    output_of = {k: i for i, k in enumerate(record.get("saved") or range(n_out))} if record else {}
     if camera_timed and cam.period_s:
         if cam.period_s < job["min_period_s"]:
             raise RuntimeError(f"it runs at {1 / cam.period_s:.3f} frames per second instead of {job['camera_fps']:.3f}: the "
@@ -363,7 +365,10 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 feeder.enabled = bool(cmd[1])
 
     def emit(k, fr, row):
-        recorder.put(k, blank if fr is None else fr, row, while_full=commands)
+        if k in output_of:
+            recorder.put(output_of[k], blank if fr is None else fr, row, while_full=commands)
+        elif fr is not None:
+            recorder.put(None, None, row, while_full=commands)  # its counter still tells whether frames were lost
         if fr is not None and assigner is not None:
             feeder.offer(k, fr, row["counter"], row["frame"] + 1)
 

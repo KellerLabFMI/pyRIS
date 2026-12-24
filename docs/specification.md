@@ -288,6 +288,11 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 - `hardware.opto: false`: no laser is opened (`NoLaser`), the stimulation plan is ignored, the pages Opto stimulation
   and Calibration are hidden, and the board uses no analog output: the digital outputs run on their own sample clock
   (`do/SampleClock`), which the exposure counters then use too. A board without analog outputs is enough.
+- `hardware.opto_from`: where the stimulation line of the laser is. `imaging` (preset): on the board that runs the imaging, played by pyRIS. `aux`:
+  on the board of the auxiliary computer. pyRIS then does the same as with `opto: false`, also in the two-photon engine: it opens neither
+  laser nor galvos, drives no line of theirs, and plays no pulses. But the pages stay in view, grey, and say where to control it; the Optics page
+  still counts the laser. `opto_from` is in `_acq.json`; the times of the pulses are only in the file of the auxiliary recorder. The key is
+  `<stim>_from`, so that another stimulation can get the same choice (`config.on_aux`, `theme.leave_to_aux`).
 - `cameras[i].installed: false`: no process is started for that camera and no channel offers it. Camera numbers stay
   as they are. One camera can still record two LEDs multiplexed; there is one display per LED at least.
 - An installed device that does not open is not fatal: it is reported, the rest is usable, Connect all on the Devices
@@ -374,7 +379,7 @@ Window, top to bottom (guidelines 5.4):
 |---|---|
 | Top bar | `StatusDot` and words: Idle (grey), "Live, not saving" (grey), "Recording" (blue) with the file name and "n of N frames saved", "Calibrating, not saving", then "Saved" (green) or "Saved with N frames lost" / "Saved with problems" (red) |
 | Problem strip | every engine message of level ERROR, every problem of a finished recording, every refused command; stays until acknowledged |
-| Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, channel display checkboxes |
+| Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, a tick per channel: save it or not |
 | Program icon | the pyRIS logo, for every window and the taskbar: `theme.set_program_icon`, picture in `gui/logo/pyris.ico` (its small sizes are drawn with fewer, thicker lines). The logo for documents is in `docs/logo/` |
 | Pages | `PageList` (eight pages) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
@@ -400,8 +405,12 @@ hidden while the schedule is refused. Below about 940 px window height the colum
 
 Pages (gui/main_window.py): Acquire, Opto stimulation, Calibration, Optics, Session
 (gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The
-intensity strip, channel checkboxes and Snapshot on Acquire use only the preview frames the
-display already gets; they never touch the camera queues or the files. Engine messages carry a
+intensity strip and Snapshot on Acquire use only the preview frames the
+display already gets; they never touch the camera queues or the files.
+The channel ticks set `Engine.unsaved` (suffixes), which `start_recording` reads once. The board runs the same plan whatever is
+ticked. A camera of which nothing is saved (`job["shown"]`) runs as in the live view until the recording ends, and an error of it does
+not end the recording. A multiplexed camera with one unsaved channel writes the frames of the others (`record["saved"]`); the counters of
+all its frames are still checked for losses. `_acq.json` names what was not saved in `channels_not_recorded`. No channel ticked: refused. Engine messages carry a
 level (INFO, WARN, ERROR) for the Devices log. Session details (`session_info`) go into
 `_acq.json` under `session`. Settings writes changed sections to `settings.yaml` of the setup, merged
 after `rig.yaml` and before `session.yaml` in `load_config`; device sections take effect
@@ -492,11 +501,15 @@ after a restart because devices are opened at start.
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
-- Image contrast starts at 0 to 65,535 counts (the largest value of the 16-bit camera), with the histogram over
-  that whole range. It lies in a 92 px strip under the image; colour, Full range and Auto contrast are
-  stacked to its right in a column of the same height. In the overview of several units it is a vertical column to the
+- Images start with Auto contrast on and the histogram over all possible values (ΔF/F images with fixed limits, see below).
+  The histogram lies in a 92 px strip under the image; colour, Full range and Auto contrast are stacked to its right in a
+  column of the same height. In the overview of several units it is a vertical column to the
   right of the image (`ImagePanel(vertical_lut=True)`), so that the low tiles keep their height for the image.
-  "Auto contrast" or dragging the histogram handles narrows both; "Full range" goes back.
+  The histogram shows all possible values (counts 0 to 65,535, two-photon -4,000 to 32,767, ΔF/F 0 to 3), or with the zoom
+  button the part around the limits. Its bins are fixed, so that the curve does not jump from frame to frame.
+- "Auto contrast": 0.5 and 99.8 percentile of the image, averaged over about 0.5 s; the image always has these limits. Those drawn in the
+  histogram stay until they are off by more than 8 % of its present axis, then they glide there (`_Follower` in `gui/image_panel.py`).
+  They do not move while the mouse is on one of them; dragging one switches Auto contrast off. "Full range" goes back.
 - Playback opens with the ΔF/F traces; "Traces" also offers the mean, or both.
 - ΔF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.
@@ -646,6 +659,11 @@ the overlay of the reference; a smaller region keeps the same proportions (`Scan
 only how it looks: files, snapshots and ROI coordinates stay in pixels. A circle is drawn round on the screen, so in pixels it is
 wider than high (`Region.aspect`).
 
+**Channels that are recorded.** The ticks above the images set `TwoPhotonEngine.saved_channels`. `start_recording` copies it into the job, so all
+files of a recording have the same channels; the digitizer always reads all, and `Writer` writes those of `part["channels"]`. A channel
+without the tick is shown with words above its image (`ImagePanel.set_mark`), side by side with the others also if *Overlay* is on, without the last frame, its histogram and the traces once no new ones come (`_clear_unsaved`), and has no `.bin`, no `.ini` and no reference image; `_acq.json` names it in
+`channels_not_recorded`. *Find reference* then compares only the channels that the reference has. No channel ticked: refused.
+
 **Flip of the view.** `display.flip_x` and `flip_y` (Settings, Image view) mirror how the images of all PMTs are shown, for a microscope whose
 image comes out mirrored. Both PMTs flip together, as they come from the same scan. It is done in the view alone (`ImagePanel.set_flip` turns the
 axes of the view round), so ROIs, imaging region, opto targets and clicks keep their pixels of the scan, and a go-to or the laser goes to the same
@@ -758,8 +776,11 @@ in a row. The filters of the example set-up are not those of the microscopes.
 every PMT its own (`settings.check_channels`), or two files would have the same name.
 
 **Files** (`binfile.py`). `.bin`: two int16 (lines, pixels), then the frames as int16, little endian, line by line; one file per
-channel, piezo layers in turn. `.ini`: the keys of the present program, plus `pyris.*`. A lost frame is written as a blank one
-and listed in `_frames.csv`. `_acq.json` has all settings, which frames were recorded at which depth, and every change of power
+channel, piezo layers in turn. `.ini`: the keys of the present program, plus `pyris.*`, then the
+settings of the scan as a block `pyris.scan.*` (`binfile.scan_block`). It has no `[section]` line, because `readini.m` stops at a line without `=`;
+what was there before is unchanged. A lost frame is written as a blank one, noted at once in a temporary file in `lost_frames_folder`, and
+listed in `_frames.csv` when the file is complete; then the temporary file is deleted, also if there was none. If the acquisition process ends
+unexpectedly, the engine makes `_frames.csv` from it. After a recording with lost frames a window warns of it, without holding up the next one. `_acq.json` has all settings, which frames were recorded at which depth, and every change of power
 or gain. `_rois.json` has the ROIs in pixels of the full field, the position of the stage and its saved locations; `_ref_*.png` are
 the mean of the file (z series: of its middle depth), 16 bit, negative values 0.
 

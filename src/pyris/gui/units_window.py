@@ -128,7 +128,12 @@ class _Tile(QtWidgets.QFrame):
             self.panel.set_sensor_size(*size)
         a = win.cfg["acquisition"]
         self.panel.set_region(a.get("roi"))
-        frame = win._last_frames.get(min(win._by_slot, default=0))
+        slot = min(win._by_slot, default=0)
+        self.panel.set_mark(win.mark_of(slot))
+        frame = win._last_frames.get(slot)
+        if frame is None and self._shown is not None:  # not saved, and no new images come
+            self._shown = None
+            self.panel.clear_frame()
         roi, b = a.get("roi") or (0, 0, *size), a["binning"]
         if frame is None or frame is self._shown or frame.shape != (roi[3] // b, roi[2] // b):
             return
@@ -347,6 +352,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
                 continue
             w._update_timing()
             problems += [f"Setup {name}: {e}" for e in w._sched.errors]
+            if w._sched.ok and not w._loads:
+                problems.append(f"Setup {name}: no channel is ticked, so nothing would be recorded.")
             try:
                 w.engine._require_devices({c["camera"] for c in w._sched.cameras})
             except (RuntimeError, ValueError) as error:

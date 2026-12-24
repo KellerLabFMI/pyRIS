@@ -388,6 +388,10 @@ def test_regions_are_moved_in_the_overview(four):
 def test_contrast_is_the_same_in_the_overview_and_on_the_page(four):
     w, _ = four
     tile, page = w.tiles["B"].panel, w.wins["B"].panels[0]
+    assert all(t.panel.auto.isChecked() for t in w.tiles.values()) and page.auto.isChecked()  # at the start
+    w._tick()
+    w.auto.click()
+    assert not any(t.panel.auto.isChecked() for t in w.tiles.values()) and not page.auto.isChecked()
     tile._set_levels(120.0, 900.0)
     tile.set_gamma(0.5)
     w.tabs.setCurrentIndex(2)

@@ -171,11 +171,12 @@ def test_detached_image_is_live_on_every_page_and_says_what_the_program_does(sta
     w.pump(0.4)
     assert a.window().problem.text() == "Something is wrong" and a.window().problem.isVisible()
     win = a.window()
-    w.show_boxes[0].setChecked(False)  # a channel that is not shown takes its window along
-    assert not win.isVisible() and b.window().isVisible()
-    w.show_boxes[0].setChecked(True)
-    assert win.isVisible()
     w.engine.stop()
+    w.ch_mode.setCurrentIndex(w.ch_mode.findData("single"))  # a channel that is not used takes its window along
+    w.ch_cam.setCurrentIndex(w.ch_cam.findData(1))
+    assert not win.isVisible() and b.window().isVisible()
+    w.ch_mode.setCurrentIndex(w.ch_mode.findData("separate"))
+    assert win.isVisible()
 
 
 def test_full_screen_and_back(start):

@@ -576,6 +576,7 @@ class TwoPhoton:
         rig.setdefault("simulation", {})["tissue_at"] = list(tissue)
         rig.setdefault("psf", {})["folder"] = f"{folder}/psf"
         rig.setdefault("power_meter", {})["folder"] = f"{folder}/power"
+        rig["hardware"]["opto_from"] = "imaging"  # the pictures show what pyRIS can do; the setup itself has it on the auxiliary board
         change(rig)
         (work / "rig.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
         cfg = load_config(work / "rig.yaml")
@@ -662,10 +663,10 @@ def twophoton_images(shots: Path) -> None:
         pump(2)
         p.shot("twophoton_live_overlay")
         w.overlay_btn.click()
-        w.show_boxes["ch610"].click()
+        w.save_boxes["ch610"].click()
         pump(1)
-        p.shot("twophoton_live_one_channel")
-        w.show_boxes["ch610"].click()
+        p.shot("twophoton_live_one_not_recorded")
+        w.save_boxes["ch610"].click()
         p.shot("twophoton_stage_panel", w.stage)
         e.cfg["display"]["flip_x"] = True  # as with Apply in the settings, but kept nowhere
         w._update_flip()
@@ -971,8 +972,13 @@ def shutter(rig: dict) -> None:
     rig["shutters"] = [{"name": "LED shutter", "line": "port0/line7", "mode": "auto", "covers": ["led:0", "led:1"]}]
 
 
+def triggered(rig: dict) -> None:
+    """Opto stimulation is only possible with cameras that the board triggers (#52)."""
+    rig["board"].update(frames_started_by="board", camera_exposure_in=["", ""])
+
+
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
-            "opto": ("rig1-wf-optostim", lambda rig: None, (opto_pages,)),
+            "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
 WINDOWS = {f.__name__: f for f in (auxrec, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
                                    twophoton_scan_head)}

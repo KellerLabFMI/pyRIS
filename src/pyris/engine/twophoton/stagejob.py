@@ -25,6 +25,7 @@ class Cancelled(Exception):
 
 class StageJob:
     TITLE = ""  # in the log
+    _compared = slice(None)  # channels of the images that _grab gives
 
     def __init__(self, engine):
         self.e = engine
@@ -101,7 +102,7 @@ class StageJob:
 
     def _grab(self, frames: int) -> list[Picture]:
         scan = self._job["scan"]
-        return [Picture.of(x, scan.roi, scan.flyback_lines) for x in self._grab_halves(frames)]
+        return [Picture.of(x[self._compared], scan.roi, scan.flyback_lines) for x in self._grab_halves(frames)]
 
     @staticmethod
     def _both(halves) -> Picture:

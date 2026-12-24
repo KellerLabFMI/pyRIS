@@ -55,6 +55,35 @@ def settle(e, s=0.6):
 
 
 # ------------------------------------------------------------------ rigs
+def test_opto_line_on_the_auxiliary_board(tmp_path, start):
+    """Laser, galvos and the board's analog outputs are left alone; the pages are there, but grey."""
+    from PySide6 import QtWidgets
+
+    from pyris.gui.main_window import PAGES, MainWindow
+    from test_twophoton_engine import grey_with_reason
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    cfg = config(tmp_path, opto_from="aux")
+    assert OutputLines.from_config(cfg).laser is None and not NiBoard(cfg)._ao_names()
+    e = start(cfg)
+    with pytest.raises(RuntimeError, match="auxiliary computer"):
+        e.set_static(laser=True)
+    w = MainWindow(e)
+    try:
+        w.show()
+        for name, page in (("Opto stimulation", w.opto), ("Calibration", w.calib)):
+            assert not w.nav.item(PAGES.index(name)).isHidden()
+            w.nav.setCurrentRow(PAGES.index(name))
+            for _ in range(10):
+                app.processEvents()
+                time.sleep(0.02)
+            assert grey_with_reason(page), name
+        assert "auxiliary computer" in w.opto.hint.text()
+        e.start_recording(duration_s=0.5)
+        assert e.wait_idle(30)["problems"] == []
+    finally:
+        w.close()
+
+
 @pytest.mark.parametrize("missing", [0, 1])
 def test_one_camera_without_opto(tmp_path, start, missing):
     cfg = config(tmp_path, opto=False)

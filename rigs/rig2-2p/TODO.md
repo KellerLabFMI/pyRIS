@@ -11,6 +11,14 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] Imaging laser: Mai Tai or InSight. Either is found by itself, only its port is needed (`imaging_laser.com_port`)
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
 - [ ] Opto laser: its answer to `*IDN?` has to contain 637 (`devices/obis-637.yaml`), and its TTL input has to be in use
+- [x] Opto laser: no scan head, it lights the whole field (2026-12-24)
+- [x] Opto trigger: stays where it is, on the board of the auxiliary computer (`hardware.opto_from: aux`, 2026-12-24): `Dev2/ao0` of
+      **that computer**, a second one on `Dev2/ao1` (`rms.AO_opto`, `rms.AO_opto2` in its settings file of March 2026). Not the Dev2 of this PC, whose ao0 is the y galvo.
+      The gate that keeps its light out of the pixels is there already, as far as is known. The items about opto pulses from the scanner's board below only
+      matter if the line is moved to it (`imaging`); its `ao1` is in neither the settings file of Iris nor `rig.yaml`
+- [ ] The gate of the opto laser: with an oscilloscope, light only in the turn-round while pyRIS scans instead of Iris. Iris has a second flicker output for it,
+      or so its name says (`monitor.flickerer.DO2`, `Dev2/port0/line12` of this PC); **pyRIS does not play that line**
+- [ ] Power of the opto laser: pyRIS neither sets nor records it now. Which program does?
 - [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
       Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
       525/50 and 607/70: are they in this microscope? 607/70 (572 to 642 nm) would let light of a 637 nm laser through.
