@@ -282,10 +282,11 @@ class LiveTraces(QtWidgets.QWidget):
             self.curves.append([])
         self._drawn, self._next = None, 0.0
 
-    def draw(self, kind):
-        """A few times per second, and less often when it takes long (many ROIs, a busy PC): the window stays quick."""
+    def draw(self, kind, shown):
+        """shown: for each channel, whether it has an image; without one it has no trace either.
+        A few times per second, and less often when it takes long (many ROIs, a busy PC): the window stays quick."""
         traces = self.engine.traces
-        state = (traces.key, len(traces.t), traces.t[-1] if traces.t else 0, kind)
+        state = (traces.key, len(traces.t), traces.t[-1] if traces.t else 0, (kind, tuple(shown)))
         now = time.perf_counter()
         if state == self._drawn or (now < self._next and self._drawn is not None and self._drawn[::3] == state[::3]):
             return
@@ -294,7 +295,7 @@ class LiveTraces(QtWidgets.QWidget):
         words = "ΔF/F" if kind == "dff" else "mean"
         for c, (plot, curves) in enumerate(zip(self.plots, self.curves)):
             plot.setLabel("left", f"{self.engine.channels[c]} {words}")
-            lines = v[c] if len(t) else np.zeros((0, 0))
+            lines = v[c] if len(t) and shown[c] else np.zeros((0, 0))
             while len(curves) < len(lines):
                 curves.append(theme.add_trace(plot, plot_pen(len(curves))))
             at, lines = thinned(t, lines, 2 * max(100, plot.width() - 70))

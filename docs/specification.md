@@ -346,7 +346,7 @@ Window, top to bottom (guidelines 5.4):
 |---|---|
 | Top bar | `StatusDot` and words: Idle (grey), "Live, not saving" (grey), "Recording" (blue) with the file name and "n of N frames saved", "Calibrating, not saving", then "Saved" (green) or "Saved with N frames lost" / "Saved with problems" (red) |
 | Problem strip | every engine message of level ERROR, every problem of a finished recording, every refused command; stays until acknowledged |
-| Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, channel display checkboxes |
+| Main buttons | Record (the window's only primary button; from Live, too, which then stops first), Live, Stop, Snapshot, a tick per channel: save it or not |
 | Program icon | the pyRIS logo, for every window and the taskbar: `theme.set_program_icon`, picture in `gui/logo/pyris.ico` (its small sizes are drawn with fewer, thicker lines). The logo for documents is in `docs/logo/` |
 | Pages | `PageList` (eight pages) next to the page stack: icons only (names as tooltips), or icons with names; the button on top or Ctrl+B switches, kept as `display.page_names`. Icons that labstyle does not have are in `gui/icons/`, drawn for this program in the same line style |
 | Footer | frame count and thin progress bar, rate, write queue, dropped frames (missing in the camera counter or blank, counted while writing), free disk |
@@ -372,8 +372,12 @@ hidden while the schedule is refused. Below about 940 px window height the colum
 
 Pages (gui/main_window.py): Acquire, Opto stimulation, Calibration, Optics, Session
 (gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The
-intensity strip, channel checkboxes and Snapshot on Acquire use only the preview frames the
-display already gets; they never touch the camera queues or the files. Engine messages carry a
+intensity strip and Snapshot on Acquire use only the preview frames the
+display already gets; they never touch the camera queues or the files.
+The channel ticks set `Engine.unsaved` (suffixes), which `start_recording` reads once. The board runs the same plan whatever is
+ticked. A camera of which nothing is saved (`job["shown"]`) runs as in the live view until the recording ends, and an error of it does
+not end the recording. A multiplexed camera with one unsaved channel writes the frames of the others (`record["saved"]`); the counters of
+all its frames are still checked for losses. `_acq.json` names what was not saved in `channels_not_recorded`. No channel ticked: refused. Engine messages carry a
 level (INFO, WARN, ERROR) for the Devices log. Session details (`session_info`) go into
 `_acq.json` under `session`. Settings writes changed sections to `settings.yaml` of the setup, merged
 after `rig.yaml` and before `session.yaml` in `load_config`; device sections take effect
@@ -614,6 +618,11 @@ full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 li
 the overlay of the reference; a smaller region keeps the same proportions (`ScanPlan.aspect`, `ImagePanel.set_aspect`). It is
 only how it looks: files, snapshots and ROI coordinates stay in pixels. A circle is drawn round on the screen, so in pixels it is
 wider than high (`Region.aspect`).
+
+**Channels that are recorded.** The ticks above the images set `TwoPhotonEngine.saved_channels`. `start_recording` copies it into the job, so all
+files of a recording have the same channels; the digitizer always reads all, and `Writer` writes those of `part["channels"]`. A channel
+without the tick is shown with words above its image (`ImagePanel.set_mark`), side by side with the others also if *Overlay* is on, without the last frame, its histogram and the traces once no new ones come (`_clear_unsaved`), and has no `.bin`, no `.ini` and no reference image; `_acq.json` names it in
+`channels_not_recorded`. *Find reference* then compares only the channels that the reference has. No channel ticked: refused.
 
 **Flip of the view.** `display.flip_x` and `flip_y` (Settings, Image view) mirror how the images of all PMTs are shown, for a microscope whose
 image comes out mirrored. Both PMTs flip together, as they come from the same scan. It is done in the view alone (`ImagePanel.set_flip` turns the

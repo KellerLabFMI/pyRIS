@@ -143,8 +143,9 @@ def ini_values(cfg: dict, scan, suffix: str, started: float, extra: dict | None 
     }
 
 
-def scan_block(cfg: dict, scan, plan, now: dict, um_per_px) -> dict:
-    """The settings of the scan as they are in _acq.json, for the end of the .ini. now: engine._settings_now()."""
+def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
+    """The settings of the scan as they are in _acq.json, for the end of the .ini. saved: the channels that have a file.
+    now: engine._settings_now()."""
     a, z, flicker, first = cfg["acquisition"], cfg["zseries"], now["monitor_flicker"], plan.segments[0]
     gains = first.gains or now["detector"].get("gain") or []
     out = {
@@ -164,6 +165,7 @@ def scan_block(cfg: dict, scan, plan, now: dict, um_per_px) -> dict:
         "layer_piezo_v": [float(v) for v in scan.piezo_v],
         "layer_distance_um": scan.layer_um if scan.layer_um or scan.layers == 1 else "not measured",
         "channels": [c["suffix"] for c in cfg["channels"]],
+        "saved_channels": list(saved),
         "pmt_gain_percent": [float(v) for v in gains],  # in the order of the channels; z series: at its first depth, like the power
         "pmt_on": [bool(v) for v in now["detector"].get("on") or []],
         "wavelength_nm": now["imaging_laser"].get("wavelength_nm", 0),
