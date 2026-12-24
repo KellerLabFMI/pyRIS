@@ -123,7 +123,7 @@ def test_the_program_plays_it_before_the_first_window_and_after_the_last(app, an
             return code.Accepted if answer == "open" else code.Rejected
 
     class Window:
-        next_profile = None
+        next_profile, windows = None, ()
 
         def __init__(self, engine):
             order.append("window")

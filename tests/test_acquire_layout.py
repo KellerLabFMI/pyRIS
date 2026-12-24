@@ -91,7 +91,7 @@ def test_page_list_shows_icons_and_can_show_names(window):
     from pyris.gui.main_window import PAGES
     from pyris.gui.page_list import page_title
     titles = [page_title(p) for p in PAGES]
-    assert titles[:5] == ["Imaging", "Electrophysiology", "Auxiliary recorder", "Stimulation", "Playback"]
+    assert titles[:6] == ["Imaging", "Electrophysiology", "Auxiliary recorder", "Stimulation", "VR controller", "Playback"]
     w = window
     w.elsewhere.clear()  # as if the devices of all pages were on this computer
     for page in w.PAGES:
@@ -135,7 +135,7 @@ def test_pages_can_be_dragged_into_another_order_which_the_profile_keeps(window)
         w.pump(0.05)
     before = profiles.comparable(profiles.snapshot(w.cfg))
     drag("Playback", "ePhys")
-    order = ["Acquire", "Playback", "ePhys", "Record", "Stim", *usual[5:]]
+    order = ["Acquire", "Playback", "ePhys", "Record", "Stim", "VR", *usual[6:]]
     assert w.page_list.order() == order == w.cfg["display"]["page_order"]
     assert w.pages.currentWidget() is w.playback and w.nav.currentRow() == 1  # pressing the mouse opened it, and it stays open
     assert profiles.comparable(profiles.snapshot(w.cfg)) != before  # so the profile says that it can be updated
@@ -148,7 +148,7 @@ def test_pages_can_be_dragged_into_another_order_which_the_profile_keeps(window)
     assert [again.list.item(k).text() for k in range(3)] == ["Imaging", "Playback", "Electrophysiology"]
     w.page_list.item("Calibration").setHidden(True)
     w.page_list.move("Optics", -1)  # over the hidden one as well
-    assert w.page_list.order()[4:7] == ["Optics", "Stim", "Calibration"] and w.page_list.item("Calibration").isHidden()
+    assert w.page_list.order()[5:8] == ["Optics", "VR", "Calibration"] and w.page_list.item("Calibration").isHidden()
     w.page_list.usual_order()
     assert w.page_list.order() == usual and w.cfg["display"]["page_order"] == [] and w.page_list.item("Calibration").isHidden()
 
