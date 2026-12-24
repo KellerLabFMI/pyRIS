@@ -14,8 +14,15 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
-SLOW: dict[str, int] = {}  # seconds on GitHub's Windows computer, only for a better balance
-TEST_S = 1.2  # of a test in the other files
+SLOW = {  # seconds on GitHub's Windows computer, only for a better balance
+    "test_twophoton_mouse": 202, "test_units_cameras": 134, "test_who_starts": 89, "test_fiber_engine": 87, "test_twophoton_engine": 81,
+    "test_detach": 73, "test_ephys_safe": 57, "test_twophoton_parts": 55, "test_ephys_page": 53, "test_acquire_layout": 53,
+    "test_borders": 52, "test_resources": 46, "test_twophoton_flip": 46, "test_pages_by_device": 44, "test_fiber_window": 40,
+    "test_twophoton_opto": 37, "test_ephys_window": 34, "test_twophoton_psf": 30, "test_rig_options": 30, "test_without_images": 30,
+    "test_camera_timed": 30, "test_file_limit": 29, "test_shutdown": 29, "test_startup": 28, "test_ephys": 28,
+    "test_rois_and_locations": 28, "test_ephys_traces": 26, "test_second_review": 26, "test_reset_view": 25,
+}
+TEST_S = 0.7  # of a test in the other files
 
 
 def files(root: Path = ROOT) -> list[Path]:
