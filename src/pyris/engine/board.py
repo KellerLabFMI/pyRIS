@@ -289,6 +289,23 @@ class Board(Driver):
         else:
             self._apply_static()
 
+    def set_hand(self, galvo, laser: bool) -> None:
+        """Aim and light by hand while a run plays (fiber photometry, live view): with the next samples written."""
+        x, y = float(galvo[0]), float(galvo[1])
+        if not (abs(x) <= self.limit and abs(y) <= self.limit):
+            raise ValueError(f"Galvo position {x:.3f}, {y:.3f} V is outside ±{self.limit} V.")
+        gen = self._gen
+        if gen is None or self.sweeping:
+            raise RuntimeError("Nothing is running.")
+        if len(gen.table.laser_on):
+            raise RuntimeError("The stimulation of this run moves the galvos.")
+        gen.by_hand = (x, y, bool(laser))
+
+    def block_laser(self) -> None:
+        """No laser light for the rest of the run that plays; everything else goes on."""
+        if self._gen is not None:
+            self._gen.laser_blocked = True
+
     def make_safe(self, keep_shutters: bool = False) -> None:
         """All TTLs low (LEDs and laser off, shutters closed unless kept), galvos parked."""
         shutters = dict(self.static.get("shutters", {})) if keep_shutters else self._closed_shutters()

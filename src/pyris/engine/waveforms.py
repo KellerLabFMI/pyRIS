@@ -158,6 +158,9 @@ class Generator:
         self.blank = blank_laser_during_led
         self.power_analog = power_analog  # {'v_per_mw': float} or None
         self.laser_static_on = laser_static_on
+        self.laser_blocked = False  # True: no laser light for the rest of this run, whatever the table says
+        self.by_hand = None  # (galvo x, galvo y, laser on) instead of the table, changed while the run plays (fiber aiming)
+        self.buffer_s = None  # how far ahead the samples are written, if not board.buffer_s: a change by hand waits as long
 
     @property
     def n_ao(self) -> int:
@@ -239,8 +242,12 @@ class Generator:
 
         # Laser TTL and galvo from the pulse table (ticks counted from the first trigger).
         laser = np.zeros(n, dtype=bool)
-        tb = self.table
-        if self.laser_static_on:
+        tb, hand = self.table, self.by_hand
+        if self.laser_blocked:
+            pass
+        elif hand is not None:
+            laser[:] = hand[2]
+        elif self.laser_static_on:
             laser[:] = True
         elif len(tb.laser_on):
             idx = np.searchsorted(tb.laser_on, t, side="right") - 1
@@ -252,7 +259,9 @@ class Generator:
             do |= laser.astype(np.uint32) << np.uint32(self.lines.laser)
 
         ao = np.empty((self.n_ao, n), dtype=np.float64)
-        if len(tb.galvo_t):
+        if hand is not None:
+            ao[0], ao[1] = hand[0], hand[1]
+        elif len(tb.galvo_t):
             gi = np.searchsorted(tb.galvo_t, t, side="right") - 1
             ao[0] = np.where(gi >= 0, tb.galvo_v[np.clip(gi, 0, None), 0], self.park[0])
             ao[1] = np.where(gi >= 0, tb.galvo_v[np.clip(gi, 0, None), 1], self.park[1])

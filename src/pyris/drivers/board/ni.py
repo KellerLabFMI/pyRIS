@@ -109,8 +109,8 @@ class NiBoard(Board):
         from nidaqmx.stream_writers import AnalogMultiChannelWriter, DigitalSingleChannelWriter
 
         b = self.cfg["board"]
-        buf = int(self.rate * float(b["buffer_s"]))
         chunk = int(self.rate * float(b["chunk_s"]))
+        buf = max(3 * chunk, int(self.rate * float(getattr(gen, "buffer_s", None) or b["buffer_s"])))
         total = gen.total_ticks
         ao_names = self._ao_names()
         do = nidaqmx.Task("pyris_do")

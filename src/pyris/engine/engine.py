@@ -96,7 +96,9 @@ class Engine(StartsUp):
         self._open_laser()  # before the board process starts, which reads the laser's settings
         sim = drivers.is_simulated(cfg, "camera") or drivers.is_simulated(cfg, "board")
         self.trigger_queues = [self.ctx.Queue() for _ in range(self.n_cams)] if sim else [None] * self.n_cams
-        self.static_state = self.ctx.Array("d", [0.0, 0.0, 0.0, *cfg["galvo"]["park_v"]] + [0.0, 0.0] * self.n_cams,
+        # LEDs, laser, galvos, two places per camera (simulated camera that runs at its own rate), then the frames that
+        # each camera has given in this run
+        self.static_state = self.ctx.Array("d", [0.0, 0.0, 0.0, *cfg["galvo"]["park_v"]] + [0.0, 0.0, 0.0] * self.n_cams,
                                            lock=False)
         # board -> camera: which trigger started each exposure (only for wired exposure outputs)
         self.exposure_queues = [self.ctx.Queue() for _ in range(self.n_cams)]
@@ -543,7 +545,7 @@ class Engine(StartsUp):
         """Live view with the real timing (board triggers, LEDs) but nothing saved."""
         self._require_idle()
         params = params or self.params()
-        sched = solve(params, self.sensor)
+        sched = self.plan(params)
         if not sched.ok:
             raise ValueError("\n".join(sched.errors))
         self._require_devices({e["camera"] for e in sched.cameras})
@@ -573,7 +575,7 @@ class Engine(StartsUp):
         self._require_idle()
         params = params or self.params()
         duration_s = float(duration_s if duration_s is not None else self.cfg["acquisition"]["duration_s"])
-        sched = solve(params, self.sensor)
+        sched = self.plan(params)
         if not sched.ok:
             raise ValueError("\n".join(sched.errors))
         self._require_devices({e["camera"] for e in sched.cameras})
@@ -692,7 +694,7 @@ class Engine(StartsUp):
                 stack = stackid.take(folder, 1, info)
             else:
                 stack = stackid.take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info)
-            names = recording_names(cfg, stack, [e["suffix"] for e in chans], [e["camera"] for e in chans])
+            names = self._file_names(cfg, stack, chans)
             movies = [names[f"wid{i}"] for i in range(len(chans))]
             if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"))) and not names["json"].exists() \
                     and not any(names["records"].glob(f"{names['base']}_*")):
@@ -700,6 +702,9 @@ class Engine(StartsUp):
                 names["records"].mkdir(parents=True, exist_ok=True)
                 return stack, names
             self._msg(f"{names['base']} already exists: this stack ID is not used again.", "WARN")
+
+    def _file_names(self, cfg, stack, chans) -> dict:
+        return recording_names(cfg, stack, [e["suffix"] for e in chans], [e["camera"] for e in chans])
 
     @property
     def test_numbers(self) -> bool:
@@ -1125,9 +1130,7 @@ class Engine(StartsUp):
                     if start <= on and (on < end or part["index"] == job["n_files"] - 1)]
             opto_mod.write_log(SimpleNamespace(log=rows), names["stim"], rate, frame_of=gen.frame_at,
                                frame_names=[e["suffix"] for e in job["all_channels"]])
-            self.opto_plan.save(names["opto"])
-            if self.calibration:
-                self.calibration.save(names["calibration"])
+            self._save_stimulation(names)
         started = job["t_start"] + start / rate
         meta = {
             "rig": rig_name(cfg), "devices": dict(cfg.get("_devices") or {}),
@@ -1174,6 +1177,12 @@ class Engine(StartsUp):
             "status": "Problem" if problems else "Saved", "problems": problems})
         part["with_run"] = ended
         part["saved"] = time.time()
+
+    def _save_stimulation(self, names) -> None:
+        """The plan behind the pulses in the stimulation log."""
+        self.opto_plan.save(names["opto"])
+        if self.calibration:
+            self.calibration.save(names["calibration"])
 
     # ------------------------------------------------------------------ galvo, laser, LEDs
     def outputs(self) -> list[dict]:

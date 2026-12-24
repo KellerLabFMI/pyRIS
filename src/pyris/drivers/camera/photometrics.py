@@ -59,6 +59,12 @@ class PhotometricsCamera(Camera):
                 # never asked from the camera: before a start its readout time is wrong, during a run the question
                 # ends the run (measured)
                 "line_time_s": float(self.cfg["sensor"]["line_time_us"]) * 1e-6, "serial": str(self.cam.serial_no)}
+        self._cool()
+        for key, name in (("offset_counts", "adc_offset"), ("temperature_c", "temp")):
+            try:
+                info[key] = float(getattr(self.cam, name))
+            except Exception:
+                pass  # only shown
         ins = self.cfg["board"].get("camera_exposure_in") or []
         if self.index < len(ins) and ins[self.index]:
             info["exposure_output"] = "expose out = Any Row (up when the first row starts)"
@@ -108,6 +114,20 @@ class PhotometricsCamera(Camera):
         cam.exp_mode = self.const.EXT_TRIG_EDGE_RISING if mode == "external" else self.const.EXT_TRIG_INTERNAL
         cam.exp_res = self.const.EXP_RES_ONE_MICROSEC
         cam.metadata_enabled = True  # the camera's own frame number
+        self._cool()
+
+    FANS = {"high": 0, "medium": 1, "low": 2}  # 3 is off, only for liquid cooling: not offered
+
+    def _cool(self) -> None:
+        """Fan and sensor temperature, if the rig file asks for them. Only while the camera is stopped: a question during an
+        acquisition can end it. CHECK on the rig (from FiberQuest, not tried there either)."""
+        fan, setpoint = str(self.cam_cfg.get("fan_speed") or "").lower(), self.cam_cfg.get("temperature_c", "")
+        if fan:
+            if fan not in self.FANS:
+                raise ValueError(f"fan_speed is High, Medium or Low, not {fan}.")
+            self.cam.fan_speed = self.FANS[fan]
+        if setpoint not in ("", None):
+            self.cam.temp_setpoint = float(setpoint)
 
     def start(self) -> None:
         frame_bytes = 2 * self.frame_shape[0] * self.frame_shape[1]
@@ -136,6 +156,8 @@ class PhotometricsCamera(Camera):
         # PyVCAM throws the oldest frames away when its buffer is full: a jump in the number shows that.
         # CHECK: with metadata the number is the camera's own, so a frame lost on the way is seen too
         counter = int(meta["frame_header"]["frameNr"]) if meta else int(count)
+        ps = meta["frame_header"].get("timestampBofPs") if meta else None  # as FiberQuest reads it
+        self.frame_time_s = None if ps is None else ps * 1e-12
         return np.asarray(frame["pixel_data"], dtype=np.uint16), counter
 
     def stop(self) -> None:

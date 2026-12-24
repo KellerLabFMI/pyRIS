@@ -264,7 +264,7 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
                 gc.freeze()
                 gc.disable()
             _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
-                     exposure_queue)
+                     exposure_queue, static_state)
         except Exception as error:
             send("error", f"Camera {index}: {error}\n{traceback.format_exc()}")
             # the engine waits for a result from every camera: tell it this one has ended
@@ -293,7 +293,7 @@ def camera_worker(cfg, index, cmd_q, status_q, preview_name, max_pixels, trigger
 
 
 def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, check_counters,
-             exposure_queue=None):
+             exposure_queue=None, static_state=None):
     from .exposure_log import FrameAssigner, first_image
     from .recorder import Recorder, info_writer
 
@@ -336,6 +336,16 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         assigner = FrameAssigner(n_out, int(record["frames_per_channel"]), camera_timed=camera_timed)
     blank = np.zeros(cam.frame_shape, dtype=np.uint16)
 
+    # fiber photometry: the mean of each region in every frame, for the traces on the screen
+    tap = None
+    if "rois" in job:
+        from .fiber.tap import RoiTap
+        tap = RoiTap(*job["rois"], send)
+    # frames of this run so far, for what must not wait for messages: the last places of static_state, one per camera
+    seen_at = None if static_state is None else len(static_state) - len(cam.cfg["cameras"]) + index
+    if seen_at is not None:
+        static_state[seen_at] = 0
+
     stop_requested, may_start = False, not camera_timed
     looked = time.perf_counter()
 
@@ -361,6 +371,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 recorder.add_part(cmd[1])
             elif cmd[0] == "target_mode" and hasattr(cam, "target_mode"):
                 cam.target_mode = bool(cmd[1])
+            elif cmd[0] == "rois" and tap is not None:
+                tap.set(*cmd[1:])
             elif cmd[0] == "preview":
                 feeder.enabled = bool(cmd[1])
 
@@ -440,8 +452,12 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
                 else:
                     # blocks only if ~4 GB are waiting; the driver FIFO keeps buffering
                     emit(out_k, frame, {"frame": (received - 1) // n_out, "counter": int(counter),
-                                        "arrival": arrival[-1], "status": "ok"})
-            if calib:
+                                        "arrival": arrival[-1], "status": "ok", "camera_time": cam.frame_time_s})
+            if seen_at is not None:
+                static_state[seen_at] = received
+            if tap is not None:
+                tap.add(counters[-1] - counters[0] + 1, frame)
+            if calib and calib.get("spots", True):
                 if received == 1:
                     background = frame.astype(np.float32)
                 else:
@@ -478,6 +494,8 @@ def _run_job(cam, job, cmd_q, send, preview, index, find_spot, image_to_sensor, 
         result["exposure_log"] = {"exposures": assigner.log_total, "blank_per_channel": list(assigner.blanks),
                                   "placed_without_log": assigner.fallback, "notes": assigner.notes[:20]}
     result.update(check_counters(counters))
+    if tap is not None:
+        tap.flush()
     feeder.close()
     result["live_view_slowed"] = feeder.slowed
     if feeder.error:
@@ -596,6 +614,10 @@ def board_worker(cfg, cmd_q, status_q, trigger_queues, static_state, exposure_qu
             elif cmd[0] == "static":
                 board.set_static(**cmd[1])
                 send("static", dict(board.static))
+            elif cmd[0] == "hand":
+                board.set_hand(*cmd[1:])
+            elif cmd[0] == "block_laser":
+                board.block_laser()
             elif cmd[0] == "shutters":
                 board.set_shutters(cmd[1])
                 send("static", dict(board.static))

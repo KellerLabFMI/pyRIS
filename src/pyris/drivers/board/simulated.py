@@ -21,6 +21,7 @@ class SimulatedBoard(Board):
         self.static_state = static_state
         # triggers the simulated cameras ignore, to test the exposure log: {camera: [trigger numbers]}
         sim = (cfg.get("simulation") or {}).get("missed_triggers") or {}
+        self.fibers = bool((cfg.get("simulation") or {}).get("fibers"))  # the simulated camera sees fibers
         self.sim_absent = "board" in ((cfg.get("simulation") or {}).get("not_connected") or [])
         self.sim_missed = {int(k): set(int(x) for x in v) for k, v in sim.items()}
 
@@ -72,7 +73,22 @@ class SimulatedBoard(Board):
             g = (float(ao[0][laser_on].mean()), float(ao[1][laser_on].mean()))
         else:
             g = (float(ao[0][0]), float(ao[1][0]))
-        return {"led": leds, "laser": min(1.0, frac), "galvo": g, "tick": int(tick)}
+        light = {"led": leds, "laser": min(1.0, frac), "galvo": g, "tick": int(tick)}
+        if self.fibers:
+            light["pulse"] = self._pulse_before(gen, tick)
+        return light
+
+    def _pulse_before(self, gen, tick):
+        """(galvo x, galvo y, mW) of a laser pulse in the dark gap before the frame that starts at this tick, or None."""
+        gap = gen.s.cycle_ticks - gen.s.exposure_ticks - gen.s.readout_ticks
+        if gap <= 0 or self.lines.laser is None or not len(gen.table.power_t):
+            return None
+        do, ao = gen.chunk(tick - gap, gap)
+        on = np.flatnonzero((do >> self.lines.laser) & 1)
+        if not len(on):
+            return None
+        at = np.searchsorted(gen.table.power_t, tick - gap + on[0] - gen.preroll, side="right") - 1
+        return float(ao[0][on[0]]), float(ao[1][on[0]]), float(gen.table.power_mw[max(0, at)])
 
     def _hw_play(self, gen: Generator) -> None:
         chunk = max(1, int(self.rate * float(self.cfg["board"]["chunk_s"]) / 4))

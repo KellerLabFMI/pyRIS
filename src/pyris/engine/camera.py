@@ -31,6 +31,7 @@ class Camera(Driver):
         self.exposure_s = 0.01
         self.mode = "internal"
         self.fps = 20.0  # frames of this camera per second, of all its channels together
+        self.frame_time_s = None  # start of the last frame's exposure on the camera's own clock, if it says it
         self.period_s = None  # internal: the frame period that the camera says it has, if it can say it
 
     # --- to implement -------------------------------------------------

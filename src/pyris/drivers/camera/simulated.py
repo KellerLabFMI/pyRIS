@@ -44,12 +44,17 @@ class SimulatedCamera(Camera):
             self.cam_shift = (0.0, 0.0)
         self.spot_sigma = float(sim["spot_sigma_px"])
         self._rng = np.random.default_rng(index + 1)
+        self.fibers = None
+        if sim.get("fibers"):
+            from ...engine.fiber.simulation import FiberWorld
+            self.fibers = FiberWorld(cfg)
         self.target_mode = False  # fluorescent slide instead of a brain
 
     def open(self) -> dict:
         if f"camera {self.index}" in (self.cfg["simulation"].get("not_connected") or []):
             raise RuntimeError("simulated: not connected")
-        self._make_world()
+        if self.fibers is None:
+            self._make_world()
         return {"model": self.name, "sensor": (self.sensor_width, self.sensor_height),
                 "line_time_s": float(self.cfg["sensor"]["line_time_us"]) * 1e-6, "serial": 1000 + self.index}
 
@@ -87,6 +92,17 @@ class SimulatedCamera(Camera):
         self.fps = float(fps)
         x0, y0, w, h = self.roi
         b = self.binning
+        if self.fibers is not None:
+            self.fibers.configure(self.roi, b, self.exposure_s)
+        else:
+            self._configure_world(x0, y0, w, h, b)
+        self._expose(0.0)
+        wired = [i for i, term in enumerate(self.cfg["board"].get("camera_exposure_in") or []) if term]
+        self._followed = mode == "internal" and self.index in wired and self.triggers is not None
+        # simulation.camera_rate: how much faster than planned this camera runs, as no two clocks are the same (tests)
+        self.period_s = 1.0 / (self.fps * float(self.cfg["simulation"].get("camera_rate", 1.0)))
+
+    def _configure_world(self, x0, y0, w, h, b) -> None:
         cut = self._world[y0:y0 + h, x0:x0 + w]
         self._base = cut.reshape(h // b, b, w // b, b).mean(axis=(1, 3))
         hh, ww = self._base.shape
@@ -102,11 +118,6 @@ class SimulatedCamera(Camera):
                        for _ in range(4)]
         self._xs = self._sx[0]
         self._ys = self._sy[:, 0]
-        self._expose(0.0)
-        wired = [i for i, term in enumerate(self.cfg["board"].get("camera_exposure_in") or []) if term]
-        self._followed = mode == "internal" and self.index in wired and self.triggers is not None
-        # simulation.camera_rate: how much faster than planned this camera runs, as no two clocks are the same (tests)
-        self.period_s = 1.0 / (self.fps * float(self.cfg["simulation"].get("camera_rate", 1.0)))
 
     def _expose(self, first: float) -> None:
         """Tell the board when the first exposure starts; 0: the camera is not running."""
@@ -163,6 +174,9 @@ class SimulatedCamera(Camera):
         leds = light.get("led", [0, 0])
         exp_ms = self.exposure_s * 1e3
         t = time.perf_counter() - self._t0
+        if self.fibers is not None:
+            self.frame_time_s = self.counter * (self.period_s or 0.0)
+            return self.fibers.render(light, t)
         scale = np.float32(900.0 * exp_ms / 10.0)
         if self.target_mode:
             img = np.full(self._base.shape, 100.0 + 0.02 * scale, np.float32)
@@ -224,7 +238,8 @@ class SimulatedCamera(Camera):
                 light = {"led": [st[0], st[1]], "laser": st[2], "galvo": (st[3], st[4])}
         if self._ready_frames:
             frame = self._ready_frames[self.counter % len(self._ready_frames)].copy()
-            encode_pco_timestamp(frame, self.counter + 1, _dt.datetime.now())
+            if self.fibers is None:
+                encode_pco_timestamp(frame, self.counter + 1, _dt.datetime.now())
         else:
             frame = self._render(light)
         self.counter += 1

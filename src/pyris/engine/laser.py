@@ -49,6 +49,18 @@ class Laser(Driver):
     def set_emission(self, on: bool) -> None:
         self.emission = bool(on)
 
+    # what the laser itself says, for those that can be asked. Slow (USB)
+    def check(self) -> str:
+        """Why no light may be used now (mode, interlock, fault), or an empty text."""
+        return ""
+
+    def read_power(self) -> float:
+        """The power setting, in mW."""
+        return self.power_mw
+
+    def read_emission(self) -> bool:
+        return self.emission
+
     def status(self) -> dict:
         return {"label": self.label, "connected": self.connected, "emission": self.emission,
                 "power_mw": self.power_mw, "max_mw": self.max_mw, "message": self.message}
