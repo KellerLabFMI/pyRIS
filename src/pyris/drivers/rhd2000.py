@@ -3,7 +3,13 @@
 A chip is only told numbers: which resistors make its band, how it settles, which amplifiers are on. The numbers here are those that Open Ephys
 sends for the same settings (compared for the settings of the lab and others, tests/test_openephys_board.py), so recordings stay as they were.
 
-Follows rhd2000registers.cpp of the Rhythm API of Intan Technologies, as changed in the plugin rhythm-oni-plugin of Open Ephys (GPL-3.0).
+Follows rhd2000registers.cpp of the Rhythm API of Intan Technologies, as changed in the plugin rhythm-oni-plugin of Open Ephys (GPL-3.0 or later,
+Copyright (C) 2016 Open Ephys). Written new in Python and shortened. The notice of the first one:
+
+  Copyright (c) 2013-2014 Intan Technologies LLC
+  This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising
+  from the use of this software. Permission is granted to anyone to use this software for any applications that use Intan Technologies integrated
+  circuits, and to alter it and redistribute it freely.
 """
 
 from __future__ import annotations
