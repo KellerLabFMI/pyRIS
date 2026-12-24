@@ -274,6 +274,11 @@ class EphysWindow(BaseWindow):
         self.who.setCurrentIndex(self.who.findData(self.cfg["started_by"]))
         self._show_who()
 
+    @property
+    def connecting(self) -> bool:
+        """It will listen in a moment. A recording that starts now would begin without it."""
+        return self._auto or self.engine.starting
+
     def show_starter(self, box) -> None:
         """In place of the choice of this window: that of the imaging program around it."""
         self.who.hide()

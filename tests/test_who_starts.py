@@ -202,6 +202,21 @@ def test_the_eeg_on_the_other_computer_starts(start, tmp_path, kind):  # noqa: F
     w.until(lambda: not w.starter.busy and w.rec_btn.isEnabled() and w.starter.isEnabled())
 
 
+@pytest.mark.parametrize("kind", ["widefield", "twophoton"])
+def test_record_waits_for_a_board_that_is_connecting(start, monkeypatch, kind):  # noqa: F811
+    w = start(kind, {"rig2-eeg": "imaging"})
+    guest, = w.guests
+    quick(w, 1.0)
+    w.until(w.rec_btn.isEnabled)
+    assert guest.engine.listening  # and not before
+    monkeypatch.setattr(guest.engine, "starting", True)
+    w.until(lambda: not w.rec_btn.isEnabled())
+    assert w.rec_btn.toolTip().startswith("EEG is connecting")
+    monkeypatch.setattr(w.starter, "PATIENCE_S", 0.0)  # it takes too long: then without it
+    w.until(w.rec_btn.isEnabled)
+    assert w.rec_btn.toolTip() == ""
+
+
 def test_a_board_that_is_not_open_cannot_start(start, monkeypatch):  # noqa: F811
     from pyris.engine.ephys import host
     monkeypatch.setattr(host, "why_not", lambda *_: "It is not checked with its devices yet.")
