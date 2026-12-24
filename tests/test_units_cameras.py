@@ -464,6 +464,8 @@ def test_overview_shows_progress_and_lost_frames(four):
     assert done == planned and a.progress.value() == a.progress.maximum()
     assert b.dropped.text() == "3 dropped" and "3 frames lost" in win.state_shown()[1]
     assert win.f_dropped.text() == "3 frames"
+    box = win._lost_box  # a warning that holds up nothing, only from the camera that lost some
+    assert box.isVisible() and not box.isModal() and box.text().endswith(": 3 frames were lost") and w.wins["A"]._lost_box is None
     w.wins["A"]._live()
     w._tick()
     assert a.frames.text() == "–" and a.progress.value() == 0 and a.name_label.text() == ""

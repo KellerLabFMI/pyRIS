@@ -426,7 +426,7 @@ Widefield:
 |---|---|
 | `_ch525.wid`, `_ch610.wid` | movies, byte-for-byte the existing lab format (`load_wid_data` reads them); pco BCD time stamp in the first 14 pixels (pco cameras only; a Prime 95B has none, its frame numbers are in `_frames.csv`) |
 | `_ch525.wii`, `_ch610.wii` | settings, existing keys first, then mode, binning, LED, readout, trigger offset, frames saved |
-| `_chXXX_frames.csv` | per frame: camera counter (gaps = lost frames) and arrival time |
+| `_chXXX_frames.csv` | per frame: camera counter (gaps = lost frames) and arrival time. A window warns of lost frames after the recording |
 | `_acq.json` | everything: schedule, ROI, board clock, devices, result of the frame checks |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
 | `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and calibration used |

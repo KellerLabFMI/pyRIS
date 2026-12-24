@@ -124,7 +124,7 @@ class BaseWindow(QtWidgets.QMainWindow):
 
     PAGES: tuple = ()
     PAGE_ICONS: tuple = ()
-    LIVE_TIP = ""
+    LIVE_TIP = LOST_TEXT = ""  # LOST_TEXT: in the warning about lost frames
 
     closed = QtCore.Signal()  # the engine has ended
     open_windows = weakref.WeakSet()  # of this program
@@ -142,6 +142,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._profile_told = "Not changed"
         self.ending = self.ended = False  # the checklist of shutdown_panel.py is being worked through, is finished
         self._problems_shown = set()
+        self._lost_box = None  # the warning about lost frames
         self._last_problem = ""
         self._n_msgs = 0
         self.next_profile = None  # set when the program is to start again with another profile
@@ -326,6 +327,18 @@ class BaseWindow(QtWidgets.QMainWindow):
             self._problems_shown.add(message)
             self._last_problem = message
             self.problems.add(message)
+
+    def _warn_lost(self, lost: dict):
+        """A window that holds up nothing: the next recording, also of a series of locations, starts all the same. Recordings that
+        lose frames while it is still open are added to it. lost: {file: frames}."""
+        if self._lost_box is None:
+            self._lost_box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Frames lost", "",
+                                                   QtWidgets.QMessageBox.StandardButton.Ok, self)
+            self._lost_box.setModal(False)
+            self._lost_box.setInformativeText(self.LOST_TEXT)
+        box, new = self._lost_box, "\n".join(f"{base}: {n:,} {'frame was' if n == 1 else 'frames were'} lost" for base, n in lost.items())
+        box.setText(f"{box.text()}\n{new}" if box.isVisible() else new)
+        box.show()
 
     def _group(self, title):
         g = theme.Panel(title)

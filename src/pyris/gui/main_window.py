@@ -94,6 +94,8 @@ class MainWindow(BaseWindow):
     """One engine. In a setup with several units it is a page of their window (units_window.py)."""
 
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    LOST_TEXT = ("The _frames.csv files beside the movies show where: a blank frame, or a gap in the numbers of the camera "
+                 "counter.")
     LIVE_TIP = "Live view with the real timing (board triggers, LEDs); nothing is saved"
 
     def __init__(self, engine):
@@ -1024,6 +1026,8 @@ class MainWindow(BaseWindow):
             self._rec_t0 = None
             for problem in probs or []:
                 self._problem(f"{self._rec_base}: {problem}")
+            if r.get("lost_in"):
+                self._warn_lost(r["lost_in"])
             if self._last_dropped:
                 self._final = ("error", f"Saved with {self._last_dropped} frames lost")
             elif probs:

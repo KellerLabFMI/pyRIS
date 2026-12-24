@@ -61,6 +61,8 @@ class ScanPanel(ImagePanel):
 
 class TwoPhotonWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    LOST_TEXT = ("A blank frame is in the place of each, so all others keep their time. The _frames.csv files beside the "
+                 "recording say which ones.")
     LIVE_TIP = "Live view: the scanner runs and the shutter opens; nothing is saved"
 
     def __init__(self, engine):
@@ -72,7 +74,6 @@ class TwoPhotonWindow(BaseWindow):
         self._rec_base = "Recording"
         self._files_done = 0
         self._last_lost = None
-        self._lost_box = None  # the warning about lost frames
         self._slow_t = self._trace_t = 0.0
 
         page = QtWidgets.QWidget()
@@ -644,20 +645,6 @@ class TwoPhotonWindow(BaseWindow):
             else ("ok", "Saved")
         if self.cfg["display"].get("playback_after_recording") and not self.engine.tour.busy:
             self.nav.setCurrentRow(PAGES.index("Playback"))
-
-    def _warn_lost(self, lost: dict):
-        """A window that holds up nothing: the next recording, also of a series of locations, starts all the same. Recordings that
-        lose frames while it is still open are added to it. lost: {file: frames}."""
-        if self._lost_box is None:
-            self._lost_box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Frames lost", "",
-                                                   QtWidgets.QMessageBox.StandardButton.Ok, self)
-            self._lost_box.setModal(False)
-            self._lost_box.setInformativeText(
-                "A blank frame is in the place of each, so all others keep their time. The _frames.csv files beside the "
-                "recording say which ones.")
-        box, new = self._lost_box, "\n".join(f"{base}: {n:,} {'frame was' if n == 1 else 'frames were'} lost" for base, n in lost.items())
-        box.setText(f"{box.text()}\n{new}" if box.isVisible() else new)
-        box.show()
 
     def _update_header(self, state):
         kinds = {"recording": ("active", "Recording"), "live": ("idle", "Live, not saving"), "starting": ("idle", "Starting"),

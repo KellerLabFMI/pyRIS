@@ -946,11 +946,14 @@ class Engine:
                     failed = f"{part['names']['base']}: its details could not be saved: {error}"
                     self._msg(failed, "ERROR")
         total = {"stack": job["parts"][0]["stack"], "frames_planned": job["n_frames"], "cameras": {},
-                 "channels": {}, "problems": [], "files": [p["names"]["base"] for p in started]}
+                 "channels": {}, "problems": [], "files": [p["names"]["base"] for p in started], "lost_in": {}}
         for part in started:
             summary = part.get("summary") or {}
             tag = f"{part['names']['base']}: " if len(started) > 1 else ""
             total["problems"] += [tag + p for p in summary.get("problems", [])]
+            lost = sum(int(r.get("lost", 0)) for r in summary.get("cameras", {}).values())
+            if lost:
+                total["lost_in"][part["names"]["base"]] = lost
             for name, ch in summary.get("channels", {}).items():
                 t = total["channels"].setdefault(name, {**ch, "written": 0, "gaps": 0, "missing": 0})
                 for key in ("written", "gaps", "missing"):
