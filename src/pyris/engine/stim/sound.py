@@ -7,13 +7,19 @@ as a cosine, several repetitions, in turn or shuffled. The recorder gets the sam
 from __future__ import annotations
 
 import re
+from dataclasses import replace
+from itertools import islice
 
 import numpy as np
 
-from .base import Field, Module
-from .pattern import MOST_PULSES
+from .base import PULSES, Field, Module
+from .pattern import MOST_PULSES, Timing
 
 TONES, NOISE = "tones", "noise"
+EVEN, TRAINS = "even", "trains"
+EVEN_ONLY, TRAINS_ONLY = {"gap_s", "repeats"}, {f.key for f in PULSES[2:]}
+_PRESET = {"pulses_per_burst": 1, "intra_hz": 10.0, "inter_hz": 1.0, "train_on_s": 5.0, "train_off_s": 5.0, "trains": 4}
+_ABOUT = {"pulses_per_burst": "Sounds per burst", "trains": "Number of trains"}
 _NUMBER = re.compile(r"[\s,;]+")
 
 
@@ -63,6 +69,8 @@ class Sound(Module):
     signals = {"trigger": "Sound output"}
     board = "sound_out"
     fields = (
+        Field("timed", "Timing", choices={EVEN: "At equal intervals", TRAINS: "Bursts and trains"}, start=EVEN,
+              tip="At equal intervals: the list, one sound after the other. Bursts and trains: every train has the next sound of the list"),
         Field("what", "Sound", choices={TONES: "Tones", NOISE: "White noise"}, start=TONES),
         Field("hz", "Frequencies (Hz)", text=True, start="4000, 8000, 16000, 32000", tip="One after the other, with commas between them"),
         Field("level_db", "Level", " dB SPL", hi=130, decimals=1, start=0.0, tip="At the ear, as measured with these volts. pyRIS only writes it down. 0: not measured"),
@@ -72,14 +80,19 @@ class Sound(Module):
         Field("ramp_ms", "Rise and fall", " ms", start=5.0, tip="The sound begins and ends softly, without a click"),
         Field("gap_s", "Time between sounds", " s", lo=0.001, start=2.0, tip="From the start of one to the start of the next"),
         Field("repeats", "Repetitions", lo=1, hi=10000, decimals=0, start=10, tip="Of the whole list"),
-        Field("shuffle", "Shuffle", hi=99999, decimals=0, start=0, tip="0: always in the order of the list. Another number: a new order in each repetition; "
+        *(replace(f, name=_ABOUT.get(f.key, f.name), tip=f.tip.replace("pulses", "sounds").replace("Pulses", "Sounds"), start=_PRESET[f.key]) for f in PULSES[2:]),
+        Field("shuffle", "Shuffle", hi=99999, decimals=0, start=0, tip="0: always in the order of the list. Another number: a new order each time the list is through; "
               "the same number gives the same orders again"))
 
     def defaults(self):
         return {f.key: f.start for f in self.fields}
 
     def needs(self, s, lines):
-        return {f.key for f in self.fields} - ({"hz", "shuffle"} if s["what"] == NOISE else set())
+        return {f.key for f in self.fields} - ({"hz", "shuffle"} if s["what"] == NOISE else set()) - (EVEN_ONLY if s["timed"] == TRAINS else TRAINS_ONLY)
+
+    def timing(self, s) -> Timing:
+        """Of bursts and trains."""
+        return Timing(**{f.key: (int if f.decimals == 0 else float)(s[f.key]) for f in PULSES})
 
     def words(self, s):
         shown = self.needs(s, {})
@@ -100,6 +113,8 @@ class Sound(Module):
         s = {**self.defaults(), **s}
         if s["what"] not in (TONES, NOISE):
             return [f"There is no sound {s['what']}."]
+        if s["timed"] not in (EVEN, TRAINS):
+            return [f"There is no timing {s['timed']}."]
         try:
             sounds = self.sounds(s)
         except ValueError as error:
@@ -110,10 +125,12 @@ class Sound(Module):
         if any(hz < 20 for hz, _ in sounds if s["what"] == TONES):
             out.append("A tone has at least 20 Hz.")
         length, gap = float(s["pulse_ms"]) / 1000, float(s["gap_s"])
+        if float(s["ramp_ms"]) < 0 or 2 * float(s["ramp_ms"]) > float(s["pulse_ms"]) > 0:
+            out.append("The sound is too short to rise and fall that slowly.")
+        if s["timed"] == TRAINS:
+            return out + self.timing(s).problems(rate)
         if length * rate < 1:
             out.append("Enter the length of a sound.")
-        if float(s["ramp_ms"]) < 0 or 2 * float(s["ramp_ms"]) > float(s["pulse_ms"]):
-            out.append("The sound is too short to rise and fall that slowly.")
         if gap <= length:
             out.append("The next sound would begin before this one ends.")
         if float(s["start_delay_s"]) < 0 or int(s["repeats"]) < 1:
@@ -123,12 +140,19 @@ class Sound(Module):
         return out
 
     def order(self, s) -> list[tuple[float, float]]:
-        """All sounds in turn."""
+        """The sounds in turn: each one at equal intervals, or that of each train. The list begins again when it is through."""
         sounds, seed = self.sounds(s), int(s["shuffle"])
-        rng = np.random.default_rng(seed)
-        return [sounds[i] for _ in range(int(s["repeats"])) for i in (rng.permutation(len(sounds)) if seed and s["what"] == TONES else range(len(sounds)))]
+        n = int(s["trains"]) if s["timed"] == TRAINS else int(s["repeats"]) * len(sounds)
+
+        def turns():
+            rng = np.random.default_rng(seed)
+            while True:
+                yield from rng.permutation(len(sounds)) if seed and s["what"] == TONES else range(len(sounds))
+        return [sounds[i] for i in islice(turns(), n)]
 
     def edges(self, s, rate):
+        if s["timed"] == TRAINS:
+            return {"trigger": self.timing(s).ticks(rate)}
         n = int(s["repeats"]) * len(self.sounds(s))
         on = np.rint((float(s["start_delay_s"]) + np.arange(n) * float(s["gap_s"])) * rate).astype(np.int64)
         off = on + round(float(s["pulse_ms"]) / 1000 * rate)
@@ -139,4 +163,6 @@ class Sound(Module):
             order, ramp = self.order(s), float(s["ramp_ms"])
         except ValueError:
             return {}
-        return {"trigger": tuple((1, tone(hz, ramp) if hz else noise(ramp), v) for hz, v in order)}
+        t = self.timing(s)
+        each = t.bursts_per_train * t.pulses_per_burst if s["timed"] == TRAINS else 1
+        return {"trigger": tuple((each, tone(hz, ramp) if hz else noise(ramp), v) for hz, v in order)}

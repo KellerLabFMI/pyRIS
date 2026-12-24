@@ -43,6 +43,30 @@ def test_what_is_refused(change, lines, word):
     assert word in " ".join(M.problems({**SET, **change}, lines, 1e4))
 
 
+TRAINS = {**SET, "timed": "trains", "pulse_ms": 50.0, "pulses_per_burst": 3, "intra_hz": 10.0, "inter_hz": 1.0, "train_on_s": 2.0, "train_off_s": 1.0, "trains": 5}
+
+
+def test_bursts_and_trains(tmp_path):
+    """The same times as a stimulator gets with these settings; each train has the next sound of the list."""
+    assert not M.problems(TRAINS, {}, 1e4) and not M.problems({**SET, "timed": "trains"}, {}, 1e4)  # the presets fit together
+    keys = {"start_delay_s", "pulse_ms", "pulses_per_burst", "intra_hz", "inter_hz", "train_on_s", "train_off_s", "trains"}
+    on, off = M.edges(TRAINS, 1e4)["trigger"]
+    want = MODULES["tms"].edges({k: TRAINS[k] for k in keys}, 1e4)["trigger"]
+    assert np.array_equal(on, want[0]) and np.array_equal(off, want[1]) and len(on) == 5 * 2 * 3
+    forms = M.forms(TRAINS)["trigger"]
+    assert [(n, shape.split(",")[0], v) for n, shape, v in forms] == [(6, f"tone {hz} Hz", v) for hz, v in ((4000, 0.2), (8000, 0.5), (16000, 0.3), (32000, 0.1), (4000, 0.2))]
+    assert M.needs(TRAINS, {}) >= keys and not M.needs(TRAINS, {}) & {"gap_s", "repeats"} and not M.needs(SET, {}) & (keys - {"start_delay_s", "pulse_ms"})
+    card = SimulatedSoundOut(config(tmp_path))
+    y = card.chunk([Play("sound", "trigger", "", on, off, forms)], int(on[6]) * 20, 1000)[0]  # the first sound of the second train
+    assert np.array_equal(y, waveform(tone(8000, 5), 0.5, 10000, card.rate)[:1000])
+
+
+@pytest.mark.parametrize("change, word", [({"pulse_ms": 200.0}, "does not fit into a burst"), ({"inter_hz": 5.0}, "too long for 5 bursts"), ({"inter_hz": 0.0}, "above 0"),
+                                          ({"pulse_ms": 8.0}, "too short to rise"), ({"timed": "x"}, "no timing x")])
+def test_bursts_that_do_not_fit_are_refused(change, word):
+    assert word in " ".join(M.problems({**TRAINS, **change}, {}, 1e4))
+
+
 def test_a_sound_rises_and_falls_and_has_its_frequency_and_volts():
     y = waveform(tone(8000, 5), 0.5, 100000, 2e5)
     assert y[0] == 0 and abs(y[-1]) < 1e-3 and np.abs(y[:100]).max() < 0.02 and np.abs(y).max() == pytest.approx(0.5, abs=1e-3)
@@ -147,6 +171,12 @@ def test_noise_on_the_page(still):
     v._changed("what", NOISE)
     app.processEvents()
     assert v.form["hz"].isHidden() and not v.form["volts"].isHidden()
+    v._changed("timed", "trains")
+    app.processEvents()
+    assert not v.form["pulses_per_burst"].isHidden() and v.form["gap_s"].isHidden()
+    for bad in (0.001, 1e5):  # impossible for a moment, while it is typed
+        v._changed("inter_hz", bad)
+        app.processEvents()
     page.close()
     page.deleteLater()
 
