@@ -33,3 +33,12 @@ Known, from the settings file of the LabVIEW programs (GK_RIG01_STM.ini, revisio
 - [ ] No light of the 470 and 530 nm LEDs or of the opto laser gets into the detector while the widefield camera runs; if it does, the dark gap cannot take it away
 - [ ] Unplug the copy of one laser: the lights go off by themselves after 2 s
 - [ ] `ready: true` in `rig.yaml`; compare a first recording with an earlier one
+
+**Stimulation (Stim page)**
+
+This program records the auxiliary channels, so it can give the pulses for ECT, TMS and other stimulators, started by the start trigger of the recording. No line
+for any of them is in the settings file: all are **placeholders** ("line not set", never driven).
+
+- [ ] Is anything stimulated from this computer? If so: which board, which free lines, and on which PFI input is the start trigger (`pulse_out.start_in`)?
+- [ ] Not an analog output of Dev4: its clock switches the two lasers
+- [ ] The opto laser of rig1-wf-optostim is on the boards of that setup, and is controlled there

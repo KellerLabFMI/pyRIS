@@ -23,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from .config import DEFAULT_CONFIG_PATH, REPO_ROOT, private_file, read_yaml, whole_setup
+from .config import DEFAULT_CONFIG_PATH, REPO_ROOT, private_file, read_yaml, setup_id, whole_setup
 from .savefile import replace, write_bytes, write_text
 
 LOCAL = REPO_ROOT / "users"
@@ -54,11 +54,9 @@ def folder(cfg_path=None) -> Path:
 
 
 def setup_name(cfg_path=None) -> str:
-    """The folder of a setup below that of a user ("<setup> A" for one of several)."""
+    """The folder of a setup below that of a user: its name (config.setup_id)."""
     path = Path(cfg_path or DEFAULT_CONFIG_PATH)
-    if path.name != "rig.yaml":
-        return path.stem
-    return f"{path.parent.parent.name} {path.parent.name}" if whole_setup(path) else path.parent.name
+    return setup_id(path) if path.name == "rig.yaml" else path.stem
 
 
 # ------------------------------------------------------------------ users

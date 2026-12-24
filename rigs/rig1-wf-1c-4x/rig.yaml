@@ -25,3 +25,6 @@ leds:  # LabVIEW: rms.led_shutter, the same line on each of the four boards
 acquisition:
   channel_mode: single
   mode: simultaneous  # one LED: on during the whole recording
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig1-wf-1c-4x-aux: imaging}

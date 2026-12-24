@@ -266,6 +266,7 @@ class NiResonant(Scanner):
         return f"{self.s['device']}/{self.s[name]}"
 
     def open(self):
+        self.check_mirrors()
         self.need(self.s, "scanner", "device", "galvo_y", "resonant_amplitude", "shutter_line", "line_clock_in")
         if not 0 <= float(self.s["resonant_amplitude_v"]) <= float(self.s["resonant_limit_v"]):
             raise RuntimeError("scanner.resonant_amplitude_v is outside 0 to scanner.resonant_limit_v.")

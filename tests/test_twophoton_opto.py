@@ -13,7 +13,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from test_twophoton_engine import about, details, e_folder, grey_with_reason, light, make  # noqa: E402
+from test_twophoton_engine import about, details, e_folder, light, make  # noqa: E402
 
 from pyris import rigs  # noqa: E402
 from pyris.engine.config import load_config, on_aux, plays_opto  # noqa: E402
@@ -399,7 +399,7 @@ def test_scan_head_is_calibrated_with_marks_and_then_hits(tmp_path):
 
 
 def test_line_on_the_auxiliary_board(tmp_path):
-    """pyRIS records without the opto laser, never opens it, and its page is grey."""
+    """pyRIS records without the opto laser, never opens it, and only the Stim page speaks of it."""
     from PySide6 import QtWidgets
 
     from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
@@ -412,17 +412,20 @@ def test_line_on_the_auxiliary_board(tmp_path):
         w.show()
         e.wait_ready()
         assert "laser" not in e.links and e.opto_on_aux and not e.has_opto and cfg["laser"]["wavelength_nm"] == 637
-        i = PAGES.index("Opto stimulation")
+        i = PAGES.index("Stim")
         assert not w.nav.item(i).isHidden()
         w.nav.setCurrentRow(i)
         for _ in range(20):
             app.processEvents()
             time.sleep(0.02)
         w._tick()
-        assert grey_with_reason(w.opto) and "auxiliary computer" in w.opto.hint.text()
+        w.stim.select("opto")
+        app.processEvents()
+        view = w.stim.views["opto"]
+        assert w.opto is None and "auxiliary computer" in view.elsewhere.text() and not view.controls.isVisible()
         w.nav.setCurrentRow(PAGES.index("Acquire"))
         app.processEvents()
-        assert grey_with_reason(w.laser.opto) and grey_with_reason(w.laser.opto_mw)
+        assert w.laser.opto is None  # nor does the laser panel have controls
         e.opto_plan.events = [event(0.1, n_pulses=1)]
         assert e.plan()[1].pulses is None
         assert "auxiliary computer" in e.opto_pulses(e.plan()[0], e.opto_plan)[1][0]
@@ -480,7 +483,7 @@ def test_the_page(tmp_path, head):
         until(lambda: e.state == "idle")
         light(e)
         o = w.opto
-        w.nav.setCurrentRow(PAGES.index("Opto stimulation"))
+        w.nav.setCurrentRow(PAGES.index("Stim"))
         assert o.target_panel.isVisible() == head and o.et.isColumnHidden(E_COLS.index("targets")) != head
         w.acq.duration.setValue(1.0)
         e.set_regions([Region("R1", "circle", 250, 130, radius=8, aspect=0.5),

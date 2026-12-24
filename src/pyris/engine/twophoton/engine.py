@@ -29,6 +29,7 @@ from ..journal import commands
 from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
 from ..lostframes import LostFrames, remove
 from ..opto import OptoPlan
+from ..stim.control import NoBoardStim
 from ..playback import Player, Region
 from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..startup import StartsUp
@@ -46,7 +47,7 @@ from .placeimage import PlaceImage, check_place
 from .powerlog import PowerMeasurement
 from .psf import PsfMeasurement
 from .rois import LiveTraces, moved, save_rois
-from .scan import ScanPlan, chosen_roi, line_shift, make_plan, snap_roi, waveforms
+from .scan import RESONANT, ScanPlan, chosen_roi, line_shift, make_plan, set_timing, snap_roi, waveforms
 from .settings import pmt_name
 from .stage import StageMap, depth, moves
 from .tour import Tour, present_settings
@@ -57,7 +58,7 @@ NAMES = {"scanner": "Scanner", "digitizer": "Digitizer", "detector": "PMTs", "im
          "power": "Laser power", "stage": "Stage", "laser": "Opto laser", "power_meter": "Power meter"}
 
 
-@commands(but=("poll", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
+@commands(but=("poll", "read_leader", "latest_frame", "device_state", "power_mw", "opto_pulses", "light_state", "position",
                "shown_position", "way_to", "plan", "roi_from_drawing", "update_display", "bytes_of",
                "check_depths", "check_channels", "check_space", "need_stage_control", "finished_files", "wait_ready", "wait_idle"))
 class TwoPhotonEngine(StartsUp):
@@ -66,6 +67,8 @@ class TwoPhotonEngine(StartsUp):
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
+        self.other_needs = lambda: []  # (folder, bytes) that recordings of the page ePhys will write meanwhile
+        self.before_start = lambda: None  # what has to run before the first image, with the stack ID that read_leader gives
         self.state = "starting"  # starting | idle | live | recording
         self.log: list[tuple] = []
         self.session: dict = {}
@@ -83,6 +86,8 @@ class TwoPhotonEngine(StartsUp):
         self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k != "laser" or self.has_opto))
         for kind in (*self.kinds, *(["laser"] if self.opto_on_aux else [])):  # its wavelength counts on the Optics page
             drivers.apply(cfg, drivers.expected(cfg, kind))
+        set_timing(cfg)
+        self.resonant = cfg["scan"]["mirrors"] == RESONANT
         folder = Path(cfg["_path"]).parent if cfg.get("_path") else None
         self.map = StageMap()
         self._no_map = ""
@@ -92,6 +97,7 @@ class TwoPhotonEngine(StartsUp):
                 self.map = StageMap.load(folder / name)
             except Exception as error:  # a damaged file must not be written over
                 self._msg(f"The saved stage locations cannot be read, new ones will not be kept: {error}", "ERROR")
+        self.stim = NoBoardStim(self)  # the modules of the Stim page; opto_plan is that of the module opto
         self.has_scan_head = self.has_opto and bool(cfg["hardware"]["opto_scan_head"])
         self.calibration = None  # of the scan head
         self._calibration_file = None
@@ -304,6 +310,8 @@ class TwoPhotonEngine(StartsUp):
         if mode not in flicker.MODES:
             raise ValueError(f"Monitor flicker: {mode}?")
         self._need("scanner")
+        if mode == "flicker" and not flicker.possible(self.cfg):
+            raise ValueError("The monitor can only flicker with a resonant mirror: its pulses are the clock.")
         times = []
         if flicker.is_timed(mode, self.cfg):
             times = flicker.times_of(self.cfg)
@@ -697,7 +705,7 @@ class TwoPhotonEngine(StartsUp):
             return None, Acquisition(self.cfg["acquisition"]["type"], errors=[str(error)])
         nm = max(self._on_the_way(), key=lambda v: mw_at(self.cfg["power"], 100, v, self.cfg.get("_power_curves")) or 0)  # the one with the most light
         plan = plan_acquisition(settings or self.cfg, scan, nm)
-        if self.has_opto and self.opto_plan.events:
+        if self.stim.uses("opto") and self.opto_plan.events:
             if plan.uses_z:
                 plan.errors.append("Opto stimulation needs a time series: during a z series the stage moves between the depths. "
                                    "Delete the events or choose Time series.")
@@ -842,6 +850,12 @@ class TwoPhotonEngine(StartsUp):
         for v in (plan.depths[0], plan.depths[-1]) if plan.uses_z else ():
             self.links["stage"].driver.check({"z_fine": v - float(now.get("z_coarse", 0.0))})
 
+    @property
+    def file_bytes_per_s(self) -> float:
+        """How fast the file of one channel and layer grows, with the present settings."""
+        scan = self.plan()[0]
+        return scan.frame_bytes * scan.rate_hz if scan else 0.0
+
     def bytes_of(self, scan: ScanPlan, plan: Acquisition) -> int:
         return plan.rounds * scan.layers * scan.frame_bytes * len(self.saved_channels)
 
@@ -850,23 +864,27 @@ class TwoPhotonEngine(StartsUp):
             raise ValueError("No channel is ticked, so nothing would be recorded. Tick at least one above the images.")
 
     def check_space(self, need: int) -> None:
-        check_save_folder(self.cfg)
-        problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need)], float(self.cfg["min_free_disk_gb"]),
+        if need:
+            check_save_folder(self.cfg)
+        problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need)] * bool(need) + self.other_needs(), float(self.cfg["min_free_disk_gb"]),
                               also=[records_folder(self.cfg)])
         if problem:
             raise RuntimeError(problem)
 
-    def start_recording(self, notes: str = "", settings: dict | None = None, place: dict | None = None) -> dict:
-        """settings, place: of one of several locations, see tour.py. The stage is there already."""
+    def start_recording(self, notes: str = "", settings: dict | None = None, place: dict | None = None, stack: int | None = None) -> dict:
+        """settings, place: of one of several locations, see tour.py. The stage is there already. stack: the stack ID that the program which leads
+        this recording has taken."""
         self._require_idle()
         self._not_finding()
         self._not_calibrating()
         if self._way is not None:
             raise RuntimeError("The stage is still on its way: wait, or press Stop stage.")
         self._need("scanner", "digitizer")
-        self.check_channels()
+        self.stim.for_recording()
         saved = [s for s in self.channels if s in self.saved_channels]  # stays so until the end, also in the next files
         settings = settings or self.cfg
+        if not saved:  # the scanner runs, because its shutter line is the start signal; nothing is written, so there is no second file
+            settings = {**settings, "storage": {**settings["storage"], "max_file_min": 1e6}}
         scan, plan = self.plan(settings)
         if plan.errors:
             raise ValueError("\n".join(plan.errors))
@@ -887,7 +905,7 @@ class TwoPhotonEngine(StartsUp):
         try:
             if plan.pulses is not None:  # first: no stack ID is used up if the laser does not answer
                 self._arm_opto(plan.pulses)
-            names = stackid.in_time(lambda: self._new_files(cfg, saved))
+            names = stackid.in_time(lambda: self._new_files(cfg, saved, stack))
             self._tell_auxiliary(cfg, names["base"], [names["stack"]])
             if place:
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
@@ -899,6 +917,7 @@ class TwoPhotonEngine(StartsUp):
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
                      "display": {**self._display(**self._traced(scan)),
                                  "on": bool(self.cfg["display"]["live_during_recording"]), "hz": float(self.cfg["display"]["live_rate_hz"])}}
+            self.before_start()
         except Exception:
             self.job = None
             if plan.pulses is not None:
@@ -919,7 +938,7 @@ class TwoPhotonEngine(StartsUp):
                     break
             job["leader"] = threading.Thread(target=self._lead, args=(job,), name="z series", daemon=True)
             job["leader"].start()
-        self._msg(f"Recording {names['base']} ({', '.join(saved)}): {plan.rounds} frames per channel"
+        self._msg(f"Recording {names['base']} ({', '.join(saved) or 'without images'}): {plan.rounds} frames per channel"
                   + (f" and layer, {scan.layers} layers" if scan.layers > 1 else "")
                   + (f", {len(plan.depths)} depths" if plan.uses_z else "")
                   + (f", in {len(plan.files)} files" if len(plan.files) > 1 else ""))
@@ -1009,35 +1028,53 @@ class TwoPhotonEngine(StartsUp):
             self.links["laser"].do(lambda d: d.set_emission(False), "opto")
 
     # ------------------------------------------------------------------ files
-    def _new_files(self, cfg, channels) -> dict:
-        """The next stack ID and its file names, "bin" and "ini" for each of these channels. One whose files exist is passed over: nothing is written over."""
+    def _new_files(self, cfg, channels, given: int | None = None) -> dict:
+        """The next stack ID and its file names, "bin" and "ini" for each of these channels. One whose files exist is passed over: nothing is written over.
+        given: the one that another program has taken."""
         info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
         while True:
-            if self.test_numbers:
-                folder = resolve_path(cfg, cfg["test_stack_id_folder"])
-                folder.mkdir(parents=True, exist_ok=True)
-                stack = stackid.take(folder, 1, info)
-            else:
-                stack = stackid.take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info)
+            stack = given if given is not None else stackid.take_next(cfg, self.test_numbers, info)
             folder, base = resolve_path(cfg, cfg["save_folder"]), f"{cfg['file_prefix']}{stack}"
             about = record_folder(records_folder(cfg), base)
-            if not any(any(f.glob(f"{base}_*")) for f in (folder, about)):
+            files = {"json": folder / f"{base}_acq.json", "bin": [folder / f"{base}_{s}.bin" for s in channels],
+                     "ini": [folder / f"{base}_{s}.ini" for s in channels], "rois": about / f"{base}_rois.json",
+                     "stim": about / f"{base}_stim.csv", "opto": about / f"{base}_opto.yaml",
+                     "calibration": about / f"{base}_galvo_calibration.yaml"}
+            if given is not None:  # files of the other program are there
+                there = any(f.exists() for v in files.values() for f in (v if isinstance(v, list) else [v]))
+            else:
+                there = any(any(f.glob(f"{base}_*")) for f in (folder, about))
+            if not there:
                 folder.mkdir(parents=True, exist_ok=True)
                 about.mkdir(parents=True, exist_ok=True)
-                return {"stack": stack, "base": base, "folder": folder, "records": about, "json": folder / f"{base}_acq.json",
-                        "bin": [folder / f"{base}_{s}.bin" for s in channels],
-                        "ini": [folder / f"{base}_{s}.ini" for s in channels], "rois": about / f"{base}_rois.json",
-                        "stim": about / f"{base}_stim.csv", "opto": about / f"{base}_opto.yaml",
-                        "calibration": about / f"{base}_galvo_calibration.yaml"}
+                return {"stack": stack, "base": base, "folder": folder, "records": about, **files}
+            if given is not None:
+                raise RuntimeError(f"There are files of {base} already.")
             self._msg(f"{base} already exists: this stack ID is not used again.", "WARN")
 
+    def _follower_file(self, cfg) -> Path:
+        """Where those who record along read the stack ID."""
+        if self.simulated:  # an auxiliary program on a real setup must not see it
+            return records_folder(cfg) / "current_stackid_test.json"
+        return resolve_path(cfg, cfg["current_stack_id_file"])
+
+    @property
+    def not_found(self) -> str:
+        """Why the device that takes the data does not answer. Empty: it does, or it is not known yet."""
+        s = self.device_state("scanner")
+        return (s["error"] or "no answer") if s["connected"] is False else ""
+
+    def read_leader(self) -> dict | None:
+        """What a program that records along reads, see stackid.read_current."""
+        file = self._follower_file(self.cfg)
+        if self.simulated and not file.parent.is_dir():
+            return None  # made with the first recording; on a real setup a missing folder is a file server that cannot be reached
+        return stackid.read_current(file)
+
     def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
-        file = resolve_path(cfg, cfg["current_stack_id_file"])
-        if self.simulated:
-            file = records_folder(cfg) / "current_stackid_test.json"
         try:
-            stackid.write_current(file, recording, rig_name(cfg), stack_ids)
-        except OSError as error:
+            stackid.write_current(self._follower_file(cfg), recording, rig_name(cfg), stack_ids)
+        except OSError as error:  # the recording does not depend on it
             self._msg(f"The stack ID could not be written for the auxiliary program: {error}", "WARN")
 
     def _add_part(self, job, names) -> dict:
@@ -1211,13 +1248,14 @@ class TwoPhotonEngine(StartsUp):
         if cfg["storage"]["save_details"]:
             with open(names["json"], "w", encoding="utf-8") as f:
                 json.dump(meta, f, indent=2, default=str)
-        self._msg(f"Saved {names['base']}" + (": " + "; ".join(problems) if problems else ": all frames saved"),
+        self._msg((f"Saved {names['base']}" if job["channels"] else f"{names['base']} has ended")
+                  + (": " + "; ".join(problems) if problems else ": all frames saved" if job["channels"] else ", without images"),
                   "WARN" if problems else "INFO")
         self.recordings.append({
             "base": names["base"], "folder": str(names["folder"]), "started": meta["started"],
             "duration_s": meta["duration_s"], "channels": list(job["channels"]), "frames": written,
             "frames_planned": part["rounds"], "mouse": job["session"].get("mouse_id", ""),
-            "status": "Problem" if problems else "Saved", "problems": problems})
+            "status": "Problem" if problems else "Saved" if job["channels"] else "No images", "problems": problems})
         part["saved"], part["problems"] = time.time(), problems
 
     def finished_files(self) -> list[dict]:
@@ -1434,7 +1472,7 @@ class TwoPhotonEngine(StartsUp):
         steps = [(k, do) for k, do in (("scanner", self._start_scanner), ("imaging_laser", self._start_imaging_laser),
                                        ("power", self._start_power), ("detector", self._start_detector),
                                        ("laser", self._start_opto_laser), ("digitizer", self._start_digitizer),
-                                       ("stage", self._start_stage)) if k in self.kinds or k == "laser" and self.opto_on_aux]
+                                       ("stage", self._start_stage)) if k in self.kinds]
         return [(NAMES[k], do) for k, do in steps]
 
     def _opened(self, kind: str, look: str = "") -> str:
@@ -1456,8 +1494,8 @@ class TwoPhotonEngine(StartsUp):
 
     def _start_scanner(self, item) -> str:
         """Its driver switches everything off when it opens, and does not open if that fails."""
-        return f"{self._opened('scanner', 'Check that the shutter is closed and the scanner is off.')}: shutter closed, galvo parked, " \
-               "resonant scanner off"
+        return f"{self._opened('scanner', 'Check that the shutter is closed and the scanner is off.')}: shutter closed, " \
+               + ("galvo parked, resonant scanner off" if self.resonant else "galvos parked")
 
     def _start_digitizer(self, item) -> str:
         return self._opened("digitizer")
@@ -1490,8 +1528,6 @@ class TwoPhotonEngine(StartsUp):
         return f"{label}: all off"
 
     def _start_opto_laser(self, item) -> str:
-        if self.opto_on_aux:
-            raise NotUsed("Switched by the auxiliary computer, pyRIS leaves it alone")
         look = "Check that it is off."
         label = self._opened("laser", look)
         self._told_to("laser", lambda d: d.off(), look)
@@ -1582,7 +1618,8 @@ class TwoPhotonEngine(StartsUp):
                     raise RuntimeError("; ".join(f"{NAMES[k]}: {v}" for k, v in self._closed.items()) + f". {look}")
                 if not used:
                     raise NotUsed("Not connected")
-                return "Shutter closed, galvo parked, resonant scanner off" if "scanner" in used else "Digitizer closed"
+                return "Digitizer closed" if "scanner" not in used else "Shutter closed, galvo parked, resonant scanner off" if self.resonant \
+                    else "Shutter closed, galvos parked"
             self._park_scanner()
             how = "did not answer and was ended"
         elif self._parking is None and not used:  # it did not even start

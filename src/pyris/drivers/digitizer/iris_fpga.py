@@ -46,6 +46,7 @@ class IrisFpga(Digitizer):
         self.took = {}  # seconds of the steps of the last start, and from its end to the first frame
 
     def open(self):
+        self.check_mirrors()
         if not self.d["bitfile"]:
             raise RuntimeError("digitizer.bitfile is not entered: the path of the FPGA program (.lvbitx) on this computer. Enter it on the "
                                "Settings page (Digitizer, Bitfile) and restart pyRIS, or for all users in pyris/rigs/<setup>/rig.yaml "

@@ -1,0 +1,10 @@
+# Setup A of rig1-wf-1c-4x-aux: what is different from ../rig.yaml
+rig:
+  title: Virtual reality of setup A
+screen:
+  left_monitor: null  # numbers of its displays among the screens of the PC, left and right as the mouse sees them: not known yet
+  right_monitor: null
+position:
+  input: Dev1/ai0  # visual flow from the VR controller of setup A (../../A/rig.yaml), a board of the PC that draws
+marker:
+  lines: [Dev1/ao0]  # which grating is shown

@@ -9,6 +9,8 @@ from PySide6 import QtWidgets
 from ..drivers import is_simulated
 from ..engine.calibration import apply_map
 from . import theme
+from .borders import SIDE, Borders
+from .reset_view import ResetView
 
 
 class CalibTab(QtWidgets.QWidget):
@@ -18,9 +20,10 @@ class CalibTab(QtWidgets.QWidget):
         cc = engine.cfg["calibration"]
         lay = QtWidgets.QHBoxLayout(self)
         holder = QtWidgets.QWidget()
-        holder.setMaximumWidth(560)
         left = QtWidgets.QVBoxLayout(holder)
-        lay.addWidget(holder, 1)
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
+        columns.add(holder, 560, least=440)
 
         g = theme.Panel("Automatic calibration")
         f = theme.body_layout(g, QtWidgets.QFormLayout)
@@ -89,7 +92,9 @@ class CalibTab(QtWidgets.QWidget):
         self.plot = pg.PlotWidget(title="Spots (sensor px): measured o, fit +")
         self.plot.invertY(True)
         self.plot.setAspectLocked(True)
-        lay.addWidget(self.plot, 2)
+        self.reset = ResetView(self.plot.enableAutoRange)
+        self.reset.add(self.plot)
+        columns.add(self.plot, share=1)
         self.show_calibration()
 
     @staticmethod

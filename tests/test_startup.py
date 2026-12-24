@@ -80,7 +80,7 @@ def test_a_laser_and_a_board_that_do_not_confirm(widefield, monkeypatch):
 
 def test_a_laser_of_the_auxiliary_computer_is_no_fault(widefield):
     c = widefield(lambda cfg: cfg["hardware"].update(opto_from="aux")).startup()
-    assert states(c)["Opto laser"] == UNUSED and not c.failed
+    assert "Opto laser" not in states(c) and not c.failed  # only the Stim page speaks of it
 
 
 def test_closing_ends_the_check(widefield):
@@ -142,7 +142,7 @@ def test_two_photon_what_does_not_answer(twophoton):
 
 def test_two_photon_laser_on_the_auxiliary_board(twophoton):
     c = twophoton(lambda cfg: cfg["hardware"].update(opto_from="aux")).startup()
-    assert states(c)["Opto laser"] == UNUSED and not c.failed
+    assert "Opto laser" not in states(c) and not c.failed  # only the Stim page speaks of it
 
 
 # ------------------------------------------------------------------ the panel

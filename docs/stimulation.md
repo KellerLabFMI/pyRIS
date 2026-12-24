@@ -1,0 +1,220 @@
+# Stimulation
+
+All stimulation is on one page, **Stimulation**. It is made of modules. Use one, or several together, for your experiment.
+Like every page it can be [detached](window.md) into a window of its own.
+
+![The Stimulation page of the auxiliary recorder](screenshots/stim.png)
+
+| Module | What pyRIS gives | Offered |
+|---|---|---|
+| Opto | pulses for the laser; on the imaging computer also targets, power and a sequence | on setups with an opto laser (`hardware.opto`), also rig8-fiber |
+| [Photoconversion](#photoconversion) | violet light at fixed times, or at running onset, visual onset or mismatch; two mirrors, if the setup has them | on setups that name it in `stim_lines`: rig4, rig2-wf-1c, rig1-wf-optostim |
+| ECT | one trigger for the shock generator, and a relay that disconnects the EEG from 200 ms before to 200 ms after | everywhere |
+| TMS | one trigger per pulse, in bursts and trains | everywhere |
+| DBS | the same; or [current through electrodes](ephys.md#stimulation-through-electrodes) | everywhere; the current in the ePhys program with an XDAQ |
+| Transcranial | as DBS | as DBS |
+| [Sound](#sound) | tones or white noise from a sound card | everywhere, on the auxiliary computer with the card |
+| Patch clamp | current or voltage through the pipette, in sweeps | in the [ePhys program](ephys.md#patch-clamp), which has the amplifier |
+| [Your own](#your-own-module) | what you program: square pulses on a digital line, or waves in volts on an analog output | where the line can be driven, see there |
+
+ECT, TMS, DBS and transcranial are triggers. Current, strength and shape are set at the stimulator. Only the ePhys program with an XDAQ is itself the
+stimulator for DBS and transcranial: there the page sets the current of each electrode.
+
+> **Not tried on hardware yet.** The lines and what has to be checked are in the `TODO.md` of each setup. Before an animal is connected, look at the
+> triggers with an oscilloscope.
+
+## Where the line is
+
+Each module has its line on the board of one computer, and only pyRIS on that computer controls it. On the other computer the page says where it is
+controlled, and shows no controls.
+
+- **ECT, TMS, DBS, transcranial:** choose the computer and enter the line in the panel *Lines*, then *Apply*. Do it on both computers. The line
+  belongs to one board, so it has to be entered again after a change of the computer.
+- **Opto:** the computer is chosen in Settings, *The opto stimulation line is on*. pyRIS on the imaging computer then leaves the laser alone, and
+  hides its other opto controls.
+- **Line not set:** a placeholder. The module can be looked at but not armed, and no output is touched.
+
+| Where | Good for | Lines |
+|---|---|---|
+| Imaging computer | pulses at a known place in a frame, such as opto between two frames | a free line of port0, for example `port0/line8` |
+| Auxiliary computer | everything else. The start trigger of the recording starts the pulses, which then run on the clock of that board | on the board with the start trigger: `Dev1/port0/line8`, or `Dev1/ao3` for a pulse of 5 V |
+
+On the imaging computer ECT, TMS, DBS and transcranial pulses are possible only on widefield setups whose cameras the board triggers. On the
+two-photon setups, and with a camera that runs at its own rate, use the auxiliary computer.
+
+## Giving pulses
+
+1. Press *Use* beside the module. Its name is lit while the experiment uses it. *Leave out* takes it out again.
+   To look at a module, press its name: that never switches it on, off or disarms it. The plot marks its pulses *not used*.
+2. Set its times. They count from the start of the recording. The plot shows the pulses of all used modules together.
+3. Press *Arm*. On the auxiliary computer *Listen* has to be on, and the start trigger low.
+4. Start the recording on the imaging computer.
+
+- **Armed until you change something:** a new setting or line, *Disarm*, or a restart disarms the module. TMS, DBS, transcranial and opto stay armed
+  for the next recordings.
+- **ECT is armed for one recording.** It gives one shock. Its duration has no preset: enter it.
+- **Used but not armed:** the imaging computer refuses to record. The auxiliary computer cannot refuse, so it reports an error.
+- **Recording in several files:** the pulses go through. A new file does not start them again.
+- **To stop:** on the auxiliary computer *Stop stimulation* sets all lines low, and the recording goes on. On the imaging computer the pulses are
+  part of the recording, so *Stop recording* ends both.
+
+Patch clamp is not armed either: *Run protocol* starts it, at once or with the next recording. Beside it is the panel of the
+[micromanipulator](ephys.md#micromanipulator).
+
+Opto on the imaging computer is not armed. It follows its own plan: see [Widefield](widefield.md#opto-stimulation),
+[Two-photon](two-photon.md#opto-stimulation) and, with protocols for single fibers, [Fiber photometry](fiber.md#protocols).
+
+## Steps and delays
+
+The bar *Timing* at the bottom of the page says how exactly the module that is shown is timed. Two numbers are kept apart: the **step**, on which each pulse begins and
+ends, and the **delay** before the first pulse.
+
+| Line on | Step | Delay after the start trigger |
+|---|---|---|
+| Auxiliary computer | 10 µs; 0.1 ms can be chosen for a board that cannot | less than one step: the trigger starts the board itself |
+| Imaging computer, widefield and fiber photometry | 10 µs, one sample of its board | none: the pulses are played with the triggers of the cameras |
+| Imaging computer, two-photon (opto) | 42 µs at 12 kHz, one line of the scanner | none: counted in lines of the scanner |
+
+These are the values by design. They have not been measured on a board.
+
+- **Requirements:** *Requirements and limits…* lists what the step needs. pyRIS asks the connected board and marks each point as met, not met, or to be checked by you.
+  The list also opens before a shorter step is used.
+- **What the board cannot do is refused when you arm,** with the reason. For steps of 10 µs on digital lines it needs a clock for them, as NI X Series boards (63xx) have.
+  M Series boards (62xx) have none; their analog outputs can be used in place of it.
+- **Pulse width:** a width that is not a whole number of steps is refused, and the two nearest are named. The times between pulses may be anything: each pulse
+  begins on the nearest step.
+- **Long patterns:** up to 4 h. The board has the next 20 s in its memory, and pyRIS adds to it while it plays. If the computer ever stops for longer, the board stops between two pulses, all lines
+  go low, and an error says so. Nothing is played twice or moved.
+- **After an event** (light at running onset, visual onset or mismatch): up to about 0.1 s, whatever the step, because the program finds the event in the inputs.
+- **To see such steps in the recording** the auxiliary recorder needs as many samples per second, 100,000 for 10 µs. The tip *What to know at the limit* works out for your board and
+  channels what that means: the fastest possible rate, the time between two inputs, crosstalk, and the size of the file. The same tip is in Settings, *Board*, for rates above 10,000 Hz. The pulses do not
+  need it.
+
+![What steps of 10 µs need](screenshots/stim_timing.png)
+
+## Photoconversion
+
+Violet light turns CaMPARI2 from green to red in neurons that are active at that moment. This module gives the light at the moments you choose. It replaces the
+LabVIEW programs for photoconversion. The presets are those of
+[O'Toole, Oyibo and Keller 2023](https://doi.org/10.1016/j.neuron.2023.08.015) (read in the preprint): 1 s of light, at most 50 times.
+
+![Photoconversion on the Stimulation page](screenshots/stim_photoconversion.png)
+
+| Light | Given when | Condition (preset) |
+|---|---|---|
+| At fixed times | after the first delay, then at equal intervals | none |
+| Running onset | the speed rises by 1.4 cm/s within 500 ms | below 1 cm/s from 1500 to 500 ms before |
+| Visual onset | the signal of the visual stimulus begins | mouse slower than 0.5 cm/s |
+| Mismatch | the visual flow halts | mouse faster than 2 cm/s |
+
+- **Number of stimuli** counts for one recording. With events it is the most that are given.
+- **Time between stimuli** is the shortest time from one to the next with events. An event within it gets no light.
+- **Running signal:** centimetres for one volt. At 0 it is taken from the VR controller on this computer, if its [ball is calibrated](auxiliary-and-vr.md), for the gain it has when you
+  arm. Without a calibration, light at events is refused until you enter the number.
+- **Mirrors:** with a line for X and Y the light goes to two places in turn, 60 times per second. Enter the volts of both places. Between the stimuli the
+  laser is off and the mirrors are at 0 V.
+- **Alone:** while it waits for events no other module can be armed on that board. At fixed times it can be combined.
+- **Delay:** the auxiliary recorder finds the events in blocks of 50 ms, so the light comes up to about 0.1 s after the event. This is not
+  measured yet. `event_s` in `_estim.csv` is the time of the event; `on_s` is the time at which the board was told to play, not measured. For the exact time record
+  the laser trigger on an input.
+- **After the recording:** no light once the start trigger is low. A stimulus that is on then ends about 1 s later at the latest.
+
+The power is set at the laser, and pyRIS does not know it. Which inputs show the events is set in `events` of the setup. An air puff or another signal at fixed
+times is [your own module](#your-own-module).
+
+## Sound
+
+Tones or white noise from a sound card of its own, through an amplifier to a speaker (in the lab an NI PCI-6738, TDT SA1 and MF1). The card is on the auxiliary
+computer; choose it in Settings, *Stimulation*, with the input that gets the start trigger.
+
+![Sound on the Stimulation page](screenshots/stim_sound.png)
+
+The same page with bursts and trains:
+
+![Sound in bursts and trains](screenshots/stim_sound_trains.png)
+
+- **Frequencies and volts:** a list of tones, and for each the volts that give the wanted level at the ear. They come from a calibration with a microphone. There is no
+  preset. More than `sound_out.highest_v` is refused.
+- **Level:** what was measured with these volts. pyRIS writes it down, but does not know whether it is right.
+- **Timing:** *At equal intervals* gives the list, one sound after the other, as often as *Repetitions* says. *Bursts and trains* has the settings of
+  [Trains and bursts](#trains-and-bursts), with a sound in place of each pulse. All sounds of a train are the same; the next train has the next sound of the list, and
+  after the last one the list begins again.
+- **Shuffle:** 0 keeps the order of the list. Another number gives a new order each time the list is through, and the same number gives the same orders again.
+- **On the recorder:** split the sound output with a T junction to an input of the auxiliary recorder. At 1000 samples per second that input cannot show the tone, and
+  4, 8, 16 and 32 kHz can look like a flat line, because each sample falls on the same point of the wave. To see when a sound was on, record at another rate, for
+  example 1100 Hz; to see the wave itself, at more than twice the highest tone. Frequency, volts and planned times are in `_estim.csv` in any case.
+- **Together** with other modules: yes, the start trigger starts both boards.
+
+Sound that follows the running of the mouse is not part of this.
+
+## Trains and bursts
+
+| Setting | Meaning |
+|---|---|
+| First pulse after | from the start of the recording |
+| Pulse width | how long the line is high |
+| Pulses per burst, intra burst frequency | the pulses in one burst; 1 gives single pulses |
+| Inter burst frequency | bursts (or single pulses) per second in a train |
+| Train on, train off, number of trains | how long a train lasts, the pause after it, and how many there are |
+
+Settings that do not fit each other are refused, not changed. An example is a burst that is longer than the time to the next one. So is a pulse width between two
+[steps](#steps-and-delays) of the board.
+
+## Your own module
+
+*New module* below the buttons makes one, with a function generator.
+
+![The function generator](screenshots/stim_generator.png)
+
+1. In *Module and output* enter a name, choose *Digital (TTL)* or *Analog (volts)*, enter the line, and press *Apply*.
+2. For an analog output also enter the lowest and highest voltage that the device on it may get. Anything beyond is refused, not cut off.
+3. Program the pulses as steps, one after the other. The fields below the table set the chosen step. The plot beside it shows the first burst of
+   that step, the one below shows everything over time.
+4. Use and arm it like the other modules.
+
+| Setting of a step | Meaning |
+|---|---|
+| Shape of a pulse | square, biphasic, sine, sine on one side of 0 V, triangle, ramp up, ramp down. A digital line gives only square pulses |
+| Height | volts at the peak. Negative volts turn the shape over |
+| Pause before | from the end of the step before; for the first step from the start of the recording |
+| the others | as in [Trains and bursts](#trains-and-bursts) |
+
+An example: a ramp of 500 ms, a pause of 1 s, then 20 sine waves at 10 Hz are two steps. For waves without a gap make the pulse as long as the time
+from one to the next: 100 ms at 10 Hz.
+
+| Computer | Digital | Analog |
+|---|---|---|
+| Auxiliary | port0 of the board with the start trigger | its analog outputs, for example `Dev2/ao1`, -10 to 10 V at most |
+| Imaging, widefield with cameras triggered by the board | a free line of port0 | no: the analog outputs belong to the galvos |
+| Imaging, two-photon or a camera at its own rate | no | no |
+
+The line is at 0 V before, between and after the pulses. A module belongs to the computer on which it was made. Its steps are kept with the settings, or with your
+user profile. *Delete module…* removes it for good.
+
+## Beside the traces
+
+The stimulation is shown in line with the traces of the images, below them, with the same time axis:
+
+- **Imaging:** during a recording, for everything that this computer gives. What the auxiliary computer gives is not known here.
+- **Playback:** what was given, from `_stim.csv` and `_estim.csv` of the recording. Also what the [ePhys program](ephys.md#in-line-with-the-images) gave, if its folder
+  is entered.
+- **ePhys window:** the pulses of the last seconds, below the signals.
+
+The perturbations of the VR controller are there too, in Playback, as the auxiliary recorder saw them (`events.mismatch` of its setup). They are
+controlled in the VR controller, not on this page.
+
+The button with the lightning shows or hides it. Without stimulation there is nothing below the traces.
+
+Light is drawn in the colour of its wavelength: photoconversion violet, opto in that of the laser on the *Optics* page, your own module if its name says it, such as *LED 595*.
+
+## What is saved
+
+The pulses that were given are in `<recording>_estim.csv`, beside the recording of the computer that gave them: module, line, begin and end, shape and volts (`ttl` for a trigger). On
+the imaging computer the frame of each channel is there too. Light at events has the time of its event (`event_s`). A sound has its frequency as the shape. The auxiliary recorder also writes the settings into its `.ach` file. These are the
+times the board was told to play. To know what reached the animal, record the trigger on an input of the auxiliary recorder.
+
+## Adding a module
+
+A module is a class in `src/pyris/engine/stim/modules.py` with its name, its lines and its settings, and an entry in `settings.py` beside it. The
+page, arming and files come with it. A stimulator that needs more than a trigger gets a view of its own, which is given to `StimPage` (`views`). A device that belongs to certain modules, such as
+a micromanipulator, gets a panel beside them (`panels`).

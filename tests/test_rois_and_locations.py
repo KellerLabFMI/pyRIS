@@ -112,7 +112,7 @@ def test_rois_on_playback(window, tmp_path):  # noqa: F811
     panel = ImagePanel("", (100, 100))
     page.hands.add(panel)
     page.panels.append(panel)
-    page.images.addWidget(panel, 1)
+    page.images.addWidget(panel)
     movie = SimpleNamespace(width=100, height=100, stamp=0, suffix="ch525", n=1, blank=np.zeros(1, bool))
     page._rec = SimpleNamespace(movies=[movie], fps=1.0, n=1, layer=0)
     page._draw_traces = lambda: None

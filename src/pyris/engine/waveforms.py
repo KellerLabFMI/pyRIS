@@ -71,8 +71,11 @@ class OutputLines:
         return (max(ms) + 5.0) / 1000.0 if ms else 0.0
 
     def check(self) -> None:
-        """Every output needs its own line of the hardware-timed port (two outputs on one line would
-        switch each other, for example an LED and the laser)."""
+        self.used()
+
+    def used(self) -> dict:
+        """bit -> name of its output. Every output needs its own line of the hardware-timed port (two outputs on one line
+        would switch each other, for example an LED and the laser)."""
         used = {}
         named = [(f"camera {i} trigger", b) for i, b in enumerate(self.camera_trigger)]
         named += [(f"LED {j}", b) for j, b in enumerate(self.led)]
@@ -87,6 +90,7 @@ class OutputLines:
             if bit in used:
                 raise ValueError(f"{name} and {used[bit]} are both on port0/line{bit}: give each its own line.")
             used[bit] = name
+        return used
 
     @classmethod
     def from_config(cls, cfg: dict) -> "OutputLines":
@@ -123,6 +127,16 @@ class OutputLines:
         )
 
 
+def pulses_at(on: np.ndarray, off: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """Is one of these pulses there at the ticks t? on: rising; off: the first tick after each pulse."""
+    high = np.zeros(len(t), dtype=bool)
+    if len(on):
+        idx = np.searchsorted(on, t, side="right") - 1
+        ok = idx >= 0
+        high[ok] = t[ok] < off[idx[ok]]
+    return high
+
+
 class Generator:
     """Produces (digital, analog) samples for any range of ticks.
 
@@ -132,6 +146,7 @@ class Generator:
     """
 
     follows: int | None = None  # number of the camera whose exposures clock the samples (ExposureClocked)
+    stim = ()  # pulses on further lines (stim/control.py): (bit, on, off), in ticks from the first trigger like the laser's
     camera_waits = False  # the camera starts only when this is playing, and not the other way round
 
     def __init__(self, schedule: Schedule, lines: OutputLines, n_cycles: int | None,
@@ -263,13 +278,14 @@ class Generator:
         elif self.laser_static_on:
             laser[:] = True
         elif len(tb.laser_on):
-            idx = np.searchsorted(tb.laser_on, t, side="right") - 1
-            ok = idx >= 0
-            laser[ok] = t[ok] < tb.laser_off[idx[ok]]
+            laser = pulses_at(tb.laser_on, tb.laser_off, t)
         if self.blank:
             laser &= ~any_led
         if self.lines.laser is not None:
             do |= laser.astype(np.uint32) << np.uint32(self.lines.laser)
+
+        for bit, on, off in self.stim:
+            do |= pulses_at(on, off, t).astype(np.uint32) << np.uint32(bit)
 
         ao = np.empty((self.n_ao, n), dtype=np.float64)
         if hand is not None:

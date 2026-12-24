@@ -1,0 +1,8 @@
+name: Two flat displays in a V
+what: Two flat displays (LCD) that meet in a V ahead of the animal, for the virtual reality
+kind: vr_screen
+driver: displays
+automatic: false
+settings:
+  screen:
+    shape: flat
