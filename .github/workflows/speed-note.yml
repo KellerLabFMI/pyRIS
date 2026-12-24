@@ -4,7 +4,7 @@ name: Speed note
 
 on:
   push:
-    branches: [master]
+    branches: [speed-note-try]
 
 permissions:
   actions: read
@@ -21,6 +21,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: bash .github/speed_note.sh "$GITHUB_SHA"
+      - run: bash .github/speed_note.sh 214120dff763deda9c10837890af2f3e007391db
         env:
           GH_TOKEN: ${{ github.token }}
