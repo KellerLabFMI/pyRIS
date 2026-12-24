@@ -105,6 +105,20 @@ class PartsTable(QtWidgets.QTableWidget):
                 self.item(k, c).setText(words.format(v) if np.isfinite(v) else "–")
 
 
+class LowAxis(pg.AxisItem):
+    """Of a low plot: only as many numbers as have room."""
+    ROW = 14  # pixels for one
+
+    def tickSpacing(self, lo, hi, size):
+        steps = super().tickSpacing(lo, hi, size)
+        if not steps:
+            return steps
+        step, first = steps[0]
+        while self.ROW * abs(hi - lo) / step > size and 4 * step <= abs(hi - lo):  # at least two
+            step *= 2
+        return [(step, first)]
+
+
 class BehaviourWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     DRAWN_S = 0.05
@@ -124,16 +138,20 @@ class BehaviourWindow(BaseWindow):
         row = QtWidgets.QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(SIZE["gap"])
+        scroll = QtWidgets.QScrollArea()  # only a low window scrolls
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFixedWidth(440)
         side = QtWidgets.QWidget()
-        side.setFixedWidth(440)
+        scroll.setWidget(side)
         self.left = QtWidgets.QVBoxLayout(side)
-        self.left.setContentsMargins(0, 0, 0, 0)
+        self.left.setContentsMargins(0, 0, 4, 0)
         self.left.setSpacing(SIZE["gap"])
         self.regions: dict[str, tuple] = {}
         self._build_recording()
         self._build_tracking()
         self._build_list()
-        row.addWidget(side)
+        row.addWidget(scroll)
         right = QtWidgets.QVBoxLayout()
         right.setSpacing(SIZE["gap"])
         right.addWidget(self._build_image(), 3)
@@ -300,7 +318,7 @@ class BehaviourWindow(BaseWindow):
     def _build_list(self):
         g = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first", kind="Recordings since the start")
         self.table = g.table
-        self.table.setMinimumHeight(100)  # the window fits on a monitor with 1080 lines
+        self.table.setMinimumHeight(100)
         self.left.addWidget(g, 1)
 
     def _build_image(self):
@@ -326,23 +344,26 @@ class BehaviourWindow(BaseWindow):
 
     def _build_traces(self):
         g = theme.Panel("Body parts")
-        top = QtWidgets.QHBoxLayout()
-        top.addWidget(theme.label("Places in pixels of the camera image. The plots show how far a body part is from its middle place."), 1)
-        top.addWidget(theme.label("Show the last"))
         self.seconds = QtWidgets.QDoubleSpinBox()
         self.seconds.setRange(1, 120)
         self.seconds.setDecimals(0)
         self.seconds.setSuffix(" s")
         self.seconds.setValue(float(self.cfg["display"]["seconds"]))
         self.seconds.valueChanged.connect(lambda v: self.cfg["display"].update(seconds=v))
-        top.addWidget(self.seconds)
-        g.body.addLayout(top)
+        self.seconds.setToolTip("Time that the plots show")
+        self.parts_table = PartsTable()
+        self.parts_table.ticked.connect(self._hide_and_show)
+        side = QtWidgets.QWidget()
+        side.setFixedWidth(330)
+        column = QtWidgets.QVBoxLayout(side)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(SIZE["gap"])
+        column.addWidget(self.parts_table, 1)
+        column.addWidget(theme.label("Pixels of the camera image. The plots show how\nfar a body part is from its middle place."))
+        column.addLayout(theme.side_by_side((theme.label("Plots show the last"), 1), (self.seconds, 0)))
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
-        self.parts_table = PartsTable()
-        self.parts_table.setFixedWidth(330)
-        self.parts_table.ticked.connect(self._hide_and_show)
-        row.addWidget(self.parts_table)
+        row.addWidget(side)
         self.graphs = pg.GraphicsLayoutWidget()
         self.graphs.ci.layout.setSpacing(2)
         row.addWidget(self.graphs, 1)
@@ -360,7 +381,7 @@ class BehaviourWindow(BaseWindow):
         words = ["To the right (px)", "Down (px)", *(f"{name.replace('_', ' ').capitalize()} (px)" for name in others[:1])]
         for n, title in enumerate(words):
             self.graphs.addLabel(title, row=2 * n, col=0, justify="left")
-            p = self.graphs.addPlot(row=2 * n + 1, col=0)
+            p = self.graphs.addPlot(row=2 * n + 1, col=0, axisItems={"left": LowAxis("left")})
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()

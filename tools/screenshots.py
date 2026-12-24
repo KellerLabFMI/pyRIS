@@ -889,6 +889,30 @@ def auxrec(shots: Path) -> None:
         w.deleteLater()
 
 
+def behaviour(shots: Path) -> None:
+    """behaviour-camera: a simulated eye during its second recording, followed without a network."""
+    from pyris.engine.behaviour.engine import BehaviourEngine
+    from pyris.engine.config import load_config
+    from pyris.gui.behaviour.window import BehaviourWindow
+    cfg = load_config(ROOT / "rigs" / "behaviour-camera" / "rig.yaml")
+    cfg.update(_simulate=True, save_folder=str(WORK / "behaviour"), test_stack_id_folder=str(WORK / "behaviour_ids"))
+    cfg["simulation"].update(first_s=2, high_s=8, period_s=11)
+    cfg["tracking"].update(method="pupil", region=[150, 20, 450, 420])
+    cfg["tracking"]["pupil"]["pad"] = [20, 290, 160, 160]
+    w = BehaviourWindow(BehaviourEngine(cfg))
+    w.show()
+    try:
+        until(lambda: len(w.engine.recordings) == 1 and w.engine.state == "recording" and w.engine.now["images"] > 200, "the recordings")
+        w.folder_edit.setText("D:/RawData")  # shown only
+        pump(0.3)
+        w.grab().save(str(shots / "behaviour_camera.png"))
+    finally:
+        w._may_close = True
+        w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
+        w.close()
+        w.deleteLater()
+
+
 def vrcontrol(shots: Path) -> None:
     """rig4-vrcontrol: feedback with perturbations."""
     from pyris.engine.config import load_config
@@ -1014,7 +1038,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
+WINDOWS = {f.__name__: f for f in (auxrec, behaviour, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
                                    twophoton_scan_head, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
