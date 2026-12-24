@@ -106,7 +106,9 @@ EPHYS: dict = {
     },
     "manipulator": manipulator.MANIPULATOR,
     "session_info": {},
-    "display": {"page_names": False, "seconds": 5.0, "windows": []},
+    "display": {"page_names": False, "seconds": 5.0, "windows": [],
+                "stim_trace": True,  # the pulses below the signals
+                "over_on": False, "over_signal": ""},  # another signal, for example the injected current, over the potential of the cell
     "simulation": {"first_s": 3.0, "high_s": 20.0, "period_s": 30.0, "speed": 1.0, "seed": 1},
 }
 

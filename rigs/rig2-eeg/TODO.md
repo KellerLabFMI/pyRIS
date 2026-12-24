@@ -24,6 +24,11 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
 
 - This board only records. ECT and the other stimulators are controlled on the auxiliary computer or the imaging computer.
 
+**In line with the images**
+
+- [ ] On the imaging computer (rig2-wf-1c): Settings, General, *Folders with the ePhys recordings*, the two folders of this program, as they are seen from there
+- [ ] A light that is seen by the camera and by an input of this board, at the start and at the end of a long recording: are both at the same time in Playback?
+
 **To check with the real board**
 
 - [ ] The version of its FPGA program (shown at the bottom of the window). The driver knows 0.3 to 1.x and refuses newer ones

@@ -108,6 +108,17 @@ def outline(cfg: dict, rate: float) -> tuple[list[tuple[np.ndarray, np.ndarray]]
     return [(t, holding + high * v) for v in r["values"]], end * len(r["values"]) * r["repeats"] / rate
 
 
+def pulses(p: dict, rate: float) -> list[tuple[int, int, float]]:
+    """(first sample, first sample after it, pA or mV without the holding value) of each pulse, step or ramp. Those of 0 are left out."""
+    r = _read(p, rate)
+    edges = np.flatnonzero(np.diff(r["train"], prepend=0, append=0)).reshape(-1, 2).tolist() if p["shape"] == "pulses" else [(0, r["on"])]
+    length, out = r["before"] + r["on"] + r["after"], []
+    for k, v in enumerate(r["values"] * r["repeats"]):
+        if v:
+            out += [(k * length + r["before"] + a, k * length + r["before"] + b, v) for a, b in edges]
+    return out
+
+
 def about(cfg: dict) -> str:
     """The protocol in a few words."""
     p, units = cfg["protocol"], MODES[cfg["command"]["mode"]][0]

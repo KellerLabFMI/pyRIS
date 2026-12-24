@@ -23,6 +23,7 @@ from labstyle import SIZE, icon, plot_pen
 
 from . import theme
 from .detach import mark, seen
+from .ephys_traces import EphysTraces
 from .image_panel import ImagePanel, RoiThumbnail, view_flip
 from .recording_list import RecordingsPanel
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
@@ -177,9 +178,13 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(self.show_kind)
         self.stim_switch = StimSwitch(self.engine.cfg, self)
         row.addWidget(self.stim_switch.button())
+        self.ephys = EphysTraces(self)
+        row.addWidget(self.ephys.below_btn)
+        row.addWidget(self.ephys.over_btn)
         right.addLayout(row)
         self.plots_box = QtWidgets.QGridLayout()  # one row per channel: mean, ΔF/F
         self.plots_box.setSpacing(4)
+        self.plots_box.addWidget(self.ephys.row, BELOW + 1, 0, 1, len(KINDS))
         lower = QtWidgets.QHBoxLayout()
         lower.setSpacing(gap)
         lower.addLayout(self.plots_box, 1)
@@ -358,6 +363,7 @@ class PlaybackPage(QtWidgets.QWidget):
                     self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
                     self.plots[k, kind].part_name = f"{m.suffix} {words}"
                     self.plots[k, kind].showAxis("bottom", k == n - 1)
+        self.ephys.open(rec)
         self._show_plots()
         self._show_stim()
         place = rec.movies[0].sensor_region()
@@ -402,11 +408,12 @@ class PlaybackPage(QtWidgets.QWidget):
             if kind in self.stim_strips:
                 self.stim_strips[kind].allowed(kind in self.show_kind.currentData())
             self.plots_box.setColumnStretch(c, int(kind in self.show_kind.currentData()))
+        self.ephys.show()
 
     def _show_stim(self):
         rec = self._rec
         try:
-            rows = rows_of_files((rec.records, rec.folder), rec.base, self.engine.stim.modules)
+            rows = rows_of_files((rec.records, rec.folder), rec.base, self.engine.stim.modules) + self.ephys.stim_rows(rec)
         except (OSError, ValueError) as error:
             rows = []
             self._problem_of_stim = f"the stimulation cannot be read: {error}"
@@ -430,6 +437,14 @@ class PlaybackPage(QtWidgets.QWidget):
         plot.scene().sigMouseClicked.connect(lambda ev, p=plot: self._plot_clicked(ev, p))
         if self.plots:
             plot.setXLink(self.plots[0, KINDS[0]])
+        if k == 0:
+            below = self.ephys.add_plot(kind, plot)
+            below.scene().sigMouseClicked.connect(lambda ev, p=below: self._plot_clicked(ev, p))
+            self.cursors.append(pg.InfiniteLine(0, angle=90, movable=True, pen=cursor.pen))
+            self.cursors[-1].sigDragged.connect(lambda line: self._go_time(line.value()))
+            below.addItem(self.cursors[-1], ignoreBounds=True)
+            self.plots_box.addWidget(below, BELOW + 2, KINDS.index(kind))
+            self.plots_box.setRowStretch(BELOW + 2, 1)
         self.plots[k, kind] = mark(plot, "Traces")
         self.cursors.append(cursor)
         if k == 0:
@@ -628,6 +643,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 curve.setData(at / rec.fps, y)
         for plot in self.plots.values():
             plot.enableAutoRange(axis="y")
+        self.ephys.images_changed()
         known = [t for t in traces.values() if t is not None]
         if not self.regions:
             self.trace_status.set("idle", "Draw an ROI on the image to plot its activity.")
@@ -716,4 +732,5 @@ class PlaybackPage(QtWidgets.QWidget):
         now = time.perf_counter()
         if now - self._plot_t > 0.25:
             self._plot_t = now
+            self.ephys.tick()
             self._draw_traces()

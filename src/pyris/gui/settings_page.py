@@ -11,6 +11,7 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import choices, drivers, fixed_settings
 from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, save_overrides
 from . import tables, theme
+from .ephys_traces import SETTING as EPHYS_FOLDERS
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
 LIVE = "Takes effect when applied."
@@ -165,7 +166,7 @@ def _sections(cfg):
              _Field(("led_limits", "min_off_us"), "Shortest off time", "float", lo=0, hi=100000, decimals=0,
                     suffix=" µs")]
     sections = [
-        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "records_folder", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             _Field(("file_prefix",), "File name prefix"),
             _Field(("stack_id_folder",), "Folder with the lab's stack IDs",
                    tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
@@ -174,6 +175,9 @@ def _sections(cfg):
             _Field(("records_folder",), "Folder for the details of recordings",
                    tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                        "Recordings made before a change are then found only without these."),
+            _Field(("ephys_folders",), EPHYS_FOLDERS,
+                   tip="Where the ePhys program saves: its save folder, and its folder for events and settings, with ; between them. Playback then "
+                       "shows EEG, LFP and patch clamp in line with the images."),
             _Field(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             _Field(("hardware", "camera"), "Cameras", "choice", choices("camera")),
             _Field(("hardware", "board"), "Board", "choice", choices("board")),

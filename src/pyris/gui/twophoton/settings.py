@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ...drivers import choices, kinds
 from ...engine.twophoton.engine import NAMES
+from ..ephys_traces import SETTING as EPHYS_FOLDERS
 from ..image_panel import FLIP_NOTE
 from ..settings_page import LIVE, RESTART, _Field as F
 
@@ -49,7 +50,7 @@ def sections(cfg: dict) -> list[tuple]:
                   F(("stage", "axes", a, "max"), f"{AXES[a]}: highest position", "number"),
                   F(("stage", "axes", a, "invert"), f"{AXES[a]}: other direction", "bool")]
     return [
-        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "records_folder", "min_free_disk_gb", "hardware"), RESTART, [
+        ("General", ("file_prefix", "stack_id_folder", "current_stack_id_file", "records_folder", "ephys_folders", "min_free_disk_gb", "hardware"), RESTART, [
             F(("file_prefix",), "File name prefix"),
             F(("stack_id_folder",), "Folder with the lab's stack IDs",
               tip="On the NAS, the same for all setups. Empty: test numbers of this computer."),
@@ -58,6 +59,9 @@ def sections(cfg: dict) -> list[tuple]:
             F(("records_folder",), "Folder for the details of recordings",
               tip="Frame lists of recordings that lost frames, stimulation, ROIs, snapshots. The save folder gets only the movies with their settings. "
                   "Recordings made before a change are then found only without these."),
+            F(("ephys_folders",), EPHYS_FOLDERS,
+              tip="Where the ePhys program saves: its save folder, and its folder for events and settings, with ; between them. Playback then "
+                  "shows EEG, LFP and patch clamp in line with the images."),
             F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
             *(F(("hardware", k), NAMES[k], "choice", choices(k)) for k in kinds(cfg)),
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),

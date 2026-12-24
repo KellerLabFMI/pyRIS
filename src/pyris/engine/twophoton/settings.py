@@ -16,6 +16,7 @@ TWOPHOTON: dict = {
     "current_stack_id_file": "data/current_stackid.json",
     # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
+    "ephys_folders": "",  # where the recordings of the ePhys program are, for Playback; several with ; between them
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     # Origin, places, ROIs and reference images of every mouse: see mouse.py. A folder with one folder per user, and in it one per
     # mouse; the same for all setups. Empty: they stay on this computer. Simulated devices always use the test folder.
@@ -249,6 +250,7 @@ TWOPHOTON: dict = {
         "check_after_go_to": False,  # Saved locations: after a go-to compare the live image with that of the place
         "playback_after_recording": False,
         "stim_trace": True,  # the stimulation in line with the traces
+        "ephys_traces": {},  # Playback: which of them are shown, and where (gui/ephys_traces.py)
         "page_names": False,
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)

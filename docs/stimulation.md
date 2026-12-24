@@ -110,7 +110,9 @@ user profile. *Delete module…* removes it for good.
 The stimulation is shown in line with the traces of the images, below them, with the same time axis:
 
 - **Acquire:** during a recording, for everything that this computer gives. What the auxiliary computer gives is not known here.
-- **Playback:** what was given, from `_stim.csv` and `_estim.csv` of the recording.
+- **Playback:** what was given, from `_stim.csv` and `_estim.csv` of the recording. Also what the [ePhys program](ephys.md#in-line-with-the-images) gave, if its folder
+  is entered.
+- **ePhys window:** the pulses of the last seconds, below the signals.
 
 The button with the lightning shows or hides it. Without stimulation there is nothing below the traces.
 

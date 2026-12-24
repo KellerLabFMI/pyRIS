@@ -14,6 +14,8 @@ one of the repository is for rig 2, and is where the signals of this file come f
 - [ ] The wiring: ai0 to ai6 are a proposal. Running, VisualFlow and Perturbation are copies of the outputs of rig4-vrcontrol
 - [ ] Which signal starts a recording: "pyRIS start trigger out" of rig4-2p (`started_by: trigger`), or this program starts the others
       (`started_by: here`, `patch.start_line`)
+- [ ] Lining up with the images of rig4-2p: how long before the first saved image does the start signal rise? Record both with the auxiliary recorder. Then
+      enter the two folders of this program there (Settings, General, *Folders with the ePhys recordings*)
 - [ ] Running and VisualFlow of rig4-vrcontrol are positions, not speeds: a rule that waits for the mouse to run needs the speed, which is not made yet
 - [ ] Light: which laser or LED, and its input for pulses (`pulse_outputs`)
 - [ ] `current_stack_id_file` in the lab's private settings: the same path as for rig4-2p and rig4-aux

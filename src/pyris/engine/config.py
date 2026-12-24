@@ -31,6 +31,7 @@ DEFAULTS: dict = {
     "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
     # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
+    "ephys_folders": "",  # where the recordings of the ePhys program are, for Playback; several with ; between them
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,
@@ -184,6 +185,7 @@ DEFAULTS: dict = {
         "live_during_recording": True,  # update the images while recording (display copies only)
         "playback_after_recording": False,  # show the new recording on the Playback page when it has ended
         "stim_trace": True,  # the stimulation in line with the traces (gui/stim_trace.py)
+        "ephys_traces": {},  # Playback: which of them are shown, and where (gui/ephys_traces.py)
         "page_names": False,  # page list on the left: names next to the icons, or icons only
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)

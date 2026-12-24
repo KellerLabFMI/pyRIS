@@ -87,7 +87,8 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - **Recordings page:** today's recordings with their status.
 - **Playback page:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
   every pixel divided by its median over the recording (baseline 1). Settings, Display can open it whenever a recording has ended (off by
-  default).
+  default). EEG, LFP and patch clamp of the same recording can be shown below the traces or over them: [In line with the
+  images](ephys.md#in-line-with-the-images).
 
 ![Recordings](screenshots/recordings.png)
 ![Playback with regions and traces](screenshots/playback.png)

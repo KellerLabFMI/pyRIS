@@ -343,7 +343,8 @@ def test_a_recording_follows_the_start_trigger(make, tmp_path, process):
     e.settle()
     assert e.recordings[0]["status"] == "Saved", e.recordings
     assert files(tmp_path) == [os.path.join(*p.split("/")) for p in (
-        "raw/S1-T1_patch.dat", "raw/S1-T1_patch.npy", "raw/S1-T1_patch.oebin", "records/0/S1-T1_ephys.json", "records/0/S1-T1_events.csv")]
+        "raw/S1-T1_patch.dat", "raw/S1-T1_patch.npy", "raw/S1-T1_patch.oebin", "records/0/S1-T1_ephys.json", "records/0/S1-T1_estim.csv",
+        "records/0/S1-T1_events.csv")]
     r = oefile.read(tmp_path / "raw" / "S1-T1_patch")
     assert r["data"].shape == (75000, 8) and r["times"][0] == 0.5 and np.allclose(np.diff(r["times"]), 1 / RATE)
     volts = r["data"] * [c["bit_volts"] for c in r["channels"]]

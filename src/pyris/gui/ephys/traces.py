@@ -10,7 +10,7 @@ from labstyle import SIZE, plot_pen
 
 from ...engine.ephys.settings import electrodes
 from .. import theme
-from .views import fixed
+from .views import StimRows, fixed
 
 STEP = {"V": 6.0, "mV": 4000.0}  # from one line to the next, for inputs that are no electrodes
 ROW = 14  # pixels that a name needs
@@ -90,6 +90,8 @@ class Traces(theme.Panel):
                 p.getAxis("bottom").setHeight(42)
                 p.setPreferredHeight(10 * rows + 42)
             self.stacks[units] = _Stack(p, chosen)
+        self.stim = StimRows(engine, self.graphs, len(groups), 1, 72)
+        top.addWidget(self.stim.switch.button())
         self.graphs.ci.layout.setVerticalSpacing(4)
 
     def thresholds(self) -> None:
@@ -98,11 +100,12 @@ class Traces(theme.Panel):
     def draw(self) -> np.ndarray:
         """Returns what was drawn."""
         seconds, reference = self.boxes["seconds"].value(), str(self.cfg["reference"]).strip()
-        t, v, _ = self.engine.latest(seconds, points=max(400, self.graphs.width()))
+        t, v, end = self.engine.latest(seconds, points=max(400, self.graphs.width()))
         others = ", ".join(f"{STEP[u]:g} {u}" for u in self.stacks if u in STEP)
         self.words.setText("Newest at the right" + (f". Other inputs: {others} from one to the next" if others else "")
                            + (". Less the reference" if reference else ""))
         if len(t):
+            self.stim.draw(end, seconds)
             for units, stack in self.stacks.items():
                 stack.draw(t, v, self.boxes["spacing_uv"].value() if units == "uV" else STEP[units], seconds)
         return v

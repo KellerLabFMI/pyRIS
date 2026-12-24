@@ -901,6 +901,7 @@ def ephys(shots: Path) -> None:
         w.source.run.button.click()
         until(lambda: len((w.engine.last_protocol() or {"sweeps": ()})["sweeps"]) == 6, "the protocol")
         w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
+        w.signals.over_btn.click()
         pump(0.5)
         w.grab().save(str(shots / "ephys_loop.png"))
         w.parts.setCurrentIndex(0)
@@ -973,6 +974,60 @@ def ephys_electrodes(shots: Path) -> None:
         w._may_close = True
         w.close()
         w.deleteLater()
+
+
+def playback_ephys(shots: Path) -> None:
+    """Playback of made-up images with a made-up cell of the ePhys program: its potential over the image trace, and the injected current over the potential."""
+    from pyris.engine.ephys.oefile import StreamWriter
+    from pyris.engine.playback import Region
+    from pyris.engine.widfile import WidWriter
+    rng, rate, fps, seconds = np.random.default_rng(3), 20000, 20, 30
+    p = Program(WORK / "rig2-wf-1c", shots)
+    page, folder = p.w.playback, WORK / "rig2-wf-1c"
+    try:
+        t = np.arange(seconds * rate) / rate
+        current = np.where((t > 5) & (t < 25) & (t % 5 < 1.5), 60.0 * (1 + t // 5), 0.0)
+        vm = -68 + 0.06 * current + 1.5 * np.convolve(rng.normal(size=len(t)), np.ones(400) / 20, "same") / 4
+        spikes, at = [], 0
+        while at < len(t):
+            at += int(rate / max(0.05, current[at] / 25) * rng.uniform(0.7, 1.3)) if current[at] else 400
+            if at < len(t) and current[at] > 60:
+                spikes.append(at)
+        shape = 95 * np.exp(-np.arange(60) / 9.0) - 12 * np.exp(-np.arange(60) / 40.0)
+        for k in spikes:
+            vm[k:k + 60] += shape[:len(vm) - k]
+        channels = [{"name": "Vm", "units": "mV", "per_bit": 0.01}, {"name": "Im", "units": "pA", "per_bit": 0.05}]
+        w = StreamWriter(folder / "S1-T7", "patch", rate, channels, 0, "made up", "patch", rise=0)
+        w.write(np.stack([vm / 0.01, (current + rng.normal(0, 3, len(t))) / 0.05], axis=1).round().astype(np.int16))
+        w.close(len(t))
+        activity, kernel = np.zeros(seconds * fps), np.exp(-np.arange(2 * fps) / (0.5 * fps))
+        for k in spikes:
+            n = k * fps // rate
+            activity[n:n + len(kernel)] += kernel[:len(activity) - n]
+        y, x = np.mgrid[:200, :200]
+        spot, light = np.exp(-((x - 90) ** 2 + (y - 105) ** 2) / 900.0), 3000 + 1500 * np.exp(-((x - 100) ** 2 + (y - 100) ** 2) / 9000.0)
+        movie = WidWriter(folder / "S1-T7_ch525.wid")
+        for a in activity:
+            movie.write((light * (1 + 0.012 * a * spot) + rng.normal(0, 40, light.shape)).astype(np.uint16))
+        movie.close()
+        (folder / "S1-T7_ch525.wii").write_text(f"FrameRate = {fps}\n")
+        p.page("Playback", 2)
+        until(lambda: page._rec is not None, "the made-up recording")
+        page.keep.setCurrentIndex(0)
+        page.regions[:] = [Region("R1", "circle", 90, 105, radius=22), Region("R2", "circle", 160, 40, radius=18)]
+        page._regions_changed()
+        e = page.ephys
+        for button in (e.over_btn, e.back_btn):
+            if not button.isChecked():
+                button.click()
+        e.other.setCurrentIndex(e.other.findText("Im"))
+        e._chosen("other", "Im")
+        page._go(260)
+        p.auto_contrast(page.panels)
+        pump(2)
+        p.shot("playback_ephys")
+    finally:
+        p.close()
 
 
 def ephys_dbs(shots: Path) -> None:
@@ -1177,7 +1232,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, stim, ephys, ephys_electrodes, ephys_dbs, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
+WINDOWS = {f.__name__: f for f in (auxrec, stim, ephys, ephys_electrodes, ephys_dbs, playback_ephys, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
                                    twophoton_power, twophoton_psf,
                                    twophoton_scan_head, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)

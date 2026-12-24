@@ -19,6 +19,7 @@ messages (kind, content):
     started, fell, ended   of a recording, with its number
     event           (kind, name, sample, value, unit)
     unarmed         why the stimulation through electrodes was ended
+    given, cut      pulses that began (Given); of which modules and signals the last one ended early, and at which sample
     now             what the window shows, ten times per second
     done            answer to a command that waits for one: (number, value, error)
 """
@@ -32,6 +33,7 @@ import queue
 import threading
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
@@ -42,7 +44,7 @@ from . import detectors
 from .electrical import Failed, Runner
 from .loop import Loop, command_volts, used_channels
 from .oefile import StreamWriter
-from .protocol import seal_result, to_volts
+from .protocol import samples, seal_result, to_volts
 from .settings import COMMAND, TTL, electrodes, kind, reference, uses_lines
 from .sync import RandomPulses
 
@@ -51,6 +53,19 @@ TELL_S = 0.1
 QUEUE_S = 30.0  # what may wait for the disk
 EVENTS_HEAD = "sample,time_s,kind,name,value,unit\n"
 GIVEN_HEAD = (*HEAD, "current_ua")  # of _estim.csv
+RULES = "Closed loop"  # instead of the module
+
+
+class Given(NamedTuple):
+    """A pulse that was given. on, off: samples since the start of listening."""
+    module: str
+    signal: str
+    line: str
+    on: int
+    off: int
+    shape: str = "ttl"
+    volts: float | None = None
+    ua: float | None = None
 ENDED = "the recording ended"
 MAY_GO_ON = "The stimulator may still give current: switch the XDAQ off."
 
@@ -85,7 +100,7 @@ class Writer:
     def _open(self, number, base, events, rate, channels, first, about):
         f = self._files[number] = {"stream": None, "events": None, "given": None, "failed": "", "first": first, "rate": rate, "missing": 0}
         f["given_path"] = Path(events).with_name(f"{Path(base).name}_estim.csv")
-        f["stream"] = StreamWriter(base, about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"])
+        f["stream"] = StreamWriter(base, about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"], about["rise"])
         Path(events).parent.mkdir(parents=True, exist_ok=True)
         f["events"] = open(events, "x", encoding="utf-8", newline="\n")
         f["events"].write(EVENTS_HEAD)
@@ -113,15 +128,16 @@ class Writer:
                 f["events"].write(f"{sample - f['first']},{sample / f['rate']:.6f},{kind},{name},{value},{unit}\n")
             f["events"].flush()
 
-    def _given(self, number, rows):
-        """Pulses through electrodes, as in the files of the other modules of the Stim page: engine/stim/control.py."""
+    def _given(self, number, rows, rise):
+        """All pulses, as in the files of the other modules of the Stim page: engine/stim/control.py. rows: (number of the pulse, Given)"""
         f = self._files[number]
         if f["given"] is None:
             f["given"] = open(f["given_path"], "x", encoding="utf-8", newline="")
             csv.writer(f["given"]).writerow(GIVEN_HEAD)
         rate = f["rate"]
-        csv.writer(f["given"]).writerows([module, signal, line, pulse, f"{on / rate:.6f}", f"{off / rate:.6f}", on, off, "biphasic", "", ua]
-                                         for module, signal, line, pulse, on, off, ua in rows)
+        csv.writer(f["given"]).writerows(
+            [g.module, g.signal, g.line, k, f"{(g.on - rise) / rate:.6f}", f"{(g.off - rise) / rate:.6f}", g.on - rise, g.off - rise, g.shape,
+             *("" if v is None else v for v in (g.volts, g.ua))] for k, g in rows)
 
     def _end(self, number, about):
         f = self._files.pop(number)
@@ -129,7 +145,7 @@ class Writer:
         for part in ("stream", "events", "given"):
             if f[part] is not None:
                 try:
-                    f[part].close()
+                    f[part].close(*([about["fall"]] if part == "stream" else []))
                 except OSError as error:
                     f["failed"] = f["failed"] or f"the file could not be completed: {error}"
         if f["failed"]:
@@ -158,7 +174,10 @@ class Core:
         self._loaded: list = []  # Programs that the stimulator is ready for
         self._sites: list[int] = []  # which of them are armed
         self._runner: Runner | None = None  # of the recording that runs, or the last one
-        self._pulses: list[tuple] = []  # that began in the block that is looked at
+        self._pulses: list[Given] = []  # that ended, and are not in a file yet
+        self._planned: list[Given] = []  # of protocols and rules: to come, in the order in which they begin
+        self._begun: list[Given] = []  # and those that run
+        self._count: dict = {}  # recording, module and signal: pulses in its file
         self._fell: int | None = None  # the start trigger is low since this sample
         self._told = 0.0
 
@@ -244,7 +263,7 @@ class Core:
         self._cut = Splitter(0, 0.0, 0, 0, round(FOLLOWS_S * self.rate))
         self.pos, self._parts, self._wanted, self._starts, self._high = 0, {}, False, None, False
         self._seal = self._protocol = self._runner = None
-        self._pulses, self._fell = [], 0
+        self._pulses, self._planned, self._begun, self._count, self._fell = [], [], [], {}, 0
         if self.ring is not None:
             self.ring[1][0] = 0
         self._build()
@@ -274,6 +293,7 @@ class Core:
     def hold(self) -> None:
         if not self.cell:
             return
+        self._cut_pulses(lambda g: g.line == COMMAND)
         try:
             volts = float(to_volts(self.cfg, np.zeros(1))[0])
         except ValueError as error:
@@ -295,6 +315,7 @@ class Core:
         self._referred = {self.names.index(c) for c in electrodes(self.cfg)}
         if self.out is not None:
             self.out.disarm()
+            self._cut_pulses(lambda g: g.module == RULES and g.line != COMMAND)
         rules = [r for r in self.cfg["closed_loop"]["rules"] if r["on"]]
         self._rules = {r["name"]: r for r in rules}
         self._volts = {r["name"]: command_volts(self.cfg, r, self.rate) for r in rules if r["output"] == COMMAND}
@@ -314,10 +335,41 @@ class Core:
             raise RuntimeError("the rule is switched off")
         if r["output"] != COMMAND:
             at = self.out.fire(r["output"])
-            return at if self.out is self.device else self.device.now()
-        if self._seal is not None or self._protocol is not None:
+            at, amount = at if self.out is self.device else self.device.now(), {}
+        elif self._seal is not None or self._protocol is not None:
             raise RuntimeError("the command output is in use")
-        return self.device.play(self._volts[rule])
+        else:
+            at, amount = self.device.play(self._volts[rule]), self._amount(float(r["amplitude"]))
+        first, width, period = at + samples(r["delay_ms"], self.rate), samples(r["width_ms"], self.rate), self.rate / float(r["frequency_hz"])
+        begins = [first + round(k * (round(period) if amount else period)) for k in range(int(r["pulses"]))]  # a counter keeps its own time
+        self._plan(Given(RULES, rule, r["output"], a, a + width, **amount) for a in begins)
+        return at
+
+    def _amount(self, value: float) -> dict:
+        """value: in pA or mV, as the amplifier is set now."""
+        return {"shape": "square", **({"ua": value / 1e6} if self.cfg["command"]["mode"] == "current" else {"volts": value / 1e3})}
+
+    def _plan(self, pulses) -> None:
+        self._planned = sorted([*self._planned, *pulses], key=lambda g: g.on)
+
+    def _cut_pulses(self, which=lambda g: True) -> None:
+        """These end now, and those to come do not come."""
+        self._begin_pulses()
+        self._planned = [g for g in self._planned if not which(g)]
+        cut = {(g.module, g.signal) for g in self._begun if which(g)}
+        self._begun = [g._replace(off=min(g.off, max(self.pos, g.on + 1))) if which(g) else g for g in self._begun]
+        if cut:
+            self.tell("cut", (cut, self.pos))
+
+    def _begin_pulses(self) -> None:
+        """Those of protocols and rules that began, for the window. In the file they are once they have ended."""
+        n = next((k for k, g in enumerate(self._planned) if g.on >= self.pos), len(self._planned))
+        if n:
+            now, self._planned = self._planned[:n], self._planned[n:]
+            self._begun += now
+            self.tell("given", now)
+        self._pulses += [g for g in self._begun if g.off <= self.pos]
+        self._begun = [g for g in self._begun if g.off > self.pos]
 
     def give(self, rule: str) -> int:
         """By hand."""
@@ -344,8 +396,8 @@ class Core:
         self._seal = {"n": len(volts), "from": at + len(volts), "mode": mode, "blocks": [], "have": 0, "result": None}
         self._note([("seal test", "start", at, 0.0, "")])
 
-    def protocol(self, volts, name: str, wait_s: float | None) -> None:
-        """Start a protocol now, or wait_s after the next start trigger. None: end it."""
+    def protocol(self, volts, name: str, wait_s: float | None, pulses: list = ()) -> None:
+        """Start a protocol now, or wait_s after the next start trigger. None: end it. pulses: protocol.pulses() of it."""
         if volts is None:
             self._starts = None
             if self._protocol is not None:
@@ -355,15 +407,16 @@ class Core:
             return
         if self._protocol is not None:
             raise RuntimeError("A protocol is running already.")
-        self._starts = (volts, name, wait_s)
+        self._starts = (volts, name, wait_s, pulses)
         if wait_s is None:
             self._begin_protocol()
 
     def _begin_protocol(self) -> None:
-        (volts, name, _), self._starts = self._starts, None
+        (volts, name, _, pulses), self._starts = self._starts, None
         self._seal = None
         at = self.device.play(volts)
         self._protocol = {"at": at, "end": at + len(volts)}
+        self._plan(Given("patch", "trigger", COMMAND, at + a, at + b, **self._amount(v)) for a, b, v in pulses)
         self._note([("protocol", name, at, float(len(volts)), "samples")])
         self.tell("protocol", (at, len(volts)))
 
@@ -423,7 +476,12 @@ class Core:
         d, r, sites = self.device, self._runner, self._running
         try:
             on, weak = ((bits[:, None] >> sites & 1).astype(bool) for bits in (d.current, d.weak))
-            self._pulses = r.feed(on, weak, start, d.now(), d.lost > self._lost)
+            programs = r.programs
+            given = [Given(p.module, p.electrode, p.line, a, b, "biphasic", None, p.ua)
+                     for p, a, b in ((programs[k], a, b) for k, a, b in r.feed(on, weak, start, d.now(), d.lost > self._lost))]
+            if given:
+                self._pulses += given
+                self.tell("given", given)
         except Exception as error:
             why = str(error).rstrip(".") or type(error).__name__
             self.abort(why)
@@ -436,17 +494,17 @@ class Core:
 
     def _list_pulses(self) -> None:
         """Into the file of the recording in which they began."""
+        self._begin_pulses()
         pulses, self._pulses = self._pulses, []
         rows = {}
-        for site, on, off in pulses:
-            part = next((p for p in reversed(self._parts) if p.rise <= on), None)
+        for g in pulses:
+            part = next((p for p in reversed(self._parts) if p.rise <= g.on), None)
             if part is not None:
-                p = self._runner.programs[site]
-                self._given[site] += 1
-                rows.setdefault(part, []).append((p.module, p.electrode, p.line, self._given[site], on - part.rise, off - part.rise,
-                                                  p.ua))
+                key = (part, g.module, g.signal)
+                self._count[key] = self._count.get(key, 0) + 1
+                rows.setdefault(part, []).append((self._count[key], g))
         for part, found in rows.items():
-            self.writer.put("given", self._parts[part], found)
+            self.writer.put("given", self._parts[part], found, part.rise)
 
     def _level(self, block, n) -> np.ndarray:
         if self.here:
@@ -527,7 +585,6 @@ class Core:
                     self.out.start_line(False)
                 self.tell("fell", self._parts[part])
             else:
-                self._list_pulses()  # those of this block may belong to it
                 self._end(part, [])
         self._list_pulses()
         if self._starts is not None and self._starts[2] is not None:
@@ -558,7 +615,7 @@ class Core:
         d = self.device
         self.writer.put("open", number, Path(self.cfg["_folder"]) / base, Path(self.cfg["_records"]) / f"{base}_events.csv",
                         self.rate, channels, part.first, {"ending": self.cfg["file_ending"], "source": d.source or d.label,
-                                                          "stream": d.stream or self.cfg["file_ending"], "digital": d.digital})
+                                                          "stream": d.stream or self.cfg["file_ending"], "digital": d.digital, "rise": part.rise})
         part.problems = problems
         if self._loop is not None:
             self._loop.new_recording()
@@ -570,7 +627,7 @@ class Core:
             if self._sites and part.whole:
                 sites = list(self._sites)
                 part.runner = self._runner = Runner([self._loaded[k] for k in sites], part.rise, lambda k, on: self.device.switch(sites[k], on))
-                self._running, self._given = np.array(sites), [0] * len(sites)
+                self._running = np.array(sites)
             elif self._sites:
                 problems.append("no stimulation: it can only start with the start trigger")
         if self.here and self.out is not None:
@@ -579,7 +636,12 @@ class Core:
                                        "whole": part.whole}))
 
     def _end(self, part, problems) -> None:
+        inside = [g for g in self._begun if g.on >= part.rise]  # they go on after the end of the file
+        self._begun = [g for g in self._begun if g.on < part.rise]
+        self._pulses += [g._replace(off=self.pos) for g in inside]
+        self._list_pulses()
         number, r = self._parts.pop(part), part.runner
+        self._count = {k: n for k, n in self._count.items() if k[0] is not part}
         if r is not None and r is self._runner and not r.done and not any(p.runner is r for p in self._parts):
             self._end_current(ENDED)
         about = {"fall": part.fall, "rise": part.rise, "first": part.first, "problems": part.problems + problems, "stimulation": []}
@@ -623,6 +685,7 @@ class Core:
                     if stimulates and board is self.device:
                         problem += f". {MAY_GO_ON}"
             self._seal = self._protocol = self._starts = None
+            self._cut_pulses()
             for part in list(self._parts):
                 self._end(part, [("ended before the start trigger went low: " if part.fall is None else "less than the set time at the end: ")
                                  + (why or "listening was stopped")])

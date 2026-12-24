@@ -45,13 +45,15 @@ from ..journal import commands
 from ..manipulator import Manipulator, has_one
 from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
-from .core import MAY_GO_ON, run
+from ..stim.rows import Row, forms_of, name_of
+from .core import MAY_GO_ON, Given, run
 from .oefile import endings
-from .protocol import locate, protocol_volts, seal_volts
+from .protocol import locate, protocol_volts, pulses, seal_volts
 from .settings import board, check, electrodes, kind, reference, uses_lines
 from .stim import EphysStim
 
 SHOWN_S = 60.0  # kept for the display
+SHOWN_PULSES = 100_000
 SHOWN_BYTES = 200e6
 REACH_S = 0.25  # the true start of a waveform is looked for so far around the one that the program knows
 LIVE = ("event_detectors", "closed_loop", "command", "recorder", "trigger", "seal", "protocol", "reference", "stimulator")  # may be changed
@@ -74,7 +76,7 @@ def _views(memory, shape) -> tuple[np.ndarray, np.ndarray]:
     return np.ndarray(shape, np.int16, memory.buf, 8), np.ndarray(1, np.int64, memory.buf)
 
 
-@commands(but=("wait_ready", "leader_state", "folder", "latest", "last_protocol", "settle"))
+@commands(but=("wait_ready", "leader_state", "folder", "latest", "stim_rows", "last_protocol", "settle"))
 class EphysEngine(StartsUp):
     PROCESS = True  # False (tests): the core runs in a thread of this process
     # what ending in the middle of a recording, or a start shortly before, does to a file
@@ -94,6 +96,8 @@ class EphysEngine(StartsUp):
         self.log: list[tuple] = []
         self.recordings: list[dict] = []  # since the start, oldest first
         self.events: list[dict] = []  # newest last, for the window
+        self.given: list[Given] = []  # pulses that began since the start of listening, the last ones
+        self._longest = 0  # of them, in samples
         self.label = self.device_error = ""
         self.starting, self.listening, self._ending = True, False, False
         self.now: dict = {}  # what the core has told last
@@ -282,6 +286,16 @@ class EphysEngine(StartsUp):
         if kind == "rule" and str(unit).startswith("failed"):
             self._msg(f"Rule {name} {unit}.", "WARN")
 
+    def _on_given(self, began):
+        self.given += began
+        self._longest = max(self._longest, *(g.off - g.on for g in began))
+        if len(self.given) > 2 * SHOWN_PULSES:
+            self.given = self.given[-SHOWN_PULSES:]
+
+    def _on_cut(self, content):
+        which, at = content
+        self.given = [g._replace(off=min(g.off, max(at, g.on + 1))) if (g.module, g.signal) in which else g for g in self.given]
+
     def _on_protocol(self, content):
         at, samples = content
         self._protocols = [*self._protocols[-19:], {**self._armed, "at": at, "samples": samples, "start": None}]
@@ -396,6 +410,18 @@ class EphysEngine(StartsUp):
         count, last = n // step, end // step  # stretches begin at fixed samples, so that the picture does not flicker while it moves
         t = np.repeat((np.arange(count) + 0.5 - count) * step / self.rate, 2)
         return t, self._stretches(last - count, count, step).reshape(-1, len(self.per_bit)), last * step
+
+    def stim_rows(self, end: int, seconds: float) -> list[Row]:
+        """The pulses in the `seconds` before the sample `end`, in s: 0 is that sample, as in latest(). One row for each line."""
+        first, rows = end - round(seconds * self.rate), {}
+        given = self.given
+        for g in reversed(given):
+            if g.on < first - self._longest:
+                break
+            if g.off > first and g.on < end:
+                rows.setdefault((g.module, g.signal), []).append(g)
+        return [Row(name_of(module, signal, self.stim.modules), *((np.array([getattr(g, k) for g in reversed(gs)]) - end) / self.rate for k in ("on", "off")),
+                    forms_of((g.shape, float(g.volts or g.ua or 0)) for g in reversed(gs))) for (module, signal), gs in sorted(rows.items())]
 
     def signal(self, channel: str, seconds: float) -> np.ndarray:
         """One channel as latest(), every sample."""
@@ -513,7 +539,7 @@ class EphysEngine(StartsUp):
             self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
         self._ask("settings", {**{k: self.cfg[k] for k in LIVE if k in self.cfg}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
         self.follower.restart()
-        self._protocols, self._leader, self._drawn = [], None, None
+        self._protocols, self._leader, self._drawn, self.given, self._longest = [], None, None, [], 0
         about = self._ask("listen")
         self.rate, self.per_bit, self.digital = about["rate"], np.array(about["per_bit"]), about["digital"]
         self.listening = True
@@ -610,7 +636,7 @@ class EphysEngine(StartsUp):
         self._armed = {"settings": p, "command": copy.deepcopy(self.cfg["command"]), "volts": volts, "sweeps": sweeps,
                        "sweep": (len(volts) - 1) // sweeps}
         wait = float(p["start_after_s"]) if p["start"] == "recording" else None
-        self._ask("protocol", volts, f"{p['shape']}, {sweeps} sweeps", wait)
+        self._ask("protocol", volts, f"{p['shape']}, {sweeps} sweeps", wait, pulses(p, self.rate))
 
     def stop_protocol(self) -> None:
         if self.listening:

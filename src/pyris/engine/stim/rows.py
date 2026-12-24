@@ -40,12 +40,17 @@ def rows_of_run(engine) -> list[Row]:
     return out + [Row(line_name(stim.modules[p.module], p.signal), p.on / rate, p.off / rate, p.forms) for p in job.get("stim") or ()]
 
 
-def _forms(lines) -> tuple:
+def name_of(key: str, signal: str, modules=MODULES) -> str:
+    """What the line of a module is called in a plot, also of a module that this setup does not have."""
+    return line_name(modules[key], signal) if key in modules else key if signal == "trigger" else f"{key}, {signal}"
+
+
+def forms_of(pulses) -> tuple:
+    """Row.forms of pulses with (shape, volts or µA) each."""
     out = []
-    for r in lines:
-        if r.get("shape", "ttl") == "ttl":
+    for what in pulses:
+        if what[0] == "ttl":
             return ()
-        what = (r["shape"], float(r["volts"] or r["current_ua"]))  # volts of a line, or µA of an electrode
         if out and out[-1][1:] == what:
             out[-1] = (out[-1][0] + 1, *what)
         else:
@@ -68,8 +73,8 @@ def rows_of_files(folders, base: str, modules=MODULES) -> list[Row]:
         for (key, signal), rs in groups.items():
             try:
                 on, off = (np.array([float(r[k]) for r in rs]) for k in ("on_s", "off_s"))
-                name = line_name(modules[key], signal) if key in modules else key
-                out.append(Row(name, on, off, _forms(rs)))
+                forms = forms_of((r.get("shape", "ttl"), float(r.get("volts") or r.get("current_ua") or 0)) for r in rs)
+                out.append(Row(name_of(key, signal, modules), on, off, forms))
             except (KeyError, TypeError) as error:
                 raise ValueError(f"{path.name} has no {error}") from error
     return out

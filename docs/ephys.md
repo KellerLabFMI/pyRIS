@@ -143,6 +143,37 @@ A rule says: when this detector finds something, give these pulses, on an output
   a real board comes on top and has not been measured. The window shows the delay; the recorded pulses tell the true one.
 - It is off whenever the program starts.
 
+## In line with the images
+
+**In the ePhys window**, while it listens:
+
+- **Lightning:** the pulses that this program gives are drawn below the signals: protocols of the patch clamp, closed loop, current through electrodes.
+- **Two circles** (patch clamp): another signal over the potential of the cell, for example the injected current. In voltage clamp it is drawn over
+  the current of the cell.
+
+**On the page Playback** of the imaging program, once a recording has ended. In Settings, *General*, enter *Folders with the ePhys recordings*: the
+save folder of the ePhys program and its folder for events and settings, with `;` between them. The files with the same stack ID are then found by
+themselves. EEG, LFP and patch clamp are shown in the same way; the injected current is the channel `Im`.
+
+| Button | Shows |
+|---|---|
+| Lightning | all pulses below the image traces, also those of the ePhys program |
+| Spike | the chosen ePhys channel below the image traces |
+| Two circles, beside *Traces* | the chosen ePhys channel over the image traces |
+| Two circles, beside *Over it* | the image traces of the ROIs, or another ePhys channel, over the chosen one |
+
+What lies over a plot has its axis at the right. Drag and turn the wheel to zoom: from the whole recording down to single samples.
+
+**How the times are lined up:** 0 s is the start trigger, which the ePhys board records. The clocks of two boards differ a little, by about 0.1 s after an
+hour, so the end of the trigger is used too: the ePhys trace is stretched until both ends fit. The line beside the channel says so. If the trigger was high
+for another time than the images last, only its start is used, and the line says that. Files that Open Ephys wrote do not say when the start
+trigger came: they are shown from their first sample on, with a red note.
+
+> On the two-photon setups the shutter line is the start signal. It goes high up to 0.1 s before the first image that is saved. This is not
+> corrected yet.
+
+**During the recording** images and ePhys cannot be drawn over each other: they are on two computers, and each program only has its own data.
+
 ## Files
 
 For the stack ID 350012, the raw data in the save folder, the rest in the folder for the details of recordings. `patch` is `EEG` or `LFP` in
@@ -152,10 +183,10 @@ the other setups:
 |---|---|
 | `S1-T350012_patch.dat` | all channels as int16, side by side, little-endian. Times `bit_volts`: the unit of the channel |
 | `S1-T350012_patch.npy` | the time of each sample in s |
-| `S1-T350012_patch.oebin` | sample rate, and name, `bit_volts` and unit of each channel (JSON) |
+| `S1-T350012_patch.oebin` | sample rate, and name, `bit_volts` and unit of each channel (JSON). Under `start_trigger` the samples at which the start trigger went high and low |
 | `S1-T350012_DIs.npy`, `S1-T350012_DIt.npy` | only with electrodes: which digital input changed (1 on, -1 off) and when, in s |
 | `S1-T350012_events.csv` | every event, spike, pulse and protocol: sample in the file, time, what it was. For a `rule`, `value` is the sample of the event that it answers |
-| `S1-T350012_estim.csv` | only with stimulation through electrodes: every pulse with its electrode, its first and last sample from the start trigger on, and the current of its first phase in µA |
+| `S1-T350012_estim.csv` | every pulse that was given: by which electrode, protocol or rule, its first and last sample from the start trigger on, and its size: `current_ua` in µA, `volts` in voltage clamp, neither for light. Of an electrode it is the first phase. Without the holding value |
 | `S1-T350012_ephys.json` | all settings, the start trigger, the protocols with the sample at which each really began |
 
 All but the last three have the format of Open Ephys and the names that the lab gives them, so `load_EEG.m` and other readers of that format can

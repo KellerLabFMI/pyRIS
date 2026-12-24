@@ -1200,6 +1200,25 @@ between, pulses), train on and off, number of trains, start.
   armed, the engine opens the board again, which loads its FPGA anew.
 - **That the FPGA of KonteX does what Intan's does** is not known, only that the registers are the same. To check: `rigs/xdaq-lfp/TODO.md`.
 
+### In line with the images
+
+Shreyas, 2026-12-24: the stimulation in line with the ePhys traces; EEG, patch clamp and injected current over the imaging trace, and the other way round;
+icon buttons for each.
+
+- **All pulses in one list** (`core.Given`): protocols and rules are planned when they start and listed as they pass (`_plan`, `_begin_pulses`), cut where they
+  are ended (`_cut_pulses`); those through electrodes come from the stimulator. The window gets them when they begin, `_estim.csv` when they have ended.
+  Protocols and rules are known to some milliseconds on a real board; the recorded command and light tell their true sample.
+- **Start trigger in the raw data:** `.oebin` has `start_trigger` (`high_at_sample`, `low_at_sample`), which readers of the format ignore. So the raw data folder
+  alone is enough to line up a recording.
+- **Clocks** (`trace.Source.line_up`): the images last frames / rate by the clock of the imaging board, the trigger is high as long by the ePhys clock. If both
+  agree to 0.03 s + 0.03 %, the ratio is taken for the difference of the clocks. "pyRIS start trigger out" rises with the first exposure of a file and
+  goes low at its end, or 10 ms earlier if another file follows, so the end is right to about 10 ms.
+- **Reading** (`trace.Reader`): lowest and highest value of each 256 samples of all channels, once, in a thread; short stretches from the file itself. 480 MB took 0.3 s
+  from memory, so the drive sets the pace. It waits while a recording runs.
+- **Drawing** (`gui/overlay.py`): a second `ViewBox` behind the plot, with the axis at the right. As soon as one plot needs that axis, all plots of the column
+  keep the room free, so that they stay in line.
+- **Not live:** the two programs run on two computers and exchange only the stack ID and the start trigger.
+
 ### The page Stim of the ePhys program
 
 - `engine/ephys/stim.py` offers only what this program gives itself (`EphysStim`): Patch clamp with a cell; DBS and Transcranial with a headstage that can give current. The lines of ECT, TMS and so on belong to

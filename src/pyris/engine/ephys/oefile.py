@@ -5,7 +5,8 @@
   <name>_EEG.oebin  JSON: sample rate, and name, bit_volts and unit of each channel; keys as Open Ephys writes them
   <name>_DIs.npy, <name>_DIt.npy   changes of the digital inputs: +line or -line (from 1), and when, in s
 
-Other recordings have another ending than EEG.
+Other recordings have another ending than EEG. Only pyRIS writes "start_trigger" into the .oebin file: the samples of the .dat file at which the start
+trigger went high, and low again (null if it did not).
 
 Every block goes to Windows at once, so all but the last moment is there if the program ends unexpectedly. The number of samples in the
 head of the .npy file is then too small; the .dat file has them all.
@@ -18,6 +19,8 @@ import os
 from pathlib import Path
 
 import numpy as np
+
+from .. import savefile
 
 GUI_VERSION = "0.6.7"  # whose layout this is
 HEAD = 128  # bytes, the same for every length
@@ -78,8 +81,9 @@ class StreamWriter:
 
     SYNC_S = 1.0
 
-    def __init__(self, base, ending: str, rate: float, channels: list[dict], first: int, source: str, stream: str, lines: int = 0):
-        """base: folder and name of the recording. lines: digital inputs, 0 for none."""
+    def __init__(self, base, ending: str, rate: float, channels: list[dict], first: int, source: str, stream: str, lines: int = 0,
+                 rise: int | None = None):
+        """base: folder and name of the recording. lines: digital inputs, 0 for none. rise: sample of the start trigger."""
         self.base, self.rate, self.first, self.samples = Path(base), float(rate), int(first), 0
         self.channels, self.lines = len(channels), lines
         self.paths = [self.base.with_name(self.base.name + e) for e in endings(ending, bool(lines))]
@@ -90,8 +94,11 @@ class StreamWriter:
             self._times = self._growing(self.paths[1], "<f8")
             if lines:
                 self._states, self._when = self._growing(self.paths[3], "<i2"), self._growing(self.paths[4], "<f8")
+            self._about = oebin(rate, channels, source, stream)
+            if rise is not None:
+                self._about["start_trigger"] = {"high_at_sample": rise - self.first, "low_at_sample": None}
             with open(self.paths[2], "x", encoding="utf-8") as f:
-                json.dump(oebin(rate, channels, source, stream), f, indent=4)
+                json.dump(self._about, f, indent=4)
         except Exception:
             self.close()
             raise
@@ -126,8 +133,15 @@ class StreamWriter:
             self._when.write([s / self.rate for s, _ in out])
             self._states.write([s for _, s in out])
 
-    def close(self) -> None:
+    def close(self, fall: int | None = None) -> None:
+        """fall: sample at which the start trigger went low."""
         errors = []
+        if fall is not None and "start_trigger" in self._about:
+            self._about["start_trigger"]["low_at_sample"] = fall - self.first
+            try:
+                savefile.write_text(self.paths[2], json.dumps(self._about, indent=4))
+            except OSError as error:
+                errors.append(error)
         for f in self._npy:
             try:
                 f.close()

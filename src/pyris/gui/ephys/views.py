@@ -14,6 +14,11 @@ from ...engine.auxrec.settings import START_IN
 from ...engine.ephys.settings import electrodes
 from ...engine.ephys.spectrum import spectrum
 from .. import theme
+from ..overlay import Overlay, reserve
+from ..stim_trace import ROW_PX, StimSwitch, draw
+
+
+NAMES_PX = 112  # room for the names of the signals
 
 
 def fixed(plot) -> None:
@@ -24,17 +29,55 @@ def fixed(plot) -> None:
 
 
 def words_of(channel: dict, cfg: dict) -> str:
-    """On two lines, the second one with the units."""
+    """With the units: on one line if there is room, so that the plot can be low."""
     if cfg["started_by"] == "trigger" and channel["name"] == cfg["trigger"]["channel"]:
         first, last = START_IN.rsplit(" ", 2)[0], " ".join(START_IN.rsplit(" ", 2)[1:])
         return f"{first}<br>{last} ({channel['units']})"
-    return f"{channel['name']}<br>({channel['units']})"
+    return f"{channel['name']}{' ' if len(channel['name']) <= 12 else '<br>'}({channel['units']})"
+
+
+class StimRows:
+    """The pulses of the last seconds in line below the signals: one line for each line of the stimulation. No room is taken while there is none."""
+
+    def __init__(self, engine, graphs, row: int, columns: int, left: int):
+        """columns: of the layout. left: where the plots above begin."""
+        self.engine, self.switch, self.graphs, self.names = engine, StimSwitch(engine.cfg, graphs), graphs, None
+        self.plot = graphs.addPlot(row=row, col=0, colspan=columns)
+        fixed(self.plot)
+        self.plot.hideAxis("bottom")
+        self.left = left
+        axis = self.plot.getAxis("left")
+        axis.setWidth(left)
+        axis.setStyle(tickLength=0)
+        graphs.ci.layout.setRowStretchFactor(row, 0)
+        self.switch.changed.connect(lambda _on: self._room([]))
+        self._room([])
+
+    def _room(self, names: list) -> None:
+        if names == self.names:
+            return
+        self.names, height = names, ROW_PX * len(names) + 6 if names else 0
+        self.plot.setVisible(bool(names))
+        self.plot.setMinimumHeight(height)
+        self.plot.setMaximumHeight(height)
+        short = self.graphs.fontMetrics().elidedText
+        self.plot.getAxis("left").setTicks([[(-k - 0.6, short(n, QtCore.Qt.TextElideMode.ElideRight, self.left - 6)) for k, n in enumerate(names)]])
+        self.plot.setToolTip("\n".join(["Stimulation", *names]))
+
+    def draw(self, end: int, seconds: float) -> None:
+        """end: number of the newest sample that is drawn."""
+        rows = self.engine.stim_rows(end, seconds) if self.switch.on else []
+        self._room([r.name for r in rows])
+        if rows:
+            draw(self.plot, rows, -seconds, 0.0)
+            self.plot.setXRange(-seconds, 0, padding=0)
 
 
 class Signals(theme.Panel):
     def __init__(self, engine):
         super().__init__("Signals")
         self.engine, self.cfg = engine, engine.cfg
+        shown = self.cfg["display"]
         top = QtWidgets.QHBoxLayout()
         top.setSpacing(SIZE["gap"])
         top.addWidget(theme.label("Newest at the right. Dashed: threshold of a detector"))
@@ -47,6 +90,20 @@ class Signals(theme.Panel):
         self.seconds.setValue(float(self.cfg["display"]["seconds"]))
         self.seconds.valueChanged.connect(lambda v: self.cfg["display"].update(seconds=v))
         top.addWidget(self.seconds)
+        top.addWidget(theme.label("Over the cell"))
+        self.over = theme.ShortCombo(8)
+        self.over.setMaximumWidth(150)
+        self.over.setAccessibleName("Over the cell")
+        self.over.addItems([c["name"] for c in self.cfg["channels"]])
+        self.over.setCurrentIndex(max(0, self.over.findText(shown.get("over_signal") or self.cfg["patch"]["im"])))
+        self.over.currentTextChanged.connect(lambda name: self._switch(over_signal=name))
+        top.addWidget(self.over)
+        self.over_btn = theme.icon_button("overlay", "Draw this signal over the potential of the cell (current clamp) or over its current (voltage clamp). For "
+                                                     "example the injected current. Its axis is at the right.", lambda: None)
+        self.over_btn.setCheckable(True)
+        self.over_btn.setChecked(bool(shown.get("over_on")))
+        self.over_btn.clicked.connect(lambda on: self._switch(over_on=on))
+        top.addWidget(self.over_btn)
         self.body.addLayout(top)
         self.graphs = pg.GraphicsLayoutWidget()
         self.lines = []
@@ -72,10 +129,38 @@ class Signals(theme.Panel):
             line = p.plot(pen=plot_pen(k), skipFiniteCheck=True)
             line.curve.setSegmentedLineMode("on")
             self.lines.append((p, line, []))
+        self.overlays = {}  # number of the plot: Overlay
+        self.graphs.ci.layout.setHorizontalSpacing(4)
+        self.stim = StimRows(engine, self.graphs, len(channels), 2, NAMES_PX + 4 + 56)
+        top.addWidget(self.stim.switch.button())
         self.graphs.ci.layout.setVerticalSpacing(4)
-        self.graphs.ci.layout.setColumnFixedWidth(0, 96)
+        self.graphs.ci.layout.setColumnFixedWidth(0, NAMES_PX)
         self.body.addWidget(self.graphs, 1)
         self.thresholds()
+        self._switch()
+
+    def _switch(self, **values) -> None:
+        self.cfg["display"].update(values)
+        for o in self.overlays.values():
+            o.clear()
+        for p in (*(plot for plot, *_ in self.lines), self.stim.plot):
+            reserve(p, self.over_btn.isChecked())
+
+    def _draw_over(self, t, v) -> None:
+        """The chosen signal over what the amplifier measures in its present mode, or if it is that one, the other one over it."""
+        names, patch = [c["name"] for c in self.cfg["channels"]], self.cfg["patch"]
+        cell = ("vm", "im") if self.cfg["command"]["mode"] == "current" else ("im", "vm")
+        below, over = names.index(patch[cell[0]]), names.index(self.over.currentText())
+        if over == below:
+            over = names.index(patch[cell[1]])
+        for k, o in self.overlays.items():
+            if k != below and o.lines:
+                o.clear()
+                reserve(o.item, True)
+        if below not in self.overlays:
+            self.overlays[below] = Overlay(self.lines[below][0])
+        c = self.cfg["channels"][over]
+        self.overlays[below].show([(t, v[:, over], plot_pen(over))], f"{c['name']} ({c['units']})")
 
     def thresholds(self) -> None:
         """A line for each detector that waits for a signal to cross a fixed value."""
@@ -93,9 +178,12 @@ class Signals(theme.Panel):
     def draw(self) -> np.ndarray:
         """Returns what was drawn."""
         seconds = self.seconds.value()
-        t, v, _ = self.engine.latest(seconds, points=max(400, self.graphs.width()))
+        t, v, end = self.engine.latest(seconds, points=max(400, self.graphs.width()))
         if not len(t):
             return v
+        self.stim.draw(end, seconds)
+        if self.over_btn.isChecked():
+            self._draw_over(t, v)
         for k, (plot, line, marks) in enumerate(self.lines):
             line.setData(t, v[:, k])
             low, top = (float(f([f(v[:, k]), *(m.value() for m in marks)])) for f in (np.min, np.max))
