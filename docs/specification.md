@@ -293,18 +293,37 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 
 ## 6c. Rigs without opto stimulation or a second camera
 
-- `hardware.opto: false`: no laser is opened (`NoLaser`), the stimulation plan is ignored, the pages Opto stimulation
-  and Calibration are hidden, and the board uses no analog output: the digital outputs run on their own sample clock
+- `hardware.opto: false`: no laser is opened (`NoLaser`), the stimulation plan is ignored, the module Opto of the Stim page
+  and the page Calibration are hidden, and the board uses no analog output: the digital outputs run on their own sample clock
   (`do/SampleClock`), which the exposure counters then use too. A board without analog outputs is enough.
 - `hardware.opto_from`: where the stimulation line of the laser is. `imaging` (preset): on the board that runs the imaging, played by pyRIS. `aux`:
   on the board of the auxiliary computer. pyRIS then does the same as with `opto: false`, also in the two-photon engine: it opens neither
-  laser nor galvos, drives no line of theirs, and plays no pulses. But the pages stay in view, grey, and say where to control it; the Optics page
-  still counts the laser. `opto_from` is in `_acq.json`; the times of the pulses are only in the file of the auxiliary recorder. The key is
-  `<stim>_from`, so that another stimulation can get the same choice (`config.on_aux`, `theme.leave_to_aux`).
+  laser nor galvos, drives no line of theirs, and plays no pulses. The controls of the laser are hidden and only the Stim page says where to control it; the Optics page
+  still counts the laser. `opto_from` is in `_acq.json`; the times of the pulses are only in the file of the auxiliary recorder. The
+  other modules have the same choice in `stim_lines` (6d).
 - `cameras[i].installed: false`: no process is started for that camera and no channel offers it. Camera numbers stay
   as they are. One camera can still record two LEDs multiplexed; there is one display per LED at least.
 - An installed device that does not open is not fatal: it is reported, the rest is usable, Connect all on the Devices
   page tries again, and a run that needs it is refused with its name.
+
+## 6d. The Stim page and its modules (engine/stim/, gui/stim_page.py)
+
+- One page for all stimulation. A module (`modules.py`) knows its lines, its settings and the pulses they give, as (on, off) in samples after the start
+  trigger. `Timing` (`pattern.py`) makes pulses, bursts and trains, and refuses what does not fit.
+- `engine.stim` (`control.py`) knows what is chosen, where the lines are (`stim_lines.<module>.from`: imaging or aux; opto: `hardware.opto_from`) and what
+  is armed. Only modules whose line is on this computer are controlled here. Lines are kept for the next start; what is armed is not.
+- A line without a value is a placeholder: the module cannot be armed and nothing is driven. The same line twice, or one of a camera, LED, laser or
+  shutter, is refused.
+- **Widefield** (`ImagingStim`): the pulses are bits of the digital waveform that carries the triggers of the cameras, so they are locked to the frames.
+  A recording is refused if a chosen module is not armed or would not end within the recording. Refused with a camera at its own rate (issue 52).
+- **Two-photon** (`NoBoardStim`): only opto, by its own plan (6). The other modules have to be on the auxiliary computer.
+- **Auxiliary computer** (`auxrec/stim.py`, `drivers/pulse_out/`): the pulses of all armed modules are loaded into the board, which waits for the edge at
+  `pulse_out.start_in` and plays them on its own clock. The program only watches the start trigger to know what was given: it loads the board again once
+  the signal has been low for more than 1 s, so the next file of the same recording (10 ms low) does not start the pulses anew. Lines are port0 (digital) or
+  ao (0 or 5 V) of the board with the start trigger. At most 30 min.
+- ECT is armed for one recording, has no preset for the duration of the shock, and gives one pulse. Its relay disconnects the EEG 200 ms before and after.
+- An error, stop or close ends the pulses and sets the lines low.
+- `_estim.csv`: the pulses that began in this file, cut off where the board was stopped.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)
 
@@ -419,7 +438,7 @@ auxiliary recorder; each shows the columns it knows, and `part_kind` keeps the n
 started: only the folder is read for its list. Every table is set up by `tables.set_up` (gui/tables.py): no grid, text under its
 header, numbers at the right; rows are numbered only where messages name them by number.
 
-Pages (gui/main_window.py): Acquire, Opto stimulation, Calibration, Optics, Recordings
+Pages (gui/main_window.py): Acquire, Stim (gui/stim_page.py), Calibration, Optics, Recordings
 (gui/session_page.py), Devices (gui/devices_page.py), Settings (gui/settings_page.py). The
 intensity strip and Snapshot on Acquire use only the preview frames the
 display already gets; they never touch the camera queues or the files.
@@ -472,13 +491,13 @@ after a restart because devices are opened at start.
   profile is changed, the same kind of panel shows that every device is there and every output in its start state. Widefield: line
   assignments, lights, shutters and board, LED drivers (TTL mode at their set current), opto laser off, each camera. Two-photon: scanner
   (shutter closed, galvo parked, resonance off), imaging laser shutter, laser power 0, PMTs off, opto laser off, digitizer, stage.
-  Auxiliary recorder: its board; it has no outputs.
+  Auxiliary recorder: its board; its stimulation lines are not touched before a module is armed.
   - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
     for that (60 s at most), switch off once more and take only a confirmed answer as done.
   - It never moves a stage, never homes anything and never opens a shutter. The check itself sends nothing to the stage;
     its position is read all the time, as before.
   - The gain of the PMTs goes to the start value of the profile (`default_percent`), as before; the PMTs stay off.
-  - An opto laser on the auxiliary board is grey ("Not used"): pyRIS does not connect to it.
+  - An opto laser on the auxiliary board is not in the list: pyRIS does not connect to it, and only the Stim page speaks of it.
   - The main window takes no clicks until the check is over; "Stop checking" goes on without it. If a step failed the panel stays, and the
     main window can be used beside it: Connect all on its Devices page tries the missing devices again (auxiliary recorder: Connect).
   - Closing the program ends the check first, so that two checklists never switch the same devices.

@@ -13,3 +13,15 @@ formats `.pid`, `.pii`, `.lvd`, `.ach`.
 - [ ] `devices/obis-473.yaml` with the highest power allowed
 - [ ] Auxiliary inputs (`.lvd`): the board drivers here have outputs only
 - [ ] Fibre regions, traces, stimulation protocol: engine and window, entered under `fiber` in `src/pyris/rigs.py`
+
+**Stimulation (Stim page)**
+
+Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is
+enough, started by the start trigger of the recording; then the times are exact to a sample of that board.
+
+- [ ] Opto: the 473 nm laser is the opto stimulation of this setup. It has to be on the imaging board, because each pulse falls into the dark gap between two
+      frames. The line is not known: a **placeholder** until it is
+- [ ] ECT and TMS: no line in the LabVIEW settings of this setup, so both are **placeholders** ("line not set", never driven). They can be brought here:
+      ECT to an auxiliary computer with the start trigger; TMS as well, or to the imaging board if its pulses have to fall between frames
+- [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
+      computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line

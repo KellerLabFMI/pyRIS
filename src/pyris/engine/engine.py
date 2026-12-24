@@ -33,11 +33,12 @@ from .journal import commands
 from .files import camera_folder, check_disks, recording_folders, recording_names, records_folder
 from .laser import MissingLaser, NoLaser
 from .playback import Player
+from .stim.control import ImagingStim, write_given
 from .shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from .startup import StartsUp
 from .timing import (AcqParams, Roi, SensorModel, Schedule, build_schedule, channels_from_config, full_roi,
                      snap_roi, solve)
-from .waveforms import ExposureClocked, Generator, OutputLines, calibration_generator, pulse_generator
+from .waveforms import ExposureClocked, Generator, OutputLines, calibration_generator, line_bit, pulse_generator
 from .workers import Preview, board_worker, camera_worker
 
 
@@ -84,6 +85,7 @@ class Engine(StartsUp):
                              folders=lambda: recording_folders(self.cfg), records=lambda: records_folder(self.cfg))
         self.other_needs = lambda: []  # (folder, bytes) that recordings of other engines will still write
         self.opto_plan = opto_mod.OptoPlan()
+        self.stim = ImagingStim(self)  # the modules of the Stim page; opto_plan is that of the module opto
         self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"])) if self.has_opto \
             else None
 
@@ -419,7 +421,7 @@ class Engine(StartsUp):
         return snap_roi(x0, y0, w, h, self.sensor, binning or self.cfg["acquisition"]["binning"])
 
     def expand_opto(self, schedule: Schedule, duration_s: float | None):
-        if not self.has_opto:
+        if not self.stim.uses("opto"):
             return opto_mod.PulseTable.empty(), []
         if self.camera_timed and self.opto_plan.events:
             return opto_mod.PulseTable.empty(), [self.NO_OPTO]
@@ -589,6 +591,7 @@ class Engine(StartsUp):
                 and sched.dark_ticks < 0.01 * sched.cycle_ticks:
             raise ValueError("The laser is set to be off while an LED is on (blank_laser_during_led), but in this "
                              "mode an LED is always on: no laser pulse would come out.")
+        stim = self.stim.for_recording(n_cycles * sched.cycle_ticks / sched.sample_rate_hz)
         chans = self.channel_list(sched)
         suffixes = [e["suffix"] for e in chans]
         if len(set(suffixes)) < len(suffixes):
@@ -626,6 +629,7 @@ class Engine(StartsUp):
         common = self._job_common(params, sched, gen)
         wired = exposure_inputs(self.cfg)
         gen.exposure_log = tuple(c for c in by_cam if wired[c])
+        gen.stim = tuple((line_bit(p.line), p.on, p.off) for p in stim)
         self.tests_off()
         if len(table.laser_on):  # every check has passed: only now the laser may emit
             self._laser_on(table.powers_used[0] if table.powers_used and self._power_analog() is None else None)
@@ -633,7 +637,7 @@ class Engine(StartsUp):
         self.job = {"kind": "record", "cams": cams, "armed": set(), "names": names, "stack": stack, "gen": gen,
                     "channels": saved, "all_channels": chans, "shown": [c for c in all_by_cam if c not in by_cam],
                     "cfg": copy.deepcopy({k: v for k, v in self.cfg.items() if k != "_pending"}),
-                    "schedule": sched, "params": params, "table": table, "n_frames": n_cycles, "notes": notes,
+                    "schedule": sched, "params": params, "table": table, "stim": stim, "n_frames": n_cycles, "notes": notes,
                     "duration_s": duration_s, "t_start": time.time(), "waiting_board": True,
                     "frame_bytes": frame_bytes,
                     "session": dict(self.session),
@@ -1053,6 +1057,7 @@ class Engine(StartsUp):
         self.last_result = total
         self.job = None
         self.state = "idle"
+        self.stim.recorded()
 
     def _run_problems(self, job) -> tuple[list, dict]:
         """Problems of the whole recording: (words, exposure report per camera)."""
@@ -1128,6 +1133,9 @@ class Engine(StartsUp):
             self.opto_plan.save(names["opto"])
             if self.calibration:
                 self.calibration.save(names["calibration"])
+        played = (job.get("board_done") or {}).get("ticks") if ended else None  # after Stop not all pulses were given
+        given = write_given(names["estim"], job["stim"], rate, start, end if part["index"] < job["n_files"] - 1 else None,
+                            None if played is None else played - gen.preroll, gen.frame_at, [e["suffix"] for e in job["all_channels"]])
         started = job["t_start"] + start / rate
         meta = {
             "rig": rig_name(cfg), "devices": dict(cfg.get("_devices") or {}),
@@ -1159,6 +1167,8 @@ class Engine(StartsUp):
             "opto_from": cfg["hardware"]["opto_from"] if self.has_opto or self.opto_on_aux else None,
             "opto_events": len(self.opto_plan.events), "laser_segments": int(len(job["table"].laser_on)),
             "calibration": self.calibration.summary() if self.calibration else None,
+            "stim": {"pulses_in_this_file": given, "settings": {p.module: cfg["stim"].get(p.module) for p in job["stim"]},
+                     "lines": {p.module: cfg["stim_lines"][p.module] for p in job["stim"]}},
             "result": summary,
         }
         if cfg["storage"]["save_details"]:
@@ -1518,7 +1528,7 @@ class Engine(StartsUp):
         steps = [("Line assignments", self._start_lines), ("Lights, shutters and board", self._start_board)]
         if any(led.get("driver") for led in self.cfg["leds"]):
             steps.append(("LED drivers", self._start_leds))
-        if self.has_opto or self.opto_on_aux:
+        if self.has_opto:
             steps.append(("Opto laser", self._start_laser))
         return steps + [(f"Camera {i} ({self.cfg['cameras'][i]['suffix']})", lambda item, i=i: self._start_camera(i))
                         for i in self.installed]
@@ -1557,8 +1567,6 @@ class Engine(StartsUp):
         return "; ".join(f"{name}: {self.led_answers[j][1]}" for j, name in leds.items())
 
     def _start_laser(self, item) -> str:
-        if self.opto_on_aux:
-            raise NotUsed("Switched by the auxiliary computer, pyRIS leaves it alone")
         if not self.laser.connected:
             raise RuntimeError(self.laser.message or "Not connected")
         try:

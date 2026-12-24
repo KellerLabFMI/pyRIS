@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..stim.settings import stim_defaults
+
 # Name of the trigger channel in the window. In the .ach file the channel keeps its own name ("shutter"): the analysis programs
 # of the lab look for that name.
 START_IN = "pyRIS start trigger in"
@@ -16,7 +18,19 @@ AUXREC: dict = {
     "vr_controller_file": "",  # written by the VR controller on this computer (vrcontrol/status.py). Empty: there is none
     "test_stack_id_folder": "data/stackid_test",  # simulated devices take their numbers here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
-    "hardware": {"analog_in": "simulated"},  # ni | simulated
+    "hardware": {
+        "analog_in": "simulated",  # ni | simulated
+        "pulse_out": "simulated",  # ni | simulated: the lines of the stimulation. Opened only when a module of the Stim page is armed
+        "opto": False,  # True: this computer has the line of the opto laser (stim_lines.opto)
+        "opto_from": "aux",
+    },
+    "pulse_out": {
+        # Input that gets the same start trigger as the trigger channel, for example /Dev1/PFI0: its edge starts the pulses in the
+        # board. All stimulation lines are on this board. Empty: not known, nothing can be armed
+        "start_in": "",
+        "sample_rate_hz": 10000.0,  # the pulses are timed in steps of 0.1 ms
+    },
+    **stim_defaults(),
     "analog_in": {
         "device": "Dev1",
         "sample_rate_hz": 1000.0,  # per channel
@@ -44,6 +58,8 @@ AUXREC: dict = {
     "display": {"page_names": False, "seconds": 10.0, "windows": []},
     "simulation": {"first_s": 3.0, "high_s": 6.0, "period_s": 14.0, "speed": 1.0},
 }
+
+AUXREC["stim"]["use"] = []  # here every module has to be armed, opto as well
 
 LONGEST_S = 60.0  # before and after the signal
 

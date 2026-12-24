@@ -184,8 +184,6 @@ class OptoTab(QtWidgets.QWidget):
         el.addWidget(self.plot)
         lay.addWidget(eg, 3)
         self.refresh()
-        if engine.opto_on_aux:
-            self.hint.setText(theme.ON_AUX.format("The opto line"))
 
     # ------------------------------------------------------------ what depends on the engine
     def _make_images(self) -> list[ImagePanel]:
@@ -205,6 +203,11 @@ class OptoTab(QtWidgets.QWidget):
                  f"{(table.laser_off.max() / rate if len(table.laser_off) else 0):.2f} s "
                  f"(recording {duration_s:.1f} s at {sched.fps:.2f} Hz)")
         return [(row[0], row[1], row[5]) for row in table.log], rate, errors, words
+
+    def pulses(self) -> tuple[list, list]:
+        """(on, off) of all pulses in s, for the Stim page."""
+        rows, rate, _, _ = self._expand(None)
+        return [r[0] / rate for r in rows], [r[1] / rate for r in rows]
 
     # ------------------------------------------------------------ image
     def add_frame(self, frame, roi, binning, info, running: bool, k: int = 0):

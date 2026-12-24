@@ -66,9 +66,10 @@ def test_stop_asks_first_and_a_problem_stays_on_screen(window, monkeypatch):
 
 def test_channels_are_kept_for_the_next_start(window, tmp_path):
     from pyris.engine.config import load_config
+    from pyris.gui.auxrec.window import PAGES
     (tmp_path / "rig.yaml").write_text("rig: {engine: auxrec}\n")
     w = window
-    page = w.pages.widget(1)
+    page = w.pages.widget(PAGES.index("Channels"))
     page._add()
     page.apply()
     assert "no name" in page.msg.text()

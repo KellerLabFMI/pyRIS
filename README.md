@@ -63,6 +63,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | Page | What is in it |
 |---|---|
 | [Two-photon](docs/two-photon.md) | the two-photon window: scanning, stage, saved locations, opto stimulation, laser power, PSF |
+| [Stimulation](docs/stimulation.md) | the Stim page: opto, ECT, TMS, DBS and transcranial stimulation, and which computer gives the pulses |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [The window](docs/window.md) | what both share: contrast, profiles, playback, settings, detached windows |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |

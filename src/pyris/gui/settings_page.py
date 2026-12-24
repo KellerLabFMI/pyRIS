@@ -183,7 +183,7 @@ def _sections(cfg):
                        "board's analog outputs."),
             _Field(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
                    [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
-                   tip="On the auxiliary board: pyRIS leaves the laser alone, and its opto pages are grey."),
+                   tip="On the auxiliary board: pyRIS leaves the laser alone, and only the Stim page says so."),
         ]),
         ("Cameras", ("cameras", "sensor", "board"), RESTART, cams),
         ("LEDs", ("leds", "led_limits"), RESTART, leds),

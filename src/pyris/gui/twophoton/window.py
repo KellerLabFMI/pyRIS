@@ -1,7 +1,7 @@
 """The window of a two-photon setup, laid out like the one of the widefield setups (base_window.py).
 
 Acquire: laser, detectors, acquisition, region and recording on the left; images, ROIs and traces in the middle; stage and
-saved locations on the right. Then Playback, Opto stimulation, Optics, PSF, Recordings, Devices and Settings.
+saved locations on the right. Then Playback, Stim, Optics, PSF, Recordings, Devices and Settings.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..playback_page import PlaybackPage
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
+from ..stim_page import StimPage
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import CalibrationPart
@@ -41,7 +42,7 @@ from .settings import sections
 from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "Playback", "Opto stimulation", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
+PAGES = ("Acquire", "Playback", "Stim", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
 PAGE_ICONS = ("camera", "play", "lightning", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
@@ -230,17 +231,14 @@ class TwoPhotonWindow(BaseWindow):
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
         self.playback.opened.connect(self.detach.restore)
-        self.opto = None  # only with an opto laser
-        if engine.has_opto or engine.opto_on_aux:
+        self.opto = None  # only with an opto laser that this computer controls
+        if engine.has_opto:
             self.opto = OptoPage(engine, self._problem)
             for p in self.opto.images:
                 p.color_chosen.connect(self._color_chosen)
             self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
             self.opto.settings_changed.connect(self._settings_changed)
-            if engine.opto_on_aux:
-                theme.leave_to_aux(self.opto, "The opto line")
-        else:
-            self.nav.item(PAGES.index("Opto stimulation")).setHidden(True)
+        self.stim = StimPage(engine, {"opto": self.opto})
         self.optics = OpticsPage(engine)
         self.sample_power = PowerPage(engine, self._problem)
         self.sample_power.changed.connect(self._settings_changed)
@@ -253,7 +251,7 @@ class TwoPhotonWindow(BaseWindow):
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
                                      sections=sections(self.cfg), check=check_channels, before_save=self._stage_control,
                                      parts={"Stage": self.calibration})
-        for w in (self.playback, self.opto or QtWidgets.QWidget(), self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
+        for w in (self.playback, self.stim, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -560,7 +558,7 @@ class TwoPhotonWindow(BaseWindow):
         if PAGES[i] == "Devices":
             self.devices.update_status()
             self.devices.log.refresh()
-        elif PAGES[i] == "Opto stimulation" and self.opto:
+        elif PAGES[i] == "Stim" and self.opto:
             self.opto.check()  # the length of the recording may have changed
         elif PAGES[i] == "Laser power":
             self.sample_power.refresh()
@@ -656,6 +654,7 @@ class TwoPhotonWindow(BaseWindow):
             self._update_laid()
             if self.opto:
                 self.opto.update_state()
+            self.stim.update_state()
             self.psf.update_state()
             self.sample_power.update_state()
             if seen(self.calibration):

@@ -7,7 +7,8 @@ belongs to another command, or it changes only what is on the screen. {0}, {1}: 
 from __future__ import annotations
 
 OWNERS = {"finder": "Reference", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
-          "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Playback"}
+          "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Playback",
+          "stim": "Stim"}
 
 WORDS = {
     "start_live": "Acquisition: live view",
@@ -31,6 +32,15 @@ WORDS = {
     "laser_pulse": "Opto laser: test pulse of {seconds:g} s, {power_mw:g} mW",
     "run_calibration": "Opto scan head: calibration",
     "set_target_mode": None,
+    # Stim page: what is armed and what was given it says itself
+    "stim.use": None,
+    "stim.change": None,
+    "stim.set_lines": "Stim: line of {key} set",
+    "stim.arm": None,
+    "stim.disarm": None,
+    "stim.abort": None,
+    "stim.for_recording": None,
+    "stim.recorded": None,
     # VR controller: it says itself what runs
     "start": None,
     "start_playback": None,

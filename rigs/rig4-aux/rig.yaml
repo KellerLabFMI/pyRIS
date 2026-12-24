@@ -11,6 +11,8 @@ rig:
 
 hardware:
   analog_in: ni
+  pulse_out: ni  # stimulation lines, on the same board; touched only when a module of the Stim page is armed
+  opto: true  # the line of the opto laser of rig4-2p is on this computer
 
 # current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
 vr_controller_file: data/vr_controller.json  # of rig4-vrcontrol, which runs on this computer from the same folder
@@ -37,3 +39,10 @@ channels:
   - {name: Running, input: ai4, values: "[-10:0.1:10]", key: analog, description: Running speed encoded as a virtual position - diff to get speed}
   - {name: GratingID, input: ai5, values: "[0:0.5:4]", key: "[0,45,90,135,180,225,270,315]", description: "Drifting sinusoidal grating - direction in key, 0 is up, clockwise"}
   - {name: Opto, input: ai6, values: "[0 5]", key: "[0 1]", description: Laser analog out control signal}
+
+# Stimulation: the modules of the Stim page whose lines are on this computer. It has not been tried on the board: TODO.md.
+# A line that is not here is a placeholder: never driven.
+pulse_out:
+  start_in: /Dev2/PFI0  # rms.trigger_playback of the LabVIEW settings. CHECK that the start trigger arrives there; the VR playback uses it too
+stim_lines:
+  opto: {trigger: Dev2/ao3}  # rms.AO_opto, 0 or 5 V to the TTL input of the laser. CHECK: the VR controller plays with the same clock
