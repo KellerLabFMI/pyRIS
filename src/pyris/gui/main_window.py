@@ -25,6 +25,7 @@ from ..engine.timing import MODES, Roi, diagram, full_roi
 from .base_window import BaseWindow
 from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
+from ..engine.files import FolderWatch
 from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
@@ -450,6 +451,7 @@ class MainWindow(BaseWindow):
         self.folder.setToolTip(self._save_folder_tip(".wid", ".wii"))
         v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
         v.addLayout(folder_row(self.folder))
+        self.folder_watch = FolderWatch()
         self.folder_free = theme.Status(short=True)  # when every camera uses this folder
         v.addWidget(self.folder_free)
         self.cam_folder_box = QtWidgets.QWidget()
@@ -1146,6 +1148,9 @@ class MainWindow(BaseWindow):
     def _free_line(self, line, d, name_others):
         if d is None:
             line.set("idle", "Not used with these channels.")
+            return
+        if problem := self.folder_watch.problem(d["folder"]):
+            line.set("error", problem)
             return
         if d["free"] is None:
             line.set("error", f"{d['drive']} cannot be reached.")

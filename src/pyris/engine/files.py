@@ -11,10 +11,28 @@ import datetime
 import json
 import os
 import shutil
+import socket
+import threading
+import time
 from pathlib import Path
 
-from .config import resolve_path
-from .stackid import PER_FOLDER
+from .config import check_save_folder, resolve_path
+from .stackid import PER_FOLDER, in_time
+
+
+# Sources that can have a folder of their own in the section save_folders, and their names in a window. What the program itself
+# records (images, fibres, the signals of the auxiliary recorder) goes to its save_folder.
+SOURCES = {"patch": "Patch clamp", "eeg": "EEG", "lfp": "LFP", "tetrode": "Tetrodes"}
+
+
+def raw_folder(cfg: dict, source: str = "") -> Path:
+    """Where the raw data of this source go: its own folder, or if there is none the save folder of the program."""
+    if source and source not in SOURCES:
+        raise KeyError(f"unknown source of data: {source}")
+    own = str((cfg.get("save_folders") or {}).get(source) or "").strip()
+    if not own:
+        check_save_folder(cfg)
+    return resolve_path(cfg, own or str(cfg["save_folder"]).strip())
 
 
 def camera_folder(cfg: dict, camera: int) -> Path:
@@ -142,13 +160,90 @@ def _from_movies(entry: dict, cfg: dict) -> dict:
             "status": "Problem" if problems else "Saved", "problems": problems}
 
 
-def check_disks(needs: list[tuple], min_free_gb: float) -> str | None:
-    """needs: (folder, bytes) per channel. Folders on the same drive share its free space."""
+def _try_writing(folder: Path) -> None:
+    """OSError if no file can be made in it."""
+    # not tempfile: on Windows it tries other names for ever in a folder without the right to write
+    probe = folder / f"pyris_test_{socket.gethostname()}_{os.getpid()}_{threading.get_ident()}.tmp"
+    probe.write_bytes(b"0")
+    probe.unlink()
+
+
+def check_folders(folders, seconds: float | None = None) -> str | None:
+    """What is wrong with the first of these folders that a recording cannot use: it is made if it is not there, and a file is written
+    and deleted. A file server that does not answer in time counts as wrong too."""
+    for folder in dict.fromkeys(map(Path, folders)):
+        def use(folder=folder):
+            folder.mkdir(parents=True, exist_ok=True)
+            _try_writing(folder)
+        try:
+            in_time(use, *(() if seconds is None else (seconds,)), what=f"The folder {folder}")
+        except OSError as error:
+            return f"The folder {folder} cannot be written: {error}"
+        except RuntimeError as error:
+            return str(error)
+    return None
+
+
+class FolderWatch:
+    """For a window: whether files can be written to a folder. Asked in a thread, so that a slow file server does not hold the window.
+    A folder that is not there yet is not made: the nearest one above it that is there has to let it be made."""
+    AGAIN_S = 10.0  # one that could not be used is tried again
+
+    def __init__(self):
+        self._known: dict = {}  # folder: (what is wrong or "", when)
+        self._asked: set = set()
+
+    def problem(self, folder) -> str:
+        """What is known so far; empty while it is being tried."""
+        folder = Path(folder)
+        text, when = self._known.get(folder, ("", None))
+        if folder not in self._asked and (when is None or text and time.monotonic() - when > self.AGAIN_S):
+            self._asked.add(folder)
+            threading.Thread(target=self._try, args=(folder,), name="save folder", daemon=True).start()
+        return text
+
+    def state(self, folder, reserve_gb: float) -> tuple[str, str]:
+        """(status kind, words) for the line under the save folder of a program that does not know how long it will record."""
+        there = Path(folder)
+        if problem := self.problem(there):
+            return "error", problem
+        while not there.exists() and there != there.parent:
+            there = there.parent
+        try:
+            free = shutil.disk_usage(there).free / 1e9
+        except OSError:
+            return "error", f"{folder} cannot be reached."
+        if free < reserve_gb:
+            return "error", f"{free:,.1f} GB free, less than the reserve of {reserve_gb:g} GB."
+        return "ok", f"{free:,.0f} GB free"
+
+    def _try(self, folder):
+        def use():
+            there = folder
+            while not there.exists() and there != there.parent:
+                there = there.parent
+            _try_writing(there)
+        text = ""
+        try:
+            in_time(use, what=str(folder))
+        except OSError as error:
+            text = f"{folder} cannot be written: {error.strerror or error}"
+        except RuntimeError as error:
+            text = str(error)
+        self._known[folder] = text, time.monotonic()
+        self._asked.discard(folder)
+
+
+def check_disks(needs: list[tuple], min_free_gb: float, also=()) -> str | None:
+    """needs: (folder, bytes) per channel. Folders on the same drive share its free space.
+    also: folders that only have to be writable, for the small files."""
+    problem = check_folders([*(f for f, _ in needs), *also])
+    if problem:
+        return problem
     drives: dict = {}
     for folder, need in needs:
         folder = Path(folder)
         try:
-            folder.mkdir(parents=True, exist_ok=True)
             drive = os.stat(folder).st_dev
         except OSError as error:
             return f"The folder {folder} cannot be used: {error}"

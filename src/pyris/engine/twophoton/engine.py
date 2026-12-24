@@ -849,7 +849,8 @@ class TwoPhotonEngine(StartsUp):
 
     def check_space(self, need: int) -> None:
         check_save_folder(self.cfg)
-        problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need)], float(self.cfg["min_free_disk_gb"]))
+        problem = check_disks([(resolve_path(self.cfg, self.cfg["save_folder"]), need)], float(self.cfg["min_free_disk_gb"]),
+                              also=[records_folder(self.cfg)])
         if problem:
             raise RuntimeError(problem)
 

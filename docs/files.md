@@ -15,6 +15,11 @@ All files of one recording share the name `S1-T<stackID>`.
 | save folder of the Acquire page | the movies with their settings (`.wid` and `.wii`, or `.bin` and `.ini`), and what is switched on in Settings, *Storage*: `_acq.json` and the compressed copy |
 | folder for the details of recordings (`records_folder`; Settings, *General*) | everything else, in subfolders of 1000 stack IDs: `data/records/350/S1-T350012_rois.json` |
 
+- **Each program has its own save folder**, on its Acquire or Record page: widefield, two-photon and the auxiliary recorder. It is kept with
+  the setup or the user's profile. The line below it says at once if nothing can be written there, or if there is too little space.
+- Before a recording (auxiliary recorder: when it starts to listen) pyRIS writes and deletes a small test file in every folder it needs. If
+  that fails, or a file server does not answer within 15 s, nothing starts and no stack ID is used.
+- Several programs may save to one folder: their files differ in the ending, and none writes over a file that is there.
 - The folder for the details is `data/records` in the pyRIS folder unless you change it. **It is on this computer only: include it in the
   backup**, or enter one on the file server.
 - Playback finds the details from the name of the movie.
