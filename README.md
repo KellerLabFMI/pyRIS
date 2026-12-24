@@ -151,7 +151,7 @@ What differs from the widefield window:
   and while recording. Again: side by side. Off while fewer than two channels are ticked for the recording.
 - **Record ticks** (above the images): only the ticked channels are saved. A channel without the tick stays on screen, with
   "Not saving" in grey above its image, and gets no `.bin`, `.ini` or reference image. It shows only what the scanner
-  gives now; without live view or recording its image and its traces are empty. The ticks cannot be changed during a
+  gives now; without live view or recording its image, histogram and traces are empty. The ticks cannot be changed during a
   recording, and all are set again when the program starts. Independent of the on/off button of the PMT.
 - **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
   The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and

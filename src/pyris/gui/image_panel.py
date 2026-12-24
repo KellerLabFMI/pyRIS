@@ -767,6 +767,7 @@ class ImagePanel(QtWidgets.QWidget):
         """No image until the next frame."""
         self._frame = self._rect = self._frame_rect = None
         self.img.clear()
+        self.hist.plot.setData([], [])
         self.info.setText("")
         if self.thumb is not None:
             self.thumb.clear()
