@@ -8,6 +8,8 @@ slow runs in the GUI thread:
           With step > 1 only every step-th frame is read (kept as recorded, not averaged)
   median  with show_dff(True): the median image of every channel, once per recording, from MEDIAN_FRAMES
           frames spread over it; the frames are then given as ΔF/F (float32): divided by it, baseline 1
+The rest of the traces and the median images are computed on all cores, by processes with a low priority (helpers.py), but only while
+nothing is recorded on this computer.
 All stop while busy() is True. During a recording the engine lets them read only its finished files and
 only while cameras and disk keep up; gentle() is then True and reading is held to GENTLE_BYTES_S.
 
@@ -26,11 +28,13 @@ import json
 import os
 import threading
 import time
+from concurrent.futures import FIRST_COMPLETED, BrokenExecutor, CancelledError, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
+from . import helpers
 from .files import record_folder
 from .journal import commands
 from .widfile import HEADER, WidReader, read_wii
@@ -40,6 +44,8 @@ FIBER_CHANNEL = "fibers"  # a fiber recording has one movie, without a channel i
 FIBER_H5 = ("_config.h5", "_aux.h5")
 FIRST_PASS = 500
 GENTLE_BYTES_S = 80e6
+MANY_FRAMES = 1000  # from here on the traces are read by several processes: for fewer it is not worth to start them
+STRIP_BYTES = 32e6  # of the movie, for the median images
 MEDIAN_FRAMES = 101  # enough for the median of a pixel, and read in seconds from a long recording
 
 
@@ -487,6 +493,35 @@ def dff_image(frame: np.ndarray, median: np.ndarray, stamp: int = STAMP_PIXELS) 
     return out
 
 
+# ------------------------------------------------------------------ in processes of their own (helpers.py)
+def median_of_lines(movie: Movie, use: np.ndarray, y0: int, y1: int) -> np.ndarray | None:
+    """Of each pixel of these lines over the given frames."""
+    stack = np.empty((len(use), y1 - y0, movie.width), dtype=movie.dtype)
+    for j, part in enumerate(movie.rows(use, y0, y1)):
+        if helpers.stopped():
+            return None
+        stack[j] = part
+    return np.median(stack, axis=0, overwrite_input=True).astype(np.float32)
+
+
+def means_of_regions(movie: Movie, frames: np.ndarray, cuts: list, top: int, bottom: int) -> np.ndarray | None:
+    """[region, frame]; NaN for blank frames. cuts: see mean_in."""
+    out = np.full((len(cuts), len(frames)), np.nan)
+    for j, (i, lines) in enumerate(zip(frames, movie.rows(frames, top, bottom))):
+        if helpers.stopped():
+            return None
+        if not movie.blank[i]:
+            for k, cut in enumerate(cuts):
+                out[k, j] = mean_in(lines, top, *cut)
+    return out
+
+
+def mean_in(lines: np.ndarray, top: int, y0: int, y1: int, x0: int, x1: int, inside: np.ndarray | None) -> float:
+    """lines: those of a frame from `top` on. inside: which pixels of the part y0..y1, x0..x1 count, None: all."""
+    cut = lines[y0 - top:y1 - top, x0:x1]
+    return cut.mean() if inside is None else cut[inside].mean()
+
+
 @dataclass
 class Trace:
     values: np.ndarray  # NaN: not computed yet, or a blank frame
@@ -515,7 +550,11 @@ class _Shown:
 class Player:
     def __init__(self, busy=None, folders=None, gentle=None, records=None):
         self.busy = busy or (lambda: False)
-        self.gentle = gentle or (lambda: False)
+        own = gentle or (lambda: False)
+        self.gentle = lambda: own() or helpers.recording()  # another setup or program may record too
+        self._pool: helpers.Pool | None = None
+        self._pool_lock = threading.Lock()
+        self._alone = False  # its processes do not work: everything is computed here
         self.folders = folders or (lambda: [])  # where the other channels of a chosen file may be
         self.records = records or (lambda: None)  # the records_folder
         self.recording: Recording | None = None
@@ -551,7 +590,50 @@ class Player:
         self._start()
         self._wake_frame.set()
 
+    def _helpers(self) -> helpers.Pool:
+        with self._pool_lock:
+            if self._pool is None:
+                self._pool = helpers.Pool()
+            return self._pool
+
+    def _may_help(self, frames: int) -> bool:
+        return not self._alone and not self.gentle() and frames >= (MANY_FRAMES if self._pool is None else FIRST_PASS // 2)
+
+    def _without_helpers(self) -> None:
+        with self._pool_lock:
+            pool, self._pool = self._pool, None
+        if pool is not None:
+            pool.close()
+
+    def _in_parallel(self, f, parts, take, still) -> bool:
+        """f(*part) for each part, in other processes; take(part, result) here, in any order. Stops at once when still() is False or
+        something is recorded, and gives False then."""
+        pool = self._helpers()
+        job, waiting, parts = pool.job(), {}, iter(parts)
+        try:
+            while True:
+                while len(waiting) < 2 * pool.size and (part := next(parts, None)) is not None:
+                    waiting[job.submit(f, *part)] = part
+                if not waiting:
+                    return True
+                done, _ = wait(waiting, 0.02, FIRST_COMPLETED)
+                if self._closing or self.busy() or self.gentle() or not still():
+                    return False
+                for future in done:
+                    take(waiting.pop(future), future.result())
+        except BrokenExecutor as error:
+            self._alone = True
+            self._error(f"Playback computes slowly now, without its helper processes: {error}")
+            return False
+        except (CancelledError, RuntimeError):
+            if self._pool is pool:
+                raise
+            return False  # the recording was closed meanwhile
+        finally:
+            job.cancel()
+
     def close_recording(self) -> None:
+        self._without_helpers()
         with self._lock:
             self._generation += 1
             self.recording = None
@@ -624,6 +706,7 @@ class Player:
 
     def shutdown(self) -> None:
         self._closing = True
+        self._without_helpers()
         self._wake_frame.set()
         self._wake_trace.set()
         self._wake_median.set()
@@ -723,8 +806,19 @@ class Player:
         # a strip of lines from all frames at a time, so that little memory is needed; the compressed copy can
         # only be read in whole frames
         lines = movie.height if movie.path.suffix == ".h5" else \
-            int(np.clip(64e6 // (2 * movie.width * len(use)), 1, movie.height))
+            int(np.clip(STRIP_BYTES // (2 * movie.width * len(use)), 1, movie.height))
         out = np.empty((movie.height, movie.width), dtype=np.float32)
+        strips = [(y0, min(movie.height, y0 + lines)) for y0 in range(0, movie.height, lines)]
+        if len(strips) > 1 and self._may_help(MANY_FRAMES):
+            ready = [0]
+
+            def take(part, image):
+                _, _, y0, y1 = part
+                out[y0:y1] = image
+                ready[0] += y1 - y0
+                self._median_part = done + share * ready[0] / movie.height
+            whole = self._in_parallel(median_of_lines, [(movie, use, *s) for s in strips], take, lambda: gen == self._generation and self._dff)
+            return out if whole else None
         for y0 in range(0, movie.height, lines):
             y1 = min(movie.height, y0 + lines)
             stack = np.empty((len(use), y1 - y0, movie.width), dtype=movie.dtype)
@@ -769,6 +863,8 @@ class Player:
 
     def _trace_loop(self):
         while not self._closing:
+            if self._pool is not None and (self.busy() or self.gentle()):
+                self._without_helpers()  # they also need memory
             job = None if self.busy() else self._next_traces()
             if job is None:
                 self._wake_trace.wait(0.5)
@@ -781,6 +877,27 @@ class Player:
                 for _, region, t in waiting:
                     t.error = str(error)
                 self._error(f"Traces of {movie.suffix}: {error}")
+
+    def _changed(self, jobs) -> bool:
+        """The regions or the step: the loop then continues with the frames that are still missing."""
+        with self._lock:
+            if any(self._traces.get(j[0]) is not j[1] for j in jobs) or self._new_regions:
+                self._new_regions = False
+                return True
+        return False
+
+    def _compute_in_parallel(self, movie: Movie, frames: np.ndarray, jobs: list, top: int, bottom: int) -> None:
+        cuts = [j[2:] for j in jobs]
+
+        def take(part, means):
+            block = part[1]
+            for (_, t, *_), values in zip(jobs, means):
+                new = ~t.done[block]
+                t.values[block[new]] = values[new]
+                t.done[block] = True
+                t.count += int(new.sum())
+        parts = ((movie, block, cuts, top, bottom) for block in np.array_split(frames, max(1, len(frames) // 50)))
+        self._in_parallel(means_of_regions, parts, take, lambda: not self._changed(jobs))
 
     def _compute(self, movie: Movie, frames: np.ndarray, waiting: list) -> None:
         jobs = []
@@ -797,15 +914,12 @@ class Player:
         if not jobs:
             return
         top, bottom = min(j[2] for j in jobs), max(j[3] for j in jobs)
+        if self._may_help(len(frames)):
+            self._compute_in_parallel(movie, frames, jobs, top, bottom)
+            return
         for block in np.array_split(frames, max(1, len(frames) // 50)):
-            # stop when a recording starts, or when the regions or the step changed (the loop then continues with
-            # the frames that are still missing)
-            if self._closing or self.busy():
+            if self._closing or self.busy() or self._changed(jobs):
                 return
-            with self._lock:
-                if any(self._traces.get(j[0]) is not j[1] for j in jobs) or self._new_regions:
-                    self._new_regions = False
-                    return
             for i, lines in zip(block, movie.rows(block, top, bottom)):
                 if self.gentle():
                     # the compressed copy is read in whole frames
@@ -816,7 +930,6 @@ class Player:
                     if t.done[i]:
                         continue
                     if not movie.blank[i]:
-                        cut = lines[y0 - top:y1 - top, x0:x1]
-                        t.values[i] = cut.mean() if inside is None else cut[inside].mean()
+                        t.values[i] = mean_in(lines, top, y0, y1, x0, x1, inside)
                     t.done[i] = True
                     t.count += 1
