@@ -17,13 +17,14 @@ from ...engine.config import resolve_path
 
 class SimulatedAnalogIn(AnalogIn):
     driver, title, simulated = "simulated", "Simulated board", True
-    inputs = tuple(f"ai{k}" for k in range(16))
 
     def __init__(self, cfg: dict, wires=lambda name, t: None, **_):
         """wires(channel, times in s): volts that another simulated device puts on it, or None."""
         super().__init__(cfg)
         self._wires = wires
         self.told = None
+        pairs = cfg["analog_in"]["terminal"] == "DIFF"  # as on an NI board: the second one of a pair is 8 further on
+        self.inputs = tuple(f"ai{k}" for k in range(32) if not pairs or k % 16 < 8)
 
     def open(self) -> str:
         return self.label

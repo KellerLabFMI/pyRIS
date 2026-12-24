@@ -24,7 +24,8 @@ run on the same computer or on another one.
   stays until it is acknowledged.
 - **Channels** are in the table of the Channels page. They count as soon as you press Apply, without a restart; listening is interrupted for
   a moment. During a recording only *Show* can be changed.
-  - Every field is changed in the table itself. *Input* lists the inputs of the board that is connected, or type its name.
+  - The pencil beside input, values, key and description opens a field to type in. An input that the connected board does not have, with the
+    wiring that is set, is refused.
   - *Show*: the channel is drawn on the Record page. *Save*: it is in the `.lvd` and `.ach` files. A channel that is shown but not saved
     says so above its trace, and the `.ach` file names the channels that were left out (`pyris.channels_not_saved`).
   - *Name*: choose one of the lab's known signals (`devices/signal-*.yaml`), which also fills in values, key and description, or type a

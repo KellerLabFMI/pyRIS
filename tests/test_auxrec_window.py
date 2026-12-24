@@ -74,7 +74,7 @@ def test_channels_are_kept_for_the_next_start(window, tmp_path):
     page.apply()
     assert "no name" in page.msg.text()
     page.table.cellWidget(2, 2).setEditText("Lick")
-    page.table.cellWidget(2, 3).setEditText("ai5")
+    page.table.item(2, 3).setText("ai5")
     page.trigger.setCurrentText("Lick")
     page.apply()
     assert "settings.yaml" in page.msg.text()
@@ -120,7 +120,7 @@ def test_signals_go_on_in_a_window_of_their_own(window):
 def table(page):
     """Shorthand for what the user does in a row."""
     t = page.table
-    return (lambda r, col, on: t.cellWidget(r, col).tick.setChecked(on)), (lambda r: t.cellWidget(r, 2)), (lambda r, c: t.cellWidget(r, c).text())
+    return (lambda r, col, on: t.cellWidget(r, col).tick.setChecked(on)), (lambda r: t.cellWidget(r, 2)), (lambda r, c: t.item(r, c).text())
 
 
 def test_show_and_save_are_chosen_for_each_channel(window):
@@ -167,15 +167,15 @@ def test_a_name_is_chosen_from_the_known_signals_or_typed(window):
     box.setCurrentIndex(k)
     box.activated.emit(k)
     assert text(2, 6) and text(2, 5)  # what the lab knows about it
-    page.table.cellWidget(2, 3).setEditText("ai5")
+    page.table.item(2, 3).setText("ai5")
     page._add()
     edit = name(3).lineEdit()
     QtTest.QTest.keyClicks(edit, "Laser")  # the beginning of a known name stays as it was typed
     QtTest.QTest.keyClick(edit, "\r")
     edit.editingFinished.emit()
     assert name(3).currentText() == "Laser"
-    page.table.cellWidget(3, 3).setEditText("ai6")
-    page.table.cellWidget(3, 6).setText("a new one")
+    page.table.item(3, 3).setText("ai6")
+    page.table.item(3, 6).setText("a new one")
     page.apply()
     assert [c["name"] for c in w.cfg["channels"]] == ["shutter", "Running", "Reward", "Laser"], page.msg.text()
     page.table.selectRow(3)
@@ -209,7 +209,7 @@ def test_channels_and_names_are_in_the_open_profile(window, tmp_path):
     assert w._store_profile("Ada")
     page._add()
     name(2).setEditText("My sensor")
-    page.table.cellWidget(2, 3).setEditText("ai7")
+    page.table.item(2, 3).setText("ai7")
     tick(1, 0, False)
     tick(2, 1, False)
     page.apply()
@@ -248,28 +248,55 @@ def test_the_line_under_the_save_folder_says_if_it_cannot_be_used(window, tmp_pa
     w.until(lambda: w.folder_free.text() == "Enter a save folder.")
 
 
-def test_every_field_is_changed_in_the_table(window):
-    from PySide6 import QtTest
+def test_a_field_is_opened_with_the_pencil_beside_it(window):
+    from PySide6 import QtCore, QtTest, QtWidgets
     w, page = window, window.pages.widget(1)
     w.until(lambda: w.engine.listening)
     w.nav.setCurrentRow(1)
-    plug, field = page.table.cellWidget(1, 3), page.table.cellWidget(1, 6)
-    plug.fill()  # as when the list opens
-    assert plug.currentText() == "ai1" and [plug.itemText(i) for i in range(3)] == ["ai0", "ai1", "ai2"]
-    k = plug.findText("ai12")
-    plug.setCurrentIndex(k)
-    field.clear()
-    QtTest.QTest.keyClicks(field, "at the wheel")
+    table = page.table
+
+    def press(r, c, on_pencil=True):
+        option, index = QtWidgets.QStyleOptionViewItem(), table.model().index(r, c)
+        option.rect, option.fontMetrics = table.visualRect(index), table.fontMetrics()
+        at = page.typed.pencil_at(option, index)
+        QtTest.QTest.mouseClick(table.viewport(), QtCore.Qt.MouseButton.LeftButton,
+                                pos=at.center() if on_pencil else at.topLeft() - QtCore.QPoint(8, 0))
+        w.until(lambda: True)
+        QtWidgets.QApplication.processEvents()
+        return table.viewport().findChild(QtWidgets.QLineEdit, "qt_spinbox_lineedit") or next(
+            (e for e in table.viewport().findChildren(QtWidgets.QLineEdit) if not isinstance(e.parent(), QtWidgets.QComboBox)), None)
+    assert press(1, 6, on_pencil=False) is None  # the text alone only chooses the row
+    for c, words in ((3, " AI12"), (6, "at the wheel")):
+        field = press(1, c)
+        assert field is not None
+        field.selectAll()
+        QtTest.QTest.keyClicks(field, words)
+        QtTest.QTest.keyClick(field, QtCore.Qt.Key.Key_Return)
+        QtWidgets.QApplication.processEvents()
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
     page.apply()
     c = w.cfg["channels"][1]
     assert (c["name"], c["input"], c["description"]) == ("Running", "ai12", "at the wheel"), page.msg.text()
     assert w.engine.device.cfg["channels"][1]["input"] == "ai12" and w.engine.listening
 
 
+def test_an_input_that_the_board_does_not_have_is_refused(window):
+    w, page = window, window.pages.widget(1)
+    w.until(lambda: w.engine.listening)
+    before = [dict(c) for c in w.cfg["channels"]]
+    for words, why in (("ai99", "ai0 to ai31"), ("5", "for example ai5"), ("Dev1/ai5", "for example ai5"), ("", "no input")):
+        page.table.item(1, 3).setText(words)
+        assert why in page.msg.text()  # as soon as it is typed
+        page.apply()
+        assert "input" in page.msg.text() and w.cfg["channels"] == before and w.engine.listening
+    page.table.item(1, 3).setText("ai31")
+    assert not page.msg.text()
+
+
 def test_the_row_that_is_being_changed_is_the_one_to_remove(window):
     from PySide6 import QtCore, QtGui, QtWidgets
     page = window.pages.widget(1)
     page.table.selectRow(0)
-    QtWidgets.QApplication.sendEvent(page.table.cellWidget(1, 6), QtGui.QFocusEvent(QtCore.QEvent.Type.FocusIn))
+    QtWidgets.QApplication.sendEvent(page.table.cellWidget(1, 1).tick, QtGui.QFocusEvent(QtCore.QEvent.Type.FocusIn))
     page._remove()
     assert page.table.rowCount() == 1 and page._text(0, 2) == "shutter"
