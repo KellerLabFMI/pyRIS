@@ -172,7 +172,8 @@ class StagePanel(theme.Panel):
         self.values, self.buttons = {}, []
         at_z = any(a.startswith("z") for a in self.axes)
         rows = [[a for a in ("x", "y", "z_fine") if a in self.axes],
-                [*(a for a in ("z_coarse",) if a in self.axes), *(["z"] if at_z else []), *(a for a in ("rotation",) if a in self.axes)]]
+                [*(a for a in ("z_coarse",) if a in self.axes), *(["z"] if at_z else [])],
+                [a for a in ("rotation",) if a in self.axes]]
         grid = QtWidgets.QGridLayout()
         grid.setHorizontalSpacing(SIZE["gap"])
         grid.setVerticalSpacing(SIZE["gap"])
@@ -180,8 +181,11 @@ class StagePanel(theme.Panel):
             for c, a in enumerate(row):
                 value = self.values[a] = theme.label("–", "numbers")
                 grid.addWidget(theme.form_field({**NAMES, "z": "z (fine + coarse)"}[a], value), r, c)
-                grid.setColumnStretch(c, 1)
+        for c in range(3):
+            grid.setColumnStretch(c, 1)
         v.addLayout(grid)
+        self.depth = theme.ElidedLabel()
+        grid.addWidget(self.depth, 2, 1, 1, 2)  # below z
         if at_z:
             self.relative = theme.label("–", "numbers")
             self.relative.setToolTip("Fine + coarse z from where it was last set to 0")
@@ -193,14 +197,13 @@ class StagePanel(theme.Panel):
             self.keep = theme.icon_button("set-here", "Keep this z, to come back to it exactly: for example before the objective "
                                           "is lifted for water", lambda: self._try(engine.keep_z))
             self.back = theme.icon_button("go-to", "Go to the kept z, with fine z alone", lambda: self._try(engine.go_to_z))
+            grid.addLayout(theme.side_by_side((self.keep, 0), (self.back, 0)), 1, rows[1].index("z") + 1)  # right beside z
         self.origin = QtWidgets.QPushButton("Set origin")
         self.origin.setIcon(theme.own_icon("origin"))
         self.origin.setToolTip("Count from here: all axes show 0 at the present location. The stage does not move, and saved "
                                "locations stay where they are.")
         self.origin.clicked.connect(self._set_origin)
         v.addLayout(theme.side_by_side(*(((theme.form_field("Relative z", self.relative), 3), (self.zero, 0)) if at_z else ()), (self.origin, 5)))
-        self.depth = theme.ElidedLabel()
-        v.addLayout(theme.side_by_side((self.depth, 1), *(((self.keep, 0), (self.back, 0)) if at_z else ())))
 
         self.fold = theme.Fold("Move with pyRIS")
         v.addWidget(self.fold)
