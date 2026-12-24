@@ -16,6 +16,8 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from ..engine import opto as opto_mod
+from ..engine.optics import wavelength_color
+from ..engine.stim.rows import source_nm
 from .detach import seen
 from .image_panel import TARGET_COLORS, ImagePanel
 from . import tables, theme
@@ -470,7 +472,9 @@ class OptoTab(QtWidgets.QWidget):
         names = [t.name for t in self.plan.targets] if self.with_targets else [""]
         self.plot.getAxis("left").setTicks([[(k + 0.4, n) for k, n in enumerate(names)]])
         self.plot.setYRange(0, max(1, len(names)))
+        nm = None if self.with_targets else source_nm(self.engine.cfg, "opto")  # with targets the colours say which one it is, as in the image
         for k, name in enumerate(names):
+            color = wavelength_color(nm) if nm else TARGET_COLORS[k % len(TARGET_COLORS)]
             segs = [(a, b) for a, b, target in rows if target == name]
             if not segs:
                 continue
@@ -478,7 +482,7 @@ class OptoTab(QtWidgets.QWidget):
             for a, b in segs:
                 xs += [a / rate, a / rate, b / rate, b / rate, np.nan]
                 ys += [k, k + 0.8, k + 0.8, k, np.nan]
-            self.plot.plot(xs, ys, pen=pg.mkPen(TARGET_COLORS[k % len(TARGET_COLORS)], width=1.5), connect="finite")
+            self.plot.plot(xs, ys, pen=pg.mkPen(color, width=1.5), connect="finite")
         if errors:
             self.result.set("error", "<br>".join(errors))
         elif self.plan.events:

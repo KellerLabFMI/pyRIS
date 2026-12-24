@@ -8,10 +8,12 @@ Like every page it can be [detached](window.md) into a window of its own.
 | Module | What pyRIS gives | Offered |
 |---|---|---|
 | Opto | pulses for the laser; on the imaging computer also targets, power and a sequence | on setups with an opto laser (`hardware.opto`) |
+| [Photoconversion](#photoconversion) | violet light at fixed times, or at running onset, visual onset or mismatch; two mirrors, if the setup has them | on setups that name it in `stim_lines`: rig4, rig2-wf-1c, rig1-wf-optostim |
 | ECT | one trigger for the shock generator, and a relay that disconnects the EEG from 200 ms before to 200 ms after | everywhere |
 | TMS | one trigger per pulse, in bursts and trains | everywhere |
 | DBS | the same; or [current through electrodes](ephys.md#stimulation-through-electrodes) | everywhere; the current in the ePhys program with an XDAQ |
 | Transcranial | as DBS | as DBS |
+| [Sound](#sound) | tones or white noise from a sound card | everywhere, on the auxiliary computer with the card |
 | Patch clamp | current or voltage through the pipette, in sweeps | in the [ePhys program](ephys.md#patch-clamp), which has the amplifier |
 | [Your own](#your-own-module) | what you program: square pulses on a digital line, or waves in volts on an analog output | where the line can be driven, see there |
 
@@ -61,6 +63,52 @@ Patch clamp is not armed either: *Run protocol* starts it, at once or with the n
 
 Opto on the imaging computer is not armed. It follows its own plan: see [Widefield](widefield.md#opto-stimulation) and
 [Two-photon](two-photon.md#opto-stimulation).
+
+## Photoconversion
+
+Violet light turns CaMPARI2 from green to red in neurons that are active at that moment. This module gives the light at the moments you choose. It replaces the
+LabVIEW programs for photoconversion. The presets are those of
+[O'Toole, Oyibo and Keller 2023](https://doi.org/10.1016/j.neuron.2023.08.015) (read in the preprint): 1 s of light, at most 50 times.
+
+![Photoconversion on the Stim page](screenshots/stim_photoconversion.png)
+
+| Light | Given when | Condition (preset) |
+|---|---|---|
+| At fixed times | after the first delay, then at equal intervals | none |
+| Running onset | the speed rises by 1.4 cm/s within 500 ms | below 1 cm/s from 1500 to 500 ms before |
+| Visual onset | the signal of the visual stimulus begins | mouse slower than 0.5 cm/s |
+| Mismatch | the visual flow halts | mouse faster than 2 cm/s |
+
+- **Number of stimuli** counts for one recording. With events it is the most that are given.
+- **Time between stimuli** is the shortest time from one to the next with events. An event within it gets no light.
+- **Running signal:** centimetres for one volt, from the calibration of the ball. Without it light at events is refused.
+- **Mirrors:** with a line for X and Y the light goes to two places in turn, 60 times per second. Enter the volts of both places. Between the stimuli the
+  laser is off and the mirrors are at 0 V.
+- **Alone:** while it waits for events no other module can be armed on that board. At fixed times it can be combined.
+- **Delay:** the auxiliary recorder finds the events in blocks of 50 ms, so the light comes up to about 0.1 s after the event. This is not
+  measured yet. `event_s` in `_estim.csv` is the time of the event; `on_s` is the time at which the board was told to play, not measured. For the exact time record
+  the laser trigger on an input.
+- **After the recording:** no light once the start trigger is low. A stimulus that is on then ends about 1 s later at the latest.
+
+The power is set at the laser, and pyRIS does not know it. Which inputs show the events is set in `events` of the setup. An air puff or another signal at fixed
+times is [your own module](#your-own-module).
+
+## Sound
+
+Tones or white noise from a sound card of its own, through an amplifier to a speaker (in the lab an NI PCI-6738, TDT SA1 and MF1). The card is on the auxiliary
+computer; choose it in Settings, *Stimulation*, with the input that gets the start trigger.
+
+![Sound on the Stim page](screenshots/stim_sound.png)
+
+- **Frequencies and volts:** a list of tones, and for each the volts that give the wanted level at the ear. They come from a calibration with a microphone. There is no
+  preset. More than `sound_out.highest_v` is refused.
+- **Level:** what was measured with these volts. pyRIS writes it down, but does not know whether it is right.
+- **Shuffle:** 0 keeps the order of the list. Another number gives each repetition an order of its own, and the same number gives the same orders again.
+- **Copy for the recorder:** a slow copy of the tone on a second output: a hundredth of the frequency, and a tenth of the level in volts. 32 kHz at 70 dB is
+  320 Hz with 7 V.
+- **Together** with other modules: yes, the start trigger starts both boards.
+
+Sound that follows the running of the mouse is not part of this.
 
 ## Trains and bursts
 
@@ -114,12 +162,17 @@ The stimulation is shown in line with the traces of the images, below them, with
   is entered.
 - **ePhys window:** the pulses of the last seconds, below the signals.
 
+The perturbations of the VR controller are there too, in Playback, as the auxiliary recorder saw them (`events.mismatch` of its setup). They are
+controlled in the VR controller, not on this page.
+
 The button with the lightning shows or hides it. Without stimulation there is nothing below the traces.
+
+Light is drawn in the colour of its wavelength: photoconversion violet, opto in that of the laser on the *Optics* page, your own module if its name says it, such as *LED 595*.
 
 ## What is saved
 
 The pulses that were given are in `<recording>_estim.csv`, beside the recording of the computer that gave them: module, line, begin and end, shape and volts (`ttl` for a trigger). On
-the imaging computer the frame of each channel is there too. The auxiliary recorder also writes the settings into its `.ach` file. These are the
+the imaging computer the frame of each channel is there too. Light at events has the time of its event (`event_s`). A sound has its frequency as the shape. The auxiliary recorder also writes the settings into its `.ach` file. These are the
 times the board was told to play. To know what reached the animal, record the trigger on an input of the auxiliary recorder.
 
 ## Adding a module

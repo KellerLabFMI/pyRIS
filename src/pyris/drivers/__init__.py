@@ -8,6 +8,7 @@
                     of the two-photon setups: classes of engine.twophoton.devices
   drivers/analog_in/  of the auxiliary recorder: classes of engine.auxrec.device.AnalogIn
   drivers/pulse_out/  its stimulation lines: classes of engine.auxrec.pulse_out.PulseOut
+  drivers/sound_out/  its sound card: classes of engine.auxrec.sound_out.SoundOut
   drivers/ball/, analog_out/  of the VR controller: classes of engine.vrcontrol.device
   drivers/patch/, electrodes/, lines/
                     of the ePhys page: classes of engine.ephys.device
@@ -46,7 +47,7 @@ from ..engine.config import REPO_ROOT
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
-         "analog_in", "ball", "analog_out", "pulse_out", "patch", "electrodes", "lines", "manipulator")
+         "analog_in", "ball", "analog_out", "pulse_out", "sound_out", "patch", "electrodes", "lines", "manipulator")
 OPTIONAL = ("manipulator",)
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"

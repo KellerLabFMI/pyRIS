@@ -6,75 +6,13 @@ control.py; the pulses are played by the engine of the program.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields, replace
+from dataclasses import replace
 
 import numpy as np
 
-from .pattern import Timing
-
-
-@dataclass(frozen=True)
-class Field:
-    """One setting, for the page."""
-    key: str
-    name: str
-    suffix: str = ""
-    lo: float = 0.0
-    hi: float = 1e5
-    decimals: int = 3  # 0: a whole number
-    tip: str = ""
-
-
-START = Field("start_delay_s", "First pulse after", " s", tip="Counted from the start of the recording (its start trigger)")
-PULSES = (
-    START,
-    Field("pulse_ms", "Pulse width", " ms", tip="How long the line is high for each pulse"),
-    Field("pulses_per_burst", "Pulses per burst", lo=1, hi=1000, decimals=0, tip="1: single pulses at the inter burst frequency"),
-    Field("intra_hz", "Intra burst frequency", " Hz", lo=0.001, tip="Pulses within a burst"),
-    Field("inter_hz", "Inter burst frequency", " Hz", lo=0.001, tip="Bursts within a train"),
-    Field("train_on_s", "Train on", " s", lo=0.001),
-    Field("train_off_s", "Train off", " s", tip="Pause after each train"),
-    Field("trains", "Number of trains", lo=1, hi=100000, decimals=0))
-
-
-class Module:
-    """A TTL signal that switches a stimulator."""
-    key = name = ""
-    about = ""  # one sentence for the page
-    signals = {"trigger": "Trigger line"}  # its output lines, by their key in stim_lines
-    # without a trigger line a module is not driven; the others may be left out
-    fields: tuple = PULSES
-    once = False  # armed for one recording only
-    anywhere = True  # its stimulator can be moved to any setup. False: only on setups that say that they have it
-    start = {}  # values that differ from those of Timing
-
-    def defaults(self) -> dict:
-        known = {f.name: f.default for f in fields(Timing)}
-        return {f.key: self.start.get(f.key, known[f.key]) for f in self.fields}
-
-    def timing(self, s: dict) -> Timing:
-        whole = {f.name for f in fields(Timing) if isinstance(f.default, int)}
-        return Timing(**{k: int(v) if k in whole else float(v) for k, v in {**self.defaults(), **s}.items()})
-
-    def problems(self, s: dict, lines: dict, rate: float) -> list[str]:
-        """Why these settings cannot be played; lines: those of its signals that are set."""
-        return self.timing(s).problems(rate)
-
-    def edges(self, s: dict, rate: float) -> dict:
-        """signal -> (on, off) in samples after the start trigger."""
-        return {"trigger": self.timing(s).ticks(rate)}
-
-    def forms(self, s: dict) -> dict:
-        """signal -> ((number of pulses, shape, volts), ...) in turn. Without an entry its pulses are TTL."""
-        return {}
-
-    def line_problem(self, line: str) -> str:
-        """Why this module cannot use such a line, or an empty text."""
-        return ""
-
-    def words(self, s: dict) -> str:
-        """The settings, for the file of a recording."""
-        return ", ".join(f"{k} {v}" for k, v in s.items())
+from .base import PULSES, START, Field, Module  # noqa: F401
+from .photoconversion import Photoconversion
+from .sound import Sound
 
 
 class Opto(Module):
@@ -82,7 +20,6 @@ class Opto(Module):
     key, name = "opto", "Opto"
     about = "Pulses for the optogenetic laser. Its power is set at the laser."
     start = {"pulse_ms": 5.0, "inter_hz": 20.0}
-    anywhere = False
 
 
 class Ect(Module):
@@ -134,7 +71,7 @@ class Patch(Module):
     key, name = "patch", "Patch clamp"
     about = "Current or voltage through the pipette."
     signals, fields = {}, ()
-    anywhere = False
+    everywhere = False
 
 
-MODULES = {m.key: m for m in (Opto(), Ect(), Tms(), Dbs(), Transcranial(), Patch())}
+MODULES = {m.key: m for m in (Opto(), Photoconversion(), Ect(), Tms(), Dbs(), Transcranial(), Sound(), Patch())}

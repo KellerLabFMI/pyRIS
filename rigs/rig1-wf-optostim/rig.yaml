@@ -30,3 +30,6 @@ laser:
 acquisition:
   channel_mode: multiplexed  # one camera, the two LEDs alternate frame by frame, one file for each
   mode: minimal_crosstalk
+# The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
+stim_lines:
+  photoconversion: {from: aux}  # its laser and mirrors are on two boards of this computer now (LabVIEW: ccls.*)

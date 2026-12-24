@@ -65,6 +65,12 @@ To do:
 Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is
 enough, started by the start trigger of the recording; then the times are exact to a sample of that board.
 
+- [ ] Photoconversion: this setup has the laser with mirrors of the LabVIEW program (`cameraControlledLaserStim_photoConversion.vi`), but on two boards of the
+      imaging computer: mirrors Dev2/ao0 and ao1, laser trigger Dev3/ao1, power Dev3/ao0. pyRIS needs all lines on one board, and light at events needs
+      the inputs of the auxiliary recorder. So it is a **placeholder** on the auxiliary computer: bring the three lines to its board, then enter them
+- [ ] Photoconversion: is the OBIS 405 nm (`Dev4/ao0`, now fibre photometry) the laser for it, and does it go through the mirrors? Power at the brain; in the lab's
+      paper (O'Toole, Oyibo and Keller 2023) 100 mW, spot of 3 mm, 1 s of light
+- [ ] Photoconversion: volts of the two places. The LabVIEW program had them from clicks in the camera image; pyRIS takes them as numbers for now
 - [ ] Opto: on the imaging computer, where it has to be (aimed by galvos, in time with the frames). Not possible in pyRIS yet: issue #52
 - [ ] ECT and TMS: no line in the LabVIEW settings of this setup, so both are **placeholders** ("line not set", never driven). They can be brought here:
       ECT to an auxiliary computer with the start trigger; TMS as well, or to the imaging board if its pulses have to fall between frames
@@ -75,3 +81,8 @@ enough, started by the start trigger of the recording; then the times are exact 
       the pulses there (`pulse_out.start_in`)
 - [ ] The auxiliary computer has no setup in pyRIS yet (like `rig4-aux`): its inputs, stack ID file and stimulation lines have to be entered before
       its Stim page can be used
+- [ ] Sound: on which computer is the sound card (NI PCI-6738, amplifier TDT SA1, speaker TDT MF1)? The LabVIEW programs name `Dev4/ao14` and, for the copy to the
+      recorder, `Dev4/ao17` or `ao18`, but no setup. Here Dev4 has the lasers of the fibre photometry (ao0, ao1): is it the same
+      card? **Placeholder** until then. It needs a start trigger on a PFI input of the card (`sound_out.start_in`)
+- [ ] Sound: volts of each tone at the wanted level. The calibration tables (`FIR_tonotopy.csv`, 2022) have three levels, but do not say which. Calibrate with the
+      microphone (PCB 378C01), and set `sound_out.highest_v` to what amplifier and speaker take

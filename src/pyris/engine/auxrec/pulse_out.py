@@ -34,8 +34,13 @@ class PulseOut(Driver):
         """Find the board. Returns its name. Its lines are not touched before load()."""
         raise NotImplementedError
 
-    def load(self, plays) -> None:
-        """plays: stim.control.Play, each on a line of its own. All lines go low; the pulses begin with the next start trigger."""
+    def load(self, plays, at_once: bool = False) -> None:
+        """plays: stim.control.Play, each on a line of its own. All lines go low; the pulses begin with the next start trigger.
+        at_once: they do not wait for it, but come with every fire()."""
+        raise NotImplementedError
+
+    def fire(self) -> None:
+        """Play the pulses once, now. Those of the last call have to be over."""
         raise NotImplementedError
 
     def saw_start(self) -> None:

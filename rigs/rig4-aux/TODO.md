@@ -25,6 +25,15 @@ this list is done.
 
 The pulses are played by Dev2 and started by the start trigger. The driver (`drivers/pulse_out/ni.py`) has not run on a board.
 
+- [ ] Photoconversion: `Dev2/port0/line7` (`ccls.trigger_line` in GK_RIG04.ini). Is it free, and is a laser connected to it?
+- [ ] Photoconversion: which laser is on this line, is it 405 nm, does its TTL input switch it, and how many mW reach the brain? In the lab's paper
+      (O'Toole, Oyibo and Keller 2023): 405 nm, 100 mW, spot of 3 mm, 1 s of light. pyRIS does not set the power
+- [ ] Photoconversion at a visual onset: which input shows it? `GratingID` is 0 V for the direction 0 as well as without a grating, so
+      `events.visual.channel` is empty and this choice is refused
+- [ ] Photoconversion at mismatch: is `Perturbation` 1 V while the visual flow is halted (`events.mismatch`)?
+- [ ] Photoconversion at events needs the running signal in cm per volt: calibrate the ball, then enter it on the Stim page
+- [ ] Photoconversion at events: record the laser trigger on an input and measure how long after the event the light comes (expected: up to 0.1 s)
+- [ ] Photoconversion with mirrors: no lines are known here (**placeholders**). They would need two analog outputs of Dev2 that the VR controller does not use
 - [ ] The start trigger of the recording on `/Dev2/PFI0` (`rms.trigger_playback`), the same signal as the channel `shutter`: is it there?
 - [ ] Opto: `Dev2/ao3` (`rms.AO_opto`), 0 or 5 V to the laser's TTL input. Is it a digital input, or does the voltage set the power? In the second case
       pyRIS must not be used for it: it always gives 5 V
@@ -40,3 +49,8 @@ The pulses are played by Dev2 and started by the start trigger. The driver (`dri
 - [ ] Record each trigger on an input of its own: the trace shows what was really given
 - [ ] With an oscilloscope, nothing connected to an animal: first pulse after the start trigger, all lines low after the last pulse, after *Stop stimulation*,
       after an error and when the program is closed; only one run of pulses in a recording of several files
+- [ ] Sound: on which computer is the sound card (NI PCI-6738, amplifier TDT SA1, speaker TDT MF1)? The LabVIEW programs name `Dev4/ao14` and, for the copy to the
+      recorder, `Dev4/ao17` or `ao18`, but no setup. **Placeholder** until then. It needs a start trigger on a PFI input of the card (`sound_out.start_in`)
+- [ ] Sound: volts of each tone at the wanted level. The calibration tables (`FIR_tonotopy.csv`, 2022) have three levels, but do not say which. Calibrate with the
+      microphone (PCB 378C01), and set `sound_out.highest_v` to what amplifier and speaker take
+- [ ] White noise of the air puffer (`airpuffer.noise_output`, `Dev2/ao1`): the VR controller gives the visual flow on this output, so pyRIS does not use it for noise

@@ -394,4 +394,4 @@ def test_a_panel_of_a_device_is_shown_with_its_modules(tmp_path, start):  # noqa
 
 def test_a_setup_without_opto_does_not_offer_it(tmp_path, start):  # noqa: F811
     e = start(widefield(tmp_path, opto=False))
-    assert e.stim.keys() == ["ect", "tms", "dbs", "transcranial"]
+    assert e.stim.keys() == ["ect", "tms", "dbs", "transcranial", "sound"]

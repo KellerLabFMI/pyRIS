@@ -15,6 +15,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
+from ..engine.optics import wavelength_color
 from ..engine.stim.rows import Row
 from . import theme
 from .stim_generator import outline
@@ -40,8 +41,13 @@ def _seen(row: Row, first: float, last: float) -> tuple[np.ndarray, np.ndarray, 
     return on, off, tuple(forms)
 
 
+def color_of(row: Row, place: int = 0) -> str:
+    """Light has the colour of its wavelength, everything else that of its place in the plot."""
+    return wavelength_color(row.nm) if row.nm else theme.SET2[place % len(theme.SET2)]
+
+
 def draw(plot, rows, first: float, last: float) -> None:
-    """All rows between two times into a plot, one below the other, each in the colour of its place. 0 V of an analog line is where its lowest and
+    """All rows between two times into a plot, one below the other. 0 V of an analog line is where its lowest and
     highest volts put it."""
     plot.clear()
     plot.setYRange(-max(1, len(rows)), 0.1, padding=0)
@@ -58,7 +64,7 @@ def draw(plot, rows, first: float, last: float) -> None:
             n += count
         x, y = np.concatenate([*xs, [last]]), np.concatenate([*ys, [0.0]])
         x[0], x[-1] = min(x[0], x[1]), max(x[-1], x[-2])
-        plot.plot(x, 0.8 * (y - low) / ((high - low) or 1.0) - k - 1, pen=pg.mkPen(theme.SET2[k % len(theme.SET2)], width=1.5))
+        plot.plot(x, 0.8 * (y - low) / ((high - low) or 1.0) - k - 1, pen=pg.mkPen(color_of(row, k), width=1.5))
 
 
 class StimSwitch(QtCore.QObject):
