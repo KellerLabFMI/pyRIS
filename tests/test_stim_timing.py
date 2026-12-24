@@ -364,6 +364,12 @@ def test_a_two_photon_pulse_is_counted_in_lines_of_the_scanner():
     assert s.precision("tms").refused()
 
 
-def test_words():
+@pytest.fixture(scope="module", autouse=True)
+def threads_before():
+    """The engines of other test files leave some behind until Python clears them away."""
+    return threading.active_count()
+
+
+def test_words(threads_before):
     assert [in_words(us) for us in (10.0, 100.0, 1e6 / 30000, 1000.0)] == ["10 µs", "0.1 ms", "33.3 µs", "1 ms"]
-    assert threading.active_count() < 50
+    assert threading.active_count() < threads_before + 20
