@@ -248,6 +248,8 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   Live or a recording.
 - **Rigs without opto stimulation or with one camera**: Settings, General ("Opto stimulation is on this rig") and
   Settings, Cameras ("Camera 1 is on this rig"), then restart. The pages and choices that need them disappear.
+- **Opto line on the imaging board or on the auxiliary board**: Settings, General ("The opto stimulation line is on"), for all setups with
+  opto stimulation, then restart. On the auxiliary board pyRIS leaves the laser alone, and its opto pages are grey and say so.
 - **Settings**: a side list (General, Cameras, LEDs, Laser, Galvo, Board, Shutters, Storage,
   Display) with Restore defaults, Cancel and Apply. Applied sections are kept in
   `settings.yaml` in the setup's folder, which is read over `rig.yaml` at start (so the comments in

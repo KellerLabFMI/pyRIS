@@ -27,7 +27,8 @@ from . import opto as opto_mod, stackid
 from .board import exposure_inputs, hand_outputs, sine_problem
 from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
-from .config import camera_timed, check_save_folder, has_opto, installed_cameras, resolve_path, rig_name, save_session
+from .config import (camera_timed, check_save_folder, installed_cameras, on_aux, plays_opto, resolve_path, rig_name,
+                     save_session)
 from .files import camera_folder, check_disks, recording_folders, recording_names
 from .laser import MissingLaser, NoLaser
 from .playback import Player
@@ -51,7 +52,7 @@ class Engine:
         self.sensor = SensorModel.from_config(cfg)
         self.n_cams = len(cfg["cameras"])
         self.installed = installed_cameras(cfg)  # numbers of the cameras this rig has
-        self.has_opto = has_opto(cfg)
+        self.has_opto, self.opto_on_aux = plays_opto(cfg), on_aux(cfg)  # by pyRIS; by the auxiliary computer
         # one display slot per camera, and enough for all LEDs multiplexed on one camera
         self.n_slots = max(self.n_cams, len(cfg["leds"]))
         self.state = "starting"  # starting | idle | live | recording | calibrating | testing (one laser pulse)
@@ -1131,6 +1132,7 @@ class Engine:
             "roi_sensor": (params.roi or full_roi(self.sensor)).as_list(), "binning": params.binning,
             "cameras": [dict(cfg["cameras"][c], info=self.cam_info[c]) for c in job["cams"]],
             "leds": cfg["leds"], "led_sources": job["led_sources"], "laser": self.laser.status(),
+            "opto_from": cfg["hardware"]["opto_from"] if self.has_opto or self.opto_on_aux else None,
             "opto_events": len(self.opto_plan.events), "laser_segments": int(len(job["table"].laser_on)),
             "calibration": self.calibration.summary() if self.calibration else None,
             "result": summary,
@@ -1212,7 +1214,8 @@ class Engine:
         if sweep is not None:
             d["sweep"] = sweep
         if (laser or galvo is not None or sweep is not None) and not self.has_opto:
-            raise RuntimeError("This rig has no opto stimulation (Settings, General).")
+            raise RuntimeError("The opto stimulation is controlled by the auxiliary computer (Settings, General)." if self.opto_on_aux
+                               else "This rig has no opto stimulation (Settings, General).")
         if laser:
             if not self.laser.connected:
                 raise RuntimeError(f"The laser is not connected. {self.laser.message}")

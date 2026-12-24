@@ -576,6 +576,7 @@ class TwoPhoton:
         rig.setdefault("simulation", {})["tissue_at"] = list(tissue)
         rig.setdefault("psf", {})["folder"] = f"{folder}/psf"
         rig.setdefault("power_meter", {})["folder"] = f"{folder}/power"
+        rig["hardware"]["opto_from"] = "imaging"  # the pictures show what pyRIS can do; the setup itself has it on the auxiliary board
         change(rig)
         (work / "rig.yaml").write_text(yaml.safe_dump(rig), encoding="utf-8")
         cfg = load_config(work / "rig.yaml")

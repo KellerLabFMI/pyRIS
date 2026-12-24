@@ -33,6 +33,7 @@ def make(tmp_path, **simulation):
     cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0)
     cfg["simulation"].update(simulation)
     cfg["acquisition"].update(roi=[200, 100, 128, 80], duration_s=20)
+    cfg["hardware"]["opto_from"] = "imaging"  # the setup itself has it on the auxiliary board: test_twophoton_opto.py
     cfg["scan"]["resonance_hz"] = 8000
     return cfg
 
