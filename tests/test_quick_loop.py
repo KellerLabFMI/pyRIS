@@ -119,7 +119,7 @@ def test_no_sample_is_lost_or_there_twice_whatever_is_read_at_once(core):
     saved, feed = [], c._cut.feed
     c._cut.feed = lambda block, level=None: (saved.append(block.copy()), feed(block, level))[1]
     seen, look = [], c._look
-    c._look = lambda block, start: (seen.append((start, block[:, 0].copy())), look(block, start))[1]
+    c._look = lambda group, block, start: (seen.append((start, block[:, 0].copy())), look(group, block, start))[1]
     for _ in range(3000):
         c.step()
     c.catch_up()
@@ -128,6 +128,60 @@ def test_no_sample_is_lost_or_there_twice_whatever_is_read_at_once(core):
     assert min(ramp.sizes) == 8 and max(ramp.sizes) == round(CATCH_UP_S * 30000)
     assert all(start == at for (start, _), at in zip(seen, np.cumsum([0, *ramp.sizes[:-1]])))  # the detectors see every block, at once
     assert len(saved) < len(seen) / 5  # the rest is done for many blocks together
+
+
+class Fed:
+    """In place of a detector: which samples it was given."""
+    def __init__(self):
+        self.got, self.begun, self.found = [], [], []
+
+    def feed(self, x, start):
+        self.got.append((start, len(x)))
+        return []
+
+
+def test_detectors_without_a_rule_take_turns_and_miss_no_sample(core):
+    """The units of eight tetrodes, for example: with all of them in every round the answers would come late."""
+    spikes = [{"name": f"T{k}", "kind": "spikes", "on": True, "channel": "CH1, CH2, CH3, CH4"} for k in range(8)]
+    c = core({**quick(), "event_detectors": [*spikes[:3], *quick()["event_detectors"], *spikes[3:]]}, started_by="here", recorder={"pre_s": 0.0, "post_s": 0.0})
+    ramp = Ramp(c.device, lambda: 0)
+    c.listen()
+    assert [d[0] for d in c._quick[0]] == ["Sync"] and len(c._others) == 8
+    others = [Fed() for _ in range(8)]
+    for (group, _), fed in zip(c._others, others):
+        group[0][0] = (*group[0][0][:3], fed)
+    done = [0]
+    for _ in range(1000):
+        c.step()
+        done.append(sum(len(f.got) for f in others))
+    assert max(np.diff(done)) == 1 and ramp.n - min(at for _, at in c._others) <= 8 * 8 and len(c._unseen) <= 8
+    ends, end = [], c._end  # what is found up to the end of a file belongs to it
+    c._end = lambda part, problems: (ends.append({c.taken, *(at for _, at in c._others)}), end(part, problems))[1]
+    c.record(True)
+    for _ in range(300):
+        c.step()
+    c.record(False)
+    for _ in range(300):
+        c.step()
+    assert len(ends) == 1 and len(ends[0]) == 1
+    c.settings({"event_detectors": c.cfg["event_detectors"]})  # those that stay go on where the samples end
+    for f in others:
+        assert sum(n for _, n in f.got) == ramp.n and [start for start, _ in f.got] == np.cumsum([0, *(n for _, n in f.got[:-1])]).tolist()
+
+
+def test_after_stop_and_listen_detectors_find_events_at_once_and_units_stay(core):
+    c = core({**quick(), "event_detectors": [*quick()["event_detectors"], {"name": "S", "kind": "spikes", "on": True, "channel": "CH1"}]})
+    found = []
+    for steps in (12000, 5000):  # the first time 3.2 s, the second 1.3 s
+        Ramp(c.device, lambda: 0)
+        c.listen()
+        for _ in range(steps):
+            c.step()
+        found.append((c.counts["Sync"], c._detectors[1][2]))
+        c.stop()
+    (first, spikes), (again, others) = found
+    assert first >= 3 and again >= 1  # the ramp goes over 2.5 V once per second
+    assert others is not spikes and others.sorter is spikes.sorter
 
 
 def test_the_pictures_get_every_sample_also_around_the_end_of_the_memory(core):
@@ -355,6 +409,26 @@ def test_below_1_ms_a_recording_begins_with_less():
 
 
 # ------------------------------------------------------------------ the windows
+def test_images_that_are_not_drawn_need_not_be_copied():
+    """Every window tells its own program, whichever of the ePhys programs needs the computer."""
+    from pyris.gui.live_view import LiveView
+    asked = []
+
+    class Program:
+        live_limit = None
+
+        def limit_live(self, hz):
+            self.live_limit = hz
+            asked.append(hz)
+
+    loop = types.SimpleNamespace(drawing=types.SimpleNamespace(level=FULL))
+    others = [types.SimpleNamespace(engine=e) for e in (loop, object())]
+    view = LiveView(types.SimpleNamespace(engine=Program(), host=types.SimpleNamespace(windows=others)))
+    for loop.drawing.level in (FULL, FULL, LESS, LESS, BAR, FULL):
+        view.limit_images()
+    assert asked == [2, 0, None]
+
+
 def test_the_window_asks_refuses_and_gives_way(make_window, monkeypatch):
     from pyris.engine.ephys import drawing as steps
     from pyris.gui.settings_page import SettingsPage

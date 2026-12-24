@@ -37,6 +37,7 @@ WORDS = {
     "startup": None,
     "shutdown": "Program: closing is finished",
     "set_live_during_recording": "Display: live view during recordings {0:on|off}",
+    "limit_live": None,  # the closed loop says itself what is drawn less
     "set_output": "Board: output {key} {on:on|off}",
     "set_static": None,
     "set_shutter": "Shutter {name}: {is_open:open|closed}",

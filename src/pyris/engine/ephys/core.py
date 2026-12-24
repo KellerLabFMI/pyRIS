@@ -57,7 +57,7 @@ from ..stim.control import HEAD
 from . import detectors
 from .electrical import Failed, Runner
 from .images import Images
-from .loop import Loop, command_volts, used_channels
+from .loop import Loop, command_volts
 from .oefile import GrowingFile, StreamWriter
 from .protocol import command_hz, holding_volts, samples, seal_result
 from .settings import COMMAND, TTL, block_of, electrodes, input_of, kind, latency_ms, reference, uses_lines
@@ -332,6 +332,9 @@ class Core:
         self._rises = None  # sample at which the start trigger of an early recording has come
         self._images: Images | None = None  # started_by here: the start trigger of the imaging that follows, if it comes back on a wire
         self._detectors: list = []
+        self._quick: tuple = ([], None, None)  # those that a rule asks for, see _together
+        self._others: deque = deque()  # and the others, each alone: [_together, sample up to which it has looked]
+        self._unseen: deque = deque()  # (first sample, block): what some of the others have not looked at yet
         self._loop = None
         self._seal = self._protocol = self._starts = self._leader = None
         self._loaded: list = []  # Programs that the stimulator is ready for
@@ -470,7 +473,7 @@ class Core:
                 self._flat.setdefault(headstage, [[], 0])[0].append(k)
         if self.ring is not None:
             self.ring[1][0] = 0
-        self._build()
+        self._build(anew=True)
         self._pace()
         if why := self.hold():
             raise RuntimeError(f"The command cannot be given: {why}")
@@ -659,23 +662,28 @@ class Core:
         elif self.pos >= self._command_free:
             self._command_free = 0
 
-    def _build(self) -> None:
+    def _build(self, anew: bool = False) -> None:
+        """anew: listening begins, and with it the samples are counted from 0 again."""
+        if anew:
+            self._unseen.clear()
+        else:
+            self._look_in_turn(len(self._others))  # one that stays goes on where the samples end
         before = {id_: d for id_, _, d in self._detectors}
         self._detectors = []
         for d in self.cfg["event_detectors"]:
             if d["on"]:
-                key = repr(sorted(d.items()))  # one that was not changed keeps what it has learned
+                key = repr((self.rate, sorted(d.items())))  # one that was not changed keeps what it has learned
                 columns = [self.names.index(c) for c in detectors.channels_of(d)]
-                self._detectors.append((key, (d["name"], d["kind"], columns), before.get(key) or detectors.make(d, self.rate)))
+                old = before.get(key)
+                new = detectors.make(d, self.rate) if old is None or anew else old
+                if anew and hasattr(old, "sorter"):  # the units stay until the user has them learned again; what is usual is learned with each Listen
+                    new.sorter = old.sorter
+                self._detectors.append((key, (d["name"], d["kind"], columns), new))
         self.counts = {about[0]: 0 for _, about, _ in self._detectors}
-        self._used = np.array([self.names.index(c) for c in used_channels([d for d in self.cfg["event_detectors"] if d["on"]])], int)
-        place = {c: k for k, c in enumerate(self._used.tolist())}  # column of the block: which of the used ones
-        answered = {r["detector"] for r in self.cfg["closed_loop"]["rules"] if r["on"]}
-        self._looking = sorted(((key, (name, kind, [place[c] for c in columns]), d) for key, (name, kind, columns), d in self._detectors),
-                               key=lambda x: x[1][0] not in answered)  # what is to be answered comes first
         self._reference = [self.names.index(c) for c in reference(self.cfg)]
-        own = {self.names.index(c) for c in electrodes(self.cfg)}
-        self._referred = np.array([c in own for c in self._used.tolist()], bool)
+        answered = {r["detector"] for r in self.cfg["closed_loop"]["rules"] if r["on"]} if self.cfg["closed_loop"]["on"] else ()
+        self._quick = self._together([x for x in self._detectors if x[1][0] in answered])
+        self._others = deque([self._together([x]), self.taken] for x in self._detectors if x[1][0] not in answered)
         if self.out is not None:
             self.out.disarm()
             self._cut_pulses(lambda g: g.module == RULES and g.line != COMMAND)
@@ -701,6 +709,13 @@ class Core:
         self._loop = Loop(rules, self.rate, self.fire, latency_ms=latency_ms(self.cfg))
         if old is not None:
             self._loop.done, self._loop.sham, self._loop.failed, self._loop.late = old.done, old.sham, old.failed, old.late
+
+    def _together(self, chosen: list) -> tuple:
+        """Detectors that look at the same samples: (them, the columns of the block that they use, which of these the reference is taken off)."""
+        used = sorted({c for _, (_, _, columns), _ in chosen for c in columns})
+        own = {self.names.index(c) for c in electrodes(self.cfg)}
+        return ([(name, kind, [used.index(c) for c in columns], d) for _, (name, kind, columns), d in chosen], np.array(used, int),
+                np.array([c in own for c in used], bool))
 
     def _prepare(self) -> None:
         """What a rule gives next is made ready while nothing has to be answered, so that then it has only to be started."""
@@ -939,11 +954,13 @@ class Core:
         if self._factor is not None:
             everything = self._converted(everything, self._factor)
         start, self.taken = self.taken, self.taken + len(everything)
-        if self._detectors:
-            self._rows += self._look(everything[:, :len(self.names)], start)
-            if self.cfg["closed_loop"]["on"]:
-                self._ages[self._rounds % AGES] = d.now() - start  # so late is the answer to the first sample of the block
-                self._rounds += 1
+        if self._quick[0]:
+            self._rows += self._look(self._quick, everything[:, :len(self.names)], start)
+            self._ages[self._rounds % AGES] = d.now() - start  # so late is the answer to the first sample of the block
+            self._rounds += 1
+        if self._others:
+            self._unseen.append((start, everything[:, :len(self.names)]))
+            self._look_in_turn(-(-len(self._others) * len(everything) // self._rest_n))
         self._waits.append((everything, (d.current, d.weak) if self._loaded else None))
         if self.taken - self.pos >= self._rest_n or self._soon or self._watches and self._start_trigger(everything, len(everything)).any():
             self._soon = False
@@ -1132,18 +1149,36 @@ class Core:
             return np.full(n, self._line)
         return block[:, self._trigger] * self.per_bit[self._trigger] > float(self.cfg["trigger"]["threshold"])
 
-    def _look(self, block, start) -> list[tuple]:
-        """Detectors and rules. Returns what happened."""
-        x = block[:, self._used] * self.per_bit[self._used]
-        if self._reference and self._referred.any():
-            x -= ((block[:, self._reference] @ self.per_bit[self._reference]) / len(self._reference))[:, None] * self._referred
+    def _look_in_turn(self, most: int) -> None:
+        """The detectors that no rule asks for: so many of them get the samples since their last turn. With all of them at once, eight tetrodes for
+        example, the closed loop would wait."""
+        for _ in range(min(most, len(self._others))):
+            mine = self._others[0]
+            self._others.rotate(-1)
+            group, at = mine
+            blocks = [b[max(0, at - start):] for start, b in self._unseen if start + len(b) > at]
+            if blocks:
+                self._rows += self._look(group, np.concatenate(blocks) if len(blocks) > 1 else blocks[0], at)
+                mine[1] = self.taken
+            if not group[0]:  # it has failed
+                self._others.pop()
+        seen = min((at for _, at in self._others), default=self.taken)
+        while self._unseen and self._unseen[0][0] + len(self._unseen[0][1]) <= seen:
+            self._unseen.popleft()
+
+    def _look(self, group, block, start) -> list[tuple]:
+        """Detectors, and the rules that ask for them. Returns what happened."""
+        looking, used, referred = group
+        x = block[:, used] * self.per_bit[used]
+        if self._reference and referred.any():
+            x -= ((block[:, self._reference] @ self.per_bit[self._reference]) / len(self._reference))[:, None] * referred
         rows, on = [], self.cfg["closed_loop"]["on"]
-        for detector in list(self._looking):
-            _, (name, kind, columns), d = detector
+        for detector in list(looking):
+            name, kind, columns, d = detector
             try:
                 found = d.feed(x[:, columns], start)
             except Exception as error:  # the recording does not depend on it
-                self._looking.remove(detector)
+                looking.remove(detector)
                 self._detectors = [x for x in self._detectors if x[2] is not d]
                 self._trouble(f"{name} finds nothing any more: {type(error).__name__} {error}")
                 continue
@@ -1224,6 +1259,9 @@ class Core:
                 self.tell("fell", (self._parts[part], self._changes))
             else:
                 self._save(part, samples.pop(part, []))
+                self._look_in_turn(len(self._others))  # what they find up to here belongs to it
+                rows, self._rows = self._rows, []
+                self._note(rows)
                 self._end(part, [])
         for part, pieces in samples.items():
             self._save(part, pieces)
