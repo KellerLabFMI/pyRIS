@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, fields
+from typing import TYPE_CHECKING
 
-import numpy as np
+if TYPE_CHECKING:  # numpy is loaded where it is used: the settings are read before the logo is shown
+    import numpy as np
 
 MOST_PULSES = 1_000_000
 
@@ -76,6 +78,7 @@ class Timing:
 
     def onsets(self) -> np.ndarray:
         """Start of every pulse in s after the start trigger."""
+        import numpy as np
         trains = np.arange(self.trains) * (self.train_on_s + self.train_off_s)
         bursts = np.arange(self.bursts_per_train) / self.inter_hz
         pulses = np.arange(self.pulses_per_burst) / self.intra_hz if self.pulses_per_burst > 1 else np.zeros(1)
@@ -83,5 +86,6 @@ class Timing:
 
     def ticks(self, rate: float) -> tuple[np.ndarray, np.ndarray]:
         """(on, off) of every pulse in samples after the start trigger; off is the first sample without it. All have the same length."""
+        import numpy as np
         on = np.rint(self.onsets() * rate).astype(np.int64)
         return on, on + int(round(self.pulse_ms / 1000 * rate))
