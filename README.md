@@ -267,6 +267,7 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   The profile button in the top bar updates it, saves the present settings under a new name, or changes to
   another profile (the devices are then opened again). Closing asks when settings were changed. Mouse ID,
   notes and the stimulation plan are never part of a profile. `uv run pyris --profile NAME` skips the question.
+- **Logo**: at the start the iris of the logo opens for about a second, at the end it closes. A click skips it.
 - **Starting**: once setup and profile are chosen, a checklist shows that every device has answered and every output is in its
   start state: lights and lasers off, shutters closed, LED drivers in TTL mode. It moves no stage and opens no shutter. If all is
   well it closes by itself after 2 s; if a step failed it stays, with what to check, and the main window can be used beside it.
