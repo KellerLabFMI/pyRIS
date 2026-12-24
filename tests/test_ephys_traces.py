@@ -191,7 +191,7 @@ def test_a_command_in_steps_of_10_us(make, tmp_path):  # noqa: F811
         **e.cfg["protocol"], "shape": "pulses", "sweeps": 3, "first": 400.0, "increment": 0.0, "before_ms": 20.02, "on_ms": 0.07, "after_ms": 20.0,
         "pulses": 5, "frequency_hz": 400.0, "start": "recording", "start_after_s": 0.2}})
     e.listen()
-    assert e.limits.analog_hz >= 100000
+    assert e.limits[0].analog_hz >= 100000
     e.start_protocol()
     e.record()
     until(lambda: len(e.given) == 15 and not e.now.get("protocol"))

@@ -146,7 +146,7 @@ class EphysEngine(StartsUp):
         self.simulated = cfg["_simulated"] = drivers.is_simulated(cfg, kind(cfg))
         self.per_bit, self.rate, self.digital = np.ones(len(cfg["channels"])), float(board(cfg)["sample_rate_hz"]), 0
         self.about: dict = {}  # what a board for electrodes has found and set
-        self.limits = None  # BoardLimits of a board with an output for the command
+        self.limits: tuple = (None, None)  # BoardLimits of the output for the command, InputLimits
         self.impedances: dict = {}  # name of the channel: (ohm, degrees), as measured last
         self.measuring = False  # impedances
         self._loading = False  # listening stops for a moment, to get the stimulator ready
@@ -787,6 +787,8 @@ class EphysEngine(StartsUp):
         check(self.cfg)
         if self.device_error:
             raise RuntimeError(self.device_error)
+        if (inputs := self.limits[1]) and (why := inputs.problem(len(self.cfg["channels"]), float(board(self.cfg)["sample_rate_hz"]))):
+            raise RuntimeError(why)
         folder = self._saves_to = self._usable_folder()  # tried; another one is used after use_folder
         self._check_disk()
         if not self._looked_for_old:
@@ -933,6 +935,8 @@ class EphysEngine(StartsUp):
         with self._changing:
             self._needs_amplifier()
             p = copy.deepcopy(self.cfg["protocol"])
+            if why := self.stim.precision("patch").refused():
+                raise RuntimeError(" ".join(why))
             hz = command_hz(self.cfg, self.rate)
             volts, per = protocol_volts(self.cfg, hz), hz / self.rate
             sweeps = int(p["sweeps"]) * int(p["repeats"])

@@ -23,6 +23,7 @@ import numpy as np
 from ...engine.device import Wire
 from ...engine.ephys import amplifier
 from ...engine.ephys.device import PatchBoard, missing
+from ...engine.sampling import InputLimits
 from ...engine.stim.precision import BoardLimits
 from ..ni_outputs import NiOutputs, all_of, ask
 
@@ -45,7 +46,7 @@ class NiPatch(NiOutputs, PatchBoard):
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
         self._ai = self._ao = self._next = None  # _next: the waveform that _ao is prepared for
-        self._limits: BoardLimits | None = None
+        self._limits: tuple = (None, None)
 
     def open(self) -> str:
         if gaps := missing(self.cfg):
@@ -57,8 +58,11 @@ class NiPatch(NiOutputs, PatchBoard):
         product = device.product_type
         self.check_identity(product)
         self._ni = nidaqmx
-        self._limits = BoardLimits(f"NI {product}", analog_hz=float(ask(lambda: device.ao_max_rate, 0.0)),
-                                   analog_lines=ask(lambda: len(device.ao_physical_chans), 0), inside=INSIDE.get(ask(lambda: device.bus_type.name, "")))
+        name = f"NI {product}"
+        self._limits = BoardLimits(name, analog_hz=float(ask(lambda: device.ao_max_rate, 0.0)), analog_lines=ask(lambda: len(device.ao_physical_chans), 0),
+                                   inside=INSIDE.get(ask(lambda: device.bus_type.name, ""))), \
+            ask(lambda: InputLimits(name, float(device.ai_max_single_chan_rate), float(device.ai_max_multi_chan_rate),
+                                    bool(device.ai_simultaneous_sampling_supported)), None)
         self.hold(0.0)
         if self.cfg["patch"]["start_line"]:
             self._line = nidaqmx.Task()
@@ -117,7 +121,7 @@ class NiPatch(NiOutputs, PatchBoard):
         with self._command_task() as task:
             task.write(float(volts), auto_start=True)
 
-    def limits(self) -> BoardLimits | None:
+    def limits(self) -> tuple[BoardLimits | None, InputLimits | None]:
         return self._limits
 
     def _waveform(self, volts: np.ndarray, hz: float, again: bool, go) -> None:

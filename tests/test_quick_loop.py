@@ -355,14 +355,16 @@ def test_below_1_ms_a_recording_begins_with_less():
 
 
 # ------------------------------------------------------------------ the windows
-def test_the_window_asks_refuses_and_gives_way(make_window):
+def test_the_window_asks_refuses_and_gives_way(make_window, monkeypatch):
     from pyris.gui.settings_page import SettingsPage
+    from pyris.gui.stim_timing import Needs
     changes = {k: {**ELECTRODES[k], **v} if isinstance(v, dict) else v for k, v in quick(on=False).items()}
     w = make_window(ELECTRODES, started_by="here", hardware={"electrodes": "simulated", "lines": "simulated"},
                     recorder={**ELECTRODES["recorder"], "pre_s": 0.5, "post_s": 0.25, "longest_s": 60}, **changes)
     rules = w.rules
     rules.asked.setValue(0.3)
     assert rules.asked.value() == 1.0 == latency_ms(w.cfg) and rules.ask_note.isVisibleTo(rules) and rules._refused == TOO_QUICK.format(0.3)
+    monkeypatch.setattr(Needs, "agreed", lambda self: True)
     rules.asked.setValue(0.75)
     assert latency_ms(w.cfg) == 0.75 and not rules.ask_note.isVisibleTo(rules)
     settings = next(p for p in (w.pages.widget(k) for k in range(w.pages.count())) if isinstance(p, SettingsPage))

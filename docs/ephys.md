@@ -40,6 +40,11 @@ set at the amplifier. A [MultiClamp 700B](#multiclamp-700b) tells them itself.
   clamp only).
 - **Protocol:** steps, ramps or trains of pulses, one sweep after the other, at once or some time after the next start trigger. It is set
   on the page [Stimulation](stimulation.md), which draws it beforehand, and started there or on the page Electrophysiology. *Sweeps* lays the answers of the cell over each other.
+- **Steps of the command:** one sample of the inputs, 50 µs at 20 kHz, or 10 µs, whatever the recording has: a clock of its own on the same board then gives the
+  command. Choose it in the bar *Timing* of the page Stimulation, which first says what it needs. A pulse of 10 µs is given as it is set, but the recorded command
+  shows it only as well as the inputs are fast; `S1-T350012_patch_estim.csv` has its times, with fractions of a sample.
+- **The start of a protocol** is given by the program. With simulated boards it came 0.4 ms after the start trigger (slowest 0.55 ms), and within 0.15 ms of its time if it
+  begins later. The bar *Timing* shows what your computer reaches, and the details of the recording have the sample at which the protocol really began.
 - **Limits:** a command beyond the limit (Settings, *Amplifier*) is refused, never cut off.
 - **Not known yet:** a sensitivity that is empty is not guessed. A real board is only used once all are entered.
 
@@ -109,7 +114,9 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
   electrodes of a headstage chip share, and are rounded down by at most 1 %; the page shows what is really given.
 - **Impedances first:** a real headstage gives nothing before *Measure* (panel *Impedances*) was pressed. A current is refused if the electrode would need
   more than the 7 V of the headstage, as far as its impedance at one frequency can tell.
-- **Times:** within a train every pulse is exact to one sample of the recording. The start of a train waits for the program, some milliseconds.
+- **Times:** within a train every pulse is exact to one sample of the recording, 33.3 µs at 30 kHz. This is the shortest step that the headstage has. The start of a
+  train is given by the program: with a simulated board it came 0.4 ms after the start trigger (slowest 0.5 ms), and within 0.1 ms of its time if it begins later. For this
+  the start trigger has to be at an input of the XDAQ, not at an NI board beside it. The bar *Timing* of the page shows what your computer reaches.
 - **What was given** is read back from the stimulator, not taken from the plan: *Given* counts the pulses, and `S1-T350012_LFP_estim.csv` lists them.
 - **It is watched:** a pulse that is missing, too many or at another time ends all current. If the electrode needs more voltage than the headstage has,
   the current is lower than set, and the recording says in how many pulses.
@@ -209,14 +216,17 @@ The pulses run on the clock of the board, but their start waits for the program,
   The time that the samples need to come from the board is not in these values. To know it, connect the output to an input of the same board: the recorded
   pulses tell the true delay.
 
-What a short delay needs:
+What a short delay needs. *Requirements…* beside the field shows this list for your setup, with what pyRIS can check itself; it also opens before a delay of 1 ms or less is
+used:
 
-- The board of the output in a slot of the computer. At a USB port each start takes longer.
-- The EEG board at a USB 3 port of the computer itself, not at a hub.
-- A rule in the list before you press *Listen*: boards for electrodes get told then to send few samples at once. If one was added later, the log says so.
-- A detector that does not wait itself. The panel says how long the chosen one waits: *Has to stay so for* comes before the delay, and the unit of a spike is
+- **The NI board** of the output in a slot of the computer. At a USB cable each start takes longer.
+- **The board of the electrodes** at the computer itself, not at a hub: an XDAQ at a Thunderbolt port, the EEG board of Open Ephys at a USB 3 port. For the EEG board
+  Open Ephys [measured](https://open-ephys.github.io/acq-board-docs/Tutorials/Measuring-latency.html) 10 to 20 ms from an input back to an output, with their own program:
+  1 ms is hardly possible with it.
+- **A rule in the list before you press *Listen*:** boards for electrodes get told then to send few samples at once. If one was added later, the log says so.
+- **A detector that does not wait itself.** The panel says how long the chosen one waits: *Has to stay so for* comes before the delay, and the unit of a spike is
   known only 1.5 ms after it. A rule for unit 0, every spike, answers as soon as a spike begins.
-- Nothing else that needs the computer, and in Windows the power plan for high performance.
+- **The computer:** at least 4 processors, in Windows the power plan High performance, and no other program that keeps it busy.
 
 ## Around an event
 
@@ -286,7 +296,7 @@ the other setups:
 | `S1-T350012_DIs.npy`, `S1-T350012_DIt.npy` | only with electrodes: which digital input changed (1 on, -1 off) and when, in s. Without `EEG` in the name, as before; for others `S1-T350012_LFP_DIs.npy` |
 | `S1-T350012_patch_events.csv` | every event, spike, pulse and protocol: sample in the file, time, what it was. For a `rule`, `value` is the sample of the event that it answers |
 | `S1-T350012_patch_estim.csv` | every pulse that was given: by which electrode, protocol or rule, its first and last sample from the start trigger on, and its size: `current_ua` in µA, `volts` in voltage clamp, neither for light. Of an electrode it is the first phase. Without the holding value |
-| `S1-T350012_patch_ephys.json` | all settings, the start trigger, the protocols with the sample at which each really began |
+| `S1-T350012_patch_ephys.json` | all settings, the start trigger, the protocols with the sample at which each really began, `step_us` of the command and `samples_per_sweep`, which has a fraction if a sweep is no whole number of samples |
 
 All but the last three have the format of Open Ephys and the names that the lab gives them, so `load_EEG.m` and other readers of that format can
 be used. Before the stack ID is known, they are called `ephys_<date>_<time>_<number>`.

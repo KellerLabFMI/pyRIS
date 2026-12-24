@@ -12,7 +12,9 @@ from labstyle import SIZE, icon
 from ...engine.ephys.detectors import DEFAULTS, KINDS, channels_of, waits_ms
 from ...engine.ephys.drawing import FULL_MS, WORDS
 from ...engine.ephys.settings import COMMAND, LOWEST_MS, MODES, TOO_QUICK, kind, latency_ms
+from ...engine.ephys.timing import QUICK_MS, of_loop
 from .. import tables, theme
+from ..stim_timing import Needs
 from .fields import Fields, Item
 
 ACCEPTABLE = ("Longest delay from an event to the start of the pulses that your experiment accepts. The shorter, the fewer samples are read at once. "
@@ -251,6 +253,10 @@ class RuleList(_List):
         ask.addWidget(self.asked)
         ask.addWidget(theme.label(f"Shortest possible: {LOWEST_MS:g} ms"))
         ask.addStretch(1)
+        self.needs_btn = QtWidgets.QPushButton("Requirements…")
+        self.needs_btn.setToolTip("What the computer, the board and the detectors need for answers within 1 ms")
+        self.needs_btn.clicked.connect(lambda: self.what_it_needs(latency_ms(self.cfg)).agreed())
+        ask.addWidget(self.needs_btn)
         p.body.addLayout(ask)
         self.ask_note, self._refused, self._until = theme.Status(), "", 0.0  # what was refused, and how long that is said
         self.ask_note.hide()
@@ -277,15 +283,23 @@ class RuleList(_List):
         if kind(self.cfg) == "patch":
             self.outputs += ((COMMAND, "Command of the amplifier"),)
 
+    def what_it_needs(self, ms: float, use: str = "") -> Needs:
+        box = Needs(f"Closed loop: answers within {ms:g} ms", f"To answer an event within {ms:g} ms, the closed loop needs:", use, self)
+        box.show_needs(of_loop(self.engine))
+        return box
+
     def _ask(self, ms: float) -> None:
-        """Another acceptable delay. What is not possible is refused, and the field shows again what counts."""
+        """Another acceptable delay. What is not possible is refused, and the field shows again what counts. Before it gets 1 ms or shorter, it is
+        said what that needs."""
         if ms < LOWEST_MS:
             self._refused, self._until = TOO_QUICK.format(ms), time.monotonic() + REFUSED_S
             self._show_asked()
             self.show_acceptable()
             return
         self._refused = ""
-        self.change({"closed_loop": {**self.cfg["closed_loop"], "latency_ms": ms}})
+        if ms > QUICK_MS or ms >= latency_ms(self.cfg) or self.what_it_needs(ms, f"Use {ms:g} ms").agreed():
+            self.change({"closed_loop": {**self.cfg["closed_loop"], "latency_ms": ms}})
+        self.show_acceptable()
         self._show_asked()
 
     def show_acceptable(self) -> None:

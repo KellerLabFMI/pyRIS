@@ -14,6 +14,7 @@ import numpy as np
 from ...engine.ephys.device import PatchBoard
 from ...engine.ephys.protocol import command_scale, seen
 from ...engine.ephys.settings import MODES
+from ...engine.sampling import InputLimits
 from ...engine.stim.precision import BoardLimits
 from ..simulated_leader import SimulatedLeader
 
@@ -59,8 +60,8 @@ class SimulatedPatch(PatchBoard):
     def hold(self, volts) -> None:
         self.held, self._wave = float(volts), None
 
-    def limits(self) -> BoardLimits:
-        return BoardLimits(self.title, analog_hz=1e6, analog_lines=1, inside=True)
+    def limits(self) -> tuple[BoardLimits, InputLimits]:
+        return BoardLimits(self.title, analog_hz=1e6, analog_lines=1, inside=True), InputLimits(self.title, 2e6, 1e6)
 
     def play(self, volts, hz, again=False) -> int:
         at = self.now()

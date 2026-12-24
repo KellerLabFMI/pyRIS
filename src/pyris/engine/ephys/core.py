@@ -17,7 +17,7 @@ All decisions about names, stack IDs and what is told to the user are made in th
 messages (kind, content):
 
     about           of a board for electrodes: what it has found and set
-    limits          of a board with an analog output for the command
+    limits          what its output for the command and its inputs can do, if that is known
     ready, failed   the board is open, or why not
     log             (words, level)
     listening       {rate}

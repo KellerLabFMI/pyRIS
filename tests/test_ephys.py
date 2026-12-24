@@ -632,7 +632,8 @@ def test_the_ni_board(ni):
 def test_the_ni_board_gives_shorter_steps_from_a_clock_of_its_own(ni):
     b = ni(settings())
     b.open()
-    assert (b.limits().analog_hz, b.limits().inside) == (900000.0, True)
+    outputs, inputs = b.limits()
+    assert (outputs.analog_hz, outputs.inside) == (900000.0, True) and inputs is None  # this imitation does not tell it
     b.start()
     wave = np.zeros(500)
     b.prepare(wave, 100000.0)

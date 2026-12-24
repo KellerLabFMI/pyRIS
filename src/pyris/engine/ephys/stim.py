@@ -10,13 +10,16 @@ from ... import drivers
 from ..journal import commands
 from ..stim.control import StimControl
 from ..stim.modules import MODULES
+from ..stim.precision import in_words
 from .electrical import MOST_V, Electrical, volts, with_steps
+from .timing import of_command, of_electrodes
 
 ELECTRICAL = ("dbs", "transcranial")
 NO_LIMITS = "Enter the highest current and the highest charge that these electrodes may get (Settings, Stimulator)."
 
 
-@commands(but=("keys", "place", "own_page", "lines", "rate", "own_refused", "problems", "programs", "not_armed", "given", "state"), name="stim")
+@commands(but=("keys", "place", "own_page", "lines", "rate", "own_refused", "problems", "programs", "not_armed", "given", "state", "precision", "ask_board"),
+          name="stim")
 class EphysStim(StimControl):
     here = "aux"
 
@@ -50,6 +53,28 @@ class EphysStim(StimControl):
 
     def set_lines(self, key, place, **lines):
         raise RuntimeError(f"{MODULES[key].name} has no line here.")
+
+    # ------------------------------------------------------------------ steps and delays
+    def precision(self, key, us=None):
+        return of_command(self.e, us) if key == "patch" else of_electrodes(self.e)
+
+    def ask_board(self, key):
+        """It was asked when it was connected."""
+        if self.e.device_error:
+            raise RuntimeError(self.e.device_error)
+
+    def set_step(self, key, us):
+        """Of the command. Kept with the other settings of the command."""
+        p = self.precision(key, us)
+        if us not in p.choices:
+            raise ValueError(f"Steps of {in_words(us)} cannot be chosen.")
+        if why := p.refused():
+            raise RuntimeError(" ".join(why))
+        if self._protocol():
+            raise RuntimeError("Stop the protocol first.")
+        # None: one sample of the inputs, whatever their rate is
+        self.e.apply({"command": {**self.cfg["command"], "step_us": us if us < 0.999e6 / self.rate() else None}})
+        self.e._msg(f"The command is given in steps of {in_words(us)}.")
 
     def own_refused(self):
         return "The boards of this program have no line for modules of your own: make them on the auxiliary computer."

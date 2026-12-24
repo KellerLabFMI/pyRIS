@@ -6,6 +6,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..device import Driver
+from ..sampling import InputLimits
 from ..stim.precision import BoardLimits
 from . import amplifier
 from .settings import input_of
@@ -32,9 +33,9 @@ class EphysBoard(Driver):
         """Find the board, outputs low. Returns its name."""
         raise NotImplementedError
 
-    def limits(self) -> BoardLimits | None:
-        """What it can do for a command at an analog output. None: it has none, or is not open yet."""
-        return None
+    def limits(self) -> tuple[BoardLimits | None, InputLimits | None]:
+        """What it can do for a command at an analog output, and at its analog inputs. None: there are none, or it is not open yet."""
+        return None, None
 
     def per_bit(self, channel: dict) -> float:
         """Units of the channel for 1 in the file."""

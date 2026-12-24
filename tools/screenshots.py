@@ -911,18 +911,22 @@ def ephys(shots: Path) -> None:
     from pyris.engine.config import load_config
     from pyris.engine.ephys.engine import EphysEngine
     from pyris.gui.ephys.window import EphysWindow
+    from pyris.gui.stim_timing import Requirements
     cfg = load_config(ROOT / "rigs" / "rig4-ephys" / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(WORK / "ephys"), records_folder=str(WORK / "ephys_records"),
                test_stack_id_folder=str(WORK / "ephys_ids"), _path=str(WORK / "rig4-ephys" / "rig.yaml"))
-    cfg["simulation"].update(first_s=1.5, high_s=30, period_s=40)
-    cfg["protocol"].update(sweeps=6, increment=60.0)
+    cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
+    cfg["protocol"].update(sweeps=6, increment=60.0, start="recording", start_after_s=0.0)
     w = EphysWindow(EphysEngine(cfg))
     w.show()
     try:
-        until(lambda: w.engine.state == "recording", "the recording")
+        until(lambda: w.engine.listening, "the board")
+        pump(0.3)
+        w.engine.stim.set_step("patch", 10.0)
         w.rules.on_btn.click()
         w.answers.tabs.setCurrentIndex(1)
         w.source.run.button.click()
+        until(lambda: w.engine.state == "recording", "the recording")
         until(lambda: len((w.engine.last_protocol() or {"sweeps": ()})["sweeps"]) == 6, "the protocol")
         w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
         w.signals.over_btn.click()
@@ -935,6 +939,11 @@ def ephys(shots: Path) -> None:
         w.nav.setCurrentRow(w.PAGES.index("Stim"))
         pump(0.5)
         w.grab().save(str(shots / "ephys_stim.png"))
+        for box, name in ((Requirements(w.engine.stim, "patch", 10.0, True, w), "ephys_timing"), (w.rules.what_it_needs(1.0), "ephys_loop_needs")):
+            box.show()
+            pump(0.2)
+            box.grab().save(str(shots / f"{name}.png"))
+            box.close()
     finally:
         w._may_close = True
         w.close()

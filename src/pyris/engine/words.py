@@ -48,6 +48,8 @@ WORDS = {
     "stim.use": None,
     "stim.change": None,
     "stim.set_lines": "Stimulation: line of {key} set",
+    "stim.set_step": None,
+    "stim.ask_board": None,
     "stim.create": "Stimulation: new module",
     "stim.edit": "Stimulation: module {key} is now {name}, {output}",
     "stim.remove": "Stimulation: module {key} deleted",

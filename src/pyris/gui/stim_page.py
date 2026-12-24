@@ -398,6 +398,8 @@ class StimPage(QtWidgets.QWidget):
             if now != self._shown:
                 self.refresh()
                 self._shown = now
+            elif self.shown in self.keys:
+                self.timing.look()
 
     def refresh(self) -> None:
         if not self.made:

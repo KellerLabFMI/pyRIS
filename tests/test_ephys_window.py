@@ -102,7 +102,9 @@ def test_seal_test_and_mode(make):
     w.source.seal_btn.click()
     w.until(lambda: "MΩ" in w.source.values["series"].text())
     assert float(w.source.values["series"].text().split()[0]) == pytest.approx(20, rel=0.2)
-    assert float(w.source.values["resistance"].text().split()[0]) == pytest.approx(140, rel=0.2)
+    shown = {}  # each value comes from four pulses, and the simulated cell is noisy
+    w.until(lambda: shown.setdefault(w.source.values["resistance"].text()) or len(shown) >= 9)
+    assert np.median([float(x.split()[0]) for x in shown if "M" in x]) == pytest.approx(140, rel=0.2)
 
 
 def test_record_a_protocol_from_here(make):
