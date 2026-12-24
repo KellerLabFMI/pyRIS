@@ -15,6 +15,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from test_twophoton_engine import details, e_folder, light, make  # noqa: E402
 
+from pyris import rigs  # noqa: E402
+from pyris.engine.config import load_config  # noqa: E402
 from pyris.engine.opto import OptoPlan, OptoTarget, StimEvent, make_sequence  # noqa: E402
 from pyris.engine.playback import Region  # noqa: E402
 from pyris.engine.twophoton.binfile import BinReader  # noqa: E402
@@ -76,6 +78,16 @@ def test_sequence_at_given_times():
     assert [e.start_s for e in make_sequence([], 2, 3, 3, **pulse)] == [2, 5, 8]
     assert [(e.start_s, e.targets) for e in make_sequence(["A", "B"], 0, 1, times=[1, 2, 7], **pulse)] == \
         [(1, ["A"]), (2, ["B"]), (7, ["A"])]
+
+
+@pytest.mark.parametrize("rig", ["rig2-2p", "rig4-2p"])
+def test_opto_laser_of_the_setups_lights_the_whole_field(rig):
+    c = load_config(rigs.RIG_FOLDER / rig / "rig.yaml")
+    assert c["hardware"]["opto"] and c["hardware"]["opto_scan_head"] is False
+    s = c["scanner"]
+    assert s["opto_line"] not in (s["galvo_y"], s["resonant_amplitude"], s["piezo"], s["shutter_line"])
+    assert not make_pulses(OptoPlan(events=[event()]), c, RATE)[1]
+    assert "no scan head" in make_pulses(OptoPlan(events=[event(targets=["T1"])]), c, RATE)[1][0]
 
 
 def test_scan_head_aims_at_targets(cfg):

@@ -12,6 +12,13 @@ refuses to guess: the device then stays "not found", with the missing setting in
       of this PC. Then pyRIS cannot set it here (`imaging_laser.com_port`); to be decided
 - [ ] Laser power: rotation stage with half-wave plate (`hardware.power: waveplate`) or Pockels cell (`pockels-cell`)
 - [ ] Opto laser: its answer to `*IDN?` has to contain 637 (`devices/obis-637.yaml`), and its TTL input has to be in use
+- [x] Opto laser: no scan head, it lights the whole field (2026-12-24)
+- [ ] Opto trigger, present wiring: it comes from the auxiliary computer, `Dev2/ao3` of **that computer** (`rms.AO_opto` in its settings file of
+      March 2026). Not the Dev2 of this PC, whose ao3 is the piezo. To see on the setup: does that cable go to the 637 nm laser?
+- [ ] Opto trigger, proposed: from the board that runs the scan, because then pulses and images share one clock. `ao1` of this PC's Dev2 (PXIe-6363) is
+      in neither the settings file of Iris nor `rig.yaml`; an analog output is the one that can go together with the monitor flicker (#33). Before the cable
+      is moved: nothing is plugged into ao1, and 5 V suit the TTL input of the laser. Then a second cable from ao1 to the input on which the
+      auxiliary recorder has the opto signal now (channel `Opto` of rig4-aux), so that it stays in the `.lvd`. Until then `scanner.opto_line` stays empty
 - [ ] Filters: primary dichroic, infrared blocker, splitter and emission filters of the PMTs, on the Optics page (now an example).
       Methods of the lab's papers (for example [eLife 85111](https://doi.org/10.7554/eLife.85111)) name a Chroma ZT775sp-2p, a Semrock F38-555SG,
       525/50 and 607/70: are they in this microscope? 607/70 (572 to 642 nm) would let light of a 637 nm laser through.

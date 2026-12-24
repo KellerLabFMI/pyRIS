@@ -18,6 +18,7 @@ hardware:  # names of files in devices/, or auto, simulated
   power_meter: thorlabs-power-meter  # connected only on the Laser power page
   laser: obis-637
   opto: true
+  opto_scan_head: false  # the opto laser lights the whole field
 
 scan:
   resonance_hz: 12000  # 60 Hz for 750 x 400 pixels, 15 Hz for each of 4 piezo layers. An 8 kHz scanner: 8000, nothing else
@@ -30,6 +31,7 @@ scanner:
   shutter_line: port0/line0
   line_clock_in: /Dev2/PFI0  # daq_ch.line_galvo_clock of the present program
   resonant_amplitude_v: 4.5
+  opto_line: ""  # the auxiliary computer still gives the opto trigger; proposed: ao1 of this board, see TODO.md
 
 flicker:  # of the monitor in front of the animal, as in the present program
   line: port0/line1
