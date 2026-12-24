@@ -38,6 +38,8 @@ def check_detector(d: dict, channels: list[str], rate: float) -> None:
         raise ValueError(f"{name}: there is no kind {d.get('kind')!r}.")
     if missing := [c for c in channels_of(d) if c not in channels] or ([] if channels_of(d) else ["(none)"]):
         raise ValueError(f"{name}: there is no channel {', '.join(missing)}.")
+    if d["kind"] != "spikes" and len(channels_of(d)) > 1:
+        raise ValueError(f"{name}: only for spikes several channels can be taken together.")
     v = {**DEFAULTS[d["kind"]], **d}
     if d["kind"] == "crossing":
         if v["direction"] not in DIRECTIONS:

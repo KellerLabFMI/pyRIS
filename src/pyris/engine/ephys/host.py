@@ -73,6 +73,12 @@ def source_of(cfg: dict) -> str:
     return source if source in SOURCES else ""
 
 
+def called(cfg: dict) -> str:
+    """What this ePhys setup records, in a word: EEG, Patch clamp, LFP, Tetrodes, or the ending of its files if that is another one. Also of the
+    auxiliary recorder."""
+    return "Auxiliary recorder" if cfg["rig"].get("engine") == "auxrec" else SOURCES.get(source_of(cfg)) or str(cfg["file_ending"])
+
+
 def why_not(rig, simulate: bool) -> str:
     """Why this ePhys setup cannot be opened, or an empty text. Never simulated devices in the place of missing ones."""
     if simulate:

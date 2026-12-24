@@ -61,7 +61,7 @@ from .oefile import endings, repair
 from .protocol import command_hz, holding_volts, locate, protocol_volts, pulses, seal_volts, seen
 from .series import Series
 from .settings import COMMAND, board, check, electrodes, kind, uses_lines
-from .host import needs, source_of
+from .host import called, needs, source_of
 from .stim import EphysStim
 from .view import Held, Samples
 
@@ -71,8 +71,8 @@ AROUND_S = 0.02  # at most so long at once for the means around an event, which 
 SHOWN_PULSES = 100_000
 SHOWN_BYTES = 200e6
 REACH_S = 0.25  # the true start of a waveform is looked for so far around the one that the program knows
-LIVE = ("event_detectors", "closed_loop", "command", "recorder", "storage", "trigger", "seal", "protocol", "reference", "stimulator")  # may be changed
-# while listening
+LIVE = ("event_detectors", "closed_loop", "command", "recorder", "storage", "trigger", "seal", "protocol", "reference", "stimulator",
+        "file_ending")  # may be changed while listening
 ARMED = "Stimulation is armed. Disarm it first."
 
 
@@ -947,7 +947,7 @@ class EphysEngine(StartsUp):
         while not self._files:
             if time.monotonic() > end or not self.listening:
                 self._ask("record", False, wait=False)
-                raise RuntimeError(f"{self.cfg['file_ending']} was to start this recording, but did not begin.")
+                raise RuntimeError(f"{called(self.cfg)} was to start this recording, but did not begin.")
             time.sleep(0.002)
         threading.Thread(target=self._until_the_trigger, name="start trigger", daemon=True).start()
 
@@ -1160,6 +1160,9 @@ class EphysEngine(StartsUp):
         new = {**self.cfg, **copy.deepcopy(sections)}
         check(new)
         rest = [k for k in sections if k not in LIVE and sections[k] != self.cfg[k]]
+        renamed = new["file_ending"] != self.cfg["file_ending"]
+        if renamed and (self._files or self._series):
+            raise ValueError("A recording is running. What is recorded can be changed after it.")
         if rest and self.listening:
             raise ValueError("Stop listening first: the channels and the board cannot be changed meanwhile.")
         if self.stim.armed and (rest or "stimulator" in sections and sections["stimulator"] != self.cfg["stimulator"]):
@@ -1175,6 +1178,10 @@ class EphysEngine(StartsUp):
             for give in given:
                 give()
         self.cfg.update(copy.deepcopy(sections))
+        if renamed:
+            self.source = source_of(self.cfg)
+            self._msg(f"{called(self.cfg)} from now on: the raw data are called {self.cfg['file_prefix']}…_{self.cfg['file_ending']}.dat and go to "
+                      f"{self.folder()}.")
         if {"event_detectors", "reference"} & set(sections):
             self._came.clear()  # what the old ones found
         if rest:
@@ -1373,7 +1380,7 @@ class EphysEngine(StartsUp):
             problems.append(f"no stack ID: {f['why'] or 'the leader did not answer in time'}")
         s = f["settings"]
         images = {k: None if at is None else at - f["first"] for k, at in zip(("high_at_sample", "low_at_sample"), f.get("images") or ())} or None
-        ending, digital = s["file_ending"], bool(self.digital)
+        ending, digital = f["ending"], bool(self.digital)
         files = endings(ending, digital)
         if f["samples"] is None:  # the process has died
             f["samples"] = repair(raw / f"{temporary}{files[0]}") if (raw / f"{temporary}{files[0]}").exists() else 0

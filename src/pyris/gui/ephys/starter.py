@@ -19,14 +19,8 @@ from PySide6 import QtWidgets
 
 from labstyle import set_kind
 
-from ...engine.config import load_config
-from ...engine.ephys import host
+from ...engine.ephys.host import called
 from ...engine.ephys.waiting import Waiting
-
-
-def called(cfg: dict) -> str:
-    """What this ePhys setup records, in a word. Also of the auxiliary recorder."""
-    return {"ephys": "Patch clamp", "auxrec": "Auxiliary recorder"}.get(cfg["rig"].get("engine")) or cfg["file_ending"]
 
 
 def ask_to_end(parent, what: str, consequence: str = "") -> bool:
@@ -51,22 +45,32 @@ class Starter(QtWidgets.QComboBox):
         self.page, self.win, self.cfg, self.engine = page, page.win, page.win.cfg, page.win.engine
         self.waiting: Waiting | None = None
         self._second = []  # the same choice on the page ePhys
-        known = host.setups()
-        try:
-            self.places = {k: v for k, v in host.places(self.cfg).items() if k in known}
-        except ValueError:  # told by the page
-            self.places = {}
-        self.called = {k: called(g.cfg if (g := self._window(k)) else load_config(known[k].path)) for k in self.places}
-        one = len(self.places) == 1
-        self.addItem(f"Imaging starts, {' and '.join(self.called.values())} listen{'s' * one}", "")
-        for name, place in self.places.items():
-            where = "" if place == self.win.HERE else " on the auxiliary computer"
-            self.addItem(f"{self.called[name]}{where} starts, {'imaging listens' if one else 'the others listen'}", name)
+        self.places = page.places
+        for words, name in self._names():
+            self.addItem(words, name)
         self._as_choice(self)
         self.setVisible(bool(self.places))
         for g in self.page.guests:
             g.show_starter(self.another())
         self.engine.before_start = self._before_start
+
+    @property
+    def called(self) -> dict:
+        return self.page.called
+
+    def _names(self) -> list[tuple]:
+        """(words, name of the ePhys setup) of each choice."""
+        one, out = len(self.places) == 1, [(f"Imaging starts, {' and '.join(self.called.values())} listen{'s' * (len(self.places) == 1)}", "")]
+        for name, place in self.places.items():
+            where = "" if place == self.win.HERE else " on the auxiliary computer"
+            out.append((f"{self.called[name]}{where} starts, {'imaging listens' if one else 'the others listen'}", name))
+        return out
+
+    def show_names(self) -> None:
+        """A board records something else."""
+        for i, (words, _) in enumerate(self._names()):
+            for box in (self, *self._second):
+                box.setItemText(i, words)
 
     def _as_choice(self, box) -> None:
         box.setAccessibleName("Who starts a recording")

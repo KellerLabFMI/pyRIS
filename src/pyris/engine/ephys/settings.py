@@ -155,7 +155,7 @@ ELECTRODES: dict = {
     "hardware": {"electrodes": "simulated",  # openephys | xdaq | simulated
                  "lines": "none",  # none | ni | simulated; only opened if one of the lines below is entered
                  "manipulator": "none"},
-    "file_ending": "LFP",  # S1-T350012_LFP.dat
+    "file_ending": "LFP",  # S1-T350012_LFP.dat, see RECORDED
     "electrodes": {
         "sample_rate_hz": 30000.0,
         "block_ms": 5.0,  # read at once. While the closed loop is on: less, see closed_loop.latency_ms
@@ -195,6 +195,8 @@ ELECTRODES: dict = {
     "event_detectors": [],
     "closed_loop": {"on": False, "latency_ms": LATENCY_MS, "rules": []},
 }
+
+RECORDED = ("EEG", "LFP", "tetrode")  # file_ending of electrodes, as the window offers it. Only names and folders differ, never the samples
 
 INPUT = re.compile(r"(?:(?P<headstage>[A-Za-z]?\d+)-(?P<number>\d+)(?P<dc>dc)?|ADC(?P<adc>[1-8]))", re.IGNORECASE)
 TTL = re.compile(r"TTL([1-9]|1[0-6])")

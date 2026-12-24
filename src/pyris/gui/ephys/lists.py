@@ -12,7 +12,8 @@ from labstyle import SIZE, icon
 from ...engine.ephys.detectors import DEFAULTS, KINDS, channels_of, waits_ms
 from ...engine.ephys.drawing import FULL_MS, WORDS
 from ...engine.ephys.electrical import at_events
-from ...engine.ephys.settings import COMMAND, LOWEST_MS, MODES, TOO_QUICK, kind, latency_ms
+from ...engine.ephys.host import source_of
+from ...engine.ephys.settings import COMMAND, LOWEST_MS, MODES, TOO_QUICK, electrodes, kind, latency_ms
 from ...engine.ephys.timing import QUICK_MS, of_loop
 from .. import tables, theme
 from ..stim_timing import Needs
@@ -28,6 +29,7 @@ TIMEOUT = Item("timeout_ms", "Then not again for", **MS)
 STAYS = Item("stay_ms", "Has to stay so for", tip="0: at once. The event comes later by this time", **MS)
 LOW, HIGH = (Item(k, words, low=0.1, high=20000, suffix=" Hz") for k, words in (("low_hz", "Band from"), ("high_hz", "to")))
 LEARN = Item("learn_s", "Learns for", low=0.1, high=600, suffix=" s", tip="What is usual in this signal, from the start of listening on")
+OTHERS = "others"  # in the place of channels: the user types them
 INPUTS = {
     "crossing": (Item("direction", "Direction", "choice", options=(("rising", "Upwards"), ("falling", "Downwards"), ("both", "Both"))),
                  Item("threshold", "Threshold", low=-1e5, high=1e5, decimals=3),
@@ -47,6 +49,7 @@ class _List(QtWidgets.QWidget):
     """rows of cfg, a table of them and the inputs of the chosen one. A subclass knows what a row is."""
 
     HEAD: tuple = ()
+    WIDTHS: tuple = ()  # of the columns but the last one, which gets the rest
     TITLE = ADD = CHOSEN = ""
 
     def __init__(self, engine, change):
@@ -61,11 +64,11 @@ class _List(QtWidgets.QWidget):
         tables.set_up(self.table, self.HEAD, numbers=("Found",), read_only=True)
         self.table.setMinimumHeight(170)
         self.table.horizontalHeader().setStretchLastSection(True)
-        for c, width in enumerate((180, 100, 70)):
+        for c, width in enumerate(self.WIDTHS):
             self.table.setColumnWidth(c, width)
         self.table.itemSelectionChanged.connect(self._chosen)
         p.body.addWidget(self.table)
-        row = QtWidgets.QHBoxLayout()
+        row = self.buttons = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
         self.add_btn, self.remove_btn = QtWidgets.QPushButton(self.ADD), QtWidgets.QPushButton("Remove")
         self.add_btn.clicked.connect(self._add)
@@ -161,8 +164,21 @@ class _List(QtWidgets.QWidget):
 
 
 class DetectorList(_List):
-    HEAD = ("Name", "Channel", "Found", "State")
+    HEAD, WIDTHS = ("Name", "Channel", "Found", "State"), (120, 100, 60)
     TITLE, ADD, CHOSEN = "What is looked for", "Add detector", "The chosen detector"
+
+    def __init__(self, engine, change):
+        super().__init__(engine, change)
+        self.tetrodes_btn = QtWidgets.QPushButton("Add one for each tetrode")
+        self.tetrodes_btn.setToolTip("A detector for the spikes of electrodes 1 to 4, one for 5 to 8, and so on, in the order of the page Channels. Other "
+                                     "electrodes can be chosen for each of them")
+        self.tetrodes_btn.clicked.connect(self._add_tetrodes)
+        self.buttons.insertWidget(1, self.tetrodes_btn)
+        self.show_kind()
+
+    def show_kind(self) -> None:
+        """For what the board records now."""
+        self.tetrodes_btn.setVisible(source_of(self.cfg) == "tetrode")
 
     def rows(self):
         return self.cfg["event_detectors"]
@@ -171,27 +187,63 @@ class DetectorList(_List):
         return self.change({"event_detectors": rows})
 
     def words(self, row):
-        return row["name"], row["channel"], "", "" if row["on"] else "Off"
+        return row["name"], self._short(channels_of(row)), "", "" if row["on"] else "Off"
+
+    def _tetrodes(self) -> list[list[str]]:
+        """Four electrodes each, in the order of the channels."""
+        names = electrodes(self.cfg)
+        return [names[i:i + 4] for i in range(0, len(names) - 3, 4)]
+
+    def _short(self, channels: list[str]) -> str:
+        return f"{channels[0]} to {channels[-1]}" if channels in self._tetrodes() else ", ".join(channels)
+
+    def _add_tetrodes(self) -> None:
+        rows = copy.deepcopy(self.rows())
+        have = [channels_of(r) for r in rows if r["kind"] == "spikes"]
+        for four in self._tetrodes():
+            if four not in have:
+                names = [r["name"] for r in rows]
+                name = next(n for k in range(1, 1000) if (n := f"Tetrode {k}") not in names)
+                rows.append({"name": name, "kind": "spikes", "channel": ", ".join(four), "on": True, **DEFAULTS["spikes"]})
+        if self.store(rows):
+            self.fill(len(rows) - 1)
+
+    def _channel_item(self, row) -> Item:
+        names, own = [c["name"] for c in self.cfg["channels"]], channels_of(row)
+        options = [(n, n) for n in names]
+        if row["kind"] != "spikes" or not electrodes(self.cfg):
+            return Item("channel", "Channel", "choice", options=tuple(options))
+        options += [(", ".join(four), f"{self._short(four)} (tetrode)") for four in self._tetrodes()]
+        if len(own) > 1 and own not in self._tetrodes():
+            options.append((", ".join(own), ", ".join(own)))
+        return Item("channel", "Electrodes", "choice", options=(*options, (OTHERS, "Others…")),
+                    tip="Of several electrodes that see the same cells the spikes are sorted together. A tetrode has four")
 
     def new(self):
         first = self.cfg["patch"]["vm"] if kind(self.cfg) == "patch" else self.cfg["channels"][0]["name"]
         return {"name": self._free("Detector"), "kind": "crossing", "channel": first, "on": True, **DEFAULTS["crossing"]}
 
     def whole(self, row):
-        return {**DEFAULTS[row["kind"]], **row}
+        return {**DEFAULTS[row["kind"]], **row, "channel": ", ".join(channels_of(row))}
 
     def make_fields(self, row):
-        names = [c["name"] for c in self.cfg["channels"]]
-        several = len(channels_of(row)) > 1
         return Fields([Item("name", "Name", "text"), Item("on", "On", "tick"), Item("kind", "Looks for", "choice", options=tuple(KINDS.items())),
-                       Item("channel", "Channels", "text") if row["kind"] == "spikes" and several else
-                       Item("channel", "Channel", "choice", options=tuple((n, n) for n in names)), *INPUTS[row["kind"]]])
+                       self._channel_item(row), *INPUTS[row["kind"]]])
+
+    def _typed(self, row) -> str:
+        text, _ = QtWidgets.QInputDialog.getText(self, "Electrodes", "Electrodes whose spikes are sorted together, with a comma between them:",
+                                                 text=", ".join(channels_of(row)))
+        return text
 
     def edit(self, row, key, value):
         if key == "kind" and value != row["kind"]:
             keep = {k: row[k] for k in ("name", "channel", "on")}
+            if value != "spikes":  # these look at one channel
+                keep["channel"] = channels_of(row)[0]
             row.clear()
             row.update(keep, kind=value, **DEFAULTS[value])
+        elif key == "channel" and value == OTHERS:
+            row[key] = ", ".join(channels_of({key: self._typed(row)})) or row[key]
         else:
             if key == "name":  # the rules name it
                 self._renamed = row[key], value
@@ -217,7 +269,7 @@ class DetectorList(_List):
         for r, row in enumerate(self.rows()):
             v = views.get(row["name"])
             texts = ("", "" if row["on"] else "Off") if v is None else (
-                f"{v['count']:,}", "Learning" if not v["ready"] else v["sorting"]["state"].capitalize() if "sorting" in v else "On")
+                f"{v['count']:,}", "Learning" if not v["ready"] else v["sorting"]["state"].removesuffix(" spikes").capitalize() if "sorting" in v else "On")
             for c, text in zip((2, 3), texts):
                 item = self.table.item(r, c)
                 if item is not None and item.text() != text:
@@ -225,7 +277,7 @@ class DetectorList(_List):
 
 
 class RuleList(_List):
-    HEAD = ("Name", "Output", "State")
+    HEAD, WIDTHS = ("Name", "Output", "State"), (180, 100)
     TITLE, ADD, CHOSEN = "What is done", "Add rule", "The chosen rule"
 
     def above(self):

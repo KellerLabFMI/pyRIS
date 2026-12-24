@@ -1338,7 +1338,7 @@ class Core:
                          "rise": part.rise})
         if self._loop is not None and not follows:
             self._loop.new_recording()
-        self.tell("started", (number, {"base": base, "started": started, "rise": part.rise, "first": part.first, "follows": follows,
+        self.tell("started", (number, {"base": base, "ending": ending, "started": started, "rise": part.rise, "first": part.first, "follows": follows,
                                        "whole": part.whole, "alone": part.alone, "folder": folder}))
 
     def _run_sites(self, part) -> None:

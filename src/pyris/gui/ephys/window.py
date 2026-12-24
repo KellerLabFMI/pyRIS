@@ -17,8 +17,9 @@ from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN
 from ...engine.config import START_OUT
 from ...engine.ephys.engine import ARMED
-from ...engine.ephys.settings import LOWEST_MS, check, kind
-from ...engine.files import SPACE, FolderWatch
+from ...engine.ephys.host import called
+from ...engine.ephys.settings import LOWEST_MS, RECORDED, check, kind
+from ...engine.files import SOURCES, SPACE, FolderWatch
 from ...engine.manipulator import INWARD, NAMES
 from .. import theme
 from ..base_window import BaseWindow
@@ -37,7 +38,7 @@ from .fields import Fields, Item
 from .lists import ACCEPTABLE, DetectorList, RuleList
 from .protocol_view import ProtocolView
 from .sites_view import SitesView
-from .starter import ask_to_end, called
+from .starter import ask_to_end
 from .traces import Traces
 from .views import CellAnswers, ElectrodeAnswers, Signals
 
@@ -172,6 +173,7 @@ class EphysWindow(BaseWindow):
         self._tried = None  # save folder that was tried last while it listened
         self._alone_since = self._alone_told = None  # the recording of the window around it that this one misses
         self._followed = False  # it has recorded something while the window around it recorded
+        self.ephys_page = None  # that this window is in, see as_page
         self.main_page = page = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
@@ -286,6 +288,30 @@ class EphysWindow(BaseWindow):
         """It will listen in a moment. A recording that starts now would begin without it."""
         return self._auto or self.engine.starting
 
+    def _who_names(self) -> list[tuple]:
+        kind_ = called(self.cfg)
+        return [(f"Imaging starts, {kind_} listens", "trigger"), (f"{kind_} starts, imaging listens", "here")]
+
+    def _recorder_changed(self, key: str, value) -> None:
+        if key != "file_ending":
+            self._change({"recorder": {**self.cfg["recorder"], key: value}})
+            return
+        others = self.ephys_page.guests if self.ephys_page else ()
+        if same := next((g for g in others if g is not self and g.cfg["file_ending"].lower() == value.lower()), None):
+            self._problem(f"{called(same.cfg)}: another board of this page records that already, and the files of both would have the same names.")
+        elif self._change({"file_ending": value}):
+            self._tried = None  # another kind can have a folder of its own
+            self._show_folder()
+            self._use_folder()
+            if self.ephys_page:
+                self.ephys_page.kind_changed()
+            else:
+                for i, (words, _) in enumerate(self._who_names()):
+                    self.who.setItemText(i, words)
+            self._show_who()
+            self.detectors.show_kind()
+        self.recorder.show_values({"file_ending": self.cfg["file_ending"]})
+
     def show_starter(self, box) -> None:
         """In place of the choice of this window: that of the imaging program around it."""
         self.who.hide()
@@ -298,8 +324,8 @@ class EphysWindow(BaseWindow):
         self.who = QtWidgets.QComboBox()
         self.who.setAccessibleName("Who starts a recording")
         self.who.setToolTip("If it is set on two computers, both have to say the same")
-        self.who.addItem(f"Imaging starts, {called(self.cfg)} listens", "trigger")
-        self.who.addItem(f"{called(self.cfg)} starts, imaging listens", "here")
+        for words, by in self._who_names():
+            self.who.addItem(words, by)
         self.who.setCurrentIndex(self.who.findData(self.cfg["started_by"]))
         self.who.activated.connect(self._who_changed)
         self.who_place = QtWidgets.QVBoxLayout()
@@ -313,12 +339,17 @@ class EphysWindow(BaseWindow):
         self.limit_state.hide()
         g.body.addWidget(self.limit_state)
         g.body.addWidget(self.leader_state)
-        r = self.cfg["recorder"]
-        times = Fields([Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s"), Item("post_s", "After the end", high=LONGEST_S, suffix=" s"),
-                        Item("longest_s", "Ends by itself after", high=86400, suffix=" s", tip="If it was started in this window. 0: with End recording only")])
-        times.show_values(r)
-        times.changed.connect(lambda key, value: self._change({"recorder": {**self.cfg["recorder"], key: value}}))
-        g.body.addWidget(times)
+        items = [Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s"), Item("post_s", "After the end", high=LONGEST_S, suffix=" s"),
+                 Item("longest_s", "Ends by itself after", high=86400, suffix=" s", tip="If it was started in this window. 0: with End recording only")]
+        if not self.engine.cell:
+            endings = dict.fromkeys((*RECORDED, self.cfg["file_ending"]))
+            items.append(Item("file_ending", "What is recorded", "choice", options=tuple((e, SOURCES.get(e.lower(), e)) for e in endings),
+                              tip="For the names of the files and their save folder. The samples are the same for all: the whole band of the headstage, so "
+                                  "a recording of tetrodes has the LFP too"))
+        self.recorder = Fields(items)
+        self.recorder.show_values({**self.cfg["recorder"], "file_ending": self.cfg["file_ending"]})
+        self.recorder.changed.connect(self._recorder_changed)
+        g.body.addWidget(self.recorder)
         self.folder_edit = theme.PathEdit(self._folder())
         self.folder_edit.editingFinished.connect(self._folder_changed)
         g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
@@ -335,6 +366,7 @@ class EphysWindow(BaseWindow):
     def as_page(self, page) -> None:
         """Into the page ePhys of another window, which has the top bar and the list of pages."""
         from .page import tabs_of
+        self.ephys_page = page
         self.setWindowFlags(QtCore.Qt.WindowType.Widget)
         self.resources.hide()
         self.header.hide()
@@ -362,7 +394,7 @@ class EphysWindow(BaseWindow):
     def _show_state(self, kind: str, words: str) -> None:
         super()._show_state(kind, words)
         if self.host_state is not None:
-            self.host_state.set_status(kind, f"{self.engine.cfg['file_ending']}: {words[0].lower()}{words[1:]}")
+            self.host_state.set_status(kind, f"{called(self.cfg)}: {words[0].lower()}{words[1:]}")
 
     def _problem(self, message):
         """Also where the user is, if that is another page of the window around this one."""
@@ -499,7 +531,7 @@ class EphysWindow(BaseWindow):
         if self.host is None or self.host.starter is None:
             self.who.setEnabled(state != "recording" and not e.starting and not e.measuring)
         self.stop_btn.setEnabled(busy)
-        for w in (self.folder_edit, self.folder_edit.browse):
+        for w in (self.folder_edit, self.folder_edit.browse, *([self.recorder.inputs["file_ending"]] if not e.cell else [])):
             w.setEnabled(state != "recording")
         if self._new_log_entries():
             self.devices.log.refresh()
@@ -549,7 +581,7 @@ class EphysWindow(BaseWindow):
             return
         self._alone_since = self._alone_since or now
         if now - self._alone_since > self.ALONE_S:
-            what = self.engine.cfg["file_ending"]
+            what = called(self.cfg)
             self.host_state.set_status("error", f"{what}: not recorded")
             if self._alone_since != self._alone_told:
                 self._alone_told = self._alone_since

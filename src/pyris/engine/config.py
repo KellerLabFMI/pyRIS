@@ -459,7 +459,8 @@ SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "stor
                 "fiber", "photometry")
 
 
-SESSION_KEYS += ("save_folders",)  # of the sources with a folder of their own, see files.raw_folder
+SESSION_KEYS += ("save_folders",  # of the sources with a folder of their own, see files.raw_folder
+                 "file_ending")  # what a board for electrodes records
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:
