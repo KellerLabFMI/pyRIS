@@ -15,6 +15,7 @@ from pyris.drivers.amplifier.multiclamp import MESSAGES, MultiClamp, Packet, add
 from pyris.drivers.amplifier.simulated import SimulatedAmplifier
 from pyris.engine.ephys import amplifier
 from pyris.engine.ephys.amplifier import Output, Told
+from pyris.engine.ephys.device import missing
 from pyris.engine.ephys.engine import EphysEngine
 from pyris.engine.ephys.settings import EPHYS, check
 
@@ -228,6 +229,14 @@ def test_unusable_wiring_is_refused():
     cfg["amplifier"]["secondary"] = "ai0"
     with pytest.raises(ValueError, match="an input of the board each"):
         check(cfg)
+
+
+def test_the_board_may_be_opened_before_the_amplifier_has_told_anything():
+    cfg = settings()
+    cfg["channels"][0]["per_volt"] = cfg["channels"][1]["per_volt"] = cfg["command"]["pa_per_v"] = None
+    assert missing(cfg) == []
+    cfg["hardware"]["amplifier"] = "none"
+    assert len(missing(cfg)) == 3
 
 
 # ------------------------------------------------------------------ the engine
