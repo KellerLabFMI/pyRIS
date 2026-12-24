@@ -1,7 +1,7 @@
 """How busy the computer is, and how much of that is this program: CPU, RAM and the drives of the recordings.
 
-A thread of its own reads the values every 2 s, with a few calls to the system that take milliseconds in all, and only while somebody
-asks for them: neither a window nor a recording waits for it. The program is this process with all processes that it started.
+A thread of its own reads the values every 2 s, and only while somebody asks for them. That takes 20 ms on a PC with 600 processes,
+nearly all of it in Windows: neither a window nor a recording waits for it. The program is this process with all processes that it started.
 """
 
 from __future__ import annotations
@@ -196,15 +196,16 @@ def _windows_processes() -> dict[int, Process]:
     return parse_processes(memoryview(_buffer))
 
 
+# at 0: way to the next one, 8: bytes in RAM of its own, 32: beginning, user and system time in 100 ns, 80: its number and that of its parent,
+# 144: all bytes in RAM
+_ENTRY = struct.Struct("<I4xq16xqqq24xQQ48xQ")
+
+
 def parse_processes(data) -> dict[int, Process]:
     """The list of SYSTEM_PROCESS_INFORMATION, each followed by its threads."""
     out, at = {}, 0
     while True:
-        following, = struct.unpack_from("<I", data, at)
-        private, = struct.unpack_from("<q", data, at + 8)
-        began, user, system = struct.unpack_from("<qqq", data, at + 32)
-        pid, parent = struct.unpack_from("<QQ", data, at + 80)
-        in_ram, = struct.unpack_from("<Q", data, at + 144)
+        following, private, began, user, system, pid, parent, in_ram = _ENTRY.unpack_from(data, at)
         if pid:  # 0 stands for the time in which there is nothing to do
             out[pid] = Process(parent, began / 1e7, (user + system) / 1e7, private, max(0, in_ram - private))
         if not following:
