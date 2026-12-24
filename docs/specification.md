@@ -33,6 +33,10 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   if that is less) absorb short disk stalls. The pco image counter in each frame's time stamp is checked for gaps; the result is in
   the `.wii` and `_acq.json`, and shown after the recording. `_frames.csv` is written only if frames were lost (`engine/lostframes.py`),
   also for a camera that runs at its own rate: the auxiliary recorder has its exposure output.
+- The save folder gets only `.wid` + `.wii` or `.bin` + `.ini` (and the `.h5` copy, if it is on). Everything else about a recording
+  (`_acq.json`, `_frames.csv`, `_stim.csv`, `_opto.yaml`, calibration, `_rois.json` with its images, snapshots) is in `records_folder`, in subfolders of 1000
+  stack IDs (`engine/files.py`), so it is found from the name of a movie, also if the movie was moved. With a test number the file list in
+  `_acq.json` must name the movie, because these numbers are not unique. Readers look beside the movie first: older recordings have the files there.
 - While a recording runs, Python's search for unused objects is off in the camera processes, and online compression
   leaves the disk alone for 10 s whenever more than 4 frames wait.
 - After Stop or at the end, a camera that still writes waiting frames says so four times a second. The engine gives up a
@@ -234,7 +238,7 @@ to arrival order and says so.
 
 ## 5. Compression
 
-The `.wid` is always written. Online compression is a separate low-priority process that reads the
+The `.wid` is always written. Online compression (off by default, switched on in Settings, *Storage*; the Acquire page only says that it is on) is a separate low-priority process that reads the
 growing file from disk; if the CPU cannot keep up it simply finishes later, so it can never drop
 frames. Output HDF5, one chunk per frame, Blosc2-zstd with bit shuffle (about 2x on simulated data;
 real data will differ) or gzip (readable by plain MATLAB). Each copy is verified byte for byte
@@ -520,8 +524,7 @@ after a restart because devices are opened at start.
   1.1 and are kept apart from those of the counts.
 - Gamma: the curve over the histogram is the brightness between black and white, `((v - lo) / (hi - lo)) ^ gamma`; its
   handle sets 0.1 to 5, a double click goes back to 1. Display only: files, snapshots and traces keep the counts.
-- `camera_folders` gives each camera its own folder for movies, .wii and _frames.csv ("" = the save folder);
-  _acq.json, stimulation and calibration files stay in the save folder, and _acq.json lists every movie's path.
+- `camera_folders` gives each camera its own folder for movies and .wii ("" = the save folder); `_acq.json` lists every movie's path.
   Free space is checked per drive. Playback puts the channels together again.
 - Channel colours: `display.channel_colors` (default ch525 green, ch610 red; other names from the wavelength in
   them, else grey), black to that colour, also in the bar under the histogram. One choice for every page. Files

@@ -15,7 +15,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from ..engine.config import resolve_path
-from ..engine.files import recording_folders
+from ..engine.files import recording_folders, records_folder
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
 from ..engine.twophoton.rois import load_rois, moved, save_rois
 from labstyle import SIZE, icon, plot_pen
@@ -273,7 +273,7 @@ class PlaybackPage(QtWidgets.QWidget):
         folders = recording_folders(self.engine.cfg)
         recording = self.engine.state == "recording"
         # while recording only its own finished files are offered, and no folder is searched
-        self._entries = self.engine.finished_files() if recording else find_recordings(folders)
+        self._entries = self.engine.finished_files() if recording else find_recordings(folders, records=records_folder(self.engine.cfg))
         shown = (str(self._rec.folder), self._rec.base) if self._rec else None
         self.table.blockSignals(True)
         self.table.setRowCount(len(self._entries))
@@ -339,7 +339,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if two_photon and rec.n / self._step < 200:  # a short one is shown with more of its frames
             fits = [i for i in range(self.keep.count()) if rec.n / self.keep.itemData(i) >= 200]
             self.keep.setCurrentIndex(max(fits, default=0))
-        own = Path(rec.folder) / f"{rec.base}_rois.json"
+        own = rec.records / f"{rec.base}_rois.json"
         if two_photon and not same and not self.regions and own.exists():  # drawn before it was recorded
             self._load_rois(own)
 
@@ -571,7 +571,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     # ---- files with ROIs (two-photon): in pixels of the full field, here in those of the frame
     def _choose_rois(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load ROIs", str(self._rec.folder), "ROIs (*_rois.json)")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load ROIs", str(self._rec.records), "ROIs (*_rois.json)")
         if path:
             self._load_rois(path)
             self._regions_changed()
@@ -600,7 +600,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def _save_rois(self):
         rec = self._rec
         name = time.strftime(f"{rec.base}_%Y%m%d_%H%M%S_rois.json")
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save ROIs", str(Path(rec.folder) / name), "ROIs (*_rois.json)")
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save ROIs", str(rec.records / name), "ROIs (*_rois.json)")
         if not path:
             return
         path = Path(path)

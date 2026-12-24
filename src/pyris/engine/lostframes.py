@@ -1,6 +1,6 @@
 """Which frames a file of a running recording has lost, in a temporary file in the pyRIS folder (lost_frames_folder).
 
-A recording has a _frames.csv beside its movie only if frames were lost. While it runs, the number of each lost frame is on the
+A recording has a _frames.csv (in records_folder) only if frames were lost. While it runs, the number of each lost frame is on the
 disk at once, so it is known even if the process ends. The temporary file is deleted when the movie is complete.
 """
 

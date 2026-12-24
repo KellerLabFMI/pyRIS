@@ -94,8 +94,7 @@ class MainWindow(BaseWindow):
     """One engine. In a setup with several units it is a page of their window (units_window.py)."""
 
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
-    LOST_TEXT = ("The _frames.csv files beside the movies show where: a blank frame, or a gap in the numbers of the camera "
-                 "counter.")
+    LOST_TEXT = "The _frames.csv files in {folder} show where: a blank frame, or a gap in the numbers of the camera counter."
     LIVE_TIP = "Live view with the real timing (board triggers, LEDs); nothing is saved"
 
     def __init__(self, engine):
@@ -231,11 +230,19 @@ class MainWindow(BaseWindow):
         self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
 
     def _storage_settings_changed(self):
-        st = self.cfg["storage"]
-        self.online.setChecked(bool(st["online_compression"]))
-        self.codec.setCurrentIndex(0 if st["codec"] == "zstd" else 1)
-        self.delete_raw.setChecked(bool(st["delete_raw_after_verify"]))
+        self._show_compression()
         self._update_timing()  # number of files
+
+    def _show_compression(self):
+        """Switched on and off in Settings, Storage; here only that it is on."""
+        st = self.cfg["storage"]
+        on = bool(st["online_compression"])
+        if on:
+            self.compression_note.set("warning" if st["delete_raw_after_verify"] else "active", "Compressed copy (.h5) is on" + (
+                ", then the .wid is deleted" if st["delete_raw_after_verify"] else ""))
+            self.compression_note.setToolTip(f"Made while recording, beside the .wid, with {st['codec']}. Change it in Settings, Storage." + (
+                "\nThe .wid is deleted once the copy was verified byte for byte." if st["delete_raw_after_verify"] else ""))
+        self.compression_note.setVisible(on)
 
     def _page_changed(self, i):
         at = PAGES.index("Devices")
@@ -429,8 +436,8 @@ class MainWindow(BaseWindow):
         self.split_folders = QtWidgets.QCheckBox("Own folder for each camera")
         self.split_folders.setChecked(any(own) and two)
         self.split_folders.setVisible(two)
-        self.split_folders.setToolTip("Movies of each camera go to its own folder, for example on two drives. The "
-                                      "_acq.json with the settings stays in the save folder.")
+        self.split_folders.setToolTip("Movies of each camera go to its own folder, for example on two drives")
+        self.folder.setToolTip(self._save_folder_tip(".wid", ".wii"))
         v.addLayout(theme.side_by_side((theme.label("Save folder"), 1), (self.split_folders, 0)))
         v.addLayout(folder_row(self.folder))
         self.folder_free = theme.Status(short=True)  # when every camera uses this folder
@@ -459,32 +466,22 @@ class MainWindow(BaseWindow):
         self.duration.setFixedHeight(SIZE["control_height"])
         self.duration.setValue(a["duration_s"])
         self.duration.editingFinished.connect(self._update_timing)
-        self.codec = theme.ShortCombo()
-        self.codec.addItem("zstd (fast, needs HDF5 plugin in MATLAB)", "zstd")
-        self.codec.addItem("gzip (plain MATLAB h5read)", "gzip")
-        self.codec.setCurrentIndex(0 if st["codec"] == "zstd" else 1)
         self.notes = QtWidgets.QLineEdit()
         self.notes.setPlaceholderText("saved with it")
         self.notes.setToolTip("A note that is saved with this recording")
-        v.addLayout(theme.side_by_side(theme.form_field("Duration", self.duration), theme.form_field("Note", self.notes),
-                                       theme.form_field("Compression", self.codec)))
+        v.addLayout(theme.side_by_side(theme.form_field("Duration", self.duration), theme.form_field("Note", self.notes)))
         self.size_label = theme.ElidedLabel()
         v.addWidget(self.size_label)
-        self.online = QtWidgets.QCheckBox("Compress online")
-        self.online.setToolTip("Lossless copy, made in the background from the raw file while recording")
-        self.online.setChecked(bool(st["online_compression"]))
-        self.delete_raw = QtWidgets.QCheckBox("Delete raw")
-        self.delete_raw.setToolTip("Delete the raw .wid after its compressed copy was verified byte for byte")
-        self.delete_raw.setChecked(bool(st["delete_raw_after_verify"]))
+        self.compression_note = theme.Status(short=True)
+        v.addWidget(self.compression_note)
+        self._show_compression()
         self.live_rec = QtWidgets.QCheckBox("Live view")
         self.live_rec.setChecked(bool(self.cfg["display"].get("live_during_recording", True)))
         self.live_rec.setToolTip("Update the images while recording. They are copies for the display; the files are "
                                  "the same either way. The live view slows down or pauses by itself while the "
                                  "recording is behind. Can be changed during a recording.")
         self.live_rec.toggled.connect(self.engine.set_live_during_recording)
-        row = theme.side_by_side((self.online, 0), (self.delete_raw, 0), (self.live_rec, 0))
-        row.addStretch(1)
-        v.addLayout(row)
+        v.addWidget(self.live_rec)
         self.numbers_note = theme.Status(short=True)
         if self.engine.test_numbers:
             self.numbers_note.set("warning", "Test stack IDs" + (
@@ -519,20 +516,15 @@ class MainWindow(BaseWindow):
             r = self.engine.roi_from_drawing(*a["roi"], binning=a["binning"])
             a["roi"] = r.as_list()
         self._folders_changed()
-        st = self.cfg["storage"]
-        st["online_compression"] = self.online.isChecked()
-        st["codec"] = self.codec.currentData()
-        st["delete_raw_after_verify"] = self.delete_raw.isChecked()
         return self.engine.params()
 
     def acquire_settings(self) -> dict:
         """What is set on the Acquire page, without the save folder and the note: for the other setups in this window."""
         self._params()
-        a, st = self.cfg["acquisition"], self.cfg["storage"]
+        a = self.cfg["acquisition"]
         return copy.deepcopy({
             "acquisition": {k: a.get(k) for k in ("mode", "enforce", "exposure_ms", "fps", "guard_ms", "simultaneous_led",
                                                   "binning", "channel_mode", "single", "multiplexed", "roi", "duration_s")},
-            "storage": {k: st[k] for k in ("online_compression", "codec", "delete_raw_after_verify")},
             "live_during_recording": self.live_rec.isChecked()})
 
     def same_hardware(self, other: MainWindow) -> bool:
@@ -544,10 +536,10 @@ class MainWindow(BaseWindow):
         return facts(self) == facts(other)
 
     def use_acquire_settings(self, settings: dict) -> None:
-        a, st = settings["acquisition"], settings["storage"]
+        a = settings["acquisition"]
         self.draw_btn.setChecked(False)  # a region that is being drawn is replaced as well
         choices = [(self.mode, a["mode"]), (self.sim_led, a["simultaneous_led"]), (self.binning, a["binning"]),
-                   (self.ch_mode, a["channel_mode"]), (self.codec, st["codec"])]
+                   (self.ch_mode, a["channel_mode"])]
         chosen = a.get(a["channel_mode"]) or {}
         if "camera" in chosen:
             choices.append((self.ch_cam, chosen["camera"]))
@@ -555,8 +547,7 @@ class MainWindow(BaseWindow):
             choices.append((self.ch_led, chosen["led"]))
         numbers = [(self.exp, a["exposure_ms"]), (self.fps, a["fps"]), (self.guard, a["guard_ms"]),
                    (self.duration, a["duration_s"])]
-        ticks = [(self.enforce_exp, a["enforce"] != "fps"), (self.enforce_fps, a["enforce"] == "fps"),
-                 (self.online, st["online_compression"]), (self.delete_raw, st["delete_raw_after_verify"])]
+        ticks = [(self.enforce_exp, a["enforce"] != "fps"), (self.enforce_fps, a["enforce"] == "fps")]
         if "leds" in chosen:
             ticks += [(cb, j in chosen["leds"]) for j, cb in enumerate(self.ch_leds)]
         widgets = [w for w, _ in choices + numbers + ticks]
@@ -919,7 +910,7 @@ class MainWindow(BaseWindow):
             if not self.panels[i].isHidden():
                 frames[self._slot_names.get(i, f"slot{i}")] = np.array(frame, dtype=np.uint16)  # the display's copy
         try:
-            saved = self.engine.save_snapshot(frames, self.folder.text() or self.cfg["save_folder"])
+            saved = self.engine.save_snapshot(frames)
             self._flash(f"Snapshot saved: {', '.join(saved)}")
         except Exception as error:
             self._error(error)
@@ -978,7 +969,7 @@ class MainWindow(BaseWindow):
         self.rec_btn.setEnabled(self._can_record() and bool(self._sched and self._sched.ok))
         if self.calib:
             self.calib.run.setEnabled(not busy)
-        for w in (self.mode, self.binning, self.draw_btn, self.duration, self.online, self.codec):
+        for w in (self.mode, self.binning, self.draw_btn, self.duration):
             w.setEnabled(state in ("idle", "live"))
         for cb in self.save_boxes.values():
             cb.setEnabled(state != "recording")

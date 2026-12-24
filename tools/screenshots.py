@@ -97,7 +97,7 @@ class Program:
         work.mkdir(parents=True)
         self.folder = work.relative_to(ROOT).as_posix()  # seen in the pictures, so without the path to it
         rig = yaml.safe_load((ROOT / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
-        rig.update(save_folder=self.folder, test_stack_id_folder=f"{self.folder}/ids",
+        rig.update(save_folder=self.folder, test_stack_id_folder=f"{self.folder}/ids", records_folder=f"{self.folder}/records",
                    optics_file=f"{self.folder}/optics.yaml", min_free_disk_gb=1)
         rig.setdefault("calibration", {})["file"] = f"{self.folder}/calibration.yaml"
         rig["acquisition"]["roi"] = list(REGION)
@@ -480,7 +480,7 @@ def four_setups(shots: Path) -> None:
     source = rigs.rigs()[name]
     shared = yaml.safe_load(source.path.read_text(encoding="utf-8"))
     at = folder.relative_to(ROOT).as_posix()
-    shared.update(test_stack_id_folder=f"{at}/ids", min_free_disk_gb=1)
+    shared.update(test_stack_id_folder=f"{at}/ids", records_folder=f"{at}/records", min_free_disk_gb=1)
     shared["acquisition"].update(duration_s=6, binning=2)
     folder.mkdir()
     (folder / "rig.yaml").write_text(yaml.safe_dump(shared), encoding="utf-8")
@@ -571,7 +571,7 @@ class TwoPhoton:
         folder = work.relative_to(ROOT).as_posix()
         work.mkdir(exist_ok=True)
         rig = yaml.safe_load((ROOT / "rigs" / work.name / "rig.yaml").read_text(encoding="utf-8"))
-        rig.update(save_folder=f"{folder}/data", test_stack_id_folder=f"{folder}/ids", min_free_disk_gb=1,
+        rig.update(save_folder=f"{folder}/data", test_stack_id_folder=f"{folder}/ids", records_folder=f"{folder}/records", min_free_disk_gb=1,
                    current_stack_id_file=f"{folder}/current.json", optics_file=f"{folder}/optics.yaml")
         rig.setdefault("simulation", {})["tissue_at"] = list(tissue)
         rig.setdefault("psf", {})["folder"] = f"{folder}/psf"
@@ -896,7 +896,7 @@ def twophoton(shots: Path) -> None:
         p.record(13)
         p.shot("twophoton_acquire")
         p.idle()
-        reference = max((WORK / "rig2-2p" / "data").glob("*_rois.json"))
+        reference = max((WORK / "rig2-2p" / "records" / "0").glob("*_rois.json"))
         p.page("Playback")
         until(lambda: w.playback._rec is not None and w.playback._rec.movies[0].n > 300, "the recording", 20)
         w.playback._go(400)

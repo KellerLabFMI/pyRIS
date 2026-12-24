@@ -11,7 +11,7 @@ from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon, plot_pen
 
-from ...engine.config import resolve_path
+from ...engine.files import records_folder
 from ...engine.playback import Region
 from ...engine.twophoton.rois import WINDOW_S, load_rois
 from .. import theme
@@ -183,7 +183,7 @@ class RoiBar(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ files
     def _choose(self):
-        folder = str(resolve_path(self.engine.cfg, self.engine.cfg["save_folder"]))
+        folder = str(records_folder(self.engine.cfg))
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load ROIs", folder, "ROIs (*_rois.json)")
         if path:
             self.load(path)
@@ -210,7 +210,7 @@ class RoiBar(QtWidgets.QWidget):
         for p in self.panels:
             if p.live is not None:
                 images[p.channel] = [p.live[0]]
-        folder = resolve_path(self.engine.cfg, self.engine.cfg["save_folder"])
+        folder = records_folder(self.engine.cfg)
         try:
             folder.mkdir(parents=True, exist_ok=True)
             saved = self.engine.save_rois(folder / time.strftime("%Y%m%d_%H%M%S_rois.json"), images)

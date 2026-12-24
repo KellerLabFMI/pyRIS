@@ -236,7 +236,7 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   gets no file. It shows only what its camera gives now; without live view or recording its image, histogram and trace are
   empty. Its camera and LED run as before, so the frame rate stays the same; for more speed choose a single channel under
   Channels. The ticks cannot be changed during a recording, and all are set again when the program starts. Snapshot saves the frames on screen as 16-bit PNG in
-  `<save folder>/snapshots`.
+  `snapshots` in the folder for the details of recordings.
 - **Session**: mouse ID (required, checked), experimenter (remembered list), project, experiment,
   awake or anesthetized, notes. Saved with every recording under `session` in its `_acq.json` (the
   `.wid` / `.wii` files are unchanged), and remembered in `session.yaml` of the setup. Recording without a
@@ -305,7 +305,7 @@ acts on all of them. Record starts all ticked setups or none, so a missing camer
 one runs. Each setup also has its own page, the usual window, with its own settings, mouse, profile and playback, and can
 be started and stopped there while the others run.
 
-"Copy settings" gives the Acquire page of one setup (timing, channels, region, duration, compression) to the other ticked
+"Copy settings" gives the Acquire page of one setup (timing, channels, region, duration) to the other ticked
 setups. Save folder, note, session and the other pages stay as they are, and the last copy can be undone.
 
 If a region was copied, a box of its size appears on the image of every ticked setup: drag it to its place, then press "Use
@@ -337,7 +337,7 @@ Each setup has its own board, so they start within about a second of each other 
 | Images keep updating while recording, or not | Acquire, Recording, "Live view" |
 | Play a finished recording, plot the mean of drawn ROIs (rectangle, circle, polygon) | Playback (also opens older .wid files with Open file) |
 | Recording to the lab `.wid` / `.wii` format, no frame drops, checked by the camera frame counter | Record |
-| Online compression in the background (never slows acquisition), or afterwards | "Recording" |
+| Compressed copy in the background (never slows acquisition; off unless chosen), or afterwards | Settings, Storage |
 | Opto targets (point, circle, rectangle) drawn on the camera image on the Opto page: live frame, or a max / mean projection of the last seconds (Hold keeps it while placing) | "Opto stimulation" page |
 | Stimulation sequence planned before the start: times, targets, pulses, power, repeats; sequence generator (sequential or random blocks) | "Opto stimulation" page |
 | Digital output high while a recording acquires, low once it is complete (or stopped) | `board.acquisition_active_line` |
@@ -423,7 +423,11 @@ program should open the file only briefly. If it cannot be written, the recordin
 
 ## Output files
 
-All files of one recording share the name `S1-T<stackID>`.
+All files of one recording share the name `S1-T<stackID>`. The save folder of the Acquire page gets only the movies with their settings
+(`.wid` and `.wii`, or `.bin` and `.ini`). Everything else is in the folder for the details of recordings (`records_folder`; Settings, *General*),
+by default `data/records` in the pyRIS folder, in subfolders of 1000 stack IDs: `data/records/350/S1-T350012_acq.json`. Playback finds it from
+the name of the movie. Recordings from before keep these files beside the movies and are read as they are. The folder is on this
+computer only: include it in the backup, or enter one on the file server.
 
 Widefield:
 
@@ -435,7 +439,7 @@ Widefield:
 | `_acq.json` | everything: schedule, ROI, board clock, devices, result of the frame checks |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
 | `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and calibration used |
-| `.h5` | lossless compressed copy (if chosen), verified against the `.wid` |
+| `.h5` | lossless compressed copy beside the `.wid`, verified against it. Only if it is switched on in Settings, *Storage*; the Acquire page then says so |
 
 Two-photon (one pair of `.bin` and `.ini` per channel, the format of the present program):
 

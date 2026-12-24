@@ -25,7 +25,7 @@ from .. import stackid
 from ... import drivers
 from ..config import check_save_folder, on_aux, plays_opto, resolve_path, rig_name, save_overrides, save_session
 from ..calibration import GalvoCalibration
-from ..files import check_disks, recording_folders, write_png16
+from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
 from ..lostframes import LostFrames, remove
 from ..opto import OptoPlan
 from ..playback import Player, Region
@@ -113,7 +113,7 @@ class TwoPhotonEngine:
         self._heard = time.monotonic()  # the last message of the acquisition process
         self._reading_from = 0.0
         self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
-                             folders=lambda: recording_folders(self.cfg))
+                             folders=lambda: recording_folders(self.cfg), records=lambda: records_folder(self.cfg))
 
         ctx = mp.get_context("spawn")
         max_px = int(cfg["scan"]["pixels"]) * int(cfg["scan"]["lines"])
@@ -638,10 +638,10 @@ class TwoPhotonEngine:
         return {"position": self.position(), "origin": dict(self.map.origin), "mouse": self.session.get("mouse_id", ""),
                 "px_per_um": None if m is None else m.tolist(), "locations": self.map.to_dict()["locations"]}
 
-    def save_snapshot(self, frames: dict, folder) -> list[str]:
-        """The images on screen as 16 bit PNG (negative values are 0) in folder/snapshots."""
+    def save_snapshot(self, frames: dict) -> list[str]:
+        """The images on screen as 16 bit PNG (negative values are 0) in records_folder/snapshots."""
         import numpy as np
-        folder = resolve_path(self.cfg, folder) / "snapshots"
+        folder = records_folder(self.cfg) / "snapshots"
         folder.mkdir(parents=True, exist_ok=True)
         saved = []
         for name, frame in frames.items():
@@ -880,19 +880,21 @@ class TwoPhotonEngine:
             else:
                 stack = stackid.take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info)
             folder, base = resolve_path(cfg, cfg["save_folder"]), f"{cfg['file_prefix']}{stack}"
-            if not any(folder.glob(f"{base}_*")):
+            about = record_folder(records_folder(cfg), base)
+            if not any(any(f.glob(f"{base}_*")) for f in (folder, about)):
                 folder.mkdir(parents=True, exist_ok=True)
-                return {"stack": stack, "base": base, "folder": folder, "json": folder / f"{base}_acq.json",
+                about.mkdir(parents=True, exist_ok=True)
+                return {"stack": stack, "base": base, "folder": folder, "records": about, "json": about / f"{base}_acq.json",
                         "bin": [folder / f"{base}_{s}.bin" for s in channels],
-                        "ini": [folder / f"{base}_{s}.ini" for s in channels], "rois": folder / f"{base}_rois.json",
-                        "stim": folder / f"{base}_stim.csv", "opto": folder / f"{base}_opto.yaml",
-                        "calibration": folder / f"{base}_galvo_calibration.yaml"}
+                        "ini": [folder / f"{base}_{s}.ini" for s in channels], "rois": about / f"{base}_rois.json",
+                        "stim": about / f"{base}_stim.csv", "opto": about / f"{base}_opto.yaml",
+                        "calibration": about / f"{base}_galvo_calibration.yaml"}
             self._msg(f"{base} already exists: this stack ID is not used again.", "WARN")
 
     def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
         file = resolve_path(cfg, cfg["current_stack_id_file"])
         if self.simulated:
-            file = resolve_path(cfg, cfg["save_folder"]) / "current_stackid_test.json"
+            file = records_folder(cfg) / "current_stackid_test.json"
         try:
             stackid.write_current(file, recording, rig_name(cfg), stack_ids)
         except OSError as error:
@@ -943,7 +945,7 @@ class TwoPhotonEngine:
             ini.append({"path": str(path), "values": values, "time_now": job["plan"].uses_z})
         a, b, _ = self._reference_of(job["plan"], part)
         return {"index": part["index"], "frames": part["rounds"] * scan.layers, "mean_of": (a * scan.layers, b * scan.layers), "bin": [str(p) for p in names["bin"]],
-                "lost_file": str(self._lost_file(names)),
+                "lost_file": str(self._lost_file(names)), "records": str(names["records"]),
                 "ini": ini, "channels": numbers}
 
     def _lost_file(self, names) -> Path:
@@ -1038,7 +1040,7 @@ class TwoPhotonEngine:
         meta = {
             "rig": rig_name(cfg), "engine": "twophoton", "devices": dict(cfg.get("_devices") or {}),
             "simulated": [k for k in self.kinds if drivers.is_simulated(cfg, k)],
-            "stack_id": names["stack"], "base": names["base"], "notes": job["notes"], "session": job["session"],
+            "stack_id": names["stack"], "test_stack_id": self.test_numbers, "base": names["base"], "notes": job["notes"], "session": job["session"],
             "profile": cfg.get("_profile", ""),
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(part["started"] or job["started"])),
             "duration_s": round(part["rounds"] / scan.rate_hz, 6), "frames_per_channel": part["rounds"],
@@ -1128,7 +1130,7 @@ class TwoPhotonEngine:
                 frames, file, error = max(0, frames), self._lost_file(part["names"]), ""
                 lost = [k for k in LostFrames.read(file) if k < frames]
                 try:
-                    write_frames_csv(part["names"]["bin"], lost, frames)
+                    write_frames_csv(part["names"]["bin"], lost, frames, part["names"]["records"])
                     remove(file)
                 except OSError as e:
                     error = f"{e} (the lost frames are listed in {file})"

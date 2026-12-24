@@ -11,11 +11,13 @@ the last part of every move here comes from the same side.
 
 from __future__ import annotations
 
+import datetime
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
+from ..files import records_folder, records_of_day
 from .register import ANGLES, Comparer, Match, Picture, best_depth, move_for, turned
 from .rois import load_rois
 from .stage import Location, depth
@@ -111,9 +113,12 @@ class Finder(StageJob):
 
     # ------------------------------------------------------------------ places of the file
     def _other_files(self) -> list:
-        """Other recordings of the same mouse and day in the same folder. (name, position)"""
+        """Other recordings of the same mouse and day, in the same folder or in records_folder. (name, position)"""
         path, out = self.file["path"], []
-        for p in sorted(path.parent.glob("*_rois.json")):
+        found = set(records_of_day(records_folder(self.e.cfg), datetime.date.fromisoformat(self.file["saved"][:10]), "*_rois.json"))
+        if not path.is_relative_to(records_folder(self.e.cfg)):  # from before, beside its recording
+            found |= set(path.parent.glob("*_rois.json"))
+        for p in sorted(found, key=lambda p: p.name):
             if p == path or len(out) >= 200:
                 continue
             try:

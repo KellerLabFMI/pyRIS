@@ -61,8 +61,8 @@ class ScanPanel(ImagePanel):
 
 class TwoPhotonWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
-    LOST_TEXT = ("A blank frame is in the place of each, so all others keep their time. The _frames.csv files beside the "
-                 "recording say which ones.")
+    LOST_TEXT = ("A blank frame is in the place of each, so all others keep their time. The _frames.csv files in {folder} "
+                 "say which ones.")
     LIVE_TIP = "Live view: the scanner runs and the shutter opens; nothing is saved"
 
     def __init__(self, engine):
@@ -262,6 +262,7 @@ class TwoPhotonWindow(BaseWindow):
     def _build_recording(self):
         v = self._group("Recording").body
         self.folder = theme.PathEdit(str(resolve_path(self.cfg, self.cfg["save_folder"])))
+        self.folder.setToolTip(self._save_folder_tip(".bin", ".ini"))
         self.folder.editingFinished.connect(self._folder_changed)
         browse = QtWidgets.QPushButton()
         browse.setIcon(icon("folder-open"))
@@ -542,7 +543,7 @@ class TwoPhotonWindow(BaseWindow):
             self._flash("No image yet: start Live or a recording.")
             return
         try:
-            names = ", ".join(self.engine.save_snapshot(frames, self.folder.text()))
+            names = ", ".join(self.engine.save_snapshot(frames))
             self._flash(f"Snapshot saved{' as scanned, not flipped' if any(view_flip(self.cfg)) else ''}: {names}")
         except Exception as error:
             self._error(error)

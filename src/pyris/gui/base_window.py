@@ -17,6 +17,7 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import fixed_settings
 from ..engine import profiles
 from ..engine.config import rig_name
+from ..engine.files import records_folder
 from ..engine.shutdown import Checklist
 from .detach import Detacher
 from .devices_page import StopDialog
@@ -264,7 +265,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.stop_btn.setIcon(icon("stop"))
         self.snap_btn = QtWidgets.QPushButton("Snapshot")
         self.snap_btn.setIcon(icon("camera"))
-        self.snap_btn.setToolTip("Save the frames on screen as 16-bit PNG (save folder / snapshots)")
+        self.snap_btn.setToolTip("Save the frames on screen as 16-bit PNG (folder for the details of recordings / snapshots)")
         self.rec_btn.clicked.connect(self._record)
         self.live_btn.clicked.connect(self._live)
         self.stop_btn.clicked.connect(self._stop)
@@ -335,10 +336,14 @@ class BaseWindow(QtWidgets.QMainWindow):
             self._lost_box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "Frames lost", "",
                                                    QtWidgets.QMessageBox.StandardButton.Ok, self)
             self._lost_box.setModal(False)
-            self._lost_box.setInformativeText(self.LOST_TEXT)
+            self._lost_box.setInformativeText(self.LOST_TEXT.format(folder=records_folder(self.cfg)))
         box, new = self._lost_box, "\n".join(f"{base}: {n:,} {'frame was' if n == 1 else 'frames were'} lost" for base, n in lost.items())
         box.setText(f"{box.text()}\n{new}" if box.isVisible() else new)
         box.show()
+
+    def _save_folder_tip(self, movie, settings):
+        return (f"Gets only the movies ({movie}) with their settings ({settings}).\nEverything else about a recording is in "
+                f"{records_folder(self.cfg)} (Settings, General).")
 
     def _group(self, title):
         g = theme.Panel(title)

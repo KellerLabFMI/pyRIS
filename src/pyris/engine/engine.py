@@ -29,7 +29,7 @@ from .calibration import GalvoCalibration, calibrate, grid_points
 from .. import drivers
 from .config import (camera_timed, check_save_folder, installed_cameras, on_aux, plays_opto, resolve_path, rig_name,
                      save_session)
-from .files import camera_folder, check_disks, recording_folders, recording_names
+from .files import camera_folder, check_disks, recording_folders, recording_names, records_folder
 from .laser import MissingLaser, NoLaser
 from .playback import Player
 from .shutdown import Checklist, NotUsed, end_process, files_told, wait_for
@@ -76,7 +76,7 @@ class Engine:
         # cameras and the disk keep up
         self._no_reading_until = 0.0
         self.player = Player(busy=self._playback_waits, gentle=lambda: self.state == "recording",
-                             folders=lambda: recording_folders(self.cfg))
+                             folders=lambda: recording_folders(self.cfg), records=lambda: records_folder(self.cfg))
         self.other_needs = lambda: []  # (folder, bytes) that recordings of other engines will still write
         self.opto_plan = opto_mod.OptoPlan()
         self.calibration = GalvoCalibration.load(resolve_path(cfg, cfg["calibration"]["file"])) if self.has_opto \
@@ -678,6 +678,7 @@ class Engine:
             movies = [names[f"wid{i}"] for i in range(len(chans))]
             if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"))) and not names["json"].exists():
                 names["folder"].mkdir(parents=True, exist_ok=True)
+                names["records"].mkdir(parents=True, exist_ok=True)
                 return stack, names
             self._msg(f"{names['base']} already exists: this stack ID is not used again.", "WARN")
 
@@ -700,7 +701,7 @@ class Engine:
     def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
         file = resolve_path(cfg, cfg["current_stack_id_file"])
         if self.simulated:  # an auxiliary program on a real setup must not see it
-            file = resolve_path(cfg, cfg["save_folder"]) / "current_stackid_test.json"
+            file = records_folder(cfg) / "current_stackid_test.json"
         try:
             stackid.write_current(file, recording, rig_name(cfg), stack_ids)
         except OSError as error:  # the recording does not depend on it
@@ -1112,7 +1113,7 @@ class Engine:
         meta = {
             "rig": rig_name(cfg), "devices": dict(cfg.get("_devices") or {}),
             "simulated": [k for k in drivers.kinds(cfg) if drivers.is_simulated(cfg, k) and (k != "laser" or self.has_opto)],
-            "stack_id": part["stack"], "base": names["base"], "notes": job["notes"],
+            "stack_id": part["stack"], "test_stack_id": self.test_numbers, "base": names["base"], "notes": job["notes"],
             "session": dict(job.get("session", self.session)), "profile": cfg.get("_profile", ""),
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
             "duration_s": job["duration_s"] if job["n_files"] == 1 else round(part["frames"] / sched.fps, 6),
@@ -1475,11 +1476,11 @@ class Engine:
         if self._open_laser():
             self._msg(f"Laser connected: {self.laser.status()['label']}")
 
-    def save_snapshot(self, frames: dict, folder) -> list[str]:
-        """Save display frames {name: 2-D array} as 16-bit PNG files in folder/snapshots.
+    def save_snapshot(self, frames: dict) -> list[str]:
+        """Save display frames {name: 2-D array} as 16-bit PNG files in records_folder/snapshots.
         These are copies of what is on screen; the recording is not touched."""
         from .files import write_png16
-        folder = resolve_path(self.cfg, folder) / "snapshots"
+        folder = records_folder(self.cfg) / "snapshots"
         folder.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%d_%H%M%S")
         saved = []

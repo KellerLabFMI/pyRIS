@@ -7,7 +7,7 @@
   new has names that begin with pyris.; load_bin only needs piezo.nbrlayers. The settings of the scan are a block of their own
   at the end, pyris.scan.* (`ini.pyris.scan` after readini). readini stops at every line without "=", so there is no
   [section] line, no empty line and no comment; and it drops a name that is also the beginning of another (a and a.b).
-_frames.csv: only beside a recording that lost frames. While it runs they are noted in a temporary file, see ../lostframes.py.
+_frames.csv: only for a recording that lost frames, in records_folder. While it runs they are noted in a temporary file, see ../lostframes.py.
 """
 
 from __future__ import annotations
@@ -199,9 +199,9 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
     return {f"pyris.scan.{k}": v for k, v in out.items()}
 
 
-def write_frames_csv(movies, lost: list[int], frames: int) -> None:
-    """<movie>_frames.csv with every frame of the file. Nothing is written if none was lost."""
+def write_frames_csv(movies, lost: list[int], frames: int, folder) -> None:
+    """<movie>_frames.csv in folder with every frame of the file. Nothing is written if none was lost."""
     lost = {k for k in lost if k < frames}
     for movie in map(Path, movies) if lost else ():
-        with open(movie.with_name(movie.stem + "_frames.csv"), "x", encoding="utf-8", newline="") as csv:
+        with open(Path(folder) / f"{movie.stem}_frames.csv", "x", encoding="utf-8", newline="") as csv:
             csv.write("frame,status\n" + "".join(f"{k},{'blank' if k in lost else 'ok'}\n" for k in range(frames)))

@@ -13,7 +13,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from test_twophoton_engine import details, e_folder, grey_with_reason, light, make  # noqa: E402
+from test_twophoton_engine import about, details, e_folder, grey_with_reason, light, make  # noqa: E402
 
 from pyris import rigs  # noqa: E402
 from pyris.engine.config import load_config, on_aux, plays_opto  # noqa: E402
@@ -306,11 +306,11 @@ def test_recording_with_pulses(engine):
         time.sleep(0.02)
     assert not e.links["laser"].state["emission"]
     pulses = 0
-    for path in e_folder(e).glob("*_acq.json"):
+    for path in about(e).glob("*_acq.json"):
         m = json.loads(path.read_text(encoding="utf-8"))
-        rows = list(csv.DictReader(open(e_folder(e) / f"{m['base']}_stim.csv", encoding="utf-8")))
+        rows = list(csv.DictReader(open(about(e) / f"{m['base']}_stim.csv", encoding="utf-8")))
         assert len(rows) == m["opto"]["pulses_in_this_file"] and m["opto"]["wavelength_nm"] == 637
-        assert OptoPlan.load(e_folder(e) / f"{m['base']}_opto.yaml").events == e.opto_plan.events
+        assert OptoPlan.load(about(e) / f"{m['base']}_opto.yaml").events == e.opto_plan.events
         pulses += len(rows)
         movie = BinReader(m["files"]["ch610"])
         level = np.concatenate([movie.frame(i).mean(axis=1) for i in range(movie.total)])  # of every line
@@ -344,7 +344,7 @@ def test_pulses_only_in_a_time_series_and_test_event(engine):
     end = time.time() + 3
     while e.links["laser"].state["emission"] and time.time() < end:
         time.sleep(0.02)
-    assert not e.links["laser"].state["emission"] and not list(e_folder(e).glob("*_stim.csv"))
+    assert not e.links["laser"].state["emission"] and not list(about(e).glob("*_stim.csv"))
 
 
 def test_scan_head_is_calibrated_with_marks_and_then_hits(tmp_path):
@@ -433,7 +433,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
         while (e.last_result is None or e.state != "idle") and time.time() < end:
             app.processEvents()
             time.sleep(0.01)
-        meta = json.loads(next((tmp_path / "data").rglob("*_acq.json")).read_text(encoding="utf-8"))
+        meta = json.loads(next((tmp_path / "records").rglob("*_acq.json")).read_text(encoding="utf-8"))
         assert meta["opto_from"] == "aux" and meta["opto"] is None
     finally:
         w.close()
@@ -514,7 +514,7 @@ def test_the_page(tmp_path, head):
         assert e.last_result["problems"] == []
         m = details(e)
         assert m["opto"]["scan_head"] == head and m["opto"]["only_in_turn_round"] and m["opto"]["pulses"] >= 3
-        rows = list(csv.DictReader(open(e_folder(e) / f"{m['base']}_stim.csv", encoding="utf-8")))
+        rows = list(csv.DictReader(open(about(e) / f"{m['base']}_stim.csv", encoding="utf-8")))
         assert ({r["target"] for r in rows} == {"R1"}) if head else "target" not in rows[0]
         until(lambda: o.try_btn.isEnabled())
         o.try_btn.click()

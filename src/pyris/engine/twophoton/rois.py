@@ -1,4 +1,4 @@
-"""ROIs with a reference image, saved beside the data and loaded again; and their live traces.
+"""ROIs with a reference image, saved with each recording (in records_folder) and loaded again; and their live traces.
 
 <recording>_rois.json and one picture per channel and piezo layer, <recording>_ref_ch525.png (16 bit, the mean of the file;
 negative values are 0). ROIs are in pixels of the full field, so they fit whatever region is imaged later.

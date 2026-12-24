@@ -119,7 +119,7 @@ def test_flip_changes_the_view_and_no_file(window, app, monkeypatch):
     assert w.thumb.flip == w.playback.thumb.flip == (True, False)
     assert all(np.array_equal(a, p.live[0]) for a, p in zip(before, w.panels))
     kept = {}
-    monkeypatch.setattr(e, "save_snapshot", lambda frames, folder: kept.update(frames) or ["a.png"])
+    monkeypatch.setattr(e, "save_snapshot", lambda frames: kept.update(frames) or ["a.png"])
     w._snapshot()
     assert all(np.array_equal(a, kept[p.channel]) for a, p in zip(before, w.panels))
     means = []

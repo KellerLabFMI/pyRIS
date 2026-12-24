@@ -28,6 +28,8 @@ DEFAULTS: dict = {
     "test_stack_id_folder": "data/stackid_test",
     "stack_id_first": 350000,  # where an empty folder starts
     "current_stack_id_file": "data/current_stackid.json",  # for an auxiliary program that records along
+    # Everything about a recording that is not the movie or its .wii / .ini: _acq.json, frame lists, stimulation, ROIs, snapshots (files.py).
+    "records_folder": "data/records",
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",
     "min_free_disk_gb": 20,

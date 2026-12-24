@@ -78,7 +78,7 @@ class Writer(threading.Thread):
                 f.close()
             if part is None:
                 return
-            write_frames_csv([f.path for f in files], lost.numbers, n)
+            write_frames_csv([f.path for f in files], lost.numbers, n, part["records"])
             lost.delete()
             mean = None if total is None else np.clip(total / np.maximum(count, 1)[:, None, None, None], -32768, 32767).astype(np.int16)
             self.tell("part_done", {"index": part["index"], "written": n, "lost": len(lost.numbers), "mean": mean,

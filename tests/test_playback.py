@@ -190,13 +190,13 @@ def test_preview_never_disturbs_the_reader():
 
 def test_each_camera_can_have_its_own_folder(tmp_path):
     from pyris.engine.files import check_disks, recording_folders, recording_names
-    cfg = {"save_folder": str(tmp_path / "main"), "file_prefix": "S1-T", "camera_folders": ["", str(tmp_path / "b")],
+    cfg = {"save_folder": str(tmp_path / "main"), "file_prefix": "S1-T", "camera_folders": ["", str(tmp_path / "b")], "records_folder": str(tmp_path / "records"),
            "cameras": [{"suffix": "ch525"}, {"suffix": "ch610"}]}
     n = recording_names(cfg, 7)
     assert n["wid0"] == tmp_path / "main" / "S1-T7_ch525.wid"
-    assert (n["wid1"], n["wii1"], n["frames1"]) == tuple(
-        tmp_path / "b" / f"S1-T7_ch610{x}" for x in (".wid", ".wii", "_frames.csv"))
-    assert n["json"].parent == tmp_path / "main"
+    assert (n["wid1"], n["wii1"]) == tuple(tmp_path / "b" / f"S1-T7_ch610{x}" for x in (".wid", ".wii"))
+    assert {n[k].parent for k in ("json", "frames0", "frames1", "stim", "opto", "calibration")} == {tmp_path / "records" / "0"}
+    assert recording_names(cfg, 350012)["json"] == tmp_path / "records" / "350" / "S1-T350012_acq.json"
     # both channels of a multiplexed camera 1 go to the folder of camera 1
     n = recording_names(cfg, 8, ["ch525", "ch610"], [1, 1])
     assert n["wid0"].parent == n["wid1"].parent == tmp_path / "b"
@@ -224,6 +224,27 @@ def test_recording_split_over_two_folders_plays_as_one(tmp_path):
     assert len(rec.movies) == 2 and rec.meta["base"] == "S1-T1" and not rec.problems
     (b / "S1-T1_ch610.wid").unlink()
     assert "no movie file found for ch610" in "; ".join(Recording(find_recordings(main)[0]).problems)
+
+
+def test_what_is_known_about_a_recording_is_found_in_its_own_folder(tmp_path):
+    """records_folder. A test number may be there twice: the recording with other movies does not count."""
+    import json
+    save, records = tmp_path / "save", tmp_path / "records"
+    save.mkdir(), (records / "0").mkdir(parents=True)
+    _make(save, n=10, suffixes=("ch525",), blank=(3,))
+    (save / "S1-T1_ch525_frames.csv").replace(records / "0" / "S1-T1_ch525_frames.csv")
+    movie, meta = save / "S1-T1_ch525.wid", records / "0" / "S1-T1_acq.json"
+    blank = Movie(movie, records / "0").blank
+    assert blank.any() and not Movie(movie).blank.any()
+    for files, test, known in ((str(movie), True, True), ("D:/elsewhere/S1-T1_ch525.wid", False, True),  # the movie was moved
+                               ("D:/elsewhere/S1-T1_ch525.wid", True, False)):
+        meta.write_text(json.dumps({"base": "S1-T1", "notes": "mine", "test_stack_id": test, "files": {"ch525": files}}))
+        (entry,) = find_recordings(save, records=records)
+        assert (entry["meta"] == str(meta)) == known and entry["channels"] == {"ch525": str(movie)}
+        for rec in (Recording(entry), Recording.from_file(movie, [save], records)):
+            assert rec.meta.get("notes") == ("mine" if known else None) and (rec.movies[0].blank == blank).all() == known
+    (save / "S1-T1_acq.json").write_text(json.dumps({"base": "S1-T1", "notes": "older"}))  # beside the movie, as before
+    assert Recording(find_recordings(save, records=records)[0]).meta["notes"] == "older"
 
 
 def test_a_recording_faster_than_the_drive_is_told(tmp_path):

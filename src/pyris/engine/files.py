@@ -1,12 +1,19 @@
-"""File names and the disk space check. Stack IDs: stackid.py."""
+"""File names and the disk space check. Stack IDs: stackid.py.
+
+The save folder gets only the movies with their settings (.wid and .wii, .bin and .ini; .h5 if a compressed copy is chosen).
+Everything else about a recording is in records_folder, in subfolders of 1000 stack IDs like the stack IDs themselves, so that it is
+found from the name of the movie. Recordings from before have these files beside the movies; the readers look there first."""
 
 from __future__ import annotations
 
+import datetime
+import json
 import os
 import shutil
 from pathlib import Path
 
 from .config import resolve_path
+from .stackid import PER_FOLDER
 
 
 def camera_folder(cfg: dict, camera: int) -> Path:
@@ -26,14 +33,52 @@ def recording_folders(cfg: dict) -> list[Path]:
     return out
 
 
+def records_folder(cfg: dict) -> Path:
+    return resolve_path(cfg, str(cfg["records_folder"] or "").strip() or "data/records")  # never the folder of the program itself
+
+
+def record_folder(records, base: str) -> Path:
+    """Where in records_folder the files about the recording `base` (S1-T350012) are."""
+    number = base[len(base.rstrip("0123456789")):]
+    return Path(records) / str(int(number) // PER_FOLDER) if number else Path(records)
+
+
+def find_record(records, base: str, movies) -> Path | None:
+    """The _acq.json of a recording with these movie files. Test numbers are not unique: one of another recording does not count."""
+    path = record_folder(records, base) / f"{base}_acq.json"
+    try:
+        meta = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if meta.get("test_stack_id"):
+        def key(p):
+            return os.path.normcase(os.path.splitext(os.path.abspath(p))[0])  # the .h5 copy counts as well
+        if not {key(p) for p in movies} & {key(p) for p in (meta.get("files") or {}).values()}:
+            return None
+    return path
+
+
+def records_of_day(records, day: datetime.date, pattern: str) -> list[Path]:
+    """Files in records_folder that were written on this day, oldest first. Subfolders without a new file since then are not searched."""
+    out = []
+    try:
+        records = Path(records)
+        for folder in (records, *(p for p in records.iterdir() if p.is_dir() and p.name.isdecimal())):
+            if datetime.date.fromtimestamp(folder.stat().st_mtime) >= day:
+                out += [(t, p) for p in folder.glob(pattern) if datetime.date.fromtimestamp(t := p.stat().st_mtime) == day]
+    except OSError:
+        pass
+    return [p for _, p in sorted(out)]
+
+
 def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
                     cameras: list[int] | None = None) -> dict:
     """File names of one recording. suffixes and cameras: one per channel (default: one per camera).
-    Movie, .wii and _frames.csv go to the folder of the channel's camera, everything that belongs to
-    the whole recording (_acq.json, stimulation, calibration) to the save folder."""
+    Movie and .wii go to the folder of the channel's camera, everything else to records_folder."""
     folder = resolve_path(cfg, cfg["save_folder"])
     base = f"{cfg['file_prefix']}{stack_id}"
-    out = {"folder": folder, "base": base}
+    about = record_folder(records_folder(cfg), base)
+    out = {"folder": folder, "records": about, "base": base}
     if suffixes is None:
         suffixes = [cam["suffix"] for cam in cfg["cameras"]]
     if cameras is None:
@@ -43,33 +88,34 @@ def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
         stem = own / f"{base}_{suffix}"
         out[f"wid{i}"] = stem.with_suffix(".wid")
         out[f"wii{i}"] = stem.with_suffix(".wii")
-        out[f"frames{i}"] = own / f"{base}_{suffix}_frames.csv"
-    out["json"] = folder / f"{base}_acq.json"
-    out["stim"] = folder / f"{base}_stim.csv"
-    out["opto"] = folder / f"{base}_opto.yaml"
-    out["calibration"] = folder / f"{base}_galvo_calibration.yaml"
+        out[f"frames{i}"] = about / f"{base}_{suffix}_frames.csv"
+    out["json"] = about / f"{base}_acq.json"
+    out["stim"] = about / f"{base}_stim.csv"
+    out["opto"] = about / f"{base}_opto.yaml"
+    out["calibration"] = about / f"{base}_galvo_calibration.yaml"
     return out
 
 
 def recordings_today(cfg: dict) -> list[dict]:
     """Recordings saved today in the save folder (from their _acq.json), oldest first."""
-    import datetime
-    import json
-
     folder = resolve_path(cfg, cfg["save_folder"])
     today = datetime.date.today()
     out = []
     try:
         files = sorted(folder.glob("*_acq.json"), key=lambda p: p.stat().st_mtime)
     except OSError:
-        return out
-    for p in files:
+        files = []
+    new = records_of_day(records_folder(cfg), today, "*_acq.json")
+    folders = recording_folders(cfg)
+    for p in files + new:
         try:
             if datetime.date.fromtimestamp(p.stat().st_mtime) != today:
                 continue
             m = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
+        if p.parent != folder and not any(Path(f).parent in folders for f in (m.get("files") or {}).values()):
+            continue  # of another setup of this computer
         res = m.get("result") or {}
         chans = res.get("channels") or {}
         probs = res.get("problems") or []

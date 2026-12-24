@@ -27,7 +27,7 @@ def make(tmp_path, rig="rig2-2p", **simulation):
     (folder / "rig.yaml").write_text((rigs.RIG_FOLDER / rig / "rig.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     cfg = load_config(folder / "rig.yaml")
     cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"),
-               lost_frames_folder=str(tmp_path / "lost"), min_free_disk_gb=0)
+               lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0)
     cfg["power_meter"].update(folder=str(tmp_path / "power"), sensor_max_mw=500, settle_s=0.05, readings=2)
     cfg["simulation"].update(simulation)
     cfg["acquisition"].update(roi=[200, 100, 128, 80], duration_s=0.5)
@@ -65,7 +65,13 @@ def light(e):
 
 
 def details(e, k=-1):
-    return json.loads(sorted(e_folder(e).glob("*_acq.json"), key=lambda p: p.stat().st_mtime)[k].read_text(encoding="utf-8"))
+    return json.loads(sorted(about(e).glob("*_acq.json"), key=lambda p: p.stat().st_mtime)[k].read_text(encoding="utf-8"))
+
+
+def about(e):
+    """What is known about the recordings with the test numbers from 1 on."""
+    from pathlib import Path
+    return Path(e.cfg["records_folder"]) / "0"
 
 
 def e_folder(e):
@@ -81,7 +87,7 @@ def test_time_series_in_several_files(engine):
     info = e.start_recording("a note")
     r = e.wait_idle(30)
     assert info["frames"] == 100 and r["problems"] == [] and r["frames"] == 100 and len(r["files"]) == 3
-    metas = sorted((json.loads(p.read_text(encoding="utf-8")) for p in e_folder(e).glob("*_acq.json")), key=lambda m: m["stack_id"])
+    metas = sorted((json.loads(p.read_text(encoding="utf-8")) for p in about(e).glob("*_acq.json")), key=lambda m: m["stack_id"])
     assert [m["frames_per_channel"] for m in metas] == [40, 40, 20]
     assert [m["recording"]["first_frame"] for m in metas] == [0, 40, 80] and metas[0]["notes"] == "a note"
     for m in metas:
@@ -89,7 +95,7 @@ def test_time_series_in_several_files(engine):
             b = BinReader(p)
             assert b.shape == (80, 128) and b.total == m["frames_per_channel"] and not b.left_over
             assert float(read_ini(p.replace(".bin", ".ini"))["pyris.framerate_hz"]) == 200
-        back = load_rois(e_folder(e) / f"{m['base']}_rois.json")
+        back = load_rois(about(e) / f"{m['base']}_rois.json")
         mean = np.mean([BinReader(m["files"]["ch525"]).frame(i) for i in range(m["frames_per_channel"])], axis=0)
         assert back["regions"] == e.regions and back["roi"] == (200, 114, 128, 66)  # without the flyback
         assert np.abs(back["images"]["ch525"][0].astype(float) - np.clip(mean[14:], 0, None)).max() < 1  # the reference
@@ -145,7 +151,7 @@ def stacks_with_layers(e):
     m = details(e)
     assert BinReader(m["files"]["ch610"], 2).n == 20 and m["scan"]["layers"] == 2
     assert read_ini(m["files"]["ch525"].replace(".bin", ".ini"))["piezo.nbrlayers"] == "2"
-    assert len(load_rois(e_folder(e) / f"{m['base']}_rois.json")["images"]["ch525"]) == 2
+    assert len(load_rois(about(e) / f"{m['base']}_rois.json")["images"]["ch525"]) == 2
 
 
 def test_line_offset_in_live_view_and_in_the_files(tmp_path):
@@ -198,7 +204,7 @@ def test_lost_frames_keep_the_others_at_their_time(tmp_path):
         m = details(e)
         b = BinReader(m["files"]["ch525"])
         assert b.total == 100 and not b.frame(10).any() and not b.frame(50).any() and b.frame(12).any()
-        rows = (e_folder(e) / f"{m['base']}_ch525_frames.csv").read_text().splitlines()[1:]
+        rows = (about(e) / f"{m['base']}_ch525_frames.csv").read_text().splitlines()[1:]
         assert [i for i, row in enumerate(rows) if row.endswith("blank")] == [10, 11, 50]
         assert r["lost_in"] == {m["base"]: 3} and not list((tmp_path / "lost").iterdir())  # the temporary file is gone
     finally:
@@ -213,7 +219,8 @@ def test_without_lost_frames_nothing_is_left(engine, tmp_path):
     assert engine.state == "recording"  # it is there while the recording runs
     r = engine.wait_idle(30)
     assert r["lost"] == 0 and r["lost_in"] == {}
-    assert not list((tmp_path / "lost").iterdir()) and not list(e_folder(engine).glob("*_frames.csv"))
+    assert {p.suffix for p in e_folder(engine).iterdir()} == {".bin", ".ini"}  # nothing else at the save path
+    assert not list((tmp_path / "lost").iterdir()) and not list(about(engine).glob("*_frames.csv"))
 
 
 def test_scan_settings_are_a_block_at_the_end_of_the_ini(engine):
@@ -342,7 +349,7 @@ def test_reference_is_found_again_and_the_other_places_with_it(tmp_path):
         assert e.wait_idle(30)["problems"] == []
     finally:
         e.shutdown()
-    path = next((tmp_path / "data").glob("*_rois.json"))
+    path = next((tmp_path / "records" / "0").glob("*_rois.json"))
     (tmp_path / "later").mkdir()
     cfg = make(tmp_path / "later", tissue_at=[21.4, -12.6, 5.3, 2.0])  # the mouse is mounted a little differently
     cfg["acquisition"]["roi"] = None
@@ -505,7 +512,7 @@ def test_window(tmp_path, rig):
         assert (r.x, r.y) == (20, 6)  # from the corner of the image, 14 lines below that of the region
         w.nav.setCurrentRow(0)
         w.rois.set_regions([])
-        w.rois.load(next(e_folder(e).glob("*_rois.json")))
+        w.rois.load(next(about(e).glob("*_rois.json")))
         assert e.regions[0].x == 220 and e.reference["images"]
         w.rois.update_state()
         w.rois.ref_btn.click()
@@ -629,7 +636,7 @@ def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
         ini = read_ini(m["files"]["ch610"].replace(".bin", ".ini"))
         assert float(next(v for k, v in ini.items() if k.endswith("pmt_gain_percent"))) == 60  # its own, not that of PMT 1
         # the file holds PMT 2: its mean is the reference image of PMT 2
-        images = load_rois(e_folder(e) / f"{base}_rois.json")["images"]
+        images = load_rois(about(e) / f"{base}_rois.json")["images"]
         frames = BinReader(m["files"]["ch610"])
         mean = np.mean([frames.frame(i) for i in range(frames.n)], axis=0)[-images["ch610"][0].shape[0]:]
         assert list(images) == ["ch610"] and np.abs(np.clip(mean, 0, None) - images["ch610"][0]).max() <= 1
