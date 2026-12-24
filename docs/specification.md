@@ -886,7 +886,8 @@ enough during the recording, save only these values. The old tracking of eye_mon
   gap between two widefield files (10 ms) may have been missed, and later files of that recording get no stack ID instead of a wrong one.
 - **Names**: `Follower` of the auxiliary recorder. Temporary name `eye_<date>_<time>`; never over an existing file.
 - **Lost images**: jumps of the camera's image number, counted, shown and written.
-- **Pupil** (`tracker.py`, numpy only): the pupil of the last image, or else a search for a bright round spot at several sizes. From its middle
+- **Pupil** (`tracker.py`, numpy only): the pupil of the last image, or else a search for spots that are brighter than their surround on every
+  side, at several sizes (fur can be brighter than the pupil, but goes on in some direction). From its middle
   64 rays go out; the steepest fall of brightness on each is a point of the outline. A circle on which most points agree removes reflections, whiskers
   and the lid; the ellipse through the rest gives the middle, two axes and the diameter (of a circle of the same area). `quality` is the part
   of the outline that was seen. Nothing is guessed: no pupil gives empty values.
@@ -895,6 +896,7 @@ enough during the recording, save only these values. The old tracking of eye_mon
 - **`.eye`**: nine little-endian doubles and the pixels per image, see `eyefile.py`. With `save.images: check` it has one image every
   `check_every_s`, and only the `.csv` has all.
 - **Accuracy so far**, on simulated images only (pupil of 20 to 60 px, blinks, reflections, whiskers): position within about 0.1 px, diameter 0.1 px
-  (standard deviation). Known weak points: lid over half of the pupil, a reflection of 14 px inside it. Real recordings are to be
+  (standard deviation). Known weak points: lid over half of the pupil, a reflection of 14 px inside it. On samples of two real recordings of one mouse (366 x 325 px, 30 images/s; 192 images with an open eye), against the area above
+  the middle between pupil and iris: standard deviation 0.2 px for the position and 0.3 px for the diameter, no pupil missed. More mice are to be
   compared before images are left out (`rigs/rig4-eye/TODO.md`); `pyris-eye` measures recorded files.
 - **Camera** (`imaqdx.py`): NI-IMAQdx through its C library, as eye_monitor used. Not run with a camera. No outputs are set by this program.

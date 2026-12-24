@@ -38,6 +38,25 @@ def test_an_oval_pupil_has_two_axes():
     assert abs(p.long_axis - 48) < 1.5 and abs(p.short_axis - 32) < 1.5
 
 
+def soft(image, times):
+    """Out of focus: the edges become wider with each time."""
+    v = image.astype(float)
+    for _ in range(times):
+        v = (v + sum(np.roll(v, n, axis) for n in (1, -1) for axis in (0, 1))) / 5
+    return v
+
+
+@pytest.mark.parametrize("blur", [1, 50])
+def test_fur_that_is_brighter_than_the_pupil(blur):
+    """As in recordings of a mouse: bright fur at the side, the pupil an ellipse and not quite in focus."""
+    image = soft(spot(165, 137, 78, size=(325, 366), eye=45, pupil=126, ratio=0.8), blur)
+    fur = np.random.default_rng(3).uniform(60, 255, (33, 7)).repeat(10, 0).repeat(10, 1)[:325]
+    image[:, 296:] = fur[:, :70]
+    p = PupilTracker(min_diameter=12, max_diameter=150).find(image.round().astype(np.uint8))
+    assert p.found and abs(p.x - 165) < 0.5 and abs(p.y - 137) < 0.5
+    assert abs(p.diameter - 78 * 0.8 ** 0.5) < 1.5 and abs(p.short_axis / p.long_axis - 0.8) < 0.03
+
+
 def test_no_pupil_is_said_and_not_guessed():
     dark = spot(150, 120, 40, pupil=40)
     black = spot(150, 120, 40, eye=100, pupil=30)

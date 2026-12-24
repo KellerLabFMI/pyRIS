@@ -4,8 +4,8 @@ The pupil is bright: during two-photon imaging the infrared light of the laser c
 there is no bright pupil, and none is reported.
 
 Pupil:
-  1. Start from the last image. Without one, or when that fails, search the image for the spot that is brightest
-     against its surround, at all sizes that are allowed.
+  1. Start from the last image. Without one, or when that fails, search the image for spots that are brighter
+     than their surround on every side, at all sizes that are allowed.
   2. Follow 64 rays from there outwards and take the steepest fall in brightness of each as the edge. No fixed threshold,
      so slow changes of the brightness do not change the diameter.
   3. Rays that end at an eyelid, a whisker or a reflection do not lie on the circle that most of the others agree on. They
@@ -28,6 +28,7 @@ NAN = float("nan")
 RAYS = 64
 STEP = 0.5  # px between two samples on a ray
 NEW_QUALITY = 0.6  # at least, for a pupil that was not in the last image
+SPOTS, MOST_SPOTS = 3, 8  # places where the search looks more closely: of each size, in all
 UNEVEN = 0.2  # median deviation inside the pupil, at most, as part of its contrast
 _ANGLES = np.arange(RAYS) * 2 * np.pi / RAYS
 _COS, _SIN = np.cos(_ANGLES), np.sin(_ANGLES)
@@ -82,7 +83,11 @@ class PupilTracker:
         if self.last is not None:
             out = self._refine(image, self.last.x - x0, self.last.y - y0, self.last.diameter / 2)
         if not out.found:
-            new = [self._refine(image, *start) for start in self._search(image)]
+            new = []
+            for start in self._search(image):  # the clearest one first
+                new.append(self._refine(image, *start))
+                if new[-1].found and new[-1].quality > 0.9:
+                    break
             out = max(new, key=lambda p: p.quality * np.sqrt(p.diameter) if p.found else 0, default=out)
             if out.quality < NEW_QUALITY:  # nothing says yet that it is the pupil
                 out = Pupil(brightness=out.brightness, quality=out.quality)
@@ -95,35 +100,44 @@ class PupilTracker:
 
     # ------------------------------------------------------------------ first guess
     def _search(self, image) -> list[tuple[float, float, float]]:
-        """The best spot of each size: (x, y, radius)."""
+        """Spots that are brighter than what lies around them on every side, as (x, y, radius), up to SPOTS of each size. On
+        every side: fur in bright light can be brighter than the pupil, but it goes on in some direction."""
         b = max(1, int(min(self.min_d / 5, max(image.shape) / 100)))
         h, w = image.shape[0] // b, image.shape[1] // b
         small = image[:h * b, :w * b].reshape(h, b, w, b).mean((1, 3), dtype=np.float32)
-        # a reflection is brighter than the pupil but smaller than the smallest one: cut to what is as large as that
-        area = int(min(np.pi / 4 * (self.min_d / b) ** 2, small.size - 1))
-        small = np.minimum(small, np.partition(small, small.size - 1 - area, axis=None)[small.size - 1 - area])
         found = []
         r = self.min_d / 2 / b
         largest = min(self.max_d / 2 / b, min(h, w) / 2)
-        pad = int(2 * largest) + 2
+        pad = int(2.5 * largest) + 3
         total = np.pad(np.pad(small, pad, mode="edge").cumsum(0, dtype=np.float64).cumsum(1), ((1, 0), (1, 0)))
         while r <= largest * 1.01:
-            inner, ring = max(1, round(0.7 * r)), max(2, round(1.6 * r))
-            a, a_ring = self._box(total, inner, pad, h, w), self._box(total, ring, pad, h, w)
-            n_in, n_out = (2 * inner + 1) ** 2, (2 * ring + 1) ** 2
-            if n_out > n_in:
-                score = a / n_in - (a_ring - a) / (n_out - n_in)
+            inner, side, away = max(1, round(0.6 * r)), max(1, round(0.35 * r)), max(2, round(1.7 * r))
+            around = self._mean(total, side, pad - away, h + 2 * away, w + 2 * away)
+            slant = round(0.71 * away)
+            brightest = np.full((h, w), -np.inf)
+            for dy, dx in ((0, away), (0, -away), (away, 0), (-away, 0), (slant, slant), (slant, -slant), (-slant, slant), (-slant, -slant)):
+                np.maximum(brightest, around[away + dy:away + dy + h, away + dx:away + dx + w], out=brightest)
+            score = self._mean(total, inner, pad, h, w) - brightest
+            for _ in range(SPOTS):
                 k = int(score.argmax())
-                if score.flat[k] > self.min_contrast / 2:
-                    found.append(((k % w + 0.5) * b - 0.5, (k // w + 0.5) * b - 0.5, r * b))
+                if not score.flat[k] > self.min_contrast / 2:
+                    break
+                j, i = k // w, k % w
+                found.append((float(score.flat[k]), (i + 0.5) * b - 0.5, (j + 0.5) * b - 0.5, r * b))
+                clear = max(1, round(r))
+                score[max(0, j - clear):j + clear + 1, max(0, i - clear):i + clear + 1] = -np.inf
             r *= 1.25
-        return found
+        out = []
+        for _, x, y, r in sorted(found, reverse=True):  # the same spot at about the same size only once
+            if all(np.hypot(x - x1, y - y1) > 0.3 * r1 or not 0.7 < r / r1 < 1.4 for x1, y1, r1 in out):
+                out.append((x, y, r))
+        return out[:MOST_SPOTS]
 
     @staticmethod
-    def _box(total, n, pad, h, w):
-        """Sum over the square with 2 n + 1 pixels on each side, around every pixel."""
-        a, b = pad - n, pad + n + 1
-        return total[b:b + h, b:b + w] - total[a:a + h, b:b + w] - total[b:b + h, a:a + w] + total[a:a + h, a:a + w]
+    def _mean(total, n, start, h, w):
+        """Mean of the square with 2 n + 1 pixels on each side, around each of h x w pixels from start on (in the padded image)."""
+        a, b = start - n, start + n + 1
+        return (total[b:b + h, b:b + w] - total[a:a + h, b:b + w] - total[b:b + h, a:a + w] + total[a:a + h, a:a + w]) / (2 * n + 1) ** 2
 
     # ------------------------------------------------------------------ the edge
     def _refine(self, image, x, y, r) -> Pupil:
@@ -157,17 +171,20 @@ class PupilTracker:
         if contrast < self.min_contrast or np.median(np.abs(spots - bright)) > UNEVEN * contrast:  # or it is fur
             return Pupil(brightness=bright)
         v = np.clip(v, dark - 0.2 * contrast, bright + 0.1 * contrast)  # reflections make no edge of their own
-        n = max(2, int(round(min(4.0, max(1.5, 0.25 * r)) / STEP)))  # samples on each side of the edge
         total = np.vstack([np.zeros(RAYS), v.cumsum(0)])
-        k = np.arange(n, len(d) - n + 1)
-        if len(k) < 3:
-            return Pupil(brightness=bright)
-        fall = (2 * total[k] - total[k - n] - total[k + n]) / n
-        fall[~(inside[k - n] & inside[np.minimum(k + n, len(d) - 1)])] = -np.inf
-        top = np.clip(fall.argmax(0), 1, len(k) - 2)
-        ray = np.arange(RAYS)
-        a, m, c = fall[top - 1, ray], fall[top, ray], fall[top + 1, ray]
-        good = np.isfinite(a) & np.isfinite(c) & (m > 0.45 * contrast)
+        for width in (min(4.0, max(1.5, 0.25 * r)), min(10.0, 0.4 * r)):  # px on each side of the edge; wide: out of focus
+            n = max(2, int(round(width / STEP)))
+            k = np.arange(n, len(d) - n + 1)
+            if len(k) < 3:
+                return Pupil(brightness=bright)
+            fall = (2 * total[k] - total[k - n] - total[k + n]) / n
+            fall[~(inside[k - n] & inside[np.minimum(k + n, len(d) - 1)])] = -np.inf
+            top = np.clip(fall.argmax(0), 1, len(k) - 2)
+            ray = np.arange(RAYS)
+            a, m, c = fall[top - 1, ray], fall[top, ray], fall[top + 1, ray]
+            good = np.isfinite(a) & np.isfinite(c) & (m > 0.45 * contrast)
+            if good.sum() > 0.6 * RAYS:
+                break
         a, m, c = (np.where(good, q, 0.0) for q in (a, m, c))
         bend = a - 2 * m + c
         shift = np.where(bend < 0, 0.5 * (a - c) / np.where(bend < 0, bend, -1.0), 0.0)
