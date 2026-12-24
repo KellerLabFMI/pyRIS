@@ -121,7 +121,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
 Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is
 enough, started by the start trigger of the recording; then the times are exact to a sample of that board.
 
-- [ ] Opto: stays on the auxiliary computer (`Dev2/ao0`, second output `Dev2/ao1`). Better on the scanner's board only if single pulses have to begin at a known
+- [ ] Opto: stays on the auxiliary computer (`Dev2/ao0`, second output `Dev2/ao1`; the settings
+      file of 2024 still says `Dev1/ao3`: confirm). Better on the scanner's board only if single pulses have to begin at a known
       line of a frame (`hardware.opto_from: imaging`, see above). pyRIS knows one opto line per computer: is the second one used?
 - [ ] ECT: the settings file only names a recorded channel (`ECTstim`), no output. The lab book says that the air puff line was used for it. **Placeholder**:
       give it a line of its own on the auxiliary computer

@@ -66,7 +66,8 @@ enough, started by the start trigger of the recording; then the times are exact 
 - [ ] ECT: `Dev1/port0/line7` of the **auxiliary computer** (`ECT_trig.DOout` in GK_RIG01_2CX.ini). Recommended place: there, with the start trigger. Confirm
       the line, and that high fires the shock
 - [ ] ECT: no line for the EEG relay is named here. **Placeholder**: does this setup have a relay, and on which line?
-- [ ] TMS: `Dev1/port0/line0` of the auxiliary computer. This is only the default of `TMS_stim.vi`, not in a settings file: confirm it. The auxiliary computer
+- [ ] TMS: `Dev1/port0/line0` of the auxiliary computer. This is only the default of `TMS_stim.vi`, not in a settings file. The newer
+      rTMS programs (`rTMS_stim.vi`, `rTMS_sweep.vi`, `aiTBS.vi`) use `Dev1/ao3`, without saying on which setup. Confirm which line it is here. The auxiliary computer
       is enough, unless the pulses have to fall between frames: then a free line of the imaging board (port0 from line6 on), chosen on the Stim page
 - [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
       computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line
