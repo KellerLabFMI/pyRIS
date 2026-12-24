@@ -7,7 +7,8 @@ belongs to another command, or it changes only what is on the screen. {0}, {1}: 
 from __future__ import annotations
 
 OWNERS = {"finder": "Reference", "psf": "PSF", "psf.log": "PSF", "tour": "Several locations", "sample_power": "Laser power",
-          "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Playback"}
+          "power.log": "Laser power", "head": "Opto scan head", "map": "Stage", "mouse": "Mouse", "job": "Stage", "playback": "Playback",
+          "manipulator": "Micromanipulator"}
 
 WORDS = {
     "start_live": "Acquisition: live view",
@@ -106,6 +107,18 @@ WORDS = {
     "mouse.close": None,
     "job.cancel": None,  # also asked for when nothing is running
     "map.save": None,
+    "manipulator.connect": "Micromanipulator: connecting",
+    "manipulator.take": "Micromanipulator: pyRIS has control",
+    "manipulator.leave": "Micromanipulator: left to the hand control",
+    "manipulator.step": "Micromanipulator: {axis} by {um:g} µm",
+    "manipulator.step_in": "Micromanipulator: {um:g} µm deeper",
+    "manipulator.move_in": "Micromanipulator: {um:g} µm inwards at {speed:g} µm/s",
+    "manipulator.set_surface": None,
+    "manipulator.go_to_depth": "Micromanipulator: to a depth of {um:g} µm at {speed:g} µm/s",
+    "manipulator.take_out": "Micromanipulator: out of the brain at {speed:g} µm/s",
+    "manipulator.set_axis": "Micromanipulator: goes in with {axis}",
+    "manipulator.stop": None,
+    "manipulator.close": None,
     "playback.open": "Playback: opening a recording",
     "playback.close_recording": None,
     "playback.show_dff": "Playback: ΔF/F {on:on|off}",

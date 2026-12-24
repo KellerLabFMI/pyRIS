@@ -1,0 +1,7 @@
+# Micromanipulator for patch pipettes and electrodes, as in the lab's protocol for whole-cell recordings (Jordan 2021,
+# https://doi.org/10.1016/j.xpro.2021.100347). Its control box cannot say what it is, so a rig file has to name it.
+name: Luigs & Neumann Mini 25 with SM-5
+kind: manipulator
+driver: sm5
+automatic: false
+settings: {}

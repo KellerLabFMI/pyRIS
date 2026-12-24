@@ -18,6 +18,25 @@ one of the repository is for rig 2, and is where the signals of this file come f
 - [ ] Light: which laser or LED, and its input for pulses (`pulse_outputs`)
 - [ ] `current_stack_id_file` in the lab's private settings: the same path as for rig4-2p and rig4-aux
 
+- [ ] The old patch clamp program of rig 2 had: command at Dev2/ao0, amplifier at Dev1/ai0 to ai2, start of the auxiliary recorder at Dev1/port0/line5 to
+      line7, opto trigger at line8, air puff or mismatch trigger at line3 and line4 (LabVIEW settings of rig 2). Only a hint for the wiring here
+
+**Hardware of the lab's protocol for whole-cell recordings** ([Jordan 2021](https://doi.org/10.1016/j.xpro.2021.100347)). Is it the same on rig 4?
+
+- [ ] Amplifier MultiClamp 700B with headstage CV-7B
+- [ ] Micromanipulator Luigs & Neumann Mini 25, four axes, control box SM-5 with its hand control
+- [ ] The Micro1401 with Spike2 is replaced by the NI board: it has no driver here
+
+<a id="micromanipulator"></a>**Micromanipulator**
+
+- [ ] Serial port of the SM-5 (`manipulator.com_port`); 38400 baud
+- [ ] Number of each axis in the control box (`manipulator.axes.<axis>.unit`), and in which direction the count of z and of the approach axis goes on the way
+      into the brain (`deeper`: 1 up, -1 down). Without a pipette
+- [ ] Does the hand control work while the PC is connected ("Connection to PC is established" in the display)? And after *Leave to the hand*?
+- [ ] Stop during a way; the serial cable pulled out during a way; the program ended in the Task Manager during a way: it stands still within one small step
+- [ ] A step of 2 µm and a way of 500 µm at 30 µm/s: size and time. The slow speed that is set at the box is the upper limit
+- [ ] Limits: 1000 µm deep, 50 µm/s inwards, 200 µm/s otherwise are a guess (`manipulator`)
+
 **To check with the real board, first with a model cell in place of the mouse**
 
 - [ ] The internal channel that reads the command back exists (`_ao0_vs_aognd`), and shows the seal test without a shift between the channels

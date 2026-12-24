@@ -910,6 +910,42 @@ def ephys(shots: Path) -> None:
         w.deleteLater()
 
 
+def manipulator(shots: Path) -> None:
+    """The panel of the micromanipulator: left to the hand control, on the way to a depth, and in the brain."""
+    from pyris.engine.config import load_config
+    from pyris.engine.manipulator import Manipulator
+    from pyris.gui.manipulator_panel import ManipulatorPanel
+    made = []
+    box = QtWidgets.QWidget()
+    lay = QtWidgets.QHBoxLayout(box)
+    try:
+        for state in ("by hand", "on the way", "in the brain"):
+            cfg = load_config(ROOT / "rigs" / "xdaq-lfp" / "rig.yaml")
+            cfg["_simulate"] = True
+            m = Manipulator(cfg)
+            made.append(m)
+            m.wait_ready()
+            lay.addWidget(ManipulatorPanel(m, print))
+            if state != "by hand":
+                m.take()
+                m.set_surface()
+                m.go_to_depth(40, 50)
+                until(lambda: not m.busy, "the depth")
+        made[1].go_to_depth(350, 30)
+        until(lambda: made[1].depth > 60, "the way")
+        box.show()
+        pump(0.3)
+        for p in box.findChildren(ManipulatorPanel):
+            p.update_state()
+        pump(0.1)
+        box.grab().save(str(shots / "manipulator.png"))
+    finally:
+        for m in made:
+            m.close()
+        box.close()
+        box.deleteLater()
+
+
 def ephys_electrodes(shots: Path) -> None:
     """rig2-eeg: the electrodes during a recording, with their impedances."""
     from pyris.engine.config import load_config
@@ -1058,7 +1094,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, ephys, ephys_electrodes, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
+WINDOWS = {f.__name__: f for f in (auxrec, ephys, ephys_electrodes, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
                                    twophoton_scan_head, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 

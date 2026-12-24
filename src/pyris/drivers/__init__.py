@@ -10,6 +10,7 @@
   drivers/ball/, analog_out/  of the VR controller: classes of engine.vrcontrol.device
   drivers/patch/, electrodes/, lines/
                     of the ePhys page: classes of engine.ephys.device
+  drivers/manipulator/  micromanipulators for pipettes and electrodes: classes of engine.manipulator.ManipulatorDevice
 
 A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed.
 Only the files of the drivers that a setup needs are loaded, and each loads its maker's package when it opens a device.
@@ -21,6 +22,7 @@ the device itself (sensor, line time, highest power). A rig file says under `har
   <device>      this one, by the name of its file in devices/
   <driver>      this driver, with the settings of the rig file
   simulated     no hardware
+  none          this setup has no such device. Only for the kinds in OPTIONAL
 
 `hardware.usual_camera` names the camera that a setup with `camera: auto` normally has: it is tried first, and its
 sensor is the one that is simulated and planned with until a camera has answered.
@@ -43,10 +45,12 @@ from ..engine.config import REPO_ROOT
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
-         "analog_in", "ball", "analog_out", "patch", "electrodes", "lines")
+         "analog_in", "ball", "analog_out", "patch", "electrodes", "lines", "manipulator")
+OPTIONAL = ("manipulator",)
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"
+NONE = "none"
 
 
 @dataclass(frozen=True)
@@ -63,7 +67,7 @@ class Device:
 
 def kinds(cfg: dict) -> tuple:
     """The kinds of devices that this setup has."""
-    return tuple(k for k in KINDS if k in cfg["hardware"])
+    return tuple(k for k in KINDS if cfg["hardware"].get(k, NONE) != NONE)
 
 
 @lru_cache
@@ -103,7 +107,7 @@ def _read(folder: Path) -> dict:
 
 def choices(kind: str) -> list[tuple[str, str]]:
     """(value, words) for the settings."""
-    out = [(AUTO, "Found automatically"), (SIMULATED, "Simulated")]
+    out = [(NONE, "None") if kind in OPTIONAL else (AUTO, "Found automatically"), (SIMULATED, "Simulated")]
     out += [(d.id, d.name) for d in devices(kind).values()]
     return out + [(n, f"{n} (driver only)") for n in drivers(kind) if n != SIMULATED]
 

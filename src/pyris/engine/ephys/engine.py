@@ -42,6 +42,7 @@ from ..auxrec.follower import Follower
 from ..config import check_save_folder, resolve_path, rig_name, save_session
 from ..files import record_folder, records_folder
 from ..journal import commands
+from ..manipulator import Manipulator, has_one
 from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
 from .core import run
@@ -111,6 +112,7 @@ class EphysEngine(StartsUp):
         self._finisher.start()
         self.follower = Follower(self._ask_leader)
         self._halt = threading.Event()
+        self.manipulator = Manipulator(cfg, self._msg) if has_one(cfg) else None
         self._pipe = self._core = self._memory = None
         self._start_core()
 
@@ -260,7 +262,7 @@ class EphysEngine(StartsUp):
     def _on_started(self, content):
         number, about = content
         f = self._files[number] = {**about, "settings": copy.deepcopy({k: v for k, v in self.cfg.items() if not k.startswith("_")}), "look": None,
-                                   "number": None, "why": ""}
+                                   "number": None, "why": "", "tip": self.manipulator.where() if self.manipulator else None}
         if self.cfg["started_by"] == "here":
             told, self._next = self._next, None
             f["number"] = told["stack_id"] if told else None
@@ -276,6 +278,8 @@ class EphysEngine(StartsUp):
     def _on_ended(self, content):
         number, about = content
         f = {**self._files.pop(number), **about, "protocols": list(self._protocols), "rate": self.rate}
+        if self.manipulator:
+            f["tip"] = {"at_start": f["tip"], "at_end": self.manipulator.where()}
         if f["look"] is not None:
             f["look"].fell.set()
         if not self._files:
@@ -657,7 +661,14 @@ class EphysEngine(StartsUp):
 
     # ------------------------------------------------------------------ start and end of the program
     def _startup_steps(self) -> list:
-        return [("Board", self._start_board)]
+        return [("Board", self._start_board), *([("Micromanipulator", self._start_manipulator)] if self.manipulator else [])]
+
+    def _start_manipulator(self, item) -> str:
+        m = self.manipulator
+        self._await(lambda: not m.starting, self.READY_S, m.NO_ANSWER)
+        if m.error:
+            raise RuntimeError(f"Not connected: {m.error}")
+        return f"{m.label}: connected, left to the hand control"
 
     def _start_board(self, item) -> str:
         self._await(lambda: not self.starting, self.READY_S, "The board does not answer.")
@@ -671,11 +682,18 @@ class EphysEngine(StartsUp):
         if not self._ending:
             self._ending = True
             self._end_startup()
-            c.work(("Outputs and recording", self._end_recording), ("Files", self._end_files), ("Board", self._end_board))
+            c.work(*([("Micromanipulator", self._end_manipulator)] if self.manipulator else []),
+                   ("Outputs and recording", self._end_recording), ("Files", self._end_files), ("Board", self._end_board))
             for item in c.failed:
                 self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
             self._drop_memory()
         return c
+
+    def _end_manipulator(self, item) -> str:
+        done = self.manipulator.close()
+        if not done:
+            raise NotUsed("Not connected")
+        return done
 
     def _end_recording(self, item) -> str:
         recording, listening = self.state == "recording", self.listening
@@ -792,6 +810,7 @@ class EphysEngine(StartsUp):
                  "start_trigger_at_sample": f["rise"] - f["first"],
                  "start_trigger_low_at_sample": None if f["fall"] is None else f["fall"] - f["first"],
                  "problems": problems, "protocols": protocols, "board": {"name": self.label, **self.about}, "impedances": self.impedances,
+                 "manipulator": f["tip"],
                  "settings": {k: s[k] for k in ("started_by", "patch", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "command",
                                                 "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "session_info") if k in s}}
         try:

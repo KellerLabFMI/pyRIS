@@ -17,6 +17,7 @@ from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN
 from ...engine.config import START_OUT
 from ...engine.ephys.settings import check, kind
+from ...engine.manipulator import INWARD, NAMES
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen
@@ -47,6 +48,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
         *(_patch_sections() if kind(cfg) == "patch" else _electrode_sections(cfg)),
+        _manipulator_section(),
         *([("Pulse outputs", ("pulse_outputs",), RESTART, [
             F(("pulse_outputs", k, key), words, tip=tip) for k in range(len(cfg["pulse_outputs"])) for key, words, tip in (
                 ("name", "Name", "Of the output in the rules of the closed loop"), ("counter", "Counter of the board", "For example ctr0"),
@@ -74,6 +76,25 @@ def _patch_sections() -> list[tuple]:
             F(("command", "limit_pa"), "Highest current (plus and minus)", "float", lo=0, hi=1e5, decimals=0, suffix=" pA", tip="More is refused"),
             F(("command", "limit_mv"), "Highest potential (plus and minus)", "float", lo=0, hi=1000, decimals=0, suffix=" mV", tip="More is refused")]),
     ]
+
+
+def _manipulator_section() -> tuple:
+    def limit(key, words, suffix, tip=""):
+        return F(("manipulator", key), words, "float", lo=1, hi=20000, decimals=0, suffix=suffix, tip=tip)
+    units = [(None, "Not used"), *((n, str(n)) for n in range(1, 10))]
+    ways = [(None, "Not known"), (1, "Up"), (-1, "Down")]
+    return ("Micromanipulator", ("hardware", "manipulator"), RESTART, [
+        F(("hardware", "manipulator"), "Micromanipulator", "choice", choices("manipulator")),
+        F(("manipulator", "com_port"), "COM port", tip="Of the control box, for example COM3"),
+        *(F(("manipulator", "axes", a, "unit"), f"Number of {words} in the control box", "choice", units) for a, words in NAMES.items()),
+        *(F(("manipulator", "axes", a, "deeper"), f"The count of {NAMES[a]} goes, on the way into the brain", "choice", ways,
+            tip="Try it without a pipette. Until it is known, only single steps are possible") for a in INWARD),
+        F(("manipulator", "goes_in_with"), "Into the brain goes", "choice", [(a, NAMES[a]) for a in INWARD]),
+        limit("fastest_in_um_s", "Fastest inwards", " µm/s", "More is refused"),
+        limit("fastest_um_s", "Fastest otherwise", " µm/s", "More is refused"),
+        limit("deepest_um", "Deepest below the surface of the brain", " µm", "More is refused"),
+        limit("longest_um", "Longest way while no surface is set", " µm", "More is refused"),
+        limit("out_um", "Take out ends above the brain at", " µm")])
 
 
 def _electrode_sections(cfg: dict) -> list[tuple]:

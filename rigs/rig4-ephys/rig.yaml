@@ -10,6 +10,7 @@ rig:
 
 hardware:
   patch: ni
+  manipulator: mini-25-sm5
 
 # current_stack_id_file, stack_id_folder: paths in the lab's network, so they are in the lab's private settings, not here.
 
@@ -17,6 +18,10 @@ patch:
   device: ""  # not known yet. Not the board of rig4-aux: a board has only one clock for its inputs
   sample_rate_hz: 20000  # as the LabVIEW program
   terminal: DIFF
+
+manipulator:
+  com_port: ""  # not known yet, nor which number each axis has in the control box and which way it counts
+  goes_in_with: approach
 
 # null: the amplifier is not known yet
 channels:

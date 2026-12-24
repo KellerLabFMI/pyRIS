@@ -13,6 +13,9 @@ package pyxdaq against an imitation of the device. **It only records so far.** S
 - [ ] Digital input for "pyRIS start trigger in" (`trigger.channel`): voltage that it takes
 - [ ] `current_stack_id_file` in the lab's private settings: the same path as for the other programs of the rig
 
+- [ ] The micromanipulator of the electrodes: is it a Luigs & Neumann with SM-5, as in the lab's protocol for patch clamp? Then as in
+      [rig4-ephys](../rig4-ephys/TODO.md#micromanipulator)
+
 **To check with the real device, first without a mouse**
 
 - [ ] `uv sync --extra xdaq` on that PC, and `xdaq-diagnosis` of the maker finds the device and the headstage

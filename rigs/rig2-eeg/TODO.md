@@ -9,12 +9,14 @@ Known, from pictures of Open Ephys 0.6.7 and HACER-MAN and from the LabVIEW sett
   offset filter 0.58 Hz, analog inputs on, accelerometer off
 - The sync pulse is high for 0.5 to 1 s and low for 0.5 to 1 s, each time by chance: measured in the channel EEGsync of one recording
 
+- HACER-MAN started Open Ephys when the widefield program told it so inside LabVIEW, not by a signal on a wire (as far as the program can be read). **pyRIS
+  needs a cable** with "pyRIS start trigger out" of the imaging computer
+
 **To find out**
 
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
-- [ ] Which line has the start trigger. The LabVIEW settings have `eeg.trigger` (Dev1/port0/line10) and `eeg.trigger_line` (Dev2/port0/line1); the
-      second one is entered as the input. A digital input of the board itself would be better, because it is read on the clock of the samples: then
-      `trigger.channel: TTL1`
+- [ ] The cable for the start trigger: best to the first digital input of the board (then `trigger.channel: TTL1`), because it is read there on the clock of
+      the samples. Entered now is the line `eeg.trigger_line` of the LabVIEW settings (Dev2/port0/line1); they also have `eeg.trigger` (Dev1/port0/line10)
 - [ ] Nothing else uses Dev2/port0/line0 and line1 while pyRIS runs (HACER-MAN is closed)
 - [ ] `current_stack_id_file` in the lab's private settings: the same path as for the other programs of rig 2
 

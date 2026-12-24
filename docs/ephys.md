@@ -7,8 +7,8 @@ it has only run with simulated devices, never with a real board.
     uv run pyris --rig rig2-eeg --simulate     # EEG with the acquisition board of Open Ephys
     uv run pyris --rig xdaq-lfp --simulate     # electrodes with an XDAQ
 
-**On this page:** [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Recording](#recording) · [Events](#events) ·
-[Spike sorting](#spike-sorting) · [Closed loop](#closed-loop) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
+**On this page:** [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Micromanipulator](#micromanipulator) · [Recording](#recording) ·
+[Events](#events) · [Spike sorting](#spike-sorting) · [Closed loop](#closed-loop) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
 
 ## Patch clamp
 
@@ -51,6 +51,25 @@ Inputs, as they are entered on the page *Channels*:
 | `1-7` | electrode 7 of the headstage at HDMI port 1 of the XDAQ |
 | `1-7dc` | the same, unfiltered, only with a headstage for stimulation |
 | `ADC1` | analog input 1 of the board |
+
+## Micromanipulator
+
+It holds the pipette or the electrodes. Known so far: the Mini 25 of Luigs & Neumann with the control box SM-5, as in the lab's
+[protocol for whole-cell recordings](https://doi.org/10.1016/j.xpro.2021.100347). It has only been tried with an imitated control box. Its panel comes to
+the page *Stim* with the electrical stimulation (issue #116).
+
+- **The hand control has it** until *Take control* is pressed, and again after *Leave to the hand*. Before that pyRIS moves nothing.
+- **Surface is here:** press it when the tip touches the brain. From then on the panel shows the depth, *Go to depth* counts from there, and nothing
+  moves sideways while the tip is inside. The surface is forgotten when the tip is out, because the next pipette has another length.
+- **One step:** each press of an arrow is one step; further presses are added. Steps, *Go* and *Take out* use the slow speed of the control box, at most the
+  speed that is entered.
+- **Stop** comes before everything else. A way also ends when the hand control is used meanwhile, when an axis does not arrive, and when the
+  cable or the program fails: it is gone in small steps, each at most a tenth of a second long.
+- **Limits** (Settings, *Micromanipulator*): how fast, how deep, how far. More is refused.
+- **In the files:** `S1-T350012_ephys.json` has the position and the depth at the start and at the end of the recording.
+
+To enter in the settings: the COM port, the number of each axis in the control box, and in which direction its count goes on the way into the
+brain. Try the directions without a pipette.
 
 ## Recording
 

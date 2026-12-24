@@ -16,6 +16,7 @@ from pyris.engine.engine import Engine
 from pyris.engine.ephys.device import ElectrodeBoard, LineBoard, PatchBoard
 from pyris.engine.vrcontrol.device import Ball, Outputs
 from pyris.engine.laser import Laser
+from pyris.engine.manipulator import ManipulatorDevice
 from pyris.engine.twophoton import devices as twophoton
 from pyris.engine.waveforms import OutputLines
 
@@ -55,7 +56,8 @@ def test_every_driver_and_device_file_can_be_used():
     for kind, base in (("camera", Camera), ("laser", Laser), ("scanner", twophoton.Scanner), ("digitizer", twophoton.Digitizer),
                        ("detector", twophoton.Detector), ("imaging_laser", twophoton.ImagingLaser),
                        ("power", twophoton.Power), ("stage", twophoton.Stage), ("analog_in", AnalogIn), ("ball", Ball),
-                       ("analog_out", Outputs), ("patch", PatchBoard), ("electrodes", ElectrodeBoard), ("lines", LineBoard)):
+                       ("analog_out", Outputs), ("patch", PatchBoard), ("electrodes", ElectrodeBoard), ("lines", LineBoard),
+                       ("manipulator", ManipulatorDevice)):
         assert all(issubclass(drivers.load(kind, n), base) for n in drivers.drivers(kind))
     for kind in drivers.KINDS:
         assert drivers.load(kind, "simulated").simulated

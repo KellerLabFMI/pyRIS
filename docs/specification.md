@@ -1153,3 +1153,23 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
   so its lengths go in steps of 5 ms. That does not matter, because both recorders see the same line.
 - **Impedances:** listening stops, because the headstage needs other filters for them.
 - Not run with real boards: `rigs/rig2-eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
+
+### Micromanipulator
+
+Shreyas, 2026-12-24: for DBS and patch clamp, controlled like the stage of the two-photon microscopes, in a panel of its own on the page Stim. The model is
+the one of the lab's protocol (Jordan 2021): Luigs & Neumann Mini 25, SM-5.
+
+- **Two senders:** the hand control has its own way into the control box, and every message of the serial line has a checksum. So the two cannot garble each
+  other, as they can on the shared line of the MCM5000. They can still move it at the same time: a movement that pyRIS did not order during a
+  way ends the way and leaves it to the hand control. Whether the hand control works while the PC is connected is not known (to-do lists), so the
+  connection is given back with *Leave to the hand*.
+- **Small steps** (`engine/manipulator.py`): the box has no command that ends by itself when the PC falls silent. A way is therefore ordered in steps of
+  at most 0.1 s (at least 1 µm), the next one after the last one has arrived. Every order names a place, never a distance, so repeating a message moves
+  nothing twice.
+- **Nothing is set in the box.** It keeps its settings for good, and the hand control uses them too. The speed is made by the time between the
+  steps; the box's slow speed is the most that can be reached.
+- **A new zero** that somebody gives a counter would shift all depths. The box has two counters for each axis; when their difference changes, the
+  surface is forgotten.
+- **Driver** (`drivers/manipulator/sm5.py`): from the maker's description of the interface V1.8. The messages are compared in a test with those that
+  LandNSM5 (Michael Graupner) and holypipette (Romain Brette) send to real boxes.
+- Not run with a real box.

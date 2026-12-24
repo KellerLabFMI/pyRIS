@@ -31,6 +31,7 @@
 | Photometrics camera | `uv sync --extra photometrics` | PVCAM runtime |
 | two-photon | `uv sync --extra twophoton` (adds nifpga) | |
 | Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
+| Micromanipulator with the SM-5 | `uv sync` | its control box at a serial port |
 | XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 

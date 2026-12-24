@@ -6,6 +6,7 @@ import copy
 import math
 import re
 
+from .. import manipulator
 from ..auxrec.settings import LONGEST_S
 
 EPHYS: dict = {
@@ -21,7 +22,8 @@ EPHYS: dict = {
     "stack_id_first": 350000,
     "current_stack_id_file": "",  # read with started_by: trigger, written with started_by: here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
-    "hardware": {"patch": "simulated"},  # ni | simulated
+    "hardware": {"patch": "simulated",  # ni | simulated
+                 "manipulator": "none"},  # of the pipette or the electrodes: none | simulated | mini-25-sm5
     "file_ending": "patch",  # S1-T350012_patch.dat
     "patch": {
         "device": "Dev1",
@@ -100,6 +102,7 @@ EPHYS: dict = {
              "probability": 1.0, "wait_s": 1.0, "most": 0, "gate": "", "gate_above": 0.0, "recording_only": True},
         ],
     },
+    "manipulator": manipulator.MANIPULATOR,
     "session_info": {},
     "display": {"page_names": False, "seconds": 5.0, "windows": []},
     "simulation": {"first_s": 3.0, "high_s": 20.0, "period_s": 30.0, "speed": 1.0, "seed": 1},
@@ -116,13 +119,14 @@ def _electrode_channels(headstage: str, count: int) -> list[dict]:
 
 ANALOG_INPUTS = [{"name": f"ADC{k}", "input": f"ADC{k}", "units": UNITS["adc"]} for k in range(1, 9)]
 SAME = ("save_folder", "file_prefix", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
-        "stack_id_first", "current_stack_id_file", "rig", "recorder", "session_info", "simulation")
+        "stack_id_first", "current_stack_id_file", "rig", "recorder", "manipulator", "session_info", "simulation")
 
 ELECTRODES: dict = {
     **{k: copy.deepcopy(EPHYS[k]) for k in SAME},
     "display": {**EPHYS["display"], "windows": [], "spacing_uv": 400.0, "spectrum_hz": 100.0},
     "hardware": {"electrodes": "simulated",  # openephys | xdaq | simulated
-                 "lines": "simulated"},  # ni | simulated; only opened if one of the lines below is entered
+                 "lines": "simulated",  # ni | simulated; only opened if one of the lines below is entered
+                 "manipulator": "none"},
     "file_ending": "LFP",  # S1-T350012_LFP.dat
     "electrodes": {
         "sample_rate_hz": 30000.0,
@@ -263,6 +267,7 @@ def check(cfg: dict) -> None:
     number(p["sample_rate_hz"], "The sampling rate in Hz", 100, 500000)
     number(p["block_ms"], "The time of a block in ms", 0.5, 1000)
     (_check_command if cell else _check_electrodes)(cfg, names)
+    manipulator.check(cfg)
     outputs = _names(cfg["pulse_outputs"], "A pulse output")
     if COMMAND in outputs:
         raise ValueError(f"A pulse output cannot be called {COMMAND}.")
