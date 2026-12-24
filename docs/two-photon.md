@@ -54,9 +54,8 @@ region is drawn on the image, and a thumbnail shows it in the full field. Fewer 
 |---|---|---|
 | Resonant x, galvo y | 750 x 400 pixels at 60 Hz | rig2-2p and rig4-2p |
 | Two galvos | 750 x 400 pixels at about 1.5 Hz with 2 µs for a pixel; smaller fields are faster, in x too | for new setups. Simulated and tested against a stand-in for the NI board, never run on hardware |
-| Two resonant mirrors | | not possible yet, see below |
 
-rig2-2p and rig4-2p have no other mirrors, so the other types are grey there (Settings, *Scanner*). `scan.mirror_types` in their `rig.yaml` says it.
+rig2-2p and rig4-2p have no other mirrors, so two galvos are grey there (Settings, *Scanner*). `scan.mirror_types` in their `rig.yaml` says it.
 
 **A new setup with two galvos:** in the start window choose *Two galvos on an NI board* as scanner and *Analog inputs of the galvos' NI board* as
 digitizer. One NI board moves both mirrors and reads the PMTs, so it needs two analog outputs (a third one for a piezo) and one fast analog input
@@ -70,17 +69,6 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
 - **Monitor flicker** is not possible: its clock is the resonant mirror, and a galvo turns too rarely. The monitor can still be dark.
 - **Files** are the same `.bin` and `.ini`. The `.ini` has in addition `pyris.scan.mirrors`, `pixel_us`, `turn_us` and `mirror_lag_us`; a file without
   `pyris.scan.mirrors` is from a resonant and a galvo mirror.
-
-**What two resonant mirrors need.** They draw a Lissajous figure: there are no lines, and a pixel is hit at irregular times. So these have to be
-decided or made first:
-
-1. *The mirrors:* their two frequencies, and whether the ratio is fixed by their electronics. It decides how long it takes until every pixel was hit, which is
-   the frame rate.
-2. *A digitizer program* that records the samples without a pause, together with the pulses of both mirrors on the same clock. The FPGA programs of the lab wait for
-   one line trigger.
-3. *Another raw file:* samples in the order of time, with the phase of both mirrors for every frame. An image made from it leaves out or averages samples, so it is not the
-   raw data and cannot take the place of the `.bin`.
-4. *A reader* for the lab's analysis (`load_bin`), and in pyRIS for the display, ROIs, references and Playback, that makes the image from the samples.
 
 ## Laser and detectors
 

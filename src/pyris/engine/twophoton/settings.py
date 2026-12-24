@@ -40,8 +40,8 @@ TWOPHOTON: dict = {
     },
     "channels": [{"suffix": "ch525"}, {"suffix": "ch610"}],  # one per detector; the suffix ends the file name
     "scan": {
-        "mirrors": "resonant_galvo",  # resonant_galvo | galvo_galvo | resonant_resonant (not possible yet): see scan.py. The scanner in devices/ says it
-        "mirror_types": ["resonant_galvo", "galvo_galvo", "resonant_resonant"],  # what the scan head of this setup can be; others are refused
+        "mirrors": "resonant_galvo",  # resonant_galvo | galvo_galvo: see scan.py. The scanner in devices/ says it
+        "mirror_types": ["resonant_galvo", "galvo_galvo"],  # what the scan head of this setup can be; others are refused
         "pixel_us": 2.0,  # two galvos: time for a pixel
         "turn_us": 200.0,  # two galvos: to turn round at the end of each line, where nothing is recorded
         "mirror_lag_us": 100.0,  # two galvos: by so much they follow their voltage late; brings the two directions in line
