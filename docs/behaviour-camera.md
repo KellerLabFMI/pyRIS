@@ -68,21 +68,20 @@ In MATLAB: `v = VideoReader("S1-T350000_eye.avi"); im = read(v, n);`
 
 Measured with the lab's recordings of the side of a mouse, 565 x 393 pixels, 30 images per second:
 
-| Saved as | Per hour | Followed points move by (median, largest) | Whiskers found that are 2 and 3 grey values brighter than their background |
+| Saved as | Per hour | Followed body parts move by (median, largest) | Faint whisker: error of a network (median) |
 |---|---|---|---|
-| Motion JPEG, finest | 5.5 GB | 0.02 to 0.04, 0.5 pixels | 100 %, 100 % |
-| Motion JPEG | 2.5 GB | 0.02 to 0.04, 0.35 pixels | 98 %, 100 % |
-| Motion JPEG, coarse | 1.1 GB | 0.07 to 0.09, 1.2 pixels | 48 %, 84 % |
-| Uncompressed | 24 GB | | 100 %, 100 % |
+| Motion JPEG, finest | 5.5 GB | 0.02 to 0.04, 0.5 pixels | 0.48 pixels |
+| Motion JPEG | 2.5 GB | 0.02 to 0.04, 0.35 pixels | 0.50 pixels |
+| Motion JPEG, coarse | 1.1 GB | 0.07 to 0.09, 1.2 pixels | 0.75 pixels |
+| Uncompressed | 24 GB | | 0.48 pixels |
 
-- For comparison: from one image to the next, with the mouse at rest, the same points move by 0.06 to 0.25 pixels.
-- **Faint whiskers** were drawn into an uncompressed recording, whose noise is 2.7 of 255 grey values, and searched again. From 5 grey values on, all are found in
-  every format.
-- **A real whisker**, in a recording that the network had not seen, with the noise of a camera added: its points move by 0.22 pixels with *finest*, 0.26 with
-  Motion JPEG and 0.32 with *coarse* (median; at most 1.6, 2.7 and 10.5). The noise alone moves them by 0.4 (at most 3.3).
+- For comparison: from one image to the next, with the mouse at rest, the same body parts move by 0.06 to 0.25 pixels.
+- **Faint whiskers.** The one of the table was only 2 to 3 of 255 grey values brighter than the dark background behind it. The network was trained on 284 images
+  of two other recordings, and was within 3 pixels in 95 % of the images. A simple line finder is more sensitive to the compression: it found 99 % of the
+  whiskers again with *finest*, 79 % with Motion JPEG and 16 % with *coarse*. So take *finest* if other programs are to find whiskers in the videos.
 - **A bright pupil**, in three two-photon recordings of an eye (366 x 325 pixels, 6 to 20 times smaller files): its place moves by 0.01 to 0.13 pixels
   (median, at most 0.4), its diameter by 0.03 to 0.11 of about 60 pixels (at most 0.5). With *coarse*: 0.03 to 0.16 and 0.06 to 0.14.
-- **More light makes the losses smaller.** Whiskers need a bright background behind them, or they are hardly seen in any format.
+- **More light makes the losses smaller.** Whiskers are seen far better in front of a bright background.
 - The live tracking is not touched by this. It gets the images as they come from the camera.
 - calliopy reads only `.eye` files so far. Choose *Uncompressed*, or make one of a video. The losses of the video stay in it:
 
