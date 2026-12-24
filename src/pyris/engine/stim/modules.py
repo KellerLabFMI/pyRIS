@@ -12,6 +12,7 @@ import numpy as np
 
 from .base import PULSES, START, Field, Module  # noqa: F401
 from .photoconversion import Photoconversion
+from .sound import Sound
 
 
 class Opto(Module):
@@ -65,4 +66,4 @@ class Transcranial(Module):
     about = "Triggers for a transcranial stimulator. The current is set at the stimulator."
 
 
-MODULES = {m.key: m for m in (Opto(), Photoconversion(), Ect(), Tms(), Dbs(), Transcranial())}
+MODULES = {m.key: m for m in (Opto(), Photoconversion(), Ect(), Tms(), Dbs(), Transcranial(), Sound())}

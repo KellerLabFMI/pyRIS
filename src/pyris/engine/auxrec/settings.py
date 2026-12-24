@@ -21,6 +21,7 @@ AUXREC: dict = {
     "hardware": {
         "analog_in": "simulated",  # ni | simulated
         "pulse_out": "simulated",  # ni | simulated: the lines of the stimulation. Opened only when a module of the Stim page is armed
+        "sound_out": "simulated",  # ni-pci-6738 | ni | simulated: the sound card. Opened only when sound is armed
         "opto": False,  # True: this computer has the line of the opto laser (stim_lines.opto)
         "opto_from": "aux",
     },
@@ -29,6 +30,12 @@ AUXREC: dict = {
         # board. All stimulation lines are on this board. Empty: not known, nothing can be armed
         "start_in": "",
         "sample_rate_hz": 10000.0,  # the pulses are timed in steps of 0.1 ms
+    },
+    "sound_out": {
+        # Input of the sound card that gets the start trigger, for example /Dev4/PFI0. Empty: not known, sound cannot be armed
+        "start_in": "",
+        "sample_rate_hz": 200000.0,  # a whole multiple of pulse_out.sample_rate_hz, and more than twice the highest tone
+        "highest_v": 3.0,  # more is refused. The calibration tables of the lab need up to 3 V. CHECK what the amplifier and speaker take
     },
     **stim_defaults(),
     "analog_in": {

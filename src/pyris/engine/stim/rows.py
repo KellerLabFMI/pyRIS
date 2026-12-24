@@ -13,6 +13,9 @@ from ..optics import laser_nm, load_optics, microscope
 from .modules import MODULES
 
 
+OTHERS = {"vr": "VR perturbation"}  # in the files, but not given by a module of this page
+
+
 class Row(NamedTuple):
     """The pulses of one line, in s from the start of the recording, in the order in which they begin. forms: as in control.Play; empty: TTL.
     nm: the wavelength of its light, if it is known: its colour is that of the light."""
@@ -86,7 +89,7 @@ def rows_of_files(folders, base: str, modules=MODULES, cfg: dict | None = None) 
         for (key, signal), rs in groups.items():
             try:
                 on, off = (np.array([float(r[k]) for r in rs]) for k in ("on_s", "off_s"))
-                name = line_name(modules[key], signal) if key in modules else key
+                name = line_name(modules[key], signal) if key in modules else OTHERS.get(key, key)
                 out.append(Row(name, on, off, _forms(rs), source_nm(cfg or {}, key, name)))
             except (KeyError, TypeError) as error:
                 raise ValueError(f"{path.name} has no {error}") from error

@@ -35,7 +35,7 @@ def number_box(f):
 
 def outline(shape: str, volts: float) -> tuple[np.ndarray, np.ndarray]:
     """One pulse for a plot: (0 to 1 of its length, volts), with the edges."""
-    if shape == "square":
+    if shape == "square" or shape not in SHAPES:  # a sound: as its height
         return np.array([0.0, 0, 1, 1]), np.array([0, volts, volts, 0.0])
     if shape == "biphasic":
         return np.array([0, 0, 0.5, 0.5, 1, 1.0]), np.array([0, volts, volts, -volts, -volts, 0.0])

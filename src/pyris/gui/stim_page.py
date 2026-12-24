@@ -50,10 +50,10 @@ class ModuleView(QtWidgets.QWidget):
         self.boxes, self.form = {}, {}
         self._needs = None
         for f in m.fields:
-            box = self._choice(f) if f.choices else number_box(f)
+            box = self._choice(f) if f.choices else self._text(f) if f.text else number_box(f)
             if f.key == "pulse_ms":
                 box.setSpecialValueText("Not entered")
-            if not f.choices:
+            if not f.choices and not f.text:
                 box.valueChanged.connect(lambda value, k=f.key: self._changed(k, value))
             if f.key == "cm_per_v":
                 box.setSpecialValueText("Not entered")
@@ -83,7 +83,7 @@ class ModuleView(QtWidgets.QWidget):
         fields.setSpacing(SIZE["gap"])
         for signal, words in m.signals.items():
             e = self.edits[signal] = QtWidgets.QLineEdit()
-            e.setPlaceholderText("not set, for example " + ("port0/line8" if stim.here == "imaging" else "Dev1/port0/line8 or Dev1/ao3"))
+            e.setPlaceholderText("not set, for example " + ("port0/line8" if stim.here == "imaging" else "Dev4/ao14" if m.board == "sound_out" else "Dev1/port0/line8 or Dev1/ao3"))
             e.textEdited.connect(lambda _: self._edited())
             fields.addWidget(theme.form_field(words, e))
         b.addWidget(self.line_fields)
@@ -104,6 +104,13 @@ class ModuleView(QtWidgets.QWidget):
         box.activated.connect(lambda _: self._changed(f.key, box.currentData()))
         return box
 
+    def _text(self, f):
+        box = QtWidgets.QLineEdit()
+        box.setToolTip(f.tip)
+        box.setPlaceholderText("Not entered")
+        box.editingFinished.connect(lambda: box.text() != str(self.stim.settings(self.key)[f.key]) and self._changed(f.key, box.text().strip()))
+        return box
+
     def _show_fields(self, needs) -> None:
         """Only the settings that count, without gaps."""
         if needs != self._needs:
@@ -112,9 +119,13 @@ class ModuleView(QtWidgets.QWidget):
             for w in self.form.values():
                 self.fields.removeWidget(w)
                 w.hide()
-            for n, k in enumerate(shown):
-                self.fields.addWidget(self.form[k], n // 4, n % 4)
+            n = 0
+            for k in shown:
+                wide = 2 if isinstance(self.boxes[k], QtWidgets.QLineEdit) else 1
+                n += n % 4 == 3 and wide == 2  # it does not fit into this row
+                self.fields.addWidget(self.form[k], n // 4, n % 4, 1, wide)
                 self.form[k].show()
+                n += wide
 
     # ------------------------------------------------------------------ lines
     def load(self) -> None:
@@ -154,7 +165,7 @@ class ModuleView(QtWidgets.QWidget):
     def _changed(self, key, value):
         self._do(self.stim.change, self.key, **{key: value})
 
-    def _do(self, what, *args, **kw):
+    def _do(self, what, /, *args, **kw):
         try:
             what(*args, **kw)
             self._refused = ""
@@ -182,6 +193,9 @@ class ModuleView(QtWidgets.QWidget):
             box.blockSignals(True)
             if isinstance(box, QtWidgets.QComboBox):
                 box.setCurrentIndex(box.findData(value))
+            elif isinstance(box, QtWidgets.QLineEdit):
+                if not box.hasFocus():
+                    box.setText(str(value))
             else:
                 box.setValue(int(value) if isinstance(box, QtWidgets.QSpinBox) else float(value))
             box.blockSignals(False)

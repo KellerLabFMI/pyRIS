@@ -23,6 +23,7 @@ from .modules import MODULES
 from .own import PREFIX, check_module, own_modules
 
 EVENTS_ELSEWHERE = "Events are found in the inputs of the auxiliary recorder: put the line on the auxiliary computer."
+SOUND_ELSEWHERE = "Sound comes from a card of its own: put the line on the auxiliary computer."
 PLACES = {"imaging": "the imaging computer", "aux": "the auxiliary computer"}
 
 
@@ -304,6 +305,8 @@ class ImagingStim(StimControl):
 
     def cannot(self, key):
         module, s = self.modules[key], self.settings(key)
+        if module.board != "pulse_out":
+            return SOUND_ELSEWHERE
         if module.on_events(s):
             return EVENTS_ELSEWHERE
         if {"trigger", *self.lines(key)} & set(module.forms(s)):
@@ -364,18 +367,18 @@ HEAD = ("module", "signal", "line", "pulse", "on_s", "off_s", "on_sample", "off_
 
 
 def write_given(path: Path, plays, rate: float, first: int = 0, before: int | None = None, end: int | None = None, frame_of=None,
-                frame_names=(), event_of=None) -> int:
+                frame_names=(), event_of=None, seen=()) -> int:
     """The pulses that began in this file (its first sample is `first`, the next file begins at `before`), counted from its start trigger;
-    end: the board stopped there. event_of: on -> s of the event that started it, for a column event_s. Returns how many; without any there is no file."""
+    end: the board stopped there. event_of: on -> s of the event that started it, for a column event_s. seen: Plays that another program gave, not cut off at end. Returns how many; without any there is no file."""
     rows = []
-    for p in plays:
+    for p, end in [*((p, end) for p in plays), *((p, None) for p in seen)]:
         shapes = [(shape, f"{volts:g}") for count, shape, volts in p.forms for _ in range(count)]
         for k, (on, off) in enumerate(zip(p.on.tolist(), p.off.tolist())):
             if first <= on and (before is None or on < before) and (end is None or on < end):
                 off = off if end is None else min(off, end)
                 a, b = on - first, off - first
                 rows.append([p.module, p.signal, p.line, k + 1, f"{a / rate:.6f}", f"{b / rate:.6f}", a, b, *(shapes[k] if shapes else ("ttl", "")), *(frame_of(a) if frame_of else ()),
-                             *([f"{event_of(on) - first / rate:.4f}"] if event_of else [])])
+                             *([f"{event_of(on) - first / rate:.4f}" if p.module in {q.module for q in plays} else ""] if event_of else [])])
     if rows:
         rows.sort(key=lambda r: r[6])
         with open(path, "w", newline="", encoding="utf-8") as f:

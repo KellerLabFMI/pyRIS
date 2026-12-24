@@ -37,12 +37,16 @@ def sections(cfg: dict) -> list[tuple]:
                tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
-        ("Stimulation", ("hardware", "pulse_out"), RESTART, [
+        ("Stimulation", ("hardware", "pulse_out", "sound_out"), RESTART, [
             F(("hardware", "pulse_out"), "Board with the stimulation lines", "choice", choices("pulse_out")),
             F(("pulse_out", "start_in"), "Input of the start trigger",
               tip=f"The same signal as {START_IN}, on a PFI input of the board with the stimulation lines, for example /Dev1/PFI0."),
             F(("pulse_out", "sample_rate_hz"), "Samples per second", "float", lo=1000, hi=100000, decimals=0, suffix=" Hz",
               tip="Pulses are timed in steps of one sample."),
+            F(("hardware", "sound_out"), "Sound card", "choice", choices("sound_out")),
+            F(("sound_out", "start_in"), "Input of the start trigger at the sound card", tip="A PFI input of the sound card, for example /Dev4/PFI0."),
+            F(("sound_out", "highest_v"), "Highest voltage of a sound", "float", lo=0, hi=10, suffix=" V",
+              tip="More is refused. It has to be what the amplifier and the speaker can take."),
             F(("hardware", "opto"), "The line of the opto laser is on this computer", "bool")]),
         ("Board", ("hardware", "analog_in"), RESTART, [
             F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),

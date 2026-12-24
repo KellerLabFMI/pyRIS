@@ -883,7 +883,7 @@ def auxrec(shots: Path) -> None:
 
 
 def stim(shots: Path) -> None:
-    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; then a module with the function generator. The lines are examples."""
+    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; sound; then a module with the function generator. The lines are examples."""
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import PAGES, AuxRecWindow
@@ -918,6 +918,15 @@ def stim(shots: Path) -> None:
         pump(1)
         w.grab().save(str(shots / "stim_photoconversion.png"))
         s.use("photoconversion", False)
+        s.set_lines("sound", "aux", trigger="Dev4/ao14", copy="Dev4/ao17")
+        s.use("sound", True)
+        s.change("sound", volts="0.17, 0.45, 0.23, 0.18", level_db=70.0, repeats=3, shuffle=1)  # the level is an example
+        s.arm("sound")
+        w.stim.select("sound")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_sound.png"))
+        s.use("sound", False)
         w.stim.new_module()
         key = w.stim.shown
         s.edit(key, "LED ramp", "analog", 0, 5)

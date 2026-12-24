@@ -193,7 +193,7 @@ def test_a_whole_recording(aux, tmp_path):  # noqa: F811
     e.stim.change("photoconversion", when=RUNNING, cm_per_v=10.0, start_delay_s=0.0, pulse_ms=200)
     e.stim.arm("photoconversion")
     until(lambda: list((tmp_path / "data").rglob("*_estim.csv")))
-    got = read(next((tmp_path / "data").rglob("*_estim.csv")))
+    got = [r for r in read(next((tmp_path / "data").rglob("*_estim.csv"))) if r["module"] == "photoconversion"]
     assert len(got) == 1 and 2.0 < float(got[0]["event_s"]) < 2.05  # the simulated mouse starts to run 5 s after the start of listening
     assert "when running" in next((tmp_path / "data").rglob("*.ach")).read_text(encoding="utf-8")
 

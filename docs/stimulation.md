@@ -13,6 +13,7 @@ Like every page it can be [detached](window.md) into a window of its own.
 | TMS | one trigger per pulse, in bursts and trains | everywhere |
 | DBS | the same | everywhere |
 | Transcranial | the same | everywhere |
+| [Sound](#sound) | tones or white noise from a sound card | everywhere, on the auxiliary computer with the card |
 | [Your own](#your-own-module) | what you program: square pulses on a digital line, or waves in volts on an analog output | where the line can be driven, see there |
 
 ECT, TMS, DBS and transcranial are triggers. Current, strength and shape are set at the stimulator.
@@ -87,6 +88,23 @@ LabVIEW programs for photoconversion. The presets are those of
 The power is set at the laser, and pyRIS does not know it. Which inputs show the events is set in `events` of the setup. An air puff or another signal at fixed
 times is [your own module](#your-own-module).
 
+## Sound
+
+Tones or white noise from a sound card of its own, through an amplifier to a speaker (in the lab an NI PCI-6738, TDT SA1 and MF1). The card is on the auxiliary
+computer; choose it in Settings, *Stimulation*, with the input that gets the start trigger.
+
+![Sound on the Stim page](screenshots/stim_sound.png)
+
+- **Frequencies and volts:** a list of tones, and for each the volts that give the wanted level at the ear. They come from a calibration with a microphone. There is no
+  preset. More than `sound_out.highest_v` is refused.
+- **Level:** what was measured with these volts. pyRIS writes it down, but does not know whether it is right.
+- **Shuffle:** 0 keeps the order of the list. Another number gives each repetition an order of its own, and the same number gives the same orders again.
+- **Copy for the recorder:** a slow copy of the tone on a second output: a hundredth of the frequency, and a tenth of the level in volts. 32 kHz at 70 dB is
+  320 Hz with 7 V.
+- **Together** with other modules: yes, the start trigger starts both boards.
+
+Sound that follows the running of the mouse is not part of this.
+
 ## Trains and bursts
 
 | Setting | Meaning |
@@ -137,6 +155,9 @@ The stimulation is shown in line with the traces of the images, below them, with
 - **Acquire:** during a recording, for everything that this computer gives. What the auxiliary computer gives is not known here.
 - **Playback:** what was given, from `_stim.csv` and `_estim.csv` of the recording.
 
+The perturbations of the VR controller are there too, in Playback, as the auxiliary recorder saw them (`events.mismatch` of its setup). They are
+controlled in the VR controller, not on this page.
+
 The button with the lightning shows or hides it. Without stimulation there is nothing below the traces.
 
 Light is drawn in the colour of its wavelength: photoconversion violet, opto in that of the laser on the *Optics* page, your own module if its name says it, such as *LED 595*.
@@ -144,7 +165,7 @@ Light is drawn in the colour of its wavelength: photoconversion violet, opto in 
 ## What is saved
 
 The pulses that were given are in `<recording>_estim.csv`, beside the recording of the computer that gave them: module, line, begin and end, shape and volts (`ttl` for a trigger). On
-the imaging computer the frame of each channel is there too. Light at events has the time of its event (`event_s`). The auxiliary recorder also writes the settings into its `.ach` file. These are the
+the imaging computer the frame of each channel is there too. Light at events has the time of its event (`event_s`). A sound has its frequency as the shape. The auxiliary recorder also writes the settings into its `.ach` file. These are the
 times the board was told to play. To know what reached the animal, record the trigger on an input of the auxiliary recorder.
 
 ## Adding a module

@@ -327,6 +327,10 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   one block of the inputs after the event. `Events` finds them: speed is the way in 100 ms; presets from O'Toole, Oyibo and Keller 2023. Only during a
   recording, never more than the set number, and no other module on the board at the same time. Unknown inputs (`events`) or an unknown
   calibration (`cm_per_v`) are refused.
+- Sound (`sound.py`, `auxrec/sound_out.py`, `drivers/sound_out/`): a second device of the auxiliary recorder with its own clock (200 kHz) and start trigger; `Module.board` says which
+  device plays a module. Its times are in samples of `pulse_out`, so all modules have the same time axis. The samples are computed while it plays,
+  0.5 s at a time into a buffer of 4 s that is never played twice; if it runs empty, the board stops and that is an error.
+- Perturbations of the VR controller are read from the recorder's input `events.mismatch.channel` and written to `_estim.csv` as module `vr`. Nothing here controls them.
 - An error, stop or close ends the pulses and sets the lines low.
 - Own modules (`own.py`, `gui/stim_generator.py`): name, output and limits in `stim_modules`, the steps in `stim.<key>.steps`. A step is a `Timing` with
   a shape and volts. Volts beyond the limits, a wave of too few samples and squares that touch each other are refused. The key of a deleted module stays in

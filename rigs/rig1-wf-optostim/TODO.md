@@ -81,3 +81,8 @@ enough, started by the start trigger of the recording; then the times are exact 
       the pulses there (`pulse_out.start_in`)
 - [ ] The auxiliary computer has no setup in pyRIS yet (like `rig4-aux`): its inputs, stack ID file and stimulation lines have to be entered before
       its Stim page can be used
+- [ ] Sound: on which computer is the sound card (NI PCI-6738, amplifier TDT SA1, speaker TDT MF1)? The LabVIEW programs name `Dev4/ao14` and, for the copy to the
+      recorder, `Dev4/ao17` or `ao18`, but no setup. Here Dev4 has the lasers of the fibre photometry (ao0, ao1): is it the same
+      card? **Placeholder** until then. It needs a start trigger on a PFI input of the card (`sound_out.start_in`)
+- [ ] Sound: volts of each tone at the wanted level. The calibration tables (`FIR_tonotopy.csv`, 2022) have three levels, but do not say which. Calibrate with the
+      microphone (PCB 378C01), and set `sound_out.highest_v` to what amplifier and speaker take

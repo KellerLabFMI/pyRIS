@@ -19,6 +19,7 @@ class Field:
     tip: str = ""
     choices: dict | None = None  # value -> words: a list instead of a number
     start: object = None  # preset, of a module without a Timing
+    text: bool = False  # a text instead of a number
 
 
 START = Field("start_delay_s", "First pulse after", " s", tip="Counted from the start of the recording (its start trigger)")
@@ -43,6 +44,7 @@ class Module:
     once = False  # armed for one recording only
     start = {}  # values that differ from those of Timing
     everywhere = True  # False: only on setups that name it in stim_lines
+    board = "pulse_out"  # the kind of device on the auxiliary computer that plays it
     nm = None  # wavelength of its light, if it is always the same
 
     def defaults(self) -> dict:
