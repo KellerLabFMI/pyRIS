@@ -130,7 +130,7 @@ class AuxRecWindow(BaseWindow):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        for c, width in ((0, 72), (2, 78), (3, 82)):
+        for c, width in ((0, 72), (2, 78), (3, 96)):
             self.table.setColumnWidth(c, width)
         g.body.addWidget(self.table)
         self.left.addWidget(g, 1)
@@ -283,6 +283,7 @@ class AuxRecWindow(BaseWindow):
             self._listed += 1
             self.table.insertRow(0)
             status = theme.StatusDot(*(("error", "Problem") if r["problems"] else ("ok", "Saved")))
+            status.setContentsMargins(SIZE["gap"], 0, 0, 0)
             for c, text in enumerate((r["started"], r["base"], f"{r['seconds']:.1f}")):
                 item = QtWidgets.QTableWidgetItem(text)
                 item.setToolTip("\n".join([text, *r["problems"]]))
