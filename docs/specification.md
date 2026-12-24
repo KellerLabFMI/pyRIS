@@ -397,8 +397,9 @@ Window, top to bottom (guidelines 5.4):
 Colour meaning (guidelines 4): blue = main action, selection, an activity running; green = as
 expected; yellow = works but needs attention; red = error, data at risk or a destructive action
 (the Stop button in the stop dialog) and nothing else; grey = off or no information. Plot lines,
-opto targets and LED rows use the style's plot colours; beams and spectra in the light path are drawn
-in the colour of their wavelength (data, not style).
+opto targets use the style's plot colours. **Whatever stands for a wavelength has the colour of that wavelength** (data, not style): LEDs in the
+timing diagram, beams, spectra, laser lines. It comes from one function, `engine/optics.py: wavelength_color` (CIE 1931, scaled to the screen;
+`curve_color` for a spectrum). Without a known wavelength it is grey. The pseudocolours of the images are a choice of the user.
 
 Nothing slow runs in the GUI thread: Record pressed during Live stops Live and starts from the
 display timer once the engine is idle; snapshots and the laser connection are engine calls
