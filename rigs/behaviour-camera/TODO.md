@@ -19,5 +19,7 @@ program eye_monitor stays in use until this list is done. How it works: `docs/be
 - [ ] It records for an hour while the imaging runs: no image lost, and the same number of images as in the file of eye_monitor for the same signal
 - [ ] The numbers of the images go up by one: does the driver count them, so that lost ones are seen?
 - [ ] With the tracking on, nothing changes in the recording of this computer (auxiliary recorder: no lost samples)
-- [ ] calliopy reads the .eye files (`load_eye_monitor_data`)
+- [ ] calliopy reads the .eye files (`load_eye_monitor_data`), also one that was made of a video (`--to-eye`)
+- [ ] MATLAB reads the videos (`VideoReader`), with the same grey values as pyRIS
+- [ ] Enough light that thin whiskers are still seen in the videos, if they are to be followed
 - [ ] The stack ID is that of the leader, for several recordings in a row, and for one with several files
