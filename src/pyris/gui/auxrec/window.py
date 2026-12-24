@@ -84,6 +84,7 @@ class AuxRecWindow(BaseWindow):
         row.addWidget(self._build_signals(), 1)
         self.log = LogPanel(engine)
         self.stim = StimPage(engine)
+        self.stim.parts_made.connect(self.detach.restore)
         for w in (page, self.stim, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)

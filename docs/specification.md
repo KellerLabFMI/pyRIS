@@ -312,6 +312,8 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   trigger. `Timing` (`pattern.py`) makes pulses, bursts and trains, and refuses what does not fit.
 - `engine.stim` (`control.py`) knows what is chosen, where the lines are (`stim_lines.<module>.from`: imaging or aux; opto: `hardware.opto_from`) and what
   is armed. Only modules whose line is on this computer are controlled here. Lines are kept for the next start; what is armed is not.
+- `StimPage.make()` makes the contents of the page when it is opened for the first time, or when one of its parts was left in a window of its own. Made with
+  the window, it made a setup with four windows open a third slower. New parts are announced to the Detacher (`parts_made`).
 - Looking and using are apart: the button with the name (`StimPage.buttons`) only shows a module, the one beside it (`use_btns`) uses it or leaves it out.
 - A line without a value is a placeholder: the module cannot be armed and nothing is driven. The same line twice, or one of a camera, LED, laser or
   shutter, is refused.

@@ -209,6 +209,9 @@ class ModuleView(QtWidgets.QWidget):
 
 
 class StimPage(QtWidgets.QWidget):
+    """Its contents are made when it is opened for the first time: most windows have this page, and it would make each of them open later."""
+    parts_made = QtCore.Signal()
+
     def __init__(self, engine, views: dict | None = None, panels=()):
         """views: module -> widget that is shown for it when it is controlled by this program, in place of the common one.
         panels: (widget, modules): a device that belongs to these modules, such as a micromanipulator. It is on the right while one of them
@@ -218,10 +221,32 @@ class StimPage(QtWidgets.QWidget):
         self.own = {k: w for k, w in (views or {}).items() if w is not None}
         self.shown = ""
         self._shown = None
+        self.made = False
+        self.keys = self.stim.keys()
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
+        self.stack = QtWidgets.QStackedWidget()
+        for w in self.own.values():
+            self.stack.addWidget(w)
+        lay.addWidget(self.stack, 1)
+        self.panels = [(w, tuple(modules)) for w, modules in panels if w is not None]
+        for w, modules in self.panels:
+            unknown = set(modules) - set(self.stim.modules)
+            if unknown:
+                raise ValueError(f"There is no module {', '.join(sorted(unknown))}.")
+            lay.addWidget(w)
 
+    def setVisible(self, on: bool) -> None:
+        if on:
+            self.make()  # before it is on the screen
+        super().setVisible(on)
+
+    def make(self) -> None:
+        """The list, the modules and the plot, if they are not there yet. Also called by the Detacher (gui/detach.py)."""
+        if self.made:
+            return
+        self.made = True
         self.list_panel = theme.Panel("Modules")
         self.list_panel.setFixedWidth(300)
         self.about = theme.label("Press a name to look at a module, and Use to add it to this experiment. Used modules are lit.", wrap=True)
@@ -237,9 +262,8 @@ class StimPage(QtWidgets.QWidget):
         self.list_panel.body.addWidget(self.new_btn)
         self.list_panel.body.addWidget(self.no_new)
         self.list_panel.body.addStretch(1)
-        lay.addWidget(self.list_panel)
+        self.layout().insertWidget(0, self.list_panel)
 
-        self.stack = QtWidgets.QStackedWidget()
         common = QtWidgets.QWidget()
         right = QtWidgets.QVBoxLayout(common)
         right.setContentsMargins(0, 0, 0, 0)
@@ -265,19 +289,10 @@ class StimPage(QtWidgets.QWidget):
         right.addWidget(self.plan, 1)
         self.space = QtWidgets.QWidget()  # in its place while no module is used
         right.addWidget(self.space, 1)
-        self.stack.addWidget(common)
-        for w in self.own.values():
-            self.stack.addWidget(w)
-        lay.addWidget(self.stack, 1)
-        self.panels = [(w, tuple(modules)) for w, modules in panels if w is not None]
-        for w, modules in self.panels:
-            unknown = set(modules) - set(self.stim.modules)
-            if unknown:
-                raise ValueError(f"There is no module {', '.join(sorted(unknown))}.")
-            lay.addWidget(w)
-
+        self.stack.insertWidget(0, common)
         self.select(self.keys[0])
         self.refresh()
+        self.parts_made.emit()
 
     def _list_modules(self) -> None:
         """A button and the state of each module. Anew after a user made or deleted one."""
@@ -305,6 +320,7 @@ class StimPage(QtWidgets.QWidget):
         self.select(show)
 
     def new_module(self) -> None:
+        self.make()
         try:
             key = self.stim.create()
         except Exception as error:
@@ -317,6 +333,7 @@ class StimPage(QtWidgets.QWidget):
     # ------------------------------------------------------------------ choice
     def select(self, key: str) -> None:
         """Show this module on the right. Nothing is used, left out or disarmed by looking at it."""
+        self.make()
         self.shown = key
         self._mark()
         for w, modules in self.panels:
@@ -372,6 +389,8 @@ class StimPage(QtWidgets.QWidget):
                 self._shown = now
 
     def refresh(self) -> None:
+        if not self.made:
+            return
         s = self.stim
         self._mark()
         for key in self.keys:

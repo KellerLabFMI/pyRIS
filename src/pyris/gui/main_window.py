@@ -173,6 +173,7 @@ class MainWindow(BaseWindow):
         self.pages.addWidget(self.playback)
         self.opto = self.calib = None  # only if this computer controls laser and galvos
         self.stim = StimPage(engine, {"opto": self._opto_view()})
+        self.stim.parts_made.connect(self.detach.restore)
         self.pages.addWidget(self.stim)
         if self.opto:
             self._build_calibration()

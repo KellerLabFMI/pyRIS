@@ -137,9 +137,10 @@ def _slot(w, part):
 
 def test_every_part_goes_out_and_comes_back_to_its_place(start):
     w = start()
+    w.stim.make()
     w.detach.find()
     parts = [p for p in w.detach.keys.values() if p.isVisibleTo(p.part_page)]
-    assert len(parts) > 12 and w.devices.tests not in parts
+    assert len(parts) > 12 and w.devices.tests not in parts and w.stim.list_panel in parts
     for part in parts:
         before, limits = _slot(w, part), (part.minimumSize(), part.maximumSize())
         w.detach.take_out(part)
@@ -343,6 +344,30 @@ def test_profile_keeps_the_windows_and_opens_them_again(start):
     w.close()
     w = start("Bert")
     assert not w.detach.out and not w._profile_changed()
+
+
+def test_the_stim_page_is_made_when_it_is_needed(start):
+    """It costs time in each window. A part of it that is kept in its own window comes back without the page being opened."""
+    w = start()
+    w.pump()
+    assert not w.stim.made and "Stim, Modules 1" not in w.detach.keys
+    w.nav.setCurrentRow(w.PAGES.index("Stim"))
+    assert w.stim.made and w.stim.list_panel.isVisible() and w.stim.shown == w.stim.keys[0]
+    w.detach.take_out(w.stim.list_panel)
+    assert w._store_profile("Anna")
+    w._may_close = True
+    w.close()
+    w = start("Anna")
+    w.pump()
+    assert w.pages.currentWidget() is not w.stim and w.stim.list_panel.isVisible() and w.stim.list_panel.window() is not w
+    assert not w._profile_changed()
+    w.detach.all_back()
+    w._may_close = True
+    w.close()
+    w = start()
+    assert not w.stim.made
+    w.detach.take_out(w.stim)  # the page, from the menu of the list of pages
+    assert w.stim.made and w.stim.list_panel.isVisible()
 
 
 def test_old_profile_and_spoiled_places(start):

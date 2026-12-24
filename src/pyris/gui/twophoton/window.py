@@ -239,6 +239,7 @@ class TwoPhotonWindow(BaseWindow):
             self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
             self.opto.settings_changed.connect(self._settings_changed)
         self.stim = StimPage(engine, {"opto": self.opto})
+        self.stim.parts_made.connect(self.detach.restore)
         self.optics = OpticsPage(engine)
         self.sample_power = PowerPage(engine, self._problem)
         self.sample_power.changed.connect(self._settings_changed)
