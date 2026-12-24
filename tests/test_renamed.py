@@ -66,7 +66,7 @@ def test_files_of_the_old_folders_go_on_in_the_new_ones(tmp_path):
     folder = tmp_path / "rigs"
     shutil.copytree(rigs.RIG_FOLDER, folder, ignore=shutil.ignore_patterns("session.yaml", "settings.yaml", "profiles", "this_computer.yaml"))
     old = folder / "rig4-vrcontrol"
-    old.mkdir()
+    old.mkdir(exist_ok=True)  # still there on a computer where pyRIS ran under the old names
     (old / "ball_calibration.yaml").write_text("cm_per_count: 0.01\n", encoding="utf-8")
     (old / "settings.yaml").write_text("ball: {calibration_file: rigs/rig4-vrcontrol/ball_calibration.yaml}\n", encoding="utf-8")
     (folder / "rig1-wf-1c-4x-vrcontrol" / "A").mkdir(parents=True)
