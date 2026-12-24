@@ -12,8 +12,18 @@ To do:
 - [ ] **The camera runs without a trigger input** (told on 24 December 2026), so it runs at its own rate (`board.frames_started_by: camera`). The
       LED stays on during a recording, so nothing has to come back from the camera. Then only the computer's clock says when a frame was made. If
       the frames must be aligned to other signals: exposure output of the camera to a PFI input, entered as `board.camera_exposure_in`
-- [ ] Wiring: no settings file of the LabVIEW program is known for this setup. `GK_RIG02_WID.ini` also has four setups A to D with pco.panda cameras,
-      but belongs to the imaging computer of rig2-wf-1c (told on 24 December 2026)
+- [ ] **Is GK_RIG01_PIX.ini (Iris repository) the settings file of this setup?** It has four setups A to D, each with a pco.panda camera and an LED. Until
+      30 March 2026 its name was GK_RIG02_WID.ini. No computer is assigned to it in `VariablesMain.ini`. If yes, these boards and lines go into
+      the four `rig.yaml`:
+
+      | Setup | Board | LED (`rms.led_shutter`) | Start of an experiment | Second board (virtual reality) |
+      |---|---|---|---|---|
+      | A | Dev1 | Dev1/port0/line1 | Dev1/port0/line0 | Dev2 |
+      | B | Dev3 | Dev3/port0/line1 | Dev3/port0/line0 | Dev4 |
+      | C | Dev5 | Dev5/port0/line1 | Dev5/port0/line0 | Dev6 |
+      | D | Dev7 | Dev7/port0/line1 | Dev7/port0/line0 | Dev8 |
+
+      PFI0 of each first board is the playback trigger
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings
 - [ ] pco.panda: 4.2 (entered), 4.2 bi or 26?
 - [ ] Serial number of each camera into `A/rig.yaml` to `D/rig.yaml`. Without them the program does not start with hardware: nothing else tells the four apart

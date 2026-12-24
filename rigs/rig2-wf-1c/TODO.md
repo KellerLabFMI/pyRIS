@@ -6,40 +6,57 @@ Known:
 
 - Camera: pco.edge 4.2 on Camera Link, the same as on rig1-wf-2c
 - Light: LED 470 nm and LED 405 nm; the 405 nm one is for the hemodynamic response (`HR_LED` in the LabVIEW program)
-- Two computers: one for imaging (settings file GK_RIG02_WID.ini) and one auxiliary computer (GK_RIG02_WAX.ini; told on 24 December 2026)
+- Two computers: one for imaging, where pyRIS runs (settings file GK_RIG02_WFI.ini, earlier GK_RIG01_WID1.ini), and one auxiliary computer
+  (GK_RIG02_WFX.ini, earlier GK_RIG02_WAX.ini). Both files are from the Iris repository, read on 24 December 2026
 
-Present wiring **on the auxiliary computer**, from its settings file (March 2026), all on its board Dev1. pyRIS runs on the imaging computer:
+**Plan** (decided on 24 December 2026): the LEDs move from the auxiliary computer to the imaging computer, so that pyRIS switches them. The
+imaging computer's board gets a copy of the camera's exposure output. The auxiliary computer gets a copy of each LED signal, so that the
+auxiliary recorder keeps recording the traces.
+
+| Signal | Now | Planned |
+|---|---|---|
+| LED 470 | auxiliary computer, output Dev1/port0/line2 | imaging computer, output Dev3/port0/line1; copy to the auxiliary recorder (channel `470_LED`) |
+| LED 405 | auxiliary computer, output Dev1/port0/line4 | imaging computer, output Dev3/port0/line2; copy to the auxiliary recorder (channel `HR_LED`) |
+| Exposure output of the camera | auxiliary computer, input Dev1/port0/line6 | stays there; copy to the imaging computer, input Dev3/PFI0 |
+
+The lines on Dev3 are those that GK_RIG02_WFI.ini already names for these signals (`wid.470LED_out`, `wid.HR_LED_out`,
+`wid.cam_exp_cntEdges`). Whether they are wired is not known.
+
+Other lines of the imaging computer's board in that file: Dev3/port0/line0 (**input**: exposure output, also `wid.trigger`), line3 (shutter of
+a 561 nm laser), PFI1 (`wid.trigger_source`), and an Arduino on COM3.
+
+Other lines of the auxiliary computer's board Dev1, which stay as they are:
 
 | What | Line |
 |---|---|
-| LED 470 | port0/line2 |
-| LED 405 | port0/line4 |
-| Exposure output of the camera (**input**) | port0/line6 |
 | LED on before a recording | port0/line11 |
 | Air puff | port0/line0 |
 | Start of an experiment, liquid reward | port0/line1 |
 | Eye camera triggers | port0/line9 (also screen off), line3 (also `twr.trigger_output`, `twp.reward_output`) |
 | Laser trigger of another program (`ccls.trigger_line`) | port0/line5 |
 | ECT trigger and disconnection, EEG trigger | port0/line8, line12, line10 |
+| Playback triggers | PFI0, PFI1 |
 | Virtual reality: perturbation, visual flow, running, running in playback (outputs) | ao0 to ao3 |
 
 To do:
 
 - [ ] **The camera runs without a trigger input** (told on 24 December 2026), so it runs at its own rate and its exposure output switches the
-      LEDs (`board.frames_started_by: camera`). For this the exposure output must be on a PFI input of the board that has the LEDs. PFI0 is
-      planned in `rig.yaml`: check that it is free
-- [ ] **LEDs and exposure output are on the auxiliary computer's board.** pyRIS switches the LEDs from the imaging computer: has it an NI board of its
-      own? Then these three signals must move there. The lines in `rig.yaml` are the program's defaults until then
-- [ ] The settings file of the imaging computer does not fit this setup: it has four setups A to D with a pco.panda camera, and neither a pco.edge nor
-      these LEDs. Nothing was taken from it. Is it outdated?
+      LEDs (`board.frames_started_by: camera`). For this the exposure output must be on a PFI input of the board that has the LEDs.
+      The settings file names Dev3/PFI0 for it (`wid.cam_exp_cntEdges`), and it is entered in `rig.yaml`
+- [ ] Move the LEDs as planned above. Take their cables off line2 and line4 of the auxiliary computer: these are outputs of the LabVIEW program,
+      so two outputs would drive one LED. The copies go to the inputs of the auxiliary recorder, not to line2 and line4
+- [ ] pyRIS sets all lines of port0 as outputs, also those it does not use: nothing that sends a signal may stay plugged into port0 of Dev3. The
+      exposure output must not go to line0, only to PFI0
+- [ ] Is the 561 nm laser shutter still on Dev3/port0/line3, and what does the Arduino on COM3 do? Until March 2026 the file
+      was called GK_RIG01_WID1.ini, so parts of it may be from an earlier setup
 - [ ] The file of the auxiliary computer also lists a 565 nm LED and the exposure of a second camera: from another time, or still there?
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings (is it the PC of rig2-2p?)
 - [ ] Camera serial number
 - [ ] File suffix of the 405 nm channel: `ch405` was chosen here, because both channels may have the same emission
 - [ ] 405 nm for the hemodynamic response: is no other emission filter needed?
-- [ ] LEDs: which line switches which one (TTL), highest switching rate
+- [ ] LEDs: highest switching rate (TTL)
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
-- [ ] NI board: exact model, name in NI MAX, and the wiring: which line goes to camera, LEDs, shutter and trigger
+- [ ] NI board of the imaging computer: exact model, and is it Dev3 in NI MAX?
 - [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now
