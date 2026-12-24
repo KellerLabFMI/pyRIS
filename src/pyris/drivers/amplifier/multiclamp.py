@@ -9,7 +9,7 @@ input for the command gives.
     CLOSE      no more                                           RECONNECT  the Commander was started (again)
 
 The layout of the packet and the names of the signals are those of the maker's header, taken from ACQ4 (drivers/MultiClamp,
-github.com/acq4/acq4, MIT licence).
+github.com/acq4/acq4; MIT licence, LICENSES/MIT.txt; Copyright (c) 2013 Luke Campagnola).
 
 Not yet run with an amplifier. CHECK there:
   - the Commander and pyRIS see each other: both started by the same user, neither "as administrator"
