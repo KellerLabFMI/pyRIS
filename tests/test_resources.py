@@ -100,7 +100,7 @@ def test_the_thread_ends_when_nobody_asks_and_starts_again(monkeypatch, tmp_path
         while w.use([tmp_path / "not" / "yet"]) is None and time.monotonic() < end:
             time.sleep(0.02)
         use, thread = w.use([tmp_path / "not" / "yet"]), w._thread
-        assert use.free[str(tmp_path / "not" / "yet")] > 0
+        assert use.free[str(tmp_path / "not" / "yet")][0] > 0
         thread.join(10)
         assert not thread.is_alive() and w._thread is None
 
@@ -140,13 +140,42 @@ USE = Use(0.23, 0.08, 16, (13 * GB, 32 * GB), 2 * GB, (GB, 10 * GB), (12 * GB, 4
 def test_pyris_in_the_open_and_the_whole_computer_in_brackets(app, monkeypatch):
     from pyris.gui import resources_bar
     monkeypatch.setattr(resources_bar, "drive_of", lambda f: "D:")
-    USE.free = {"rec": 812 * GB}
+    USE.free = {"rec": (812 * GB, 2000 * GB)}
     got = {n: v.replace(resources_bar.GAP, "") for n, v, _ in resources_bar.words(USE, ["rec"])}
     assert got == {"CPU": "8 % (23 %)", "RAM": "6 % (41 %)", "Swap": "(10 %)", "Disk write": "398 (412) MB/s", "Disk free": "812 GB"}
     assert [v for _, v, _ in resources_bar.words(None, [])] == ["–"] * 3
     monkeypatch.setattr(resources_bar, "drive_of", lambda f: None)  # a network folder that is gone
     got = {n: v.replace(resources_bar.GAP, "") for n, v, _ in resources_bar.words(USE, ["gone"])}
-    assert got["Disk write"] == "398 MB/s" and got["Disk free"] == "–"
+    assert got["Disk write"] == "398 MB/s" and "–" in got["Disk free"]
+
+
+def test_free_space_of_several_drives(app):
+    from pyris.gui.resources_bar import GAP, free_space
+    d, e, f, g, n = (("D:\\a", (812 * GB, 2000 * GB)), ("E:\\b", (300 * GB, 2000 * GB)), ("F:\\c", (1200 * GB, 2000 * GB)),
+                     ("G:\\d", (45 * GB, 100 * GB)), ("\\\\server\\movies\\x", (5 * GB, 20 * GB)))
+
+    def rows(*folders):
+        return free_space(dict(folders)).replace(GAP, "_").split("<br>")
+    assert rows(d) == rows(d, ("d:\\other", d[1])) == ["812 GB"]  # two folders on one drive have the same space
+    assert rows(d, e) == ["D: 812 GB", "E: 300 GB"]
+    assert rows(d, e, f) == ["D: 812 GB__F: 1,200 GB", "E: 300 GB"]
+    assert rows(d, e, f, g) == ["D: 812 GB__F: 1,200 GB", "E: 300 GB__G: ___45 GB"]
+    assert rows(d, e, f, g, n) == ["D: 812 GB__G:____ 45 GB", "E: 300 GB__movies _5 GB"]  # the fullest four
+
+
+def test_red_from_90_percent_on(app):
+    from dataclasses import replace
+
+    from pyris.gui.resources_bar import free_space, words
+
+    def red(use):
+        return {n for n, v, _ in words(use, []) if "span" in v}
+    assert red(USE) == set()
+    assert red(replace(USE, cpu=0.895)) == {"CPU"} and red(replace(USE, cpu=0.89)) == set()
+    assert red(replace(USE, ram=(90, 100))) == {"RAM"} and red(replace(USE, swap=(9, 10))) == {"Swap"}
+    first, second = free_space({"D:\\a": (100, 1000), "E:\\a": (110, 1000)}).split("<br>")
+    assert "span" in first and "span" not in second
+    assert "span" in free_space({"D:\\a": None})  # nothing can be saved there
 
 
 def test_what_has_no_room_is_left_out_whole(app, monkeypatch):

@@ -37,6 +37,11 @@ def secondary(text: str) -> str:
     return f"<span style='color:{COLOR['text_secondary']}'>{text}</span>"
 
 
+def alarm(text: str) -> str:
+    """Red: data are at risk."""
+    return f"<span style='color:{COLOR['error']}'>{text}</span>"
+
+
 def label(text: str = "", kind: str = "secondary", wrap: bool = False) -> QtWidgets.QLabel:
     lab = QtWidgets.QLabel(text)
     set_kind(lab, kind)

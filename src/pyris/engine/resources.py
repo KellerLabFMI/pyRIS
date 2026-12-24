@@ -41,7 +41,7 @@ class Sample:
     committed: tuple[int, int]
     processes: dict[int, Process]
     drives: dict[str, tuple[float, float, int, int]] = field(default_factory=dict)  # clock s, idle s, bytes read, bytes written
-    free: dict[str, int] = field(default_factory=dict)  # folder: bytes
+    free: dict[str, tuple[int, int]] = field(default_factory=dict)  # folder: free and all bytes of its drive
 
 
 @dataclass
@@ -58,7 +58,7 @@ class Use:
     processes: int  # of this program
     written_own: float  # bytes/s
     drives: dict[str, tuple[float, float, float]]  # share of the time that it was busy, bytes/s read, bytes/s written
-    free: dict[str, int]  # by folder, only of those that can be reached
+    free: dict[str, tuple[int, int]]  # folder: free and all bytes of its drive, only of those that can be reached
 
 
 def own_processes(processes: dict[int, Process], root: int) -> dict[int, Process]:
@@ -147,12 +147,13 @@ class Watcher:
 WATCHER = Watcher()
 
 
-def _free(folder: str) -> int | None:
+def _free(folder: str) -> tuple[int, int] | None:
     there = Path(folder)
     while not there.exists() and there != there.parent:
         there = there.parent  # the folder is made when the recording starts
     try:
-        return shutil.disk_usage(there).free
+        use = shutil.disk_usage(there)
+        return use.free, use.total
     except OSError:
         return None
 
