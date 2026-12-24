@@ -96,7 +96,7 @@ do not jump in it. `--repair` in place of `--to-eye` makes a copy with an index.
 
 Choose the *Method*, for a network its file, then *Listen*. Every body part is a mark in the picture. The plots below the picture show the **diameter
 of the pupil** and the **place of every body part that is ticked** in the list beside them. A network can have up to 64 body parts, and more of them cost
-hardly any time.
+hardly any time: 18 in place of 3 took 4 % longer.
 
 | Setting | What it does |
 |---|---|
@@ -138,7 +138,9 @@ area), `pupil_long_axis`, `pupil_short_axis` and `pupil_angle` (of the long axis
 |---|---|---|---|
 | Without a network | in 77 % | 1.1 pixels | 1.0 pixels |
 | Network (`resnet_50`) that was trained on images of the same recordings | in all | 1.5 pixels | 1.0 pixels |
-| Small network (`cspnext_s`) that has not seen the recording before | in all | 2.3 to 2.8 pixels | 2.5 to 2.7 pixels |
+| Small network (`cspnext_s`), trained on 1180 images of the same recordings that no person had labelled | in all | 1.6 pixels | 1.3 pixels |
+| Small network that has not seen the recording before | in all | 2.3 to 2.8 pixels | 2.5 to 2.7 pixels |
+
 - **Without a network it is as good or better where it finds the pupil**, and it says so where it does not: under a haze or many reflections, or if
   the contrast is too low. In 2 of the 15 recordings it found none at all, in 11 of them it did in more than 90 % of all images.
 - **For a bright pupil take it in any case.** In three two-photon recordings of an eye, one of them dark, it found the pupil in every image, in 3 ms. In 95 % of
@@ -169,7 +171,8 @@ On a computer with a graphics card and DeepLabCut 3 (PyTorch), in its environmen
 **A network that you have already**, also one from the older DeepLabCut 2 (TensorFlow), only has to be exported: with its `train/pose_cfg.yaml` in place of
 `pytorch_config.yaml`, in the environment of that DeepLabCut, with the package `tf2onnx`. `--pupil` names the body parts on the edge of the pupil, if they do
 not have *pupil* in their names. Such networks are often a `resnet_50`: exact, but slow. `--int8` makes a second file of the first one that calculates with 8 bit
-numbers: two to three times as fast, and as exact in our test (its points move by 0.2 pixels in the median, 1.8 at most).
+numbers, and as exact in our test (its points move by 0.2 pixels in the median, 1.8 at most). On a processor of the last years it is two to three times as
+fast, on one from 2014 hardly faster.
 
 Networks for several animals, and those that look for the animal first (top-down), cannot be used.
 
@@ -189,13 +192,19 @@ Time for one image of 256 x 256 pixels, measured on a lab PC with processors fro
 So with `cspnext_s` every image of a camera with 30 images per second is followed. `resnet_50`, which DeepLabCut takes by default, reaches 6 to 10
 per second.
 
-The whole program on the same PC, with a recording of 565 x 393 pixels in place of the camera, binning 2 and `cspnext_s`. All images were saved:
+The whole program on the same PC, with recordings in place of the camera, and binning 2. All images were saved:
 
-| Camera | Cores | Images followed | Points known after (median, longest) |
-|---|---|---|---|
-| 30 per second | 2 | all | 21 ms, 28 ms |
-| 30 per second | 4 | all | 16 ms, 23 ms |
-| 100 per second | 4 | 82 per second | 21 ms, 28 ms |
+| Tracking | Image | Camera | Cores | Images followed | Points known after (median, longest) |
+|---|---|---|---|---|---|
+| `cspnext_s` | 565 x 393 | 30 per second | 2 | all | 21 ms, 28 ms |
+| `cspnext_s` | 565 x 393 | 30 per second | 4 | all | 16 ms, 23 ms |
+| `cspnext_s` | 565 x 393 | 100 per second | 4 | 82 per second | 21 ms, 28 ms |
+| `resnet_50` in 8 bit | 322 x 431 | 30 per second | 2 | 12 per second | 102 ms, 122 ms |
+| `resnet_50` in 8 bit | 322 x 431 | 30 per second | 4 | 20 per second | 70 ms, 105 ms |
+| `resnet_50` in 8 bit | 322 x 431 | 30 per second | 8 | 27 per second | 58 ms, 84 ms |
+| Pupil, without a network | 322 x 431 | 30 per second | 1 | all | 8 ms, 51 ms |
+
+The last four lines were measured while other programs used 6 to 7 of the 16 cores.
 
 **The tracking gives way to everything else.** With 16 other programs that kept all 16 cores of this PC busy, every image was saved, also at 200 per second,
 and 26 of 30 images per second were followed, 52 ms after they arrived. If far more is to be computed at the same time, the tracking gets no time at all: the
