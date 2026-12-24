@@ -1097,7 +1097,7 @@ def stim(shots: Path) -> None:
         pump(1)
         w.grab().save(str(shots / "stim_photoconversion.png"))
         s.use("photoconversion", False)
-        s.set_lines("sound", "aux", trigger="Dev4/ao14", copy="Dev4/ao17")
+        s.set_lines("sound", "aux", trigger="Dev4/ao14")
         s.use("sound", True)
         s.change("sound", volts="0.17, 0.45, 0.23, 0.18", level_db=70.0, repeats=3, shuffle=1)  # the level is an example
         s.arm("sound")
@@ -1105,6 +1105,11 @@ def stim(shots: Path) -> None:
         w.stim.refresh()
         pump(1)
         w.grab().save(str(shots / "stim_sound.png"))
+        s.change("sound", timed="trains", pulse_ms=50.0, pulses_per_burst=3, intra_hz=10.0, inter_hz=1.0, train_on_s=4.0, train_off_s=2.0, trains=4, shuffle=0)
+        s.arm("sound")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_sound_trains.png"))
         s.use("sound", False)
         w.stim.new_module()
         key = w.stim.shown

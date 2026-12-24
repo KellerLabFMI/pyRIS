@@ -44,8 +44,8 @@ two-photon setups, and with a camera that runs at its own rate, use the auxiliar
 
 ## Giving pulses
 
-1. Press the button of the module. It is lit while the experiment uses it. Press it again to leave it out. If another module is shown, the first
-   press only shows this one.
+1. Press *Use* beside the module. Its name is lit while the experiment uses it. *Leave out* takes it out again.
+   To look at a module, press its name: that never switches it on, off or disarms it. The plot marks its pulses *not used*.
 2. Set its times. They count from the start of the recording. The plot shows the pulses of all used modules together.
 3. Press *Arm*. On the auxiliary computer *Listen* has to be on, and the start trigger low.
 4. Start the recording on the imaging computer.
@@ -100,12 +100,20 @@ computer; choose it in Settings, *Stimulation*, with the input that gets the sta
 
 ![Sound on the Stim page](screenshots/stim_sound.png)
 
+The same page with bursts and trains:
+
+![Sound in bursts and trains](screenshots/stim_sound_trains.png)
+
 - **Frequencies and volts:** a list of tones, and for each the volts that give the wanted level at the ear. They come from a calibration with a microphone. There is no
   preset. More than `sound_out.highest_v` is refused.
 - **Level:** what was measured with these volts. pyRIS writes it down, but does not know whether it is right.
-- **Shuffle:** 0 keeps the order of the list. Another number gives each repetition an order of its own, and the same number gives the same orders again.
-- **Copy for the recorder:** a slow copy of the tone on a second output: a hundredth of the frequency, and a tenth of the level in volts. 32 kHz at 70 dB is
-  320 Hz with 7 V.
+- **Timing:** *At equal intervals* gives the list, one sound after the other, as often as *Repetitions* says. *Bursts and trains* has the settings of
+  [Trains and bursts](#trains-and-bursts), with a sound in place of each pulse. All sounds of a train are the same; the next train has the next sound of the list, and
+  after the last one the list begins again.
+- **Shuffle:** 0 keeps the order of the list. Another number gives a new order each time the list is through, and the same number gives the same orders again.
+- **On the recorder:** split the sound output with a T junction to an input of the auxiliary recorder. At 1000 samples per second that input cannot show the tone, and
+  4, 8, 16 and 32 kHz can look like a flat line, because each sample falls on the same point of the wave. To see when a sound was on, record at another rate, for
+  example 1100 Hz; to see the wave itself, at more than twice the highest tone. Frequency, volts and planned times are in `_estim.csv` in any case.
 - **Together** with other modules: yes, the start trigger starts both boards.
 
 Sound that follows the running of the mouse is not part of this.

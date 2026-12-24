@@ -178,6 +178,8 @@ def test_the_function_generator(aux, app):  # noqa: F811
         g.delete_btn.click()
         assert len(g.steps()) == 2
         p.buttons[key].click()
+        assert not e.stim.uses(key)  # only looked at
+        p.use_btns[key].click()
         g.arm.arm_btn.click()
         assert e.stim.armed == {key} and not g.add_btn.isEnabled()
         e.stim.disarm(key)

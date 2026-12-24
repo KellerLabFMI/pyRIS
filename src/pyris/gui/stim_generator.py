@@ -81,7 +81,7 @@ class ArmRow(QtWidgets.QWidget):
         elif problems and not armed and (used or s.modules[key].fields == ()):
             self.status.set("warning", " ".join(problems))
         elif not used:
-            self.status.set("idle", "Not used in this experiment. Press its button on the left to use it.")
+            self.status.set("idle", "Not used in this experiment. To add it, press Use on the left.")
         elif not armed:
             self.status.set("warning", "Not armed" + (": recordings are refused until it is armed or no longer used" if s.here == "imaging" else
                                                       ": recordings get no pulses"))

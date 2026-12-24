@@ -73,10 +73,11 @@ class SoundOut(Driver):
         out = np.zeros((len(plays), n))
         f = self.factor
         for row, p in zip(out, plays):
+            form = np.cumsum([count for count, *_ in p.forms])
             a, b = np.searchsorted(p.off * f, first, side="right"), np.searchsorted(p.on * f, first + n)
             for k in range(a, b):
                 on, off = int(p.on[k]) * f, int(p.off[k]) * f
-                _, shape, volts = p.forms[k]  # each sound has a form of its own
+                _, shape, volts = p.forms[int(np.searchsorted(form, k, side="right"))]
                 i, j = max(on, first), min(off, first + n)
                 row[i - first:j - first] = _kept(shape, volts, off - on, self.rate, k)[i - on:j - on]
         return out

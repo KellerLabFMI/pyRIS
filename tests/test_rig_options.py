@@ -79,8 +79,8 @@ def test_opto_line_on_the_auxiliary_board(tmp_path, start):
             time.sleep(0.02)
         view = w.stim.views["opto"]
         assert view.elsewhere.isVisible() and "auxiliary computer" in view.elsewhere.text() and not view.controls.isVisible()
-        w.stim.buttons["opto"].click()  # only shows it
-        assert not e.stim.uses("opto")
+        w.stim.buttons["opto"].click()
+        assert not e.stim.uses("opto") and w.stim.use_btns["opto"].isHidden()
         e.start_recording(duration_s=0.5)
         assert e.wait_idle(30)["problems"] == []
     finally:

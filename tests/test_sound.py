@@ -30,7 +30,7 @@ def test_the_list_in_turn_and_shuffled():
     e, f = M.edges({**SET, "repeats": 2}, 1e4), M.forms({**SET, "repeats": 2, "level_db": 70})
     assert e["trigger"][0].tolist() == [10000 + 20000 * k for k in range(8)] and (e["trigger"][1] - e["trigger"][0] == 5000).all()
     assert f["trigger"][:2] == ((1, "tone 4000 Hz, ramp 5 ms", 0.2), (1, "tone 8000 Hz, ramp 5 ms", 0.5))
-    assert f["copy"][3] == (1, "tone 320 Hz, ramp 0 ms", 7.0)  # as the channel TonotopyID is described
+    assert set(e) == set(f) == {"trigger"}  # the recorder gets the same output through a T junction
     a, b = (M.order({**SET, "repeats": 50, "shuffle": n}) for n in (3, 3))
     assert a == b and a != M.order({**SET, "repeats": 50}) and all(sorted(a[i:i + 4]) == sorted(a[:4]) for i in range(0, 200, 4))
     assert {hz for hz, _ in a[::4]} == {4000, 8000, 16000, 32000}  # another order in each repetition
@@ -38,9 +38,33 @@ def test_the_list_in_turn_and_shuffled():
 
 @pytest.mark.parametrize("change, lines, word", [
     ({"volts": ""}, {}, "calibration"), ({"volts": "1, 2"}, {}, "4 sounds, but 2"), ({"hz": "4000, x"}, {}, "x is not a number"), ({"hz": ""}, {}, "frequencies"),
-    ({"volts": "-1"}, {}, "above 0"), ({"gap_s": 0.5}, {}, "before this one ends"), ({"ramp_ms": 300}, {}, "too short"), ({}, {"copy": "Dev4/ao17"}, "shows the level")])
+    ({"volts": "-1"}, {}, "above 0"), ({"gap_s": 0.5}, {}, "before this one ends"), ({"ramp_ms": 300}, {}, "too short")])
 def test_what_is_refused(change, lines, word):
     assert word in " ".join(M.problems({**SET, **change}, lines, 1e4))
+
+
+TRAINS = {**SET, "timed": "trains", "pulse_ms": 50.0, "pulses_per_burst": 3, "intra_hz": 10.0, "inter_hz": 1.0, "train_on_s": 2.0, "train_off_s": 1.0, "trains": 5}
+
+
+def test_bursts_and_trains(tmp_path):
+    """The same times as a stimulator gets with these settings; each train has the next sound of the list."""
+    assert not M.problems(TRAINS, {}, 1e4) and not M.problems({**SET, "timed": "trains"}, {}, 1e4)  # the presets fit together
+    keys = {"start_delay_s", "pulse_ms", "pulses_per_burst", "intra_hz", "inter_hz", "train_on_s", "train_off_s", "trains"}
+    on, off = M.edges(TRAINS, 1e4)["trigger"]
+    want = MODULES["tms"].edges({k: TRAINS[k] for k in keys}, 1e4)["trigger"]
+    assert np.array_equal(on, want[0]) and np.array_equal(off, want[1]) and len(on) == 5 * 2 * 3
+    forms = M.forms(TRAINS)["trigger"]
+    assert [(n, shape.split(",")[0], v) for n, shape, v in forms] == [(6, f"tone {hz} Hz", v) for hz, v in ((4000, 0.2), (8000, 0.5), (16000, 0.3), (32000, 0.1), (4000, 0.2))]
+    assert M.needs(TRAINS, {}) >= keys and not M.needs(TRAINS, {}) & {"gap_s", "repeats"} and not M.needs(SET, {}) & (keys - {"start_delay_s", "pulse_ms"})
+    card = SimulatedSoundOut(config(tmp_path))
+    y = card.chunk([Play("sound", "trigger", "", on, off, forms)], int(on[6]) * 20, 1000)[0]  # the first sound of the second train
+    assert np.array_equal(y, waveform(tone(8000, 5), 0.5, 10000, card.rate)[:1000])
+
+
+@pytest.mark.parametrize("change, word", [({"pulse_ms": 200.0}, "does not fit into a burst"), ({"inter_hz": 5.0}, "too long for 5 bursts"), ({"inter_hz": 0.0}, "above 0"),
+                                          ({"pulse_ms": 8.0}, "too short to rise"), ({"timed": "x"}, "no timing x")])
+def test_bursts_that_do_not_fit_are_refused(change, word):
+    assert word in " ".join(M.problems({**TRAINS, **change}, {}, 1e4))
 
 
 def test_a_sound_rises_and_falls_and_has_its_frequency_and_volts():
@@ -55,7 +79,7 @@ def test_the_pieces_of_the_card_make_the_whole(tmp_path):
     card = SimulatedSoundOut(config(tmp_path))
     s = {**SET, "repeats": 2, "start_delay_s": 0.01, "pulse_ms": 20.0, "gap_s": 0.05, "level_db": 60}
     e, f = M.edges(s, 1e4), M.forms(s)
-    plays = [Play("sound", k, "", *e[k], f[k]) for k in ("trigger", "copy")]
+    plays = [Play("sound", k, "", *e[k], f[k]) for k in ("trigger",)]
     whole = card.chunk(plays, 0, card.length(plays))
     assert (whole[:, -1] == 0).all() and np.array_equal(whole, np.concatenate([card.chunk(plays, i, min(777, whole.shape[1] - i)) for i in range(0, whole.shape[1], 777)], 1))
     on = int(e["trigger"][0][1]) * card.factor
@@ -147,6 +171,12 @@ def test_noise_on_the_page(still):
     v._changed("what", NOISE)
     app.processEvents()
     assert v.form["hz"].isHidden() and not v.form["volts"].isHidden()
+    v._changed("timed", "trains")
+    app.processEvents()
+    assert not v.form["pulses_per_burst"].isHidden() and v.form["gap_s"].isHidden()
+    for bad in (0.001, 1e5):  # impossible for a moment, while it is typed
+        v._changed("inter_hz", bad)
+        app.processEvents()
     page.close()
     page.deleteLater()
 
