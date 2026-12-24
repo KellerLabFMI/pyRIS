@@ -6,10 +6,11 @@ this list is done.
 **To find out**
 
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
-- [ ] Which input has which signal. The names are in the order of AuxRec's settings file; the inputs ai0 to ai6 are a guess from
-      that order. The physical inputs are in any newer `.ach` file of this setup (`auxrec.channel0.physical_channel`, ...)
-- [ ] Channels 8 to 12 of the settings file (AirPuff, Control LED, Opto ON, LED ON, OPTO PB): are they wired, and to which inputs?
-- [ ] Name of the board (Dev2 in the settings file) and its model. Is `terminal: RSE` right for all inputs?
+- [x] Which input has which signal: from two `.ach` files that AuxRec wrote on this setup in December 2026. They have the nine channels of
+      `rig.yaml`, on Dev2 at 1000 Hz and 10 V. The other three of AuxRec's settings file (Opto ON, LED ON, OPTO PB) are not recorded
+- [ ] Opto (ai6) and Control LED (ai9) had no signal in these two recordings: see each of them once with the light on
+- [ ] GratingID goes up to 4.5 V in the recordings, but its `values` (taken over from AuxRec) end at 4: which voltage is which direction?
+- [ ] Model of the board (its name is Dev2). Is `terminal: RSE` right for all inputs? The `.ach` files do not say it
 - [ ] `current_stack_id_file` in the lab's private settings: the file that the leader writes, in a folder that both computers reach. The same
       path for rig4-2p, which writes it, and for this setup, which reads it
 

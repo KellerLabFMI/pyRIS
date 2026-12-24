@@ -1,8 +1,7 @@
 # Setup rig4-aux: the auxiliary recorder beside the two-photon setup rig4-2p, on a computer of its own.
 # It runs with simulated devices until TODO.md beside this file is worked through.
 # Every setting with its explanation: src/pyris/engine/auxrec/settings.py; what is not said here has its value there.
-# Board and channels are those of the settings file of AuxRec for this setup (GK_RIG04.ini, revision 687). It gives the
-# names in this order but not the inputs. CHECK each input on the setup before `ready` is set to true.
+# Board, inputs, channels, rate and range are those of the `.ach` files that AuxRec wrote on this setup in December 2026.
 rig:
   title: Auxiliary recorder of rig 4
   engine: auxrec
@@ -37,3 +36,5 @@ channels:
   - {name: Running, input: ai4, values: "[-10:0.1:10]", key: analog, description: Running speed encoded as a virtual position - diff to get speed}
   - {name: GratingID, input: ai5, values: "[0:0.5:4]", key: "[0,45,90,135,180,225,270,315]", description: "Drifting sinusoidal grating - direction in key, 0 is up, clockwise"}
   - {name: Opto, input: ai6, values: "[0 5]", key: "[0 1]", description: Laser analog out control signal}
+  - {name: AirPuff, input: ai8, values: "[0,1]", key: "[off,on]", description: Air puffs to elicit locomotion}
+  - {name: Control LED, input: ai9, values: "[0,1]", key: "[off,on]", description: LED control signal}
