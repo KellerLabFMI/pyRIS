@@ -8,9 +8,9 @@ as the plugin does and writes the same numbers as Open Ephys, so a recording can
 
 Names of the inputs: A1-1 to A1-32 is the first headstage at port A, A2-1 the second one (with a splitter); ADC1 to ADC8.
 
-Follows the plugin rhythm-oni-plugin 0.2 of Open Ephys (github.com/open-ephys-plugins, GPL-3.0; DeviceThread.cpp, rhd2000ONIboard.cpp), whose
-register addresses are those of gateware 0.3 to 1.x of the board. The same steps were compared register by register with the plugin's code
-against an imitation of the board. Not yet run with a real one. CHECK there:
+Follows the plugin rhythm-oni-plugin 0.2 of Open Ephys (github.com/open-ephys-plugins; DeviceThread.cpp, rhd2000ONIboard.cpp; GPL-3.0 or later,
+Copyright (C) 2016 Open Ephys), written new in Python. Its register addresses are those of gateware 0.3 to 1.x of the board. The same steps were
+compared register by register with the plugin's code against an imitation of the board. Not yet run with a real one. CHECK there:
   - the version of the gateware: newer plugins need 2.0 and have other addresses; this driver then refuses the board
   - the same signal recorded with Open Ephys and with pyRIS, electrodes and analog inputs
   - after Stop and Listen again, and after the program was ended in the Task Manager, the board can be opened
