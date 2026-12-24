@@ -36,6 +36,7 @@ from .binfile import ini_values
 from .devices import AXES, WORLD, check_power, measured_nm, mw_at
 from .finder import Finder
 from .link import Link
+from .mouse import MousePlaces
 from .head import HeadCalibration, geometry
 from .opto import Pulses, make_pulses, write_stim
 from .powerlog import PowerMeasurement
@@ -94,6 +95,7 @@ class TwoPhotonEngine:
                 self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
         self.head = HeadCalibration(self)
         self.finder = Finder(self)
+        self.mouse = MousePlaces(self, self.map)  # while a mouse is chosen, self.map is the one of the mouse
         self.psf = PsfMeasurement(self)
         self.tour = Tour(self)
         self.sample_power = PowerMeasurement(self)
@@ -464,11 +466,14 @@ class TwoPhotonEngine:
     def keep_z(self) -> None:
         """Remember this z (fine + coarse), for example before the objective is lifted."""
         at = self.position()
+        self.mouse.check()
         self.map.keep_z(self._z_now())
         self._msg(f"z kept: {depth(self.map.relative(at)):.1f} µm (fine + coarse)")
 
     def go_to_z(self, z: float | None = None) -> None:
         """To a depth (fine + coarse), or to the one that was kept."""
+        if z is None:
+            self.mouse.check()
         z = self.map.kept_z if z is None else z
         if z is None:
             raise RuntimeError("No z was kept.")
@@ -518,22 +523,46 @@ class TwoPhotonEngine:
         self._way = self._target = None
         self.links["stage"].do(lambda d: d.stop())
 
-    def set_origin(self) -> None:
+    def set_origin(self, images: dict | None = None) -> None:
+        """images: those on screen. With a mouse they become the reference images of its origin."""
         at = self.position()
         if not at:
             raise RuntimeError("The stage gives no position.")
-        self.map.set_origin(at)
+        if self.mouse.mouse:
+            self.mouse.set_origin(images)
+        else:
+            self.map.set_origin(at)
         self._msg("Origin of the stage set at the current location")
 
-    def save_location(self, name: str = ""):
+    def save_location(self, name: str = "", images: dict | None = None):
+        """images: those on screen. With a mouse they and the drawn ROIs are saved with the place."""
         at = self.position()
         if not at:
             raise RuntimeError("The stage gives no position.")
-        return self.map.add(at, name, self.session.get("mouse_id", ""), self.cfg["acquisition"].get("roi"),
-                            {"on": True, **present_settings(self, at)})
+        self.mouse.check()
+        place = self.map.add(at, name, self.session.get("mouse_id", ""), self.cfg["acquisition"].get("roi"),
+                             {"on": True, **present_settings(self, at)})
+        if self.mouse.mouse:
+            self.mouse.store(place, images)
+            self.map.save()
+        return place
+
+    def save_here(self, images: dict | None = None):
+        """ROIs and images of the place of the mouse at which the stage is; a new place if there is none. (place, is it new)"""
+        self.mouse.check()
+        place = self.mouse.here()
+        if place is None:
+            return self.save_location(images=images), True
+        self.mouse.store(place, images)
+        place.at = {a: round(float(v), 3) for a, v in self.position().items()} if images else place.at
+        if place.kept.get("origin"):
+            self.map.origin = dict(place.at)
+        self.map.save()
+        return place, False
 
     def keep_location(self, place):
         """A place of the loaded file becomes a saved location of this setup, with what was recorded there if the file says it."""
+        self.mouse.check()
         names, name, n = {x.name for x in self.map.locations}, place.name, 2
         while name in names:
             name, n = f"{place.name} ({n})", n + 1
@@ -1221,6 +1250,11 @@ class TwoPhotonEngine:
         self.last_result = {"files": [p["names"]["base"] for p in saved], "problems": problems, "lost": data["lost"],
                             "frames": data["saved"] // job["scan"].layers, "frames_planned": job["plan"].rounds,
                             "stopped": bool(job.get("stopped"))}
+        if saved:
+            try:
+                self.mouse.recorded(job["at_start"]["stage"]["position"], saved[0]["names"]["stack"])
+            except OSError as error:
+                self._msg(f"The stack ID could not be saved with the place of the mouse: {error}", "WARN")
 
     # ------------------------------------------------------------------ waiting (scripts), end
     def wait_ready(self, timeout_s: float = 60) -> None:
@@ -1263,6 +1297,7 @@ class TwoPhotonEngine:
         if self.sample_power.meter is not None:
             steps.append((NAMES["power_meter"], lambda item: self._end_link(self.sample_power.meter, "Connection closed", "")))
         steps += [("Recording", self._end_files), link("stage", "Standing, connection closed", "Check that it stands still."),
+                  *([("Mouse folder", lambda item: self.mouse.close())] if self.mouse.mouse or self.mouse.folders.waiting() else []),
                   ("Scanner and digitizer", self._end_scanner), ("Playback", lambda item: self.player.shutdown() or "Files closed"),
                   ("Processes and memory", self._end_processes)]
         c.work(*steps)

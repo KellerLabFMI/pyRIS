@@ -253,7 +253,7 @@ def private_missing(path: Path) -> str:
             "folder, or name its folder in the environment variable LAB_CONFIG. Without them no hardware is used.")
 
 
-LAB_KEYS = ("stack_id_folder", "current_stack_id_file")  # not the user's choice once the private settings have them
+LAB_KEYS = ("stack_id_folder", "current_stack_id_file", "mouse_folder")  # not the user's choice once the private settings have them
 
 
 def apply_lab(cfg: dict, path: Path) -> dict:

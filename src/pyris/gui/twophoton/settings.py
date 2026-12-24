@@ -51,6 +51,17 @@ def sections(cfg: dict) -> list[tuple]:
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
             F(("hardware", "opto_scan_head"), "The optogenetic laser has a scan head of its own", "bool",
               tip="Then the Opto stimulation page has targets. Without one the laser lights the whole field.")]),
+        ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days", "iris"), RESTART, [
+            F(("mouse_folder",), "Folder of the mice on the server",
+              tip="It has a folder for each user, and in it one for each mouse. The same for all setups. Empty: the places, ROIs and reference "
+                  "images of the mice stay on this computer."),
+            F(("mouse_folder_local",), "Folder on this computer",
+              tip="Everything is written here first and then copied to the server"),
+            F(("mouse_folder_keep_days",), "Delete on this computer when not used for", "int", lo=1, hi=3650, suffix=" days",
+              tip="Only what is on the server with the same content"),
+            *(F(("iris", a), f"Iris lists: {a} counts", "choice", [("", "not known"), ("same", "in the same direction"), ("opposite", "in the "
+                "opposite direction")], tip=f"Move the stage in {a} and compare the numbers of Iris and pyRIS. Needed to read the lists of "
+                "Iris; they do not say it.") for a in ("x", "y", "z"))]),
         ("Scanner", ("scan", "scanner", "piezo"), RESTART, [
             F(("scan", "resonance_hz"), "Resonant scanner", "choice", [(8000, "8 kHz"), (12000, "12 kHz")],
               tip="Lines are recorded in both directions: 16,000 or 24,000 lines per second"),

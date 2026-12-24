@@ -13,7 +13,7 @@ from labstyle import SIZE, icon, plot_pen
 
 from ...engine.config import resolve_path
 from ...engine.playback import Region
-from ...engine.twophoton.rois import WINDOW_S, load_rois
+from ...engine.twophoton.rois import WINDOW_S, load_rois, region_dict
 from .. import theme
 from ..regions import dragged, next_name, reshaped, shape_buttons
 
@@ -23,6 +23,7 @@ class RoiBar(QtWidgets.QWidget):
 
     reference_switched = QtCore.Signal(bool)
     loaded = QtCore.Signal()
+    placed = QtCore.Signal()  # a location of the mouse is new or changed
 
     def __init__(self, engine, panels, flash, problem):
         super().__init__()
@@ -55,8 +56,9 @@ class RoiBar(QtWidgets.QWidget):
         self.load_btn.clicked.connect(self._choose)
         self.save_btn = QtWidgets.QPushButton("Save")
         self.save_btn.setIcon(icon("floppy-disk"))
-        self.save_btn.setToolTip("Save the ROIs now, with the images on screen as reference. Every recording saves its ROIs "
-                                 "and reference images by itself.")
+        self.save_btn.setToolTip("Save the ROIs now, with the images on screen as reference. With a mouse they belong to the "
+                                 "saved location at which the stage is; if there is none, to a new one. Every recording saves its "
+                                 "ROIs and reference images by itself.")
         self.save_btn.clicked.connect(self._save)
         self.ref_btn = QtWidgets.QPushButton("Reference")
         self.ref_btn.setCheckable(True)
@@ -132,7 +134,6 @@ class RoiBar(QtWidgets.QWidget):
         self.names.blockSignals(False)
         self.names.setEnabled(bool(regions))
         self.delete.setEnabled(bool(regions))
-        self.save_btn.setEnabled(bool(regions))
         self._draw_regions()
 
     def _here(self) -> list[int]:
@@ -197,15 +198,69 @@ class RoiBar(QtWidgets.QWidget):
                                  f"{full[0]} x {full[1]}. The ROIs were not loaded.")
         except ValueError as error:
             return self.problem(str(error))
-        self.engine.reference = {"images": found["images"], "roi": found["roi"], "name": Path(path).name}
-        self.engine.finder.set_file(path, found)
+        self._use(found, path)
         self.stage_at = (found["stage"].get("position") or None)
-        self.set_regions(found["regions"])
-        self.ref_btn.setChecked(False)
-        self.loaded.emit()
         self.flash(f"{len(found['regions'])} ROIs loaded from {Path(path).name}.")
 
+    def _use(self, found, path, keep=False):
+        self.engine.reference = {"images": found["images"], "roi": found["roi"], "name": Path(path).name, "place": found.get("place")}
+        self.engine.finder.set_file(path, found)
+        self.stage_at = None
+        if not keep:
+            self.set_regions(found["regions"])
+        self.ref_btn.setChecked(False)
+        self.loaded.emit()
+
+    def on_screen(self) -> dict:
+        """The images of the running live view, all channels. Without one there are none: the stage may have moved since."""
+        job = self.engine.job
+        if self.engine.state != "live" or job is None or job["scan"].zoom != 1 or any(p.live is None for p in self.panels):
+            return {}
+        return {p.channel: [p.live[0]] for p in self.panels}
+
+    # ---- places of a mouse
+    def _not_saved(self) -> bool:
+        """ROIs are drawn that no place has."""
+        drawn = [region_dict(r) for r in self.engine.regions]
+        return bool(drawn) and not any(drawn == (p.kept.get("rois") or []) for p in self.engine.map.locations)
+
+    def show_place(self, place):
+        """The ROIs and the reference image of a place of the mouse. None: of no place."""
+        mouse = self.engine.mouse
+        if place is None:
+            mouse.at = self.engine.reference = self.engine.finder.file = self.engine.finder.anchor = self.stage_at = None
+            self.ref_btn.setChecked(False)
+            return self.loaded.emit()
+        try:
+            found = mouse.shown(place)
+        except Exception as error:
+            return self.problem(str(error))
+        keep = not place.kept.get("rois") and not found["images"]  # nothing was saved with it
+        if not keep and self._not_saved():
+            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "ROIs", "The drawn ROIs are not saved with any location. Replace "
+                                        f"them by those of {place.name}?", parent=self)
+            go = box.addButton("Replace", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Keep the drawn ones", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            keep = box.clickedButton() is not go
+        mouse.at = place
+        self._use(found, place.name, keep)
+
+    def _save_place(self):
+        e, images = self.engine, self.on_screen()
+        try:
+            if not images and e.mouse.here() is None:
+                raise RuntimeError("Start Live first: a new location of the mouse is saved with its image.")
+            place, new = e.save_here(images)
+        except Exception as error:
+            return self.problem(f"The ROIs could not be saved: {error}")
+        self.placed.emit()
+        self.flash(f"{'New location ' if new else 'Saved with '}{place.name}: {len(e.regions)} ROIs" + (
+            "" if images else ". Its image is the one from before: Live is off"))
+
     def _save(self):
+        if self.engine.mouse.mouse:
+            return self._save_place()
         images = {}
         for p in self.panels:
             if p.live is not None:
@@ -226,6 +281,7 @@ class RoiBar(QtWidgets.QWidget):
 
     def update_state(self):
         ref = self.engine.reference
+        self.save_btn.setEnabled(bool(self.engine.regions) or bool(self.engine.mouse.mouse and not self.engine.mouse.hold))
         self.ref_btn.setEnabled(bool(ref and ref["images"]))
         self.there.setEnabled(bool(self.stage_at) and self.engine.links["stage"].connected and self.engine.state != "recording" and not self.engine.busy_with)
 

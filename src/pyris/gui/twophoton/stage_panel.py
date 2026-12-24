@@ -17,6 +17,8 @@ from .. import theme
 from ..image_panel import view_flip
 
 SAVE_TIP = "Save the present location of the stage (all axes), with the present settings for a recording there"
+GO_TIP = ("Move the stage to the selected location. Its z is reached with fine z alone; coarse z and the rotation never move by "
+          "themselves. Upward moves come first and downward moves last. With a mouse its ROIs and reference image are shown.")
 NAMES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
 
 
@@ -159,9 +161,10 @@ class StagePanel(theme.Panel):
 
     origin_changed = QtCore.Signal()
 
-    def __init__(self, engine, problem):
+    def __init__(self, engine, problem, images=None):
+        """images(): those of the running live view, for the origin of a mouse. Without it that origin is not set here."""
         super().__init__("Stage")
-        self.engine, self.problem = engine, problem
+        self.engine, self.problem, self.images = engine, problem, images
         v = self.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.axes = [a for a in NAMES if a in engine.cfg["stage"]["axes"]]
@@ -254,8 +257,37 @@ class StagePanel(theme.Panel):
         self._try(lambda: self.engine.step_stage(axis, sign * by))
 
     def _set_origin(self):
-        self._try(self.engine.set_origin)
+        if self.engine.mouse.mouse:
+            self._try(self._set_mouse_origin)
+        else:
+            self._try(self.engine.set_origin)
         self.origin_changed.emit()
+
+    def _set_mouse_origin(self):
+        """Its image is saved with it, and other places are counted from it: never by a wrong click."""
+        m, images = self.engine.mouse, self.images()
+        old, words, options = m.origin, "", []
+        if m.hold:
+            words = f"The places of {m.mouse} were not found yet since it was mounted. What is here?"
+            options = [("The old origin", m.origin_as_before)] if old is not None and not m._convert_first else []
+            options.append(("A new origin", lambda: m.start_again(images)))
+            tip = "The old origin: all places move with it. A new origin: the list starts again, the old one stays in its file."
+        elif old is not None:
+            words = f"{m.mouse} has an origin, set {old.saved}. Move it here, with a new image?"
+            options, tip = [("Move it here", lambda: self.engine.set_origin(images))], "The other locations stay where they are."
+        do = lambda: self.engine.set_origin(images)  # noqa: E731
+        if words:
+            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Set origin", words, parent=self)
+            box.setInformativeText(tip)
+            buttons = {box.addButton(t, QtWidgets.QMessageBox.ButtonRole.AcceptRole): f for t, f in options}
+            box.addButton(QtWidgets.QMessageBox.StandardButton.Cancel)
+            box.exec()
+            do = next((f for b, f in buttons.items() if b is box.clickedButton()), None)
+            if do is None:
+                return
+        if not images and do != m.origin_as_before:
+            raise RuntimeError("Start Live first: the origin of a mouse is saved with its image.")
+        do()
 
     def update_state(self):
         link = self.engine.links["stage"]
@@ -282,20 +314,23 @@ class StagePanel(theme.Panel):
         else:
             self.depth.setText("Not connected" if link.answered else "Connecting", detail=link.error)
         free = link.connected and self.engine.state != "recording" and not self.engine.busy_with
-        for b in (*self.buttons, self.origin):
+        mouse = self.engine.mouse
+        for b in self.buttons:
             b.setEnabled(free)
+        self.origin.setEnabled(free and (not mouse.mouse or self.images is not None))
         if "z" in self.values:
-            self.keep.setEnabled(free)
-            self.back.setEnabled(free and self.engine.map.kept_z is not None)
+            self.keep.setEnabled(free and not mouse.hold)
+            self.back.setEnabled(free and not mouse.hold and self.engine.map.kept_z is not None)
         self.stop.setEnabled(link.connected)
 
 
 class LocationsPanel(theme.Panel):
     edited = QtCore.Signal()  # a location of this setup is new, renamed or gone
+    show_place = QtCore.Signal(object)  # ROIs and reference image of a place of the mouse
 
-    def __init__(self, engine, problem):
+    def __init__(self, engine, problem, images=dict):
         super().__init__("Saved locations")
-        self.engine, self.problem = engine, problem
+        self.engine, self.problem, self.images = engine, problem, images
         v = self.body
         v.setContentsMargins(SIZE["padding"], SIZE["gap"], SIZE["padding"], SIZE["gap"])
         self.source = QtWidgets.QComboBox()
@@ -330,8 +365,7 @@ class LocationsPanel(theme.Panel):
         self.save.clicked.connect(self._save)
         self.go = QtWidgets.QPushButton("Go to")
         self.go.setIcon(theme.own_icon("go-to"))
-        self.go.setToolTip("Move the stage to the selected location. Its z is reached with fine z alone; coarse z "
-                           "and the rotation never move by themselves. Upward moves come first and downward moves last.")
+        self.go.setToolTip(GO_TIP)
         self.go.clicked.connect(self._go)
         self.go_z = QtWidgets.QPushButton("Only z")
         self.go_z.setToolTip("Go to the z of the selected location (fine + coarse), with fine z alone. x, y and rotation stay.")
@@ -360,7 +394,7 @@ class LocationsPanel(theme.Panel):
             at = m.relative(s.at)
             for c, text in enumerate((s.name, f"{at.get('x', 0):,.0f}", f"{at.get('y', 0):,.0f}", f"{depth(at):,.0f}")):
                 item = QtWidgets.QTableWidgetItem(text)
-                if c or not own:
+                if c or not own or s.kept.get("origin"):
                     item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
                 if c:
                     item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
@@ -381,6 +415,7 @@ class LocationsPanel(theme.Panel):
 
     def file_loaded(self):
         """Another file, or its reference was found."""
+        self.source.setItemText(0, f"Of {self.engine.mouse.mouse or 'this setup'}")
         there = bool(self.engine.finder.places())
         self.source.setVisible(there)
         self.source.setCurrentIndex(1 if there else 0)
@@ -388,10 +423,13 @@ class LocationsPanel(theme.Panel):
 
     def _save(self):
         """In the list of a file: its selected place, or all of them, become locations of this setup."""
-        i = self.selected()
+        i, mouse = self.selected(), self.engine.mouse.mouse
         try:
             if self.own:
-                self.engine.save_location()
+                images = self.images() if mouse else None
+                if mouse and not images:
+                    raise RuntimeError("Start Live first: a location of a mouse is saved with its image.")
+                self.engine.save_location(images=images)
             else:
                 for p in self.map.locations if i is None else [self.map.locations[i]]:
                     self.engine.keep_location(p)
@@ -412,11 +450,20 @@ class LocationsPanel(theme.Panel):
 
     def _go(self, _checked=False, only_z=False):
         i = self.selected()
-        if i is not None:
+        if i is None:
+            return
+        place, mouse = self.map.locations[i], self.engine.mouse
+        if not self._held():
             try:
-                self.engine.go_to(self.map.locations[i].at, only_z)
+                self.engine.go_to(place.at, only_z)
             except Exception as error:
-                self.problem(str(error))
+                return self.problem(str(error))
+        if self.own and mouse.mouse and not only_z:
+            self.show_place.emit(place)
+
+    def _held(self) -> bool:
+        """The positions of the mouse's places are not known yet: only their images can be shown."""
+        return self.own and bool(self.engine.mouse.hold)
 
     def _delete(self):
         i = self.selected()
@@ -425,6 +472,8 @@ class LocationsPanel(theme.Panel):
                 self.engine.map.remove(i)
             except OSError as error:
                 self.problem(f"The list of locations could not be saved: {error}")
+            except ValueError as error:
+                self.problem(str(error))
             self.table.clearSelection()
             self.fill()
             self.edited.emit()
@@ -434,10 +483,11 @@ class LocationsPanel(theme.Panel):
         scan = e.cfg["scan"]
         um = e.finder.um_per_px() or scan["um_per_px"]
         field = (round(scan["pixels"] * um[0]), round(scan["lines"] * um[1]))
-        known = self.own or e.finder.anchor is not None
+        held = self._held()
+        known = not held if self.own else e.finder.anchor is not None
         self.hint.setVisible(not known)
         if not known:
-            self.hint.set("warning", "As saved. First find the reference")
+            self.hint.set("warning", "Not found yet: select one and show its image" if held else "As saved. First find the reference")
         i = self.selected()
         self.view.show_map(self.map, e.position(), field, i, float(e.cfg["stage"]["plane_um"]), view_flip(e.cfg))
         ready = e.links["stage"].connected and not e.busy_with
@@ -447,4 +497,9 @@ class LocationsPanel(theme.Panel):
         self.save.setEnabled(ready and known)
         for b in (self.go, self.go_z):
             b.setEnabled(ready and known and i is not None and e.state != "recording")
-        self.delete.setEnabled(i is not None and self.own and not e.tour.busy)
+        self.go.setText("Show" if held else "Go to")
+        self.go.setToolTip("Show the ROIs and the reference image of the selected location, to find it" if held else GO_TIP)
+        if held:
+            self.go.setEnabled(i is not None and not e.busy_with and e.state != "recording")
+        place = self.map.locations[i] if i is not None and i < len(self.map.locations) else None
+        self.delete.setEnabled(known and place is not None and not place.kept.get("origin") and self.own and not e.tour.busy)

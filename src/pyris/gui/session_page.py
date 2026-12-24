@@ -17,9 +17,10 @@ ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-\.]*$")
 
 
 class SessionPage(QtWidgets.QWidget):
-    def __init__(self, engine, parent=None):
+    def __init__(self, engine, parent=None, mouse_field=True):
+        """mouse_field False: the mouse is chosen elsewhere, engine.session has it."""
         super().__init__(parent)
-        self.engine = engine
+        self.engine, self.mouse_field = engine, mouse_field
         self.cfg = engine.cfg
         info = self.cfg.setdefault("session_info", {})
         lay = QtWidgets.QHBoxLayout(self)
@@ -48,7 +49,9 @@ class SessionPage(QtWidgets.QWidget):
         self.experiment.setEditable(True)
         for name in ("Spontaneous activity", "Opto mapping", "Sensory stimulation", "Behaviour"):
             self.experiment.addItem(name)
-        grid.addWidget(theme.form_field("Mouse ID", self.mouse, self.mouse_err), 0, 0)
+        mouse = theme.form_field("Mouse ID", self.mouse, self.mouse_err)
+        mouse.setVisible(mouse_field)
+        grid.addWidget(mouse, 0, 0)
         grid.addWidget(theme.form_field("Experimenter", self.experimenter), 0, 1)
         grid.addWidget(theme.form_field("Project", self.project), 1, 0)
         grid.addWidget(theme.form_field("Experiment", self.experiment), 1, 1)
@@ -116,14 +119,15 @@ class SessionPage(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ form
     def _form(self) -> dict:
-        return {"mouse_id": self.mouse.text().strip(), "experimenter": self.experimenter.currentText().strip(),
+        return {"mouse_id": self.mouse.text().strip() if self.mouse_field else self.engine.session.get("mouse_id", ""), "experimenter": self.experimenter.currentText().strip(),
                 "project": self.project.text().strip(), "experiment": self.experiment.currentText().strip(),
                 "state": "awake" if self.awake.isChecked() else "anesthetized",
                 "notes": self.notes.toPlainText().strip()}
 
     def _saved(self) -> dict:
         info = self.cfg.get("session_info", {})
-        return {k: info.get(k, "") for k in ("mouse_id", "experimenter", "project", "experiment", "state", "notes")}
+        out = {k: info.get(k, "") for k in ("mouse_id", "experimenter", "project", "experiment", "state", "notes")}
+        return out if self.mouse_field else {**out, "mouse_id": self.engine.session.get("mouse_id", "")}
 
     def load(self):
         info = self._saved()
@@ -138,7 +142,7 @@ class SessionPage(QtWidgets.QWidget):
         for w in (self.mouse, self.project, self.experimenter, self.experiment, self.notes, self.awake):
             w.blockSignals(False)
         self._validate(show=False)
-        if info["mouse_id"]:
+        if info["mouse_id"] or not self.mouse_field:
             self.engine.session = dict(info)
         self._dirty()
 
@@ -152,6 +156,8 @@ class SessionPage(QtWidgets.QWidget):
     def _validate(self, show=True) -> bool:
         m = self.mouse.text().strip()
         err = ""
+        if not self.mouse_field:
+            return True
         if not m:
             err = "Required: recordings are filed under this animal"
         elif not ID_RE.match(m):
@@ -171,9 +177,11 @@ class SessionPage(QtWidgets.QWidget):
             self._validate()
         s = self.engine.session
         if s.get("mouse_id"):
-            parts = [s["mouse_id"]] + [s[k] for k in ("experimenter", "project", "experiment") if s.get(k)] + [s["state"]]
+            parts = [s["mouse_id"]] + [s[k] for k in ("experimenter", "project", "experiment") if s.get(k)] + [s.get("state") or "awake"]
             self.current.set("ok", "Recordings are saved with: " + " · ".join(parts)
                              + ("  (unsaved changes)" if changed else ""))
+        elif not self.mouse_field:
+            self.current.set("warning", "No mouse chosen on the Acquire page: recordings will have no animal ID.")
         else:
             self.current.set("warning", "No session saved yet: recordings will have no animal ID.")
 
@@ -205,6 +213,8 @@ class SessionPage(QtWidgets.QWidget):
         self.refresh()
 
     def refresh(self, running: dict | None = None):
+        if not self.mouse_field:  # it may be another mouse
+            self._dirty()
         rows = {r["base"]: r for r in recordings_today(self.cfg)}
         for r in self.engine.recordings:
             rows[r["base"]] = r
