@@ -143,8 +143,10 @@ def test_electrophysiology_and_recorder_on_the_imaging_computer_record_together(
     (tmp_path / "photometry").mkdir()
     w = start(ephys={"rig2-eeg": "imaging"}, auxrec={"rig1-wf-optostim-photometry": "imaging"})
     eeg, aux = w.guests
-    assert w.ephys.guests == [eeg] and isinstance(aux, PhotometryWindow) and not w.page_list.locked
+    assert w.ephys.guests == [eeg] and isinstance(aux, PhotometryWindow) and set(w.page_list.locked) == {"VR"}
     w.until(lambda: eeg.engine.listening and aux.engine.listening)
+    listening = time.monotonic()
+    w.until(lambda: time.monotonic() > listening + 1.5)  # both record 1 s before the start as well
     w.duration.setValue(1.5)
     w._record(asked=True)
     w.until(lambda: w.engine.state == "idle" and eeg.engine.recordings and aux.engine.recordings)
