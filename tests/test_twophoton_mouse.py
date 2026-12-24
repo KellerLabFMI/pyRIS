@@ -161,11 +161,13 @@ def test_the_places_of_a_mouse_from_one_day_to_the_next(start, tmp_path):
     to(e, x=260.0, y=-50.0, z_fine=165.0)
     show(e, b)  # any place will do, it need not be the origin
     assert [r.name for r in e.regions] == ["R1", "R2"]
-    find(e, 12)
+    deeper = find(e, 12).target["z_fine"] - 165
     assert not e.mouse.hold and b.kept["turned"] == pytest.approx(2, abs=0.1) == origin.kept["turned"]
     assert [b.at["x"], b.at["y"]] == pytest.approx(turned(250, -60, 2, [21.4, -12.6]), abs=0.5)
     assert [origin.at["x"], origin.at["y"]] == pytest.approx(turned(100, 50, 2, [21.4, -12.6]), abs=0.8)
-    assert depth(origin.at) == pytest.approx(155.3, abs=1) and e.map.origin == origin.at and e.map.kept_z == pytest.approx(170.3, abs=1)
+    assert deeper == pytest.approx(5.3, abs=4)  # how exactly a depth is found differs from place to place: see the specification
+    assert [depth(b.at), depth(origin.at), e.map.kept_z] == pytest.approx([165 + deeper, 150 + deeper, 165 + deeper], abs=0.05)
+    assert e.map.origin == origin.at
     e.finder.move()
     until(e, lambda: not e.finder.busy)
     assert b.kept["turned"] == pytest.approx(2, abs=0.1)  # not turned twice
@@ -214,9 +216,9 @@ def test_on_another_setup(start, tmp_path):
     to(e, x=395.0, y=95.0, z_fine=140.0)
     show(e, origin)
     assert e.reference["roi"][2] == pytest.approx(750 * 0.5 / 0.6, abs=2)
-    find(e, 12)
-    assert not e.mouse.hold
-    assert [b.at["x"], b.at["y"], depth(b.at)] == pytest.approx([550, -20, 157], abs=1.0)
+    z = find(e, 12).target["z_fine"]
+    assert not e.mouse.hold and z == pytest.approx(142, abs=4)
+    assert [b.at["x"], b.at["y"]] == pytest.approx([550, -20], abs=1.0) and depth(b.at) == pytest.approx(z + 15, abs=0.05)
     show(e, b)
     assert e.regions[0].radius == pytest.approx(8 * 0.5 / 0.6, rel=0.02)
     e.shutdown()

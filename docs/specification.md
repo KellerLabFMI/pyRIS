@@ -754,8 +754,9 @@ always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um`: 
 
 The other places of the file are turned by the angle around the reference and shifted with it. An angle that is wrong by 0.1
 degree is 1.7 µm at 1 mm, and a tilt of the tissue is not corrected: measure again at the new place with its own reference.
-On simulated tissue x and y are right to about 0.2 µm and z to about 0.6 µm (`tests/test_twophoton_*.py`). In a mouse it depends
-on movement, brightness and how much the cells have changed; this has not been tested.
+On simulated tissue x and y are right to about 0.2 µm. z depends on the place: within 0.6 µm at one, and always 0.5 to 3.3 µm too deep at
+another, although the tooltip says 0.1 µm or less (it knows only the noise). The reason is not known yet. All places of the file move by the same error.
+In a mouse it also depends on movement, brightness and how much the cells have changed; this has not been tested.
 
 **Places of a mouse** (`engine/mousefolder.py`, `mouse.py`, `irislist.py`, `gui/twophoton/mouse_panel.py`). Origin, saved locations, drawn ROIs and
 reference images belong to the mouse, not to the setup. With a mouse ID in the *Mouse* field of the Acquire page they come from the folder of
