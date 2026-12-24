@@ -21,7 +21,8 @@ from ..engine.twophoton.settings import channel_words
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
-from .detach import mark, seen
+from .borders import SIDE, UP, Borders
+from .detach import MAX, mark, seen
 from .image_panel import ImagePanel, RoiThumbnail, view_flip
 from .recording_list import RecordingsPanel
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
@@ -60,15 +61,15 @@ class PlaybackPage(QtWidgets.QWidget):
         gap = SIZE["gap"]
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(gap)
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
 
         # ---- left: recordings
         left = QtWidgets.QWidget()
-        left.setFixedWidth(400)
         ll = QtWidgets.QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(gap)
-        lay.addWidget(left)
+        columns.add(left, 400)
         p = RecordingsPanel(("name", "saved", "channels"), "The last ones in the save folder, newest first", kind="Recent recordings",
                             choose=True)
         body = theme.body_layout(p)
@@ -88,9 +89,10 @@ class PlaybackPage(QtWidgets.QWidget):
         ll.addWidget(p)
 
         # ---- right: status, images, transport, traces
-        right = QtWidgets.QVBoxLayout()
+        side = columns.add(QtWidgets.QWidget(), share=1)
+        right = QtWidgets.QVBoxLayout(side)
+        right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(gap)
-        lay.addLayout(right, 1)
         self.status = theme.Status()
         self.name = theme.RecordingName()
         row = QtWidgets.QHBoxLayout()
@@ -99,9 +101,15 @@ class PlaybackPage(QtWidgets.QWidget):
         row.addWidget(self.status, 1)
         right.addLayout(row)
         self._say("idle", "No recording open. Choose one in the list, or use Open file.")
-        self.images = QtWidgets.QHBoxLayout()
-        self.images.setSpacing(gap)
-        right.addLayout(self.images, 3)
+        self.rows = Borders(UP, "rows")
+        right.addWidget(self.rows, 1)
+        upper = QtWidgets.QWidget()
+        right = QtWidgets.QVBoxLayout(upper)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(gap)
+        self.rows.add(upper, share=3)
+        self.images = Borders(SIDE, "images")
+        right.addWidget(self.images, 1)
         self.panels: list[ImagePanel] = []
         right.addWidget(self._build_rois())
 
@@ -149,6 +157,11 @@ class PlaybackPage(QtWidgets.QWidget):
         bar.addWidget(self.speed)
         right.addLayout(bar)
 
+        self.below = QtWidgets.QWidget()
+        right = QtWidgets.QVBoxLayout(self.below)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(gap)
+        self.rows.add(self.below, share=2)
         self.trace_status = theme.Status()
         self.trace_status.set("idle", "Draw an ROI on the image to plot its activity.")
         row = QtWidgets.QHBoxLayout()
@@ -181,13 +194,14 @@ class PlaybackPage(QtWidgets.QWidget):
         self.thumb = RoiThumbnail()  # one for all channels
         self.thumb.hide()
         lower.addWidget(self.thumb, 0, QtCore.Qt.AlignmentFlag.AlignBottom)
-        right.addLayout(lower, 2)
+        right.addLayout(lower, 1)
         self.plots: dict[tuple, pg.PlotWidget] = {}  # (channel number, kind)
         self.cursors: list[pg.InfiniteLine] = []
         self.curves: dict = {}
 
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
+        self._show_plots()
         self._name_keep()
         self.keep.setCurrentIndex(KEEP_PERCENT.index(1))
         self._keep_changed()
@@ -334,7 +348,7 @@ class PlaybackPage(QtWidgets.QWidget):
             panel.color_chosen.connect(self.color_chosen)
             self.hands.add(panel)
             self.panels.append(panel)
-            self.images.addWidget(panel, 1)
+            self.images.add(panel, share=1)
         for k in range(n):
             for kind in KINDS:
                 if (k, kind) not in self.plots:
@@ -393,6 +407,7 @@ class PlaybackPage(QtWidgets.QWidget):
             plot.setVisible(k < n and kind in self.show_kind.currentData())
         for c, kind in enumerate(KINDS):
             self.plots_box.setColumnStretch(c, int(kind in self.show_kind.currentData()))
+        self.below.setMaximumHeight(MAX if n else self.below.sizeHint().height())  # without a recording the images have the space
 
     def _add_plot(self, k, kind):
         plot = pg.PlotWidget()

@@ -22,6 +22,7 @@ from ...engine.vrcontrol.settings import LONGEST_S, check
 from ...engine.vrcontrol.signals import LIMIT_V
 from .. import theme
 from ..base_window import BaseWindow
+from ..borders import SIDE, Borders
 from ..devices_page import _Card
 from ..settings_page import SettingsPage
 from .ball_dialog import BallDialog
@@ -114,9 +115,9 @@ class DevicesPage(QtWidgets.QWidget):
         self.engine, cfg = engine, engine.cfg
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(SIZE["gap"])
+        columns = Borders(SIDE, "columns")
+        lay.addWidget(columns)
         p = theme.Panel("Devices")
-        p.setFixedWidth(520)
         v = theme.body_layout(p)
         o = cfg["outputs"]
         lines = ", ".join(str(o[k]) for k in (*SHOWN, "running_playback") if o[k])
@@ -131,13 +132,13 @@ class DevicesPage(QtWidgets.QWidget):
         self.connect_btn.clicked.connect(engine.connect)
         v.addWidget(self.connect_btn, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         v.addStretch(1)
-        lay.addWidget(p)
+        columns.add(p, 520)
         p = theme.Panel("Log")
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         set_kind(self.log, "log")
         theme.body_layout(p).addWidget(self.log)
-        lay.addWidget(p, 1)
+        columns.add(p, share=1)
         self._n = 0
 
     def update_status(self):
@@ -173,23 +174,19 @@ class VRControlWindow(BaseWindow):
         self.stop_btn.setToolTip("All outputs go to 0 V")
         self.snap_btn.hide()
 
-        page = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SIZE["gap"])
+        page = Borders(SIDE, "columns")
         self.pages.addWidget(page)
         left = QtWidgets.QWidget()
-        left.setFixedWidth(440)
         self.left = QtWidgets.QVBoxLayout(left)
         self.left.setContentsMargins(0, 0, 0, 0)
         self.left.setSpacing(SIZE["gap"])
-        row.addWidget(left)
+        page.add(left, 440)
         self._build_feedback()
         self._build_perturbation()
         self._build_playback()
         self.left.addStretch(1)
         self.signals = Signals(engine)
-        row.addWidget(self.signals, 1)
+        page.add(self.signals, share=1)
 
         self.devices = DevicesPage(engine)
         self.settings = SettingsPage(engine, sections=sections(self.cfg), check=check)

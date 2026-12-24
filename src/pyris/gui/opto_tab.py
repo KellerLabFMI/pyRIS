@@ -16,6 +16,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from ..engine import opto as opto_mod
+from .borders import SIDE, UP, Borders
 from .detach import seen
 from .image_panel import TARGET_COLORS, ImagePanel
 from . import tables, theme
@@ -62,7 +63,8 @@ class OptoTab(QtWidgets.QWidget):
         self._busy = False
         outer = QtWidgets.QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(8)
+        columns = Borders(SIDE, "columns")
+        outer.addWidget(columns)
 
         # --- image to place targets on
         ip = theme.Panel(self.IMAGE)
@@ -106,18 +108,14 @@ class OptoTab(QtWidgets.QWidget):
         self.hint.setProperty("kind", "secondary")
         self.hint.setWordWrap(True)
         il.addWidget(self.hint)
-        outer.addWidget(ip, 3)
+        columns.add(ip, share=3)
         self._stacks = [deque() for _ in self.images]  # (time, frame) of recent preview frames
         self._roi = None
         self._last_draw = 0.0
         self.view_mode.currentIndexChanged.connect(self._redraw)
         self.window_s.valueChanged.connect(self._redraw)
 
-        right = QtWidgets.QWidget()
-        lay = QtWidgets.QVBoxLayout(right)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
-        outer.addWidget(right, 2)
+        rows = columns.add(Borders(UP, "rows"), share=2)
 
         # --- targets
         tg = theme.Panel("Targets (click on the image to place; drag to move)")
@@ -145,7 +143,7 @@ class OptoTab(QtWidgets.QWidget):
         self.tt.itemChanged.connect(self._targets_edited)
         self.tt.itemSelectionChanged.connect(self.changed.emit)
         tl.addWidget(self.tt)
-        lay.addWidget(tg, 2)
+        rows.add(tg, share=2)
         tg.setVisible(targets)
 
         # --- events
@@ -182,7 +180,7 @@ class OptoTab(QtWidgets.QWidget):
         self.plot.setLabel("left", "target" if targets else "whole field")
         self.plot.setMaximumHeight(170)
         el.addWidget(self.plot)
-        lay.addWidget(eg, 3)
+        rows.add(eg, share=3)
         self.refresh()
         if engine.opto_on_aux:
             self.hint.setText(theme.ON_AUX.format("The opto line"))

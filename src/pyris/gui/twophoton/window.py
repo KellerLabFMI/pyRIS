@@ -20,6 +20,7 @@ from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
 from .. import theme
 from ..base_window import BaseWindow
+from ..borders import SIDE, UP, Borders
 from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..playback_page import PlaybackPage
@@ -106,17 +107,13 @@ class TwoPhotonWindow(BaseWindow):
         self._last_lost = None
         self._slow_t = self._trace_t = 0.0
 
-        page = QtWidgets.QWidget()
-        row = QtWidgets.QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SIZE["gap"])
+        page = Borders(SIDE, "columns")
         self.pages.addWidget(page)
 
         # ---- left: settings
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setFixedWidth(440)
         self.left_scroll = scroll
         left = QtWidgets.QWidget()
         scroll.setWidget(left)
@@ -135,36 +132,36 @@ class TwoPhotonWindow(BaseWindow):
         self.flicker.changed.connect(self._settings_changed)
         self.left.addWidget(self.flicker)
         self.left.addStretch(1)
-        column = QtWidgets.QVBoxLayout()
+        column = QtWidgets.QVBoxLayout(page.add(QtWidgets.QWidget(), 440))
+        column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(SIZE["gap"])
         column.addWidget(scroll, 1)
-        row.addLayout(column)
         self.left = column  # below what may scroll: where it is saved to stays in view
         self._build_recording()
 
         # ---- middle: images, ROIs, traces
-        middle = QtWidgets.QVBoxLayout()
+        rows = page.add(Borders(UP, "rows"), share=1)
+        middle = QtWidgets.QVBoxLayout(rows.add(QtWidgets.QWidget(), share=1))
+        middle.setContentsMargins(0, 0, 0, 0)
         middle.setSpacing(SIZE["gap"])
-        row.addLayout(middle, 1)
         full = (engine.sensor.width, engine.sensor.height)
         self.panels = []
         self.over_box = QtWidgets.QVBoxLayout()  # the image of all channels on top of each other, see _apply_show
         middle.addLayout(self.over_box)
-        images = QtWidgets.QHBoxLayout()  # side by side as in Playback: images as high as wide are largest so
-        images.setSpacing(SIZE["gap"])
-        middle.addLayout(images, 1)
+        images = Borders(SIDE, "images")  # side by side as in Playback: images as high as wide are largest so
+        middle.addWidget(images, 1)
         self.middle, self.image_box = middle, images
         for k, suffix in enumerate(engine.channels):
             p = ScanPanel(pmt_name(self.cfg, k), full, kind="int16")
             p.set_channel(suffix, theme.channel_color(self.cfg, suffix))
             p.color_chosen.connect(self._color_chosen)
             self.panels.append(p)
-            images.addWidget(p, 1)
+            images.add(p, share=1)
         self.rois = RoiBar(engine, self.panels, self._flash)
         middle.addWidget(mark(self.rois, "ROIs"))
         self.tour = TourPanel(engine, self._problem)
         self.tour.hide()
-        middle.addWidget(self.tour)
+        rows.add(self.tour)
         self.acq.across.toggled.connect(self._across)
         self.tour.changed.connect(self._show_size)
         self.tour.traces.toggled.connect(lambda _: self._across(self.acq.across.isChecked()))
@@ -178,14 +175,13 @@ class TwoPhotonWindow(BaseWindow):
         self.strip = QtWidgets.QWidget()
         strip.setContentsMargins(0, 0, 0, 0)
         self.strip.setLayout(strip)
-        middle.addWidget(self.strip)
+        rows.add(self.strip, 172, least=80)
 
         # ---- right: stage
         right = QtWidgets.QWidget()
         self.right_scroll = QtWidgets.QScrollArea()
         self.right_scroll.setWidgetResizable(True)
         self.right_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.right_scroll.setFixedWidth(368)
         self.right_scroll.setWidget(right)
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 4, 0)
@@ -203,7 +199,7 @@ class TwoPhotonWindow(BaseWindow):
         self.mouse.changed.connect(self._mouse_changed)
         rl.addWidget(self.stage)
         rl.addWidget(self.locations, 1)
-        row.addWidget(self.right_scroll)
+        page.add(self.right_scroll, 368)
 
         self.save_boxes = {}
         self._marked = None  # what the images say about channels that are not recorded

@@ -14,6 +14,7 @@ from ...engine.photometry.settings import HIGHEST_V, least_ms
 from ...engine.playback import divide_by_median
 from .. import theme
 from ..auxrec import window as auxrec
+from ..borders import UP, Borders
 from ..detach import seen
 from ..settings_page import RESTART, _Field as F
 
@@ -110,10 +111,7 @@ class PhotometryWindow(auxrec.AuxRecWindow):
         self._show_round()
 
     def _build_signals(self):
-        both = QtWidgets.QWidget()
-        lay = QtWidgets.QVBoxLayout(both)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(SIZE["gap"])
+        both = Borders(UP, "rows")
         signals = super()._build_signals()
         g = theme.Panel("Photometry")
         self.trace_graphs = pg.GraphicsLayoutWidget()
@@ -141,8 +139,8 @@ class PhotometryWindow(auxrec.AuxRecWindow):
                 plot.setLabel("bottom", "Time (s)")
             self.traces.append((plot, plot.plot(pen=pens[k]), k, dff))
         g.body.addWidget(self.trace_graphs, 1)
-        lay.addWidget(g, 2)
-        lay.addWidget(signals, 3)
+        both.add(g, share=2)
+        both.add(signals, share=3)
         return both
 
     # ------------------------------------------------------------------ what the user does

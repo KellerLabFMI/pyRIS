@@ -664,6 +664,15 @@ after a restart because devices are opened at start.
   may be older than a change on the rig.
 - Changing the profile closes the engine and starts it again; not possible during a recording. `_acq.json` names the profile.
 
+## Borders between panels
+
+- `gui/borders.py`: panels beside or above each other stand in a `Borders` (a `QSplitter`), on every page. `add(widget, 440)` is a column of
+  440 px that keeps its size (and is never narrower), `add(widget, share=2)` gets two shares of the rest.
+- All sizes are worked out from these numbers, from what was dragged, and from what is on the screen, never from the sizes before. So a
+  panel that was hidden or in its own window comes back to its old place and size, also if the window was resized meanwhile.
+- `display.borders` lists only the borders that were dragged: px of a column, share of what fills. The profile keeps it. Entries of a page
+  that this setup has not stay as they are.
+
 ## Parts in windows of their own
 
 - `gui/detach.py`: a right click on an image, a plot or a panel offers Detach. A part is every `Panel` and `ImagePanel` of the
@@ -672,7 +681,7 @@ after a restart because devices are opened at start.
 - A whole page: right click in the list of pages. A note takes its number in the page stack; choosing the page in the list
   brings its window to the front. A part of a page that is outside can still have a window of its own.
 - The widget itself moves into a `PartWindow`, so signals, live images and drawing go on as before; a note with a button to
-  put it back keeps its place in the layout. Closing the window puts it back. A part that is hidden (a channel that is not
+  put it back keeps its place in the layout. Closing the window puts it back, with the size limits it had, unless the page has set others meanwhile. A part that is hidden (a channel that is not
   shown) takes its window along.
 - Every such window says in words what the program is doing and shows the newest unacknowledged problem, because it may
   cover the main window. It stays above the main window and is minimised with it.

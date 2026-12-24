@@ -183,12 +183,12 @@ class FiberWindow(MainWindow):
         size.addWidget(self.size_label, 3)
         size.addWidget(self.until, 2)
 
-    def _build_beside_images(self, row):
+    def _build_beside_images(self, images):
         self.fibers_panel = FibersPanel(self.engine, self.panels[self.ref])
         self.fibers_panel.changed.connect(self._fibers_changed)
         self.fibers_panel.colors_changed.connect(self._colors_changed)
         self.fibers_panel.problem.connect(self._problem)
-        row.addWidget(self.fibers_panel)
+        images.add(self.fibers_panel, 310)
 
     def _build_more_pages(self):
         self.traces_page = TracesPage(self.engine)

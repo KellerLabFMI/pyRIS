@@ -2,7 +2,7 @@
 
 A part is every Panel and every ImagePanel of the pages, what mark() names, and every page as a whole. The widget itself moves, so all that works
 on it goes on working; a note with a button to put it back keeps its place. cfg["display"]["windows"] says which parts are out and
-where; it is kept with the other settings, so every user profile has its own.
+where, cfg["display"]["borders"] which borders between them were dragged (borders.py); it is kept with the other settings, so every user profile has its own.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import SIZE, Panel, StatusDot, set_kind
 
 from . import theme
+from .borders import SIDE, Borders
 from .image_panel import ImagePanel
 from .snapping import SnapDrag
 
@@ -205,6 +206,8 @@ class PartWindow(QtWidgets.QWidget):
 class _Place(QtWidgets.QFrame):
     """What is left where a part was."""
 
+    stands_for_part = True  # see borders.py
+
     def __init__(self, detacher, part, narrow: bool):
         super().__init__()
         set_kind(self, "panel")
@@ -223,13 +226,17 @@ class _Place(QtWidgets.QFrame):
             lay.addWidget(show)
             lay.addWidget(back)
         fixed, wide = QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Preferred
-        if narrow:  # one of several images side by side: the others get the space
+        if narrow:  # one of several side by side: the others get the space
             lay.addStretch(1)
-            self.setFixedWidth(150)
-            self.setSizePolicy(fixed, wide)
+            self.setMinimumWidth(150)
+            self.setSizePolicy(wide, wide)
         else:
             self.setMinimumWidth(1)
             self.setSizePolicy(wide, fixed)
+
+
+def _limits(w) -> list[int]:
+    return [w.minimumWidth(), w.minimumHeight(), w.maximumWidth(), w.maximumHeight()]
 
 
 class Detacher(QtCore.QObject):
@@ -240,8 +247,9 @@ class Detacher(QtCore.QObject):
     def __init__(self, window):
         super().__init__(window)
         self.window = window
-        self.out = {}  # part: (its window, its place, its size limits, _Kept)
+        self.out = {}  # part: (its window, its place, (size limits before, as given here), _Kept)
         self.keys = {}  # key in the settings: part
+        self.borders = {}  # key in the settings: Borders
         self._main = None  # _Kept of the main window
         self._at = {}  # part: where its saved window goes now
         self._waiting = []  # saved ones that are not there (yet)
@@ -341,13 +349,14 @@ class Detacher(QtCore.QObject):
         if part in self.out:
             return
         is_page = part in self.page_parts
-        limits = part.minimumSize(), part.maximumSize()
+        limits = _limits(part)
         hidden = part.isHidden() and not is_page  # a page is hidden while another one is open
         parent = part.parentWidget()
         there = parent if is_page else part
         old, corner = there.size(), there.mapToGlobal(QtCore.QPoint(0, 0))
         lay = parent.layout()
-        in_row = isinstance(part, ImagePanel) and isinstance(self._row_of(lay, part), QtWidgets.QHBoxLayout)
+        in_row = parent.orientation() == SIDE if isinstance(parent, QtWidgets.QSplitter) else (
+            isinstance(part, ImagePanel) and isinstance(self._row_of(lay, part), QtWidgets.QHBoxLayout))
         place = _Place(self, part, in_row)
         if is_page:
             place = self._page_place(place)
@@ -359,7 +368,7 @@ class Detacher(QtCore.QObject):
             return  # it is all that a scroll area shows
         win = PartWindow(self, part)
         if getattr(part, "part_stretch", True):
-            part.setMinimumSize(min(limits[0].width(), 200), min(limits[0].height(), 80))
+            part.setMinimumSize(min(limits[0], 200), min(limits[1], 80))
             part.setMaximumSize(MAX, MAX)
         if isinstance(part, ImagePanel) or getattr(part, "part_name", ""):
             stretch = getattr(part, "part_stretch", True)
@@ -369,7 +378,7 @@ class Detacher(QtCore.QObject):
             scroll.setWidgetResizable(True)
             scroll.setWidget(part)
             win.body.addWidget(scroll, 1)
-        self.out[part] = [win, place, limits, None]
+        self.out[part] = [win, place, (limits, _limits(part)), None]
         if not is_page:
             part.part_page.parts_out = getattr(part.part_page, "parts_out", 0) + 1
         if saved is None:
@@ -390,6 +399,8 @@ class Detacher(QtCore.QObject):
             self.window.page_opened(self.page_parts.index(part))
         else:
             place.setVisible(not hidden)
+        if isinstance(parent, Borders):
+            parent.arrange()
         self.timer.start(250)
         if not part.part_page.isVisible() and hasattr(part.part_page, "seen_outside"):
             part.part_page.seen_outside()
@@ -424,7 +435,7 @@ class Detacher(QtCore.QObject):
     def put_back(self, part):
         if part not in self.out:
             return
-        win, place, limits, _kept = self.out.pop(part)
+        win, place, (before, given), _kept = self.out.pop(part)
         is_page = part in self.page_parts
         if not is_page:
             part.part_page.parts_out -= 1
@@ -439,12 +450,15 @@ class Detacher(QtCore.QObject):
             parent.replaceWidget(parent.indexOf(place), part)
         else:
             parent.layout().replaceWidget(place, part)
-        part.setMinimumSize(limits[0])
-        part.setMaximumSize(limits[1])
+        now = [b if x == g else x for x, b, g in zip(_limits(part), before, given)]  # what the page changed meanwhile stays
+        part.setMinimumSize(*now[:2])
+        part.setMaximumSize(*now[2:])
         if not is_page:
             part.setVisible(not hidden)
         place.hide()
         place.deleteLater()
+        if isinstance(parent, Borders):
+            parent.arrange()
         self._end(win)
         if not self.out:
             self.timer.stop()
@@ -524,9 +538,27 @@ class Detacher(QtCore.QObject):
     def place_main(self):
         """Before the main window is shown."""
         self._plan()
+        self._place_borders()
         for x in self._saved():
             if x["part"] == "main":
                 self._main = _Kept(self.window, x, self._at["main"])
+
+    def _place_borders(self):
+        for i, name in enumerate(self.window.PAGES):
+            page = self.window.pages.widget(i)
+            for b in page.findChildren(Borders) + [page] * isinstance(page, Borders):
+                self.borders[f"{name}, {b.border_name}"] = b
+        for x in self.window.cfg["display"].get("borders") or []:
+            try:
+                if x["border"] in self.borders:
+                    self.borders[x["border"]].set_moved(list(x["sizes"]))
+            except (TypeError, KeyError):  # spoiled by a hand edit
+                pass
+
+    def _store_borders(self):
+        old = [x for x in self.window.cfg["display"].get("borders") or [] if isinstance(x, dict) and x.get("border") not in self.borders]
+        now = [{"border": key, "sizes": b.moved()} for key, b in self.borders.items() if b.moved()]
+        self.window.cfg["display"]["borders"] = sorted(old + now, key=lambda x: str(x.get("border")))
 
     def _plan(self):
         saved = self._saved()
@@ -552,6 +584,7 @@ class Detacher(QtCore.QObject):
         """Where everything is now, into the settings."""
         if not self._ready:
             return
+        self._store_borders()
         out = [{"part": p.part_key, **v[3].place()} for p, v in self.out.items()]
         out += self._waiting
         out.sort(key=lambda x: x["part"])
