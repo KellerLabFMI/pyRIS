@@ -68,14 +68,15 @@ class Projector(Screen):
         self._context = moderngl.create_context(require=330)
         self.painter = Painter(self._context)
         self._target = self._context.detect_framebuffer()
-        self.period_s = 1 / max(1, mode.refresh_rate)
-        rate = self._measured_rate()
-        if not self.strict and not 0.9 < rate * self.period_s < 1.1:
-            self.waits = False
-            return mode.refresh_rate
-        if not 0.9 < rate * self.period_s < 1.1:
-            raise RuntimeError(f"the pictures come at {rate:.0f} Hz, but {words} runs at {mode.refresh_rate} Hz. Is waiting for the "
-                               "screen (V-Sync) switched off in the graphics driver?")
+        return self._accept(self._measured_rate(), mode.refresh_rate, words)
+
+    def _accept(self, rate: float, expected: float, words: str) -> float:
+        """The rate to work with. RuntimeError if the pictures do not wait for the screen, unless it is only tried."""
+        if not 0.9 < rate / max(1, expected) < 1.1:
+            if self.strict:
+                raise RuntimeError(f"the pictures come at {rate:.0f} Hz, but {words} runs at {expected} Hz. Is waiting for the "
+                                   "screen (V-Sync) switched off in the graphics driver?")
+            self.waits, rate = False, expected or 60  # a remote or virtual screen gives none
         self.period_s = 1 / rate
         return rate
 

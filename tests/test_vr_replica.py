@@ -145,6 +145,17 @@ def test_the_picture_is_not_moved_while_a_stimulus_is_shown(engine):
     assert e.labels["vr_screen"] == "Simulated projector" and not e.errors
 
 
+def test_only_a_screen_that_is_tried_may_run_without_waiting():
+    from pyris.drivers.vr_screen.projector import Projector
+    p = Projector(settings())
+    assert p._accept(59.9, 60, "screen 2") == 59.9 and p.waits
+    with pytest.raises(RuntimeError, match="V-Sync"):
+        p._accept(900.0, 60, "screen 2")
+    p.strict = False
+    assert p._accept(900.0, 75, "screen 2") == 75 and not p.waits
+    assert p._accept(900.0, 0, "screen 2") == 60 and p.period_s == pytest.approx(1 / 60)
+
+
 @pytest.mark.parametrize("shape", ["ring", "flat"])
 def test_the_page(shape, monkeypatch, tmp_path):
     from PySide6 import QtWidgets
