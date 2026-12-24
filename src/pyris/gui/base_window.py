@@ -15,14 +15,14 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets
 
 from ..drivers import fixed_settings
-from ..engine import journal, profiles
+from ..engine import journal, profiles, users
 from ..engine.config import rig_name
 from ..engine.files import recording_folders, records_folder, stack_id_of
 from ..engine.pace import Pace
 from ..engine.shutdown import Checklist
 from .detach import Detacher
 from .devices_page import StopDialog
-from .profile_dialog import ProfileDialog, ask_name
+from .profile_dialog import NewUser, ProfileDialog, ask_name
 from .resources_bar import ResourcesBar
 from .session_page import details_on
 from .shutdown_panel import shut_down
@@ -265,7 +265,12 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.update_action = menu.addAction(icon("floppy-disk"), "", self._update_profile)
         menu.addAction("Save as new profile…", self._save_as_profile)
         menu.addSeparator()
-        self.switch_action = menu.addAction("Open another profile…", self._switch_profile)
+        self.switch_action = menu.addAction("Open another profile or user…", self._switch_profile)
+        self.theme_menu = menu.addMenu("Theme")
+        for name, t in theme.THEMES.items():
+            a = self.theme_menu.addAction(theme.theme_icon(name), t["title"], lambda n=name: self._choose_theme(n))
+            a.setCheckable(True)
+            a.setData(name)
         self.profile_btn.setMenu(menu)
         lay.addWidget(self.profile_btn)
         self.clock = theme.label("00:00:00", "numbers")
@@ -411,10 +416,14 @@ class BaseWindow(QtWidgets.QMainWindow):
 
     def _show_profile(self):
         name = self.cfg.get("_profile")
-        self.profile_btn.setText((name + (" (changed)" if self._profile_changed() else "")) if name else "None")
-        self.update_action.setText(f"Update {name} with the present settings" if name else "Update profile")
+        shown = profiles.title(name or "")
+        self.profile_btn.setText((shown + (" (changed)" if self._profile_changed() else "")) if name else "None")
+        self.update_action.setText(f"Update {shown} with the present settings" if name else "Update profile")
         self.update_action.setEnabled(bool(name))
         self.switch_action.setEnabled(self.engine.state in ("idle", "live"))
+        self.theme_menu.setEnabled(bool(name) and self.engine.state in ("idle", "live"))  # it belongs to a user
+        for a in self.theme_menu.actions():
+            a.setChecked(a.data() == theme.worn())
 
     def _store_profile(self, name) -> bool:
         try:
@@ -422,7 +431,7 @@ class BaseWindow(QtWidgets.QMainWindow):
             self.detach.store()
             profiles.save(name, self.cfg, self._profile_optics())
         except Exception as error:
-            self._problem(f"Profile {name} could not be saved: {error}")
+            self._problem(f"Profile {profiles.title(name)} could not be saved: {error}")
             return False
         self.cfg["_profile"] = name
         if hasattr(self, "session"):
@@ -434,13 +443,19 @@ class BaseWindow(QtWidgets.QMainWindow):
     def _update_profile(self):
         name = self.cfg.get("_profile")
         if name and self._store_profile(name):
-            self._flash(f"Profile {name} updated.")
+            self._flash(f"Profile {profiles.title(name)} updated.")
 
     def _save_as_profile(self):
-        name = ask_name(self, "Save as new profile", self.cfg.get("_path"))
+        """Of the present user, or of a new one if none is chosen."""
+        user, path = profiles.split(self.cfg.get("_profile") or "")[0], self.cfg.get("_path")
+        try:
+            name = ask_name(self, "Save as new profile", path, user) if user else NewUser(self, path, preview=False).ask()
+        except OSError as error:
+            self._problem(f"The user could not be made: {error}")
+            return
         if name and self._store_profile(name):
             profiles.remember(name, self.cfg.get("_path"))
-            self._flash(f"Profile {name} saved. It is open now.")
+            self._flash(f"Profile {profiles.title(name)} saved. It is open now.")
 
     def _switch_profile(self):
         """Devices are opened with the settings of the profile, so the program starts again with it."""
@@ -452,6 +467,33 @@ class BaseWindow(QtWidgets.QMainWindow):
         if not self.close():
             self.next_profile = None
 
+    def _choose_theme(self, name: str) -> None:
+        """It is kept for the user on all setups. Plots and pictures have their colours from when they were made, so the window opens again."""
+        profile, path = self.cfg["_profile"], self.cfg.get("_path")
+        user, root = profiles.split(profile)[0], users.folder(path)
+        self._show_profile()  # the tick stays at the theme that is seen
+        try:
+            if name != theme.known(users.theme(user, root)):
+                users.save(user, name, root)
+        except OSError as error:
+            self._problem(f"The theme could not be saved: {error}")
+            return
+        if name == theme.worn():
+            return
+        words = f"{theme.THEMES[name]['title']} is the theme of {user} now, on every setup."
+        if self.window() is not self:  # one of several setups in one window
+            QtWidgets.QMessageBox.information(self, "Theme", f"{words} It is seen at the next start of pyRIS.")
+            return
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Theme", words, parent=self)
+        box.setInformativeText("To show it, the window is closed and opened again, with all devices.")
+        now = box.addButton("Open again now", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton("At the next start", QtWidgets.QMessageBox.ButtonRole.RejectRole))
+        box.exec()
+        if box.clickedButton() is now:
+            self.next_profile = profile
+            if not self.close():
+                self.next_profile = None
+
     def _keep_changes(self) -> bool:
         """Before closing: ask what to do with settings that are not in the profile. False: stay open."""
         name = self.cfg["_profile"]
@@ -459,7 +501,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         if not self._profile_changed():
             return True
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Profile",
-                                    f"Settings were changed since the profile {name} was opened.", parent=self)
+                                    f"Settings were changed since the profile {profiles.title(name)} was opened.", parent=self)
         box.setInformativeText("Update the profile with them?")
         update = box.addButton("Update profile", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
         leave = box.addButton("Leave it as it was", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
@@ -503,7 +545,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.detach.end()
         checklist = Checklist(rig_name(self.cfg), restart=self.next_profile is not None)
         name = self.cfg.get("_profile")
-        checklist.work((f"Profile {name}", lambda item: self._profile_told) if name else ("Settings", self._keep_settings))
+        checklist.work((f"Profile {profiles.title(name)}", lambda item: self._profile_told) if name else ("Settings", self._keep_settings))
         return checklist
 
     def _keep_settings(self, item) -> str:

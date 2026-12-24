@@ -16,3 +16,5 @@ rigs/*/*/session.yaml
 rigs/*/*/settings.yaml
 rigs/*/*/profiles/
 config/spectra/fpbase_*
+# users with their profiles, copied to the NAS
+/users/
