@@ -46,7 +46,7 @@ What all windows share (top bar, contrast, profiles, settings) is described in [
 - The power is the setting of the laser, not the power at the end of the fiber.
 - A power above the maximum of the setup is refused.
 - **Another laser:** the gear button opens Settings, where the laser is chosen from those in `devices/`. Restart pyRIS then: it checks that
-  the laser that answers is the one that was chosen.
+  the laser that answers is the one that was chosen. Camera and LED are changed in the same way, with the gear button beside *Binning*.
 - The light goes off, and the mirrors are parked, on stop, on an error and when the program closes.
 
 ## Find fibers

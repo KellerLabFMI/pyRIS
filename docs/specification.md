@@ -72,6 +72,11 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
 - Two cameras of different models are reported as an error: the timing is computed for one sensor.
 - `rig.engine` chooses engine and window (`ENGINES` in `rigs.py`), so another kind of setup does not touch this engine.
 - Settings that a device brings along are not stored in profiles and do not make a profile "changed".
+- Camera, light sources and laser can be changed in Settings (from `drivers.choices` and `devices("led")`, never a list of its own). An LED
+  is replaced at its place in `leds` and keeps its line, so that the length of the list never changes. What belonged to one camera or laser
+  only (serial number, cooling, trigger delay, name, wavelength, port) is cleared with it.
+- A setup made in the window for setups (`rig.made_in_pyris`) does not start its hardware when a device of the user's settings lacks an entry
+  (`newrig.refusal`), and never falls back to simulated ones. One that is not the checked device is named in the log.
 
 ### Cameras
 

@@ -29,6 +29,7 @@ from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
+from .device_menu import DeviceMenu
 from .settings_page import SettingsPage
 from labstyle import SIZE, plot_pen
 
@@ -397,11 +398,21 @@ class MainWindow(BaseWindow):
         self._led_cell = theme.form_field("LED", self.ch_led)
         self._leds_cell = theme.form_field("LEDs", row)
         v.addLayout(theme.side_by_side((theme.form_field("Recorded", self.ch_mode), 3), (self._cam_cell, 3),
-                                       (self._led_cell, 3), (self._leds_cell, 4)))
+                                       (self._led_cell, 3), (self._leds_cell, 4),
+                                       (self._device_menu(), 0)))
         for w in (self.ch_mode, self.ch_cam, self.ch_led):
             w.currentIndexChanged.connect(self._channels_changed)
         for w in self.ch_leds:
             w.toggled.connect(self._channels_changed)
+
+    def _device_menu(self) -> DeviceMenu:
+        self.device_menu = DeviceMenu(self.engine)
+        self.device_menu.wanted.connect(self._choose_device)
+        return self.device_menu
+
+    def _choose_device(self, path):
+        self.nav.setCurrentRow(self.PAGES.index("Settings"))
+        self.settings.show_field(path)
 
     def _channels_changed(self, *_):
         self._update_timing()

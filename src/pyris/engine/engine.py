@@ -423,6 +423,8 @@ class Engine(StartsUp):
         return solve(params or self.params(), self.sensor)
 
     def roi_from_drawing(self, x0, y0, w, h, binning=None) -> Roi:
+        if x0 >= self.sensor.width or y0 >= self.sensor.height:  # of the camera before, whose sensor was larger
+            return full_roi(self.sensor)
         return snap_roi(x0, y0, w, h, self.sensor, binning or self.cfg["acquisition"]["binning"])
 
     def expand_opto(self, schedule: Schedule, duration_s: float | None):

@@ -116,7 +116,7 @@ class FiberWindow(MainWindow):
         self.binning.setCurrentIndex([1, 2, 4].index(int(a["binning"])))
         self.binning.currentIndexChanged.connect(self._timing_changed)
         v.addLayout(theme.side_by_side(theme.form_field("Exposure", self.exp), theme.form_field("Frame rate", self.fps),
-                                       theme.form_field("Binning", self.binning)))
+                                       theme.form_field("Binning", self.binning), (self._device_menu(), 0)))
         self.timing_text = theme.ElidedLabel()
         v.addWidget(self.timing_text)
         self.pulse_text = theme.ElidedLabel()
@@ -134,13 +134,9 @@ class FiberWindow(MainWindow):
         """There is one camera and one light: here is the laser instead."""
         self.laser_panel = LaserPanel(self.engine)
         self.laser_panel.problem.connect(self._problem)
-        self.laser_panel.choice_wanted.connect(self._choose_laser)
+        self.laser_panel.choice_wanted.connect(lambda: self._choose_device(("hardware", "laser")))
         self.left.addWidget(self.laser_panel)
         self.laser_panel.setVisible(self.engine.has_opto)
-
-    def _choose_laser(self):
-        self.nav.setCurrentRow(self.PAGES.index("Settings"))
-        self.settings.show_field(("hardware", "laser"))
 
     def _build_roi(self):
         super()._build_roi()
