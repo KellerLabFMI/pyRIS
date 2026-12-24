@@ -19,6 +19,7 @@ dependencies = [
     "h5py",
     "hdf5plugin",
     "tifffile>=2026.12.12",
+    "scipy",  # filters of the ePhys engine
 ]
 
 [project.optional-dependencies]

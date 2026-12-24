@@ -1,0 +1,300 @@
+"""The detectors and the rules: a list of them, and the settings of the chosen one below it."""
+
+from __future__ import annotations
+
+import copy
+
+from PySide6 import QtCore, QtWidgets
+
+from labstyle import SIZE, icon
+
+from ...engine.ephys.detectors import DEFAULTS, KINDS, channels_of
+from ...engine.ephys.settings import COMMAND, MODES
+from .. import tables, theme
+from .fields import Fields, Item
+
+MS = {"suffix": " ms", "high": 60000.0}
+TIMEOUT = Item("timeout_ms", "Then not again for", **MS)
+STAYS = Item("stay_ms", "Has to stay so for", tip="0: at once. The event comes later by this time", **MS)
+LOW, HIGH = (Item(k, words, low=0.1, high=20000, suffix=" Hz") for k, words in (("low_hz", "Band from"), ("high_hz", "to")))
+LEARN = Item("learn_s", "Learns for", low=0.1, high=600, suffix=" s", tip="What is usual in this signal, from the start of listening on")
+INPUTS = {
+    "crossing": (Item("direction", "Direction", "choice", options=(("rising", "Upwards"), ("falling", "Downwards"), ("both", "Both"))),
+                 Item("threshold", "Threshold", low=-1e5, high=1e5, decimals=3),
+                 Item("unit", "Threshold in", "choice", options=(("signal", "Units of the signal"), ("noise", "Times the noise, from its middle"))),
+                 STAYS, TIMEOUT),
+    "band": (LOW, HIGH, Item("threshold", "Above the mean by", high=1000, suffix=" SD"),
+             Item("window_ms", "Strength over", tip="Root mean square of the last so many ms", **MS), STAYS, TIMEOUT, LEARN),
+    "phase": (LOW, HIGH, Item("phase_deg", "Phase", low=-360, high=360, suffix="°", tip="0: peak, 90: falling, 180: trough, 270: rising"),
+              Item("threshold", "Only above", high=1000, decimals=2, suffix=" × mean", tip="Amplitude of the oscillation"),
+              Item("ahead_ms", "Tell it earlier by", tip="For the time that the output needs: see Delay on the page Closed loop", **MS), TIMEOUT, LEARN),
+    "spikes": (LOW, HIGH, Item("threshold", "Below zero by", high=1000, suffix=" × noise"), TIMEOUT, LEARN,
+               Item("max_units", "Units at most", "whole", 1, 20), Item("learn_spikes", "Learns from", "whole", 30, 100000, " spikes")),
+}
+
+
+class _List(QtWidgets.QWidget):
+    """rows of cfg, a table of them and the inputs of the chosen one. A subclass knows what a row is."""
+
+    HEAD: tuple = ()
+    TITLE = ADD = CHOSEN = ""
+
+    def __init__(self, engine, change):
+        super().__init__()
+        self.engine, self.cfg, self.change = engine, engine.cfg, change
+        self.lay = QtWidgets.QVBoxLayout(self)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setSpacing(SIZE["gap"])
+        self.above()
+        p = theme.Panel(self.TITLE)
+        self.table = QtWidgets.QTableWidget()
+        tables.set_up(self.table, self.HEAD, numbers=("Found",), read_only=True)
+        self.table.setMinimumHeight(170)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        for c, width in enumerate((180, 100, 70)):
+            self.table.setColumnWidth(c, width)
+        self.table.itemSelectionChanged.connect(self._chosen)
+        p.body.addWidget(self.table)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        self.add_btn, self.remove_btn = QtWidgets.QPushButton(self.ADD), QtWidgets.QPushButton("Remove")
+        self.add_btn.clicked.connect(self._add)
+        self.remove_btn.clicked.connect(self._remove)
+        row.addWidget(self.add_btn)
+        row.addWidget(self.remove_btn)
+        row.addStretch(1)
+        p.body.addLayout(row)
+        self.lay.addWidget(p)
+        self.form = theme.Panel(self.CHOSEN)
+        self.lay.addWidget(self.form)
+        self.lay.addStretch(1)
+        self.fields = None
+        self.fill(0)
+
+    def above(self) -> None:
+        """Panels above the list."""
+
+    def rows(self) -> list[dict]:
+        raise NotImplementedError
+
+    def store(self, rows: list[dict]) -> bool:
+        raise NotImplementedError
+
+    def words(self, row: dict) -> tuple:
+        raise NotImplementedError
+
+    def make_fields(self, row: dict) -> Fields:
+        raise NotImplementedError
+
+    def new(self) -> dict:
+        raise NotImplementedError
+
+    @property
+    def at(self) -> int:
+        return self.table.currentRow()
+
+    def fill(self, choose: int) -> None:
+        rows = self.rows()
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(rows))
+        for r, row in enumerate(rows):
+            for c, text in enumerate(self.words(row)):
+                self.table.setItem(r, c, QtWidgets.QTableWidgetItem(text))
+        self.table.blockSignals(False)
+        self.table.selectRow(min(choose, len(rows) - 1))
+        self._chosen()
+
+    def _chosen(self) -> None:
+        rows = self.rows()
+        self.remove_btn.setEnabled(0 <= self.at < len(rows))
+        self.form.setVisible(0 <= self.at < len(rows))
+        if self.fields is not None:
+            self.form.body.removeWidget(self.fields)
+            self.fields.hide()
+            self.fields.deleteLater()
+            self.fields = None
+        if 0 <= self.at < len(rows):
+            row = rows[self.at]
+            self.fields = self.make_fields(row)
+            self.fields.show_values(row)
+            self.fields.changed.connect(self._changed)
+            self.form.body.addWidget(self.fields)
+
+    def _changed(self, key, value) -> None:
+        rows = copy.deepcopy(self.rows())
+        self.edit(rows[self.at], key, value)
+        self.store(rows)
+        at = self.at
+        QtCore.QTimer.singleShot(0, self, lambda: self.fill(at))  # not while the input that has changed is still at it
+
+    def edit(self, row: dict, key: str, value) -> None:
+        row[key] = value
+
+    def _add(self) -> None:
+        rows = [*copy.deepcopy(self.rows()), self.new()]
+        if self.store(rows):
+            self.fill(len(rows) - 1)
+
+    def _remove(self) -> None:
+        rows = copy.deepcopy(self.rows())
+        del rows[self.at]
+        if self.store(rows):
+            self.fill(max(0, self.at - 1))
+
+    def _free(self, words: str) -> str:
+        names = [r["name"] for r in self.rows()]
+        return next(n for n in (words if k == 1 else f"{words} {k}" for k in range(1, 1000)) if n not in names)
+
+
+class DetectorList(_List):
+    HEAD = ("Name", "Channel", "Found", "State")
+    TITLE, ADD, CHOSEN = "What is looked for", "Add detector", "The chosen detector"
+
+    def rows(self):
+        return self.cfg["event_detectors"]
+
+    def store(self, rows):
+        return self.change({"event_detectors": rows})
+
+    def words(self, row):
+        return row["name"], row["channel"], "", "" if row["on"] else "Off"
+
+    def new(self):
+        return {"name": self._free("Detector"), "kind": "crossing", "channel": self.cfg["patch"]["vm"], "on": True, **DEFAULTS["crossing"]}
+
+    def make_fields(self, row):
+        names = [c["name"] for c in self.cfg["channels"]]
+        several = len(channels_of(row)) > 1
+        return Fields([Item("name", "Name", "text"), Item("on", "On", "tick"), Item("kind", "Looks for", "choice", options=tuple(KINDS.items())),
+                       Item("channel", "Channels", "text") if row["kind"] == "spikes" and several else
+                       Item("channel", "Channel", "choice", options=tuple((n, n) for n in names)), *INPUTS[row["kind"]]])
+
+    def edit(self, row, key, value):
+        if key == "kind" and value != row["kind"]:
+            keep = {k: row[k] for k in ("name", "channel", "on")}
+            row.clear()
+            row.update(keep, kind=value, **DEFAULTS[value])
+        else:
+            if key == "name":  # the rules name it
+                self._renamed = row[key], value
+            row[key] = value
+
+    def _changed(self, key, value):
+        self._renamed = None
+        rows = copy.deepcopy(self.rows())
+        self.edit(rows[self.at], key, value)
+        sections = {"event_detectors": rows}
+        if self._renamed:
+            old, new = self._renamed
+            loop = copy.deepcopy(self.cfg["closed_loop"])
+            for rule in loop["rules"]:
+                rule["detector"] = new if rule["detector"] == old else rule["detector"]
+            sections["closed_loop"] = loop
+        self.change(sections)
+        at = self.at
+        QtCore.QTimer.singleShot(0, self, lambda: self.fill(at))
+
+    def update_status(self) -> None:
+        views = {v["name"]: v for v in self.engine.now.get("detectors", ())}
+        for r, row in enumerate(self.rows()):
+            v = views.get(row["name"])
+            texts = ("", "" if row["on"] else "Off") if v is None else (
+                f"{v['count']:,}", "Learning" if not v["ready"] else v["sorting"]["state"].capitalize() if "sorting" in v else "On")
+            for c, text in zip((2, 3), texts):
+                item = self.table.item(r, c)
+                if item is not None and item.text() != text:
+                    item.setText(text)
+
+
+class RuleList(_List):
+    HEAD = ("Name", "Output", "State")
+    TITLE, ADD, CHOSEN = "What is done", "Add rule", "The chosen rule"
+
+    def above(self):
+        p = theme.Panel("Closed loop")
+        self.on_btn = theme.LitButton("Closed loop off")
+        self.on_btn.setToolTip("While it is on, the rules below answer the events. It is always off when the program starts")
+        self.on_btn.clicked.connect(lambda: self.change({"closed_loop": {**self.cfg["closed_loop"], "on": not self.cfg["closed_loop"]["on"]}}))
+        self.state = theme.Status()
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        row.addWidget(self.on_btn)
+        row.addWidget(self.state, 1)
+        p.body.addLayout(row)
+        cells = QtWidgets.QGridLayout()
+        self.values = {}
+        for n, (key, words, tip) in enumerate((
+                ("done", "Given", ""), ("sham", "Left out by chance", "Decided by the probability of the rule; written down like the others"),
+                ("failed", "Failed", "The output was still busy"),
+                ("delay_ms", "Delay", "Median, from the event to the start of the output, without the delay that is set. As this computer sees it: "
+                                      "the recorded pulses tell the true time"), ("slowest_ms", "Longest delay", "Of the last 200"))):
+            v = self.values[key] = theme.label("–", "numbers")
+            cell = theme.form_field(words, v)
+            cell.setToolTip(tip)
+            cells.addWidget(cell, 0, n)
+        p.body.addLayout(cells)
+        self.lay.addWidget(p)
+
+    def rows(self):
+        return self.cfg["closed_loop"]["rules"]
+
+    def store(self, rows):
+        return self.change({"closed_loop": {**self.cfg["closed_loop"], "rules": rows}})
+
+    def words(self, row):
+        return row["name"], row["output"], "On" if row["on"] else "Off"
+
+    def new(self):
+        outputs = [o["name"] for o in self.cfg["pulse_outputs"]]
+        first = next(iter(self.cfg["event_detectors"]), {"name": ""})
+        return {"name": self._free("Rule"), "on": False, "detector": first["name"], "spike_unit": 0, "output": (outputs or [COMMAND])[0],
+                "delay_ms": 0.0, "width_ms": 10.0, "pulses": 1, "frequency_hz": 20.0, "amplitude": 0.0, "probability": 1.0, "wait_s": 1.0,
+                "most": 0, "gate": "", "gate_above": 0.0, "recording_only": True}
+
+    def make_fields(self, row):
+        kinds = {d["name"]: d["kind"] for d in self.cfg["event_detectors"]}
+        items = [Item("name", "Name", "text"), Item("on", "On", "tick"),
+                 Item("detector", "When this happens", "choice", options=tuple((n, n) for n in kinds)),
+                 Item("output", "Give pulses at", "choice",
+                      options=tuple((o["name"], o["name"]) for o in self.cfg["pulse_outputs"]) + ((COMMAND, "Command of the amplifier"),))]
+        if kinds.get(row["detector"]) == "spikes":
+            items.append(Item("spike_unit", "Only for unit", "whole", 0, 20, tip="0: for every spike"))
+        if row["output"] == COMMAND:
+            items.append(Item("amplitude", "Height", low=-1e4, high=1e4, suffix=f" {MODES[self.cfg['command']['mode']][0]}",
+                              tip="Added to the holding value"))
+        items += [Item("delay_ms", "Delay", high=60000, decimals=2, suffix=" ms"),
+                  Item("width_ms", "Length of a pulse", low=0.01, high=60000, decimals=2, suffix=" ms"),
+                  Item("pulses", "Pulses", "whole", 1, 10000), Item("frequency_hz", "Frequency", low=0.01, high=10000, suffix=" Hz"),
+                  Item("probability", "Probability", high=1, decimals=2, tip="Below 1, some events are left out by chance: control trials"),
+                  Item("wait_s", "At least between two", high=3600, suffix=" s"),
+                  Item("most", "At most in a recording", "whole", 0, 100000, tip="0: no limit"),
+                  Item("gate", "Only while", "choice", options=(("", "Always"), *((c["name"], c["name"]) for c in self.cfg["channels"]))),
+                  *([Item("gate_above", "is above", low=-1e5, high=1e5, decimals=3)] if row["gate"] else []),
+                  Item("recording_only", "Only during recordings", "tick")]
+        return Fields(items)
+
+    def _chosen(self):
+        super()._chosen()
+        if self.fields is not None:
+            b = QtWidgets.QPushButton("Give it now")
+            b.setIcon(icon("play"))
+            b.setToolTip("Once, without an event. The rule has to be on")
+            name, on = self.rows()[self.at]["name"], self.rows()[self.at]["on"]
+            b.clicked.connect(lambda: self.give(name))
+            b.setEnabled(on)
+            self.fields.layout().addWidget(b, self.fields.layout().rowCount(), 0)
+
+    def give(self, name):
+        try:
+            self.engine.give(name)
+        except Exception as error:
+            self.state.set("error", str(error))
+
+    def update_status(self) -> None:
+        on, now = self.cfg["closed_loop"]["on"], self.engine.now.get("loop", {})
+        self.on_btn.setEnabled(self.engine.listening)
+        self.on_btn.set_lit(on)
+        self.on_btn.setText(f"Closed loop {'on' if on else 'off'}")
+        for key, v in self.values.items():
+            value = now.get(key)
+            v.setText("–" if value is None else f"{value:.1f} ms" if key.endswith("_ms") else f"{value:,}")

@@ -1,0 +1,31 @@
+# rig4-ephys: to do
+
+The ePhys page (`engine: ephys`) has only run with simulated devices. No LabVIEW program for patch clamp was in use on rig 4; the
+one of the repository is for rig 2, and is where the signals of this file come from.
+
+**To find out**
+
+- [ ] Windows name of the PC: `rig.computers` in the lab's private settings
+- [ ] The board: `patch.device`. It needs at least 7 analog inputs, 1 analog output, 1 counter and 1 digital line. rig4-aux samples on Dev2 of the
+      auxiliary computer and rig4-vrcontrol uses its outputs ao0 to ao2; a board samples its inputs for one program only, so this needs another board
+- [ ] The amplifier: units per volt of its outputs (`per_volt` of Vm and Im), the gain that is used, and the sensitivity of its command input
+      (`command.pa_per_v`, `command.mv_per_v`). Until these are entered, no board is opened
+- [ ] Limits of the command (`command.limit_pa`, `command.limit_mv`): the presets 1000 pA and 150 mV are a guess
+- [ ] The wiring: ai0 to ai6 are a proposal. Running, VisualFlow and Perturbation are copies of the outputs of rig4-vrcontrol
+- [ ] Which signal starts a recording: "pyRIS start trigger out" of rig4-2p (`started_by: trigger`), or this program starts the others
+      (`started_by: here`, `patch.start_line`)
+- [ ] Running and VisualFlow of rig4-vrcontrol are positions, not speeds: a rule that waits for the mouse to run needs the speed, which is not made yet
+- [ ] Light: which laser or LED, and its input for pulses (`pulse_outputs`)
+- [ ] `current_stack_id_file` in the lab's private settings: the same path as for rig4-2p and rig4-aux
+
+**To check with the real board, first with a model cell in place of the mouse**
+
+- [ ] The internal channel that reads the command back exists (`_ao0_vs_aognd`), and shows the seal test without a shift between the channels
+- [ ] The command is at 0 V after Stop, after closing the program, and after the program was ended in the Task Manager (there it may not be)
+- [ ] Seal test and resistances against the known values of the model cell, in both modes
+- [ ] A protocol of ten minutes together with a recording, no samples lost
+- [ ] Delay of the closed loop, from the perturbation to the light, on a second recorder. The program shows its own measure, which does not know about
+      the time inside the board
+- [ ] The pulses have the right width and number (boards of the M series need a second counter for more than one pulse)
+- [ ] Vm and Im recorded by this program and by another one at the same time: same values
+- [ ] The stack ID is that of the leader, for several recordings in a row

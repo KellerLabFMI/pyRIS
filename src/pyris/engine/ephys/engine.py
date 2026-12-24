@@ -1,0 +1,739 @@
+"""The engine of the ePhys page: the one object that the GUI (or a script) talks to. No Qt in here.
+
+It records from a cell (or any other signals) on an NI board, gives current or voltage and light pulses, looks for events in the signals while they
+come in, and answers them (closed loop). What must not wait is in a process of its own, core.py. This object gives the commands, knows the
+names and stack IDs, and completes the files.
+
+    board <-> [process: core.py] <- commands, messages -> [this engine] <-> window
+                     |-> raw data and events on the disk, under a temporary name
+                     |-> shared memory: the last samples, for the window
+
+Recordings are started by another program (started_by: trigger) or here. With the trigger it is a follower like the auxiliary recorder: it gets
+"pyRIS start trigger in" and reads the stack ID that the leader has written. Started here it is the leader: it takes the stack ID, writes it
+for the auxiliary recorder, and gives "pyRIS start trigger out".
+
+Files of a recording S1-T350012: S1-T350012_patch.dat, .npy and .oebin in the save folder (oefile.py), and in the records folder
+S1-T350012_events.csv with everything that was found and done, and S1-T350012_ephys.json with all settings.
+
+Script use:
+    eng = EphysEngine(load_config("rigs/rig4-ephys/rig.yaml")); eng.wait_ready()
+    eng.listen(); ...; eng.stop(); eng.shutdown()
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import multiprocessing as mp
+import queue
+import shutil
+import socket
+import threading
+import time
+from multiprocessing import shared_memory
+from pathlib import Path
+
+import numpy as np
+
+from ... import drivers
+from .. import journal, savefile, stackid
+from ..auxrec.follower import Follower
+from ..config import check_save_folder, resolve_path, rig_name, save_session
+from ..files import record_folder, records_folder
+from ..journal import commands
+from ..shutdown import Checklist, NotUsed, end_process
+from ..startup import StartsUp
+from .core import run
+from .protocol import locate, protocol_volts, seal_volts
+from .settings import check
+
+SHOWN_S = 60.0  # kept for the display
+SHOWN_BYTES = 200e6
+REACH_S = 0.25  # the true start of a waveform is looked for so far around the one that the program knows
+LIVE = ("event_detectors", "closed_loop", "command", "recorder", "trigger", "seal", "protocol")  # may be changed while listening
+
+
+def _process(cfg, pipe, name, shape) -> None:
+    from ..workers import _high_priority, _keep_awake, _program_gone
+    _high_priority()
+    _keep_awake(True)  # Windows must not put the computer to sleep while a cell is held
+    memory = shared_memory.SharedMemory(name=name)
+    try:
+        run(cfg, pipe, _views(memory, shape), _program_gone)
+    finally:
+        memory.close()
+
+
+def _views(memory, shape) -> tuple[np.ndarray, np.ndarray]:
+    return np.ndarray(shape, np.int16, memory.buf, 8), np.ndarray(1, np.int64, memory.buf)
+
+
+@commands(but=("wait_ready", "leader_state", "folder", "latest", "last_protocol", "settle"))
+class EphysEngine(StartsUp):
+    PROCESS = True  # False (tests): the core runs in a thread of this process
+    # what ending in the middle of a recording, or a start shortly before, does to a file
+    NO_FAULT = ("listening was stopped", "listening started", "listening had only just started")
+    ANSWER_S = 15.0  # the process answers a command within this
+    LOOK_S = 5.0
+
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        cfg["closed_loop"]["on"] = False  # each day begins with nothing on, whatever was on when the program was closed
+        cfg["command"].update(holding_pa=0.0, holding_mv=0.0)
+        self.log: list[tuple] = []
+        self.recordings: list[dict] = []  # since the start, oldest first
+        self.events: list[dict] = []  # newest last, for the window
+        self.label = self.device_error = ""
+        self.starting, self.listening, self._ending = True, False, False
+        self.now: dict = {}  # what the core has told last
+        self.current = ""  # base name of the running recording
+        self.simulated = cfg["_simulated"] = drivers.is_simulated(cfg, "patch")
+        self.per_bit, self.rate = np.ones(len(cfg["channels"])), float(cfg["patch"]["sample_rate_hz"])
+        self._leader = None  # of the simulated leader
+        self._files: dict = {}  # number: what is known about a recording
+        self._protocols: list[dict] = []  # since the start of listening
+        self._next: dict | None = None  # started_by: here: stack ID of the next recording
+        self._answers: dict = {}
+        self._asked = 0
+        self._send = threading.Lock()
+        self._finish: queue.Queue = queue.Queue()
+        self._finisher = threading.Thread(target=self._finish_loop, name="finish files", daemon=True)
+        self._finisher.start()
+        self.follower = Follower(self._ask_leader)
+        self._halt = threading.Event()
+        self._pipe = self._core = self._memory = None
+        self._start_core()
+
+    # ------------------------------------------------------------------ the process
+    @property
+    def leader_file(self) -> Path | None:
+        name = str(self.cfg["current_stack_id_file"]).strip()
+        return resolve_path(self.cfg, name) if name and not self.simulated else None
+
+    def _start_core(self) -> None:
+        self.starting, self.device_error, self.label = True, "", ""
+        self._ready = threading.Event()
+        try:
+            check(self.cfg)
+        except ValueError as error:
+            self._failed(str(error))
+            return
+        cfg = copy.deepcopy({k: v for k, v in self.cfg.items() if not k.startswith("_")})
+        cfg.update({k: self.cfg[k] for k in ("_simulate", "_simulated") if k in self.cfg})
+        cfg["_folder"], cfg["_records"] = str(self.folder()), str(records_folder(self.cfg))
+        channels = len(cfg["channels"])
+        n = int(min(SHOWN_S * float(cfg["patch"]["sample_rate_hz"]), SHOWN_BYTES / 2 / channels))
+        self._drop_memory()
+        self._memory = shared_memory.SharedMemory(create=True, size=8 + 2 * n * channels)
+        self._ring, self._at = _views(self._memory, (n, channels))
+        self._at[0] = 0
+        self._pipe, other = mp.Pipe()
+        if self.PROCESS:
+            self._core = mp.get_context("spawn").Process(target=_process, name="pyris-ephys", daemon=True,
+                                                         args=(cfg, other, self._memory.name, self._ring.shape))
+        else:
+            self._core = threading.Thread(target=run, name="pyris-ephys", daemon=True, args=(cfg, other, (self._ring, self._at)))
+        self._core.start()
+        if self.PROCESS:
+            other.close()  # so that the end of the process is noticed
+        threading.Thread(target=self._hear, args=(self._pipe,), name="hear the core", daemon=True).start()
+
+    def _drop_memory(self) -> None:
+        memory, self._memory = self._memory, None
+        if memory is not None:
+            self._ring = np.zeros((0, len(self.cfg["channels"])), np.int16)
+            self._at = np.zeros(1, np.int64)
+            try:
+                memory.close()
+                memory.unlink()
+            except (OSError, BufferError):
+                pass
+
+    def _ask(self, name: str, *args, wait: bool = True):
+        """A command for the core. RuntimeError with its reason if it was not done."""
+        if self.starting or self.device_error or self._core is None:
+            raise RuntimeError(self.device_error or "The board is not connected yet.")
+        answer = queue.Queue()
+        with self._send:
+            self._asked += 1
+            number = self._asked
+            if wait:
+                self._answers[number] = answer
+            try:
+                self._pipe.send((number if wait else 0, name, args))
+            except (OSError, ValueError):
+                raise RuntimeError("The program that reads the board has ended.") from None
+        if not wait:
+            return None
+        try:
+            value, error = answer.get(timeout=self.ANSWER_S)
+        except queue.Empty:
+            raise RuntimeError("The program that reads the board does not answer.") from None
+        finally:
+            self._answers.pop(number, None)
+        if error:
+            raise RuntimeError(error)
+        return value
+
+    def _hear(self, pipe) -> None:
+        closed = None
+        while True:
+            try:
+                kind, content = pipe.recv()
+            except (EOFError, OSError):
+                break
+            if kind == "closed":
+                closed = content
+                if not self.PROCESS:
+                    break
+                continue
+            try:
+                getattr(self, f"_on_{kind}")(content)
+            except Exception as error:
+                self._msg(f"{type(error).__name__}: {error}", "ERROR")
+        self._closed = closed
+        for answer in list(self._answers.values()):
+            answer.put((None, "The program that reads the board has ended."))
+        if pipe is self._pipe and closed is None and not self._ending:
+            self._halt.set()
+            self.listening, self.now, self.current = False, {}, ""
+            self._files.clear()
+            self._failed("The program that reads the board has ended unexpectedly. The command output may still have its last value: "
+                         "switch the external command off at the amplifier, then press Connect.")
+        self._ready.set()
+
+    def _failed(self, why: str) -> None:
+        self.device_error = why
+        self.starting = False
+        self._ready.set()
+        self._msg(f"The board cannot be used: {why}", "ERROR")
+
+    # ------------------------------------------------------------------ messages of the core
+    def _on_ready(self, label):
+        self.label, self.starting = label, False
+        self._ready.set()
+        self._msg(f"{label} is connected.")
+
+    def _on_failed(self, why):
+        self._failed(why)
+
+    def _on_log(self, content):
+        self._msg(*content)
+
+    def _on_done(self, content):
+        number, value, error = content
+        if number in self._answers:
+            self._answers[number].put((value, error))
+
+    def _on_now(self, content):
+        self.now = content
+
+    def _on_leader(self, told):
+        self._leader = told
+
+    def _on_event(self, row):
+        kind, name, sample, value, unit = row
+        self.events.append({"kind": kind, "name": name, "sample": sample, "s": sample / self.rate, "value": value, "unit": unit})
+        if len(self.events) > 2000:
+            del self.events[:1000]
+        if kind == "rule" and str(unit).startswith("failed"):
+            self._msg(f"Rule {name} {unit}.", "WARN")
+
+    def _on_protocol(self, content):
+        at, samples = content
+        self._protocols = [*self._protocols[-19:], {**self._armed, "at": at, "samples": samples, "start": None}]
+        self._msg(f"Protocol: {samples / self.rate:.1f} s.")
+
+    def _on_started(self, content):
+        number, about = content
+        f = self._files[number] = {**about, "settings": copy.deepcopy({k: v for k, v in self.cfg.items() if not k.startswith("_")}), "look": None,
+                                   "number": None, "why": ""}
+        if self.cfg["started_by"] == "here":
+            told, self._next = self._next, None
+            f["number"] = told["stack_id"] if told else None
+        else:
+            f["look"] = self.follower.rise(about["follows"], about["whole"])
+        self.current = about["base"]
+        self._check_disk()
+
+    def _on_fell(self, number):
+        if (look := self._files[number]["look"]) is not None:
+            look.fell.set()
+
+    def _on_ended(self, content):
+        number, about = content
+        f = {**self._files.pop(number), **about, "protocols": list(self._protocols), "rate": self.rate}
+        if f["look"] is not None:
+            f["look"].fell.set()
+        if not self._files:
+            self.current = ""
+        self._finish.put(f)
+
+    def _on_stopped(self, why):
+        self.listening = False
+        self._halt.set()
+        self.now = {}
+        if why:
+            self._msg(f"Not listening any more: {why}", "ERROR")
+        else:
+            self._msg("Stopped listening.")
+
+    # ------------------------------------------------------------------ state
+    @property
+    def state(self) -> str:
+        """starting | idle | live (listening) | recording"""
+        if self._files:
+            return "recording"
+        return "starting" if self.starting else "live" if self.listening else "idle"
+
+    def _msg(self, text: str, level: str = "INFO") -> None:
+        self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
+        journal.message(self, text, level)
+
+    def wait_ready(self, timeout: float = 60) -> None:
+        self._ready.wait(timeout)
+        if self.device_error:
+            raise RuntimeError(self.device_error)
+
+    def connect(self) -> None:
+        """Try again to open the board."""
+        if self.device_error and not self.listening and not self._ending:
+            self._end_core()
+            self._start_core()
+
+    def _ask_leader(self):
+        if self.simulated:
+            return self._leader
+        if self.leader_file is None:
+            raise RuntimeError("no file with the stack ID is set")
+        return stackid.read_current(self.leader_file)
+
+    def leader_state(self) -> tuple[str, str]:
+        """(status kind, words) for the window."""
+        if self.cfg["started_by"] == "here":
+            return ("ok", "Test stack IDs") if self.simulated else ("ok", "Takes the stack IDs") if self.cfg["stack_id_folder"] \
+                else ("warning", "No folder with the stack IDs is set")
+        if self.simulated:
+            return "ok", "Simulated leader, test stack IDs"
+        if self.leader_file is None:
+            return "warning", "No file with the stack ID is set"
+        if self.follower.error:
+            return "error", f"Stack ID of the leader cannot be read: {self.follower.error}"
+        return ("ok", "Follows the leader's stack ID") if self.follower.known else ("idle", "Not read yet")
+
+    def current_stack_id(self) -> int | None:
+        """Of the running recording, as soon as it is known."""
+        for f in reversed(list(self._files.values())):
+            return f["number"] if f["look"] is None else f["look"].number
+        return None
+
+    def current_name(self) -> str:
+        number = self.current_stack_id()
+        return self.current if number is None else f"{self.cfg['file_prefix']}{number}"
+
+    def folder(self) -> Path:
+        return resolve_path(self.cfg, self.cfg["save_folder"])
+
+    # ------------------------------------------------------------------ for the window
+    def latest(self, seconds: float, points: int = 0) -> tuple[np.ndarray, np.ndarray, int]:
+        """(time in s, 0 is now; [samples x channels] in the units of the channels; number of the last sample). points: at most about so many,
+        with the lowest and the highest value of each stretch, so that no action potential is left out."""
+        end = int(self._at[0])
+        n = min(end, round(seconds * self.rate), int(0.95 * len(self._ring)))  # the oldest are being written over
+        if n <= 0:
+            return np.zeros(0), np.zeros((0, len(self.per_bit))), end
+        step = n // (points // 2) if points and n > points else 1
+        if step > 1:  # stretches begin at fixed samples, so that the picture does not flicker while it moves
+            end -= end % step
+            n = min(end, n - n % step)
+        raw = self._read(end - n, n)
+        if step > 1:
+            parts = raw.reshape(-1, step, raw.shape[1])
+            raw = np.stack([parts.min(axis=1), parts.max(axis=1)], axis=1).reshape(-1, raw.shape[1])
+            t = np.repeat(np.arange(len(parts)) * step + step / 2, 2)
+        else:
+            t = np.arange(n)
+        return (t - n) / self.rate, raw * self.per_bit, end
+
+    def _read(self, first: int, n: int) -> np.ndarray:
+        size = len(self._ring)
+        i = first % size
+        if i + n <= size:
+            return self._ring[i:i + n].copy()
+        return np.concatenate([self._ring[i:], self._ring[:i + n - size]])
+
+    def last_protocol(self) -> dict | None:
+        """{"settings", "sweeps": [(t in ms, mV, pA) of each finished sweep that is still in the memory]}"""
+        if not self._protocols:
+            return None
+        p, end = self._protocols[-1], int(self._at[0])
+        reach = round(REACH_S * self.rate)
+        first = p["at"] if p["start"] is None else p["start"]
+        if p["start"] is None and end >= p["at"] + p["sweep"] + reach and self._in_memory(p["at"] - reach, end):
+            p["start"] = first = self._exact(p, lambda a, n: self._read(a, n)[:, self._column("readback")], 0, end)[0]
+        count = min(p["sweeps"], max(0, (end - first) // p["sweep"]))
+        c = [self._column("vm"), self._column("im")]
+        out = []
+        for k in range(count):
+            a = first + k * p["sweep"]
+            if self._in_memory(a, end):
+                part = self._read(a, p["sweep"])[:, c] * self.per_bit[c]
+                out.append((np.arange(len(part)) / self.rate * 1000, part[:, 0], part[:, 1]))
+        return {"settings": p["settings"], "command": p["command"], "sweeps": out, "of": p["sweeps"]}
+
+    def _in_memory(self, first, end) -> bool:
+        return first >= 0 and end - first < 0.9 * len(self._ring)
+
+    def _column(self, key: str) -> int:
+        """Of the channel that patch.<key> names."""
+        return next(i for i, c in enumerate(self.cfg["channels"]) if c["name"] == self.cfg["patch"][key])
+
+    def _exact(self, p: dict, read, begin: int, end: int) -> tuple[int, bool]:
+        """(sample at which the waveform really began, True), from the recorded command between begin and end; what the program knew if it
+        cannot be seen there, and False."""
+        reach = round(REACH_S * self.rate)
+        a = p["at"] - reach
+        n = min(len(p["volts"]) + 2 * reach, round(10 * self.rate), end - a)
+        if a < begin or n < 3 * reach:
+            return p["at"], False
+        found = locate(p["volts"], read(a, n) * self._volts_per_bit(), reach)
+        return (p["at"], False) if found is None else (a + found, True)
+
+    def _volts_per_bit(self) -> float:
+        k = self._column("readback")
+        c = self.cfg["channels"][k]
+        return float(self.per_bit[k]) * float(c["gain"]) / float(c["per_volt"] or 1)
+
+    # ------------------------------------------------------------------ commands
+    def listen(self) -> None:
+        """Start reading the board. ValueError or RuntimeError if that is not possible."""
+        if self.listening:
+            return
+        check(self.cfg)
+        check_save_folder(self.cfg)
+        if self.device_error:
+            raise RuntimeError(self.device_error)
+        folder = self.folder()
+        try:
+            for f in (folder, records_folder(self.cfg)):
+                f.mkdir(parents=True, exist_ok=True)
+                probe = f / f"ephys_test_{socket.gethostname()}.tmp"
+                probe.write_bytes(b"")
+                probe.unlink()
+        except OSError as error:
+            raise RuntimeError(f"The save folder cannot be written: {error}") from None
+        self._check_disk()
+        if not self.simulated and self.cfg["started_by"] == "trigger" and self.leader_file is None:
+            self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
+        self._ask("settings", {**{k: self.cfg[k] for k in LIVE}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
+        self.follower.restart()
+        self._protocols, self._leader = [], None
+        about = self._ask("listen")
+        self.rate, self.per_bit = about["rate"], np.array(about["per_bit"])
+        self.listening = True
+        self._halt = threading.Event()
+        if self.cfg["started_by"] == "trigger":
+            threading.Thread(target=self._look_before, args=(self._halt,), name="leader", daemon=True).start()
+        self._msg("Listening.")
+
+    def _look_before(self, halt):
+        told = False
+        while not self.follower.look_before():
+            if not told and self.leader_file is not None:
+                told = True
+                self._msg(f"The stack ID of the leader cannot be read: {self.follower.error}", "ERROR")
+            if self.leader_file is None and not self.simulated or halt.wait(self.LOOK_S):
+                return
+
+    def stop(self) -> None:
+        """Stop reading: command to 0 V, light off. A running recording ends here and is kept."""
+        if self.listening:
+            self._ask("stop")
+
+    def record(self) -> None:
+        """Start a recording from here (started_by: here)."""
+        if self.cfg["started_by"] != "here":
+            raise RuntimeError("Recordings are started by the start trigger of the other program.")
+        if not self.listening:
+            raise RuntimeError("Press Listen first.")
+        if self._files or self._next:
+            raise RuntimeError("A recording is running.")
+        cfg, info = self.cfg, {"setup": rig_name(self.cfg)}
+        if self.simulated:
+            folder = resolve_path(cfg, cfg["test_stack_id_folder"])
+            folder.mkdir(parents=True, exist_ok=True)
+            number = stackid.take(folder, 1, info)
+        else:
+            if not str(cfg["stack_id_folder"]).strip():
+                raise RuntimeError("The folder with the stack IDs is not set.")
+            number = stackid.in_time(lambda: stackid.take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info))
+            if self.leader_file is not None:
+                try:
+                    stackid.in_time(lambda: stackid.write_current(self.leader_file, f"{cfg['file_prefix']}{number}", rig_name(cfg), [number]))
+                except Exception as error:
+                    self._msg(f"The stack ID could not be written for the auxiliary recorder: {error}", "ERROR")
+        self._next = {"stack_id": number}
+        try:
+            self._ask("record", True)
+        except Exception:
+            self._next = None
+            raise
+
+    def end_recording(self) -> None:
+        """The recording that was started here goes on for post_s."""
+        self._ask("record", False)
+
+    def set_seal(self, on: bool) -> None:
+        if not on:
+            if self.now.get("sealing") or self.listening:
+                self._ask("seal", None, "")
+            return
+        self._needs_listening()
+        volts = seal_volts(self.cfg, self.rate)
+        self._ask("settings", {"seal": self.cfg["seal"], "command": self.cfg["command"]})
+        self._ask("seal", volts, self.cfg["command"]["mode"])
+        self.now = {**self.now, "sealing": True, "seal": None}
+
+    def start_protocol(self) -> None:
+        self._needs_listening()
+        p = copy.deepcopy(self.cfg["protocol"])
+        volts = protocol_volts(self.cfg, self.rate)
+        sweeps = int(p["sweeps"]) * int(p["repeats"])
+        self._armed = {"settings": p, "command": copy.deepcopy(self.cfg["command"]), "volts": volts, "sweeps": sweeps,
+                       "sweep": (len(volts) - 1) // sweeps}
+        wait = float(p["start_after_s"]) if p["start"] == "recording" else None
+        self._ask("protocol", volts, f"{p['shape']}, {sweeps} sweeps", wait)
+
+    def stop_protocol(self) -> None:
+        if self.listening:
+            self._ask("protocol", None, "", None)
+
+    def give(self, rule: str) -> None:
+        """Do now what this rule does."""
+        self._needs_listening()
+        self._ask("give", rule)
+
+    def learn(self, detector: str) -> None:
+        """Forget the units of the spike sorting and learn them anew."""
+        self._ask("learn", detector)
+
+    def set_loop(self, on: bool) -> None:
+        self.apply({"closed_loop": {**self.cfg["closed_loop"], "on": bool(on)}})
+
+    def set_gain(self, channel: str, gain: float) -> None:
+        """As it is set at the amplifier."""
+        channels = [{**c, "gain": float(gain)} if c["name"] == channel else c for c in self.cfg["channels"]]
+        check({**self.cfg, "channels": channels})
+        if self._files:
+            raise ValueError("Not during a recording: one file has one gain.")
+        self.per_bit = np.array(self._ask("gains", channels))
+        self.cfg["channels"] = channels
+
+    def make_safe(self) -> None:
+        """No seal test, no protocol, no closed loop; the command stays at its holding value, so that a cell is not lost."""
+        if self.listening:
+            self._ask("quiet")
+            self.cfg["closed_loop"] = {**self.cfg["closed_loop"], "on": False}
+
+    def _needs_listening(self) -> None:
+        if not self.listening:
+            raise RuntimeError("Press Listen first.")
+
+    def apply(self, sections: dict) -> None:
+        """New settings of these sections, whole. ValueError if they cannot be used: then nothing is changed. Sections that are not in LIVE need
+        listening to be stopped."""
+        new = {**self.cfg, **copy.deepcopy(sections)}
+        check(new)
+        rest = [k for k in sections if k not in LIVE and sections[k] != self.cfg[k]]
+        if rest and self.listening:
+            raise ValueError("Stop listening first: the channels and the board cannot be changed meanwhile.")
+        if "command" in sections and sections["command"]["mode"] != self.cfg["command"]["mode"] and \
+                (self.now.get("sealing") or self.now.get("protocol")):
+            raise ValueError("End the seal test and the protocol before you change the mode.")
+        if not rest and not self.device_error and not self.starting:
+            self._ask("settings", copy.deepcopy(sections))
+        self.cfg.update(copy.deepcopy(sections))
+        if rest:
+            self._end_core()
+            self._start_core()
+
+    def settle(self) -> None:
+        """Wait until all files are complete. For scripts and tests."""
+        self._finish.join()
+
+    def _check_disk(self) -> None:
+        try:
+            free = shutil.disk_usage(self.folder()).free
+        except OSError as error:
+            self._msg(f"The save folder cannot be reached: {error}", "ERROR")
+            return
+        if free < float(self.cfg["min_free_disk_gb"]) * 1e9:
+            self._msg(f"Only {free / 1e9:.1f} GB are free in {self.folder()}.", "ERROR")
+
+    def save_settings(self) -> None:
+        save_session(self.cfg)
+
+    # ------------------------------------------------------------------ start and end of the program
+    def _startup_steps(self) -> list:
+        return [("Board", self._start_board)]
+
+    def _start_board(self, item) -> str:
+        self._await(lambda: not self.starting, self.READY_S, "The board does not answer.")
+        if self.device_error:
+            raise RuntimeError(f"Not connected: {self.device_error}")
+        return f"{self.label}: connected, command at 0 V, light off"
+
+    def shutdown(self, checklist: Checklist | None = None) -> Checklist:
+        """Outputs are off and every file is closed and named when this returns. Step by step, see ../shutdown.py."""
+        c = checklist if checklist is not None else Checklist()
+        if not self._ending:
+            self._ending = True
+            self._end_startup()
+            c.work(("Outputs and recording", self._end_recording), ("Files", self._end_files), ("Board", self._end_board))
+            for item in c.failed:
+                self._msg(f"Closing, {item.name}: {item.text}", "ERROR")
+            self._drop_memory()
+        return c
+
+    def _end_recording(self, item) -> str:
+        recording, listening = self.state == "recording", self.listening
+        self._before = len(self.recordings), len(self.log)
+        if self.device_error:
+            raise NotUsed("Not connected")
+        if listening:
+            self._ask("stop")
+        if bad := [t for _, level, t in self.log[self._before[1]:] if level == "ERROR" and "Not listening" in t]:
+            raise RuntimeError("; ".join(bad))
+        return "Command at 0 V, light off; " + ("recording stopped" if recording else "stopped listening" if listening else "nothing was running")
+
+    def _end_files(self, item) -> str:
+        done, told = self._before
+        for _ in range(200):  # the core has still to write the last samples
+            if not self._files:
+                break
+            time.sleep(0.1)
+        self._finish.put(None)
+        self._finisher.join(timeout=60)
+        if self._finisher.is_alive() or self._files:
+            raise RuntimeError("The last file could not be completed in time. It keeps its temporary name (ephys_...).")
+        new = self.recordings[done:]
+        bad = [text for _, _, text in self.log[told:] if "could not be completed" in text]
+        bad += [f"{r['base']}: {p}" for r in new for p in r["problems"] if not any(x in p for x in self.NO_FAULT)]
+        if bad:
+            raise RuntimeError("; ".join(bad))
+        return f"Closed: {', '.join(r['base'] + (' (' + '; '.join(r['problems']) + ')' if r['problems'] else '') for r in new)}" if new \
+            else "All closed"
+
+    def _end_board(self, item) -> str:
+        used = not self.device_error
+        problem = self._end_core()
+        if problem:
+            raise RuntimeError(problem)
+        if not used:
+            raise NotUsed("Not connected")
+        return "Closed, command at 0 V"
+
+    def _end_core(self) -> str:
+        """What went wrong, or an empty text."""
+        core, self._core = self._core, None
+        if core is None:
+            return ""
+        self._closed = None
+        ending, self._ending = self._ending, True  # its end is not unexpected
+        try:
+            with self._send:
+                try:
+                    self._pipe.send((0, "end", ()))
+                except (OSError, ValueError):
+                    pass
+            if self.PROCESS:
+                in_time = end_process(core, 30)
+            else:
+                core.join(timeout=30)
+                in_time = not core.is_alive()
+            for _ in range(20):  # its last message is still on the way
+                if self._closed is not None:
+                    break
+                time.sleep(0.05)
+            if not in_time:
+                return "The program that reads the board had to be ended. The command output may still have its last value."
+            return self._closed or ""
+        finally:
+            self._ending = ending
+            self._pipe.close()
+
+    # ------------------------------------------------------------------ finishing files
+    def _finish_loop(self):
+        while (f := self._finish.get()) is not None:
+            try:
+                self._complete(f)
+            except Exception as error:
+                self._msg(f"{f['base']} could not be completed: {error}", "ERROR")
+            finally:
+                self._finish.task_done()
+        self._finish.task_done()
+
+    def _complete(self, f):
+        raw, records, problems = self.folder(), records_folder(self.cfg), f["problems"]
+        if f["missing"]:
+            problems.append(f"{f['missing']} samples were not saved")
+        temporary, number = f["base"], f["number"]
+        if f["look"] is not None:
+            f["look"].done.wait(2 * self.follower.READ_S + 1)
+            number, f["why"] = f["look"].number, f["look"].why
+        if number is None:
+            problems.append(f"no stack ID: {f['why'] or 'the leader did not answer in time'}")
+        protocols = self._protocols_of(f, raw / f"{temporary}_patch.dat")
+        base = temporary
+        moves = [(raw, "_patch.dat"), (raw, "_patch.npy"), (raw, "_patch.oebin"), (records, "_events.csv")]
+        if number is not None:
+            name = f"{self.cfg['file_prefix']}{number}"
+            to = record_folder(records, name)
+            targets = [(raw if folder == raw and ending != "_events.csv" else to) / f"{name}{ending}" for folder, ending in moves]
+            if any(p.exists() for p in [*targets, to / f"{name}_ephys.json"]):
+                problems.append(f"there are files of {name} already, they were not touched")
+            else:
+                try:
+                    to.mkdir(parents=True, exist_ok=True)
+                    for (folder, ending), target in zip(moves, targets):
+                        savefile.replace(folder / f"{temporary}{ending}", target)
+                    base = name
+                except OSError as error:
+                    problems.append(f"could not be renamed to {name}: {error}")
+        where = record_folder(records, base)
+        s = f["settings"]
+        about = {"stack_id": number, "recorded_as": temporary, "setup": rig_name(self.cfg), "computer": socket.gethostname().lower(),
+                 "started": f["started"].isoformat(timespec="milliseconds"), "sample_rate_hz": f["rate"], "samples": f["samples"],
+                 "first_sample": f["first"],  # since the start of listening: the times in the .npy and .csv files count from there
+                 "start_trigger_at_sample": f["rise"] - f["first"],
+                 "start_trigger_low_at_sample": None if f["fall"] is None else f["fall"] - f["first"],
+                 "problems": problems, "protocols": protocols,
+                 "settings": {k: s[k] for k in ("started_by", "patch", "channels", "trigger", "recorder", "command", "pulse_outputs",
+                                                "event_detectors", "closed_loop", "seal", "session_info")}}
+        try:
+            savefile.write_text(where / f"{base}_ephys.json", json.dumps(about, indent=1, ensure_ascii=False))
+        except OSError as error:
+            problems.append(f"the file with the settings could not be written: {error}")
+        self.recordings.append({"base": base, "started": f["started"].strftime("%Y-%m-%d %H:%M:%S"), "seconds": f["samples"] / f["rate"],
+                                "stack_id": number, "status": "Problem" if problems else "Saved", "problems": list(problems),
+                                "folder": str(raw)})
+        self._msg(f"{base}: {f['samples'] / f['rate']:.1f} s saved" + "".join(f"; {p}" for p in problems) + ".",
+                  "ERROR" if problems else "INFO")
+
+    def _protocols_of(self, f, dat) -> list[dict]:
+        """The protocols that began in this recording, each with the sample in the file at which it really did."""
+        out = []
+        for p in f["protocols"]:
+            if not f["first"] <= p["at"] < f["first"] + f["samples"]:
+                continue
+            at, exact = p["at"], False
+            try:
+                data = np.memmap(dat, "<i2", "r").reshape(-1, len(f["settings"]["channels"]))
+                at, exact = self._exact(p, lambda a, n: data[a - f["first"]:a - f["first"] + n, self._column("readback")],
+                                        f["first"], f["first"] + len(data))
+                del data
+            except (OSError, ValueError, StopIteration):
+                pass
+            out.append({"at_sample": int(at - f["first"]), "found_in_the_recorded_command": exact, "samples": p["samples"],
+                        "sweeps": p["sweeps"], "samples_per_sweep": p["sweep"], "protocol": p["settings"], "command": p["command"]})
+        return out

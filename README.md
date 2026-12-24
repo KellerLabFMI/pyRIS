@@ -9,8 +9,8 @@ Acquisition and control software across all lab setups: two-photon, widefield, e
 
 One program for all of them. It recognises the setup it runs on and the hardware that is there.
 
-> **State:** two-photon and widefield imaging, the auxiliary recorder and the VR controller work with simulated devices.
-> Nothing has run on a real setup yet. Fibre photometry and ePhys are not written yet.
+> **State:** two-photon and widefield imaging, the auxiliary recorder, the VR controller and patch clamp work with simulated devices.
+> Nothing has run on a real setup yet. Fibre photometry, electrodes and EEG are not written yet.
 
 ## Try it
 
@@ -56,6 +56,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | rig4-2p | two-photon | [list](rigs/rig4-2p/TODO.md) |
 | rig4-aux | auxiliary recorder beside rig4-2p | [list](rigs/rig4-aux/TODO.md) |
 | rig4-vrcontrol | VR controller beside rig4-2p | [list](rigs/rig4-vrcontrol/TODO.md) |
+| rig4-ephys | patch clamp with closed loop beside rig4-2p | [list](rigs/rig4-ephys/TODO.md) |
 | rig8-fiber | fibre photometry (not written yet) | [list](rigs/rig8-fiber/TODO.md) |
 
 ## Read more
@@ -66,6 +67,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
 | [The window](docs/window.md) | what both share: contrast, profiles, playback, settings, detached windows |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
+| [ePhys](docs/ephys.md) | patch clamp, detection of events, spike sorting, closed loop |
 | [Files](docs/files.md) | every output file, compression, stack IDs |
 | [Setups and devices](docs/setups-and-devices.md) | hardware of each setup, private settings, how to add or swap a device |
 | [Specification](docs/specification.md) | design and the reasons for it |

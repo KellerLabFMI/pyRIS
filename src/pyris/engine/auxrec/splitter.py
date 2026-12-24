@@ -35,10 +35,12 @@ class Splitter:
         self._high = None
         self._last: np.ndarray | None = None
 
-    def feed(self, block: np.ndarray) -> list[tuple]:
-        """("start", part), ("fall", part), ("data", part, samples) and ("end", part), in the order in which to do them."""
+    def feed(self, block: np.ndarray, level: np.ndarray | None = None) -> list[tuple]:
+        """("start", part), ("fall", part), ("data", part, samples) and ("end", part), in the order in which to do them.
+        level: whether the trigger is high at each sample, if that is not to be read from the trigger channel."""
         out = []
-        level = block[:, self.trigger] > self.threshold
+        if level is None:
+            level = block[:, self.trigger] > self.threshold
         if not len(level):
             return out
         have = block if self._last is None else np.concatenate([self._last, block])

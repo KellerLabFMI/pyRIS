@@ -1102,3 +1102,34 @@ ported.
   sensor at 1 kHz: with the window open 99 % of the rounds took less than 5 ms, single ones 12 to 29 ms. If this shows on the setup, the
   loop needs a process of its own.
 - Not run with a real sensor or board: `rigs/rig4-vrcontrol/TODO.md`.
+
+## ePhys (engine/ephys/, gui/ephys/, drivers/patch/)
+
+Issue #116. Shreyas, 2026-12-24: all of ephys in pyRIS, no Open Ephys beside it, with its detectors and spike sorting written anew; patch clamp with recording,
+stimulation and the virtual reality in closed loop, on any NI board, whether or not an amplifier of Axon Instruments is there; planned for rig 4. The rest of this section are the
+choices made for that.
+
+- **Process:** reading, detecting and answering (`core.py`) are in a process of their own at high priority, so that the window cannot hold up the closed
+  loop. The window gets the samples through shared memory and everything else as messages. If the process ends unexpectedly, that is told,
+  with the warning that the command output may still have its last value, and Connect starts it again. If the program itself is gone,
+  the process switches the outputs off and closes the files.
+- **Order in one round** (`patch.block_ms`, 5 ms): read, detect, answer; then display, seal test, cutting and the disk, which has a thread and 30 s of
+  room. If the disk cannot keep up, listening ends with a message; nothing is left out silently.
+- **One clock:** inputs and command run on the sample clock of the inputs. The start of a waveform is given by software, so the program knows it to
+  some milliseconds only. Its true sample is found afterwards in the recorded command (`protocol.locate`) and written to `_ephys.json`. That needs the
+  command as an input channel: `_ao0_vs_aognd`, a channel inside the board, or a cable.
+- **Pulses** come from counters, prepared beforehand. So each output belongs to one rule that is on.
+- **Cutting and stack IDs** are those of the auxiliary recorder (`splitter.py`, `follower.py`). Started here, the Record button takes the place of the trigger channel.
+- **Outputs:** 0 V before anything else when the board opens, at Stop, after an error and at the end. Holding values and the closed loop are
+  never restored at the start of the program. Everything is checked against the limits before the board sees it, and refused, not cut off.
+- **Numbers in the file:** 32000 for the input range, so that the little more that a board measures still fits. A gain cannot be changed during a
+  recording: a file has one `bit_volts` for each channel.
+- **Detectors** (`detectors.py`) give the same events whatever the size of the blocks (tested). Filters look only at the past. *Phase*: the signal is
+  multiplied by the middle frequency of the band and smoothed twice; the delay of the smoothing follows from the measured frequency and is taken
+  out. Off by less than 8 degrees for 6.5 to 10 Hz in a band from 5 to 11 Hz (tested without noise). *Spikes*: noise from the median, on
+  pieces of fixed length; dead time 1.5 ms, because the filter makes a small echo of a large spike until then.
+- **Spike sorting** (`sorting.py`): principal components of the first 500 waveforms, a mixture of normal distributions whose number is chosen by the Bayesian
+  information criterion, groups without a gap between them joined. Waveforms are moved by parts of a sample first; without that, one cell made
+  several units. Learning runs beside the reading, in a thread. Tested with two made-up cells on two electrodes: more than 98 % right.
+- **Not known:** an empty sensitivity (`per_volt`, `pa_per_v`, `mv_per_v`) is refused with a real board. With the simulated one a usual value is taken.
+- Not run with a real board: `rigs/rig4-ephys/TODO.md`.

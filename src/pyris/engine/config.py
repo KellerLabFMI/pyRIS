@@ -252,6 +252,9 @@ def defaults(engine: str) -> dict:
     if engine == "vrcontrol":
         from .vrcontrol.settings import VRCONTROL
         return VRCONTROL
+    if engine == "ephys":
+        from .ephys.settings import EPHYS
+        return EPHYS
     return DEFAULTS
 
 
@@ -364,7 +367,7 @@ def load_config(path: str | Path | None = None) -> dict:
 
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
-                "feedback", "perturbation", "playback")
+                "feedback", "perturbation", "playback", "seal", "protocol", "command", "event_detectors", "closed_loop")
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:

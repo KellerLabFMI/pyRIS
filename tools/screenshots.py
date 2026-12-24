@@ -880,6 +880,36 @@ def auxrec(shots: Path) -> None:
         w.deleteLater()
 
 
+def ephys(shots: Path) -> None:
+    """rig4-ephys: a protocol during a recording, with the closed loop on."""
+    from pyris.engine.config import load_config
+    from pyris.engine.ephys.engine import EphysEngine
+    from pyris.gui.ephys.window import EphysWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-ephys" / "rig.yaml")
+    cfg.update(_simulate=True, save_folder=str(WORK / "ephys"), records_folder=str(WORK / "ephys_records"),
+               test_stack_id_folder=str(WORK / "ephys_ids"), _path=str(WORK / "rig4-ephys" / "rig.yaml"))
+    cfg["simulation"].update(first_s=1.5, high_s=30, period_s=40)
+    cfg["protocol"].update(sweeps=6, increment=60.0)
+    w = EphysWindow(EphysEngine(cfg))
+    w.show()
+    try:
+        until(lambda: w.engine.state == "recording", "the recording")
+        w.rules.on_btn.click()
+        w.answers.tabs.setCurrentIndex(1)
+        w.cell.run_btn.click()
+        until(lambda: len((w.engine.last_protocol() or {"sweeps": ()})["sweeps"]) == 6, "the protocol")
+        w.parts.setCurrentIndex(EphysWindow.PARTS.index("Closed loop"))
+        pump(0.5)
+        w.grab().save(str(shots / "ephys_loop.png"))
+        w.parts.setCurrentIndex(0)
+        pump(0.3)
+        w.grab().save(str(shots / "ephys_cell.png"))
+    finally:
+        w._may_close = True
+        w.close()
+        w.deleteLater()
+
+
 def vrcontrol(shots: Path) -> None:
     """rig4-vrcontrol: feedback with perturbations."""
     from pyris.engine.config import load_config
@@ -1005,7 +1035,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
+WINDOWS = {f.__name__: f for f in (auxrec, ephys, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
                                    twophoton_scan_head, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
