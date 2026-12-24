@@ -66,7 +66,8 @@ A protocol says which fibers are stimulated, at which powers and how often. Each
 
 - **Trial:** pre time, stimulation, post time. The post time is random between a minimum and a maximum.
 - **Stimulation:** one laser pulse per frame, in the dark gap between two exposures. The light of the laser never falls into an exposure.
-- **Laser with a shutter:** the time that the shutter takes to close is kept free as well. While it is not known, protocols are refused.
+- **Laser with a shutter:** the time that the shutter takes to close is kept free as well, and a pulse is at least as long as it takes to open.
+  While these two times are not entered, protocols are refused.
 - **Block:** every condition (fiber and power) once, in a new random order.
 - *Every fiber* makes one condition for every fiber with every power that is in the table.
 
