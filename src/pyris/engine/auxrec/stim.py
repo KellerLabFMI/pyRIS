@@ -17,8 +17,8 @@ import numpy as np
 
 from ... import drivers
 from ..stim.control import Play, StimControl, write_given
+from ..stim.events import Events
 from ..stim.modules import MODULES
-from ..stim.photoconversion import Events
 from ..vrcontrol import status
 from .pulse_out import split_line
 from .sound_out import split_output

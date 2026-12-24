@@ -332,7 +332,7 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 - ECT is armed for one recording, has no preset for the duration of the shock, and gives one pulse. Its relay disconnects the EEG 200 ms before and after.
 - Photoconversion (`photoconversion.py`) is offered only on setups that name it in `stim_lines` (`Module.everywhere`). At fixed times it is played like the others.
   At events (`Module.on_events`) the board has one stimulus loaded, and `fire()` starts it: its length is timed by the board, its beginning by the program,
-  one block of the inputs after the event. `Events` finds them: speed is the way in 100 ms; presets from O'Toole, Oyibo and Keller 2023. Only during a
+  one block of the inputs after the event. `events.py` finds them: speed is the way in 100 ms; presets from O'Toole, Oyibo and Keller 2023. Only during a
   recording, never more than the set number, and no other module on the board at the same time. Unknown inputs (`events`) or an unknown
   calibration (`cm_per_v`) are refused.
 - Sound (`sound.py`, `auxrec/sound_out.py`, `drivers/sound_out/`): a second device of the auxiliary recorder with its own clock (200 kHz) and start trigger; `Module.board` says which
