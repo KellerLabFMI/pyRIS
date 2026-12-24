@@ -1,0 +1,6 @@
+name: Thorlabs SOLIS-565D on a DC22
+what: "Yellow-green light, for red sensors; pyRIS sets its driver over USB to TTL mode"
+kind: led
+driver: dc22
+entry:
+  leds: {name: LED 565, do_line: '', suffix: ch610, center_nm: 565, fwhm_nm: 30, driver: dc22, current_percent: 80}

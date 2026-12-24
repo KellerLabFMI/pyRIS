@@ -1,6 +1,7 @@
 import copy
 
 import numpy as np
+import pytest
 
 from pyris.engine import optics as om
 from pyris.engine.config import DEFAULTS
@@ -128,3 +129,19 @@ def test_simulated_board_shutter_blocks_light():
     gen.manual_shutter_word = b.lines.shutter_word(["LED shutter"])
     opened = b._light(gen, 0, gen.preroll + cam0["trigger"])
     assert opened["led"][0] > 0.2
+
+
+# ---------------------------------------------------------------------------- colours of wavelengths
+def _hue(color):
+    import colorsys
+    return 360 * colorsys.rgb_to_hsv(*(int(color[i:i + 2], 16) for i in (1, 3, 5)))[0]
+
+
+def test_wavelengths_have_their_colours():
+    hues = [_hue(om.wavelength_color(nm)) for nm in range(420, 645, 5)]
+    assert all(a >= b - 3 for a, b in zip(hues, hues[1:]))  # violet to red, without a step back that can be seen
+    for nm, lo, hi in ((405, 260, 290), (473, 210, 245), (525, 100, 140), (575, 45, 65), (595, 15, 40), (640, 0, 1), (920, 0, 1)):
+        assert lo <= _hue(om.wavelength_color(nm)) <= hi, nm
+    assert om.wavelength_color(1040) == om.wavelength_color(920) != om.wavelength_color(660)  # infrared: a dimmed red
+    band = np.where(abs(om.WL - 525) < 25, 0.95, 0.0)
+    assert _hue(om.curve_color(band)) == pytest.approx(120, abs=5) and om.curve_color(np.zeros_like(om.WL)) is None

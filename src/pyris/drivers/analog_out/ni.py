@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ...engine.device import Wire
 from ...engine.vrcontrol.device import Outputs
 from ...engine.vrcontrol.signals import LIMIT_V
 
@@ -20,6 +21,15 @@ SIGNALS = ("running", "visual_flow", "rotation", "perturbation", "running_playba
 
 class NiOutputs(Outputs):
     driver, title = "ni", "NI board"
+    wiring = (
+        Wire("outputs.running", "Running speed", "ao", full=True),
+        Wire("outputs.visual_flow", "Visual flow", "ao", full=True),
+        Wire("outputs.perturbation", "Perturbation", "ao", needed=False, full=True),
+        Wire("outputs.rotation", "Rotation", "ao", needed=False, full=True),
+        Wire("outputs.running_playback", "Running in the playback", "ao", needed=False, full=True),
+        Wire("outputs.playback_trigger", "Start of the playback", "terminal", needed=False, full=True),
+        Wire("outputs.gate", "Gate of the perturbations", "di", needed=False, full=True, hint="Perturbations only while it is high"),
+    )
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)

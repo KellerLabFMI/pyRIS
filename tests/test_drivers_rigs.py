@@ -61,6 +61,8 @@ def test_every_driver_and_device_file_can_be_used():
     known = drivers.devices()
     assert known
     for d in known.values():
+        if d.kind in drivers.ENTRY_KINDS:
+            continue  # an entry of a list: test_catalogue.py
         # its settings go into sections that exist; the opto lasers are on both kinds of setups
         engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol", "vr") if all(k == "camera" or k in defaults(e) for k in d.settings)
                    and d.kind in defaults(e)["hardware"]]
@@ -170,7 +172,7 @@ def test_every_setup_records_with_simulated_devices(name, tmp_path):
         e.shutdown()
 
 
-def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path, private_settings):
+def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path, private_settings, monkeypatch):
     from PySide6 import QtWidgets
 
     from pyris.gui.profile_dialog import ProfileDialog
@@ -185,6 +187,10 @@ def test_start_dialog_offers_setups_and_refuses_what_is_not_there(tmp_path, priv
     assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()  # wiring not entered
     d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-2p"))
     assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()
+    d.rig_box.setCurrentIndex(d.rig_box.findData("rig8-fiber"))
+    assert d.simulate and not d.sim_box.isEnabled() and d.open_btn.isEnabled()
+    monkeypatch.setitem(rigs.ENGINES, "fiber", None)  # a setup whose window is not written yet
+    d.rig_box.setCurrentIndex(d.rig_box.findData("rig2-2p"))
     d.rig_box.setCurrentIndex(d.rig_box.findData("rig8-fiber"))
     assert not d.open_btn.isEnabled() and "photometry engine" in d.info._label.text()
     d.deleteLater()

@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import threading
 import time
 
-from ...engine.laser import Laser
+from ...engine.config import plays_opto
+from ...engine.device import Wire
+from ...engine.laser import OPTO_FROM, Laser
 
 
 class ObisLaser(Laser):
     """Coherent OBIS. CHECK on the rig: the laser should be in DIGITAL (or MIXED) mode."""
 
     driver, title = "obis", "Coherent OBIS"
+    wiring = (OPTO_FROM, Wire("laser.com_port", "COM port of the opto laser", "com", needed=False, applies=plays_opto, hint="Empty: found by itself"),)
     label = "OBIS"
     COMMANDS = {
         "identity": "*IDN?",
@@ -23,11 +27,18 @@ class ObisLaser(Laser):
         "mode": "SOUR:AM:SOUR?",
         "digital": "SOUR:AM:EXT DIG",
         "max_power": "SOUR:POW:LIM:HIGH?",
+        "setpoint": "SOUR:POW:LEV:IMM:AMPL?",
+        "interlock": "SYST:LOCK?",
+        "fault": "SYST:FAUL?",
+        "auto_start": "SYST:AUT?",
     }
+    # light comes out only while the TTL line is high (OBIS manual 9.5.1): current or power controlled
+    DIGITAL_MODES = ("DIGITAL", "DIGSO")
 
     def __init__(self, cfg: dict):
         super().__init__(cfg)
         self.port = None
+        self._lock = threading.RLock()  # one command on the cable at a time
 
     def open(self) -> None:
         import serial
@@ -54,6 +65,13 @@ class ObisLaser(Laser):
             pass
         self._command(self.COMMANDS["emission_off"])
         self._command(self.COMMANDS["digital"])
+        try:  # a power set by another program must not stay above the limit
+            if self.read_power() > self.max_mw + 1e-3:
+                self._command(self.COMMANDS["set_power"].format(watts=self.max_mw / 1000.0))
+        except ValueError:
+            pass
+        if self._query(self.COMMANDS["auto_start"]).upper() == "ON":
+            self.message = "Auto-start is on: the laser emits by itself when it is switched on, without pyRIS."
         self.connected = True
 
     @staticmethod
@@ -87,20 +105,43 @@ class ObisLaser(Laser):
         self.port.write((text + "\r\n").encode("ascii"))
 
     def _query(self, text: str) -> str:
-        self.port.reset_input_buffer()
-        self._write(text)
-        answer = ""
-        for _ in range(5):
-            line = self.port.readline().decode("ascii", errors="replace").strip()
-            if not line or line.upper() == "OK":
-                break
-            if not answer:
-                answer = line
-        return answer
+        with self._lock:
+            self.port.reset_input_buffer()
+            self._write(text)
+            answer = ""
+            for _ in range(5):
+                line = self.port.readline().decode("ascii", errors="replace").strip()
+                if not line or line.upper() == "OK":
+                    break
+                if not answer:
+                    answer = line
+            return answer
+
+    # CHECK on the rig: what SYST:LOCK? says on a laser without OBIS Remote, and the name of the mode
+    def check(self) -> str:
+        mode, interlock, fault = (self._query(self.COMMANDS[k]) for k in ("mode", "interlock", "fault"))
+        if not mode:
+            raise RuntimeError("the laser does not answer")
+        if mode.upper() not in self.DIGITAL_MODES:
+            return f"The laser is in {mode} mode, not Digital."
+        if interlock.upper() != "ON":
+            return "The interlock of the laser is open."
+        try:
+            fault = "" if int(fault, 16) == 0 else f"code {fault}"  # a hexadecimal number
+        except ValueError:
+            pass  # not a number: counts as a fault as it is
+        return f"The laser reports a fault ({fault})." if fault else ""
+
+    def read_power(self) -> float:
+        return 1000 * float(self._query(self.COMMANDS["setpoint"]))
+
+    def read_emission(self) -> bool:
+        return self._query(self.COMMANDS["emission"]).upper() == "ON"
 
     def _command(self, text: str) -> None:
-        self._write(text)
-        line = self.port.readline().decode("ascii", errors="replace").strip()
+        with self._lock:
+            self._write(text)
+            line = self.port.readline().decode("ascii", errors="replace").strip()
         if line.upper().startswith("ERR"):
             raise RuntimeError(f"OBIS refused {text!r}: {line}")
 

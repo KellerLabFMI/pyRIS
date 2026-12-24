@@ -1,7 +1,7 @@
 # pyRIS
 
-Acquisition software for all imaging setups of the lab (repository KellerLabFMI/pyRIS, package `pyris`). The widefield
-and the two-photon engine work with simulated devices; fibre photometry is planned (`rigs/*/TODO.md`).
+Acquisition software for all imaging setups of the lab (repository KellerLabFMI/pyRIS, package `pyris`). The widefield,
+the two-photon and the fiber photometry engine work with simulated devices (`rigs/*/TODO.md`).
 Design and decisions: `docs/specification.md`. Read the relevant section before changing a module.
 
 ## Environment
@@ -12,9 +12,12 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 ## Rules
 
 - The GUI follows the Keller lab GUI guidelines (see `AGENTS.md`). The look comes only from `labstyle/`
-  (an unchanged copy, never edited here); no colour codes, fonts or `setStyleSheet` in `src/pyris/gui/`.
+  (an unchanged copy, never edited here) and the themes for its colour roles in `gui/themes.yaml`; read colours when something is painted,
+  never into a constant; no colour codes, fonts or `setStyleSheet` in `src/pyris/gui/`.
   Red means error, data at risk or a destructive action, nothing else. Go through the guidelines checklist
   before calling GUI work finished.
+- Whatever stands for a wavelength (LED, laser, filter, dye) is drawn in the colour of that wavelength: `wavelength_color(nm)` in
+  `engine/optics.py`, no second function and no plot colours for it.
 
 - `src/pyris/engine/` has no Qt imports (tested). The GUI only shows engine data and sends commands.
 - The board is the only clock. Never time triggers, LEDs or laser pulses with sleeps or Qt timers. Exception: a camera without a trigger input
@@ -32,6 +35,9 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
   of the PC). If the private settings are missing, the program says so and uses no hardware.
 - Do not guess hardware or wiring of a setup: what is not known goes into its `TODO.md`, and `ready` stays false.
 - Every device has a simulated version; keep them in step with the real ones.
+- All of pyRIS is under the GPL, version 3 only; files need no note about it. A file with code from elsewhere (Open Ephys, for example) names the
+  project, the file, its copyright and its licence at its top, and keeps the notice that its licence asks for. Only code whose licence fits the
+  GPL-3.0 may be taken over; the maker's libraries of a device are installed, never copied into git.
 
 ## Working in parallel
 
@@ -41,10 +47,10 @@ The open issues and draft pull requests on GitHub are the work plan.
   and the files each one changes. If someone is working on the files you need, tell the user before editing.
 - Before starting: open or claim an issue that says what will change and which files or modules it touches.
 - On the first day: push a branch and open a draft pull request that links the issue. No direct commits to `master`.
-- **No merge to `master` before all tests have passed on Windows**, on the last commit of the branch and with the present `master`
-  merged into it. This holds for everybody: people, Claude and other agents, small changes too. GitHub runs them once, at the merge:
+- **No merge to `master` before all tests have passed on Windows and on Linux**, on the last commit of the branch and with the present
+  `master` merged into it. This holds for everybody: people, Claude and other agents, small changes too. GitHub runs them once, at the merge:
   "Merge when ready" puts the pull request into the merge queue, where it is joined with the newest `master`, tested ("All tests on
-  Windows", "Speed against master"), and merged only if both pass. Only on the user's word. Nothing is run for the pull request itself, so
+  Windows", "All tests on Linux", "Speed against master"), and merged only if all pass. Only on the user's word. Nothing is run for the pull request itself, so
   test it on a Windows PC before (`uv run --locked --extra twophoton pytest`, the whole suite), and mark it ready only when it is meant to be merged.
   A failed, skipped or unfinished run is not a pass: find the cause, or open an issue and ask the user. Never switch a test off to
   get a merge. The pull request says what was run and what was not (hardware, FPGA bitfiles).
@@ -52,6 +58,9 @@ The open issues and draft pull requests on GitHub are the work plan.
   the windows, live view, Find reference, writing files, Playback or memory got worse by more than a quarter. Then tell the user what got
   slower and why, and change it, or have them decide. Only a person sets the label `performance reviewed`, after the last commit; never Claude or another
   agent, not even when asked to get the merge done. What is not seen by these measurements but costs time gets a measurement of its own there.
+- **Small losses that add up:** each merge is also measured against a fixed older version (`SINCE` in `tools/performance.py`). The table is written
+  as a comment on the merged pull request, and all merges are listed on the branch `speed-history`. If it says "much more since the fixed
+  version", tell the user and open an issue; the merge itself is not stopped. `SINCE` is moved only on the user's word, because that hides the loss.
 - One topic per pull request, merged within a day or two. Update from `master` at least daily while it is open.
 - Large renames, moves, and reformatting go in a pull request of their own, agreed with the others first.
 - Close the issue, or say in it that the work has stopped.

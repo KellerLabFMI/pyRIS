@@ -405,7 +405,8 @@ def files_and_profiles(p: Program) -> None:
     rig_max = p.cfg["led_limits"]["max_rate_hz"]
     p.cfg["led_limits"]["max_rate_hz"] = 500  # differs from the rig, which the dialog says
     w._store_profile("Anna")
-    dialog = ProfileDialog(p.cfg["_path"], "Anna", w)
+    w._store_profile("Anna/opto")
+    dialog = ProfileDialog(p.cfg["_path"], "Anna/opto", w)
     dialog.show()
     p.shot("profile_choose", dialog)
     dialog.close()
@@ -415,7 +416,7 @@ def files_and_profiles(p: Program) -> None:
     w._update_timing()
     w._show_profile()
     p.shot("profile_button")
-    if set(profiles.names(p.cfg["_path"])) != {"Anna", "Bruno"}:
+    if set(profiles.names(p.cfg["_path"])) != {"Anna", "Anna/opto", "Bruno"}:
         raise RuntimeError("the profiles did not go to the temporary folder")
 
 
@@ -426,7 +427,7 @@ def small_rig(p: Program) -> None:
     from pyris.gui.profile_dialog import ProfileDialog
     known = {n: replace(r, missing="") for n, r in rigs.rigs().items()}  # as on a computer with the lab's private settings
     start = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=True)
-    start.list.setCurrentRow(0)
+    start._next()
     start.show()
     p.shot("start", start)
     start.close()
@@ -640,6 +641,11 @@ class TwoPhoton:
             raise OSError(f"{name}.png was not written")
         print("  ", name, flush=True)
 
+    def save_here(self) -> None:
+        """With its image, which takes a moment."""
+        self.w.locations._save()
+        until(lambda: self.w.locations._then is None, "the image of this place")
+
     def close(self) -> None:
         self.engine.cfg.pop("_profile", None)
         self.w.close()
@@ -718,7 +724,7 @@ def twophoton_locations(shots: Path) -> None:
         p.live(1)  # a place of a mouse is saved with its image
         for x, y, z in ((60, -40, 150), (-50, 45, 185), (0, 0, 150)):
             p.go(x=float(x), y=float(y), z_fine=float(z))
-            w.locations._save()
+            p.save_here()
         w._stop()
         p.idle()
         w.acq.across.click()
@@ -939,7 +945,7 @@ def twophoton(shots: Path) -> None:
         for x, y, z in ((60, -40, 150), (-50, 45, 185), (0, 0, 150)):
             p.go(x=float(x), y=float(y), z_fine=float(z))
             if (x, y) != (0, 0):
-                w.locations._save()
+                p.save_here()
         w.stage.zero.click()
         w.acq.duration.setValue(16)
         p.record(13)

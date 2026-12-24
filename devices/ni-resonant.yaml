@@ -1,0 +1,6 @@
+name: Resonant scanner on an NI board
+what: Resonant x and galvo y scanner, shutter, piezo and monitor flicker of a two-photon microscope, on one NI board
+kind: scanner
+driver: ni_resonant
+automatic: false
+settings: {}

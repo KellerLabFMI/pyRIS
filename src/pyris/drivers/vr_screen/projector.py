@@ -9,11 +9,13 @@ from __future__ import annotations
 import statistics
 import time
 
+from ...engine.device import Wire
 from ...engine.vr.device import Painter, Screen
 
 
 class Projector(Screen):
     driver, title = "projector", "Projector"
+    wiring = (Wire("screen.monitor", "Number of its screen", "number", hint="1 is the first screen of the PC"),)
     window = None
     CHECKED = 40  # pictures at the start, to see that they come at the projector's rate
 
