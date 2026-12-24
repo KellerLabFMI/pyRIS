@@ -1106,7 +1106,7 @@ def ephys_dbs(shots: Path) -> None:
 
 
 def stim(shots: Path) -> None:
-    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; sound; then a module with the function generator. The lines are examples."""
+    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; photoconversion; sound; tTIS and tDCS; then a module with the function generator. The lines are examples."""
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import PAGES, AuxRecWindow
@@ -1161,6 +1161,25 @@ def stim(shots: Path) -> None:
         pump(1)
         w.grab().save(str(shots / "stim_sound_trains.png"))
         s.use("sound", False)
+        s.set_lines("photoconversion", "aux", galvo_x="", galvo_y="")
+        s.set_lines("ttis", "aux", trigger="Dev2/ao0", pair2="Dev2/ao1", ma_per_v_1=1.0, ma_per_v_2=1.0, highest_ma=0.25)  # the stimulators and the limit are examples
+        s.use("ttis", True)
+        s.change("ttis", ma_1=0.125, ma_2=0.125, blocks=3)
+        s.arm("ttis")
+        w.stim.select("ttis")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_ttis.png"))
+        s.use("ttis", False)
+        s.set_lines("tdcs", "aux", trigger="Dev2/ao2", ma_per_v=0.1, highest_ma=0.25)
+        s.use("tdcs", True)
+        s.change("tdcs", ma=0.1, on_s=600.0, area_mm2=12.0)
+        w.stim.select("tdcs")
+        w.stim.refresh()
+        pump(1)
+        w.grab().save(str(shots / "stim_tdcs.png"))
+        s.use("tdcs", False)
+        s.set_lines("tdcs", "aux", trigger="")
         w.stim.new_module()
         key = w.stim.shown
         s.edit(key, "LED ramp", "analog", 0, 5)

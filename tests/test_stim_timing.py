@@ -128,11 +128,19 @@ def board(monkeypatch, still):  # noqa: F811
         b.tasks.append(Task(b, b.low))
         return b.tasks[-1]
     b._ni = types.SimpleNamespace()
+    b._last_resort = mock.Mock()
     monkeypatch.setattr(b, "_digital", make)
     monkeypatch.setattr(b, "_analog", make)
     monkeypatch.setattr(b, "_low", lambda: b.low.append(b._lines))
     yield b
     b.end()
+
+
+def test_the_lines_are_watched_while_the_board_is_in_use(board):
+    board.load([tms()])
+    board._last_resort.watch.assert_called_once_with((["Dev2/port0/line8"], []))
+    board.close()
+    board._last_resort.close.assert_called_once()
 
 
 def test_a_long_pattern_is_given_in_pieces_without_a_gap(board):
