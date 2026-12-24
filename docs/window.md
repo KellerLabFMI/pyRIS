@@ -53,7 +53,7 @@ Choose the user first, then the setup. That opens the profile this user has on t
 | the user on one setup (the profile) | everything else: imaging, channels, folders, colours, devices, optics, detached windows |
 | the animal or experiment, in no profile | mouse ID, notes, stimulation plan |
 
-- **New user:** enter a name and choose a theme: Graphite, Carbon, Chalk, or the standard look of the lab.
+- **New user:** enter a name and choose a theme: Graphite (default, the look of the lab), Carbon or Chalk.
 - **A user who is new to a setup** starts there with the settings of the setup. Only the theme comes along.
 - **Several profiles on one setup,** for different uses: *New profile* in the start window, or *Save as new profile* with the profile
   button in the top bar. The first one is called Standard.

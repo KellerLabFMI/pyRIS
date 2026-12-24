@@ -72,7 +72,7 @@ class NewUser(QtWidgets.QDialog):
     def __init__(self, parent, cfg_path, preview: bool = True):
         super().__init__(parent)
         self.root, self.preview, self.before = users.folder(cfg_path), preview, theme.worn()
-        self.theme = theme.known("graphite")
+        self.theme = theme.DEFAULT
         self.setWindowTitle("New user")
         lay = QtWidgets.QVBoxLayout(self)
         lay.setSpacing(SIZE["gap"])
@@ -219,7 +219,7 @@ class ProfileDialog(QtWidgets.QDialog):
         name = self._value(self.user_list)
         self.delete_user_btn.setEnabled(bool(name) and name != profiles.split(self.open_now or "")[0])
         if not name:
-            text = "Settings from the rig file and the last use without a user, in the look of the lab."
+            text = "Settings from the rig file and the last use without a user, in the default theme."
             if self.user_list.count() == 1:
                 text += " There are no users yet: New user makes one."
             self.user_info.set("idle", text)

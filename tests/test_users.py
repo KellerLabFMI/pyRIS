@@ -198,7 +198,8 @@ def contrast(a, b):
 
 def test_every_theme_can_be_read_and_keeps_the_meaning_of_colours():
     from pyris.gui import theme
-    assert set(theme.THEMES) == {"lab", "graphite", "carbon", "chalk"}
+    assert set(theme.THEMES) == {"graphite", "carbon", "chalk"} and theme.known("no such theme") == theme.DEFAULT
+    assert theme.colors(theme.DEFAULT) == theme._LAB_COLORS  # the look of the lab
     for name, t in theme.THEMES.items():
         assert set(t["colors"]) <= set(theme._LAB_COLORS), name
         c = theme.colors(name)
@@ -253,13 +254,13 @@ def test_start_window_user_first_then_setup(app, own_users, monkeypatch):
     d._back()
     d.user_list.setCurrentRow(0)
     d._next()
-    assert theme.worn() == theme.LAB and d._value(d.list) == "" and not d.new_btn.isEnabled()
+    assert theme.worn() == theme.DEFAULT and d._value(d.list) == "" and not d.new_btn.isEnabled()
     d._open()
     assert d.chosen == "" and profiles.names(known["rig2-2p"].path) == []
 
     monkeypatch.setattr(pd.NewUser, "exec", lambda new: (new.choices["chalk"].setChecked(True), pd.QtWidgets.QDialog.DialogCode.Rejected)[1])
     d._new_user()
-    assert theme.worn() == theme.LAB  # as before
+    assert theme.worn() == theme.DEFAULT  # as before
     d.deleteLater()
 
 

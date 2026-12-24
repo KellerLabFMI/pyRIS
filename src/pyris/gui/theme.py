@@ -29,11 +29,10 @@ PSEUDOCOLORS = {"green": ("Green", (0, 255, 0)), "red": ("Red", (255, 0, 0)), "b
 STATUS_KINDS = ("ok", "warning", "error", "idle", "active")
 
 
-LAB = "lab"  # the look of the lab, for whoever has not chosen another one
+DEFAULT = "graphite"  # for whoever has not chosen another one
 _LAB_COLORS = dict(COLOR)
-THEMES = {LAB: {"title": "Lab standard", "about": "The look of the other programs of the lab: neutral grey with a sky-blue accent", "colors": {}},
-          **yaml.safe_load((Path(__file__).parent / "themes.yaml").read_text(encoding="utf-8"))}
-_worn = LAB
+THEMES = yaml.safe_load((Path(__file__).parent / "themes.yaml").read_text(encoding="utf-8"))
+_worn = DEFAULT
 
 
 def colors(name: str) -> dict:
@@ -42,8 +41,8 @@ def colors(name: str) -> dict:
 
 
 def known(name: str) -> str:
-    """This theme, or the look of the lab if there is none of this name."""
-    return name if name in THEMES else LAB
+    """This theme, or the default if there is none of this name."""
+    return name if name in THEMES else DEFAULT
 
 
 def worn() -> str:
