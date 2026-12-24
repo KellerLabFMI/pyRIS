@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 import numpy as np
 
 from ..device import Driver
@@ -20,6 +22,10 @@ class AnalogIn(Driver):
     def open(self) -> str:
         """Find the board. Returns its name."""
         raise NotImplementedError
+
+    def use(self, sections: dict) -> None:
+        """Other channels or another trigger, from the next start() on. A driver has settings of its own (drivers.connect)."""
+        self.cfg.update(copy.deepcopy(sections))
 
     def start(self) -> None:
         raise NotImplementedError

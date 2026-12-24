@@ -22,8 +22,16 @@ run on the same computer or on another one.
 - **Stack ID:** the one of the leader, read from its file (`current_stack_id_file`, see
   [Files](files.md#for-an-auxiliary-program)). If there is no new number, the recording is kept as `aux_<date>_<time>`, with a message that
   stays until it is acknowledged.
-- **Channels** are on the Channels page. In the `.ach` file the trigger channel keeps its name (`shutter`), because the analysis programs look
-  for it.
+- **Channels** are in the table of the Channels page. They count as soon as you press Apply, without a restart; listening is interrupted for
+  a moment. During a recording only *Show* can be changed.
+  - *Show*: the channel is drawn on the Record page. *Save*: it is in the `.lvd` and `.ach` files. A channel that is shown but not saved
+    says so above its trace, and the `.ach` file names the channels that were left out (`pyris.channels_not_saved`).
+  - *Name*: choose one of the lab's known signals (`devices/signal-*.yaml`), which also fills in values, key and description, or type a
+    new name. A new name stays in your list.
+  - The trigger channel is always saved and keeps its name in the file (`shutter`), because the analysis programs look for it.
+  - The table, the trigger and your own names are in the user profile that is open, or in `settings.yaml` of the setup if there is none.
+
+![Channels of the auxiliary recorder](screenshots/auxrec_channels.png)
 
 ## VR controller
 

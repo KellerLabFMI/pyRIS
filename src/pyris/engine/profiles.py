@@ -169,7 +169,14 @@ def _differences(a, b, path=()):
 def device_differences(name: str, cfg_path=None) -> list[tuple]:
     """(setting, value of the rig, value in the profile) for the settings that describe the devices."""
     rig, own = load_config(cfg_path), load(name, cfg_path)
-    return [d for k in DEVICE_KEYS for d in _differences(rig.get(k), own.get(k), (k,))]
+    return [d for k in DEVICE_KEYS for d in _differences(_wired(rig.get(k)), _wired(own.get(k)), (k,))]
+
+
+def _wired(section):
+    """Without what the user chose for the channels of the auxiliary recorder: it says nothing about the devices."""
+    if not isinstance(section, list):
+        return section
+    return [{k: v for k, v in x.items() if k not in ("show", "save")} if isinstance(x, dict) else x for x in section]
 
 
 # ------------------------------------------------------------------ last choice

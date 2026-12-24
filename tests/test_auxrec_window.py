@@ -68,21 +68,22 @@ def test_channels_are_kept_for_the_next_start(window, tmp_path):
     from pyris.engine.config import load_config
     (tmp_path / "rig.yaml").write_text("rig: {engine: auxrec}\n")
     w = window
+    w.until(lambda: w.engine.listening)
     page = w.pages.widget(1)
     page._add()
     page.apply()
     assert "no name" in page.msg.text()
-    page.table.item(2, 0).setText("Lick")
-    page.table.item(2, 1).setText("ai5")
+    page.table.cellWidget(2, 2).setEditText("Lick")
+    page.table.item(2, 3).setText("ai5")
     page.trigger.setCurrentText("Lick")
     page.apply()
-    assert "Restart" in page.msg.text()
+    assert "settings.yaml" in page.msg.text()
     w.pre_s.setValue(2.5)
     w.engine.save_settings()  # as when the window is closed: must not bring the old trigger back
     cfg = load_config(tmp_path / "rig.yaml")
     assert [c["name"] for c in cfg["channels"]] == ["shutter", "Running", "Lick"] and cfg["trigger"]["channel"] == "Lick"
     assert cfg["recorder"] == {"pre_s": 2.5, "post_s": 1.0}
-    assert len(w.cfg["channels"]) == 2  # the running program keeps what it opened
+    assert len(w.cfg["channels"]) == len(w.lines) == 3 and w.engine.listening  # at once, without a restart
 
 
 def test_the_trigger_channel_is_called_start_trigger_in_and_keeps_its_name_in_the_file(window):
@@ -114,3 +115,122 @@ def test_signals_go_on_in_a_window_of_their_own(window):
     w.detach.to_front = called.append
     w.nav.setCurrentRow(0)
     assert called == [w.record_page]
+
+
+def table(page):
+    """Shorthand for what the user does in a row."""
+    t = page.table
+    return (lambda r, col, on: t.cellWidget(r, col).tick.setChecked(on)), (lambda r: t.cellWidget(r, 2)), (lambda r, c: t.item(r, c).text())
+
+
+def test_show_and_save_are_chosen_for_each_channel(window):
+    w, page = window, window.pages.widget(1)
+    tick, _, _ = table(page)
+    assert not page.table.cellWidget(0, 1).tick.isEnabled()  # the trigger is always saved
+    tick(0, 0, False)
+    tick(1, 1, False)
+    page.apply()
+    assert w.cfg["channels"][0]["show"] is False and w.cfg["channels"][1]["save"] is False
+    assert w.shown == [1] and len(w.lines) == 1
+    w.until(lambda: w.engine.recordings and not w.engine.recordings[-1]["problems"])
+    raw = (w.engine.folder() / f"{w.engine.recordings[-1]['base']}.lvd").read_bytes()
+    import struct
+    assert struct.unpack(">4d", raw[:32])[1] == 1
+    w.until(lambda: w.lines[0][1].yData is not None and max(w.lines[0][1].yData) > 6)  # the sawtooth, not the trigger
+    tick(1, 0, False)
+    page.apply()
+    assert not w.lines and not w.none_shown.isHidden()
+
+
+def test_only_show_can_be_changed_during_a_recording(window):
+    w, page = window, window.pages.widget(1)
+    tick, _, _ = table(page)
+    w.until(lambda: w.engine.state == "recording")
+    tick(1, 0, False)
+    page.apply()
+    assert w.engine.state == "recording" and w.shown == [0]
+    tick(1, 1, False)
+    page.apply()
+    assert "Not during a recording" in page.msg.text() and w.cfg["channels"][1]["save"] is True
+    w.until(lambda: w.engine.recordings)
+    assert not w.engine.recordings[0]["problems"]
+
+
+def test_a_name_is_chosen_from_the_known_signals_or_typed(window):
+    from PySide6 import QtTest
+    w, page = window, window.pages.widget(1)
+    _, name, text = table(page)
+    page._add()
+    box = name(2)
+    k = box.findText("Reward")
+    assert k >= 0 and box.findText("My sensor") < 0
+    box.setCurrentIndex(k)
+    box.activated.emit(k)
+    assert text(2, 6) and text(2, 5)  # what the lab knows about it
+    page.table.item(2, 3).setText("ai5")
+    page._add()
+    edit = name(3).lineEdit()
+    QtTest.QTest.keyClicks(edit, "Laser")  # the beginning of a known name stays as it was typed
+    QtTest.QTest.keyClick(edit, "\r")
+    edit.editingFinished.emit()
+    assert name(3).currentText() == "Laser"
+    page.table.item(3, 3).setText("ai6")
+    page.table.item(3, 6).setText("a new one")
+    page.apply()
+    assert [c["name"] for c in w.cfg["channels"]] == ["shutter", "Running", "Reward", "Laser"], page.msg.text()
+    page.table.selectRow(3)
+    page._remove()
+    page.apply()
+    assert len(w.cfg["channels"]) == 3
+    page._add()
+    assert name(3).findText("Laser") >= 0  # stays in the list, with what was said about it
+    assert w.cfg["own_signals"] == [{"name": "Laser", "values": "", "key": "", "description": "a new one"}]
+
+
+def test_the_trigger_follows_a_new_name_and_has_to_be_chosen_when_it_is_removed(window):
+    page = window.pages.widget(1)
+    _, name, _ = table(page)
+    name(0).setEditText("start")
+    assert page.trigger.currentText() == "start"
+    name(1).setEditText("start")
+    assert page.trigger.currentIndex() == 0
+    page.load()
+    page.table.selectRow(0)
+    page._remove()
+    page.apply()
+    assert "Choose the channel" in page.msg.text()
+
+
+def test_channels_and_names_are_in_the_open_profile(window, tmp_path):
+    from pyris.engine import profiles
+    (tmp_path / "rig.yaml").write_text("rig: {engine: auxrec}\n")
+    w, page = window, window.pages.widget(1)
+    tick, name, _ = table(page)
+    assert w._store_profile("Ada")
+    page._add()
+    name(2).setEditText("My sensor")
+    page.table.item(2, 3).setText("ai7")
+    tick(1, 0, False)
+    tick(2, 1, False)
+    page.apply()
+    assert "Ada" in page.msg.text() and not w._profile_changed()
+    got = profiles.load("Ada", tmp_path / "rig.yaml")
+    assert got["channels"] == w.cfg["channels"] and got["trigger"] == w.cfg["trigger"]
+    assert [(c["name"], c["show"], c["save"]) for c in got["channels"]] == [
+        ("shutter", True, True), ("Running", False, True), ("My sensor", True, False)]
+    assert [s["name"] for s in got["own_signals"]] == ["My sensor"]
+    assert not (tmp_path / "settings.yaml").exists()
+
+
+def test_what_is_shown_and_saved_is_no_difference_of_the_devices(tmp_path):
+    from pyris.engine import profiles
+    from pyris.engine.config import load_config
+    path = tmp_path / "rig.yaml"
+    path.write_text("rig: {engine: auxrec}\n")
+    cfg = load_config(path)
+    cfg["channels"][1].update(show=False, save=False)
+    profiles.save("Ada", cfg, None)
+    assert profiles.device_differences("Ada", path) == []
+    cfg["channels"][1]["input"] = "ai9"
+    profiles.save("Ada", cfg, None)
+    assert profiles.device_differences("Ada", path) == [("channels 1 input", "ai1", "ai9")]

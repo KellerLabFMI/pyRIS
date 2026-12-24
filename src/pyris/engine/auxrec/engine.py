@@ -35,7 +35,7 @@ from ..startup import StartsUp
 from ..vrcontrol import status
 from .follower import Follower
 from .lvdfile import LvdWriter, write_ach
-from .settings import check
+from .settings import check, saves
 from .splitter import Splitter
 
 FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording (pyRIS makes a gap of 10 ms)
@@ -45,8 +45,14 @@ SHOWN_S = 60.0  # kept for the display
 class _File:
     """One recording on its way to the disk."""
 
-    def __init__(self, part, rate):
+    def __init__(self, part, rate, cfg):
         self.part, self.rate = part, rate
+        # as they are now: they may be others by the time the file is completed
+        self.trigger = dict(cfg["trigger"])
+        columns = [k for k, c in enumerate(cfg["channels"]) if saves(cfg, c)]
+        self.channels = [dict(cfg["channels"][k]) for k in columns]
+        self.left_out = [c["name"] for c in cfg["channels"] if not saves(cfg, c)]
+        self.columns = columns if self.left_out else None  # None: all, nothing has to be picked
         self.writer: LvdWriter | None = None
         self.look = None
         self.problems: list[str] = []
@@ -201,6 +207,44 @@ class AuxRecEngine(StartsUp):
         """Stop listening. A running recording ends here and is kept. Returns at once."""
         self._halt.set()
 
+    def use_channels(self, channels: list, trigger: dict) -> None:
+        """Take these channels and this trigger from now on. Listening is interrupted for a moment, unless only `show` differs.
+        ValueError or RuntimeError, and everything stays as it was, if that is not possible."""
+        new = {"channels": channels, "trigger": trigger}
+        check({**self.cfg, **new})
+
+        def but_shown(cfg):
+            return dict(cfg["trigger"]), [{**{k: v for k, v in c.items() if k != "show"}, "save": saves(cfg, c)} for c in cfg["channels"]]
+        old = {k: self.cfg[k] for k in new}
+        if but_shown(new) == but_shown(old):
+            self.cfg.update(new)
+            return
+        if self._recording:
+            raise RuntimeError("Not during a recording. Only Show can be changed now.")
+        listened = self.listening
+        self.stop()
+        for t in self._threads:
+            t.join(timeout=10)
+        if any(t.is_alive() for t in self._threads):
+            raise RuntimeError("Listening could not be stopped. The channels are as before.")
+        self._sample(new)
+        if not listened:
+            return
+        try:
+            self.listen()
+        except Exception as error:
+            self._sample(old)
+            try:
+                self.listen()
+            except Exception as again:
+                raise RuntimeError(f"Not listening any more: {again} The channels are as before.") from error
+            raise RuntimeError(f"These channels cannot be used: {error} The channels are as before.") from error
+
+    def _sample(self, sections: dict) -> None:
+        self.cfg.update(sections)
+        if self.device is not None:
+            self.device.use(sections)
+
     def make_safe(self) -> None:
         """This program sets no outputs."""
 
@@ -353,7 +397,7 @@ class AuxRecEngine(StartsUp):
             self.listening = False
 
     def _begin(self, part, rate):
-        f = self._files[part] = _File(part, rate)
+        f = self._files[part] = _File(part, rate, self.cfg)
         self._recording += 1
         f.look = self.follower.rise(part.follows, part.whole)
 
@@ -374,7 +418,7 @@ class AuxRecEngine(StartsUp):
             if (self.folder() / f"{f.base}.ach").exists():
                 continue
             try:
-                f.writer = LvdWriter(self.folder() / f"{f.base}.lvd", rate, len(self.cfg["channels"]), f.started,
+                f.writer = LvdWriter(self.folder() / f"{f.base}.lvd", rate, len(f.channels), f.started,
                                      float(self.cfg["analog_in"]["range_v"]))
             except FileExistsError:
                 continue
@@ -390,7 +434,7 @@ class AuxRecEngine(StartsUp):
     def _write(self, f, data):
         if not f.failed:
             try:
-                f.writer.write(data)
+                f.writer.write(data if f.columns is None else data[:, f.columns])
             except OSError as error:
                 self._failed(f, error)
         if f.failed:
@@ -475,15 +519,16 @@ class AuxRecEngine(StartsUp):
                     f.base = name
                 except OSError as error:
                     f.problems.append(f"could not be renamed to {name}: {error}")
-        trigger = self.cfg["trigger"]
+        trigger = f.trigger
         if f.writer is not None:
             try:
-                write_ach(folder / f"{f.base}.ach", self.cfg, f.rate, number, socket.gethostname().lower(), {
+                write_ach(folder / f"{f.base}.ach", {**self.cfg, "channels": f.channels}, f.rate, number, socket.gethostname().lower(), {
                     "trigger_channel": trigger["channel"], "trigger_threshold": trigger["threshold_v"],
                     "samples": samples, "samples_before_trigger": f.part.rise - f.part.first,
                     "samples_trigger_high": "" if f.part.fall is None else f.part.fall - f.part.rise,
                     "started": f.started.isoformat(timespec="milliseconds"), "recorded_as": temporary,
-                    "problems": "; ".join(f.problems), **vr_start}, vr)
+                    "problems": "; ".join(f.problems),
+                    **({"channels_not_saved": ", ".join(f.left_out)} if f.left_out else {}), **vr_start}, vr)
             except OSError as error:
                 f.problems.append(f"the .ach file could not be written: {error}")
         self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": samples / f.rate,

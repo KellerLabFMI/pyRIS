@@ -5,6 +5,7 @@ It listens as soon as the board is there. A recording starts and ends with the s
 
 from __future__ import annotations
 
+import copy
 import shutil
 import time
 
@@ -14,7 +15,7 @@ from PySide6 import QtWidgets
 from labstyle import SIZE, icon, plot_pen, set_kind
 
 from ...drivers import choices
-from ...engine.auxrec.settings import LONGEST_S, START_IN, check
+from ...engine.auxrec.settings import LONGEST_S, START_IN, check, saves
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen
@@ -71,7 +72,7 @@ class AuxRecWindow(BaseWindow):
         row.addWidget(side)
         row.addWidget(self._build_signals(), 1)
         self.log = LogPanel(engine)
-        for w in (page, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+        for w in (page, ChannelsPage(engine, self._channels_changed), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -140,25 +141,45 @@ class AuxRecWindow(BaseWindow):
         top.addWidget(self.seconds)
         g.body.addLayout(top)
         self.graphs = pg.GraphicsLayoutWidget()
+        self.none_shown = theme.label("No channel is ticked to be shown. Tick Show on the Channels page.")
+        g.body.addWidget(self.none_shown)
+        g.body.addWidget(self.graphs, 1)
+        self._make_plots()
+        return g
+
+    def _make_plots(self):
+        """One for each channel that is ticked to be shown."""
+        self.graphs.clear()
         self.lines = []
-        for k, c in enumerate(self.cfg["channels"]):
-            p = self.graphs.addPlot(row=2 * k + 1, col=0)
+        self.shown = [k for k, c in enumerate(self.cfg["channels"]) if c.get("show", True)]  # the channel of each plot
+        self.none_shown.setVisible(not self.shown)
+        self.graphs.setVisible(bool(self.shown))
+        for row, k in enumerate(self.shown):
+            c = self.cfg["channels"][k]
+            p = self.graphs.addPlot(row=2 * row + 1, col=0)
             words = f"{START_IN} ({c['name']})" if c["name"] == self.cfg["trigger"]["channel"] else c["name"]
-            self.graphs.addLabel(words, row=2 * k, col=0, justify="left")
+            if not saves(self.cfg, c):
+                words += ", not saved"
+            self.graphs.addLabel(words, row=2 * row, col=0, justify="left")
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()
             p.getAxis("left").setWidth(48)
             p.getAxis("left").setStyle(maxTickLevel=0)
-            if k < len(self.cfg["channels"]) - 1:
+            if k != self.shown[-1]:
                 p.hideAxis("bottom")
             else:
                 p.setLabel("bottom", "Time (s)")
             line = p.plot(pen=plot_pen(k), skipFiniteCheck=True)
             line.setDownsampling(auto=True, method="peak")
             self.lines.append((p, line))
-        g.body.addWidget(self.graphs, 1)
-        return g
+
+    def _channels_changed(self, sections: dict | None):
+        """The engine uses other channels now. sections: what was saved of them, None if that failed."""
+        self._make_plots()
+        if sections and self.cfg.get("_profile"):  # they are in the profile already
+            self._kept.update(copy.deepcopy(sections))
+        self._show_profile()
 
     def _build_footer(self):
         f = QtWidgets.QFrame()
@@ -260,7 +281,7 @@ class AuxRecWindow(BaseWindow):
         self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
         if not seen(self.record_page):
             return
-        for c, (plot, line) in enumerate(self.lines):
+        for c, (plot, line) in zip(self.shown, self.lines):
             line.setData(t, v[:, c])
             low, top = float(v[:, c].min()), float(v[:, c].max())
             room = max(0.05 * (top - low), 0.05)  # noise of a signal that stands still is not blown up

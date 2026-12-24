@@ -21,8 +21,6 @@ class SimulatedAnalogIn(AnalogIn):
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
         self.told = None
-        names = [c["name"] for c in cfg["channels"]]
-        self._trigger = names.index(cfg["trigger"]["channel"])
 
     def open(self) -> str:
         return self.label
@@ -46,7 +44,7 @@ class SimulatedAnalogIn(AnalogIn):
                 out[:, c] = 20 * ((i / self.rate / period) % 1) - 10
             else:
                 out[:, c] = 5.0 * ((i / self.rate) % (4 + c) < 0.8)
-        out[:, self._trigger] = 5.0 * self.high(i)
+        out[:, [c["name"] for c in self.cfg["channels"]].index(self.cfg["trigger"]["channel"])] = 5.0 * self.high(i)
         return out
 
     def read(self) -> np.ndarray:

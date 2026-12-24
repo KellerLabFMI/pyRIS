@@ -1067,6 +1067,10 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
   driver reports an error, listening ends, and what was read before is saved. The display has its own copy.
 - **Trigger channel**: the window calls it "pyRIS start trigger in". Its name in the `.ach` file stays (`shutter`): the analysis programs of the
   lab look for the channel by that name.
+- **Channels**: `show` and `save` of each channel (Shreyas, 2026-12-24). All are sampled; the writer picks the columns to save, as they were
+  when the recording began, and the `.ach` file numbers only those. The trigger channel is always saved. `use_channels` changes them without a
+  restart: listening stops and starts again, and if the board refuses, the old channels are used again. Names come from `devices/signal-*.yaml`; others
+  are kept in `own_signals`. Playback in the VR controller needs its channels in the file.
 - **Cutting** (`splitter.py`) counts samples only, no clock of the computer. First sample: `rise - pre`, last one: `fall + post - 1`. If the signal
   rises again within `post`, both recordings get all their samples and overlap.
 - **Names** (`follower.py`): written as `aux_<date>_<time>.lvd` and renamed at the end; never over an existing file. The n-th rise of a

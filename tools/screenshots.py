@@ -873,6 +873,9 @@ def auxrec(shots: Path) -> None:
         w.folder_edit.setText("D:/RawData")  # shown only
         pump(0.3)
         w.grab().save(str(shots / "auxrec_record.png"))
+        w.nav.setCurrentRow(1)
+        pump(0.5)
+        w.grab().save(str(shots / "auxrec_channels.png"))
     finally:
         w._may_close = True
         w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
