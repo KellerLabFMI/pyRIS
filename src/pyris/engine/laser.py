@@ -30,9 +30,13 @@ class Laser(Driver):
     def close(self) -> None:
         try:
             if self.connected:
-                self.set_emission(False)
+                self.off()
         finally:
             self.connected = False
+
+    def off(self) -> None:
+        """Emission off. An error if the laser does not confirm it."""
+        self.set_emission(False)
 
     def check_power(self, mw: float) -> None:
         if mw < 0 or mw > self.max_mw:

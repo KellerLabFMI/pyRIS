@@ -142,6 +142,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._final = None  # (status, words) of the last finished recording, for the top bar
         self._may_close = False  # everything has been asked before closing
         self._profile_told = "Not changed"
+        self.startup_panel = None  # while it is open (startup_panel.py)
         self.ending = self.ended = False  # the checklist of shutdown_panel.py is being worked through, is finished
         self._problems_shown = set()
         self._lost_box = None  # the warning about lost frames
@@ -460,6 +461,8 @@ class BaseWindow(QtWidgets.QMainWindow):
     def begin_end(self) -> Checklist:
         """First part of closing, in the thread of the window. The rest is done by the engine with the checklist."""
         self.ending = True
+        if self.startup_panel is not None:
+            self.startup_panel.leave(self)
         self.setEnabled(False)
         self.timer.stop()
         self.detach.store()

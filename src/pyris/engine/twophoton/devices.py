@@ -154,8 +154,12 @@ class Detector(Device):
         self._write_on(k, bool(on))
         self.on[k] = bool(on)
 
+    def dark(self) -> None:
+        """All off, the gains stay."""
+        do_all(*(lambda k=k: self.set_on(k, False) for k in range(len(self.d))))
+
     def all_off(self) -> None:
-        do_all(*(lambda k=k: self.set_on(k, False) for k in range(len(self.d))),
+        do_all(self.dark,
                *(lambda k=k: self.set_gain(k, 0.0) for k in range(len(self.d))))
 
     def _write_gain(self, k, percent):

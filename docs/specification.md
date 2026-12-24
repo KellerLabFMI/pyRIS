@@ -457,6 +457,21 @@ after a restart because devices are opened at start.
   - Several setups in one window end at the same time, each with its own list.
   - The panel says what the devices have reported. It does not measure light: an LED switched to CW by hand is not seen, for example.
   - Every engine has `shutdown(checklist)`; its steps go through `Checklist.work`.
+- **Startup checklist** (`engine/startup.py`, `gui/startup_panel.py`). After a setup and a profile were opened, also when only the
+  profile is changed, the same kind of panel shows that every device is there and every output in its start state. Widefield: line
+  assignments, lights, shutters and board, LED drivers (TTL mode at their set current), opto laser off, each camera. Two-photon: scanner
+  (shutter closed, galvo parked, resonance off), imaging laser shutter, laser power 0, PMTs off, opto laser off, digitizer, stage.
+  Auxiliary recorder: its board; it has no outputs.
+  - The devices open by themselves when the engine is made, and their drivers switch off what they can while they open. The steps wait
+    for that (60 s at most), switch off once more and take only a confirmed answer as done.
+  - It never moves a stage, never homes anything and never opens a shutter. The check itself sends nothing to the stage;
+    its position is read all the time, as before.
+  - The gain of the PMTs goes to the start value of the profile (`default_percent`), as before; the PMTs stay off.
+  - An opto laser on the auxiliary board is grey ("Not used"): pyRIS does not connect to it.
+  - The main window takes no clicks until the check is over; "Stop checking" goes on without it. If a step failed the panel stays, and the
+    main window can be used beside it, to connect the device again.
+  - Closing the program ends the check first, so that two checklists never switch the same devices.
+  - Every engine has `startup(checklist)` from `StartsUp`; it gives `_startup_steps()`.
 - The board process ending, or a camera that gets no frames for 3 s, is reported during the run, not after it.
 - Windows does not go to sleep during a recording.
 
