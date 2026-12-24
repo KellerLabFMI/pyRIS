@@ -15,7 +15,7 @@ from ...engine.files import records_folder
 from ...engine.playback import Region
 from ...engine.twophoton.rois import WINDOW_S, load_rois, mouse_doubt, region_dict
 from .. import theme
-from ..regions import dragged, go_on, next_name, reshaped, shape_buttons
+from ..regions import delete_button, dragged, go_on, next_name, reshaped, shape_buttons
 
 
 class RoiBar(QtWidgets.QWidget):
@@ -42,13 +42,7 @@ class RoiBar(QtWidgets.QWidget):
         self.names.setToolTip("Selected ROI")
         self.names.currentIndexChanged.connect(self._draw_regions)
         lay.addWidget(self.names)
-        self.delete = QtWidgets.QPushButton()
-        self.delete.setIcon(icon("trash"))
-        self.delete.setAccessibleName("Delete ROI")
-        menu = QtWidgets.QMenu(self.delete)
-        self.delete_one = menu.addAction("Delete the selected ROI", self._delete)
-        menu.addAction("Delete all ROIs", lambda: self.set_regions([]))
-        self.delete.setMenu(menu)
+        self.delete, self.delete_one = delete_button(self._delete, lambda: self.set_regions([]))
         lay.addWidget(self.delete)
         self.load_btn = QtWidgets.QPushButton("Load")
         self.load_btn.setIcon(icon("folder-open"))

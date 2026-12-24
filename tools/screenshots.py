@@ -261,7 +261,7 @@ def playback(p: Program) -> None:
     page.show_images.setCurrentIndex(0)
     while page.regions:
         page.region_table.selectRow(0)
-        page.delete_btn.click()
+        page.delete_one.trigger()
         pump(0.2)
 
     page.shape_btns["polygon"].click()

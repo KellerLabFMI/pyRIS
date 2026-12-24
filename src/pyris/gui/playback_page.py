@@ -17,14 +17,15 @@ from PySide6 import QtCore, QtWidgets
 from ..engine.config import resolve_path
 from ..engine.files import recording_folders, stack_id_of
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
+from ..engine.twophoton.settings import channel_words
 from ..engine.twophoton.rois import load_rois, mouse_doubt, moved, save_rois
 from labstyle import SIZE, icon, plot_pen
 
-from . import theme
+from . import tables, theme
 from .detach import mark, seen
 from .image_panel import ImagePanel, RoiThumbnail, view_flip
 from .recording_list import RecordingsPanel
-from .regions import SHAPES, dragged, go_on, next_name, reshaped, shape_buttons
+from .regions import SHAPES, delete_button, dragged, go_on, next_name, reshaped, shape_buttons
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
@@ -94,11 +95,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.shape_btns = shape_buttons(self._set_drawing)
         for b in self.shape_btns.values():
             row.addWidget(b)
-        self.delete_btn = QtWidgets.QPushButton()
-        self.delete_btn.setIcon(icon("trash"))
-        self.delete_btn.setAccessibleName("Delete ROI")
-        self.delete_btn.setToolTip("Delete the ROI selected in the list. The recording is not changed.")
-        self.delete_btn.clicked.connect(self._delete_region)
+        self.delete_btn, self.delete_one = delete_button(self._delete_region, self._delete_all)
+        self.delete_btn.setToolTip("Delete the ROI selected in the list, or all. The recording is not changed.")
         row.addStretch(1)
         self.load_rois_btn = QtWidgets.QPushButton("Load")
         self.load_rois_btn.setIcon(icon("folder-open"))
@@ -115,7 +113,9 @@ class PlaybackPage(QtWidgets.QWidget):
         body.addLayout(row)
         self.hint = theme.label("", "secondary", wrap=True)
         body.addWidget(self.hint)
-        self.region_table = self._table(["Name", "Shape", "Centre x, y (px)", "Pixels"])
+        self.region_table = QtWidgets.QTableWidget()
+        tables.set_up(self.region_table, ("Name", "Shape", "Centre x, y (px)", "Pixels"), ("Centre x, y (px)", "Pixels"), read_only=True)
+        self.region_table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         self.region_table.itemSelectionChanged.connect(self._draw_regions)
         body.addWidget(self.region_table)
         ll.addWidget(p, 2)
@@ -224,19 +224,6 @@ class PlaybackPage(QtWidgets.QWidget):
         self.keep.setCurrentIndex(KEEP_PERCENT.index(1))
         self._keep_changed()
         self._set_enabled()
-
-    @staticmethod
-    def _table(headers):
-        t = QtWidgets.QTableWidget(0, len(headers))
-        t.setHorizontalHeaderLabels(headers)
-        t.verticalHeader().setVisible(False)
-        t.setShowGrid(False)
-        t.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-        t.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
-        t.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
-        t.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
-        t.horizontalHeader().setStretchLastSection(True)
-        return t
 
     def update_colors(self):
         for p in self.panels:
@@ -374,7 +361,7 @@ class PlaybackPage(QtWidgets.QWidget):
             panel.setVisible(k < n)
             if k < n:
                 m = rec.movies[k]
-                panel.title.setText(m.suffix)
+                panel.title.setText(channel_words(self.engine.cfg, m.suffix))
                 panel.set_channel(m.suffix, theme.channel_color(self.engine.cfg, m.suffix))
                 panel.set_aspect(m.aspect)
                 panel.set_sensor_size(m.width, m.height)
@@ -645,6 +632,10 @@ class PlaybackPage(QtWidgets.QWidget):
             self.hint.setText("Select an ROI in the list first.")
             return
         del self.regions[i]
+        self._regions_changed()
+
+    def _delete_all(self):
+        self.regions.clear()
         self._regions_changed()
 
     def _regions_changed(self, select=None):

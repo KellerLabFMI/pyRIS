@@ -24,7 +24,7 @@ from ..settings_page import RESTART, SettingsPage, _Field as F
 from .channels_page import ChannelsPage
 
 PAGES = ("Record", "Channels", "Log", "Settings")
-PAGE_ICONS = ("time-series", "plug", "clipboard", "gear")
+PAGE_ICONS = ("time-series", "channels", "log", "gear")
 
 
 def sections(cfg: dict) -> list[tuple]:

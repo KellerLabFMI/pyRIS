@@ -179,7 +179,7 @@ What differs from the widefield window:
 - **PSF** (point spread function): with fluorescent beads of a known size, for a later deconvolution. *Show beads* scans a field that is 8 times
   smaller, *Measure PSF* takes a stack in fine z, finds the beads that lie alone and fits their width in x, y and z, with the size
   of the bead taken out. Each measurement is stored at once with its images, an averaged PSF as TIFF (opens in ImageJ with its size in µm) and as `.bin`, and all
-  settings. The page has a log of all measurements and says when the last one was made; every recording names the PSF that was
+  settings. The page lists all measurements and says when the last one was made; every recording names the PSF that was
   valid for it in its `_acq.json`.
 - **Recording comes first**: live images and traces pause when frames wait to be saved; only the display skips frames. In the
   simulation 40 s at 60 Hz with all processor cores busy lost no frame.
@@ -252,7 +252,7 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
 - **ROI files of another mouse**: loading a `_rois.json` warns when its mouse is not the chosen one or either is missing, and saving
   one warns when there is no mouse ID (two-photon).
 - **Devices**: a card per camera, the board, galvos, laser, LEDs and shutters with address and
-  status; Rescan and Connect all; the log with INFO, WARN and ERROR. **Test outputs** switches every light
+  status; Connect all; the log with INFO, WARN and ERROR. **Test outputs** switches every light
   source, shutter and trigger line by hand to check the wiring, and moves galvo X and galvo Y on a sine
   (amplitude and frequency beside them). All of them go off when you leave the page or start
   Live or a recording.

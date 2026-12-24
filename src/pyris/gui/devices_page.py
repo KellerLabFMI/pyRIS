@@ -222,13 +222,10 @@ class DevicesPage(QtWidgets.QWidget):
         for sh in self.cfg.get("shutters") or []:
             card(f"sh:{sh['name']}", sh["name"], f"{sh.get('line', '')} · {sh.get('mode', 'auto')}")
         row = QtWidgets.QHBoxLayout()
-        self.rescan = QtWidgets.QPushButton("Rescan")
-        self.rescan.setToolTip("Read every device's status again")
         self.connect_btn = QtWidgets.QPushButton("Connect all")
         self.connect_btn.setToolTip("Try again to connect cameras, board and laser that are not connected, for "
                                     "example after switching one on. Changed settings need a restart.")
         self.connect_btn.setIcon(icon("plug"))
-        row.addWidget(self.rescan)
         row.addWidget(self.connect_btn)
         row.addStretch(1)
         v.addLayout(row)
@@ -248,7 +245,6 @@ class DevicesPage(QtWidgets.QWidget):
 
         self.log = LogPanel(engine)
         lay.addWidget(self.log, 1)
-        self.rescan.clicked.connect(self.update_status)
         self.connect_btn.clicked.connect(self._connect_all)
 
     def _connect_all(self):

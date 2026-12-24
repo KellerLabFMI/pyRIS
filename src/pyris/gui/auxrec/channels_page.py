@@ -10,7 +10,7 @@ from labstyle import SIZE
 
 from ...engine.auxrec.settings import START_IN, check
 from ...engine.config import save_overrides
-from .. import theme
+from .. import tables, theme
 
 COLUMNS = (("name", "Name"), ("input", "Input"), ("values", "Values"), ("key", "Key"), ("description", "Description"))
 
@@ -25,8 +25,8 @@ class ChannelsPage(QtWidgets.QWidget):
         lay.addWidget(panel)
         panel.body.addWidget(theme.label(
             "In the order in which they are in the file. Values, key and description are only written to the .ach file.", wrap=True))
-        self.table = QtWidgets.QTableWidget(0, len(COLUMNS))
-        self.table.setHorizontalHeaderLabels([words for _, words in COLUMNS])
+        self.table = QtWidgets.QTableWidget()
+        tables.set_up(self.table, [words for _, words in COLUMNS])
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         head = self.table.horizontalHeader()
         for c, width in enumerate((170, 90, 130, 260)):

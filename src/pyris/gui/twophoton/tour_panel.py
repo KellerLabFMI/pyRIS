@@ -11,7 +11,7 @@ from labstyle import SIZE
 
 from ...engine.twophoton.stage import depth
 from ...engine.twophoton.tour import MOVE_S, present_settings
-from .. import theme
+from .. import tables, theme
 
 KINDS = {"time": ("Time series", "time-series", "Frames at one depth for the given time"),
          "z": ("Z series", "z-series", "One stack"),
@@ -63,16 +63,13 @@ class TourPanel(theme.Panel):
         self.traces.setCheckable(True)
         self.traces.setToolTip("Show the traces of the ROIs in place of the table")
         v.addLayout(theme.side_by_side((self.words, 1), (self.rounds, 0), (self.go, 0), (self.take, 0), (self.same, 0), (self.traces, 0)))
-        self.table = QtWidgets.QTableWidget(0, 0)
+        self.table = QtWidgets.QTableWidget()
         self.light = [("Laser (%)", "Laser power. " + PAIR), *((f"{d['name']} (%)", "Gain. " + PAIR) for d in cfg["detectors"])]
         titles = ["", "Location", "Recording", *(f[1] for f in FIELDS), *(w for w, _ in self.light), "State"]
-        self.table.setColumnCount(len(titles))
-        self.table.setHorizontalHeaderLabels(titles)
+        tables.set_up(self.table, titles, titles[3:-1])
         for c, tip in enumerate(("Tick the locations to record at", "In the order of the saved locations", "What is recorded there",
                                  *(f[6] for f in FIELDS), *(t for _, t in self.light), "")):
             self.table.horizontalHeaderItem(c).setToolTip(tip)
-        self.table.verticalHeader().setVisible(False)
-        self.table.setShowGrid(False)
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.DoubleClicked | QtWidgets.QAbstractItemView.EditTrigger.EditKeyPressed
                                    | QtWidgets.QAbstractItemView.EditTrigger.AnyKeyPressed | QtWidgets.QAbstractItemView.EditTrigger.SelectedClicked)
@@ -170,8 +167,6 @@ class TourPanel(theme.Panel):
             item = QtWidgets.QTableWidgetItem(text or "")
             if text is None or c == t.columnCount() - 1:
                 item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
-            if c < t.columnCount() - 1:
-                item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
             t.setItem(i, c, item)
 
     def _show_row(self, i):

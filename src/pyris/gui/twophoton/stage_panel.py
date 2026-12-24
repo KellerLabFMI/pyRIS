@@ -13,7 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from labstyle import SIZE, icon
 
 from ...engine.twophoton.stage import ABOVE, BELOW, StageMap, depth
-from .. import theme
+from .. import tables, theme
 from ..image_panel import view_flip
 
 SAVE_TIP = "Save the present location of the stage (all axes), with the present settings for a recording there"
@@ -361,10 +361,8 @@ class LocationsPanel(theme.Panel):
         self.view = StageMapView()
         self.view.chosen.connect(lambda i: self.table.selectRow(i))
         v.addWidget(self.view, 2)
-        self.table = QtWidgets.QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Name", "x", "y", "Depth"])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setShowGrid(False)
+        self.table = QtWidgets.QTableWidget()
+        tables.set_up(self.table, ("Name", "x", "y", "Depth"), ("x", "y", "Depth"))
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.DoubleClicked)
@@ -410,8 +408,6 @@ class LocationsPanel(theme.Panel):
                 item = QtWidgets.QTableWidgetItem(text)
                 if c or not own or s.kept.get("origin"):
                     item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
-                if c:
-                    item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(i, c, item)
         self.table.blockSignals(False)
         if select is not None:
