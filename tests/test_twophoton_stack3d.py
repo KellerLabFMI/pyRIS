@@ -163,7 +163,7 @@ def test_what_is_no_spine_is_left_out():
     for y, x in ((8.4, 5), (8.4, 15), (8.4, 15.9), (3.0, 25)):  # one, two that touch, one far from the dendrite
         sure |= tube(grid, (6, y, x), (6, y, x), 0.45)
     faint |= tube(grid, (6, 11.6, 22), (6, 11.6, 22), 0.45)
-    p = np.maximum(probabilities(sure), probabilities(faint, 0.6))
+    p = np.maximum(probabilities(sure), probabilities(faint, 0.45))
     f = spines.find(probabilities(dendrite), p, p.astype(float), SIZE, np.arange(12.0))
     assert len(f.spines) == 3 and matched(f.spines, [(6, 8.4, 5), (6, 8.4, 15), (6, 8.4, 15.9)], -0.5) == 3
     assert f.left_out == {"spine without a dendrite": 1, "spine not certain enough": 1}

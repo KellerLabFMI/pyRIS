@@ -321,13 +321,13 @@ class StackWindow(QtWidgets.QWidget):
         form.addRow("Network", theme.folder_row(self.network, self._choose_network))
         self.network.browse.setToolTip("Choose the network. tools/deepd3/export_model.py makes the file from a network of DeepD3 (.h5)")
         self.network.browse.setAccessibleName("Choose the network")
-        self.network_um = [self._spin(0, 10, 4, 0.01, " µm", "With which the network was trained; the images are brought to it. It comes with the file if it was "
-                                      "entered there. As recorded: the network gets the images as they are, as calliope gives them to DeepD3.", "as recorded")
+        self.network_um = [self._spin(0, 10, 4, 0.01, " µm", "The images are brought to pixels of this size for the network. It comes with the file if it was entered "
+                                      "there. As recorded: the network gets the images as they are, as calliope gives them to DeepD3.", "as recorded")
                            for _ in "xy"]
         for w, v in zip(self.network_um, self.cfg["network_um"]):
             w.setValue(float(v))
             w.valueChanged.connect(lambda _v: self.cfg.__setitem__("network_um", [w.value() for w in self.network_um]))
-        form.addRow(theme.side_by_side(*(theme.form_field(f"Its pixel {k}", w) for k, w in zip("xy", self.network_um))))
+        form.addRow(theme.side_by_side(*(theme.form_field(f"Pixel {k} for it", w) for k, w in zip("xy", self.network_um))))
         self.limits = {}
         for key, words, tip in (("dendrite", "Dendrites from probability", "Lower: more and thicker dendrites"),
                                 ("spine_peak", "Spines from probability", "Of the brightest point of a spine. Lower: more spines, and more that are none")):
@@ -336,6 +336,12 @@ class StackWindow(QtWidgets.QWidget):
             w.setValue(float(self.cfg[key]))
             w.valueChanged.connect(lambda v, k=key: self.cfg.__setitem__(k, v))
             form.addRow(words, w)
+        w = self.limits["max_spine_um3"] = self._spin(0.5, 500, 1, 5, " µm³", "Of the image of a spine, which is several times longer in z than the spine. Larger "
+                                                      "ones are left out and counted")
+        w.setSpecialValueText("")
+        w.setValue(float(self.cfg["max_spine_um3"]))
+        w.valueChanged.connect(lambda v: self.cfg.__setitem__("max_spine_um3", v))
+        form.addRow("Largest spine", w)
         self.find_btn = QtWidgets.QPushButton("Find dendrites and spines")
         self.find_btn.clicked.connect(lambda: self._start(True))
         form.addRow(self.find_btn)
@@ -546,7 +552,7 @@ class StackWindow(QtWidgets.QWidget):
             self._note = "error", found
         else:
             for w, v in zip(self.network_um, found):
-                w.setValue(v)
+                w.setValue(v or w.value())  # a file that does not say it changes nothing
 
     # ------------------------------------------------------------------ calculating
     def _start(self, find: bool):
@@ -569,7 +575,8 @@ class StackWindow(QtWidgets.QWidget):
         plan = reconstruct.Plan(
             str(m.path), str(m.records or ""), lay, self._rec.layer, int(self.stack.currentData()), self.region.currentData(),
             self.frames_line.isChecked(), self.depths_line.isChecked(), psf_um, psf_name, self.sharp_network.isChecked(), self.network.text().strip(), tuple(w.value() for w in self.network_um),
-            spines.Settings(dendrite=self.limits["dendrite"].value(), spine_peak=self.limits["spine_peak"].value()))
+            spines.Settings(dendrite=self.limits["dendrite"].value(), spine_peak=self.limits["spine_peak"].value(),
+                            max_spine_um3=self.limits["max_spine_um3"].value()))
         self._note, self._chosen = ("", ""), 0
         self.job.start(plan, find)
 

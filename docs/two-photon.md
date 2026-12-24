@@ -227,6 +227,9 @@ measurement that the recording names in its `_acq.json`, then those of this setu
 
 **What to be careful about**
 
+- With stacks of the lab (pixels of 0.27 x 0.54 µm, 2 µm from one depth to the next) the public network `DeepD3_32F` worked best with images brought to
+  0.135 µm: roughly 8 of 10 clear spines on bright dendrites, but few of the dim dendrites, and swellings of axons among the spines. This was counted
+  by eye in two recordings.
 - The network decides what a spine is. Check its spines against the images, and compare only recordings that were treated in the same way.
 - The image of a spine is several times longer in z than the spine. Volumes and lengths are those of the image.
 - All sizes depend on the size of a pixel. The value of a setup may be an estimate until it was measured.
@@ -238,7 +241,7 @@ pyRIS runs a network of [DeepD3](https://github.com/ankilab/DeepD3) (Fernholz et
 
 1. On the computer with DeepD3, in its environment: `pip install tf2onnx onnx onnxruntime`.
 2. `python tools/deepd3/export_model.py DeepD3_lab.h5 --um-per-px 0.094`, with the size of a pixel of the training (x and y if they
-   differ; 0 if the network gets the images as they were recorded, as calliope does it). The tool compares the new file with the network.
+   differ; 0 if it was trained with several: the size in the window is used then). The tool compares the new file with the network.
 3. On the computer with pyRIS: `uv sync --extra spines` (with the other extras of the setup), then choose the file in the window.
 
 A network that was trained further is exported in the same way and takes the place of the old one.
