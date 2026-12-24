@@ -26,13 +26,13 @@ def test_the_program_is_this_process_with_all_that_it_started():
 
 
 def test_shares_of_the_whole_computer():
-    old = sample(10.0, 100.0, {1: Process(0, 0, 50.0, GB, GB, 0, 0)}, drives={"D:": (10.0, 5.0, 0, 0)})
-    new = sample(12.0, 104.0, {1: Process(0, 0, 51.0, GB, GB, 2 * GB, 200), 2: Process(1, 11, 1.0, 2 * GB, 3 * GB, GB, 600),
-                               9: Process(0, 0, 99.0, GB, GB, GB, 10**6)}, drives={"D:": (12.0, 5.5, 2000, 4000)})
+    old = sample(10.0, 100.0, {1: Process(0, 0, 50.0, GB, GB, 0)}, drives={"D:": (10.0, 5.0, 0, 0)})
+    new = sample(12.0, 104.0, {1: Process(0, 0, 51.0, GB, GB, 2 * GB), 2: Process(1, 11, 1.0, 2 * GB, 3 * GB, GB),
+                               9: Process(0, 0, 99.0, GB, GB, GB)}, drives={"D:": (12.0, 5.5, 2000, 4000)})
     u = resources.between(old, new, 1)
     assert u.cpu == pytest.approx(0.5) and u.cpu_own == pytest.approx(0.25)  # 4 s and 2 s of 2 s on 4 cores
     assert u.ram_own == 6 * GB  # the images that both have count once
-    assert u.committed_own == 3 * GB and u.processes == 2 and u.written_own == pytest.approx(400)
+    assert u.committed_own == 3 * GB and u.processes == 2
     assert u.drives["D:"] == pytest.approx((0.75, 1000, 2000))
 
 
@@ -45,9 +45,8 @@ def test_list_of_processes_as_windows_gives_it():
         struct.pack_into("<QQ", b, 80, pid, parent)
         struct.pack_into("<Q", b, 144, 150)
         struct.pack_into("<Q", b, 184, 400)
-        struct.pack_into("<q", b, 240, 77)
         return bytes(b)
-    assert resources.parse_processes(entry(256, 0, 0) + entry(0, 8, 4)) == {8: Process(4, 3.0, 3.0, 100, 50, 400, 77)}
+    assert resources.parse_processes(entry(256, 0, 0) + entry(0, 8, 4)) == {8: Process(4, 3.0, 3.0, 100, 50, 400)}
 
 
 def _busy(ready, end):
@@ -88,7 +87,7 @@ def test_the_drive_is_asked_without_special_rights(tmp_path):
     time.sleep(0.2)
     u = resources.between(old, resources.read({drive}), os.getpid())
     busy, _, written = u.drives[drive]
-    assert 0 <= busy <= 1 and written > 10e6 and u.written_own > 10e6
+    assert 0 <= busy <= 1 and written > 10e6
 
 
 def test_the_thread_ends_when_nobody_asks_and_starts_again(monkeypatch, tmp_path):
@@ -134,48 +133,57 @@ def app():
     return a
 
 
-USE = Use(0.23, 0.08, 16, (13 * GB, 32 * GB), 2 * GB, (GB, 10 * GB), (12 * GB, 42 * GB), 3 * GB, 4, 398e6, {"D:": (0.35, 0, 412e6)}, {})
+USE = Use(0.23, 0.08, 16, (13 * GB, 32 * GB), 2 * GB, (GB, 10 * GB), (12 * GB, 42 * GB), 3 * GB, 4, {"D:": (0.35, 0, 412e6)}, {})
 
 
-def test_pyris_in_the_open_and_the_whole_computer_in_brackets(app, monkeypatch):
-    from pyris.gui import resources_bar
-    monkeypatch.setattr(resources_bar, "drive_of", lambda f: "D:")
-    USE.free = {"rec": (812 * GB, 2000 * GB)}
-    got = {n: v.replace(resources_bar.GAP, "") for n, v, _ in resources_bar.words(USE, ["rec"])}
-    assert got == {"CPU": "8 % (23 %)", "RAM": "6 % (41 %)", "Swap": "(10 %)", "Disk write": "398 (412) MB/s", "Disk free": "812 GB"}
-    assert [v for _, v, _ in resources_bar.words(None, [])] == ["–"] * 3
-    monkeypatch.setattr(resources_bar, "drive_of", lambda f: None)  # a network folder that is gone
-    got = {n: v.replace(resources_bar.GAP, "") for n, v, _ in resources_bar.words(USE, ["gone"])}
-    assert got["Disk write"] == "398 MB/s" and "–" in got["Disk free"]
+def test_pyris_in_the_open_and_the_whole_computer_in_brackets(app):
+    from dataclasses import replace
+
+    from pyris.gui.resources_bar import GAP, words
+
+    def shown(use, *folders):
+        return {n: v.replace(GAP, "") for n, v, _ in words(use, folders)}
+    use = replace(USE, free={"D:\\rec": (812 * GB, 2000 * GB)})
+    assert shown(use, "D:\\rec") == {"CPU": "8 % (23 %)", "RAM": "6 % (41 %)", "Swap": "(10 %)", "Disk write": "412 MB/s", "Disk free": "812 GB"}
+    assert [v for _, v, _ in words(None, [])] == ["–"] * 3
+    got = shown(use, "\\\\server\\gone")  # nobody knows how much is written there
+    assert got["Disk write"] == "–" and "–" in got["Disk free"]
 
 
-def test_free_space_of_several_drives(app):
-    from pyris.gui.resources_bar import GAP, free_space
+def test_several_drives(app):
+    from dataclasses import replace
+
+    from pyris.gui.resources_bar import GAP, words
     d, e, f, g, n = (("D:\\a", (812 * GB, 2000 * GB)), ("E:\\b", (300 * GB, 2000 * GB)), ("F:\\c", (1200 * GB, 2000 * GB)),
                      ("G:\\d", (45 * GB, 100 * GB)), ("\\\\server\\movies\\x", (5 * GB, 20 * GB)))
 
-    def rows(*folders):
-        return free_space(dict(folders)).replace(GAP, "_").split("<br>")
+    def rows(*folders, of="Disk free"):
+        use = replace(USE, free=dict(folders), drives={"D:": (0.35, 0, 412e6), "E:": (0.95, 0, 1234e6), "F:": (0, 0, 0), "G:": (0, 0, 7e6)})
+        return {n: v for n, v, _ in words(use, [f for f, _ in folders])}[of].replace(GAP, "_").split("<br>")
     assert rows(d) == rows(d, ("d:\\other", d[1])) == ["812 GB"]  # two folders on one drive have the same space
     assert rows(d, e) == ["D: 812 GB", "E: 300 GB"]
     assert rows(d, e, f) == ["D: 812 GB__F: 1,200 GB", "E: 300 GB"]
     assert rows(d, e, f, g) == ["D: 812 GB__F: 1,200 GB", "E: 300 GB__G: ___45 GB"]
     assert rows(d, e, f, g, n) == ["D: 812 GB__G:____ 45 GB", "E: 300 GB__movies _5 GB"]  # the fullest four
+    first, second = rows(d, e, f, g, n, of="Disk write")
+    assert first == "D: __412 MB/s__G:____ ___7 MB/s" and "span" in second  # E: is busy nearly all the time
+    assert "E: 1,234 MB/s" in second and second.endswith("__movies ________–")
 
 
 def test_red_from_90_percent_on(app):
     from dataclasses import replace
 
-    from pyris.gui.resources_bar import free_space, words
+    from pyris.gui.resources_bar import words
 
     def red(use):
         return {n for n, v, _ in words(use, []) if "span" in v}
     assert red(USE) == set()
     assert red(replace(USE, cpu=0.895)) == {"CPU"} and red(replace(USE, cpu=0.89)) == set()
     assert red(replace(USE, ram=(90, 100))) == {"RAM"} and red(replace(USE, swap=(9, 10))) == {"Swap"}
-    first, second = free_space({"D:\\a": (100, 1000), "E:\\a": (110, 1000)}).split("<br>")
+    spaces = {"D:\\a": (100, 1000), "E:\\a": (110, 1000)}
+    first, second = words(replace(USE, free=spaces), spaces)[-1][1].split("<br>")
     assert "span" in first and "span" not in second
-    assert "span" in free_space({"D:\\a": None})  # nothing can be saved there
+    assert "span" in words(USE, ["X:\\gone"])[-1][1]  # nothing can be saved there
 
 
 def test_what_has_no_room_is_left_out_whole(app, monkeypatch):
