@@ -1,0 +1,140 @@
+# The window
+
+What the two-photon and the widefield window have in common. The auxiliary recorder and the VR controller have fewer pages.
+
+**On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Profiles](#profiles) ·
+[Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
+[Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
+[Windows of their own](#windows-of-their-own) · [Look](#look)
+
+## Parts of the window
+
+From top to bottom:
+
+| Part | What it shows |
+|---|---|
+| Top bar | what the program is doing, in words: "Idle", "Live, not saving", "Recording" with the file name and a counter of saved frames, then "Saved" or "Saved with N frames lost" |
+| Top bar, right | how busy the computer is, see below |
+| Problem strip | every error and every data problem, in red, until you press Acknowledge: lost frames, a refused start, a device error, settings that could not be saved |
+| Main buttons | Record (also possible during Live, which it ends first), Live, Stop, Snapshot |
+| Page list, left | the pages as icons. Rest the mouse on one for its name; the button above them or Ctrl+B shows all names |
+| Footer | frames, rate, write queue, dropped frames (counted while recording), free disk |
+
+Red means an error or data at risk, nothing else. A text that ends in "…" is shown in full when the mouse rests on it.
+
+![A problem stays until acknowledged](screenshots/problem.png)
+
+**How busy the computer is.** CPU and RAM in %, each for pyRIS and in brackets for the whole computer. Beside them the space left on the
+drive of the save folder, and below it the MB/s that all programs together write there.
+
+- Cameras that save to other drives add a column for each drive, up to four.
+- A value turns red at 90 % of the whole computer. A drive turns red when it is 90 % full or busy, or cannot be reached; then its name
+  stands before it.
+- Rest the mouse on a number to see which drive it is, and more.
+- CPU is of all cores together, as in the Task Manager under Details.
+
+## Starting and closing
+
+- **Starting:** once setup and profile are chosen, a checklist shows that every device has answered and every output is in its start
+  state: lights and lasers off, shutters closed, LED drivers in TTL mode. It moves no stage and opens no shutter. The main window can be
+  used beside it.
+- **Closing:** a checklist shows every step of the shutdown: settings kept, files closed, lights and lasers off, shutters closed, every
+  device released. Green is done and confirmed. Red is failed, with what to check.
+- Both close by themselves after 2 s if all is well, and stay open if a step failed.
+- The iris of the logo opens at the start and closes at the end, for about a second. A click skips it.
+
+## Profiles
+
+A profile holds all settings: imaging, channels, folders, colours, devices, optics, experimenter, and detached windows. It is one file in
+`profiles/` of the setup.
+
+- At every start the program asks which profile to open. `uv run pyris --profile NAME` skips the question.
+- The profile button in the top bar updates the profile, saves the present settings under a new name, or changes to another profile. The
+  devices are then opened again.
+- Closing asks when settings were changed.
+- Mouse ID, notes and the stimulation plan are never part of a profile.
+
+## Images and contrast
+
+- **Colours:** images are shown in the colour of their channel (ch525 green, ch610 red). Change it with the colour button beside the
+  histogram. It is the same in live view, recording, playback and opto stimulation.
+- **Limits:** drag the two edges on the histogram for black and white. Drag the handle on the curve between them for the gamma: up
+  brightens dark parts, a double click gives a straight curve.
+- **Zoom:** the histogram shows all possible values. The magnifier beside "Full range" zooms it to the limits, which also makes room for
+  the handle if they are close together.
+- **Auto contrast** (on at the start): the image follows its brightness all the time. The limits drawn in the histogram move only when they
+  are off by more than 8 % of its axis. Dragging a limit switches it off.
+
+All of this is display only and never changes the files.
+
+## Which channels are saved
+
+Each channel has a tick at the top right, such as "Record ch525". Only ticked channels are saved.
+
+- A channel without its tick stays on screen, with "Not saving" in grey above its image, and gets no file.
+- It shows only what its camera or PMT gives now. Without live view or recording, its image, histogram and trace are empty.
+- The ticks cannot be changed during a recording. All are set again when the program starts.
+
+## Recording
+
+- *Stop* during a recording asks first: Keep recording, or Stop recording.
+- **Long recordings** are split into files of 5 min, each with its own stack ID, without a gap between them. If a finished file has an
+  error or more than 1 % lost frames, the recording ends.
+- **Playback while recording:** finished files can be played while the next ones are recorded. Playback pauses whenever the recording needs
+  the time.
+- **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in Playback): copies the
+  number alone, for your notes. For a recording in several files the top bar copies all of them, "350012, 350013".
+- **Recordings page:** today's recordings with their status.
+- **Playback page:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
+  every pixel divided by its median over the recording (baseline 1). Settings, Display can open it whenever a recording has ended (off by
+  default).
+
+![Recordings](screenshots/recordings.png)
+![Playback with regions and traces](screenshots/playback.png)
+![Playback as ΔF/F images](screenshots/playback_dff.png)
+
+## Mouse ID and notes
+
+- The **mouse ID** is empty at every start. Recording without one asks first.
+- It is saved under `session` in the `_acq.json` of a recording, if that file is switched on in Settings, *Storage*, with the open user
+  profile as experimenter. Two-photon recordings have the mouse in their `_rois.json` too.
+- *Settings, Display, Session details and notes* (off by default) adds a form with experimenter, project, experiment, awake or
+  anesthetized and notes, and a note for every recording on the Acquire page.
+
+## Devices and test outputs
+
+The Devices page has a card for each device, with its address and status, *Connect all*, and the log with INFO, WARN and ERROR.
+
+*Test outputs* switches light sources, shutters and trigger lines by hand to check the wiring. All of them go off when you leave the
+page or start Live or a recording.
+
+![Devices](screenshots/devices.png)
+
+## Settings
+
+- The sections are in a list on the left, with *Restore defaults*, *Cancel* and *Apply*.
+- Storage and Display apply at once, settings of devices after a restart.
+- Applied sections are kept in `settings.yaml` in the setup's folder. It is read over `rig.yaml` at the start, so the comments in `rig.yaml`
+  stay.
+- A grey setting belongs to a device: change it in `devices/`.
+
+![Settings](screenshots/settings_1_cameras.png)
+
+## Windows of their own
+
+- Right click on an image, a plot, a panel, or a page in the list on the left, and choose *Detach*.
+- Any number of them can be out, in any size, maximised or full screen (F11, Esc goes back), on any monitor.
+- The arrow into the frame, or closing the window, returns it to its place.
+- Windows that come close snap to each other or to the main window.
+- The profile keeps which ones are out, where and on which monitor, and opens them there again. If that monitor is missing, they open on
+  one that is there.
+
+## Look
+
+There is one look, the lab style: dark grey, sky-blue accent, Source Sans 3 and JetBrains Mono. It follows the Keller lab GUI guidelines
+v2.0.0 (KellerLabFMI/lab-standards) and comes only from the `labstyle/` folder, an unchanged copy from that repository. To change it,
+change it there and copy the folder again. Never edit `labstyle/` here.
+
+`uv run python tools/screenshots.py` takes pictures of all pages with simulated devices, in `data/screenshots`, and renews those of these
+pages. With a folder behind it, the pictures go only there; `--parts` takes some of them. The
+[screenshot library](https://claude.ai/artifact/5m3kWZwCQPbDZN8vHnHeM8) shows them all.

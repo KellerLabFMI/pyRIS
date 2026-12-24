@@ -1,0 +1,127 @@
+# Files
+
+**On this page:** [Where they are](#where-they-are) · [Widefield](#widefield) · [Two-photon](#two-photon) ·
+[Lost frames](#lost-frames) · [PSF](#psf-measurements) · [Laser power](#laser-power) · [Compression](#compression) · [Stack IDs](#stack-ids)
+
+The files of the auxiliary recorder are described [with that program](auxiliary-and-vr.md#auxiliary-recorder).
+
+## Where they are
+
+All files of one recording share the name `S1-T<stackID>`.
+
+| Folder | What is in it |
+|---|---|
+| save folder of the Acquire page | the movies with their settings (`.wid` and `.wii`, or `.bin` and `.ini`), and what is switched on in Settings, *Storage*: `_acq.json` and the compressed copy |
+| folder for the details of recordings (`records_folder`; Settings, *General*) | everything else, in subfolders of 1000 stack IDs: `data/records/350/S1-T350012_rois.json` |
+
+- The folder for the details is `data/records` in the pyRIS folder unless you change it. **It is on this computer only: include it in the
+  backup**, or enter one on the file server.
+- Playback finds the details from the name of the movie.
+- Older recordings have these files beside the movies and are read as they are.
+
+## Widefield
+
+| File | Content |
+|---|---|
+| `_ch525.wid`, `_ch610.wid` | the movies, byte for byte the existing lab format (`load_wid_data` reads them). With pco cameras the first 14 pixels hold the BCD time stamp; a Prime 95B has none |
+| `_ch525.wii`, `_ch610.wii` | settings: existing keys first, then mode, binning, LED, readout, trigger offset, frames saved |
+| `_acq.json` | optional, off by default. Everything: schedule, ROI, board clock, devices, result of the frame checks |
+| `.h5` | optional: a lossless compressed copy beside the `.wid`, verified against it. The Acquire page says when it is on |
+| `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps are lost frames), arrival time, and whether it is a blank one in the place of a lost frame |
+| `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
+| `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and the calibration used |
+
+## Two-photon
+
+One pair of `.bin` and `.ini` per channel, in the format of the present program.
+
+| File | Content |
+|---|---|
+| `_ch525.bin`, `_ch610.bin` | the movies, with the lines of the flyback |
+| `_ch525.ini`, `_ch610.ini` | settings, see below |
+| `_acq.json` | optional, off by default. Everything: plan, changes during the recording, depths, laser power and gain, stage positions, devices, result of the frame checks |
+| `_frames.csv` of each movie | only when frames were lost: which ones. A blank frame is in the place of each, so the times stay right |
+| `_rois.json` | saved locations, stage position and mouse |
+| `_ref_ch525.png`, `_ref_ch610.png` | the mean image of each channel (and piezo layer), as 16-bit PNG |
+| `_stim.csv`, `_opto.yaml` | only with opto stimulation: every pulse with its time, frame and line; the plan |
+
+**The `.ini` file** has the existing keys as before. Those of pyRIS start with `pyris.`:
+
+- the stage position, and the location if it was one of several
+- whether the view was flipped (the pixels in the file never are)
+- at the end `pyris.scan.*`, all settings of the scan: region, rates, layers, gains, laser power, and for a z series its depths with the power
+  and gain at each
+
+In MATLAB: `ini = readini(file); ini.pyris.scan`
+
+## Lost frames
+
+- After a recording, a window warns of lost frames. The `_frames.csv` files above say which ones.
+- While a recording runs, the numbers of lost frames are also in a temporary file, `data/lost_frames/S1-T<stackID>.txt` in the pyRIS folder
+  (widefield: one per camera, `..._camera0.txt`). It is deleted once the recording is complete.
+- A temporary file that is still there belongs to a recording during which the program or the computer was cut off. If it is empty, no frame
+  had been lost until then.
+
+## PSF measurements
+
+Each has a folder of its own, `data/psf/<date>_<time>` (Settings, *PSF*).
+
+| File | Content |
+|---|---|
+| `psf_measured.tif` | average of the beads, still with the size of the bead in it |
+| `psf_fitted.tif` | the fitted Gaussian, without the size of the bead |
+| `.bin` with `.ini` of both | the same for `load_bin`, one frame per depth. Whole numbers: divided by `pyris.scale` they give the values of the TIFF |
+| `stack_<channel>.tif` | the raw images |
+| `psf.json` | the measurement and its settings |
+
+`psf_log.csv` beside the folders has one line per measurement.
+
+## Laser power
+
+Measured powers are in `data/laser_power` (Settings, *Power meter*): one `.json` per measurement, and `laser_power_log.csv` with a line for
+every reading (date and time, wavelength, percent, mW).
+
+## Compression
+
+Compress widefield movies afterwards, or restore a `.wid`:
+
+```
+uv run pyris-compress D:\RawData\<user>\SM_260818_001 --codec zstd
+uv run pyris-compress --to-wid file.h5
+uv run pyris-compress --plugin-path     # folder for MATLAB's HDF5_PLUGIN_PATH (zstd codec)
+```
+
+## Stack IDs
+
+Every setup takes its numbers from one folder on the NAS, `stack_id_folder` in the setup's file in the
+[private settings](setups-and-devices.md#private-settings):
+
+```
+<folder>/350/350000.json ... 350999.json
+<folder>/351/351000.json ...
+```
+
+> **Never delete these files**, or numbers are given out again. All setups must use the same folder, not synchronised copies of it.
+
+- **No number twice:** taking a number is creating its file, which the NAS allows only once per name. No lock can be left behind. The file
+  says which setup, computer and user took the number, and when.
+- **First number:** 350000 in an empty folder (`stack_id_first`, the same for all setups).
+- **NAS not reachable:** if the folder cannot be reached or does not answer within 15 s, no recording starts. pyRIS does not make the
+  folder itself, and there are no spare numbers on the computer yet.
+- **Not used:** a number that was taken but not used stays unused.
+- **Test numbers:** without a folder, and always with simulated devices, pyRIS counts from 1, only for that computer
+  (`data/stackid_test`). The Acquire page then says "Test stack IDs".
+
+### For an auxiliary program
+
+A program that records along finds the stack IDs of the running recording in `current_stack_id_file` (by default
+`data/current_stackid.json`, one per setup), one for each file so far:
+
+```
+{"stack_ids": [350000, 350001], "recording": "S1-T350000", "setup": "rig1-wf-2c", "written": "2026-12-22T22:31:04.512+01:00"}
+```
+
+- The first number is there before the start trigger rises for the first time, each next one before it rises again. So the n-th rise
+  belongs to the n-th number.
+- `written` tells a new file from that of an earlier recording.
+- Open the file only briefly. If pyRIS cannot write it, the recording goes on with a warning.

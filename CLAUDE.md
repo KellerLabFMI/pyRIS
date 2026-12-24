@@ -24,7 +24,7 @@ Design and decisions: `docs/specification.md`. Read the relevant section before 
 - Two-photon: a go-to moves fine z only, never coarse z; places are compared in fine + coarse z.
 - Laser off and y galvo parked on stop, error and close. The resonant scanner stays on between scans, so that the animal does not hear them start;
   it goes off on close. Never exceed `laser.max_power_mw`; refuse, do not clip.
-- After a visible change of the GUI, run `tools/screenshots.py` and commit the pictures with the change (only those that the README shows are in git).
+- After a visible change of the GUI, run `tools/screenshots.py` and commit the pictures with the change (only those that the pages in `docs/` show are in git).
 - Hardware is only touched in `src/pyris/drivers/`, one file per kind of device. Settings of a device belong in
   `devices/`, wiring in `rigs/<setup>/rig.yaml`. Never fall back from missing hardware to a simulated device.
 - Nothing private in this repository, its issues or pull requests: network folders, computer and user names go into

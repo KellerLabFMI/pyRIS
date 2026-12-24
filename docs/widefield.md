@@ -1,0 +1,172 @@
+# Widefield
+
+What it drives:
+
+- one or two cameras (pco.edge 4.2, pco.panda or Photometrics Prime 95B): one channel per camera, or two channels on one camera
+- LEDs with a TTL input (up to 1 kHz). LED drivers with USB (Thorlabs DC22) are put into TTL mode at a set current when the program starts
+- optionally an opto laser (Coherent OBIS, or any laser with a TTL input), aimed by a Thorlabs galvo scan head
+- one NI board, the master clock for every camera trigger, LED, laser pulse and galvo sample
+
+What all windows share (top bar, contrast, profiles, playback, settings) is described in [The window](window.md). The files are
+described in [Files](files.md#widefield).
+
+![Acquire while recording](screenshots/acquire_rec.png)
+
+**On this page:** [Acquire](#acquire) · [Imaging modes](#imaging-modes) · [Lost frames](#lost-frames) · [Disk speed](#disk-speed) ·
+[Opto stimulation](#opto-stimulation) · [Calibration](#calibration) · [Optics](#optics) · [Signals](#signals-for-other-devices) ·
+[Adapting to a rig](#adapting-to-a-rig) · [Several setups in one window](#several-setups-in-one-window)
+
+## Acquire
+
+The settings are on the left and all in view on a 1080p screen.
+
+| Panel | What you set |
+|---|---|
+| Imaging timing | exposure, frame rate, binning (1x1, 2x2, 4x4), and the mode, with a timing diagram to scale. You enforce either exposure or frame rate; the other one is set to its computed maximum |
+| Channels | separate cameras with one channel each, a single channel, or one camera whose LEDs alternate frame by frame. That last one gives one `.wid` per channel, with a warning about the shared emission filter |
+| Recording region | the region to record, drawn on the live image and snapped to what the camera accepts. It fills the view; a grey thumbnail at the bottom right shows the full frame |
+| Recording | duration, save folder, and whether the live view goes on while recording |
+
+- **Live** uses the real timing: triggered by the board, with alternating LEDs.
+- **Traces:** the strip shows the mean intensity of each channel over the last minute. It comes from the preview frames and is display only.
+- **Snapshot** saves the frames on screen as 16-bit PNG in `snapshots`, in the folder for the details of recordings.
+- **A channel [without its tick](window.md#which-channels-are-saved)** keeps its camera and LED running, so the frame rate stays the same. For
+  more speed choose a single channel under Channels.
+
+## Imaging modes
+
+| You have | Use | Why |
+|---|---|---|
+| one channel | **Simultaneous**, LED on continuously | the alternating modes only cost frame rate |
+| two channels | **Minimal crosstalk** | least light on the sample for the same signal, and all rows see the same moment |
+| two channels and a lot of stray light (screens, room light) | **Sequential** | the camera collects for a shorter time (9 instead of 14.4 ms on the 1200 x 1108 ROI), so less background. The sample is lit about 70 % longer |
+| two channels, faster than alternating allows | **Simultaneous** | only if a control with one LED at a time shows that the other channel stays dark |
+
+Times are per camera. The frame rate is the rate of each channel.
+
+### Simultaneous
+
+Both cameras expose together and both LEDs are on together. This is the fastest mode.
+
+### Minimal crosstalk
+
+The cameras (or the two LEDs on one camera) alternate. **The exposure you set is the time the LED is on**, and the light every row
+integrates: 9 ms means that the sample is lit for 9 ms per frame.
+
+- The LED fires while *all* rows of its camera are exposing, so the camera's own exposure is set longer automatically
+  (exposure + readout).
+- A guard time (default 1 ms) separates one LED switching off from the next camera starting.
+- No row of either camera sees the wrong LED, and every row gets the same light.
+- Cycle = 2 x (exposure + readout + guard). 9 ms on the 1200 x 1108 ROI gives 32.4 Hz per channel, on the full frame 25 Hz.
+- The full frame needs an exposure longer than 10 ms in this mode.
+
+### Sequential
+
+The LED goes on, one guard later its camera exposes, and the LED goes off when the camera's last row has finished. At that moment the
+other LED goes on, and so on. **The exposure you set is the camera exposure**, and the light every row integrates.
+
+- Cycle = 2 x (guard + exposure + readout), so the frame rate is the same as with minimal crosstalk.
+- The sample is lit longer: 15.4 ms instead of 9 ms per frame on the 1200 x 1108 ROI.
+- The LED must be steady while it is on.
+
+### Why the readout time matters
+
+The pco.edge 4.2 is a rolling-shutter camera: its rows start one after the other, over the readout time (about 5.4 ms for 1108 rows, 10 ms
+for the full chip). All rows expose together only for the camera's exposure less the readout, and in minimal-crosstalk mode the LED is lit
+for that long. A lower ROI reads out faster and gives more light.
+
+### Cameras without a trigger input
+
+The camera runs at its own rate, and its exposure output switches the LEDs through the board, frame by frame. Not possible with sequential
+mode or opto stimulation. Settings, Cameras, *Frames are started by* (`board.frames_started_by`).
+
+## Lost frames
+
+The board counts the exposure outputs of the cameras (`board.camera_exposure_in`), so every frame is matched to the trigger that started it.
+An ignored trigger or a lost frame gets a marked blank frame. Frames keep their time, and alternating channels never swap. The cameras' own
+frame counters are checked too.
+
+## Disk speed
+
+| Recording | Data rate |
+|---|---|
+| two full-frame cameras at 100 Hz | 1.67 GB/s |
+| 1200 x 1108 region at 100 Hz | 530 MB/s |
+| drive D: of the rig1-wf-2c PC, for as long as you like (measured with 20 GB files) | writes 1.0 GB/s |
+
+What the drive cannot take at once waits in memory and is written after the end ("Writing to disk"). That is fine for short recordings. In
+long ones the memory fills up, so Acquire warns. The region above and both alternating modes are well below the limit. Enter the
+speed of the drive in Settings, Storage, *Speed of one drive*.
+
+Compressed copies are made in the background and never slow the acquisition. They are off unless chosen in Settings, Storage. To compress
+later, see [Files](files.md#compression).
+
+## Opto stimulation
+
+1. **Targets:** draw points, circles or rectangles on the camera image. The image is a live frame, or a max or mean projection of the
+   last seconds; *Hold* keeps it while you place them.
+2. **Sequence:** plan times, targets, pulses, power and repeats before the start. The generator makes sequential or random blocks.
+3. A test pulse on a target checks the aim. A click on the image aims the galvos, here and on the Calibration page.
+
+## Calibration
+
+With a fluorescent slide it finds which galvo volts belong to which camera pixel. It also registers the two cameras to each other.
+
+## Optics
+
+- **Filters and dichroics** of the microscope: bands, edges, blocking, or a measured CSV. They are kept in `optics.yaml` of the setup.
+- **Spectra** of fluorophores and opsins: built-in approximations, an imported CSV, or measured ones from
+  [FPbase](https://www.fpbase.org). *Find on FPbase…* searches its proteins and dyes and keeps what you add in `config/spectra`, for use
+  without internet.
+- **Assessment** of excitation, collection, crosstalk, excitation and laser bleed-through, and opsin activation.
+- **Light path:** a diagram of the upright microscope. The beams have the colour they carry, and each element shows its transmission curve.
+  Drag the elements; their places are kept per microscope. It follows the hardware live: LEDs on or pulsed, laser armed or firing, shutters
+  open or closed (`shutters:` in `rig.yaml`, automatic or manual), cameras live or recording.
+- **Spectrum explorer:** overlays any dye, LED, filter, camera path or the laser, linear or log. A click on a name in a legend hides or shows
+  its curve.
+
+## Signals for other devices
+
+| Signal | What it does | Setting |
+|---|---|---|
+| Acquisition active | high while a recording acquires, low once it is complete or stopped | `board.acquisition_active_line` |
+| pyRIS start trigger out | for the auxiliary computer: high during a recording, with a 10 ms drop before each new file | `board.recording_trigger_line` (in the `rig.yaml` of the setup; port0/line6 if it says nothing) |
+
+## Adapting to a rig
+
+All of these need a restart.
+
+- **No opto stimulation:** Settings, General, *Opto stimulation is on this rig*. The pages that need it disappear.
+- **One camera:** Settings, Cameras, *Camera 1 is on this rig*. The choices that need it disappear.
+- **Opto line on the imaging or the auxiliary board:** Settings, General, *The opto stimulation line is on*. On the auxiliary board
+  pyRIS leaves the laser alone, and its opto pages are grey and say so. This is there for all setups with opto stimulation.
+- **Checking the wiring:** [Test outputs](window.md#devices-and-test-outputs) also moves galvo X and galvo Y on a sine, with the amplitude and
+  frequency beside them.
+
+## Several setups in one window
+
+rig1-wf-1c-4x is four setups in one. *All setups* shows them side by side. Each also has its own page, which is the usual window with its own
+settings, mouse, profile and playback. It can be started and stopped there while the others run.
+
+![Four setups](screenshots/four_setups.png)
+
+- **Together:** tick the setups to use. Record, Live or Stop then acts on all of them. Record starts all ticked setups or none, so you are
+  told of a missing camera or a full disk before the first one runs.
+- **Not one clock:** each setup has its own board. They start within about a second of each other.
+- **Files:** each camera has its own files with its own stack ID, in its own folder (`data/A` to `data/D`).
+- **Below each image:** the free space on its drive, how long it lasts, and the save folder. Setups on the same drive share it, so the time
+  counts all ticked setups. The line at the top is for all ticked setups together.
+- **At the bottom of each setup:** frames written, dropped frames (red as soon as one is lost), and frames waiting to be written.
+- **Contrast:** the column beside each image is the one of the setup's own page.
+
+### Copying settings
+
+*Copy settings* gives the Acquire page of one setup (timing, channels, region, duration) to the other ticked setups. Save folder, mouse ID,
+note and the other pages stay as they are. The last copy can be undone.
+
+If a region was copied, a box of its size appears on the image of every ticked setup, and Live shows the whole sensor. Drag each box to its
+place, then press *Use these regions* (or Record). *Move regions* does the same at any time. The size of a region is changed on the page of
+its setup.
+
+![Moving the regions](screenshots/four_setups_move.png)
+![One of them](screenshots/four_setups_one.png)
