@@ -43,6 +43,7 @@ from .link import Link
 from .mouse import MousePlaces
 from .head import HeadCalibration, geometry
 from .opto import Pulses, make_pulses, write_stim
+from .placeimage import PlaceImage, check_place
 from .powerlog import PowerMeasurement
 from .psf import PsfMeasurement
 from .rois import LiveTraces, moved, save_rois
@@ -67,6 +68,7 @@ class TwoPhotonEngine(StartsUp):
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.other_needs = lambda: []  # (folder, bytes) that recordings of the page ePhys will write meanwhile
+        self.before_start = lambda: None  # what has to run before the first image, with the stack ID that read_leader gives
         self.state = "starting"  # starting | idle | live | recording
         self.log: list[tuple] = []
         self.session: dict = {}
@@ -106,6 +108,7 @@ class TwoPhotonEngine(StartsUp):
                 self._msg(f"The calibration of the opto scan head cannot be read: {error}", "ERROR")
         self.head = HeadCalibration(self)
         self.finder = Finder(self)
+        self.place_image = PlaceImage(self)
         self.mouse = MousePlaces(self, self.map)  # while a mouse is chosen, self.map is the one of the mouse
         self.psf = PsfMeasurement(self)
         self.tour = Tour(self)
@@ -375,7 +378,7 @@ class TwoPhotonEngine(StartsUp):
             raise RuntimeError(f"{what} cannot be changed during a recording.")
 
     def _not_finding(self):
-        for job in (self.finder, self.psf, self.sample_power):
+        for job in (self.finder, self.place_image, self.psf, self.sample_power):
             if job.busy:
                 raise RuntimeError(f"{job.busy}: wait, or press Stop.")
         self._not_touring()
@@ -396,10 +399,10 @@ class TwoPhotonEngine(StartsUp):
     @property
     def busy_with(self) -> str:
         """The job that has the stage or the live view for itself, in words."""
-        return self.finder.busy or self.psf.busy or self.head.busy or self.tour.busy or self.sample_power.busy
+        return self.finder.busy or self.place_image.busy or self.psf.busy or self.head.busy or self.tour.busy or self.sample_power.busy
 
     def _cancel_jobs(self) -> None:
-        for job in (self.finder, self.psf, self.tour, self.sample_power):
+        for job in (self.finder, self.place_image, self.psf, self.tour, self.sample_power):
             job.cancel()
 
     def _not_calibrating(self):
@@ -624,7 +627,7 @@ class TwoPhotonEngine(StartsUp):
         self.halt_stage()
 
     def set_origin(self, images: dict | None = None) -> None:
-        """images: those on screen. With a mouse they become the reference images of its origin."""
+        """images: of place_image, taken here. With a mouse they become the reference images of its origin."""
         at = self.position()
         if not at:
             raise RuntimeError("The stage gives no position.")
@@ -635,11 +638,12 @@ class TwoPhotonEngine(StartsUp):
         self._msg("Origin of the stage set at the current location")
 
     def save_location(self, name: str = "", images: dict | None = None):
-        """images: those on screen, to find it again: in the folder of the mouse, or without one in the folder for records."""
+        """images: of place_image, taken here, to find it again: in the folder of the mouse, or without one in the folder for records."""
         at = self.position()
         if not at:
             raise RuntimeError("The stage gives no position.")
         self.mouse.check()
+        check_place(images, at)
         place = self.map.add(at, name, self.session.get("mouse_id", ""), chosen_roi(self.cfg),
                              {"on": True, **present_settings(self, at)})
         if self.mouse.mouse:
@@ -655,6 +659,7 @@ class TwoPhotonEngine(StartsUp):
         self.mouse.check()
         if place is not self.mouse.here():
             raise RuntimeError(f"The stage is not at {place.name}: go there first.")
+        check_place(images, self.position())
         if self.mouse.mouse:
             self.mouse.store(place, images)
         else:
@@ -856,8 +861,9 @@ class TwoPhotonEngine(StartsUp):
         if problem:
             raise RuntimeError(problem)
 
-    def start_recording(self, notes: str = "", settings: dict | None = None, place: dict | None = None) -> dict:
-        """settings, place: of one of several locations, see tour.py. The stage is there already."""
+    def start_recording(self, notes: str = "", settings: dict | None = None, place: dict | None = None, stack: int | None = None) -> dict:
+        """settings, place: of one of several locations, see tour.py. The stage is there already. stack: the stack ID that the program which leads
+        this recording has taken."""
         self._require_idle()
         self._not_finding()
         self._not_calibrating()
@@ -889,7 +895,7 @@ class TwoPhotonEngine(StartsUp):
         try:
             if plan.pulses is not None:  # first: no stack ID is used up if the laser does not answer
                 self._arm_opto(plan.pulses)
-            names = stackid.in_time(lambda: self._new_files(cfg, saved))
+            names = stackid.in_time(lambda: self._new_files(cfg, saved, stack))
             self._tell_auxiliary(cfg, names["base"], [names["stack"]])
             if place:
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
@@ -901,6 +907,7 @@ class TwoPhotonEngine(StartsUp):
                      "line_offset": self.cfg["acquisition"]["line_offset"], "part": self._part_spec(job, part),
                      "display": {**self._display(**self._traced(scan)),
                                  "on": bool(self.cfg["display"]["live_during_recording"]), "hz": float(self.cfg["display"]["live_rate_hz"])}}
+            self.before_start()
         except Exception:
             self.job = None
             if plan.pulses is not None:
@@ -1011,26 +1018,28 @@ class TwoPhotonEngine(StartsUp):
             self.links["laser"].do(lambda d: d.set_emission(False), "opto")
 
     # ------------------------------------------------------------------ files
-    def _new_files(self, cfg, channels) -> dict:
-        """The next stack ID and its file names, "bin" and "ini" for each of these channels. One whose files exist is passed over: nothing is written over."""
+    def _new_files(self, cfg, channels, given: int | None = None) -> dict:
+        """The next stack ID and its file names, "bin" and "ini" for each of these channels. One whose files exist is passed over: nothing is written over.
+        given: the one that another program has taken."""
         info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
         while True:
-            if self.test_numbers:
-                folder = resolve_path(cfg, cfg["test_stack_id_folder"])
-                folder.mkdir(parents=True, exist_ok=True)
-                stack = stackid.take(folder, 1, info)
-            else:
-                stack = stackid.take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info)
+            stack = given if given is not None else stackid.take_next(cfg, self.test_numbers, info)
             folder, base = resolve_path(cfg, cfg["save_folder"]), f"{cfg['file_prefix']}{stack}"
             about = record_folder(records_folder(cfg), base)
-            if not any(any(f.glob(f"{base}_*")) for f in (folder, about)):
+            files = {"json": folder / f"{base}_acq.json", "bin": [folder / f"{base}_{s}.bin" for s in channels],
+                     "ini": [folder / f"{base}_{s}.ini" for s in channels], "rois": about / f"{base}_rois.json",
+                     "stim": about / f"{base}_stim.csv", "opto": about / f"{base}_opto.yaml",
+                     "calibration": about / f"{base}_galvo_calibration.yaml"}
+            if given is not None:  # files of the other program are there
+                there = any(f.exists() for v in files.values() for f in (v if isinstance(v, list) else [v]))
+            else:
+                there = any(any(f.glob(f"{base}_*")) for f in (folder, about))
+            if not there:
                 folder.mkdir(parents=True, exist_ok=True)
                 about.mkdir(parents=True, exist_ok=True)
-                return {"stack": stack, "base": base, "folder": folder, "records": about, "json": folder / f"{base}_acq.json",
-                        "bin": [folder / f"{base}_{s}.bin" for s in channels],
-                        "ini": [folder / f"{base}_{s}.ini" for s in channels], "rois": about / f"{base}_rois.json",
-                        "stim": about / f"{base}_stim.csv", "opto": about / f"{base}_opto.yaml",
-                        "calibration": about / f"{base}_galvo_calibration.yaml"}
+                return {"stack": stack, "base": base, "folder": folder, "records": about, **files}
+            if given is not None:
+                raise RuntimeError(f"There are files of {base} already.")
             self._msg(f"{base} already exists: this stack ID is not used again.", "WARN")
 
     def _follower_file(self, cfg) -> Path:

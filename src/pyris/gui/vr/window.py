@@ -22,6 +22,7 @@ from .. import theme
 from ..base_window import BaseWindow
 from ..devices_page import _Card
 from ..settings_page import SettingsPage
+from .page import problem_to_host, tell_host
 from .settings import sections
 
 PAGES, PAGE_ICONS = ("Stimulus", "Devices", "Settings"), ("play", "plug", "gear")
@@ -351,10 +352,11 @@ class DevicesPage(QtWidgets.QWidget):
 
 
 class VRWindow(BaseWindow):
+    IN_WORDS = "VR"  # in the top bar of the window that this is a page of
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
 
-    def __init__(self, engine):
-        super().__init__(engine)
+    def __init__(self, engine, host=None):
+        super().__init__(engine, host)
         self._t0 = None
         self.rec_btn.setText("Show")
         self.rec_btn.setIcon(icon("play", "on_accent"))
@@ -585,12 +587,16 @@ class VRWindow(BaseWindow):
         except (ValueError, RuntimeError) as error:
             self._problem(error)
 
-    def may_close(self, recording_asked=False) -> bool:
-        if self.engine.state == "live" and not recording_asked:
-            if QtWidgets.QMessageBox.question(self, "Virtual reality", "A stimulus is on the screen. Stop it and quit?"
-                                              ) != QtWidgets.QMessageBox.StandardButton.Yes:
-                return False
-        return super().may_close(recording_asked)
+    def running_words(self):
+        return ("Virtual reality", "A stimulus is on the screen. Stop it?") if self.engine.state == "live" else None
+
+    def _show_state(self, kind: str, words: str) -> None:
+        super()._show_state(kind, words)
+        tell_host(self, kind, words)
+
+    def _problem(self, message):
+        super()._problem(message)
+        problem_to_host(self, message)
 
     # ------------------------------------------------------------------ display
     def _build_footer(self):

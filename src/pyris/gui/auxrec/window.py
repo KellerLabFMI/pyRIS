@@ -22,11 +22,12 @@ from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
 from ..stim_page import StimPage
+from ..vr.page import VRPlace
 from .channels_page import ChannelsPage
 
-PAGES = ("Acquire", "ePhys", "Record", "Stim", "Channels", "Log", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "channels", "log", "gear")
-OF_PROGRAM = ("Acquire", "ePhys")  # not there when the window is itself a page of an imaging program
+PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Channels", "Log", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "channels", "log", "gear")
+OF_PROGRAM = ("Acquire", "ePhys", "VR")  # not there when the window is itself a page of an imaging program
 
 
 def sections(cfg: dict) -> list[tuple]:
@@ -96,7 +97,8 @@ class AuxRecWindow(BaseWindow):
         settings = SettingsPage(engine, sections=[*sections(self.cfg), *([computers.SECTION] if host is None else [])], check=check,
                                 parts={"Computers": computers.ComputersPart(self.cfg, self.HERE)} if host is None else None)
         before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
-        for w in (*before, page, self.stim, ChannelsPage(engine), self.log, settings):
+        self.vr = VRPlace(self) if host is None else None
+        for w in (*before, page, self.stim, *([self.vr] if self.vr else []), ChannelsPage(engine), self.log, settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())

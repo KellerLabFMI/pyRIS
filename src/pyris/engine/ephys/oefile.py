@@ -192,6 +192,11 @@ class StreamWriter:
             self._when.write([s / self.rate for s, _ in out])
             self._states.write([s for _, s in out])
 
+    def rose(self, rise: int) -> None:
+        """Another sample of the start trigger than was thought at first. OSError: it is written with close()."""
+        self._about["start_trigger"] = {"high_at_sample": rise - self.first, "low_at_sample": None}
+        savefile.write_text(self.paths[2], json.dumps(self._about, indent=4))
+
     def close(self, fall: int | None = None) -> None:
         """fall: sample at which the start trigger went low."""
         errors = []

@@ -161,12 +161,15 @@ class UnitsWindow(QtWidgets.QMainWindow):
 
     TILE = _Tile
 
-    def __init__(self, rig, simulate: bool):
+    def __init__(self, rig, simulate: bool, user: str | None = None):
+        """user: each setup opens with the profile of this user ("": of no user); None: with what it had last."""
         super().__init__()
         self.rig, self.simulate = rig, simulate
         self.setWindowTitle(f"pyRIS {rig.id}")
         self.resize(1700, 1000)
         self._closing = self._closed_all = False
+        self.guests: list = []  # windows of the page VR controller, which all setups have together
+        self.vr_page = None
         self.wins: dict[str, MainWindow] = {}
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -186,7 +189,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
                                                                    for f in recording_folders(w.cfg))))
         row.addWidget(self.resources)
         row.addSpacing(SIZE["padding"])
-        row.addWidget(QtWidgets.QLabel(f"pyRIS {rig.id}" + (" (simulated)" if simulate else "")))
+        self.title = QtWidgets.QLabel(f"pyRIS {rig.id}" + (" (simulated)" if simulate else ""))
+        row.addWidget(self.title)
         outer.addWidget(bar)
         self.pages = QtWidgets.QStackedWidget()
         outer.addWidget(self.pages, 1)
@@ -195,7 +199,7 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.tabs.addTab("All setups")
         for name in rig.units:
             self.tabs.addTab(f"Setup {name}")
-            self._open_or_plain(name, profiles.last_used(rig.units[name]))
+            self._open_or_plain(name, self._profile_of(user, rig.units[name]))
         self.tabs.currentChanged.connect(self._tab_changed)
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
@@ -278,6 +282,8 @@ class UnitsWindow(QtWidgets.QMainWindow):
         self.wins[name] = win
         self.pages.insertWidget(at, win)
         win.closed.connect(lambda: self._closed(name))
+        if getattr(win, "vr", None) is not None:
+            win.vr.share = lambda: (self._vr_page(), name)
         self.page_made(name, win)
         if self.tabs.currentIndex() == at:
             self.pages.setCurrentIndex(at)
@@ -289,6 +295,16 @@ class UnitsWindow(QtWidgets.QMainWindow):
         engine.other_needs = lambda: [n for k, w in self.wins.items() if k != name for n in w.engine.still_needs()]
         return MainWindow(engine)
 
+    def _vr_page(self):
+        """One for all setups, on the page of the one that is looked at."""
+        if self.vr_page is None:
+            from .vr.page import VRPage
+            self.vr_page = VRPage(self, next(iter(self.wins.values())).cfg, "imaging")
+        return self.vr_page
+
+    def _problem(self, message) -> None:
+        self.problems.add(str(message))
+
     def page_made(self, name: str, win) -> None:
         self.tiles[name].main_panel(win).copy_contrast(self.tiles[name].panel)
 
@@ -299,11 +315,22 @@ class UnitsWindow(QtWidgets.QMainWindow):
 
     def _reopen(self, name: str) -> None:
         old = self.wins.pop(name)
+        if getattr(old, "vr", None) is not None:
+            old.vr.let_go()
         self.pages.removeWidget(old)
         old.deleteLater()
         profile = old.next_profile if old.next_profile is not None else old.cfg.get("_profile", "")
         self._open_or_plain(name, profile)
         start_up(self.wins[name].windows, self)
+
+    def _profile_of(self, user: str | None, path) -> str:
+        if user is None:
+            return profiles.last_used(path)
+        try:
+            return profiles.last_of(user, path) or (profiles.create(user, path) if user else "")
+        except (OSError, ValueError) as error:
+            self.problems.add(f"{path.parent.name}: the profile of {user} could not be made: {error}")
+            return ""
 
     def _open_or_plain(self, name: str, profile: str) -> None:
         try:
@@ -579,9 +606,14 @@ class UnitsWindow(QtWidgets.QMainWindow):
                 w._may_close = False
             ev.ignore()
             return
+        if not all(g.may_close() for g in self.guests):
+            ev.ignore()
+            return
         self._closing = True
         self.timer.stop()
-        shut_down([x for w in self.wins.values() for x in w.windows], self)
+        shut_down([*(x for w in self.wins.values() for x in w.windows), *self.guests], self)
+        if self.vr_page is not None:
+            self.vr_page.end()
         for w in self.wins.values():
             w.close()
         self._closed_all = True
@@ -598,7 +630,7 @@ def window_class(engine: str):
     return UnitsWindow
 
 
-def start(app, rig, simulate: bool, steps) -> int:
+def start(app, rig, simulate: bool, steps, user: str | None = None) -> int:
     """Check that the setups do not share a device, open them, and run until the window is closed."""
     if not simulate:
         problems = unit_problems({n: load_config(p) for n, p in rig.units.items()})
@@ -607,7 +639,7 @@ def start(app, rig, simulate: bool, steps) -> int:
                                            + f"\nEnter it in rigs/{rig.id}/<setup>/rig.yaml.")
             return 1
     steps("modules of the setups loaded")
-    win = window_class(rig.engine)(rig, simulate)
+    win = window_class(rig.engine)(rig, simulate, user)
     steps("windows made, processes of the devices started")
     win.show()
     start_up([x for w in win.wins.values() for x in w.windows], win)

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from .engine.config import REPO_ROOT, _merge, private_file, private_missing, read_yaml
+from .engine.config import REPO_ROOT, _merge, private_file, private_missing, read_rig, read_yaml
 
 RIG_FOLDER = REPO_ROOT / "rigs"
 
@@ -29,10 +29,10 @@ ENGINES = {
     "ephys": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # patch clamp
     "electrodes": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # EEG, LFP: the same, with headstages
     "vr": ("pyris.engine.vr.engine:VREngine", "pyris.gui.vr.window:VRWindow"),
-    "fiber": None,
+    "fiber": ("pyris.engine.fiber.engine:FiberEngine", "pyris.gui.fiber.window:FiberWindow"),
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
-                "vrcontrol": "VR controller", "vr": "virtual reality", "ephys": "electrophysiology", "electrodes": "electrophysiology",
+                "vrcontrol": "VR controller", "vr": "virtual reality", "ephys": "patch clamp", "electrodes": "EEG, LFP and other electrodes",
                 "fiber": "fibre photometry"}
 
 
@@ -45,6 +45,8 @@ class Rig:
     computers: tuple
     ready: bool  # False: its wiring is not entered yet, so it only runs with simulated devices
     auxrec: tuple = ()  # the auxiliary recorders that belong to it, (setup, imaging | aux): engine/streams.py
+    vr: tuple = ()  # and the virtual reality and VR controller, the same way
+    made: bool = False  # in the start window, where it can be changed (engine/newrig.py)
     missing: str = ""  # its private settings are not on this computer: what to do about it. Then no hardware either
 
     @property
@@ -63,10 +65,20 @@ def read(path: Path) -> Rig:
     engine = data.get("engine", "widefield")
     if engine not in ENGINES:
         raise ValueError(f"{path}: there is no engine {engine!r}.")
+    made = bool(data.get("made_in_pyris"))
     return Rig(id=path.parent.name, path=path, title=data.get("title", ""), engine=engine,
-               computers=tuple(str(c).lower() for c in data.get("computers") or ()), ready=bool(data.get("ready")),
-               auxrec=tuple((whole.get("auxrec") or {}).items()),
-               missing=private_missing(path))
+               computers=tuple(str(c).lower() for c in data.get("computers") or ()), made=made,
+               auxrec=tuple((whole.get("auxrec") or {}).items()), vr=tuple((whole.get("vr") or {}).items()),
+               ready=bool(data.get("ready")) and not (made and _incomplete(path)), missing=private_missing(path))
+
+
+def _incomplete(path: Path) -> bool:
+    """Something that a device of this setup needs is not entered, whatever its file says about `ready`."""
+    from .engine.newrig import not_ready
+    try:
+        return bool(not_ready(read_rig(path)))
+    except ValueError:  # for example a device that is no longer in devices/
+        return True
 
 
 def rigs(folder: Path | None = None) -> dict:
@@ -99,11 +111,12 @@ def remember(rig: str, simulate: bool, folder: Path | None = None) -> None:
 def preselect(known: dict, folder: Path | None = None, computer: str | None = None) -> tuple[list[Rig], str, bool]:
     """(setups to offer, the selected one, simulated devices). On a setup's own computer its hardware is used."""
     own = for_computer(known, computer)
-    offered = own or list(known.values())
+    # a setup from the start window can be opened wherever it was made, also if it belongs to another computer
+    offered = own + [r for r in known.values() if r.made and r not in own] if own else list(known.values())
     last = last_choice(folder)
     ids = [r.id for r in offered]
     rig = last.get("rig") if last.get("rig") in ids else next((r.id for r in offered if r.available), "")
-    simulate = bool(last.get("simulate", True)) if not own else False
+    simulate = bool(last.get("simulate", True)) if rig not in [r.id for r in own] else False
     return offered, rig, simulate or not (rig and known[rig].ready)
 
 

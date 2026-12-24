@@ -14,12 +14,18 @@ Not yet run on a board. CHECK there:
 
 from __future__ import annotations
 
+from ...engine.device import Wire
 from ...engine.ephys.device import LineBoard
 from ..ni_outputs import NiOutputs, all_of
 
 
 class NiLines(NiOutputs, LineBoard):
     driver, title = "ni", "NI board"
+    wiring = (Wire("lines.start_in", "pyRIS start trigger in", "di", full=True, needed=lambda cfg: not cfg["trigger"]["channel"],
+                   applies=lambda cfg: cfg["started_by"] == "trigger", hint="Only if it does not come in at the board for the electrodes"),
+              Wire("lines.start_line", "pyRIS start trigger out", "do", full=True, needed=False, applies=lambda cfg: cfg["started_by"] == "here"),
+              Wire("lines.sync", "Sync pulse", "do", full=True, needed=False, hint="To an input of the board for the electrodes and to the auxiliary recorder"),
+              Wire("lines.device", "Board of the pulse outputs", "board", applies=lambda cfg: bool(cfg["pulse_outputs"])))
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)

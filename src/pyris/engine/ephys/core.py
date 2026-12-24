@@ -170,6 +170,13 @@ class Writer:
     def _open(self, number, *how):
         self._files[number] = _Recording(*how)
 
+    def _rose(self, number, at):
+        """The start trigger came later than the recording began."""
+        f = self._files[number]
+        f.how = *f.how[:-1], at
+        if f.stream is not None:
+            f.stream.rose(at)
+
     def _data(self, number, block):
         f, told = self._files[number], False
         while not f.failed:
@@ -254,7 +261,9 @@ class Core:
         self.writer = Writer(tell)
         self._number = 0  # of recordings
         self._parts: dict = {}  # Part -> number
-        self._wanted = False  # started_by: here
+        self._wanted = self._early = False  # a recording is started by the program; it is that of the start trigger, which will come
+        self._alone = False  # the last recording was one of this program alone
+        self._rises = None  # sample at which the start trigger of an early recording has come
         self._detectors: list = []
         self._loop = None
         self._seal = self._protocol = self._starts = self._leader = None
@@ -367,7 +376,7 @@ class Core:
         self._ttl = int(m[1]) if (m := TTL.fullmatch(trigger)) else 0
         self._sync = RandomPulses(cfg["sync"]) if not self.cell and cfg["lines"]["sync"] else None
         self._cut = Splitter(0, 0.0, 0, 0, round(FOLLOWS_S * self.rate))
-        self.pos, self._wanted, self._starts, self._high = 0, False, None, False
+        self.pos, self._wanted, self._early, self._alone, self._starts, self._high, self._line = 0, False, False, self.here, None, False, False
         self._seal = self._protocol = self._runner = None
         self._pulses, self._planned, self._begun, self._count, self._fell = [], [], [], {}, 0
         self._blind = self._slow = False  # the line of the start trigger cannot be read any more; the disk is behind
@@ -591,9 +600,9 @@ class Core:
         """The start trigger of simulated boards while the program around this one records."""
         self.device.lead.led = on
 
-    def record(self, on: bool) -> None:
-        """started_by: here."""
-        self._wanted = on
+    def record(self, on: bool, early: bool = False) -> None:
+        """Start or end a recording from here. early: it is that of the start trigger, which rises soon and from then on says how long it lasts."""
+        self._wanted, self._early, self._rises = on, on and early, None
 
     def quiet(self) -> None:
         """Seal test, protocol, stimulation and closed loop end; the command goes to its holding value."""
@@ -702,7 +711,7 @@ class Core:
             return
         if r.done:
             self._halt()  # the stimulator may still count, and would not see the next trigger
-        elif self._fell is not None and self.pos > self._fell + (0 if self.here else FOLLOWS_S * self.rate):
+        elif self._fell is not None and self.pos > self._fell + (0 if self._alone else FOLLOWS_S * self.rate):
             self._end_current(ENDED)
 
     def _list_pulses(self) -> None:
@@ -711,8 +720,10 @@ class Core:
         pulses, self._pulses = self._pulses, []
         rows = {}
         for g in pulses:
-            part = next((p for p in reversed(self._parts) if p.rise <= g.on), None)
-            if part is not None:
+            part = next((p for p in reversed(self._parts) if p.began <= g.on), None)
+            if part is not None and part.early:  # its time counts from the start trigger, which has not come yet
+                self._pulses.append(g)
+            elif part is not None:
                 key = (part, g.module, g.signal)
                 self._count[key] = self._count.get(key, 0) + 1
                 rows.setdefault(part, []).append((self._count[key], g))
@@ -720,8 +731,27 @@ class Core:
             self.writer.put("given", self._parts[part], found, part.rise)
 
     def _level(self, block, n) -> np.ndarray:
+        """High while something is to be recorded: with the start trigger, or as long as the program wants it (record)."""
+        wanted = self._wanted and self.pos > n  # not from the first sample on: a recording needs a start that can be seen
         if self.here:
-            return np.full(n, self._wanted and self.pos > n)  # not from the first sample on: a recording needs a start that can be seen
+            return np.full(n, wanted)
+        line = self._start_trigger(block, n)
+        self._line = bool(line[-1]) if n else self._line
+        if not wanted:
+            return line
+        k = int(np.argmax(line)) if line.any() else n
+        line = np.concatenate([np.full(k, True), line[k:]])
+        if k < n:  # now the start trigger says how long. If this was a recording of its own, it ends, and the one of the trigger gets its own file
+            self._wanted = False
+            if self._early:
+                self._rises = self.pos - n + k
+            elif k:
+                line[k - 1] = False
+            else:
+                self._cut.cut()
+        return line
+
+    def _start_trigger(self, block, n) -> np.ndarray:
         if self._ttl:
             return (block[:, -1].view(np.uint16) >> (self._ttl - 1) & 1).astype(bool)
         if self._trigger is None:
@@ -731,8 +761,8 @@ class Core:
                 except Exception as error:
                     self._blind = True
                     self._trouble(f"the start trigger cannot be read any more: {error}. " + (
-                        "The recording goes on until Stop is pressed" if self._high else "Nothing is recorded until Stop and Listen are pressed"))
-            return np.full(n, self._high)
+                        "The recording goes on until Stop is pressed" if self._line else "Nothing is recorded until Stop and Listen are pressed"))
+            return np.full(n, self._line)
         return block[:, self._trigger] * self.per_bit[self._trigger] > float(self.cfg["trigger"]["threshold"])
 
     def _look(self, block, start) -> list[tuple]:
@@ -814,12 +844,15 @@ class Core:
             elif what == "fall":
                 if self.here and self.out is not None:
                     self.out.start_line(False)
+                self._wanted = self._wanted and not part.alone
                 self.tell("fell", self._parts[part])
             else:
                 self._end(part, [])
+        if self._rises is not None:
+            self._take_over(self._rises)
         self._list_pulses()
         if self._starts is not None and self._starts[2] is not None:
-            open_ = [p for p in self._parts if p.fall is None]
+            open_ = [p for p in self._parts if p.fall is None and not p.early]
             if open_ and self.pos >= open_[-1].rise + self._starts[2] * self.rate:
                 try:
                     self._begin_protocol()
@@ -827,7 +860,7 @@ class Core:
                     self._starts = None
                     self.tell("log", (f"The protocol could not be started: {error}", "ERROR"))
         longest = float(r["longest_s"])
-        if self.here and self._wanted and longest:
+        if self._wanted and not self._early and longest:
             open_ = [p for p in self._parts if p.fall is None]
             if open_ and self.pos >= open_[-1].rise + longest * self.rate:
                 self._wanted = False
@@ -845,30 +878,52 @@ class Core:
         channels = [{**c, "per_bit": k} for c, k in zip(self.cfg["channels"], self.per_bit)]
         d = self.device
         ending = self.cfg["file_ending"]
-        self.writer.put("open", number, Path(self.cfg["_folder"]) / base, Path(self.cfg["_records"]), self.rate, channels, part.first,
+        folder = Path(self.cfg["_folder"])
+        self.writer.put("open", number, folder / base, Path(self.cfg["_records"]), self.rate, channels, part.first,
                         {"ending": ending, "source": d.source or d.label, "stream": d.stream or ending, "digital": d.digital, "rise": part.rise})
         part.problems = problems
         if self._loop is not None:
             self._loop.new_recording()
-        if part.follows and not self.here:  # the next file of the same recording: the stimulation goes on
+        part.began, part.early = part.rise, self._wanted and self._early
+        part.alone = self.here or self._wanted and not self._early
+        follows, self._alone = part.follows and not self._alone and not part.alone, part.alone
+        if follows:  # the next file of the same recording: the stimulation goes on
             part.runner = self._runner
         else:
             self._end_current(ENDED)
             part.runner = self._runner = None
-            if self._sites and part.whole:
-                sites = list(self._sites)
-                part.runner = self._runner = Runner([self._loaded[k] for k in sites], part.rise, lambda k, on: self.device.switch(sites[k], on))
-                self._running = np.array(sites)
-            elif self._sites:
+            if self._sites and part.whole and not part.early:
+                self._run_sites(part)
+            elif self._sites and not part.early:
                 problems.append("no stimulation: it can only start with the start trigger")
         if self.here and self.out is not None:
             self.out.start_line(True)
-        self.tell("started", (number, {"base": base, "started": started, "rise": part.rise, "first": part.first, "follows": part.follows,
-                                       "whole": part.whole}))
+        self.tell("started", (number, {"base": base, "started": started, "rise": part.rise, "first": part.first, "follows": follows,
+                                       "whole": part.whole, "alone": part.alone, "folder": folder}))
+
+    def _run_sites(self, part) -> None:
+        """The stimulation, counted from the start of this recording."""
+        sites = list(self._sites)
+        part.runner = self._runner = Runner([self._loaded[k] for k in sites], part.rise, lambda k, on: self.device.switch(sites[k], on))
+        self._running = np.array(sites)
+
+    def _take_over(self, at) -> None:
+        """The start trigger of a recording that has begun before it: from here on everything is as if it had begun with the trigger."""
+        self._rises = None
+        part = next((p for p in self._parts if p.early), None)
+        if part is None:
+            return
+        part.rise, part.early = at, False
+        self.writer.put("rose", self._parts[part], at)
+        if self._sites:
+            self._run_sites(part)
 
     def _end(self, part, problems) -> None:
-        inside = [g for g in self._begun if g.on >= part.rise]  # they go on after the end of the file
-        self._begun = [g for g in self._begun if g.on < part.rise]
+        if part.early:
+            part.early = False
+            problems = [*problems, "the start trigger did not come" + ", so there was no stimulation" * bool(self._sites)]
+        inside = [g for g in self._begun if g.on >= part.began]  # they go on after the end of the file
+        self._begun = [g for g in self._begun if g.on < part.began]
         self._pulses += [g._replace(off=self.pos) for g in inside]
         self._list_pulses()
         number, r = self._parts.pop(part), part.runner

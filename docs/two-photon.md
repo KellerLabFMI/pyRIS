@@ -112,7 +112,8 @@ first and then makes a folder.
 
 ### Saved locations
 
-- *Save here* keeps the position of the stage together with the image on screen.
+- *Save here* keeps the position of the stage together with an image of that place. pyRIS waits until the stage has come to rest and then takes
+  this image from new frames, so it can be pressed right after a move.
 - The list shows the chosen location. It opens to choose another one and closes again.
 - On the map, a small arrow beside a location says that it is above or below the present plane.
 - *Load* opens what was saved with a recording (`_rois.json` and `_ref_*.png`): its position, reference image and locations. It warns

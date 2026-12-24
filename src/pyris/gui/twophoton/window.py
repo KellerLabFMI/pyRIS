@@ -26,6 +26,7 @@ from ..image_panel import ImagePanel, RoiThumbnail, view_flip
 from ..playback_page import PlaybackPage
 from ..session_page import SessionPage, details_on
 from ..settings_page import SettingsPage
+from ..vr.page import VRPlace
 from .acquisition_panel import AcquisitionPanel
 from .devices_page import DevicesPage
 from .find_panel import CalibrationPart
@@ -42,8 +43,8 @@ from .settings import sections
 from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "ePhys", "Record", "Stim", "Playback", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "play", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Stim", "VR", "Playback", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "virtual-reality", "play", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -99,7 +100,7 @@ class TwoPhotonWindow(BaseWindow):
 
     def __init__(self, engine):
         super().__init__(engine)
-        self._record_pending = False  # Record was pressed during Live: start once Live has stopped
+        self._record_pending = None  # Record was pressed during Live: with these arguments, once Live has stopped
         self._live_pending = False  # Live starts again with the new region
         self._scan = self._plan = None
         self._rec_t0 = None
@@ -192,9 +193,9 @@ class TwoPhotonWindow(BaseWindow):
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 4, 0)
         rl.setSpacing(SIZE["gap"])
-        self.locations = LocationsPanel(engine, self.panels, self._flash, self._problem)
+        self.locations = LocationsPanel(engine, self._flash, self._problem)
         self.find, self.mouse = self.locations.find, self.locations.mouse
-        self.stage = StagePanel(engine, self._problem, self.locations.on_screen)
+        self.stage = StagePanel(engine, self._problem, self.locations.with_image)
         self.stage.origin_changed.connect(self.locations.fill)
         self.stage.origin_changed.connect(self.acq.show_places)
         self.locations.edited.connect(self._locations_edited)
@@ -254,7 +255,8 @@ class TwoPhotonWindow(BaseWindow):
                                      sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._stage_control,
                                      parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE)})
         self.auxrec = AuxRecPage(self)
-        for w in (self.ephys, self.auxrec, self.stim, self.playback, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
+        self.vr = VRPlace(self)
+        for w in (self.ephys, self.auxrec, self.stim, self.vr, self.playback, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -406,8 +408,16 @@ class TwoPhotonWindow(BaseWindow):
         self.size_label.setToolTip("" if saved else "No channel is ticked. The start signal, the stack ID, ePhys, the auxiliary recorder and the "
                                    "stimulation are the same as with images. The scanner has to run, because its shutter line is the start "
                                    "signal. Laser and PMTs stay as you set them.")
-        n = len(self.tour.chosen()) if self.acq.across.isChecked() else 0
-        self.rec_btn.setText(f"Record {n} location{'s' if n > 1 else ''}" if n else "Record" if saved else "Record without images")
+        self._show_record()
+
+    def _show_record(self):
+        n, saved = len(self.tour.chosen()) if self.acq.across.isChecked() else 0, bool(self.engine.saved_channels)
+        ready = self.engine.state in ("idle", "live") and not self.engine.busy_with and \
+            (self.tour.ready if self.acq.across.isChecked() else bool(self._plan and not self._plan.errors))
+        self.starter.show_record(f"Record {n} location{'s' if n > 1 else ''}" if n else "Record" if saved else "Record without images", saved, ready)
+
+    def starter_changed(self) -> None:
+        self._show_record()
 
     def _toggle_draw(self, on):
         p = next((x for x in self.panels if not x.isHidden()), self.panels[0]) if on else self._roi_panel
@@ -595,14 +605,21 @@ class TwoPhotonWindow(BaseWindow):
         except Exception as error:
             self._error(error)
 
-    def _record(self, _checked=False):
+    def _record(self, _checked=False, *, asked=False, stack=None):
+        """asked: for a recording without a mouse. stack: the ePhys on the other computer has started with this stack ID."""
         try:
             self._params()
+            if stack is None:
+                if self.starter.elsewhere and self.acq.across.isChecked():
+                    raise ValueError("Several locations cannot be recorded while the ePhys on the auxiliary computer starts: each of its recordings "
+                                     "has one stack ID. Let the imaging start, or switch the locations off.")
+                if self.starter.record(bool(self.engine.saved_channels)):
+                    return
             if self.engine.state == "live":
                 self.engine.stop()  # nothing waits in the GUI thread: _tick starts the recording once Live has stopped
-                self._record_pending = True
+                self._record_pending = {"asked": asked, "stack": stack}
                 return
-            if not self.engine.session.get("mouse_id"):
+            if not asked and not self.engine.session.get("mouse_id"):
                 box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "No mouse",
                                             "No mouse is chosen, so this recording will have no animal ID. Record anyway?",
                                             parent=self)
@@ -616,7 +633,7 @@ class TwoPhotonWindow(BaseWindow):
                 self.engine.tour.start(self.tour.chosen(), self.tour.rounds.value(), self.note())  # _tick sees each recording begin
                 self._final = None
             else:
-                self._recording_started(self.engine.start_recording(self.note()))
+                self._recording_started(self.engine.start_recording(self.note(), stack=stack))
         except Exception as error:
             if self.engine.state == "idle":
                 self.session.add_failed(str(error))
@@ -657,6 +674,7 @@ class TwoPhotonWindow(BaseWindow):
                 p.show_live(got[0][running.flyback_lines:], running.shown, got[1], shown=not self.find.alone.isChecked())
                 if self.opto:
                     self.opto.add_frame(*p.live, 1, got[1], True, k=i)
+        self.locations.image_taken()
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
@@ -677,17 +695,16 @@ class TwoPhotonWindow(BaseWindow):
             self._recording_started(self.engine.tour.info)
         possible = state == "idle" and self._scan is not None and not touring
         self.live_btn.setEnabled(possible)
-        self.rec_btn.setEnabled(state in ("idle", "live") and not self.engine.busy_with and
-                                (self.tour.ready if self.acq.across.isChecked() else bool(self._plan and not self._plan.errors)))
-        self.stop_btn.setEnabled(state in ("live", "recording") or touring)
+        self._show_record()
+        self.stop_btn.setEnabled(state in ("live", "recording") or touring or self.starter.busy)
         for w in filter(None, (self.draw_btn, self.full_btn, self.folder, *self.save_boxes.values())):
             w.setEnabled(state != "recording" and not touring)
         if state != "live" and not (state == "recording" and self.live_rec.isChecked()):  # no new frames come
             self._clear_unsaved()
         if state == "idle" and before in ("idle", "live"):
             if self._record_pending:
-                self._record_pending = self._live_pending = False
-                self._record()
+                again, self._record_pending, self._live_pending = self._record_pending, None, False
+                self._record(**again)
             elif self._live_pending:
                 self._live_pending = False
                 self._live()
@@ -699,6 +716,7 @@ class TwoPhotonWindow(BaseWindow):
             self._final = None
         if state == "idle" and before == "starting":
             self._settings_changed()
+        self._look_for_a_start()
         self._update_header(state)
         on_devices = seen(self.devices)
         if self._new_log_entries() and on_devices:

@@ -7,7 +7,7 @@ Like every page it can be [detached](window.md) into a window of its own.
 
 | Module | What pyRIS gives | Offered |
 |---|---|---|
-| Opto | pulses for the laser; on the imaging computer also targets, power and a sequence | on setups with an opto laser (`hardware.opto`) |
+| Opto | pulses for the laser; on the imaging computer also targets, power and a sequence | on setups with an opto laser (`hardware.opto`), also rig8-fiber |
 | [Photoconversion](#photoconversion) | violet light at fixed times, or at running onset, visual onset or mismatch; two mirrors, if the setup has them | on setups that name it in `stim_lines`: rig4, rig2-wf-1c, rig1-wf-optostim |
 | ECT | one trigger for the shock generator, and a relay that disconnects the EEG from 200 ms before to 200 ms after | everywhere |
 | TMS | one trigger per pulse, in bursts and trains | everywhere |
@@ -61,8 +61,8 @@ two-photon setups, and with a camera that runs at its own rate, use the auxiliar
 Patch clamp is not armed either: *Run protocol* starts it, at once or with the next recording. Beside it is the panel of the
 [micromanipulator](ephys.md#micromanipulator).
 
-Opto on the imaging computer is not armed. It follows its own plan: see [Widefield](widefield.md#opto-stimulation) and
-[Two-photon](two-photon.md#opto-stimulation).
+Opto on the imaging computer is not armed. It follows its own plan: see [Widefield](widefield.md#opto-stimulation),
+[Two-photon](two-photon.md#opto-stimulation) and, with protocols for single fibers, [Fiber photometry](fiber.md#protocols).
 
 ## Photoconversion
 

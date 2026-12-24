@@ -21,10 +21,11 @@ with the same settings and files.
   this setup. The program of that computer controls it; the other one says where that is. In `rig.yaml`: `ephys: {rig2-eeg: aux}`. A change needs a new start of pyRIS.
 - **One Record.** The board waits for the start trigger of the imaging, on a wire also when both are on one computer, and takes the stack ID of that
   recording. The top bar shows on every page what it does. If the images record and the board does not, a message says so within about 2 s.
+- **Who starts, who listens:** the choice beside *Record*, also at the left of this page, below the tabs. [How it works](#who-starts-a-recording)
 - **ePhys without images:** untick all channels on the page of the imaging and press *Record without images*. Start trigger and stack ID are given as
   usual, so the board, the auxiliary recorder and the stimulation follow; no image is saved. [More](window.md#which-channels-are-saved)
-- **Save folder:** the tab *Recording* on the page has one for this source (EEG, LFP or patch clamp). An empty one is that of the program. The space on the disk
-  is checked for images and ePhys together before a recording starts.
+- **Save folder:** at the left below the tabs, for this source alone (EEG, LFP or patch clamp). It is that of the program until you enter another one; empty it to
+  go back. A change counts from the next recording on. The space on the disk is checked for images and ePhys together before a recording starts.
 - **Raw data come first.** The board is read by a process of its own, with a higher priority than the window. A slow window cannot stop it.
 - **Stimulation** with the board (patch clamp, DBS, transcranial) is on the page [Stimulation](stimulation.md) of the program, together with the other modules.
 
@@ -138,12 +139,24 @@ brain. Try the directions without a pipette.
 
 ## Recording
 
-Two ways, chosen in Settings, *General*:
+### Who starts a recording
 
-| Recordings are started by | Then |
+The choice is beside *Record* in the imaging programs and at the left of the ePhys page, below the tabs. It is kept in the profile.
+
+| Choice, with the board on | What *Record* does |
 |---|---|
-| another program | it records while "pyRIS start trigger in" is high, with some time before and after, and uses the stack ID of the program that gives the signal, as the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder) does |
-| the Record button here | it takes a stack ID, writes it for the auxiliary recorder, and gives "pyRIS start trigger out" on `patch.start_line` or `lines.start_line` |
+| **Imaging starts, EEG listens** | The board records while "pyRIS start trigger in" is high, with some time before and after, and uses the stack ID of the imaging, as the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder) does |
+| **EEG starts, imaging listens**, on the imaging computer | One press starts both: first the board, some tenths of a second later the images. Both have the same stack ID. The start trigger of the imaging still marks the first image in the ePhys file, and stimulation and times count from it, as above |
+| the same, and no channel is ticked | The button says *Record EEG only*. Only the board records, with a stack ID of its own, until you press *End EEG recording*. *Live* can go on, for example while you patch |
+| **EEG starts, imaging listens**, on the auxiliary computer | Set it on both computers. *Record* is then pressed on the auxiliary computer. The button of the imaging says *Listen*: it waits, also with *Live* on, and records with the same stack ID as soon as a new one is written. *Stop* ends the waiting |
+
+- **Record alone**, on the ePhys page: only this board, at any time and whoever starts the others, for example to try something on the auxiliary computer.
+  If a recording of the imaging starts meanwhile, that one gets files of its own, and no sample between the two is lost.
+- If the two computers do not say the same, the page of the auxiliary computer tells within 2 s that the images record without the board.
+- If the imaging is still busy when the next recording is started at the other computer, it says so: there are no images of that one.
+- For the start from the auxiliary computer, both need the same `current_stack_id_file`, and the ePhys setup the `stack_id_folder`. The imaging begins some
+  tenths of a second after the board, more if *Live* has to stop first. The start trigger in the ePhys file is exact.
+- A program of an ePhys setup of its own has the same choice. When it starts, it also gives "pyRIS start trigger out" on `patch.start_line` or `lines.start_line`.
 
 With electrodes, "pyRIS start trigger in" can come to a digital input of the board (`TTL1`), to a channel, or to a line of an NI board
 (`lines.start_in`). The first two are exact to one sample, the last one to about 5 ms, which the sync pulse makes good.

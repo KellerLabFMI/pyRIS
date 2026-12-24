@@ -8,6 +8,7 @@ import re
 from PySide6 import QtCore, QtWidgets
 
 from ..engine.files import recordings_today, stack_id_of
+from ..engine.profiles import split
 from labstyle import icon
 
 from . import theme
@@ -142,8 +143,8 @@ class SessionPage(QtWidgets.QWidget):
         return {k: info.get(k, "") for k in DETAILS}
 
     def use(self):
-        """What is saved with the recordings from now on. With the form hidden: the user profile as experimenter, nothing else of the form."""
-        details = self._saved() if details_on(self.cfg) else {"experimenter": self.cfg.get("_profile", "")}
+        """What is saved with the recordings from now on. With the form hidden: the user as experimenter, nothing else of the form."""
+        details = self._saved() if details_on(self.cfg) else {"experimenter": split(self.cfg.get("_profile") or "")[0]}
         self.engine.session = {"mouse_id": self.engine.session.get("mouse_id", ""), **details}
 
     def load(self):

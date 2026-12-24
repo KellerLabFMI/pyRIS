@@ -10,7 +10,7 @@ from labstyle import SIZE, set_kind
 
 from . import theme
 
-TITLES = {"Acquire": "Imaging", "ePhys": "Electrophysiology", "Record": "Auxiliary recorder", "Stim": "Stimulation"}
+TITLES = {"Acquire": "Imaging", "ePhys": "Electrophysiology", "Record": "Auxiliary recorder", "Stim": "Stimulation", "VR": "VR controller"}
 
 
 def page_title(page: str) -> str:

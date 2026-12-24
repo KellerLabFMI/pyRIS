@@ -147,6 +147,66 @@ def prime(monkeypatch):
     return lambda: drivers.connect(cfg, "camera")
 
 
+def test_cooling_of_the_prime_95b(prime):
+    cam, _info, _device = prime()
+    assert cam.cooling() == {}  # nothing is claimed that the camera does not answer
+    const = cam.const
+    const.PARAM_TEMP_SETPOINT, const.ATTR_MIN, const.ATTR_MAX = 7, 1, 2
+    cam.cam.get_param = lambda param, which: {1: -2500, 2: 0}[which]
+    cam.cam.fan_speed, cam.cam.temp_setpoint, cam.cam.temp = 0, -10, -9.8
+    assert cam.cooling() == {"fans": ["High", "Medium", "Low"], "fan": "High", "range_c": (-25.0, 0.0), "setpoint_c": -10.0, "sensor_c": -9.8}
+    cam.cam_cfg.update(fan_speed="Low", temperature_c=-20)
+    assert cam.cool()["fan"] == "Low" and cam.cam.temp_setpoint == -20
+    cam.cam_cfg["fan_speed"] = "Hurricane"
+    assert "fan Hurricane: choose" in cam.cool()["problem"] and cam.cam.temp_setpoint == -20
+
+
+class FakeSdk:
+    """The calls of pco.sdk about the cooling."""
+
+    def __init__(self, **description):
+        self.description, self.fan, self.setpoint = description, {"mode": "auto", "value": 100}, 7
+
+    def get_camera_description(self):
+        return self.description
+
+    def get_fan_control_parameters(self):
+        return self.fan
+
+    def set_fan_control_parameters(self, mode, value):
+        self.fan = {"mode": mode, "value": value}
+
+    def get_cooling_setpoint_temperature(self):
+        return {"cooling setpoint temperature": self.setpoint}
+
+    def set_cooling_setpoint_temperature(self, value):
+        self.setpoint = value
+
+    def get_temperature(self):
+        return {"sensor temperature": 7.1}
+
+
+def test_cooling_of_a_pco_camera():
+    from pyris.drivers.camera.pco import PcoCamera
+
+    def camera(**description):
+        cam = PcoCamera.__new__(PcoCamera)
+        cam.cam, cam.cam_cfg = types.SimpleNamespace(sdk=FakeSdk(**description)), {}
+        return cam
+    cam = camera(**{"Min Cool Set DESC": -10, "Max Cool Set DESC": 20, "Num Cooling Setpoints": 0})
+    assert cam.cooling()["range_c"] == (-10, 20) and cam.cooling()["fan"] == "Automatic"
+    cam.cam_cfg.update(fan_speed="50 %", temperature_c=5)
+    now = cam.cool()
+    assert (now["fan"], now["setpoint_c"], now["problem"]) == ("50 %", 5, "")
+    with pytest.raises(ValueError, match="-10 to 20"):
+        cam.set_temperature(-30)
+    assert cam.cam.sdk.setpoint == 5
+    cam = camera(**{"Min Cool Set DESC": 0, "Max Cool Set DESC": 0})  # a model without a cooler that can be set
+    assert "setpoint_c" not in cam.cooling() and "range_c" not in cam.cooling()
+    with pytest.raises(ValueError, match="no setpoint"):
+        cam.set_temperature(5)
+
+
 def test_prime_95b_driver(prime, monkeypatch):
     cam, info, device = prime()
     assert device == "prime-95b" and info["line_time_s"] == pytest.approx(20.56e-6)

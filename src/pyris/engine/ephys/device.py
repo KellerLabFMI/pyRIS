@@ -190,9 +190,12 @@ def missing(cfg: dict) -> list[str]:
     """What has to be entered before a real board may be used. Never guessed."""
     p, tells = cfg["patch"], amplifier.has_one(cfg)
     out = [] if str(p["device"]).strip() else ["the name of the board"]
+    out += [f"the input of the channel {c['name']}" for c in cfg["channels"] if not str(c.get("input") or "").strip()]
     out += [f"units per volt of the channel {c['name']}" for c in cfg["channels"]
             if c.get("per_volt") is None and not (tells and c["name"] in (p["vm"], p["im"]))]
     out += [f"units per volt of the command ({k})" for k in ("pa_per_v", "mv_per_v") if cfg["command"][k] is None and not tells]
     if not cfg["command"]["output"]:
         out.append("the output for the command")
+    if tells and not all(str(cfg["amplifier"][k]).strip() for k in ("primary", "secondary")):
+        out.append("the inputs that get the two outputs of the amplifier")
     return out

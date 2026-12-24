@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, ProblemStrip, StatusDot, icon, set_kind
 
@@ -114,6 +114,17 @@ class TogetherWindow(UnitsWindow):
             grid.addWidget(tile, i // columns, i % columns)
         lay.addLayout(grid, 1)
         return w
+
+    def as_page(self) -> None:
+        """Inside another window (vr/page.py), which has the top bar."""
+        self.setWindowFlags(QtCore.Qt.WindowType.Widget)
+        for x in (self.resources, self.title):
+            x.hide()
+        self.tabs.setUsesScrollButtons(False)  # there is room for all
+
+    def end_as_page(self) -> None:
+        """The engines have ended."""
+        self.timer.stop()
 
     def build_options(self, row) -> None:
         """A subclass can put more beside the buttons."""

@@ -105,6 +105,10 @@ class VRSceneUnitsWindow(TogetherWindow):
         self._same_settings()
         super()._tick()
 
+    def end_as_page(self) -> None:
+        super().end_as_page()
+        self.inputs.close()
+
     def closeEvent(self, ev) -> None:
         super().closeEvent(ev)
         if self._closed_all:

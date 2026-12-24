@@ -19,6 +19,8 @@ TWOPHOTON: dict = {
     # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
     "ephys": {},
     "auxrec": {},  # the same for the setup of the auxiliary recorder: {rig4-aux: aux}. See streams.py
+    "vr": {},  # and for the virtual reality and the VR controller: {rig4-vr: aux, rig4-vrcontrol: aux}
+    "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
     "ephys_folders": "",  # where the recordings of the ePhys program are, for Playback; several with ; between them
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     # Origin, places, ROIs and reference images of every mouse: see mouse.py. A folder with one folder per user, and in it one per

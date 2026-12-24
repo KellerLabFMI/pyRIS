@@ -9,8 +9,8 @@ Acquisition and control software across all lab setups: two-photon, widefield, e
 
 One program for all of them. It recognises the setup it runs on and the hardware that is there.
 
-> **State:** two-photon and widefield imaging, the auxiliary recorder, the VR controller, patch clamp and EEG work with simulated devices.
-> Nothing has run on a real setup yet. Fibre photometry is not written yet.
+> **State:** two-photon and widefield imaging, the auxiliary recorder, the VR controller, patch clamp, EEG and fiber photometry work
+> with simulated devices. Nothing has run on a real setup yet.
 
 ## Try it
 
@@ -67,7 +67,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | rig1-wf-optostim-vrcontrol | VR controller beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-vrcontrol/TODO.md) |
 | rig1-wf-1c-4x-vr | virtual reality of the four setups of rig1-wf-1c-4x, two flat displays each | [list](rigs/rig1-wf-1c-4x-vr/TODO.md) |
 | rig4-vr | virtual reality on the toroidal screen of rig4-2p | [list](rigs/rig4-vr/TODO.md) |
-| rig8-fiber | fibre photometry (not written yet) | [list](rigs/rig8-fiber/TODO.md) |
+| rig8-fiber | fiber photometry | [list](rigs/rig8-fiber/TODO.md) |
 
 ## Read more
 
@@ -76,7 +76,8 @@ If something goes wrong, send the newest file in `logs/` along.
 | [Two-photon](docs/two-photon.md) | the two-photon window: scanning, stage, saved locations, opto stimulation, laser power, PSF |
 | [Stimulation](docs/stimulation.md) | the Stimulation page: opto, ECT, TMS, DBS and transcranial stimulation, and which computer gives the pulses |
 | [Widefield](docs/widefield.md) | the widefield window: imaging modes, opto stimulation, optics, several setups in one window |
-| [The window](docs/window.md) | what both share: contrast, profiles, playback, settings, detached windows |
+| [Fiber photometry](docs/fiber.md) | the fiber window: fibers, fiber scan, stimulation protocols |
+| [The window](docs/window.md) | what all share: contrast, profiles, playback, settings, detached windows |
 | [Auxiliary recorder and VR controller](docs/auxiliary-and-vr.md) | the two programs that run beside the imaging |
 | [ePhys](docs/ephys.md) | patch clamp, EEG and other electrodes, detection of events, spike sorting, closed loop |
 | [Files](docs/files.md) | every output file, compression, stack IDs |

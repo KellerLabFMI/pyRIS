@@ -84,7 +84,7 @@ def _views(memory, shape) -> tuple[np.ndarray, np.ndarray]:
     return np.ndarray(shape, np.int16, memory.buf, 8), np.ndarray(1, np.int64, memory.buf)
 
 
-@commands(but=("wait_ready", "leader_state", "folder", "folder_text", "needs", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around"))
+@commands(but=("wait_ready", "leader_state", "folder", "folder_text", "use_folder", "needs", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around"))
 class EphysEngine(StartsUp):
     PROCESS = True  # False (tests): the core runs in a thread of this process
     # what ending in the middle of a recording, or a start shortly before, does to a file
@@ -92,6 +92,7 @@ class EphysEngine(StartsUp):
     ANSWER_S = 15.0  # the process answers a command within this
     LISTEN_S = 60.0  # and the start of the board
     LOOK_S = 5.0
+    FIRST_S = 5.0  # a recording that this board is to start has begun within this, and the program around it follows within this
     TRIES, OPEN_S = 3, 60.0  # to open the board again after its process has died
     WAITS_S = (1.0, 5.0, 20.0)  # before each try to listen again after the board has stopped by itself
     STUCK_S = 20.0  # when the program is closed: no sample was written for so long
@@ -132,7 +133,7 @@ class EphysEngine(StartsUp):
         self._leader = None  # of the simulated leader
         self._files: dict = {}  # number: what is known about a recording
         self._protocols: list[dict] = []  # since the start of listening
-        self._next: dict | None = None  # started_by: here: stack ID of the next recording
+        self._next: dict | None = None  # stack ID of the next recording, if it is started here
         self._answers: dict = {}
         self._asked = 0
         self._send = threading.Lock()
@@ -177,7 +178,7 @@ class EphysEngine(StartsUp):
 
     @property
     def leader_file(self) -> Path | None:
-        name = str(self.cfg["current_stack_id_file"]).strip()
+        name = str(self.cfg["current_stack_id_file"] or self.host and self.host.cfg.get("current_stack_id_file") or "").strip()
         return resolve_path(self.cfg, name) if name and not self.simulated else None
 
     def _start_core(self) -> None:
@@ -409,8 +410,8 @@ class EphysEngine(StartsUp):
     def _on_started(self, content):
         number, about = content
         f = self._files[number] = {**about, "settings": copy.deepcopy({k: v for k, v in self.cfg.items() if not k.startswith("_")}), "look": None,
-                                   "number": None, "why": "", "tip": self.manipulator.where() if self.manipulator else None}
-        if self.cfg["started_by"] == "here":
+                                   "number": None, "why": "", "fall": None, "tip": self.manipulator.where() if self.manipulator else None}
+        if about["alone"]:
             told, self._next = self._next, None
             f["number"] = told["stack_id"] if told else None
         else:
@@ -421,6 +422,7 @@ class EphysEngine(StartsUp):
         self._check_disk()
 
     def _on_fell(self, number):
+        self._files[number]["fall"] = True  # _on_ended has the sample
         if (look := self._files[number]["look"]) is not None:
             look.fell.set()
 
@@ -532,7 +534,8 @@ class EphysEngine(StartsUp):
     def leader_state(self) -> tuple[str, str]:
         """(status kind, words) for the window."""
         if self.cfg["started_by"] == "here":
-            return ("ok", "Test stack IDs") if self.simulated else ("ok", "Takes the stack IDs") if self.cfg["stack_id_folder"] \
+            cfg, test = self._numbers()
+            return ("ok", "Test stack IDs") if test else ("ok", "Takes the stack IDs") if cfg["stack_id_folder"] \
                 else ("warning", "No folder with the stack IDs is set")
         if self.host:
             return ("error", f"Its stack ID cannot be read: {self.follower.error}") if self.follower.error else ("ok", "Has the stack ID of this program's recordings")
@@ -560,8 +563,28 @@ class EphysEngine(StartsUp):
         return own or str(self.host.folder(self.source) if self.host else self.cfg["save_folder"])
 
     def folder(self) -> Path:
-        """As entered now. While it listens the recordings go to the one that was tried at the start of it."""
+        """As entered now."""
         return resolve_path(self.cfg, self.folder_text())
+
+    def use_folder(self) -> None:
+        """While it listens: the next recording goes to the folder that is entered now, here or in the program around this one. A recording that
+        runs stays where it is. RuntimeError if the folder cannot be used; the recordings then go on going to the one before."""
+        with self._changing:
+            if not self.listening or self._files or self.folder() == self._saves_to:
+                return
+            folder = self._usable_folder()
+            self._ask("settings", {"_folder": str(folder)})
+            self._saves_to = folder
+            self._check_disk()
+            self._msg(f"The next recording goes to {folder}.")
+
+    def _usable_folder(self) -> Path:
+        if not str(self.folder_text()).strip():
+            raise RuntimeError("Enter a save folder.")
+        folder = self.folder()
+        if problem := check_folders([folder, records_folder(self.cfg)]):
+            raise RuntimeError(problem)
+        return folder
 
     def needs(self, seconds: float) -> list[tuple]:
         """(folder, bytes) that a recording of this length will take, for the program around this one."""
@@ -742,14 +765,9 @@ class EphysEngine(StartsUp):
         if self.amplifier_wrong:
             raise RuntimeError(f"{self.amplifier_wrong}. Choose it in the program of the amplifier.")
         check(self.cfg)
-        if not str(self.folder_text()).strip():
-            raise ValueError("Enter a save folder.")
         if self.device_error:
             raise RuntimeError(self.device_error)
-        folder = self.folder()
-        if problem := check_folders([folder, records_folder(self.cfg)]):
-            raise RuntimeError(problem)
-        self._saves_to = folder  # until the next Listen, whatever is entered meanwhile
+        folder = self._saves_to = self._usable_folder()  # tried; another one is used after use_folder
         self._check_disk()
         if not self._looked_for_old:
             self._looked_for_old = True
@@ -786,29 +804,20 @@ class EphysEngine(StartsUp):
             self._ask("stop")
 
     def record(self) -> None:
-        """Start a recording from here (started_by: here)."""
-        if self.cfg["started_by"] != "here":
-            raise RuntimeError("Recordings are started by the start trigger of the other program.")
-        if not self.listening:
-            raise RuntimeError("Press Listen first.")
-        if self._files or self._next:
-            raise RuntimeError("A recording is running.")
+        """Record until end_recording. With started_by: here this is how recordings are made; otherwise it is one of this program alone, with a stack ID
+        of its own, which nobody follows. It ends early if the start trigger rises: that recording gets files of its own."""
+        here = self.cfg["started_by"] == "here"
+        self._may_record()
         if names := self.stim.not_armed():
             raise RuntimeError(f"{', '.join(names)} is chosen on the Stimulation page, but not armed. Arm it, or leave it out.")
-        cfg, info = self.cfg, {"setup": rig_name(self.cfg)}
-        if self.simulated:
-            folder = resolve_path(cfg, cfg["test_stack_id_folder"])
-            folder.mkdir(parents=True, exist_ok=True)
-            number = stackid.take(folder, 1, info)
-        else:
-            if not str(cfg["stack_id_folder"]).strip():
-                raise RuntimeError("The folder with the stack IDs is not set.")
-            number = stackid.in_time(lambda: stackid.take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info))
-            if self.leader_file is not None:
-                try:
-                    stackid.in_time(lambda: stackid.write_current(self.leader_file, f"{cfg['file_prefix']}{number}", rig_name(cfg), [number]))
-                except Exception as error:
-                    self._msg(f"The stack ID could not be written for the auxiliary recorder: {error}", "ERROR")
+        self.use_folder()
+        cfg, test = self._numbers()
+        number = stackid.in_time(lambda: stackid.take_next(cfg, test, {"setup": rig_name(self.cfg)}))
+        if here and self.leader_file is not None:
+            try:
+                stackid.in_time(lambda: stackid.write_current(self.leader_file, f"{self.cfg['file_prefix']}{number}", rig_name(self.cfg), [number]))
+            except Exception as error:
+                self._msg(f"The stack ID could not be written for the auxiliary recorder: {error}", "ERROR")
         self._next = {"stack_id": number}
         try:
             self._ask("record", True)
@@ -816,9 +825,53 @@ class EphysEngine(StartsUp):
             self._next = None
             raise
 
+    def _numbers(self) -> tuple[dict, bool]:
+        """(settings, test) for stackid.take_next"""
+        return self.host and self.host.numbers() or (self.cfg, self.simulated)
+
+    def _may_record(self) -> None:
+        if not self.listening:
+            raise RuntimeError("Press Listen first.")
+        if self._files or self._next:
+            raise RuntimeError("A recording is running.")
+
+    def start_first(self) -> None:
+        """The program around this one is about to record, and this setup is to start: its recording begins now, before the first image. The start
+        trigger then takes over: it says how long, and when the next file begins, as if this recording had begun with it. Returns once it runs."""
+        if self.alone:  # goes on until the trigger, and the next one begins there
+            return
+        self._may_record()
+        self._ask("record", True, True)
+        end = time.monotonic() + self.FIRST_S
+        while not self._files:
+            if time.monotonic() > end or not self.listening:
+                self._ask("record", False, wait=False)
+                raise RuntimeError(f"{self.cfg['file_ending']} was to start this recording, but did not begin.")
+            time.sleep(0.002)
+        threading.Thread(target=self._until_the_trigger, name="start trigger", daemon=True).start()
+
+    def _until_the_trigger(self) -> None:
+        """If it never comes, because the program around this one did not start after all, the recording ends."""
+        began = time.monotonic()
+        while self._files and not self._ending:
+            if self.host.recording():
+                began = None
+            elif began is None or time.monotonic() - began > self.FIRST_S:
+                try:
+                    self._ask("record", False)
+                except RuntimeError:  # the board has stopped
+                    pass
+                return
+            time.sleep(0.05)
+
     def end_recording(self) -> None:
         """The recording that was started here goes on for post_s."""
         self._ask("record", False)
+
+    @property
+    def alone(self) -> bool:
+        """A recording runs that was started here."""
+        return any(f["alone"] and f["fall"] is None for f in list(self._files.values()))
 
     def _arm(self, programs: list) -> None:
         """These electrodes get current in the next recordings, and only these. Listening stops for a moment if the board has to be prepared."""
@@ -1028,7 +1081,7 @@ class EphysEngine(StartsUp):
         return f"{m.label}: connected, left to the hand control"
 
     def _start_board(self, item) -> str:
-        seconds = self.READY_S if self.cell or self.simulated else drivers.load("electrodes", self.cfg["hardware"]["electrodes"]).opens_s
+        seconds = self.READY_S if self.cell or self.simulated else drivers.named(self.cfg, "electrodes").opens_s
         self._await(lambda: not self.starting, seconds, "The board does not answer.")
         if self.device_error:
             raise RuntimeError(f"Not connected: {self.device_error}")
@@ -1132,7 +1185,7 @@ class EphysEngine(StartsUp):
         self._finish.task_done()
 
     def _complete(self, f):
-        raw, records, problems = self._saves_to, records_folder(self.cfg), f["problems"]
+        raw, records, problems = f["folder"], records_folder(self.cfg), f["problems"]
         if f["missing"]:
             problems.append(f"{f['missing']} samples were not saved")
         temporary, number = f["base"], f["number"]

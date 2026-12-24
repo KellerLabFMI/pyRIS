@@ -136,7 +136,7 @@ ELECTRODES: dict = {
     **{k: copy.deepcopy(EPHYS[k]) for k in SAME},
     "display": {**EPHYS["display"], "windows": [], "spacing_uv": 400.0, "spectrum_hz": 100.0},
     "hardware": {"electrodes": "simulated",  # openephys | xdaq | simulated
-                 "lines": "simulated",  # ni | simulated; only opened if one of the lines below is entered
+                 "lines": "none",  # none | ni | simulated; only opened if one of the lines below is entered
                  "manipulator": "none"},
     "file_ending": "LFP",  # S1-T350012_LFP.dat
     "electrodes": {
@@ -267,6 +267,8 @@ def check(cfg: dict) -> None:
     inputs = [str(ch.get("input") or "").strip().lower() for ch in cfg["channels"]]
     for ch, name in zip(cfg["channels"], names):
         if not str(ch.get("input") or "").strip():
+            if cell:
+                continue  # not entered yet: a real board is then not opened (device.missing)
             raise ValueError(f"Channel {name} has no input.")
         if inputs.count(str(ch["input"]).strip().lower()) > 1:
             raise ValueError(f"Two channels have the same input: {ch['input']}.")
@@ -337,6 +339,8 @@ def _check_electrodes(cfg: dict, names: list[str]) -> None:
     for key in ("start_in", "start_line", "sync"):
         if lines[key] and not LINE.fullmatch(str(lines[key]).strip()):
             raise ValueError(f"{lines[key]} is not a line of an NI board. For example Dev2/port0/line0.")
+    if uses_lines(cfg) and cfg["hardware"]["lines"] == "none":
+        raise ValueError("A line of an NI board is entered, but no NI board is chosen for the digital lines.")
     used = [str(lines[k]).strip().lower() for k in ("start_in", "start_line", "sync") if lines[k]]
     if len(set(used)) < len(used):
         raise ValueError("Two signals have the same line of the NI board.")

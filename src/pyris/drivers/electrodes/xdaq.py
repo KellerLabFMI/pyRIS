@@ -50,6 +50,7 @@ END_S = 0.005  # for the last command to the headstage, that ends the current
 
 class Xdaq(CountedBoard):
     driver, title = "xdaq", "XDAQ"
+    note = "Which electrodes are recorded, and under which names, is chosen on the page Channels: 1-7 is electrode 7 of the headstage at port 1."
     digital, can_measure, can_stimulate = 16, True, True
     stream = "XDAQ"
     opens_s = 300  # the maker: "can take a few minutes", if it was used last with headstages that only record

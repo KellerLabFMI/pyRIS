@@ -12,6 +12,7 @@ AUXREC: dict = {
     "save_folder": "data",
     # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
     "ephys": {},
+    "vr": {},  # the same for the virtual reality and the VR controller: {rig4-vr: aux, rig4-vrcontrol: aux}
     "file_prefix": "S1-T",
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
     # Written by the leader (the computer that starts the recordings) before the shutter signal rises: see
@@ -81,8 +82,8 @@ AUXREC["stim"]["use"] = []  # here every module has to be armed, opto as well
 LONGEST_S = 60.0  # before and after the signal
 
 
-def check(cfg: dict) -> None:
-    """ValueError with the reason when these settings cannot be used."""
+def check(cfg: dict, simulated: bool = False) -> None:
+    """ValueError with the reason when these settings cannot be used. simulated: an input that nobody has entered yet does not matter."""
     channels, trigger, r, a = cfg["channels"], cfg["trigger"], cfg["recorder"], cfg["analog_in"]
     if not channels:
         raise ValueError("There is no channel.")
@@ -90,6 +91,8 @@ def check(cfg: dict) -> None:
         seen = set()
         for c in channels:
             value = str(c.get(what) or "").strip()
+            if not value and what == "input" and simulated:
+                continue
             if not value:
                 raise ValueError(f"A channel has no {what}.")
             if value.lower() in seen:

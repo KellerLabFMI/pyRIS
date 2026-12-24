@@ -267,11 +267,12 @@ def default_sections(cfg):
 
 
 class SettingsPage(QtWidgets.QWidget):
-    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None, check=None, before_save=None, parts=None):
+    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None, check=None, before_save=None, parts=None,
+                 on_applied=None):
         """check(cfg): raises ValueError with the reason when the settings cannot be used. before_save(old, new): False if they are not to be saved.
         parts: section -> a widget below its fields, which does something at once and is not a setting."""
         super().__init__(parent)
-        self.check, self.before_save = check, before_save
+        self.check, self.before_save, self.on_applied = check, before_save, on_applied  # on_applied(changed top-level keys)
         self.engine = engine
         self.cfg = engine.cfg
         self.on_display = on_display
@@ -492,6 +493,8 @@ class SettingsPage(QtWidgets.QWidget):
                 self.on_display()
             if "storage" in changed and self.on_storage:
                 self.on_storage()
+            if self.on_applied is not None:
+                self.on_applied(set(changed))
             self.msg.set("ok", "Applied and saved.")
         else:
             # device settings: saved for the next start, the running program keeps what it opened

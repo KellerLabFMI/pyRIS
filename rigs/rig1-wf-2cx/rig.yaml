@@ -19,3 +19,6 @@ analog_in:
 
 # channels: which signal is at which input is not known yet, so those of the program stand here as an example (shutter at ai0, Running at ai1).
 # Enter the real ones on the page Channels: TODO.md
+
+# The virtual reality and the VR controller that belong to this setup, and on which computer each is (imaging or aux). Page VR controller
+vr: {rig1-wf-2c-vrcontrol: aux}

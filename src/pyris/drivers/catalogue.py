@@ -12,7 +12,7 @@ from functools import lru_cache
 
 from ..engine.config import defaults, has_opto
 from ..engine.device import Wire
-from . import KIND_NAMES, KINDS, SIMULATED, Device, _candidates, devices, drivers, kinds, load
+from . import KIND_NAMES, KINDS, OPTIONAL, SIMULATED, Device, _candidates, devices, drivers, kinds, load
 
 
 @dataclass(frozen=True)
@@ -120,6 +120,11 @@ def _drivers_of(cfg: dict):
             yield "led", name
 
 
+def notes(cfg: dict, kind: str) -> list[str]:
+    """What has to be known before the devices of this kind are plugged in."""
+    return [n for k, d in _drivers_of(cfg) if k == kind and (n := load(k, d).note)]
+
+
 def places(cfg: dict) -> list[Place]:
     """Everything that has to be, or can be, entered for the devices of this setup."""
     out = {}
@@ -138,7 +143,7 @@ def places(cfg: dict) -> list[Place]:
 
 def missing(cfg: dict) -> list[str]:
     """What has to be entered or chosen before the setup can use its hardware, in words."""
-    out = [f"{kind_name(k)}: not chosen yet" for k in present(cfg) if cfg["hardware"][k] == SIMULATED]
+    out = [f"{kind_name(k)}: not chosen yet" for k in present(cfg) if cfg["hardware"][k] == SIMULATED and k not in OPTIONAL]
     return out + [f"{kind_name(p.kind)}: {p.label}" for p in places(cfg) if p.needed and p.value(cfg) is None]
 
 
@@ -175,7 +180,7 @@ def problems(cfg: dict) -> list[str]:
 def blank(cfg: dict) -> None:
     """Take every wire out of these settings that nobody has entered: a line of the engine's defaults is not one of this setup.
     For all drivers of the engine's kinds, also those that are not chosen yet."""
-    for kind, driver in [(k, d) for k in (*kinds(cfg), "led") for d in drivers(k)]:
+    for kind, driver in [(k, d) for k in (*(k for k in KINDS if k in cfg["hardware"]), "led") for d in drivers(k)]:
         for w in _wiring(kind, driver):
             if w.start or w.path.startswith("leds.") and not cfg.get("leds"):
                 continue

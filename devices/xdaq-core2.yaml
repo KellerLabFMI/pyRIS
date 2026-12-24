@@ -1,0 +1,8 @@
+# XDAQ-CORE2-R512-SR16-NP0 (Thunderbolt) with the E-Series headstage for stimulation and recording with 16 electrodes.
+# https://docs.kontex.io/XDAQ/CORE2/
+name: NeuroNexus XDAQ CORE2
+what: Records from electrodes and gives current through others (DBS, transcranial), with a headstage that can do both
+kind: electrodes
+driver: xdaq
+automatic: false
+settings: {}

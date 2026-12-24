@@ -15,6 +15,7 @@ import math
 import struct
 import time
 
+from ...engine.device import Wire
 from ...engine.manipulator import NAMES, ManipulatorDevice
 
 CONNECT, RELEASE = 0x0400, 0x0401
@@ -38,6 +39,12 @@ def message(number: int, data: bytes = b"") -> bytes:
 
 class Sm5(ManipulatorDevice):
     driver, title = "sm5", "Luigs & Neumann SM-5"
+    wiring = (Wire("manipulator.com_port", "COM port", "com"),
+              *(Wire(f"manipulator.axes.{a}.unit", f"{NAMES[a]}: number of the axis in the control box", "number",
+                     needed=lambda cfg, a=a: a == cfg["manipulator"]["goes_in_with"]) for a in NAMES),
+              *(Wire(f"manipulator.axes.{a}.deeper", f"{NAMES[a]}: its count while the tip goes deeper", "choice",
+                     needed=lambda cfg, a=a: a == cfg["manipulator"]["goes_in_with"], options=((1, "goes up"), (-1, "goes down")))
+                for a in ("z", "approach")))
     port = None
 
     def open(self):

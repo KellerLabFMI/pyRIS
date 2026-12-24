@@ -34,11 +34,12 @@ class Splitter:
         self.open: list[Part] = []
         self._high = None
         self._last: np.ndarray | None = None
+        self._told: list[tuple] = []  # by cut()
 
     def feed(self, block: np.ndarray, level: np.ndarray | None = None) -> list[tuple]:
         """("start", part), ("fall", part), ("data", part, samples) and ("end", part), in the order in which to do them.
         level: whether the trigger is high at each sample, if that is not to be read from the trigger channel."""
-        out = []
+        out, self._told = self._told, []
         if level is None:
             level = block[:, self.trigger] > self.threshold
         if not len(level):
@@ -71,6 +72,14 @@ class Splitter:
                 out.append(("end", part))
         self._last = have[max(0, len(have) - self.pre):].copy()
         return out
+
+    def cut(self) -> None:
+        """What is open ends with the next sample, although the signal stays high: that is the rise of another recording."""
+        for part in self.open:
+            if part.fall is None:
+                part.fall, part.end = self.pos, self.pos + self.post
+                self._told.append(("fall", part))
+        self._high, self._fall = False, self.pos
 
     def convert(self, how) -> None:
         """how(samples): the scale of the samples that come from now on is another one. Not while a recording is open."""

@@ -54,15 +54,16 @@ WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
          "analog_in", "ball", "analog_out", "pulse_out", "sound_out", "patch", "amplifier", "electrodes", "lines", "manipulator",
          "vr_screen", "vr_position", "vr_marker")
-OPTIONAL = ("amplifier", "manipulator")
 ENTRY_KINDS = ("led", "signal")  # not under `hardware`: they are an entry in a list of the rig file, led with or without a driver
 KIND_NAMES = {"camera": "Camera", "board": "Board for triggers and lights", "laser": "Opto laser", "scanner": "Scanner",
               "digitizer": "Digitizer", "detector": "Detectors", "imaging_laser": "Imaging laser", "power": "Laser power control", "stage": "Stage",
               "power_meter": "Power meter", "analog_in": "Board for the inputs", "ball": "Sensor at the ball",
-              "analog_out": "Board for the outputs", "led": "Light source", "signal": "Signal",
-              "vr_screen": "Screen of the virtual reality", "vr_position": "Input for the position", "vr_marker": "Marker outputs",
-              "pulse_out": "Stimulation lines", "sound_out": "Sound card", "patch": "Board for patch clamp", "amplifier": "Patch clamp amplifier",
-              "electrodes": "Board for electrodes", "lines": "Board for further lines", "manipulator": "Micromanipulator"}
+              "analog_out": "Board for the outputs", "pulse_out": "Board for the stimulation",
+              "sound_out": "Sound card for the stimulation", "patch": "Board for the patch clamp",
+              "amplifier": "Patch clamp amplifier", "electrodes": "Board for the electrodes", "lines": "Board for the sync pulses",
+              "manipulator": "Micromanipulator", "vr_screen": "Screen of the virtual reality",
+              "vr_position": "Input for the position", "vr_marker": "Marker outputs", "led": "Light source", "signal": "Signal"}
+OPTIONAL = ("pulse_out", "sound_out", "amplifier", "lines", "manipulator")  # a setup is complete without them
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"
@@ -147,6 +148,11 @@ def choices(kind: str) -> list[tuple[str, str]]:
 
 def is_simulated(cfg: dict, kind: str) -> bool:
     return bool(cfg.get("_simulate")) or cfg["hardware"][kind] == SIMULATED
+
+
+def named(cfg: dict, kind: str) -> type:
+    """The driver class of the device that the rig file names, also while it is simulated. What it can do is then the same."""
+    return load(kind, _candidates({**cfg, "_simulate": False}, kind)[0][1])
 
 
 def expected(cfg: dict, kind: str) -> str:
