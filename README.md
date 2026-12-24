@@ -78,7 +78,7 @@ work plan. `uv run pytest` runs the tests.
 
 ## Licence
 
-Copyright (C) 2026 Keller Lab, FMI. All of pyRIS is free software under the GNU General Public License, version 3 or later
+Copyright (C) 2026 Keller Lab, FMI. All of pyRIS is free software under the GNU General Public License, version 3 only
 ([LICENSE](LICENSE)), without any warranty. Versions up to pull request 117 (December 2026) were published under the MIT licence.
 This holds for this repository only: others of the lab, also those from which files were copied (`labstyle/`), keep the licence they have.
 
