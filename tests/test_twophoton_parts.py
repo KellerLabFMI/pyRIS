@@ -13,7 +13,7 @@ from pyris.engine.twophoton.acquisition import depths, plan_acquisition
 from pyris.engine.twophoton.binfile import BinReader, BinWriter, ini_values, read_ini, write_ini
 from pyris.engine.twophoton.devices import WORLD, check_power, turn_lines
 from pyris.engine.twophoton.finder import Anchor
-from pyris.engine.twophoton.register import Picture, best_depth, find, move_for
+from pyris.engine.twophoton.register import Match, Picture, best_depth, find, likeness, move_for
 from pyris.engine.twophoton.rois import LiveTraces, load_rois, save_rois
 from pyris.engine.twophoton.scan import line_shift, make_plan, snap_roi, waveforms
 from pyris.engine.twophoton.settings import TWOPHOTON
@@ -394,7 +394,30 @@ def test_shift_and_turn_are_measured_to_a_fraction_of_a_pixel(cfg):
             assert np.allclose(move_for(got.shift, m), [-dx, -dy], atol=0.25)  # µm
     small = tissue({**copy.deepcopy(cfg)}, 20, first=900, x=110, y=50, z_fine=150)
     part = Picture(small.images[:, 100:250, 200:500], 200, 114)  # another imaging region
-    assert np.allclose(move_for(find(ref, part, m).shift, m), [-10, 0], atol=0.2)
+    assert np.allclose(move_for(find(ref, part, m).shift, m), [-10, 0], atol=0.35)  # few cells: 0.1 µm of noise
+
+
+@pytest.mark.parametrize("mirror", [(1, 1), (-1, 1), (1, -1), (-1, -1)])
+def test_suggested_move_leads_to_the_reference_whichever_way_the_axes_count(cfg, mirror):
+    """An axis that counts the other way moves the image the other way, which Calibrate has measured."""
+    ref, now = tissue(cfg, 40, x=100, y=50, z_fine=150), tissue(cfg, 20, x=112, y=43, z_fine=150)
+    across, down = (slice(None, None, k) for k in mirror)
+    ref, now = (Picture(p.images[:, down, across], p.x0, p.y0) for p in (ref, now))  # as if the stage moved it the other way
+    m = np.array([[-2.0, 0.0], [0.0, -1 / 0.75]]) * np.array(mirror)[:, None]
+    assert np.allclose(move_for(find(ref, now, m).shift, m), [-12, 7], atol=0.25)
+
+
+@pytest.mark.parametrize("at", [(100, 50, 150), (250, -60, 165), (-200, 130, 200)])
+def test_depth_is_not_pulled_to_where_the_images_have_less_noise(cfg, at):
+    """Issue 65: up to 3 µm at the second place."""
+    x, y, z = at
+    ref, here = tissue(cfg, 40, x=x, y=y, z_fine=z), Match(np.zeros(2), 0.0, 1.0, 1.0, 9.0)
+    zs, scores = z + np.arange(-6, 7) + 0.3, []
+    for k, d in enumerate(zs):
+        halves = [tissue(cfg, 8, first=5000 + 40 * k + 10 * h, x=x, y=y, z_fine=d) for h in (0, 1)]
+        scores.append(np.mean(likeness(ref, *halves, here)))
+    found, inside = best_depth(zs, scores)
+    assert inside and abs(found - z) < 1.0
 
 
 @pytest.mark.parametrize("at", [dict(x=500, y=350, z_fine=150), dict(x=100, y=50, z_fine=210), dict(x=100, y=50, z_fine=150, power=0)])

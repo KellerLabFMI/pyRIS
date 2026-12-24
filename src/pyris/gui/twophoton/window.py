@@ -10,7 +10,8 @@ import shutil
 import time
 
 import numpy as np
-from PySide6 import QtCore, QtWidgets
+import pyqtgraph as pg
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE
 
@@ -47,6 +48,27 @@ class ScanPanel(ImagePanel):
     """One channel. live: (frame, region) that came last; the reference image can be shown in its place."""
 
     live = None
+    _over = None  # item with the reference image
+
+    def lay_reference(self, image, roi=None):
+        """A reference image in magenta over the live one, which is to be green meanwhile. None: away with it."""
+        if image is None:
+            if self._over is not None:
+                self.vb.removeItem(self._over)
+                self._over = None
+            self.color_btn.setEnabled(True)
+            return
+        if self._over is None:
+            self._over = pg.ImageItem()
+            self._over.setColorMap(theme.colormap("magenta"))
+            self._over.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_Plus)
+            self._over.setZValue(-1)  # under what is drawn on the image
+            self.vb.addItem(self._over)
+            self.img.setZValue(-2)
+        low, high = np.percentile(image[::4, ::4], (20, 99.7))
+        self._over.setImage(np.asarray(image, np.float32), levels=(float(low), float(max(high, low + 1))))
+        self._over.setRect(QtCore.QRectF(*roi))
+        self.color_btn.setEnabled(False)
 
     def show_live(self, frame, roi, info, shown=True):
         self.live = (frame, roi)
@@ -176,6 +198,10 @@ class TwoPhotonWindow(BaseWindow):
         self.stage.origin_changed.connect(self._locations_edited)
         self.find.found.connect(self._locations_edited)
         self.locations.show_place.connect(self.rois.show_place)
+        self.locations.compare.connect(self.rois.compare)
+        self.locations.arrived.connect(self.find.check)
+        self._laid = None  # which reference lies over the images
+        self.find.lay_over.connect(self._lay_over)
         self.rois.placed.connect(self._mouse_places)
         self.mouse.changed.connect(self._mouse_changed)
         rl.addWidget(self.mouse)
@@ -453,7 +479,7 @@ class TwoPhotonWindow(BaseWindow):
     def _apply_show(self, *_):
         """The channels side by side or in one image; side by side while fewer than two of them are recorded."""
         self.cfg["display"]["overlay"] = self.overlay_btn.isChecked()  # comes back with the second channel
-        self.overlay_btn.setEnabled(len(self.engine.saved_channels) > 1)
+        self.overlay_btn.setEnabled(len(self.engine.saved_channels) > 1 and not self.find.over.isChecked())
         over = self.overlay_btn.isChecked() and self.overlay_btn.isEnabled()
         for p in self.panels[1:]:
             p.lay_over(self.panels[0]) if over else p.take_back()
@@ -466,7 +492,7 @@ class TwoPhotonWindow(BaseWindow):
 
     def _update_colors(self):
         for p in self.panels + (self.opto.images if self.opto else []) + [self.psf.image]:
-            p.set_color(theme.channel_color(self.cfg, p.channel))
+            p.set_color("green" if getattr(p, "_over", None) is not None else theme.channel_color(self.cfg, p.channel))
         self.playback.update_colors()
 
     def _color_chosen(self, suffix, color):
@@ -474,7 +500,30 @@ class TwoPhotonWindow(BaseWindow):
         self.cfg["display"].setdefault("channel_colors", {})[suffix] = color
         self._update_colors()
 
+    def _lay_over(self, on):
+        """The reference over the live images, each channel over its own: side by side meanwhile."""
+        if on:
+            self.rois.ref_btn.setChecked(False)
+        self._apply_show()
+        self._update_laid()
+
+    def _update_laid(self):
+        """Another reference or layer: that one lies over the images now."""
+        ref = self.engine.reference
+        if not (ref and ref["images"]):
+            self.find.over.setChecked(False)
+        key = (ref, self.engine.layer) if self.find.over.isChecked() else None
+        if (key is None) == (self._laid is None) and (key is None or (key[0] is self._laid[0] and key[1] == self._laid[1])):
+            return
+        self._laid = key
+        for p in self.panels:
+            stack = ref["images"].get(p.channel) if key else None
+            p.lay_reference(stack[min(self.engine.layer, len(stack) - 1)], ref["roi"]) if stack else p.lay_reference(None)
+        self._update_colors()
+
     def _show_reference(self, on):
+        if on:
+            self.find.over.setChecked(False)
         ref = self.engine.reference
         for p in self.panels:
             stack = (ref or {}).get("images", {}).get(p.channel) if on else None
@@ -585,6 +634,7 @@ class TwoPhotonWindow(BaseWindow):
             self.traces.draw(self.rois.kind.currentData(), [p.live is not None for p in self.panels])
             for w in (self.laser, self.scan_box, self.flicker, self.acq, self.mouse, self.stage, self.find, self.locations, self.rois, self.tour):
                 w.update_state()
+            self._update_laid()
             if self.opto:
                 self.opto.update_state()
             self.psf.update_state()

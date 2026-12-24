@@ -250,6 +250,19 @@ class RoiBar(QtWidgets.QWidget):
         mouse.at = place
         self._use(found, place.name, keep)
 
+    def compare(self, place):
+        """The reference image of a saved location, or of a recording in the list of the loaded file. The drawn ROIs stay."""
+        try:
+            path = place.kept.get("file")
+            found = load_rois(path) if path else self.engine.mouse.shown(place)
+            if not found["images"]:
+                raise ValueError(f"{place.name} has no reference image that can be read.")
+        except Exception as error:
+            return self.problem(str(error))
+        at = found["stage"].get("position") if path else self.stage_at
+        self._use(found, path or place.name, keep=True)
+        self.stage_at = at
+
     def _save_place(self):
         e, images = self.engine, self.on_screen()
         try:
@@ -259,6 +272,8 @@ class RoiBar(QtWidgets.QWidget):
         except Exception as error:
             return self.problem(f"The ROIs could not be saved: {error}")
         self.placed.emit()
+        if images and (e.finder.file or {}).get("place") is place:
+            self.compare(place)  # with the new image from now on
         self.flash(f"{'New location ' if new else 'Saved with '}{place.name}: {len(e.regions)} ROIs" + (
             "" if images else ". Its image is the one from before: Live is off"))
 

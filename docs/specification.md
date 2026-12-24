@@ -856,7 +856,9 @@ checksum, so two senders on one serial line can garble a move into another valid
    stage at which it was measured, and holds only there.
 2. Depth: mean images every 3 µm over the chosen range, then every 1 µm around the best one. The similarity is the normalised
    cross-correlation of what overlaps, over all shifts and angles from -10 to 10 degrees, after taking away the slow
-   background. A parabola through the best five depths gives z.
+   background. A parabola through the best five depths gives z. For the last step the similarity is divided by the square root of how alike the even and
+   the odd frames of that depth are (`register.likeness`): noise lowers a correlation, and a depth with dimmer or fewer cells has more of it.
+   Without this the result was up to 3 µm beside the true depth (#65).
 3. Shift and angle at that depth: least squares at full size, for fractions of a pixel. The even and the odd frames are measured
    apart as well; half their difference is shown as the error (tooltip). This is the effect of noise only.
 4. The result counts only if it is at least 1.4 times as good as any other place. Otherwise nothing is suggested. If the best depth
@@ -865,9 +867,21 @@ checksum, so two senders on one serial line can garble a move into another valid
 
 The other places of the file are turned by the angle around the reference and shifted with it. An angle that is wrong by 0.1
 degree is 1.7 µm at 1 mm, and a tilt of the tissue is not corrected: measure again at the new place with its own reference.
-On simulated tissue x and y are right to about 0.2 µm. z depends on the place: within 0.6 µm at one, and always 0.5 to 3.3 µm too deep at
-another, although the tooltip says 0.1 µm or less (it knows only the noise). The reason is not known yet. All places of the file move by the same error.
+On simulated tissue x and y are right to about 0.2 µm and z to within 0.7 µm (6 places, 4 runs each; before the noise was taken into account 1.8 µm).
+The error in the tooltip is smaller, because it knows only the noise and not the activity of the cells.
 In a mouse it also depends on movement, brightness and how much the cells have changed; this has not been tested.
+
+**Any saved location as the reference.** *Compare* (Saved locations) takes the image of the selected location: the origin or another place of the mouse,
+or a recording in the list of the loaded file. Neither the stage nor the drawn ROIs change. A location that was saved without a mouse has no image. With *Check
+after Go to* the comparison starts by itself on arrival; not if the way ended elsewhere.
+
+- *Values*: always the change from the present position of the stage to the best match, so they get smaller on the way there. The sign is that of the
+  position on the Stage panel; the word beside it (right, down, deeper) is the arrow button that does it, also in a flipped view. The direction comes from
+  *Calibrate*, so it does not matter which way an axis counts. The turn of the tissue is shown and never corrected.
+- *Saved locations stay* when one of them is checked. They move with a measurement only while they are held back, after the mouse was mounted again. If a
+  check shows that the mouse has slipped: *Move there*, then *Here it is* moves all of them.
+- *Preview*: the panel shows the reference alone and with the live image over it. *Lay over live image* does the same in the large images: reference magenta,
+  live green, white where they agree; the channels are side by side meanwhile. It works while the stage is moved by hand. Display only.
 
 **Places of a mouse** (`engine/mousefolder.py`, `mouse.py`, `irislist.py`, `gui/twophoton/mouse_panel.py`). Origin, saved locations, drawn ROIs and
 reference images belong to the mouse, not to the setup. With a mouse ID in the *Mouse* field of the Acquire page they come from the folder of

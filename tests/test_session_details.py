@@ -2,6 +2,7 @@
 
 import json
 
+import numpy as np
 import pytest
 from test_acquire_layout import window  # noqa: F401
 from test_twophoton_engine import make
@@ -91,7 +92,7 @@ def test_roi_files_of_another_mouse(bar, tmp_path):
         save_rois(tmp_path / f"{name}_rois.json", [region], (0, 0, *full), full, None, {**at, "mouse": mouse})
     e.session["mouse_id"] = "M1"
     w.rois.load(tmp_path / "a_rois.json")
-    assert not asked and len(e.regions) == 1 and [x[0] for x in e.finder._others] == ["b"]
+    assert not asked and len(e.regions) == 1 and [x.name for x in e.finder._others] == ["b"]
     w.rois.set_regions([])
     for mouse, name in (("M2", "a"), ("M1", "c"), ("", "a"), ("", "c")):  # another one, none in the file, none here, none at all
         e.session["mouse_id"] = mouse
@@ -153,3 +154,23 @@ def test_playback_asks_too(bar, tmp_path, monkeypatch):
         assert len(asked) == 3 and not out.exists()
     finally:
         p._rec, p.regions = None, []
+
+
+def test_recordings_in_the_list_of_a_file_can_be_compared(bar, tmp_path):
+    """Each has a reference image of its own; the drawn ROIs and where the file was found stay."""
+    w, asked, _ = bar
+    e, full = w.engine, (w.engine.sensor.width, w.engine.sensor.height)
+    image = np.random.default_rng(1).integers(0, 2000, full[::-1]).astype(np.uint16)
+    for name, x in (("a", 0.0), ("b", 80.0)):
+        save_rois(tmp_path / f"{name}_rois.json", [Region(name, "circle", 100, 100, radius=5)], (0, 0, *full), full, {"ch525": [image]},
+                  {"position": {"x": x, "y": 0.0, "z_fine": 150.0}, "mouse": "M1"})
+    e.session["mouse_id"] = "M1"
+    w.rois.load(tmp_path / "a_rois.json")
+    e.finder.here_it_is()
+    anchor, names = e.finder.anchor, [p.name for p in w.locations._map().locations]
+    assert not w.locations.own and anchor is not None and "b" in names
+    w.locations.table.selectRow(names.index("b"))
+    w.locations.update_state()
+    w.locations.look.click()
+    assert e.finder.file["path"].name == "b_rois.json" and e.finder.anchor is anchor and [r.name for r in e.regions] == ["a"]
+    assert e.finder.away()["x"] == pytest.approx(80, abs=0.1) and w.locations.place().name == "b" and not asked
