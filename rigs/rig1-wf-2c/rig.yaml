@@ -56,7 +56,7 @@ led_limits:
 board:
   device: Dev1
   sample_rate_hz: 100000
-  camera_trigger_lines:  # not named in the LabVIEW settings; line0 starts experiments of the LabVIEW program
+  camera_trigger_lines:  # not named in the LabVIEW settings; line0 is the start signal to the auxiliary recorder
   - port0/line3
   - port0/line4
   trigger_pulse_us: 100
@@ -66,7 +66,7 @@ board:
   acquisition_active_in_live: false
   # For an auxiliary program that records along: up with the first camera trigger of a recording, down at its end.
   # In a recording of several files it drops this long before each new file and rises with the file's first trigger.
-  recording_trigger_line: port0/line6  # '' = none; never up during live view
+  recording_trigger_line: port0/line0  # start signal to the auxiliary recorder; '' = none; never up during live view
   recording_trigger_gap_ms: 10
   galvo_x: ao0
   galvo_y: ao1

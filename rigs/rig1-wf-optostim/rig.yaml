@@ -18,6 +18,7 @@ cameras:
 board:
   frames_started_by: camera  # it has no trigger input in use: it runs at its own rate, and its exposure output switches the LEDs
   camera_exposure_in: [PFI1, '']  # planned, not wired yet: it comes in on port0/line9 now, and PFI0 is in use (TODO.md)
+  recording_trigger_line: port0/line0  # start signal to the auxiliary recorder; LabVIEW: loSt.trigger_line
   device: Dev6  # LabVIEW: the digital lines are here. Galvos (Dev2) and laser power (Dev3) are on other boards: TODO.md
 leds:  # LabVIEW has one LED line, port0/line2, without a wavelength; line3 is the program's default and is in use (TODO.md)
 - {name: LED 470, do_line: port0/line2, suffix: ch525, center_nm: 470, fwhm_nm: 25}

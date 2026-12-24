@@ -139,7 +139,8 @@ first camera trigger until the last frame of the last camera has been read out, 
 during Live (unless `acquisition_active_in_live`), calibration, after Stop and after any error.
 
 Recording trigger (`board.recording_trigger_line`, default port0/line6), for an auxiliary program that records
-along: up at the first camera trigger of a recording, down when its last frame has been read out. In a recording of
+along (the start signal on the line shared with the auxiliary computer; no other program may drive that line): up at the first camera
+trigger of a recording, down when its last frame has been read out. In a recording of
 several files it goes down `recording_trigger_gap_ms` (10 ms) before the first trigger of the next file and up again at
 that trigger, so there is one rising edge per file. Frames continue through the gap: the last 10 ms of a file fall
 in it. It is part of the board's sample-exact waveform, never up in Live, and down after Stop and after any error.
@@ -187,7 +188,8 @@ it. It is the exception to "the board is the only clock": the light within a fra
 - pco: auto sequence; the delay is set until the camera's own frame period is the planned one. Prime 95B: it cannot wait between
   frames, so its exposure fills the rest of the period, which does not change the light.
 - One LED that stays on (simultaneous, continuous) also works without the exposure output. The time of a frame on the board's clock is
-  then not known, and the drop of the recording trigger between two files is only as exact as the two clocks agree.
+  then not known, and the drop of the recording trigger between two files is only as exact as the two clocks agree. The recording trigger rises before the
+  first frame, because the board starts before the camera.
 - Refused, with the reason: sequential (its LED must be on before the exposure starts), two cameras, a switched LED without the exposure
   output, opto stimulation and galvo calibration (timed by the board's triggers).
 
