@@ -20,6 +20,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
 from ..engine.files import drive_use, recording_folders
+from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
 from .base_window import BaseWindow
 from .detach import mark, seen
@@ -30,6 +31,7 @@ from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
 from .settings_page import SettingsPage
 from .stim_page import StimPage
+from .stim_trace import StimStrip, StimSwitch
 from labstyle import SIZE, plot_pen
 
 from . import theme
@@ -151,7 +153,16 @@ class MainWindow(BaseWindow):
         rl.addWidget(cams, 1)
         strip = QtWidgets.QHBoxLayout()
         strip.setSpacing(8)
-        strip.addWidget(mark(self._build_traces(), "Traces"), 1)
+        traces = QtWidgets.QWidget()
+        col = QtWidgets.QGridLayout(traces)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(2)
+        col.addWidget(self._build_traces(), 0, 0)
+        self.stim_switch = StimSwitch(self.cfg, self)
+        self.stim_strip = StimStrip(self.traces, self.stim_switch)
+        col.addWidget(self.stim_strip, 1, 0)
+        col.addWidget(self.stim_switch.button(), 0, 1, QtCore.Qt.AlignmentFlag.AlignTop)
+        strip.addWidget(mark(traces, "Traces"), 1, QtCore.Qt.AlignmentFlag.AlignTop)
         self.thumb = RoiThumbnail(sensor)  # the recording region is the same for all channels: shown once
         strip.addWidget(mark(self.thumb, "Region on the sensor", stretch=False))
         rl.addLayout(strip)
@@ -947,8 +958,8 @@ class MainWindow(BaseWindow):
                 self.opto.set_running(running)
         if running and (not getattr(self, "_trace_running", False) or state != getattr(self, "_trace_kind", "")):
             self._trace = {}  # a new run starts a new trace (start_live / start_recording switch state at once)
-            self._trace_t0 = now
             self._trace_kind = state
+            self._stim_rows_changed()
         self._trace_running = running
         for i, p in enumerate(self.panels):
             got = self.engine.latest_frame(i)
@@ -965,7 +976,7 @@ class MainWindow(BaseWindow):
                                         state in ("live", "recording"))
                 if state in ("live", "recording"):
                     d = self._trace.setdefault(i, deque())
-                    d.append((now - self._trace_t0, float(frame[::8, ::8].mean())))
+                    d.append(((info["frame"] - 1) * self._frame_s(), float(frame[::8, ::8].mean())))
                     while d and d[-1][0] - d[0][0] > TRACE_WINDOW_S:
                         d.popleft()
         self._clear_unsaved()
@@ -1055,6 +1066,16 @@ class MainWindow(BaseWindow):
                 self.devices.update_status()
         if state == "idle" and before == "starting":
             self._update_timing()
+
+    def _frame_s(self) -> float:
+        """Time from one frame of a channel to the next: the traces count from the first frame, as the stimulation does."""
+        return ((self.engine.job or {}).get("schedule") or self._sched).cycle_s
+
+    def _stim_rows_changed(self):
+        try:
+            self.stim_strip.set_rows(rows_of_run(self.engine))
+        except Exception as error:  # the display must never stop the acquisition loop
+            self._problem(f"Stimulation below the traces: {error}")
 
     def _draw_traces(self):
         by_slot = getattr(self, "_by_slot", {})

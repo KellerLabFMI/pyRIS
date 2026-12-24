@@ -1,6 +1,6 @@
 """Stimulation lines of an NI board (nidaqmx), started by its trigger input and timed by its clock.
 
-Digital lines of port0 and analog outputs (0 or 5 V) of the same board are two parts of it, which start with the same edge. The auxiliary
+Digital lines of port0 and analog outputs (0 or 5 V, or the waves of the function generator) of the same board are two parts of it, which start with the same edge. The auxiliary
 recorder samples its inputs on the board at the same time, so nothing here may reset the device.
 
 Not yet run on a board. CHECK there with an oscilloscope: first pulse after the start trigger, all lines low after the last pulse, after
@@ -10,7 +10,10 @@ board cannot be used while it does.
 
 from __future__ import annotations
 
-from ...engine.auxrec.pulse_out import HIGH_V, PulseOut, split_line
+import numpy as np
+
+from ...engine.auxrec.pulse_out import PulseOut, split_line
+from ...engine.stim.own import BOARD_V
 
 
 class NiPulseOut(PulseOut):
@@ -48,7 +51,7 @@ class NiPulseOut(PulseOut):
         task = self._ni.Task()
         try:
             for line in lines:
-                task.ao_channels.add_ao_voltage_chan(line, min_val=0.0, max_val=HIGH_V)
+                task.ao_channels.add_ao_voltage_chan(line, min_val=-BOARD_V, max_val=BOARD_V)  # always the same range: no step when it changes
         except Exception:
             task.close()
             raise
@@ -64,13 +67,13 @@ class NiPulseOut(PulseOut):
         self._low()
         data = self.samples(plays)
         try:
-            for rows, make, high in ((digital, self._digital, None), (analog, self._analog, HIGH_V)):
+            for rows, make in ((digital, self._digital), (analog, self._analog)):
                 if rows:
                     task = make([plays[i].line for i in rows])
                     self._tasks.append(task)
                     task.timing.cfg_samp_clk_timing(self.rate, sample_mode=AcquisitionType.FINITE, samps_per_chan=data.shape[1])
                     task.triggers.start_trigger.cfg_dig_edge_start_trig(self.start_in, Edge.RISING)
-                    values = data[rows] if high is None else data[rows] * high
+                    values = data[rows] if rows is digital else np.stack([self.volts(plays[i], data.shape[1]) for i in rows])
                     task.write(values if len(rows) > 1 else values[0], auto_start=False)
             if any(abs(float(t.timing.samp_clk_rate) - self.rate) > 1e-6 * self.rate for t in self._tasks):
                 raise RuntimeError(f"the board cannot give {self.rate:g} samples per second.")

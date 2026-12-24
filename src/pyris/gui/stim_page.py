@@ -7,7 +7,6 @@ imaging computer) is shown with that. Of a module whose line is on another compu
 
 from __future__ import annotations
 
-import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
@@ -15,10 +14,11 @@ from labstyle import SIZE, set_kind
 
 from ..engine.stim.control import PLACES
 from ..engine.stim.modules import MODULES
+from ..engine.stim.rows import Row, line_name
 from . import theme
 from .detach import seen
-
-DRAWN = 5000  # pulses of one line in the plot
+from .stim_generator import ArmRow, GeneratorView, number_box
+from .stim_trace import draw
 
 
 class ModuleView(QtWidgets.QWidget):
@@ -27,7 +27,7 @@ class ModuleView(QtWidgets.QWidget):
 
     def __init__(self, stim, key: str):
         super().__init__()
-        self.stim, self.key, self.module = stim, key, MODULES[key]
+        self.stim, self.key, self.module = stim, key, stim.modules[key]
         m = self.module
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -49,13 +49,7 @@ class ModuleView(QtWidgets.QWidget):
         grid.setSpacing(SIZE["gap"])
         self.boxes = {}
         for n, f in enumerate(m.fields):
-            box = QtWidgets.QSpinBox() if f.decimals == 0 else QtWidgets.QDoubleSpinBox()
-            if f.decimals:
-                box.setDecimals(f.decimals)
-            box.setRange(int(f.lo) if f.decimals == 0 else f.lo, int(f.hi) if f.decimals == 0 else f.hi)
-            box.setSuffix(f.suffix)
-            box.setToolTip(f.tip)
-            box.setKeyboardTracking(False)
+            box = number_box(f)
             if f.key == "pulse_ms":
                 box.setSpecialValueText("Not entered")
             box.valueChanged.connect(lambda value, k=f.key: self._changed(k, value))
@@ -64,19 +58,9 @@ class ModuleView(QtWidgets.QWidget):
         for c in range(4):
             grid.setColumnStretch(c, 1)
         v.addLayout(grid)
-        self.status = theme.Status()
-        self.arm_btn = QtWidgets.QPushButton("Arm")
-        set_kind(self.arm_btn, "primary")
-        self.arm_btn.setToolTip("Give these pulses with the next recording" + (" only" if m.once else ", and with each one after it until disarmed"))
-        self.arm_btn.clicked.connect(lambda: self._do(stim.arm, key))
-        self.disarm_btn = QtWidgets.QPushButton("Disarm")
-        self.disarm_btn.clicked.connect(lambda: self._do(stim.disarm, key))
-        self.stop_btn = QtWidgets.QPushButton("Stop recording" if stim.here == "imaging" else "Stop stimulation")
-        set_kind(self.stop_btn, "danger")
-        self.stop_btn.setToolTip("End the pulses of all modules at once" + (", and the recording with them" if stim.here == "imaging" else
-                                                                            "; the recording goes on"))
-        self.stop_btn.clicked.connect(lambda: self._do(stim.abort))
-        v.addLayout(theme.side_by_side((self.status, 1), (self.arm_btn, 0), (self.disarm_btn, 0), (self.stop_btn, 0)))
+        self.arm = ArmRow(stim, self._do)
+        self.status, self.arm_btn, self.disarm_btn, self.stop_btn = self.arm.status, self.arm.arm_btn, self.arm.disarm_btn, self.arm.stop_btn
+        v.addWidget(self.arm)
 
         # ---- where its lines are
         self.wiring = theme.Panel("Lines")
@@ -159,7 +143,7 @@ class ModuleView(QtWidgets.QWidget):
 
     def refresh(self) -> None:
         s, key = self.stim, self.key
-        here, armed, used, busy = s.is_here(key), key in s.armed, s.uses(key), s.busy()
+        here, armed, busy = s.is_here(key), key in s.armed, s.busy()
         self.controls.setVisible(here)
         self.elsewhere.setVisible(not here)
         if not here:
@@ -179,24 +163,7 @@ class ModuleView(QtWidgets.QWidget):
             self.load()
         for w in (self.place, *self.edits.values(), self.apply_btn):
             w.setEnabled(not busy)
-        self.arm_btn.setVisible(not armed)
-        self.arm_btn.setEnabled(used and not busy)
-        self.disarm_btn.setVisible(armed and not busy)
-        self.stop_btn.setVisible(armed and busy)
-        if not here:
-            return
-        problems = s.problems(key)
-        if self._refused:
-            self.status.set("error", self._refused)
-        elif not used:
-            self.status.set("idle", "Not used in this experiment. Press its button on the left to use it.")
-        elif problems and not armed:
-            self.status.set("warning", " ".join(problems))
-        elif not armed:
-            self.status.set("warning", "Not armed" + (": recordings are refused until it is armed or no longer used" if s.here == "imaging" else
-                                                      ": recordings get no pulses"))
-        else:
-            self.status.set(*s.state(key))
+        self.arm.refresh(key, self._refused)
 
 
 class StimPage(QtWidgets.QWidget):
@@ -207,7 +174,7 @@ class StimPage(QtWidgets.QWidget):
         super().__init__()
         self.engine, self.stim = engine, engine.stim
         self.own = {k: w for k, w in (views or {}).items() if w is not None}
-        self.keys = self.stim.keys()
+        self.shown = ""
         self._shown = None
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -217,18 +184,16 @@ class StimPage(QtWidgets.QWidget):
         self.list_panel.setFixedWidth(300)
         self.about = theme.label("Press what this experiment uses, one or several. Press again to leave it out.", wrap=True)
         self.list_panel.body.addWidget(self.about)
-        self.buttons, self.states = {}, {}
-        grid = QtWidgets.QGridLayout()
+        grid = self.grid = QtWidgets.QGridLayout()
         grid.setVerticalSpacing(4)
-        for r, key in enumerate(self.keys):
-            name = MODULES[key].name
-            button = QtWidgets.QPushButton(name)
-            button.clicked.connect(lambda _, k=key: self._clicked(k))
-            self.buttons[key], self.states[key] = button, theme.Status(short=True)
-            grid.addWidget(button, 3 * r, 0)
-            grid.addWidget(self.states[key], 3 * r + 1, 0)
-            grid.setRowMinimumHeight(3 * r + 2, SIZE["gap"])
+        self._list_modules()
         self.list_panel.body.addLayout(grid)
+        self.new_btn = QtWidgets.QPushButton("New module")
+        self.new_btn.setToolTip("Make a module of your own: a name, a digital or analog output, and a function generator for its pulses")
+        self.new_btn.clicked.connect(self.new_module)
+        self.no_new = theme.label("", wrap=True)
+        self.list_panel.body.addWidget(self.new_btn)
+        self.list_panel.body.addWidget(self.no_new)
         self.list_panel.body.addStretch(1)
         lay.addWidget(self.list_panel)
 
@@ -237,12 +202,16 @@ class StimPage(QtWidgets.QWidget):
         right = QtWidgets.QVBoxLayout(common)
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(SIZE["gap"])
-        self.views = {k: ModuleView(self.stim, k) for k in self.keys if k not in self.own}
+        self.views = {k: ModuleView(self.stim, k) for k in self.keys if k not in self.own and k in MODULES}
         self.common_stack = QtWidgets.QStackedWidget()
         self.common_stack.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Maximum)
         for v in self.views.values():
             v.changed.connect(self.refresh)
             self.common_stack.addWidget(v)
+        self.generator = GeneratorView(self.stim)  # of all modules that were made here
+        self.generator.changed.connect(self.refresh)
+        self.generator.removed.connect(lambda _: self._modules_changed(self.keys[0]))
+        self.common_stack.addWidget(self.generator)
         right.addWidget(self.common_stack)
         self.plan = theme.Panel("Pulses of all used modules")
         self.plot = pg.PlotWidget()
@@ -260,14 +229,45 @@ class StimPage(QtWidgets.QWidget):
         lay.addWidget(self.stack, 1)
         self.panels = [(w, tuple(modules)) for w, modules in panels if w is not None]
         for w, modules in self.panels:
-            unknown = set(modules) - set(MODULES)
+            unknown = set(modules) - set(self.stim.modules)
             if unknown:
                 raise ValueError(f"There is no module {', '.join(sorted(unknown))}.")
             lay.addWidget(w)
 
-        self.shown = self.keys[0]
-        self.select(self.shown)
+        self.select(self.keys[0])
         self.refresh()
+
+    def _list_modules(self) -> None:
+        """A button and the state of each module. Anew after a user made or deleted one."""
+        while self.grid.count():
+            w = self.grid.takeAt(0).widget()
+            w.hide()
+            w.deleteLater()
+        self.keys = self.stim.keys()
+        self.buttons, self.states = {}, {}
+        for r, key in enumerate(self.keys):
+            button = QtWidgets.QPushButton()
+            button.clicked.connect(lambda _, k=key: self._clicked(k))
+            self.buttons[key], self.states[key] = button, theme.Status(short=True)
+            self.grid.addWidget(button, 3 * r, 0)
+            self.grid.addWidget(self.states[key], 3 * r + 1, 0)
+            self.grid.setRowMinimumHeight(3 * r + 2, SIZE["gap"])
+
+    def _modules_changed(self, show: str) -> None:
+        self._list_modules()
+        self.shown = show
+        self.refresh()
+        self.select(show)
+
+    def new_module(self) -> None:
+        try:
+            key = self.stim.create()
+        except Exception as error:
+            self.no_new.setText(str(error))
+            return
+        self._modules_changed(key)
+        self.generator.name.setFocus()
+        self.generator.name.selectAll()
 
     # ------------------------------------------------------------------ choice
     def select(self, key: str) -> None:
@@ -280,9 +280,12 @@ class StimPage(QtWidgets.QWidget):
             self.stack.setCurrentWidget(self.own[key])
         else:
             self.stack.setCurrentIndex(0)
-            self.common_stack.setCurrentWidget(self.views[key])
-            for v in self.views.values():  # the page is as high as the module that is shown
-                ignored = QtWidgets.QSizePolicy.Policy.Preferred if v is self.views[key] else QtWidgets.QSizePolicy.Policy.Ignored
+            shown = self.views.get(key, self.generator)
+            if shown is self.generator:
+                self.generator.show_module(key)
+            self.common_stack.setCurrentWidget(shown)
+            for v in (*self.views.values(), self.generator):  # the page is as high as the module that is shown
+                ignored = QtWidgets.QSizePolicy.Policy.Preferred if v is shown else QtWidgets.QSizePolicy.Policy.Ignored
                 v.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, ignored)
             self._draw()
 
@@ -304,7 +307,7 @@ class StimPage(QtWidgets.QWidget):
         """Lit: used. The arrow points to the module that is shown."""
         s = self.stim
         for key, b in self.buttons.items():
-            name, used = MODULES[key].name, s.uses(key)
+            name, used = self.stim.modules[key].name, s.uses(key)
             set_kind(b, "primary" if used else "")
             b.setText(f"{name}  \u203a" if key == self.shown else name)
             b.setToolTip(f"Show {name}" if not s.is_here(key) or s.busy() or used and key != self.shown else
@@ -331,32 +334,33 @@ class StimPage(QtWidgets.QWidget):
             w.setEnabled(s.uses(key))
         for v in self.views.values():
             v.refresh()
+        if self.generator.key:
+            self.generator.refresh()
+        why = s.own_refused()
+        self.new_btn.setVisible(not why)
+        self.new_btn.setEnabled(not s.busy())
+        self.no_new.setVisible(bool(why))
+        self.no_new.setText(why)
         self._draw()
 
-    def _pulses(self, key) -> dict:
-        """Words -> (on, off) in s."""
+    def _pulses(self, key) -> list[Row]:
+        m = self.stim.modules[key]
         if key in self.own:
             give = getattr(self.own[key], "pulses", None)
-            return {MODULES[key].name: give()} if give else {}
-        rate, m, lines = self.stim.rate(), MODULES[key], self.stim.lines(key)
-        return {m.name if signal == "trigger" else f"{m.name}, {m.signals[signal].removesuffix(' line')}": (on / rate, off / rate)
-                for signal, (on, off) in self.stim.edges(key).items() if signal == "trigger" or signal in lines}
+            return [Row(m.name, *give())] if give else []
+        rate, lines, forms = self.stim.rate(), self.stim.lines(key), m.forms(self.stim.settings(key))
+        return [Row(line_name(m, signal), on / rate, off / rate, forms.get(signal, ()))
+                for signal, (on, off) in self.stim.edges(key).items() if signal == "trigger" or signal in lines]
 
     def _draw(self) -> None:
-        rows = [(words, on, off) for key in self.stim.chosen() for words, (on, off) in self._pulses(key).items() if len(on)]
-        self.plot.clear()
-        used = bool(self.stim.chosen())
-        self.plan.setVisible(used)
-        self.space.setVisible(not used)
+        keys = self.stim.chosen()
+        if self.shown in self.keys and self.shown not in MODULES and self.shown not in keys:
+            keys.append(self.shown)  # what is programmed is seen before it is used
+        rows = [row for key in keys for row in self._pulses(key) if len(row.on)]
+        self.plan.setVisible(bool(keys))
+        self.space.setVisible(not keys)
         axis = self.plot.getAxis("left")
-        axis.setTicks([[(-k - 0.6, words) for k, (words, _, _) in enumerate(rows)]])
-        self.plot.setYRange(-max(1, len(rows)), 0.1, padding=0)
-        end = 1.0
-        for k, (_, on, off) in enumerate(rows):
-            on, off = np.asarray(on, float)[:DRAWN], np.asarray(off, float)[:DRAWN]
-            low = np.full(len(on), -k - 1.0)
-            x = np.column_stack([on, on, off, off]).ravel()
-            y = np.column_stack([low, low + 0.8, low + 0.8, low]).ravel()
-            self.plot.plot(np.concatenate([[0], x]), np.concatenate([[-k - 1.0], y]), pen=pg.mkPen(theme.SET2[k % len(theme.SET2)], width=1.5))
-            end = max(end, float(off[-1]))
-        self.plot.setXRange(0, end * 1.02, padding=0)
+        axis.setTicks([[(-k - 0.6, row.name) for k, row in enumerate(rows)]])
+        end = max([1.0, *(float(row.off[-1]) for row in rows)]) * 1.02
+        draw(self.plot, rows, 0.0, end)
+        self.plot.setXRange(0, end, padding=0)

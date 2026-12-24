@@ -8,7 +8,7 @@ electrode without the filters, with coarse steps, to see what stimulation does t
   analog inputs   0.3125 mV for 1
 
 The filter that takes out slow signals after the numbers are made (dsp_hz) is set here, because pyxdaq has no function for it and leaves it at 1.2 Hz.
-Stimulation: load() writes the registers of the stimulator (sequencer.py) and the currents into the headstage, switch() turns the triggers. pyxdaq's
+Stimulation: load() writes the registers of the stimulator (../stim_sequencer.py) and the currents into the headstage, switch() turns the triggers. pyxdaq's
 own function for it is not used: it cuts times off, limits currents without a word, and each electrode that it sets up sets the currents of the
 others to 0. What a sample says about the current comes with the data: the marks of the stimulator, and the monitor of the headstage that tells
 when its voltage did not suffice.
@@ -33,7 +33,7 @@ import numpy as np
 
 from ...engine.ephys.settings import input_of
 from ..counted import CountedBoard
-from .sequencer import OFF, registers
+from ..stim_sequencer import OFF, registers
 
 CHIP = 16  # electrodes
 BIT = {"amp": 0.195, "dc": 19.23, "adc": 0.3125e-3}  # uV, mV, V

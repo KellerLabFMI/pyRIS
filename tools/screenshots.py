@@ -976,7 +976,7 @@ def ephys_electrodes(shots: Path) -> None:
 
 
 def stim(shots: Path) -> None:
-    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used. The lines are examples."""
+    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used; then a module with the function generator. The lines are examples."""
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import PAGES, AuxRecWindow
@@ -1000,6 +1000,20 @@ def stim(shots: Path) -> None:
         w.stim.select("tms")
         pump(6)  # the top bar has its first numbers after a few seconds
         w.grab().save(str(shots / "stim.png"))
+        for key in ("ect", "tms"):
+            s.use(key, False)
+        w.stim.new_module()
+        key = w.stim.shown
+        s.edit(key, "LED ramp", "analog", 0, 5)
+        s.set_lines(key, "aux", trigger="Dev2/ao1")
+        s.change(key, steps=[{"start_delay_s": 1.0, "shape": "ramp_up", "volts": 4.0, "pulse_ms": 500.0, "inter_hz": 2.0, "train_on_s": 1.5},
+                             {"start_delay_s": 1.0, "shape": "raised_sine", "volts": 3.0, "pulse_ms": 100.0, "inter_hz": 10.0, "train_on_s": 2.0}])
+        s.use(key, True)
+        s.arm(key)
+        w.stim._modules_changed(key)
+        w.stim.generator.table.setCurrentCell(1, 0)
+        pump(1)
+        w.grab().save(str(shots / "stim_generator.png"))
     finally:
         w._may_close = True
         w.close()

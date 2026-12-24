@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from pyris.drivers.electrodes import sequencer as s
+from pyris.drivers import stim_sequencer as s
 from pyris.engine.ephys.electrical import STIMULATOR, Failed, Runner, program, site_defaults, with_steps
 
 RATE = 30000.0

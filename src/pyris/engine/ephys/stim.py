@@ -36,6 +36,9 @@ class EphysStim(StimControl):
     def set_lines(self, key, place, **lines):
         raise RuntimeError(f"{MODULES[key].name} has no line here.")
 
+    def own_refused(self):
+        return "The boards of this program have no line for modules of your own: make them on the auxiliary computer."
+
     def _protocol(self) -> str:
         now = self.e.now
         return "Runs" if now.get("protocol") else "Waits for the next recording" if now.get("armed") else ""

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ...engine.ephys.electrical import Program
+from ..engine.ephys.electrical import Program
 
 TRIGGER, PARAM, SETTLE_ON, SETTLE_OFF, EVENT_START, EVENT_PHASE2, EVENT_PHASE3, EVENT_STOP, EVENT_REPEAT, RECOVERY_ON, RECOVERY_OFF, \
     SETTLE_ON_REPEAT, SETTLE_OFF_REPEAT, EVENT_END = range(14)

@@ -4,7 +4,7 @@ A site is an electrode of a headstage for stimulation, against the ground (unipo
 current the other way round (bipolar). Each site has its own current and its own times. A pulse has two phases of the same length and
 current, so that no charge stays behind.
 
-The stimulator in the FPGA of the XDAQ (Intan's, see drivers/electrodes/sequencer.py) plays *runs*: up to 256 pulses with a fixed period,
+The stimulator in the FPGA of the XDAQ (Intan's, see drivers/stim_sequencer.py) plays *runs*: up to 256 pulses with a fixed period,
 then a pause. While the trigger of a site is on, one run follows the other without a gap. When it is off, the run that has begun is completed
 and none follows. The program switches only this trigger: on at the start of a train, off during its last run. So every pulse within a train
 is exact to the sample. Only the start of a train is given by the program, some milliseconds after the time that was set. When the

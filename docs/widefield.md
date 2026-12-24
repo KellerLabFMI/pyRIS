@@ -29,6 +29,7 @@ The settings are on the left and all in view on a 1080p screen.
 
 - **Live** uses the real timing: triggered by the board, with alternating LEDs.
 - **Traces:** the strip shows the mean intensity of each channel over the last minute. It comes from the preview frames and is display only.
+  During a recording the [stimulation](stimulation.md#beside-the-traces) is shown below it.
 - **Snapshot** saves the frames on screen as 16-bit PNG in `snapshots`, in the folder for the details of recordings.
 - **A channel [without its tick](window.md#which-channels-are-saved)** keeps its camera and LED running, so the frame rate stays the same. For
   more speed choose a single channel under Channels.

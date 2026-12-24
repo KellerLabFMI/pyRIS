@@ -96,7 +96,7 @@ class AuxStim(StimControl):
 
     def _load(self, keys):
         with self._lock:
-            plays, settings = self.plays(sorted(keys)), {k: self.settings(k) for k in keys}
+            plays, settings = self.plays(sorted(keys)), {k: self._in_words(k) for k in keys}
             self._loaded = ([], {})
             if not plays:
                 if self.board is not None:
@@ -107,6 +107,10 @@ class AuxStim(StimControl):
                 self.e._msg(f"Stimulation: {label} is connected.")
             self.board.load(plays)
             self._loaded = (plays, settings)
+
+    def _in_words(self, key) -> str:
+        m, own = self.modules[key], key not in MODULES
+        return (f"{m.name}: " if own else "") + m.words(self.settings(key))
 
     def abort(self) -> None:
         """No more pulses, at once: all lines low, nothing armed. The recording goes on."""
@@ -174,8 +178,8 @@ class AuxStim(StimControl):
         self.runs.append(self.run)
         if plays:
             self.board.saw_start()
-            self.e._msg(f"Stimulation runs with this recording: {', '.join(MODULES[k].name for k in settings)}.")
-        missing = [MODULES[k].name for k in self.chosen() if k not in settings]
+            self.e._msg(f"Stimulation runs with this recording: {', '.join(self.modules[k].name for k in settings)}.")
+        missing = [self.modules[k].name for k in self.chosen() if k not in settings]
         if missing and whole:
             self.e._msg(f"No stimulation in this recording by {', '.join(missing)}: chosen, but " + (
                 "the recording began too soon after the one before." if late else "not armed."), "ERROR")
@@ -191,9 +195,9 @@ class AuxStim(StimControl):
                 self.e._msg("The stimulation was armed, but its board has not seen the start trigger: no pulses were given.", "ERROR")
             if self.board is not None:
                 self.board.end()
-            for k in [k for k in self.armed if MODULES[k].once and k in run.settings]:
+            for k in [k for k in self.armed if self.modules[k].once and k in run.settings]:
                 self.armed.discard(k)
-                self.e._msg(f"{MODULES[k].name} is no longer armed.")
+                self.e._msg(f"{self.modules[k].name} is no longer armed.")
             if self.armed:
                 self._load(set(self.armed))
         finally:

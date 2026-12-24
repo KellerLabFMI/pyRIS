@@ -7,6 +7,7 @@ import re
 import numpy as np
 
 from ..device import Driver
+from ..stim.own import wave
 
 HIGH_V = 5.0  # of a trigger that is given by an analog output; low is 0 V
 _LINE = re.compile(r"^/?([A-Za-z]\w*)/(port0/line(?:[0-9]|[12][0-9]|3[01])|ao[0-9])$")
@@ -58,4 +59,18 @@ class PulseOut(Driver):
         for row, p in zip(out, plays):
             for on, off in zip(p.on.tolist(), p.off.tolist()):
                 row[on:off] = True
+        return out
+
+    @staticmethod
+    def volts(play, n: int) -> np.ndarray:
+        """n samples of an analog output, 0 V between the pulses and at the end."""
+        out = np.zeros(n)
+        forms = play.forms or ((len(play.on), "square", HIGH_V),)
+        k = 0
+        for count, shape, volts in forms:
+            if count:
+                pulse = wave(shape, volts, int(play.off[k] - play.on[k]))  # the pulses of one step are equally long
+                for on in play.on[k:k + count].tolist():
+                    out[on:on + len(pulse)] = pulse
+            k += count
         return out

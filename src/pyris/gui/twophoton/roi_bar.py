@@ -11,9 +11,11 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, plot_pen
 
 from ...engine.playback import Region
+from ...engine.stim.rows import rows_of_run
 from ...engine.twophoton.rois import WINDOW_S
 from .. import theme
 from ..regions import RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
+from ..stim_trace import StimStrip, StimSwitch
 
 
 class RoiBar(QtWidgets.QWidget):
@@ -195,7 +197,8 @@ class LiveTraces(QtWidgets.QWidget):
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
-        self.plots, self.curves = [], []
+        self.plots, self.curves, self.strips, self._run = [], [], [], None
+        self.switch = StimSwitch(engine.cfg, self)
         for name in engine.channels:
             p = TracePlot()
             p.setFixedHeight(172)
@@ -205,15 +208,28 @@ class LiveTraces(QtWidgets.QWidget):
             p.setMouseEnabled(x=False, y=False)
             p.setMenuEnabled(False)
             p.hideButtons()
-            lay.addWidget(p, 1)
+            col = QtWidgets.QVBoxLayout()
+            col.setSpacing(2)
+            col.addWidget(p)
+            col.addWidget(strip := StimStrip(p, self.switch))
+            col.addStretch(1)
+            lay.addLayout(col, 1)
+            self.strips.append(strip)
             self.plots.append(p)
             self.curves.append([])
+        lay.addWidget(self.switch.button(), 0, QtCore.Qt.AlignmentFlag.AlignTop)
         self._drawn, self._next = None, 0.0
 
     def draw(self, kind, shown):
         """shown: for each channel, whether it has an image; without one it has no trace either.
         A few times per second, and less often when it takes long (many ROIs, a busy PC): the window stays quick."""
         traces = self.engine.traces
+        run = (self.engine.job or {}).get("run")
+        if run is not None and run != self._run:  # kept after the recording, as the traces are
+            self._run = run
+            rows = rows_of_run(self.engine)
+            for strip in self.strips:
+                strip.set_rows(rows)
         state = (traces.key, len(traces.t), traces.t[-1] if traces.t else 0, (kind, tuple(shown)))
         now = time.perf_counter()
         if state == self._drawn or (now < self._next and self._drawn is not None and self._drawn[::3] == state[::3]):

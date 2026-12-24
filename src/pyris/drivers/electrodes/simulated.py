@@ -1,7 +1,7 @@
 """Simulated electrodes in a brain: theta that comes and goes, ripples, and the spikes of a few cells, each strongest at its own electrode.
 
 What is wired to it: the sync pulse of the simulated lines to ADC1, "pyRIS start trigger" to TTL1, ADC2 and the line, pulses of the closed loop
-nowhere. Its stimulator is the imitation in sequencer.py; electrodes near the one with the current see it, too.
+nowhere. Its stimulator is the imitation in ../stim_sequencer.py; electrodes near the one with the current see it, too.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import numpy as np
 from ...engine.ephys.device import ElectrodeBoard
 from ...engine.ephys.settings import input_of
 from ..simulated_leader import SimulatedLeader
-from .sequencer import MANUAL, Sequencer, registers
+from ..stim_sequencer import MANUAL, Sequencer, registers
 
 BIT = {"uV": float(np.float32(0.195)), "mV": 19.23, "V": 5 / 32768}
 CELLS = 5

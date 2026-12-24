@@ -13,8 +13,9 @@ Like every page it can be [detached](window.md) into a window of its own.
 | DBS | the same | everywhere |
 | Transcranial | the same | everywhere |
 | Patch clamp | current or voltage through the pipette, in sweeps | in the [ePhys program](ephys.md#patch-clamp), which has the amplifier |
+| [Your own](#your-own-module) | what you program: square pulses on a digital line, or waves in volts on an analog output | where the line can be driven, see there |
 
-pyRIS gives triggers. Current, strength and shape are set at the stimulator.
+ECT, TMS, DBS and transcranial are triggers. Current, strength and shape are set at the stimulator.
 
 > **Not tried on hardware yet.** The lines and what has to be checked are in the `TODO.md` of each setup. Before an animal is connected, look at the
 > triggers with an oscilloscope.
@@ -72,9 +73,49 @@ Opto on the imaging computer is not armed. It follows its own plan: see [Widefie
 
 Settings that do not fit each other are refused, not changed. An example is a burst that is longer than the time to the next one.
 
+## Your own module
+
+*New module* below the buttons makes one, with a function generator.
+
+![The function generator](screenshots/stim_generator.png)
+
+1. In *Module and output* enter a name, choose *Digital (TTL)* or *Analog (volts)*, enter the line, and press *Apply*.
+2. For an analog output also enter the lowest and highest voltage that the device on it may get. Anything beyond is refused, not cut off.
+3. Program the pulses as steps, one after the other. The fields below the table set the chosen step. The plot beside it shows the first burst of
+   that step, the one below shows everything over time.
+4. Use and arm it like the other modules.
+
+| Setting of a step | Meaning |
+|---|---|
+| Shape of a pulse | square, biphasic, sine, sine on one side of 0 V, triangle, ramp up, ramp down. A digital line gives only square pulses |
+| Height | volts at the peak. Negative volts turn the shape over |
+| Pause before | from the end of the step before; for the first step from the start of the recording |
+| the others | as in [Trains and bursts](#trains-and-bursts) |
+
+An example: a ramp of 500 ms, a pause of 1 s, then 20 sine waves at 10 Hz are two steps. For waves without a gap make the pulse as long as the time
+from one to the next: 100 ms at 10 Hz.
+
+| Computer | Digital | Analog |
+|---|---|---|
+| Auxiliary | port0 of the board with the start trigger | its analog outputs, for example `Dev2/ao1`, -10 to 10 V at most |
+| Imaging, widefield with cameras triggered by the board | a free line of port0 | no: the analog outputs belong to the galvos |
+| Imaging, two-photon or a camera at its own rate | no | no |
+
+The line is at 0 V before, between and after the pulses. A module belongs to the computer on which it was made. Its steps are kept with the settings, or with your
+user profile. *Delete module…* removes it for good.
+
+## Beside the traces
+
+The stimulation is shown in line with the traces of the images, below them, with the same time axis:
+
+- **Acquire:** during a recording, for everything that this computer gives. What the auxiliary computer gives is not known here.
+- **Playback:** what was given, from `_stim.csv` and `_estim.csv` of the recording.
+
+The button with the lightning shows or hides it. Without stimulation there is nothing below the traces.
+
 ## What is saved
 
-The pulses that were given are in `<recording>_estim.csv`, beside the recording of the computer that gave them: module, line, begin and end. On
+The pulses that were given are in `<recording>_estim.csv`, beside the recording of the computer that gave them: module, line, begin and end, shape and volts (`ttl` for a trigger). On
 the imaging computer the frame of each channel is there too. The auxiliary recorder also writes the settings into its `.ach` file. These are the
 times the board was told to play. To know what reached the animal, record the trigger on an input of the auxiliary recorder.
 

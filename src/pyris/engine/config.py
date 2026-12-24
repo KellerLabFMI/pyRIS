@@ -183,6 +183,7 @@ DEFAULTS: dict = {
         "channel_colors": {"ch525": "green", "ch610": "red"},  # or blue, cyan, magenta, yellow, grey, magma, "#rrggbb"
         "live_during_recording": True,  # update the images while recording (display copies only)
         "playback_after_recording": False,  # show the new recording on the Playback page when it has ended
+        "stim_trace": True,  # the stimulation in line with the traces (gui/stim_trace.py)
         "page_names": False,  # page list on the left: names next to the icons, or icons only
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)

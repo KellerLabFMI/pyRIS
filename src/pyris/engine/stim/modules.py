@@ -64,6 +64,18 @@ class Module:
         """signal -> (on, off) in samples after the start trigger."""
         return {"trigger": self.timing(s).ticks(rate)}
 
+    def forms(self, s: dict) -> dict:
+        """signal -> ((number of pulses, shape, volts), ...) in turn. Without an entry its pulses are TTL."""
+        return {}
+
+    def line_problem(self, line: str) -> str:
+        """Why this module cannot use such a line, or an empty text."""
+        return ""
+
+    def words(self, s: dict) -> str:
+        """The settings, for the file of a recording."""
+        return ", ".join(f"{k} {v}" for k, v in s.items())
+
 
 class Opto(Module):
     """On the imaging computer it has a page of its own (targets, laser power). On an auxiliary computer it is a line with pulses."""

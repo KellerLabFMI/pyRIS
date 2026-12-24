@@ -35,6 +35,8 @@ The pulses are played by Dev2 and started by the start trigger. The driver (`dri
 - [ ] DBS and transcranial: **placeholders** as well. A line here, or the computer of the stimulator
 - [ ] An electrical stimulation output is named in the air puffer's settings (`airpuffer.el_stim_output`, `Dev2/port1/line1`). What is it for? port1 has no clock,
       so pyRIS cannot use it as it is
+- [ ] Own modules on an analog output: look at every shape with an oscilloscope. Do the volts and the limits hold, and is the output at 0 V before, between and
+      after the pulses, after *Stop stimulation* and when the program is closed?
 - [ ] Record each trigger on an input of its own: the trace shows what was really given
 - [ ] With an oscilloscope, nothing connected to an animal: first pulse after the start trigger, all lines low after the last pulse, after *Stop stimulation*,
       after an error and when the program is closed; only one run of pulses in a recording of several files

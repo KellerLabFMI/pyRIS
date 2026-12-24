@@ -17,6 +17,7 @@ from PySide6 import QtCore, QtWidgets
 from ..engine.config import resolve_path
 from ..engine.files import recording_folders, stack_id_of
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
+from ..engine.stim.rows import rows_of_files
 from ..engine.twophoton.settings import channel_words
 from labstyle import SIZE, icon, plot_pen
 
@@ -25,9 +26,11 @@ from .detach import mark, seen
 from .image_panel import ImagePanel, RoiThumbnail, view_flip
 from .recording_list import RecordingsPanel
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
+from .stim_trace import StimStrip, StimSwitch
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
+BELOW = 100  # row under the plots of all channels
 KEEP_PERCENT = (100, 50, 25, 10, 5, 2, 1)  # of the frames; 1 % is the default
 
 
@@ -172,6 +175,8 @@ class PlaybackPage(QtWidgets.QWidget):
                                   "(baseline is 1), as in the metafiles")
         self.show_kind.currentIndexChanged.connect(self._show_plots)
         row.addWidget(self.show_kind)
+        self.stim_switch = StimSwitch(self.engine.cfg, self)
+        row.addWidget(self.stim_switch.button())
         right.addLayout(row)
         self.plots_box = QtWidgets.QGridLayout()  # one row per channel: mean, ΔF/F
         self.plots_box.setSpacing(4)
@@ -182,6 +187,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.thumb.hide()
         lower.addWidget(self.thumb, 0, QtCore.Qt.AlignmentFlag.AlignBottom)
         right.addLayout(lower, 2)
+        self.stim_strips: dict[str, StimStrip] = {}  # one per kind, below the plots of all channels
         self.plots: dict[tuple, pg.PlotWidget] = {}  # (channel number, kind)
         self.cursors: list[pg.InfiniteLine] = []
         self.curves: dict = {}
@@ -353,6 +359,7 @@ class PlaybackPage(QtWidgets.QWidget):
                     self.plots[k, kind].part_name = f"{m.suffix} {words}"
                     self.plots[k, kind].showAxis("bottom", k == n - 1)
         self._show_plots()
+        self._show_stim()
         place = rec.movies[0].sensor_region()
         full = rec.movies[0].full_field() or (self.engine.sensor.width, self.engine.sensor.height)
         skip = getattr(rec.movies[0], "skip", 0)  # the thumbnail begins below the flyback, too
@@ -380,8 +387,8 @@ class PlaybackPage(QtWidgets.QWidget):
         text = f"{rec.n:,} frames, {rec.n / rec.fps:.1f} s, {rate}, {w} x {h} px"
         if rec.mouse:
             text += f", mouse {rec.mouse}"
-        if rec.problems:
-            self._say("error", text + ". Problems in this recording: " + "; ".join(rec.problems), rec.base)
+        if problems := [*rec.problems, *filter(None, [self._problem_of_stim])]:
+            self._say("error", text + ". Problems in this recording: " + "; ".join(problems), rec.base)
         else:
             self._say("ok", text, rec.base)
         self._regions_changed()
@@ -392,7 +399,21 @@ class PlaybackPage(QtWidgets.QWidget):
         for (k, kind), plot in self.plots.items():
             plot.setVisible(k < n and kind in self.show_kind.currentData())
         for c, kind in enumerate(KINDS):
+            if kind in self.stim_strips:
+                self.stim_strips[kind].allowed(kind in self.show_kind.currentData())
             self.plots_box.setColumnStretch(c, int(kind in self.show_kind.currentData()))
+
+    def _show_stim(self):
+        rec = self._rec
+        try:
+            rows = rows_of_files((rec.records, rec.folder), rec.base, self.engine.stim.modules)
+        except (OSError, ValueError) as error:
+            rows = []
+            self._problem_of_stim = f"the stimulation cannot be read: {error}"
+        else:
+            self._problem_of_stim = ""
+        for strip in self.stim_strips.values():
+            strip.set_rows(rows)
 
     def _add_plot(self, k, kind):
         plot = pg.PlotWidget()
@@ -411,6 +432,9 @@ class PlaybackPage(QtWidgets.QWidget):
             plot.setXLink(self.plots[0, KINDS[0]])
         self.plots[k, kind] = mark(plot, "Traces")
         self.cursors.append(cursor)
+        if k == 0:
+            self.stim_strips[kind] = StimStrip(plot, self.stim_switch)
+            self.plots_box.addWidget(self.stim_strips[kind], BELOW, KINDS.index(kind))
         self.plots_box.addWidget(plot, k, KINDS.index(kind))
         self.plots_box.setRowStretch(k, 1)
 
