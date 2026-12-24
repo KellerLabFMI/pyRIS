@@ -34,7 +34,7 @@ from ..savefile import replace as replace_file
 from . import flicker
 from .acquisition import Acquisition, plan_acquisition
 from .binfile import LostFrames, ini_values, remove, scan_block, write_frames_csv
-from .devices import AXES, WORLD, check_power, do_all, measured_nm, mw_at
+from .devices import AXES, WORLD, check_power, measured_nm, mw_at
 from .finder import Finder
 from .link import Link
 from .head import HeadCalibration, geometry
@@ -1327,9 +1327,7 @@ class TwoPhotonEngine(StartsUp):
         look = "Check that the PMTs are off before the room light goes on."
         label = self._opened("detector", look)
 
-        def off(d):
-            do_all(*(lambda k=k: d.set_on(k, False) for k in range(len(self.cfg["detectors"]))))
-        self._told_to("detector", off, look)
+        self._told_to("detector", lambda d: d.dark(), look)
         return f"{label}: all off"
 
     def _start_opto_laser(self, item) -> str:
