@@ -59,8 +59,8 @@ refuses to guess: the device then stays "not found", with the missing setting in
       mean power that the page shows
 - [ ] `mouse_folder` (the lab's folder with the mice on the NAS), in the lab's private settings. It has one folder per user, and in it one per mouse
 - [ ] Lists of Iris: do x, y and z count in the same direction in Iris and in pyRIS? Needed only for reading these lists; until it is entered, none is read.
-      Nothing under the objective. In Iris, move one axis by a small step and note whether its number gets larger or smaller. Close Iris (one
-      program at a time can use the stage), do the same step in pyRIS, and enter *same* or *opposite* in Settings, *Mouse folder*.
+      Nothing under the objective. In Iris, move one axis by a small step; note which way the stage goes and if its number gets larger. Close Iris (one
+      program at a time can use the stage), move it the same way in pyRIS, and enter *same* or *opposite* in Settings, *Mouse folder*.
   - [ ] x
   - [ ] y
   - [ ] z (fine)
