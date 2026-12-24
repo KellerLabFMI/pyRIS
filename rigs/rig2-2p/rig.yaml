@@ -36,6 +36,7 @@ scanner:
 flicker:  # of the monitor in front of the animal, as in the present program
   line: port0/line10
   inverted_line: port0/line11  # for a projector
+  second_line: port0/line12  # monitor.flickerer.DO2 of the present program; most likely the gate of the opto laser. To confirm: TODO.md
   clock_in: /Dev2/PFI2  # one pulse per period of the resonant scanner
   counter: ctr2
   timing_us: [9, 18, 23, 20]  # lit, dark, lit, dark; as in the present program

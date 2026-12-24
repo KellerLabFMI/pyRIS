@@ -62,6 +62,7 @@ def test_pattern_and_what_is_refused(cfg):
 def test_rig_files(rig):
     c = load_config(rigs.RIG_FOLDER / rig / "rig.yaml")
     assert not flicker.problem(flicker.times_of(c), c)
+    assert c["flicker"]["second_line"] == ("port0/line12" if rig == "rig2-2p" else "")
     assert c["flicker"]["line"] not in ("", c["scanner"]["shutter_line"], c["scanner"]["opto_line"])
 
 
@@ -163,6 +164,25 @@ def test_board_plays_the_pattern_with_every_period(cfg, monkeypatch):
     assert not board.flickering() and board.levels["Dev2/port0/line10"] is True and board.levels["Dev2/port0/line11"] is False
 
 
+def test_second_line_goes_on_when_the_monitor_is_dark(cfg, monkeypatch):
+    board = Board(monkeypatch)
+    s = scanner(cfg, second_line="port0/line12")
+    names, lit = ["Dev2/port0/line10", "Dev2/port0/line11", "Dev2/port0/line12"], flicker.pattern(IRIS)
+    s.set_flicker("flicker", IRIS)
+    played = next(t for t in board.flickering() if t.lines)
+    assert played.lines == names and np.array_equal(played.data, [lit, ~lit, lit])
+    s.set_flicker("dark", IRIS)
+    played = next(t for t in board.flickering() if t.lines)
+    assert played.lines == names and np.array_equal(played.data, [~lit & lit, lit | ~lit, lit])
+    s.set_flicker("off")
+    assert not board.flickering() and [board.levels[n] for n in names] == [True, False, True]
+    s.close()
+    s = scanner(cfg, inverted_line="", second_line="port0/line12")
+    s.set_flicker("flicker", IRIS)
+    assert np.array_equal(next(t for t in board.flickering() if t.lines).data, [lit, lit])
+    s.close()
+
+
 def test_board_refuses_what_would_not_flicker(cfg, monkeypatch):
     board = Board(monkeypatch, pulses=0.0)
     s = scanner(cfg)
@@ -209,6 +229,7 @@ def test_recording_says_how_the_monitor_was(engine, tmp_path):
     with pytest.raises(RuntimeError, match="during a recording"):
         e.set_flicker_times(IRIS)
     e.set_flicker("dark")
+    assert e.flicker["times"] == [10, 18, 23, 20]  # the second line goes on
     assert e.wait_idle(30)["problems"] == []
     m = details(e)
     assert m["at_start"]["monitor_flicker"] == {"mode": "flicker", "lit_dark_lit_dark_us": [10, 18, 23, 20]}

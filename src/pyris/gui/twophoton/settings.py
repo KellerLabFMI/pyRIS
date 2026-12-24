@@ -75,6 +75,8 @@ def sections(cfg: dict) -> list[tuple]:
         ("Monitor flicker", ("flicker",), RESTART, [
             F(("flicker", "line"), "Digital line of the monitor (high = lit)", tip="On the board of the scanner, for example port0/line10"),
             F(("flicker", "inverted_line"), "Line with the opposite, for a projector"),
+            F(("flicker", "second_line"), "Second line, for a gate of the opto laser",
+              tip="It flickers with the monitor, and goes on when the monitor is dark. High while the monitor is lit all the time."),
             F(("flicker", "clock_in"), "Pulses of the resonant scanner, one per period", tip="Terminal of the board, for example /Dev2/PFI2"),
             F(("flicker", "counter"), "Counter", tip="A free one of the board, for example ctr2. Not one of the opto laser's"),
             F(("flicker", "margin_us"), "Calculated times: dark before and after the pixels for", "float", lo=0, hi=20, suffix=" µs")]),

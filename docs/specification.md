@@ -693,7 +693,10 @@ while the resonant scanner turns round.
   starts; therefore it turns the resonant scanner on. The monitor is lit when the program closes. If it fails during a recording, the
   recording goes on, with a message.
 - *Dark* keeps the monitor dark all the time. Mode and times are in `at_start.monitor_flicker` of `_acq.json`, later changes in `changes`.
-- Not together with opto pulses: an X series board has one timing engine for digital outputs, and `PulseOutput` uses it.
+- **Second line** (`flicker.second_line`), as `monitor.flickerer.DO2` of Iris: it flickers with the monitor and goes on when the monitor is *Dark*, so
+  that a gate behind it keeps the light of the opto laser out of the pixels when the auxiliary computer gives the pulses (`opto_from: aux`). The gate works
+  only while *Flicker* or *Dark* is on: with the monitor lit all the time the line is high. *Dark* then needs the resonant scanner as well.
+- Not together with opto pulses of pyRIS: an X series board has one timing engine for digital outputs, and `PulseOutput` uses it.
 
 **A scan head for the opto laser** (`hardware.opto_scan_head`, none now). Without it the laser lights the whole field and an event with
 targets is refused. With it the page has the targets of the widefield setups, on the two-photon image or made from the ROIs, in pixels

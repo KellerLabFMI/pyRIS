@@ -262,7 +262,7 @@ class TwoPhotonEngine:
         if not self.has_opto:
             return None, ["the opto laser is controlled by the auxiliary computer (Settings, General)." if self.opto_on_aux
                           else "This setup has no opto laser (Settings, General)."], []
-        if self.flicker["mode"] == "flicker":
+        if flicker.is_timed(self.flicker["mode"], self.cfg):
             return None, ["not while the monitor flickers: the NI board has only one timing for digital lines. Switch the flicker off."], []
         if self.calibration_outdated and any(ev.targets for ev in plan.events):
             return None, ["the settings of the scanner have changed since the scan head was calibrated. Calibrate it again."], []
@@ -274,7 +274,7 @@ class TwoPhotonEngine:
             raise ValueError(f"Monitor flicker: {mode}?")
         self._need("scanner")
         times = []
-        if mode == "flicker":
+        if flicker.is_timed(mode, self.cfg):
             times = flicker.times_of(self.cfg)
             wrong = flicker.problem(times, self.cfg)
             if wrong:
@@ -297,8 +297,8 @@ class TwoPhotonEngine:
         waiting = self.cfg.get("_pending") or {}
         if "flicker" in waiting:  # lines that were changed in Settings and wait for a restart
             waiting["flicker"]["timing_us"] = list(times)
-        if self.flicker["mode"] == "flicker":
-            self.set_flicker("flicker")
+        if flicker.is_timed(self.flicker["mode"], self.cfg):
+            self.set_flicker(self.flicker["mode"])
         save_overrides(self.cfg, {"flicker": waiting.get("flicker") or self.cfg["flicker"]})
 
     @property
