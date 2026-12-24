@@ -26,13 +26,14 @@ from ... import drivers
 from ..config import check_save_folder, has_opto, resolve_path, rig_name, save_overrides, save_session
 from ..calibration import GalvoCalibration
 from ..files import check_disks, recording_folders, write_png16
+from ..lostframes import LostFrames, remove
 from ..opto import OptoPlan
 from ..playback import Player, Region
 from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..savefile import replace as replace_file
 from . import flicker
 from .acquisition import Acquisition, plan_acquisition
-from .binfile import LostFrames, ini_values, remove, scan_block, write_frames_csv
+from .binfile import ini_values, scan_block, write_frames_csv
 from .devices import AXES, WORLD, check_power, measured_nm, mw_at
 from .finder import Finder
 from .link import Link

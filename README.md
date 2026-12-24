@@ -424,9 +424,9 @@ Widefield:
 
 | File | Content |
 |---|---|
-| `_ch525.wid`, `_ch610.wid` | movies, byte-for-byte the existing lab format (`load_wid_data` reads them); pco BCD time stamp in the first 14 pixels (pco cameras only; a Prime 95B has none, its frame numbers are in `_frames.csv`) |
+| `_ch525.wid`, `_ch610.wid` | movies, byte-for-byte the existing lab format (`load_wid_data` reads them); pco BCD time stamp in the first 14 pixels (pco cameras only; a Prime 95B has none) |
 | `_ch525.wii`, `_ch610.wii` | settings, existing keys first, then mode, binning, LED, readout, trigger offset, frames saved |
-| `_chXXX_frames.csv` | per frame: camera counter (gaps = lost frames) and arrival time. A window warns of lost frames after the recording |
+| `_chXXX_frames.csv` | only when frames were lost, or for a camera that runs at its own rate. Per frame: camera counter (gaps = lost frames), arrival time, and whether it is a blank one in the place of a lost frame. A window warns of lost frames after the recording |
 | `_acq.json` | everything: schedule, ROI, board clock, devices, result of the frame checks |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
 | `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and calibration used |
@@ -443,8 +443,8 @@ Two-photon (one pair of `.bin` and `.ini` per channel, the format of the present
 | `_rois.json`, `_ref_ch525.png`, `_ref_ch610.png` | ROIs, saved locations and stage position; the mean image of each channel (and piezo layer) as 16-bit PNG |
 | `_stim.csv`, `_opto.yaml` | only with opto stimulation: every pulse with its time, frame and line; the plan |
 
-While a two-photon recording runs, the numbers of lost frames are also in a temporary file, `data/lost_frames/S1-T<stackID>.txt` in the pyRIS
-folder. It is deleted once the recording is complete. One that is still there is from a recording during which the program or the computer
+While a recording runs, two-photon or widefield, the numbers of lost frames are also in a temporary file, `data/lost_frames/S1-T<stackID>.txt` in the pyRIS
+folder (widefield: one per camera, `..._camera0.txt`). It is deleted once the recording is complete. One that is still there is from a recording during which the program or the computer
 was cut off; if it is empty, no frame had been lost until then.
 
 A PSF measurement has a folder of its own, `data/psf/<date>_<time>` (Settings, *PSF*): `psf_measured.tif` (average of the beads, still with the

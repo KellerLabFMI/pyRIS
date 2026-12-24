@@ -102,7 +102,7 @@ def start(tmp_path):
         if two_photon and not path.exists():
             path.write_text("rig: {engine: twophoton}\n", encoding="utf-8")
         cfg = profiles.load(profile, path) if profile else load_config(str(path))
-        cfg.update(save_folder=str(tmp_path / "rec"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
+        cfg.update(save_folder=str(tmp_path / "rec"), test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), min_free_disk_gb=0,
                    _path=str(path), _simulate=True, optics_file=str(tmp_path / "optics.yaml"))
         if two_photon:
             from pyris.engine.twophoton.engine import TwoPhotonEngine as Engine

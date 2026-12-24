@@ -6,7 +6,7 @@
 The recording comes first. The loop never waits for the display: it only hands over a reference to the frame. As soon as frames
 wait to be read or written, the display pauses for some seconds and goes on at half the rate; Python's search for unused memory is
 off while a recording runs. Only the display may skip frames. A frame that the digitizer lost is written as a blank one, so that all others stay at
-their time; blank frames are marked in <file>_frames.csv (binfile.LostFrames).
+their time; blank frames are marked in <file>_frames.csv (../lostframes.py).
 
 Commands: ("open",) ("start", job) ("segment", {...}) ("part", {...}) ("grab", {...}) ("line_offset", samples)
 ("display", {...}) ("flicker", (mode, times)) ("stop",) ("quit",)
@@ -23,8 +23,9 @@ from collections import deque
 import numpy as np
 
 from ... import drivers
+from ..lostframes import LostFrames
 from ..workers import Preview, _high_priority, _keep_awake, _program_gone, _queue_bytes
-from .binfile import BinWriter, LostFrames, ini_time, write_ini
+from .binfile import BinWriter, ini_time, write_frames_csv, write_ini
 
 
 class BinPreview(Preview):
@@ -77,7 +78,8 @@ class Writer(threading.Thread):
                 f.close()
             if part is None:
                 return
-            lost.finish([f.path for f in files], n)
+            write_frames_csv([f.path for f in files], lost.numbers, n)
+            lost.delete()
             mean = None if total is None else np.clip(total / np.maximum(count, 1)[:, None, None, None], -32768, 32767).astype(np.int16)
             self.tell("part_done", {"index": part["index"], "written": n, "lost": len(lost.numbers), "mean": mean,
                                     "error": self.error})

@@ -7,7 +7,7 @@
   new has names that begin with pyris.; load_bin only needs piezo.nbrlayers. The settings of the scan are a block of their own
   at the end, pyris.scan.* (`ini.pyris.scan` after readini). readini stops at every line without "=", so there is no
   [section] line, no empty line and no comment; and it drops a name that is also the beginning of another (a and a.b).
-_frames.csv: only beside a recording that lost frames. While it runs they are noted in a temporary file, see LostFrames.
+_frames.csv: only beside a recording that lost frames. While it runs they are noted in a temporary file, see ../lostframes.py.
 """
 
 from __future__ import annotations
@@ -197,50 +197,6 @@ def scan_block(cfg: dict, scan, plan, saved, now: dict, um_per_px) -> dict:
         out.update({"opto_pulses": len(p.on), "opto_power_mw": float(p.power_mw), "opto_wavelength_nm": cfg["laser"]["wavelength_nm"],
                     "opto_only_in_turn_round": p.turn_us is not None})
     return {f"pyris.scan.{k}": v for k, v in out.items()}
-
-
-class LostFrames:
-    """The numbers of the frames that one file of a recording lost, in a temporary file: each is on the disk at once, so
-    they are known even if the process ends. A recording never fails because of this file."""
-
-    def __init__(self, path):
-        self.path, self.numbers, self._f = Path(path), [], None
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self._f = open(self.path, "w", encoding="utf-8", newline="")
-        except OSError:
-            pass
-
-    def add(self, number: int) -> None:
-        self.numbers.append(number)
-        try:
-            if self._f is not None:
-                self._f.write(f"{number}\n")
-                self._f.flush()
-        except OSError:
-            self._f = None
-
-    def finish(self, movies, frames: int) -> None:
-        """Lists them beside the movies, if there are any. If that fails, the temporary file stays."""
-        if self._f is not None:
-            self._f.close()
-        write_frames_csv(movies, self.numbers, frames)
-        remove(self.path)
-
-    @staticmethod
-    def read(path) -> list[int]:
-        try:
-            lines = Path(path).read_text(encoding="utf-8").split("\n")[:-1]  # what follows the last end of line is not complete
-        except OSError:
-            return []
-        return [int(x) for x in lines if x.isdecimal()]
-
-
-def remove(path) -> None:
-    try:
-        Path(path).unlink(missing_ok=True)
-    except OSError:
-        pass  # only a leftover
 
 
 def write_frames_csv(movies, lost: list[int], frames: int) -> None:

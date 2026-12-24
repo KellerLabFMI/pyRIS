@@ -129,7 +129,7 @@ def engine(tmp_path):
     cfg = load_config(REPO_ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml")
     cfg = copy.deepcopy(cfg)
     cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), min_free_disk_gb=0,
-               test_stack_id_folder=str(tmp_path / "ids"))
+               test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"))
     cfg["storage"]["online_compression"] = False
     e = Engine(cfg)
     e.wait_ready()

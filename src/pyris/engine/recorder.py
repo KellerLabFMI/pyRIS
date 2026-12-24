@@ -5,7 +5,9 @@ fixed frame number it opens the next one and goes on, while frames wait in the w
 finishes the old file (flush to disk, frames csv, .wii), so neither the camera nor the next file waits for it.
 
 A part is one file per channel of this camera, under one stack ID:
-  {"index": 0, "outputs": [{"wid", "wii", "frames_csv", "wii_extra"}, ...]}
+  {"index": 0, "outputs": [{"wid", "wii", "frames_csv", "wii_extra"}, ...],
+   "lost_file": the temporary file of lostframes.py}
+The frames csv is written only if frames were lost, or if it has the only record of when the frames were taken.
 The first part comes with the job; the engine sends each next one well before it is needed.
 """
 
@@ -16,6 +18,7 @@ import threading
 import time
 
 from .exposure_log import BLANK
+from .lostframes import LostFrames
 from .widfile import WidWriter, check_counters, write_wii
 
 
@@ -25,6 +28,7 @@ class _Part:
         self.outputs = spec["outputs"]
         self.writers = [WidWriter(o["wid"]) for o in self.outputs]
         self.rows = [[] for _ in self.outputs]
+        self.lost = LostFrames(spec["lost_file"])  # numbers in this file; before a gap in the counter: of the next frame
         self.counters: list[int] = []
         self.last_counter = last_counter  # of the frame before this part: a loss between two files is seen
         self.left = set()  # channels that went on to the next part
@@ -149,8 +153,9 @@ class Recorder:
                     part = self._save(k, frame, row)
                 if row["counter"] != "":
                     before, self._last_counter = self._last_counter, int(row["counter"])
-                    if before is not None:
-                        self._missing += max(0, self._last_counter - before - 1)
+                    if before is not None and self._last_counter > before + 1:
+                        self._missing += self._last_counter - before - 1
+                        part.lost.add(row["frame"] - part.index * self.per_file)
                     part.counters.append(self._last_counter)
                 if k is not None:
                     self.written[k] += 1
@@ -167,7 +172,9 @@ class Recorder:
                 self._finish.put(self._open.pop(index - 1))
         part.writers[k].write(frame)
         part.rows[k].append(row)
-        self._blank += row["status"] == BLANK
+        if row["status"] == BLANK:
+            self._blank += 1
+            part.lost.add(row["frame"] - index * self.per_file)
         return part
 
     # ---------------- finishing thread
@@ -184,7 +191,9 @@ class Recorder:
             for k, o in enumerate(part.outputs):
                 try:
                     part.writers[k].close(wait_for_disk=not self._writer.is_alive())
-                    self._write_rows(o["frames_csv"], part.rows[k], part.index * self.per_file)
+                    # "tick": from a camera that runs at its own rate, the time of each frame on the clock of the board
+                    if result["lost"] or any("tick" in r for r in part.rows[k]):
+                        self._write_rows(o["frames_csv"], part.rows[k], part.index * self.per_file)
                     extra = dict(o.get("wii_extra", {}))
                     extra["Frames_saved"] = part.writers[k].frames
                     extra["Frames_blank"] = result["blank_per_channel"][k]
@@ -195,7 +204,9 @@ class Recorder:
                             f.write(str(part.writers[k].frames))
                 except Exception as e:
                     error = error or str(e) or type(e).__name__
-            if error and not self.error:
+            if error is None:
+                part.lost.delete()
+            elif not self.error:
                 self.error = error
             self.send("part_done", {"index": part.index, **result, "written": sum(result["written_per_channel"]),
                                     "received": len(part.counters), "max_queue": self.max_fill,

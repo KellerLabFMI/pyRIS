@@ -25,6 +25,7 @@ def config(tmp_path, **hardware):
     cfg = load_config(str(tmp_path / "none.yaml"))
     cfg["save_folder"] = str(tmp_path)
     cfg["test_stack_id_folder"] = str(tmp_path / "ids")
+    cfg["lost_frames_folder"] = str(tmp_path / "lost")
     cfg["min_free_disk_gb"] = 0
     cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
     cfg["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0)

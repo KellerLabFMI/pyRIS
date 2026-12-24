@@ -31,7 +31,8 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   reads the newest frame from shared memory and may skip frames. A busy GUI cannot cost frames.
 - The pco driver FIFO (2000 frames, `sensor.fifo_frames`) and the write queue (4 GB per camera, or 15 % of the free memory
   if that is less) absorb short disk stalls. The pco image counter in each frame's time stamp is checked for gaps; the result is in
-  the `.wii`, `_frames.csv` and `_acq.json`, and shown after the recording.
+  the `.wii` and `_acq.json`, and shown after the recording. `_frames.csv` is written only if frames were lost (`engine/lostframes.py`), or for a
+  camera that runs at its own rate, whose frame times are nowhere else.
 - While a recording runs, Python's search for unused objects is off in the camera processes, and online compression
   leaves the disk alone for 10 s whenever more than 4 frames wait.
 - After Stop or at the end, a camera that still writes waiting frames says so four times a second. The engine gives up a

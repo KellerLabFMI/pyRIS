@@ -221,7 +221,7 @@ def four(tmp_path):
     shutil.copytree(rigs.rigs()["rig1-wf-1c-4x"].path.parent, folder,
                     ignore=shutil.ignore_patterns("session.yaml", "settings.yaml", "profiles", "optics.yaml"))
     shared = yaml.safe_load((folder / "rig.yaml").read_text(encoding="utf-8"))
-    shared.update(test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, simulation={"prerendered": True})
+    shared.update(test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), min_free_disk_gb=0, simulation={"prerendered": True})
     shared["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0, duration_s=1.0)
     (folder / "rig.yaml").write_text(yaml.safe_dump(shared), encoding="utf-8")
     for n in "ABCD":
@@ -466,6 +466,8 @@ def test_overview_shows_progress_and_lost_frames(four):
     assert win.f_dropped.text() == "3 frames"
     box = win._lost_box  # a warning that holds up nothing, only from the camera that lost some
     assert box.isVisible() and not box.isModal() and box.text().endswith(": 3 frames were lost") and w.wins["A"]._lost_box is None
+    folder = path.parents[2]
+    assert {p.parent.name for p in folder.rglob("*_frames.csv")} == {"B"} and not list((folder / "lost").iterdir())
     w.wins["A"]._live()
     w._tick()
     assert a.frames.text() == "–" and a.progress.value() == 0 and a.name_label.text() == ""

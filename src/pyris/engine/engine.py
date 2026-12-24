@@ -700,7 +700,8 @@ class Engine:
                                  First_StackID=job["parts"][0]["stack"], First_frame_in_recording=part["first"])
                 outputs.append({"wid": str(names[f"wid{k}"]), "wii": str(names[f"wii{k}"]),
                                 "frames_csv": str(names[f"frames{k}"]), "wii_extra": extra})
-            out[c] = {"index": part["index"], "outputs": outputs}
+            out[c] = {"index": part["index"], "outputs": outputs,
+                      "lost_file": str(resolve_path(self.cfg, self.cfg["lost_frames_folder"]) / f"{names['base']}_camera{c}.txt")}
         return out
 
     def _next_file(self, job) -> None:

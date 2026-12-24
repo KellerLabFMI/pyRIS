@@ -1,6 +1,5 @@
 """Widefield: the ticks above the images choose which channels a recording saves."""
 
-import csv
 import json
 import os
 import time
@@ -9,12 +8,12 @@ import pytest
 
 from pyris.engine.config import load_config
 from pyris.engine.engine import Engine
-from pyris.engine.widfile import WidReader
+from pyris.engine.widfile import WidReader, decode_pco_timestamp
 
 
 def _cfg(tmp_path, mode):
     cfg = load_config(str(tmp_path / "none.yaml"))
-    cfg.update(save_folder=str(tmp_path / "rec"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
+    cfg.update(save_folder=str(tmp_path / "rec"), test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), min_free_disk_gb=0,
                _path=str(tmp_path / "widefield.yaml"), optics_file=str(tmp_path / "optics.yaml"))
     cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
     cfg["acquisition"].update(channel_mode=mode, multiplexed={"camera": 0, "leds": [0, 1]}, roi=[800, 800, 256, 256])
@@ -55,9 +54,9 @@ def test_only_the_ticked_channel_gets_files(tmp_path, mode, off, wired):
         for base in r["files"]:
             meta = json.loads((folder / f"{base}_acq.json").read_text(encoding="utf-8"))
             assert list(meta["files"]) == [names[1 - off]] and meta["channels_not_recorded"] == [names[off]]
-            rows = list(csv.DictReader(open(folder / f"{base}_{names[1 - off]}_frames.csv", newline="")))
-            assert len(rows) == len(WidReader(folder / f"{base}_{names[1 - off]}.wid")) == meta["frames_per_channel"]
-            counters += [int(x["camera_counter"]) for x in rows]
+            movie = WidReader(folder / f"{base}_{names[1 - off]}.wid")
+            assert len(movie) == meta["frames_per_channel"] and not list(folder.glob("*_frames.csv"))  # nothing was lost
+            counters += [decode_pco_timestamp(movie.frame(j))["counter"] for j in range(len(movie))]
         step = 2 if mode == "multiplexed" else 1  # every second frame of a camera with two channels, always the same ones
         assert counters == list(range(counters[0], counters[0] + step * n, step))
         # the camera that was only shown has stopped, and everything is saved again
