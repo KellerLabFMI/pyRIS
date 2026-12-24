@@ -33,10 +33,13 @@ GUI process (PySide6, pyqtgraph)          engine/ has no Qt; usable from scripts
   if that is less) absorb short disk stalls. The pco image counter in each frame's time stamp is checked for gaps; the result is in
   the `.wii` and `_acq.json`, and shown after the recording. `_frames.csv` is written only if frames were lost (`engine/lostframes.py`),
   also for a camera that runs at its own rate: the auxiliary recorder has its exposure output.
-- The save folder gets only `.wid` + `.wii` or `.bin` + `.ini` (and the `.h5` copy, if it is on). Everything else about a recording
-  (`_acq.json`, `_frames.csv`, `_stim.csv`, `_opto.yaml`, calibration, `_rois.json` with its images, snapshots) is in `records_folder`, in subfolders of 1000
-  stack IDs (`engine/files.py`), so it is found from the name of a movie, also if the movie was moved. With a test number the file list in
-  `_acq.json` must name the movie, because these numbers are not unique. Readers look beside the movie first: older recordings have the files there.
+- The save folder gets only `.wid` + `.wii` or `.bin` + `.ini`, and what is chosen in Settings, *Storage*: `_acq.json` with all details
+  (`storage.save_details`, off by default) and the `.h5` copy. **Wherever this document says that something is in `_acq.json`, it is only
+  saved if that is on.** Without it the program still shows mouse (two-photon, from `_rois.json`), frame counts and blank frames; session details, devices, changes during
+  a recording, the frames of each depth and the full result of the frame check are then kept nowhere.
+- Everything else about a recording (`_frames.csv`, `_stim.csv`, `_opto.yaml`, calibration, `_rois.json` with its images, snapshots) is in
+  `records_folder`, in subfolders of 1000 stack IDs (`engine/files.py`), so it is found from the name of a movie, also if the movie was moved.
+  Readers look beside the movie first: older recordings have the files there.
 - While a recording runs, Python's search for unused objects is off in the camera processes, and online compression
   leaves the disk alone for 10 s whenever more than 4 frames wait.
 - After Stop or at the end, a camera that still writes waiting frames says so four times a second. The engine gives up a
@@ -418,7 +421,7 @@ level (INFO, WARN, ERROR) for the Devices log. The mouse ID of the Acquire page 
 `_acq.json` under `session`; it is empty at every start. Experimenter, project, experiment, state and notes (`session_info`) go there
 too when `display.session_details` is on; off (the default), the form and the note field are hidden, what was entered stays in the
 settings but is not saved with recordings, and the experimenter is the name of the open user profile (also in the stack ID files and
-the logs of PSF and laser power). A `_rois.json` whose mouse is missing or not the chosen one is loaded only after a warning; without a
+the logs of PSF and laser power). The mouse ID is in the file of every stack ID too, because `_acq.json` is off by default. A `_rois.json` whose mouse is missing or not the chosen one is loaded only after a warning; without a
 mouse ID it never offers the other recordings of its day, because they could be of another animal. Settings writes changed sections to `settings.yaml` of the setup, merged
 after `rig.yaml` and before `session.yaml` in `load_config`; device sections take effect
 after a restart because devices are opened at start.

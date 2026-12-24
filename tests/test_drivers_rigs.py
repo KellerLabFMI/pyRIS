@@ -151,6 +151,7 @@ def test_every_setup_records_with_simulated_devices(name, tmp_path):
     cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
     cfg["acquisition"].update(roi=[896, 960, 256, 128], exposure_ms=5.0)
     cfg["simulation"]["prerendered"] = True
+    cfg["storage"]["save_details"] = True
     e = Engine(cfg)
     try:
         e.wait_ready()
@@ -161,7 +162,7 @@ def test_every_setup_records_with_simulated_devices(name, tmp_path):
             e.poll()
             time.sleep(0.02)
         assert e.recordings[-1]["status"] == "Done", e.messages
-        meta = yaml.safe_load(next((tmp_path / "records").rglob("*_acq.json")).read_text(encoding="utf-8"))
+        meta = yaml.safe_load(next(tmp_path.glob("*_acq.json")).read_text(encoding="utf-8"))
         assert meta["rig"] == name and "camera" in meta["simulated"]
     finally:
         e.shutdown()

@@ -11,7 +11,7 @@ TWOPHOTON: dict = {
     "test_stack_id_folder": "data/stackid_test",
     "stack_id_first": 350000,
     "current_stack_id_file": "data/current_stackid.json",
-    # Everything about a recording that is not the movie or its .wii / .ini: _acq.json, frame lists, stimulation, ROIs, snapshots (files.py).
+    # Everything about a recording that is not the movie or its .wii / .ini: frame lists, stimulation, ROIs, snapshots (files.py).
     "records_folder": "data/records",
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     # Origin, places, ROIs and reference images of every mouse: see mouse.py. A folder with one folder per user, and in it one per
@@ -222,6 +222,7 @@ TWOPHOTON: dict = {
         "max_file_min": 5.0,
         "disk_mb_per_s": 1000,
         "max_lost_percent": 1.0,
+        "save_details": False,  # an _acq.json with all details beside each recording
     },
     "session_info": {"mouse_id": "", "experimenter": "", "experimenters": [], "project": "", "experiment": "",
                      "state": "awake", "notes": ""},

@@ -17,7 +17,7 @@ def _cfg(tmp_path, mode):
                _path=str(tmp_path / "widefield.yaml"), optics_file=str(tmp_path / "optics.yaml"))
     cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
     cfg["acquisition"].update(channel_mode=mode, multiplexed={"camera": 0, "leds": [0, 1]}, roi=[800, 800, 256, 256])
-    cfg["storage"].update(online_compression=False, max_file_min=1 / 60)  # a new file each second
+    cfg["storage"].update(online_compression=False, save_details=True, max_file_min=1 / 60)  # a new file each second
     return cfg
 
 
@@ -52,12 +52,12 @@ def test_only_the_ticked_channel_gets_files(tmp_path, mode, off, wired):
         assert len(r["files"]) == 3 and not list(folder.glob(f"*{names[off]}*"))
         counters = []
         for base in r["files"]:
-            meta = json.loads((about / f"{base}_acq.json").read_text(encoding="utf-8"))
+            meta = json.loads((folder / f"{base}_acq.json").read_text(encoding="utf-8"))
             assert list(meta["files"]) == [names[1 - off]] and meta["channels_not_recorded"] == [names[off]]
             movie = WidReader(folder / f"{base}_{names[1 - off]}.wid")
             assert len(movie) == meta["frames_per_channel"] and not list(about.glob("*_frames.csv"))  # nothing was lost
             counters += [decode_pco_timestamp(movie.frame(j))["counter"] for j in range(len(movie))]
-        assert {p.suffix for p in folder.iterdir()} == {".wid", ".wii"}  # nothing else at the save path
+        assert {p.suffix for p in folder.iterdir()} == {".wid", ".wii", ".json"}  # nothing else at the save path
         step = 2 if mode == "multiplexed" else 1  # every second frame of a camera with two channels, always the same ones
         assert counters == list(range(counters[0], counters[0] + step * n, step))
         # the camera that was only shown has stopped, and everything is saved again
@@ -122,3 +122,25 @@ def test_an_unticked_channel_in_the_window(tmp_path):
     finally:
         w._may_close = True
         w.close()
+
+
+def test_only_the_movies_and_their_settings_are_saved_unless_the_details_are_wanted(tmp_path):
+    from pyris.engine.files import recordings_today
+    cfg = _cfg(tmp_path, "separate")
+    cfg["storage"].update(save_details=False, max_file_min=5)
+    e = Engine(cfg)
+    try:
+        e.wait_ready()
+        for details in (False, True):
+            e.cfg["storage"]["save_details"] = details
+            e.start_recording(duration_s=0.5)
+            while e.state != "idle":
+                e.poll()
+                time.sleep(0.01)
+            assert {p.suffix for p in (tmp_path / "rec").iterdir()} == {".wid", ".wii"} | ({".json"} if details else set())
+        today = recordings_today(e.cfg)  # one from its movies, one from its _acq.json
+        assert [r["base"] for r in today] == [r["base"] for r in e.recordings] and len(today) == 2
+        for a, b in zip(today, e.recordings):
+            assert {k: a[k] for k in ("frames", "frames_planned", "status")} == {k: b[k] for k in ("frames", "frames_planned", "status")}
+    finally:
+        e.shutdown()

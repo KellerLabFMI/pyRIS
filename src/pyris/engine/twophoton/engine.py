@@ -898,9 +898,10 @@ class TwoPhotonEngine:
             self.links["laser"].do(lambda d: d.set_emission(False), "opto")
 
     # ------------------------------------------------------------------ files
-    def _new_files(self, cfg, channels) -> dict:
+    def _new_files(self, cfg, channels, session=None) -> dict:
         """The next stack ID and its file names, "bin" and "ini" for each of these channels. One whose files exist is passed over: nothing is written over."""
-        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
+        who = self.session if session is None else session  # that of the recording: the mouse ID may be changed while it runs
+        info = {"setup": rig_name(cfg), "experimenter": who.get("experimenter", ""), "mouse": who.get("mouse_id", "")}
         while True:
             if self.test_numbers:
                 folder = resolve_path(cfg, cfg["test_stack_id_folder"])
@@ -913,7 +914,7 @@ class TwoPhotonEngine:
             if not any(any(f.glob(f"{base}_*")) for f in (folder, about)):
                 folder.mkdir(parents=True, exist_ok=True)
                 about.mkdir(parents=True, exist_ok=True)
-                return {"stack": stack, "base": base, "folder": folder, "records": about, "json": about / f"{base}_acq.json",
+                return {"stack": stack, "base": base, "folder": folder, "records": about, "json": folder / f"{base}_acq.json",
                         "bin": [folder / f"{base}_{s}.bin" for s in channels],
                         "ini": [folder / f"{base}_{s}.ini" for s in channels], "rois": about / f"{base}_rois.json",
                         "stim": about / f"{base}_stim.csv", "opto": about / f"{base}_opto.yaml",
@@ -959,7 +960,7 @@ class TwoPhotonEngine:
                 if at > part["first"]:
                     break
             if first.power is not None:
-                extra.update(laser_power_percent=round(first.power, 3), laser_power_mw="see the _acq.json file")
+                extra.update(laser_power_percent=round(first.power, 3), laser_power_mw="differs with depth")
             now = {**now, "detector": {"gain": first.gains or now["detector"].get("gain")}}
             extra.update(z_start_um=job["plan"].depths[0], z_stop_um=job["plan"].depths[-1], z_depths=len(job["plan"].depths))
         block = scan_block(cfg, scan, job["plan"], job["channels"], job["at_start"], self.finder.um_per_px() or cfg["scan"]["um_per_px"])
@@ -999,7 +1000,7 @@ class TwoPhotonEngine:
         def get():
             for attempt in range(20):
                 try:
-                    names = self._new_files(job["cfg"], job["channels"])
+                    names = self._new_files(job["cfg"], job["channels"], job["session"])
                     break
                 except Exception as error:
                     if attempt == 0:
@@ -1069,7 +1070,7 @@ class TwoPhotonEngine:
         meta = {
             "rig": rig_name(cfg), "engine": "twophoton", "devices": dict(cfg.get("_devices") or {}),
             "simulated": [k for k in self.kinds if drivers.is_simulated(cfg, k)],
-            "stack_id": names["stack"], "test_stack_id": self.test_numbers, "base": names["base"], "notes": job["notes"], "session": job["session"],
+            "stack_id": names["stack"], "base": names["base"], "notes": job["notes"], "session": job["session"],
             "profile": cfg.get("_profile", ""),
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(part["started"] or job["started"])),
             "duration_s": round(part["rounds"] / scan.rate_hz, 6), "frames_per_channel": part["rounds"],
@@ -1086,8 +1087,9 @@ class TwoPhotonEngine:
             "stage_locations": self.map.to_dict()["locations"],
             "result": {"channels": {s: {"written": written, "lost": r["lost"]} for s in job["channels"]}, "problems": problems},
         }
-        with open(names["json"], "w", encoding="utf-8") as f:
-            json.dump(meta, f, indent=2, default=str)
+        if cfg["storage"]["save_details"]:
+            with open(names["json"], "w", encoding="utf-8") as f:
+                json.dump(meta, f, indent=2, default=str)
         self._msg(f"Saved {names['base']}" + (": " + "; ".join(problems) if problems else ": all frames saved"),
                   "WARN" if problems else "INFO")
         self.recordings.append({

@@ -1,6 +1,7 @@
 """The mouse ID of the Acquire page, the session details that can be hidden, and ROI files of another mouse."""
 
 import json
+from pathlib import Path
 
 import pytest
 from test_acquire_layout import window  # noqa: F401
@@ -31,6 +32,10 @@ def test_hidden_details_are_kept_but_not_saved(window):  # noqa: F811
     assert s.form.isVisibleTo(s) and not w.note_field.isHidden() and w.note() == "a note"
     assert w.engine.session["mouse_id"] == "M-1" and w.engine.session["experimenter"] == "Zoe"
     assert w.engine.session["project"] == "p" and w.engine.session["notes"] == "old note"
+    assert "_acq.json" in s.current.text()  # it is off: nobody may think that the details are saved
+    w.cfg["storage"]["save_details"] = True
+    s.refresh()
+    assert "M-1" in s.current.text()
     w.cfg["display"]["session_details"] = False
     w._display_settings_changed()
     assert w.engine.session == {"mouse_id": "M-1", "experimenter": "Tester"} and w.cfg["session_info"]["project"] == "p"
@@ -58,6 +63,16 @@ def test_record_without_a_mouse_asks(window, monkeypatch):  # noqa: F811
     window.mouse.id.setText("M-1")
     window._record()
     assert len(asked) == 1 and len(started) == 1
+
+
+def test_every_stack_id_says_which_mouse(window):  # noqa: F811
+    e = window.engine
+    window.mouse.id.setText("M-2")  # already the next one, while the recording of M-1 goes on in a new file
+    chans = [{"suffix": "ch525", "camera": 0}]
+    for session, mouse in ((None, "M-2"), ({"mouse_id": "M-1", "experimenter": "Tester"}, "M-1")):
+        stack = e._new_files(e.cfg, chans, session)[0]
+        [file] = Path(e.cfg["test_stack_id_folder"]).rglob(f"{stack}.json")
+        assert json.loads(file.read_text(encoding="utf-8"))["mouse"] == mouse
 
 
 @pytest.fixture
@@ -131,7 +146,7 @@ def test_playback_asks_too(bar, tmp_path, monkeypatch):
     save_rois(file, [Region("1", "circle", 50, 50, radius=5)], (0, 0, 100, 100), (100, 100), None, {"mouse": "M1"})
     movie = SimpleNamespace(sensor_region=lambda: (0, 0, 100, 100), full_field=lambda: (100, 100), width=100, height=100, suffix="ch525")
     monkeypatch.setattr(p, "_rec", SimpleNamespace(base="S1-T1", movies=[movie], layers=1, layer=0, records=tmp_path,
-                                                   meta={"session": {"mouse_id": "M2"}}))
+                                                   mouse="M2", meta={}))
     monkeypatch.setattr(p, "_regions_changed", lambda *a: None)
     monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a: (str(file), ""))
     monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(out), ""))
@@ -144,7 +159,7 @@ def test_playback_asks_too(bar, tmp_path, monkeypatch):
         p._save_rois()
         assert len(asked) == 2 and load_rois(out)["stage"]["mouse"] == "M2"
         out.unlink()
-        p._rec.meta, answer[0] = {}, False
+        p._rec.mouse, answer[0] = "", False
         p._save_rois()
         assert len(asked) == 3 and not out.exists()
     finally:

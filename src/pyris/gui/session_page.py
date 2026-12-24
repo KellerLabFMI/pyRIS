@@ -137,6 +137,7 @@ class SessionPage(QtWidgets.QWidget):
             w.currentTextChanged.connect(self._dirty)
         self.notes.textChanged.connect(self._dirty)
         self.awake.toggled.connect(self._dirty)
+        self._today: list[dict] = []  # from the files
         self._extra = []  # failed starts, shown with the saved recordings
         self.load()
         self.refresh()
@@ -189,7 +190,9 @@ class SessionPage(QtWidgets.QWidget):
         self.cancel_btn.setEnabled(changed)
         self.reset_btn.setEnabled(any(self._form()[k] for k in ("project", "notes")))
         s = self.engine.session
-        if s.get("mouse_id"):
+        if not self.cfg["storage"].get("save_details"):
+            self.current.set("warning", "Not saved with recordings: the file for it (_acq.json) is off. Switch it on in Settings, Storage.")
+        elif s.get("mouse_id"):
             parts = [s["mouse_id"]] + [s[k] for k in ("experimenter", "project", "experiment") if s.get(k)] + [s.get("state") or "awake"]
             self.current.set("ok", "Recordings are saved with: " + " · ".join(parts)
                              + ("  (unsaved changes)" if changed else ""))
@@ -223,7 +226,9 @@ class SessionPage(QtWidgets.QWidget):
 
     def refresh(self, running: dict | None = None):
         self._dirty()  # it may be another mouse
-        rows = {r["base"]: r for r in recordings_today(self.cfg)}
+        if self.engine.state != "recording":  # while recording no folder is searched
+            self._today = recordings_today(self.cfg)
+        rows = {r["base"]: r for r in self._today}
         for r in self.engine.recordings:
             rows[r["base"]] = r
         items = sorted(rows.values(), key=lambda r: r.get("started", "")) + self._extra

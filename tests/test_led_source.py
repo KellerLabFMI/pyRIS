@@ -130,7 +130,7 @@ def engine(tmp_path):
     cfg = copy.deepcopy(cfg)
     cfg.update(_simulate=True, save_folder=str(tmp_path / "data"), min_free_disk_gb=0,
                test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"))
-    cfg["storage"]["online_compression"] = False
+    cfg["storage"].update(online_compression=False, save_details=True)
     e = Engine(cfg)
     e.wait_ready()
     yield e
@@ -159,7 +159,7 @@ def test_rig1_sets_led_565_and_saves_it_with_the_recording(engine, tmp_path):
     e.wait_idle(60)
     assert s.device["ttl"] and any("was changed by hand" in text for _, _, text in e.log)
     assert reads and set(reads) == {"idle"}  # nothing is asked while it records
-    meta = json.loads(next((tmp_path / "records").rglob("*_acq.json")).read_text(encoding="utf-8"))
+    meta = json.loads(next((tmp_path / "data").rglob("*_acq.json")).read_text(encoding="utf-8"))
     assert meta["led_sources"]["LED 565"]["ttl"] and meta["led_sources"]["LED 565"]["current_a"] == 3.2
 
     def gone():

@@ -93,7 +93,7 @@ def test_closing_in_the_middle_of_a_recording(widefield, tmp_path):
     assert set(states(c).values()) == {DONE}, [(i.name, i.text) for i in c.items]
     assert e.last_result["files"][0] in text(c, "Recording") and "frames saved" in text(c, "Recording")
     assert ended(e) and not any(p.is_alive() for p in e.compressors)
-    assert len(list(tmp_path.rglob("*.h5"))) == 2 and len(list(tmp_path.rglob("*_acq.json"))) == 1
+    assert len(list(tmp_path.rglob("*.h5"))) == 2 and not list(tmp_path.rglob("*_acq.json"))
     assert e.shutdown().items == []  # a second time there is nothing to do
 
 

@@ -15,7 +15,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from ..engine.config import resolve_path
-from ..engine.files import recording_folders, records_folder
+from ..engine.files import recording_folders
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
 from ..engine.twophoton.rois import load_rois, mouse_doubt, moved, save_rois
 from labstyle import SIZE, icon, plot_pen
@@ -273,7 +273,7 @@ class PlaybackPage(QtWidgets.QWidget):
         folders = recording_folders(self.engine.cfg)
         recording = self.engine.state == "recording"
         # while recording only its own finished files are offered, and no folder is searched
-        self._entries = self.engine.finished_files() if recording else find_recordings(folders, records=records_folder(self.engine.cfg))
+        self._entries = self.engine.finished_files() if recording else find_recordings(folders)
         shown = (str(self._rec.folder), self._rec.base) if self._rec else None
         self.table.blockSignals(True)
         self.table.setRowCount(len(self._entries))
@@ -339,8 +339,8 @@ class PlaybackPage(QtWidgets.QWidget):
         if two_photon and rec.n / self._step < 200:  # a short one is shown with more of its frames
             fits = [i for i in range(self.keep.count()) if rec.n / self.keep.itemData(i) >= 200]
             self.keep.setCurrentIndex(max(fits, default=0))
-        own = rec.records / f"{rec.base}_rois.json"
-        if two_photon and not same and not self.regions and own.exists():  # drawn before it was recorded
+        own = rec.own_rois
+        if two_photon and not same and not self.regions and own is not None:  # drawn before it was recorded
             self._load_rois(own)
 
     def _opened(self, rec):
@@ -398,9 +398,8 @@ class PlaybackPage(QtWidgets.QWidget):
             plot.setXRange(0, rec.n / rec.fps, padding=0.01)
         rate = f"{rec.fps:.5g} Hz" if rec.rate_known else "frame rate unknown, times are frame numbers"
         text = f"{rec.base}: {rec.n:,} frames, {rec.n / rec.fps:.1f} s, {rate}, {w} x {h} px"
-        mouse = (rec.meta.get("session") or {}).get("mouse_id")
-        if mouse:
-            text += f", mouse {mouse}"
+        if rec.mouse:
+            text += f", mouse {rec.mouse}"
         if rec.problems:
             self.status.set("error", text + ". Problems in this recording: " + "; ".join(rec.problems))
         else:
@@ -570,10 +569,6 @@ class PlaybackPage(QtWidgets.QWidget):
         QtCore.QTimer.singleShot(0, lambda: self._regions_changed(select=i))
 
     # ---- files with ROIs (two-photon): in pixels of the full field, here in those of the frame
-    def _mouse(self) -> str:
-        """Of the open recording."""
-        return (self._rec.meta.get("session") or {}).get("mouse_id") or ""
-
     def _choose_rois(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load ROIs", str(self._rec.records), "ROIs (*_rois.json)")
         if path:
@@ -592,7 +587,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.problem.emit(f"{Path(path).name}: its field has {found['full'][0]} x {found['full'][1]} pixels, this "
                               f"recording {full[0]} x {full[1]}. The ROIs were not loaded.")
             return
-        doubt = mouse_doubt(Path(path).name, found["stage"].get("mouse", ""), self._mouse()) if ask else ""
+        doubt = mouse_doubt(Path(path).name, found["stage"].get("mouse", ""), self._rec.mouse) if ask else ""
         if doubt and not go_on(self, "Mouse of the ROIs", f"{doubt}\n\nIts ROIs may be of another animal. Load them anyway?", "Load anyway"):
             return
         here = [moved(r, -x0, -y0) for r in found["regions"]]
@@ -606,7 +601,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _save_rois(self):
         rec = self._rec
-        if not self._mouse() and not go_on(self, "No mouse", f"{rec.base} was recorded without a mouse ID, so the file will not say of which "
+        if not self._rec.mouse and not go_on(self, "No mouse", f"{rec.base} was recorded without a mouse ID, so the file will not say of which "
                                            "mouse these ROIs are. Save them anyway?", "Save anyway"):
             return
         name = time.strftime(f"{rec.base}_%Y%m%d_%H%M%S_rois.json")
@@ -622,7 +617,7 @@ class PlaybackPage(QtWidgets.QWidget):
         images = {rec.movies[k].suffix: [f] for k, f in self._frames.items() if f.dtype.kind == "i"}
         try:
             save_rois(path, regions, (x0, y0, *size), m.full_field() or size, images,
-                      {**((rec.meta.get("at_start") or {}).get("stage") or {}), "mouse": self._mouse()}, f"Drawn on {rec.base}, layer {rec.layer + 1}.")
+                      {**((rec.meta.get("at_start") or {}).get("stage") or {}), "mouse": self._rec.mouse}, f"Drawn on {rec.base}, layer {rec.layer + 1}.")
             self.hint.setText(f"Saved as {path.name}.")
         except OSError as error:
             self.problem.emit(f"The ROIs could not be saved: {error}")

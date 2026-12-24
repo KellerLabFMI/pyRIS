@@ -138,7 +138,7 @@ What differs from the widefield window:
   recording (time series, z series, repeated stacks, or a time series at each depth) with its duration or z start and stop, laser power and
   PMT gain; `15 to 25` follows the depth. z start and z stop are buttons: *Go to* the location, move to the depth, press the button. If the stage
   is not at that location, the program says so and asks first. *Record* sends the stage to one after the other, for as many rounds as you like. Each place gets
-  its own stack ID and files, and its `.ini` and `_acq.json` say which location it is and where it lies.
+  its own stack ID and files, and its `.ini` (and `_acq.json`, if it is on) say which location it is and where it lies.
 - **Piezo and lines**: number of piezo layers, amplitude (volts from the first to the last layer) and offset (volts of the first
   layer; with one layer the piezo is off and stands there). Volts outside the limits of the setup are refused. *Line offset* brings the
   two scan directions in line, by hand or with *Measure*, also during live view.
@@ -240,8 +240,9 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   empty. Its camera and LED run as before, so the frame rate stays the same; for more speed choose a single channel under
   Channels. The ticks cannot be changed during a recording, and all are set again when the program starts. Snapshot saves the frames on screen as 16-bit PNG in
   `snapshots` in the folder for the details of recordings.
-- **Mouse ID** on the Acquire page, one for every setup, empty at every start. Saved under `session` in the `_acq.json` of every
-  recording, with the open user profile as experimenter. Recording without a mouse ID asks first.
+- **Mouse ID** on the Acquire page, one for every setup, empty at every start. Saved, with the open user profile as
+  experimenter, under `session` in the `_acq.json` of a recording, if that is switched on in Settings, *Storage*, and always in the file of its
+  stack ID; two-photon recordings have the mouse in their `_rois.json` too. Recording without a mouse ID asks first.
 - **Recordings**: today's recordings with their status. *Settings, Display, Session details and notes* (off by default) adds a form with
   experimenter, project, experiment, awake or anesthetized and notes, and a note for every recording on the Acquire page.
 - **ROI files of another mouse**: loading a `_rois.json` warns when its mouse is not the chosen one or either is missing, and saving
@@ -429,8 +430,9 @@ program should open the file only briefly. If it cannot be written, the recordin
 ## Output files
 
 All files of one recording share the name `S1-T<stackID>`. The save folder of the Acquire page gets only the movies with their settings
-(`.wid` and `.wii`, or `.bin` and `.ini`). Everything else is in the folder for the details of recordings (`records_folder`; Settings, *General*),
-by default `data/records` in the pyRIS folder, in subfolders of 1000 stack IDs: `data/records/350/S1-T350012_acq.json`. Playback finds it from
+(`.wid` and `.wii`, or `.bin` and `.ini`), and what is switched on in Settings, *Storage*: a file with all details (`_acq.json`, off by default) and
+the compressed copy. Everything else is in the folder for the details of recordings (`records_folder`; Settings, *General*),
+by default `data/records` in the pyRIS folder, in subfolders of 1000 stack IDs: `data/records/350/S1-T350012_rois.json`. Playback finds it from
 the name of the movie. Recordings from before keep these files beside the movies and are read as they are. The folder is on this
 computer only: include it in the backup, or enter one on the file server.
 
@@ -441,7 +443,7 @@ Widefield:
 | `_ch525.wid`, `_ch610.wid` | movies, byte-for-byte the existing lab format (`load_wid_data` reads them); pco BCD time stamp in the first 14 pixels (pco cameras only; a Prime 95B has none) |
 | `_ch525.wii`, `_ch610.wii` | settings, existing keys first, then mode, binning, LED, readout, trigger offset, frames saved |
 | `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps = lost frames), arrival time, and whether it is a blank one in the place of a lost frame. A window warns of lost frames after the recording |
-| `_acq.json` | everything: schedule, ROI, board clock, devices, result of the frame checks |
+| `_acq.json` | only if switched on in Settings, *Storage*; beside the movies. Everything: schedule, ROI, board clock, devices, result of the frame checks |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
 | `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and calibration used |
 | `.h5` | lossless compressed copy beside the `.wid`, verified against it. Only if it is switched on in Settings, *Storage*; the Acquire page then says so |
@@ -452,7 +454,7 @@ Two-photon (one pair of `.bin` and `.ini` per channel, the format of the present
 |---|---|
 | `_ch525.bin`, `_ch610.bin` | movies, with the lines of the flyback |
 | `_ch525.ini`, `_ch610.ini` | settings, existing keys as before; those of pyRIS start with `pyris.`: also the stage position, the location if it was one of several, and whether the view was flipped (the pixels in the file never are). At the end a block with all settings of the scan, `pyris.scan.*`: region, rates, layers, gains, laser power, and for a z series its depths with the power and gain at each. In MATLAB: `ini = readini(file); ini.pyris.scan` |
-| `_acq.json` | everything: plan, depths, laser power and gain, stage positions, devices, result of the frame checks |
+| `_acq.json` | only if switched on in Settings, *Storage*; beside the movies. Everything: plan, changes during the recording, depths, laser power and gain, stage positions, devices, result of the frame checks |
 | `_frames.csv` of each movie | only when frames were lost: which ones. A blank frame is in the place of each, so the times stay right. A window warns of it after the recording |
 | `_rois.json`, `_ref_ch525.png`, `_ref_ch610.png` | ROIs, saved locations and stage position; the mean image of each channel (and piezo layer) as 16-bit PNG |
 | `_stim.csv`, `_opto.yaml` | only with opto stimulation: every pulse with its time, frame and line; the plan |

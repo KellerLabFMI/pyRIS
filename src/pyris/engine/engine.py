@@ -663,10 +663,11 @@ class Engine:
     READING_MAX_WAITING = 4  # frames waiting in a camera or for the disk: playback pauses
     READING_HOLD_S = 10.0
 
-    def _new_files(self, cfg, chans) -> tuple[int, dict]:
+    def _new_files(self, cfg, chans, session=None) -> tuple[int, dict]:
         """The next stack ID and the file names for it. A number whose files already exist (test numbers in a
         folder that has some) is passed over: recorded data is never written over."""
-        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
+        who = self.session if session is None else session  # that of the recording: the mouse ID may be changed while it runs
+        info = {"setup": rig_name(cfg), "experimenter": who.get("experimenter", ""), "mouse": who.get("mouse_id", "")}
         while True:
             if self.test_numbers:
                 folder = resolve_path(cfg, cfg["test_stack_id_folder"])
@@ -676,7 +677,8 @@ class Engine:
                 stack = stackid.take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info)
             names = recording_names(cfg, stack, [e["suffix"] for e in chans], [e["camera"] for e in chans])
             movies = [names[f"wid{i}"] for i in range(len(chans))]
-            if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"))) and not names["json"].exists():
+            if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"))) and not names["json"].exists() \
+                    and not any(names["records"].glob(f"{names['base']}_*")):
                 names["folder"].mkdir(parents=True, exist_ok=True)
                 names["records"].mkdir(parents=True, exist_ok=True)
                 return stack, names
@@ -764,7 +766,7 @@ class Engine:
 
             def get():
                 try:
-                    files = self._new_files(job["cfg"], job["all_channels"])
+                    files = self._new_files(job["cfg"], job["all_channels"], job["session"])
                     self._tell_auxiliary(job["cfg"], job["parts"][0]["names"]["base"],
                                          [p["stack"] for p in job["parts"]] + [files[0]])
                     r["files"] = files
@@ -1113,7 +1115,7 @@ class Engine:
         meta = {
             "rig": rig_name(cfg), "devices": dict(cfg.get("_devices") or {}),
             "simulated": [k for k in drivers.kinds(cfg) if drivers.is_simulated(cfg, k) and (k != "laser" or self.has_opto)],
-            "stack_id": part["stack"], "test_stack_id": self.test_numbers, "base": names["base"], "notes": job["notes"],
+            "stack_id": part["stack"], "base": names["base"], "notes": job["notes"],
             "session": dict(job.get("session", self.session)), "profile": cfg.get("_profile", ""),
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
             "duration_s": job["duration_s"] if job["n_files"] == 1 else round(part["frames"] / sched.fps, 6),
@@ -1142,8 +1144,9 @@ class Engine:
             "calibration": self.calibration.summary() if self.calibration else None,
             "result": summary,
         }
-        with open(names["json"], "w", encoding="utf-8") as f:
-            json.dump(meta, f, indent=2, default=str)
+        if cfg["storage"]["save_details"]:
+            with open(names["json"], "w", encoding="utf-8") as f:
+                json.dump(meta, f, indent=2, default=str)
         self._msg(f"Saved {names['base']}" + (": " + "; ".join(problems) if problems else ": all frames saved"),
                   "WARN" if problems else "INFO")
         self.recordings.append({
