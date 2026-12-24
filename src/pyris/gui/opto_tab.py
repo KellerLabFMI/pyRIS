@@ -18,7 +18,7 @@ from PySide6 import QtCore, QtWidgets
 from ..engine import opto as opto_mod
 from .detach import seen
 from .image_panel import TARGET_COLORS, ImagePanel
-from . import theme
+from . import tables, theme
 
 T_COLS = ["name", "shape", "x", "y", "radius", "width", "height", "fill", "spacing_px"]
 E_COLS = ["start_s", "targets", "pulse_ms", "freq_hz", "n_pulses", "power_mw", "repeats", "repeat_interval_s",
@@ -120,8 +120,8 @@ class OptoTab(QtWidgets.QWidget):
         row.addWidget(self.aim_btn)
         row.addWidget(self.test_btn)
         tl.addLayout(row)
-        self.tt = QtWidgets.QTableWidget(0, len(T_COLS))
-        self.tt.setHorizontalHeaderLabels(T_COLS)
+        self.tt = QtWidgets.QTableWidget()
+        tables.set_up(self.tt, T_COLS, ("x", "y", "radius", "width", "height", "spacing_px"))
         self.tt.itemChanged.connect(self._targets_edited)
         self.tt.itemSelectionChanged.connect(self.changed.emit)
         tl.addWidget(self.tt)
@@ -147,8 +147,8 @@ class OptoTab(QtWidgets.QWidget):
         for b in (add, dele, gen, load, save, check):
             row.addWidget(b)
         el.addLayout(row)
-        self.et = QtWidgets.QTableWidget(0, len(E_COLS))
-        self.et.setHorizontalHeaderLabels(E_COLS)
+        self.et = QtWidgets.QTableWidget()
+        tables.set_up(self.et, E_COLS, [k for k in E_COLS if k not in ("targets", "label")], count=True)
         self.et.itemChanged.connect(self._events_edited)
         for table in (self.tt, self.et):  # every heading can be read in full
             table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
@@ -158,7 +158,7 @@ class OptoTab(QtWidgets.QWidget):
         self.result = theme.Status()
         el.addWidget(self.result)
         self.plot = pg.PlotWidget()
-        self.plot.setLabel("bottom", "time from first frame (s)")
+        self.plot.setLabel("bottom", "time from the first frame (s)")
         self.plot.setLabel("left", "target" if targets else "whole field")
         self.plot.setMaximumHeight(170)
         el.addWidget(self.plot)

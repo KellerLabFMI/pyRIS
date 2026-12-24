@@ -56,3 +56,45 @@ def test_auxiliary_recorder(aux_window):  # noqa: F811
     w.until(lambda: w.table.rowCount() == 1)
     when, level, text = w.engine.log[0]
     assert w.log.view.toPlainText().splitlines()[0] == f"{when}  {level:<5}  {text}"
+
+
+def test_every_table_is_set_up_the_same_way(window, twophoton_window, aux_window):  # noqa: F811
+    from PySide6 import QtWidgets
+
+    from pyris.gui.tables import _Cells
+    for w in (window, twophoton_window, aux_window):
+        found = w.findChildren(QtWidgets.QTableWidget)
+        assert found
+        for t in found:
+            assert isinstance(t.itemDelegate(), _Cells) and not t.showGrid(), heads(t)
+            for c, words in enumerate(heads(t)):
+                right = bool(t.horizontalHeaderItem(c).textAlignment() & 2)  # AlignRight
+                assert right == (c in t.itemDelegate().numbers), words
+
+
+def test_channel_words():
+    from pyris.engine.twophoton.settings import channel_words
+    cfg = {"channels": [{"suffix": "ch525"}, {"suffix": "ch610"}], "detectors": [{"name": "PMT 1"}, {"name": "PMT 2"}]}
+    assert channel_words(cfg, "ch610") == "PMT 2 (ch610)"
+    assert channel_words(cfg, "ch700") == "ch700" and channel_words({}, "ch525") == "ch525"
+
+
+def test_measurements_keep_their_window(twophoton_window):  # noqa: F811
+    from pyris.gui.detach import part_name
+    w = twophoton_window
+    w.detach.find()
+    for page in ("Laser power", "PSF"):
+        assert part_name(w.detach.keys[f"{page}, Log 1"]) == "Measurements"
+
+
+def test_delete_all_rois_in_playback(window):  # noqa: F811
+    from pyris.engine.playback import Region
+    page = window.playback
+    page.regions[:] = [Region("R1", "circle", 5, 5, radius=2), Region("R2", "circle", 9, 9, radius=2)]
+    page._regions_changed(1)
+    assert page.names.currentText() == "R2"
+    page.names.setCurrentIndex(0)
+    page.delete_one.trigger()
+    assert [r.name for r in page.regions] == ["R2"]
+    page.delete_btn.menu().actions()[1].trigger()
+    assert page.regions == [] and page.names.count() == 0

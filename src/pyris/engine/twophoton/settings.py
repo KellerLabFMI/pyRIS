@@ -273,6 +273,13 @@ def pmt_name(cfg: dict, k: int) -> str:
     return f"{cfg['detectors'][k]['name']} ({cfg['channels'][k]['suffix']})"
 
 
+def channel_words(cfg: dict, suffix: str) -> str:
+    """The channel of a recording as on the Acquire page: with its PMT, if this setup has one for it."""
+    names = [c["suffix"] for c in cfg.get("channels") or [] if isinstance(c, dict) and "suffix" in c]
+    k = names.index(suffix) if cfg.get("detectors") and suffix in names else None
+    return suffix if k is None or k >= len(cfg["detectors"]) else pmt_name(cfg, k)
+
+
 def check_channels(cfg: dict) -> None:
     """The channel names end the file names: two alike would write into the same file."""
     names = [str(c["suffix"]) for c in cfg["channels"]]
