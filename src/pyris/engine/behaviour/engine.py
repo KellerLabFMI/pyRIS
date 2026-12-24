@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import collections
 import copy
-import datetime
 import json
 import multiprocessing as mp
 import queue
@@ -72,7 +71,7 @@ class _File:
         self.problems: list[str] = []
 
 
-@commands(but=("wait_ready", "leader_state", "tracking_state", "folder", "networks_folder", "latest", "values", "current", "check_region"))
+@commands(but=("wait_ready", "leader_state", "tracking_state", "folder", "networks_folder", "new_network", "latest", "values", "current", "check_region"))
 class BehaviourEngine(StartsUp):
     LOOK_S = 5.0  # try again to read the leader's file
     LATE_S = 1.0  # points of the last image may come so late, or three times what the tracking takes for one image
@@ -94,6 +93,7 @@ class BehaviourEngine(StartsUp):
         self.tracker: dict = {}  # what follows the body parts now: parts, others, name, network, trained_on, pupil_points, clicked, missing
         self.tracking_status = "off"  # off | loading | ready | failed
         self.tracking_error = ""
+        self.still: tuple[str, dict] = ("", {})  # what the network found in a still image: its name, {body part: (x, y, likelihood)}
         self.simulated = drivers.is_simulated(cfg, "trigger_in")
         self._simulated_leader = tempfile.TemporaryDirectory(prefix="pyris-behaviour-") if self.simulated else None
         self.leader_file = Path(self._simulated_leader.name) / "current_stackid.json" if self.simulated else \
@@ -325,6 +325,8 @@ class BehaviourEngine(StartsUp):
                 self._msg(f"Not followed: {', '.join(value['missing'])}. No image in which this was clicked has the size of those from the camera.", "WARN")
         elif what == "off":
             self.tracking_status = "off"
+        elif what == "still":
+            self.still = value
         elif what == "failed":
             self.tracking_status, self.tracking_error = "failed", value
             self._msg(f"Body parts are not followed: {value}", "ERROR")
@@ -508,6 +510,11 @@ class BehaviourEngine(StartsUp):
         self._labelled += 1
         self.set_tracking(clicked=parts, on=self.cfg["tracking"]["on"] or not set(parts) <= set(before))
 
+    def look_in(self, name: str, image: np.ndarray) -> None:
+        """The network that is used looks for its body parts in a still image, between two images of the camera. The answer is in `still`."""
+        if self.tracking_status == "ready" and self.tracker["network"] and image.shape == (self.camera["height"], self.camera["width"]):
+            self._tracking_commands.put(("still", name, image))
+
     # ------------------------------------------------------------------ networks from the computer that trains
     def _shared_folder(self) -> str:
         folder = str(self.cfg["training"]["folder"]).strip()
@@ -537,6 +544,11 @@ class BehaviourEngine(StartsUp):
 
     def networks_folder(self) -> Path:
         return self.labels.folder.parent / "networks"
+
+    def new_network(self) -> dict:
+        """What is known about the newest network of the computer that trains (training.py), or an empty dict if it is used already."""
+        new = self.training.network
+        return new if new and Path(str(self.cfg["tracking"]["model"])).name != self.training.name_here(new) else {}
 
     def fetch_network(self) -> None:
         """The newest network of the computer that trains is copied to this one. When it is there, use_network() can use it."""

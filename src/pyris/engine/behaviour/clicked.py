@@ -25,6 +25,7 @@ STAY = 0.05  # a place at the end of REACH has to be so much more like the look 
 AWAY = 0.1  # the same for one that is half an image away from where it was clicked
 BETTER = 0.08  # likeness, to jump to another place in the image
 NOISE = 1.0  # grey levels: a look or a place with less contrast says nothing
+PROPOSED = 0.25  # likelihood, for a place in a still image that is proposed to the user
 
 
 def binning_for(width: int, height: int) -> int:
@@ -131,3 +132,10 @@ class Clicked:
         if p.likeness >= SEEN or p.place is None:
             u, v = _peak(c[which], j, i)
             p.place = x0 + u + p.off[which][0], y0 + v + p.off[which][1]
+
+
+def propose(labels, file: str, image: np.ndarray) -> dict[str, tuple[float, float]]:
+    """Where the body parts may be in a still image, by how they look in the other images of the folder (labels.py)."""
+    looks = labels.looks(labels.parts(), MOST_LOOKS, without=file)
+    t = Clicked(looks, image.shape[1], image.shape[0])
+    return {p: (x, y) for p, (x, y, sure) in zip(t.parts, t.find(image)[0].tolist()) if sure >= PROPOSED}

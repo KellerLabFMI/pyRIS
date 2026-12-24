@@ -170,9 +170,14 @@ class Training:
             raise ValueError("There is no new network.")
 
         def task():
-            source = Path(about["file"])
-            self.fetched = about, savefile.write_bytes(folder / f"{source.parents[1].name}_{source.name}", source.read_bytes())
+            self.fetched = about, savefile.write_bytes(folder / self.name_here(about), Path(about["file"]).read_bytes())
         self._tasks.put(("Copying the network", task))
+
+    @staticmethod
+    def name_here(about: dict) -> str:
+        """Of the copy of a network: with the name of its set."""
+        file = Path(about["file"])
+        return f"{file.parents[1].name}_{file.name}"
 
     def _work(self) -> None:
         while not self._over:

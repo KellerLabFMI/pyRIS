@@ -6,9 +6,13 @@ is the same in all of them and does not count.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 
 from .small import small
+from .video import read_images
 
 SEEN = 400  # images of a recording that are compared, at equal distances
 SIDE = 48  # pixels of the larger side while they are compared
@@ -45,3 +49,34 @@ def different(images, n: int, without=(), halt=None) -> list[int]:
     chosen = {int(np.flatnonzero(group == g)[away[group == g, g].argmin()]) for g in range(n) if (group == g).any()}
     rest = [k for k in chance.permutation(len(v)).tolist() if k not in chosen]  # instead of groups that were left empty
     return sorted(numbers[k] for k in [*chosen, *rest[:n - len(chosen)]])
+
+
+def from_recording(path, n: int, known=(), halt=None) -> list[tuple[str, np.ndarray]]:
+    """[(name for its file, image)] of n images that differ. known: names that are not wanted again. Of a recording of which only a part of
+    the image was saved, that part is put back to its place, so that the body parts are where the camera sees them."""
+    path = Path(path)
+    images = read_images(path)[1]
+    region, size = _saved_part(path, images.shape[1:])
+    names = [f"{path.stem}_{k:06d}.png" for k in range(len(images))]
+    out = []
+    for k in different(images, n, without={k for k, name in enumerate(names) if name in known}, halt=halt):
+        image = np.asarray(images[k])
+        if region is not None:
+            x, y, w, h = region
+            whole = np.zeros(size, np.uint8)
+            whole[y:y + h, x:x + w] = image
+            image = whole
+        out.append((names[k], np.array(image)))
+    return out
+
+
+def _saved_part(path: Path, shape) -> tuple:
+    """(region, (rows, columns) of the camera image), as the .json beside the images says it. (None, None) if everything was saved."""
+    file = path.with_suffix(".json") if path.suffix.lower() == ".avi" else path.with_name(f"{path.stem}_{path.suffix[1:]}.json")
+    try:
+        about = json.loads(file.read_text(encoding="utf-8"))
+        x, y, w, h = map(int, about["saved"]["region"])
+        columns, rows = map(int, about["camera"]["size"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, None
+    return ((x, y, w, h), (rows, columns)) if (h, w) == tuple(shape) and x + w <= columns and y + h <= rows else (None, None)

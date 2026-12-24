@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 import pytest
-from test_behaviour import film, lines, make, settings, until  # noqa: F401 (make is a fixture)
+from test_behaviour import film, lines, make, until  # noqa: F401 (make is a fixture)
 
 from pyris.engine.behaviour import training
 from pyris.engine.behaviour.choose import different

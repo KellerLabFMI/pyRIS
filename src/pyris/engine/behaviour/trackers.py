@@ -177,6 +177,12 @@ class WithClicked:
             points = np.vstack([points, self.clicked.find(image)[0]])
         return points, others
 
+    def find_still(self, image: np.ndarray) -> dict[str, tuple[float, float, float]]:
+        """What a network finds in an image that is not the next one of the camera. The other trackers go by the image before."""
+        if not isinstance(self.tracker, Network):
+            return {}
+        return {p: tuple(at) for p, at in zip(self.tracker.parts, self.tracker.find(image)[0].tolist()) if p != PUPIL}
+
 
 _CLASSES = {"network": Network, "pupil": PupilAndPad}
 

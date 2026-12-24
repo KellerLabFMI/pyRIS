@@ -18,8 +18,9 @@ from .frames import Frames
 def tracking_worker(images: tuple, results: tuple, new_image, commands, messages) -> None:
     """images, results: (most pixels, name) of the shared memory for the images of the camera, and for those with points.
 
-    commands: ("use", cfg["tracking"], (width, height) of the camera image), ("quit",)
+    commands: ("use", cfg["tracking"], (width, height) of the camera image), ("still", its name, an image of that size), ("quit",)
     messages: ("loading", None), ("ready", {parts, others, name, network, trained_on, pupil_points, clicked, missing}), ("off", None), ("failed", why),
+              ("still", (its name, {body part: (x, y, likelihood)})),
               ("points", (file, index, saved, t, delay in ms, time it took in ms, points, others))"""
     _set_low_priority()
     images, results = Frames(*images), Frames(*results)
@@ -32,6 +33,9 @@ def tracking_worker(images: tuple, results: tuple, new_image, commands, messages
         if command is not None:
             if command[0] == "quit":
                 break
+            if command[0] == "still":
+                messages.put(("still", (command[1], {} if tracker is None else tracker.find_still(command[2]))))
+                continue
             before, settings = settings, command[1]
             least_s = 0.8 / float(settings["max_rate_hz"])  # 0.8: images do not come exactly evenly
             try:
