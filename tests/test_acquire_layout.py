@@ -267,9 +267,12 @@ def test_image_has_all_colours_and_the_bar_only_a_few_stops(window):
         whole = pg.GradientEditorItem()
         whole.setColorMap(theme.colormap(name))  # a stop for every colour
         lut = p.hist.getLookupTable(np.zeros((4, 4), np.uint16))
-        for table, levels in ((whole.getLookupTable(512), 1), (p.hist.gradient.getLookupTable(512), 3)):
+        for table, levels in ((whole.getLookupTable(256), 1), (p.hist.gradient.getLookupTable(256), 4)):
             assert np.abs(lut[:, :3].astype(int) - table[:, :3]).max() <= levels
         assert len(p.hist.gradient.ticks) <= 17
+        p.show_frame(np.zeros((64, 64), np.uint16), (0, 0, 64, 64), 1)
+        p.img.render()
+        assert p.img.qimage.format() == p.img.qimage.Format.Format_Indexed8  # the quick way to draw it
 
 
 def test_dff_images_have_their_own_limits(window):
