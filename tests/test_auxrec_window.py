@@ -11,7 +11,7 @@ from pyris.gui.auxrec.window import PAGES
 
 
 @pytest.fixture
-def window(tmp_path):
+def window(tmp_path, request):
     from PySide6 import QtWidgets
 
     from pyris.gui.auxrec.window import AuxRecWindow
@@ -19,7 +19,7 @@ def window(tmp_path):
     cfg = copy.deepcopy(AUXREC)
     cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0,
                _path=str(tmp_path / "rig.yaml"))
-    cfg["simulation"].update(first_s=1.5, high_s=6.0, period_s=12.0, speed=4.0)
+    cfg["simulation"].update(first_s=getattr(request, "param", 1.5), high_s=6.0, period_s=12.0, speed=4.0)
     w = AuxRecWindow(AuxRecEngine(cfg))
     w.show()
 
@@ -35,6 +35,9 @@ def window(tmp_path):
     w.close()
     w.deleteLater()
     app.processEvents()
+
+
+no_recording = pytest.mark.parametrize("window", [1e5], indirect=True, ids=["no recording"])  # none begins while a test types and clicks
 
 
 def test_it_listens_by_itself_and_says_whether_it_saves(window):
@@ -65,6 +68,7 @@ def test_stop_asks_first_and_a_problem_stays_on_screen(window, monkeypatch):
     w.until(lambda: "before the signal went low" in w.problem_text())
 
 
+@no_recording
 def test_channels_are_kept_for_the_next_start(window, tmp_path):
     from pyris.engine.config import load_config
     (tmp_path / "rig.yaml").write_text("rig: {engine: auxrec}\n")
@@ -157,6 +161,7 @@ def test_only_show_can_be_changed_during_a_recording(window):
     assert not w.engine.recordings[0]["problems"]
 
 
+@no_recording
 def test_a_name_is_chosen_from_the_known_signals_or_typed(window):
     from PySide6 import QtTest
     w, page = window, window.pages.widget(PAGES.index("Channels"))
@@ -188,6 +193,7 @@ def test_a_name_is_chosen_from_the_known_signals_or_typed(window):
     assert w.cfg["own_signals"] == [{"name": "Laser", "values": "", "key": "", "description": "a new one"}]
 
 
+@no_recording
 def test_the_trigger_follows_a_new_name_and_has_to_be_chosen_when_it_is_removed(window):
     page = window.pages.widget(PAGES.index("Channels"))
     _, name, _ = table(page)
@@ -202,6 +208,7 @@ def test_the_trigger_follows_a_new_name_and_has_to_be_chosen_when_it_is_removed(
     assert "Choose the channel" in page.msg.text()
 
 
+@no_recording
 def test_channels_and_names_are_in_the_open_profile(window, tmp_path):
     from pyris.engine import profiles
     (tmp_path / "rig.yaml").write_text("rig: {engine: auxrec}\n")
@@ -249,11 +256,12 @@ def test_the_line_under_the_save_folder_says_if_it_cannot_be_used(window, tmp_pa
     w.until(lambda: w.folder_free.text() == "Enter a save folder.")
 
 
+@no_recording
 def test_a_field_is_opened_with_the_pencil_beside_it(window):
     from PySide6 import QtCore, QtTest, QtWidgets
     w, page = window, window.pages.widget(PAGES.index("Channels"))
     w.until(lambda: w.engine.listening)
-    w.nav.setCurrentRow(1)
+    w.nav.setCurrentRow(PAGES.index("Channels"))
     table = page.table
 
     def press(r, c, on_pencil=True):
@@ -281,6 +289,7 @@ def test_a_field_is_opened_with_the_pencil_beside_it(window):
     assert w.engine.device.cfg["channels"][1]["input"] == "ai12" and w.engine.listening
 
 
+@no_recording
 def test_an_input_that_the_board_does_not_have_is_refused(window):
     w, page = window, window.pages.widget(PAGES.index("Channels"))
     w.until(lambda: w.engine.listening)
@@ -294,6 +303,7 @@ def test_an_input_that_the_board_does_not_have_is_refused(window):
     assert not page.msg.text()
 
 
+@no_recording
 def test_the_row_that_is_being_changed_is_the_one_to_remove(window):
     from PySide6 import QtCore, QtGui, QtWidgets
     page = window.pages.widget(PAGES.index("Channels"))
@@ -303,6 +313,7 @@ def test_the_row_that_is_being_changed_is_the_one_to_remove(window):
     assert page.table.rowCount() == 1 and page._text(0, 2) == "shutter"
 
 
+@no_recording
 def test_the_highest_rate_follows_the_channels_in_the_table(window, tmp_path):
     from pyris.engine.sampling import InputLimits
     w, page = window, window.pages.widget(PAGES.index("Channels"))
@@ -332,6 +343,7 @@ def test_the_highest_rate_follows_the_channels_in_the_table(window, tmp_path):
     assert "too fast" in page.msg.text() and before == [c["name"] for c in w.engine.cfg["channels"]] and w.engine.listening
 
 
+@no_recording
 def test_the_highest_rate_is_beside_the_sampling_rate(window, tmp_path):
     from pyris.engine.sampling import InputLimits
     w = window
