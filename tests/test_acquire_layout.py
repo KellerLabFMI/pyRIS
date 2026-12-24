@@ -151,29 +151,37 @@ def noisy(rng, top):
     return rng.normal(top / 2, top / 8, (256, 256)).clip(0, 65535).astype(np.uint16)
 
 
-def test_auto_contrast_stands_still_for_noise_and_glides_to_another_brightness(window):
+def test_image_follows_auto_contrast_and_the_drawn_limits_only_large_changes(window):
     import numpy as np
     w, rng = window, np.random.default_rng(1)
     p, roi = w.panels[0], (0, 0, 2048, 2048)
-    p.show_frame(noisy(rng, 4000), roi, 8)
+
+    def show(frame):
+        """No more frames after it, as in a paused playback: it still gets there."""
+        p.show_frame(frame, roi, 8)
+        seen = []
+        for _ in range(300):
+            seen.append((p.levels()[1], p.hist.getLevels()[1]))
+            assert tuple(p.img.getLevels()) == p.levels()
+            w.pump(0.02)
+            if not p._settle.isActive():
+                break
+        return np.array(seen).T, np.percentile(frame[::4, ::4], 99.8)
+    p.show_frame(noisy(rng, 10000), roi, 8)
     p.auto.click()
-    first, axis = p.levels(), p.hist.getHistogramRange()
-    for k in range(30):  # activity of a few percent
-        p.show_frame(noisy(rng, 4000 * (1 + 0.04 * np.sin(k))), roi, 8)
-        w.pump(0.02)
-    assert p.levels() == first and p.hist.getHistogramRange() == axis
-    bright = noisy(rng, 20000)
-    p.show_frame(bright, roi, 8)
-    seen = [p.levels()[1]]
-    for _ in range(300):  # no more frames, as in a paused playback: it still gets there
-        w.pump(0.02)
-        seen.append(p.levels()[1])
-        if not p._settle.isActive():
-            break
-    goal = np.percentile(bright[::4, ::4], 99.8)
-    assert abs(seen[-1] - goal) < 0.05 * goal
-    assert np.all(np.diff(seen) >= 0) and np.diff(seen).max() < 0.5 * goal  # no jump
+    drawn, axis = p.hist.getLevels(), p.hist.getHistogramRange()
+    assert drawn == p.levels()
+    (image, _), goal = show(noisy(rng, 14000))  # less than 8 % of the axis
+    assert abs(image[-1] - goal) < 0.05 * goal and p.hist.getLevels() == drawn
+    (image, plot), goal = show(noisy(rng, 30000))
+    assert abs(image[-1] - goal) < 0.05 * goal and abs(plot[-1] - goal) < 0.05 * goal
+    assert np.all(np.diff(image) >= 0) and np.diff(image).max() < 0.5 * goal  # no jump
     assert p.hist.getHistogramRange() == axis
+    p.zoom_btn.click()  # 8 % of the shorter axis is less
+    drawn = p.hist.getLevels()
+    assert drawn == p.levels()
+    show(noisy(rng, 35000))
+    assert p.hist.getLevels()[1] > drawn[1] + 1000
 
 
 def test_dragging_a_limit_switches_auto_contrast_off_while_frames_come(window):
@@ -184,24 +192,27 @@ def test_dragging_a_limit_switches_auto_contrast_off_while_frames_come(window):
     p.show_frame(noisy(rng, 40000), roi, 8)
     p.auto.click()
     w.pump()
+    drawn = p.hist.getLevels()
     assert p.hist.region.brush.style() == QtCore.Qt.BrushStyle.NoBrush
     port, left = p.hist_view.viewport(), QtCore.Qt.MouseButton.LeftButton
-    lo, hi = p.levels()
 
     def at(counts):
         return p.hist_view.mapFromScene(p.hist.vb.mapViewToScene(QtCore.QPointF(counts, 0.5)))
-    start, end = at(hi), at(50000)
+    start, end = at(drawn[1]), at(50000)
     QtTest.QTest.mouseMove(port, start)
     QtTest.QTest.mousePress(port, left, pos=start)
     for k in range(1, 11):
         QtTest.QTest.mouseMove(port, start + (end - start) * k / 10)
+        if p.auto.isChecked():
+            lower = p.levels()[0]  # of the image when the drag began
         p.show_frame(noisy(rng, 10000), roi, 8)
         w.pump(0.03)
     QtTest.QTest.mouseRelease(port, left, pos=end)
     for _ in range(5):
         p.show_frame(noisy(rng, 10000), roi, 8)
         w.pump(0.03)
-    assert not p.auto.isChecked() and p.levels()[0] == lo and abs(p.levels()[1] - 50000) < 1500
+    assert not p.auto.isChecked() and abs(p.levels()[1] - 50000) < 1500
+    assert abs(p.levels()[0] - lower) < 1500 and p.hist.getLevels() == p.levels() == tuple(p.img.getLevels())
 
 
 def test_gamma_handle_bends_the_curve_and_the_colours_follow(window):

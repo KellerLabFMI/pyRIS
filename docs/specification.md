@@ -467,9 +467,9 @@ after a restart because devices are opened at start.
   right of the image (`ImagePanel(vertical_lut=True)`), so that the low tiles keep their height for the image.
   The histogram shows all possible values (counts 0 to 65,535, two-photon -4,000 to 32,767, ΔF/F 0 to 3), or with the zoom
   button the part around the limits. Its bins are fixed, so that the curve does not jump from frame to frame.
-- "Auto contrast": 0.5 and 99.8 percentile of the image, averaged over about 0.5 s. The limits stay until they are off by more than
-  10 % of the distance from black to white, then they glide there (`_Follower` in `gui/image_panel.py`). They do not move while the
-  mouse is on one of them; dragging one switches Auto contrast off. "Full range" goes back.
+- "Auto contrast": 0.5 and 99.8 percentile of the image, averaged over about 0.5 s; the image always has these limits. Those drawn in the
+  histogram stay until they are off by more than 8 % of its present axis, then they glide there (`_Follower` in `gui/image_panel.py`).
+  They do not move while the mouse is on one of them; dragging one switches Auto contrast off. "Full range" goes back.
 - Playback opens with the ΔF/F traces; "Traces" also offers the mean, or both.
 - ΔF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.

@@ -221,34 +221,33 @@ class _Scale:
 
 
 class _Follower:
-    """The limits of Auto contrast. They stand still while the image changes little, and glide to their new place when it
-    changes more: limits taken from each frame alone would move all the time with noise and activity."""
+    """Auto contrast. The image follows the limits of its frames (aim), averaged a little against flicker. The limits drawn in the
+    histogram (drawn) stand still until they are off by more than a share of its axis, then they glide there."""
 
     SMOOTH_S = 0.5  # the limits of single frames are averaged over about this time
     GLIDE_S = 0.35
-    HOLD = 0.1  # share of the distance from black to white that they may be off before they move
+    HOLD = 0.08  # share of the axis of the histogram
 
     def __init__(self):
         self.reset()
 
     def reset(self):
         """The next limits are taken as they are."""
-        self.shown = self.aim = self.target = None
+        self.drawn = self.aim = self.target = None
         self.moving = False
 
     def start(self, lo, hi):
-        self.shown = self.aim = self.target = np.array((lo, hi), dtype=float)
+        self.drawn = self.aim = self.target = np.array((lo, hi), dtype=float)
         self.moving = False
 
-    def step(self, dt: float) -> bool:
-        """Go on by dt seconds. False once nothing would change any more."""
+    def step(self, dt: float, axis: float, hold: bool = False) -> bool:
+        """Go on by dt seconds. axis: length of the axis of the histogram; hold: the drawn limits must not move now.
+        False once nothing would change any more."""
         self.aim = self.aim + (self.target - self.aim) * (1 - np.exp(-dt / self.SMOOTH_S))
-        width = min(np.ptp(self.aim), np.ptp(self.shown))
-        off = np.abs(self.aim - self.shown).max()
-        self.moving = off > (0.01 if self.moving else self.HOLD) * width
-        if self.moving:
-            self.shown = self.shown + (self.aim - self.shown) * (1 - np.exp(-dt / self.GLIDE_S))
-        return bool(self.moving or np.abs(self.target - self.aim).max() > 0.01 * width)
+        self.moving = np.abs(self.aim - self.drawn).max() > (0.002 if self.moving else self.HOLD) * axis
+        if self.moving and not hold:
+            self.drawn = self.drawn + (self.aim - self.drawn) * (1 - np.exp(-dt / self.GLIDE_S))
+        return bool(self.moving or np.abs(self.target - self.aim).max() > 0.01 * np.ptp(self.aim))
 
 
 class _LutItem(pg.HistogramLUTItem):
@@ -438,7 +437,7 @@ class ImagePanel(QtWidgets.QWidget):
     Contrast (histogram, colour and buttons in a strip under the image, or with vertical_lut=True in a column to its
     right, which leaves a low and wide panel more height for the image): black to white is 0 to the sensor maximum. The histogram always
     shows all possible values, or with the zoom button the part around the limits.
-    "Auto contrast" follows the image calmly (_Follower); dragging a handle of the histogram switches it off and sets the
+    With "Auto contrast" the image follows its own brightness, the limits in the histogram only larger changes (_Follower); dragging a handle of the histogram switches it off and sets the
     contrast by hand. "Full range" goes back. The curve over the histogram
     shows how brightness follows the values; its handle sets the gamma (black and white stay where they are).
     A float image is ΔF/F (baseline 1); it has limits of its own, and those of the counts come back after it.
@@ -792,7 +791,7 @@ class ImagePanel(QtWidgets.QWidget):
         """Auto contrast: where the limits should go for this frame."""
         lo, hi = np.percentile(frame[::4, ::4], (0.5, 99.8))
         lo, hi = float(lo), float(max(hi, lo + self._scale.gap))
-        if self._follower.shown is None:
+        if self._follower.aim is None:
             self._follower.start(lo, hi)
             self._set_levels(lo, hi)
         else:
@@ -804,12 +803,10 @@ class ImagePanel(QtWidgets.QWidget):
         dt, self._stepped = min(now - self._stepped, 0.1), now
         busy = self.hist.blend(dt)
         f = self._follower
-        if any(line.mouseHovering for line in self.hist.region.lines):
-            busy = True  # a limit does not move away from under the mouse
-        elif self.auto.isChecked() and f.shown is not None:
-            busy |= f.step(dt)
-            if tuple(f.shown) != self._levels:
-                self._set_levels(*map(float, f.shown))
+        if self.auto.isChecked() and f.aim is not None:
+            # a limit does not move away from under the mouse
+            busy |= f.step(dt, self._axis[1] - self._axis[0], hold=any(line.mouseHovering for line in self.hist.region.lines))
+            self._set_levels(*map(float, f.aim), drawn=tuple(map(float, f.drawn)))
             if self.zoom_btn.isChecked():
                 self._aim_axis(*f.aim)
         if self._axis != self._axis_aim and not self._dragged:
@@ -840,16 +837,19 @@ class ImagePanel(QtWidgets.QWidget):
         self.set_gamma(other.curve.gamma)
         self._set_levels(*other.levels())
         self._follower.reset()
-        if other._follower.shown is not None:  # goes on from there
+        if other._follower.aim is not None:  # goes on from there
             self._follower.start(*other.levels())
         self._place_axis()
         self.draw_thumb()
 
-    def _set_levels(self, lo, hi):
+    def _set_levels(self, lo, hi, drawn=None):
+        """drawn: the limits in the histogram, if they are not those of the image."""
         self._levels = (lo, hi)
-        self.curve.set(levels=(lo, hi))
-        self.hist.setLevels(lo, hi)
-        self.img.setLevels((lo, hi))
+        drawn = drawn or (lo, hi)
+        if self.curve.levels != drawn or self.hist.getLevels() != drawn:
+            self.curve.set(levels=drawn)
+            self.hist.setLevels(*drawn)
+        self.img.setLevels((lo, hi))  # after the histogram, which gives the image its own limits
 
     def _around(self, lo, hi) -> tuple[float, float]:
         margin = 0.25 * max(hi - lo, self._scale.gap)
@@ -858,6 +858,9 @@ class ImagePanel(QtWidgets.QWidget):
 
     def _place_axis(self):
         """All values, or the part around the limits, at once."""
+        if self._follower.aim is not None:
+            self._follower.start(*self._levels)
+            self._set_levels(*self._levels)
         self._axis_aim = self._around(*self._levels) if self.zoom_btn.isChecked() else self._scale.bounds
         self._show_axis(*self._axis_aim)
 
@@ -875,10 +878,17 @@ class ImagePanel(QtWidgets.QWidget):
         r = self.hist.region
         if r.moving or any(line.moving for line in r.lines):  # the user, not a new image
             self._dragged = True
-            self.auto.setChecked(False)
-            self._follower.reset()
+            if self.auto.isChecked():
+                self.auto.setChecked(False)
+                self._follower.reset()
+                if not r.moving:  # the other limit was drawn only about where that of the image is
+                    k = int(r.lines[0].moving)
+                    r.blockSignals(True)
+                    r.lines[k].setValue(self._levels[k])
+                    r.blockSignals(False)
             self._levels = tuple(float(v) for v in r.getRegion())
             self.curve.set(levels=self._levels)
+            self.img.setLevels(self._levels)
 
     def _region_finished(self):
         if self._dragged and not any(line.moving for line in self.hist.region.lines):

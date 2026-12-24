@@ -267,8 +267,8 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   (530 MB/s) and both alternating modes are well below the limit. Settings, Storage, "Speed of one drive".
 - **Contrast**: drag the two edges on the histogram for black and white, and the handle on the curve between them for the
   gamma (up brightens dark parts, double click for a straight curve). The histogram always shows all possible values; the
-  magnifier beside "Full range" zooms it to the limits, which also makes room for the handle if they are close together. "Auto contrast" follows the image: the limits stand still while the
-  brightness changes little and glide when it changes more. Dragging a limit switches it off. Display only.
+  magnifier beside "Full range" zooms it to the limits, which also makes room for the handle if they are close together. With "Auto contrast" the image follows its
+  brightness all the time; the limits drawn in the histogram move only when they are off by more than 8 % of its axis. Dragging a limit switches it off. Display only.
 - **ΔF/F images**: Playback, Images, "ΔF/F" shows every pixel divided by its median over the recording (baseline 1).
 - Settings, Display: show playback when a recording has ended (off by default).
 - Stop during a recording asks "Stop recording?" first (Keep recording, or Stop recording).
