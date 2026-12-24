@@ -173,8 +173,8 @@ class Iris(QtWidgets.QWidget):
 def play(closing: bool = False, load=None, prepare=lambda: None) -> None:
     """Show the film and return when it is over.
 
-    load() is called as soon as the logo is there, and gives a function: the logo stays open until that gives True. Then prepare() is called, which may take a moment: the logo stands still. If the
-    film was ended by a click, both are still waited for."""
+    load() is called as soon as the logo is there, and gives a function: the logo stays open until that gives True. Then prepare() is
+    called, which may take a moment: the logo stands still. If the film was ended by a click, both are still waited for."""
     iris, loop = Iris(closing), QtCore.QEventLoop()
     iris.waiting = load is not None
     iris.play()
