@@ -16,7 +16,7 @@
 | rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig4-2p/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](../rigs/rig8-wf-2c/TODO.md) |
 | rig4-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs to be checked | [list](../rigs/rig4-aux/TODO.md) |
-| rig1-wf-2cx | auxiliary inputs beside rig1-wf-2c, NI board, on a computer of its own | auxiliary recorder | simulated only, inputs not known yet | [list](../rigs/rig1-wf-2cx/TODO.md) |
+| rig1-wf-2cx | auxiliary inputs beside rig1-wf-2c, NI board, on a computer of its own | auxiliary recorder | simulated only | [list](../rigs/rig1-wf-2cx/TODO.md) |
 | rig4-vrcontrol | sensor at the ball and analog outputs beside rig4-2p, on the computer of rig4-aux | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-vrcontrol/TODO.md) |
 | rig4-ephys | patch clamp beside rig4-2p, NI board of its own | ePhys | simulated only, board not known yet, amplifier to be confirmed | [list](../rigs/rig4-ephys/TODO.md) |
 | rig2-eeg | EEG beside rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-eeg/TODO.md) |
