@@ -18,7 +18,8 @@ from ...engine.config import resolve_path
 from ...engine.files import SPACE, FolderWatch
 from ...engine.twophoton.devices import locked
 from ...engine.twophoton.settings import check_channels, pmt_name
-from .. import theme
+from .. import computers, theme
+from ..auxrec.page import AuxRecPage
 from ..base_window import BaseWindow
 from ..detach import mark, seen
 from ..image_panel import ImagePanel, RoiThumbnail, view_flip
@@ -41,8 +42,8 @@ from .settings import sections
 from .stage_panel import StagePanel
 from .tour_panel import TourPanel
 
-PAGES = ("Acquire", "ePhys", "Stim", "Playback", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
-PAGE_ICONS = ("camera", "ephys", "lightning", "play", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Stim", "Playback", "Optics", "Laser power", "PSF", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "play", "prism", "power-meter", "psf", "clipboard", "plug", "gear")
 
 
 class ScanPanel(ImagePanel):
@@ -250,9 +251,10 @@ class TwoPhotonWindow(BaseWindow):
         self.devices = DevicesPage(engine)
         self.calibration = CalibrationPart(engine)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed, on_storage=self._storage_settings_changed,
-                                     sections=sections(self.cfg), check=check_channels, before_save=self._stage_control,
-                                     parts={"Stage": self.calibration})
-        for w in (self.ephys, self.stim, self.playback, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
+                                     sections=[*sections(self.cfg), computers.SECTION], check=check_channels, before_save=self._stage_control,
+                                     parts={"Stage": self.calibration, "Computers": computers.ComputersPart(self.cfg, self.HERE)})
+        self.auxrec = AuxRecPage(self)
+        for w in (self.ephys, self.auxrec, self.stim, self.playback, self.optics, self.sample_power, self.psf, self.session, self.devices, self.settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())

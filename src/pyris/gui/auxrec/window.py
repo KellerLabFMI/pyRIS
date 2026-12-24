@@ -8,23 +8,25 @@ from __future__ import annotations
 import time
 
 import pyqtgraph as pg
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon, plot_pen, set_kind
 
 from ...engine.files import SPACE, FolderWatch
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN, check
-from .. import theme
+from .. import computers, theme
 from ..base_window import BaseWindow
 from ..detach import seen
 from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
+from ..stim_page import StimPage
 from .channels_page import ChannelsPage
 
-PAGES = ("Record", "ePhys", "Stim", "Channels", "Log", "Settings")
-PAGE_ICONS = ("time-series", "ephys", "lightning", "channels", "log", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Stim", "Channels", "Log", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "channels", "log", "gear")
+OF_PROGRAM = ("Acquire", "ePhys")  # not there when the window is itself a page of an imaging program
 
 
 def sections(cfg: dict) -> list[tuple]:
@@ -61,10 +63,16 @@ def sections(cfg: dict) -> list[tuple]:
 class AuxRecWindow(BaseWindow):
     HERE = "aux"
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
+    FIRST_PAGE = "Record"
     DRAWN_S = 0.1
 
-    def __init__(self, engine):
-        super().__init__(engine)
+    host_state = None  # in the top bar of the window that this one is a page of
+
+    def __init__(self, engine, host=None):
+        """host: the window with the page Auxiliary recorder (page.py) that shows this one."""
+        if host is not None:
+            self.PAGES, self.PAGE_ICONS = zip(*((p, i) for p, i in zip(PAGES, PAGE_ICONS) if p not in OF_PROGRAM))
+        super().__init__(engine, host)
         self.resize(1400, 900)
         self._auto = True  # listen as soon as the board is connected
         self._drawn = 0.0
@@ -83,13 +91,37 @@ class AuxRecWindow(BaseWindow):
         row.addWidget(side)
         row.addWidget(self._build_signals(), 1)
         self.log = LogPanel(engine)
-        self.stim = self.ephys.stim_page()
+        self.stim = self.ephys.stim_page() if host is None else StimPage(engine)
         self.stim.parts_made.connect(self.detach.restore)
-        for w in (page, self.ephys, self.stim, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+        settings = SettingsPage(engine, sections=[*sections(self.cfg), *([computers.SECTION] if host is None else [])], check=check,
+                                parts={"Computers": computers.ComputersPart(self.cfg, self.HERE)} if host is None else None)
+        before = (QtWidgets.QWidget(), self.ephys) if host is None else ()  # images: never on this computer, so the page is empty and locked
+        for w in (*before, page, self.stim, ChannelsPage(engine), self.log, settings):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
         self._start()
+
+    def as_page(self) -> None:
+        """Into the page Auxiliary recorder of another window, which has the top bar and the list of pages."""
+        from .page import tabs_of
+        self.setWindowFlags(QtCore.Qt.WindowType.Widget)
+        self.resources.hide()
+        self.header.hide()
+        self.page_list.hide()
+        self.body.setContentsMargins(0, 0, 0, SIZE["gap"])
+        self.body.insertWidget(self.body.indexOf(self.toolbar), tabs_of(self))
+
+    def _show_state(self, kind: str, words: str) -> None:
+        super()._show_state(kind, words)
+        if self.host_state is not None:
+            self.host_state.set_status(kind, f"Aux: {words[0].lower()}{words[1:]}")
+
+    def _problem(self, message):
+        """Also where the user is, if that is another page of the window around this one."""
+        super()._problem(message)
+        if self.host is not None and not seen(self.record_page):
+            self.host._problem(f"Auxiliary recorder: {message}")
 
     # ------------------------------------------------------------------ parts of the window
     def _build_toolbar(self):

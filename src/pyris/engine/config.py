@@ -33,6 +33,7 @@ DEFAULTS: dict = {
     "records_folder": "data/records",
     # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
     "ephys": {},
+    "auxrec": {},  # the same for the setup of the auxiliary recorder: {rig4-aux: aux}. See streams.py
     "ephys_folders": "",  # where the recordings of the ePhys program are, for Playback; several with ; between them
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost (engine/lostframes.py)
     "file_prefix": "S1-T",

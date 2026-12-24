@@ -239,6 +239,9 @@ def test_every_page_goes_into_its_own_window_from_the_list(start, two_photon):
 
     from pyris.gui.page_list import page_title
     w = start(two_photon=two_photon)
+    w.elsewhere.clear()  # as if the devices of all pages were on this computer
+    for page in w.PAGES:
+        w.page_list.lock(page, "")
     names = [n for i, n in enumerate(w.PAGES) if not w.nav.item(i).isHidden()]
     pages = {n: w.pages.widget(w.PAGES.index(n)) for n in names}
     for name in names:

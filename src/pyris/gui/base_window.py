@@ -20,6 +20,8 @@ from ..engine.config import rig_name
 from ..engine.files import recording_folders, records_folder, stack_id_of
 from ..engine.pace import Pace
 from ..engine.shutdown import Checklist
+from ..engine.streams import STREAMS, device_words, lock_reasons, this_computer
+from ..engine.stim.control import PLACES
 from .detach import Detacher
 from .devices_page import StopDialog
 from .page_list import PageList
@@ -73,6 +75,7 @@ class BaseWindow(QtWidgets.QMainWindow):
     HERE = ""  # imaging | aux: the program of that computer, which has the page ePhys (ephys/page.py)
     PAGES: tuple = ()
     PAGE_ICONS: tuple = ()
+    FIRST_PAGE = ""  # that is open at the start, if it is not the first of PAGES
     LIVE_TIP = LOST_TEXT = ""  # LOST_TEXT: in the warning about lost frames
 
     closed = QtCore.Signal()  # the engine has ended
@@ -132,9 +135,14 @@ class BaseWindow(QtWidgets.QMainWindow):
         self.outer.addWidget(body, 1)
         self._flash_timer = QtCore.QTimer(self, singleShot=True)  # goes with the window when a profile is changed
         self._flash_timer.timeout.connect(self.state_label.clear)
-        if self.HERE:
+        self.elsewhere: dict[str, str] = {}  # page: why its device is not on this computer (streams.py)
+        self._answered = set()  # pages whose device has answered since the start: they stay open, also if it fails later
+        self._open_anyway = set()  # pages that the user wants to open without the device
+        self._locks_t = 0.0
+        if self.HERE and host is None:
             from .ephys.page import EphysPage
             self.ephys = EphysPage(self)
+            self.elsewhere = lock_reasons(self.cfg, self.HERE)
 
     @property
     def windows(self) -> list["BaseWindow"]:
@@ -150,12 +158,18 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._params()
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
+        self._lock_pages()
+        if self.FIRST_PAGE:
+            self.show_page(self.FIRST_PAGE)
         if self.host is None:  # otherwise its parts are those of the window around it
             self.detach.place_main()
             QtCore.QTimer.singleShot(0, self.detach, self.detach.restore)  # once this window is on the screen
 
     def _timed_tick(self):
         self.pace.tick(self._tick)
+        if time.monotonic() - self._locks_t > 0.5:
+            self._locks_t = time.monotonic()
+            self._lock_pages()
 
     def _how_it_goes(self) -> tuple[str, int, str]:
         """For the log file: what the window does, frames that wait to be written, rate and dropped frames as in the footer."""
@@ -164,6 +178,54 @@ class BaseWindow(QtWidgets.QMainWindow):
             return state, 0, ""
         waiting = self.f_queue.text().split()[0].replace(",", "")
         return state, int(waiting) if waiting.isdigit() else 0, f"rate {self.f_rate.text()}, dropped {self.f_dropped.text()}"
+
+    # ------------------------------------------------------------------ pages without their device
+    def _engines(self, page: str) -> list:
+        """That take the data of this page."""
+        s = next(s for s in STREAMS.values() if s.page == page)
+        return [w.engine for w in self.windows if w.cfg.get("rig", {}).get("engine", "widefield") in s.engines]
+
+    def _not_found(self, page: str) -> str:
+        """The page has its device on this computer: does it answer?"""
+        engines = self._engines(page)
+        if page in self._answered or page in self._open_anyway or not engines:
+            return ""
+        why = [(e, e.not_found) for e in engines]
+        if not all(text for _, text in why):
+            if not any(e.state == "starting" for e in engines):
+                self._answered.add(page)
+            return ""
+        device = " and ".join(device_words(e.cfg) for e in engines)
+        return f"Expects {device}, which does not answer. You are on {PLACES[self.HERE]} {this_computer().upper()}. {why[0][1].strip().rstrip('.')}. " \
+               "Right click: look for it again"
+
+    def _lock_pages(self) -> None:
+        """A page whose device is not on this computer, or does not answer, cannot be opened. The mouse finds the reason on it."""
+        for page, why in self.elsewhere.items():
+            self.page_list.lock(page, why or self._not_found(page))
+        if self.page_list.page_of(self.nav.currentItem()) in self.page_list.locked:
+            free = [p for p in (self.FIRST_PAGE, "Devices", *self.PAGES) if p in self.PAGES and p not in self.page_list.locked]
+            self.show_page(free[0])
+
+    def add_to_locked(self, menu, page: str) -> None:
+        """What a right click on a locked page offers."""
+        if self.elsewhere.get(page):
+            menu.addAction("Its device is on another computer").setEnabled(False)
+            return
+        menu.addAction("Look for the device again", lambda: self._look_again(page))
+        menu.addAction("Open without the device", lambda: self._open_without(page))
+
+    def _look_again(self, page: str) -> None:
+        for engine in self._engines(page):
+            try:
+                (engine.connect_devices if hasattr(engine, "connect_devices") else engine.connect)()
+            except RuntimeError as error:
+                self._problem(error)
+
+    def _open_without(self, page: str) -> None:
+        self._open_anyway.add(page)
+        self._lock_pages()
+        self.show_page(page)
 
     def show_page(self, page: str) -> None:
         self.page_list.show_page(page)

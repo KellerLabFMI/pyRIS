@@ -43,6 +43,7 @@ class Rig:
     engine: str
     computers: tuple
     ready: bool  # False: its wiring is not entered yet, so it only runs with simulated devices
+    auxrec: tuple = ()  # the auxiliary recorders that belong to it, (setup, imaging | aux): engine/streams.py
     missing: str = ""  # its private settings are not on this computer: what to do about it. Then no hardware either
 
     @property
@@ -56,12 +57,14 @@ class Rig:
 
 
 def read(path: Path) -> Rig:
-    data = _merge(read_yaml(path), read_yaml(private_file(path))).get("rig") or {}
+    whole = _merge(read_yaml(path), read_yaml(private_file(path)))
+    data = whole.get("rig") or {}
     engine = data.get("engine", "widefield")
     if engine not in ENGINES:
         raise ValueError(f"{path}: there is no engine {engine!r}.")
     return Rig(id=path.parent.name, path=path, title=data.get("title", ""), engine=engine,
                computers=tuple(str(c).lower() for c in data.get("computers") or ()), ready=bool(data.get("ready")),
+               auxrec=tuple((whole.get("auxrec") or {}).items()),
                missing=private_missing(path))
 
 

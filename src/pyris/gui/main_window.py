@@ -21,6 +21,8 @@ from ..engine.config import resolve_path
 from ..engine.files import drive_use, recording_folders
 from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
+from . import computers
+from .auxrec.page import AuxRecPage
 from .base_window import BaseWindow
 from .detach import mark, seen
 from .devices_page import DevicesPage, StopDialog  # noqa: F401
@@ -29,7 +31,7 @@ from .image_panel import ImagePanel, RoiThumbnail
 from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
-from .settings_page import SettingsPage
+from .settings_page import SettingsPage, default_sections
 from .stim_trace import StimStrip, StimSwitch
 from labstyle import SIZE, plot_pen
 
@@ -41,8 +43,8 @@ MODE_LABELS = {"simultaneous": "Simultaneous",
                "minimal_crosstalk": "Minimal crosstalk (alternating + guard)",
                "sequential": "Sequential (LED from before the first row to after the last)"}
 LED_COLORS = theme.SET2
-PAGE_ICONS = ("camera", "ephys", "lightning", "play", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "ePhys", "Stim", "Playback", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGE_ICONS = ("camera", "ephys", "time-series", "lightning", "play", "crosshair", "prism", "clipboard", "plug", "gear")
+PAGES = ("Acquire", "ePhys", "Record", "Stim", "Playback", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -174,7 +176,8 @@ class MainWindow(BaseWindow):
         self.opto = self.calib = None  # only if this computer controls laser and galvos
         self.stim = self.ephys.stim_page({"opto": self._opto_view()})
         self.stim.parts_made.connect(self.detach.restore)
-        for w in (self.ephys, self.stim, self.playback):
+        self.auxrec = AuxRecPage(self)
+        for w in (self.ephys, self.auxrec, self.stim, self.playback):
             self.pages.addWidget(w)
         if self.opto:
             self._build_calibration()
@@ -188,7 +191,8 @@ class MainWindow(BaseWindow):
         self.devices = DevicesPage(engine)
         self.pages.addWidget(self.devices)
         self.settings = SettingsPage(engine, on_display=self._display_settings_changed,
-                                     on_storage=self._storage_settings_changed)
+                                     on_storage=self._storage_settings_changed, sections=[*default_sections(self.cfg), computers.SECTION],
+                                     parts={"Computers": computers.ComputersPart(self.cfg, self.HERE)})
         self.pages.addWidget(self.settings)
         self._devices_out = False
         self.page_list.opened.connect(self._page_changed)

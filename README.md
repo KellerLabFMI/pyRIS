@@ -55,6 +55,7 @@ If something goes wrong, send the newest file in `logs/` along.
 | rig2-2p | two-photon | [list](rigs/rig2-2p/TODO.md) |
 | rig4-2p | two-photon | [list](rigs/rig4-2p/TODO.md) |
 | rig4-aux | auxiliary recorder beside rig4-2p | [list](rigs/rig4-aux/TODO.md) |
+| rig1-wf-2cx | auxiliary recorder beside rig1-wf-2c | [list](rigs/rig1-wf-2cx/TODO.md) |
 | rig4-vrcontrol | VR controller beside rig4-2p | [list](rigs/rig4-vrcontrol/TODO.md) |
 | rig4-ephys | patch clamp with closed loop beside rig4-2p | [list](rigs/rig4-ephys/TODO.md) |
 | rig2-eeg | EEG beside rig2-wf-1c | [list](rigs/rig2-eeg/TODO.md) |

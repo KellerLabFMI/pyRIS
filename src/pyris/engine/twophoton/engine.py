@@ -1039,9 +1039,18 @@ class TwoPhotonEngine(StartsUp):
             return records_folder(cfg) / "current_stackid_test.json"
         return resolve_path(cfg, cfg["current_stack_id_file"])
 
+    @property
+    def not_found(self) -> str:
+        """Why the device that takes the data does not answer. Empty: it does, or it is not known yet."""
+        s = self.device_state("scanner")
+        return (s["error"] or "no answer") if s["connected"] is False else ""
+
     def read_leader(self) -> dict | None:
         """What a program that records along reads, see stackid.read_current."""
-        return stackid.read_current(self._follower_file(self.cfg))
+        file = self._follower_file(self.cfg)
+        if self.simulated and not file.parent.is_dir():
+            return None  # made with the first recording; on a real setup a missing folder is a file server that cannot be reached
+        return stackid.read_current(file)
 
     def _tell_auxiliary(self, cfg, recording, stack_ids) -> None:
         try:

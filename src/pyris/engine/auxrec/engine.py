@@ -78,8 +78,9 @@ class AuxRecEngine(StartsUp):
     NO_FAULT = ("listening was stopped", "listening started", "listening had only just started")
     LOOK_S = 5.0  # try again to read the leader's file
 
-    def __init__(self, cfg: dict):
-        self.cfg = cfg
+    def __init__(self, cfg: dict, host=None):
+        """host: what is taken from the program that this is a page of (ephys/host.py, Host). None: a program of its own."""
+        self.cfg, self.host = cfg, host
         self.log: list[tuple] = []
         self.recordings: list[dict] = []  # since the start, oldest first
         self.device = None
@@ -147,9 +148,16 @@ class AuxRecEngine(StartsUp):
             self._opener = threading.Thread(target=self._open, name="open board", daemon=True)
             self._opener.start()
 
+    @property
+    def not_found(self) -> str:
+        """Why the device that takes the data does not answer. Empty: it does, or it is not known yet."""
+        return self.device_error if self.device is None and not self.starting else ""
+
     # ------------------------------------------------------------------ the leader
     def read_leader(self) -> dict | None:
         """The stack ID that the leader tells, also for the page ePhys of this program."""
+        if self.host is not None:
+            return self.host.leader()
         if self.simulated:
             return self.device.leader()
         if self.leader_file is None:
@@ -158,6 +166,8 @@ class AuxRecEngine(StartsUp):
 
     def leader_state(self) -> tuple[str, str]:
         """(status kind, words) for the window."""
+        if self.host is not None:
+            return ("error", f"The stack ID cannot be read: {self.follower.error}") if self.follower.error else ("ok", "Takes the stack ID of this program")
         if self.simulated:
             return "ok", "Simulated leader, test stack IDs"
         if self.leader_file is None:
@@ -169,10 +179,10 @@ class AuxRecEngine(StartsUp):
     def _look_before(self, halt):
         told = False
         while not self.follower.look_before():
-            if not told and self.leader_file is not None:
+            if not told and (self.leader_file is not None or self.host is not None):
                 told = True
                 self._msg(f"The stack ID of the leader cannot be read: {self.follower.error}", "ERROR")
-            if self.leader_file is None and not self.simulated or halt.wait(self.LOOK_S):
+            if self.leader_file is None and not self.simulated and self.host is None or halt.wait(self.LOOK_S):
                 return
 
     # ------------------------------------------------------------------ commands
@@ -191,7 +201,7 @@ class AuxRecEngine(StartsUp):
             raise RuntimeError(problem)
         self._saves_to = folder
         self._check_disk()
-        if not self.simulated and self.leader_file is None:
+        if not self.simulated and self.leader_file is None and self.host is None:
             self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
         self.device.start()
         rate = self.device.rate
@@ -299,6 +309,8 @@ class AuxRecEngine(StartsUp):
         k = [c["name"] for c in self.cfg["channels"]].index(trigger["channel"])
         try:
             while not halt.is_set():
+                if self.host is not None and self.simulated:
+                    self.device.led = self.host.running()  # in place of the wire
                 block = self.device.read()
                 self.stim.feed(block[:, k] > float(trigger["threshold_v"]), self.device.rate, block)  # before the disk, which may be slow
                 blocks.put(block, timeout=5)

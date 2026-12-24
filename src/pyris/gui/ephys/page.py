@@ -118,13 +118,13 @@ class EphysPage(QtWidgets.QWidget):
 
     def showEvent(self, ev) -> None:
         super().showEvent(ev)
-        if not self.win.guests:
+        if not self.names:
             self.show_boards()
 
     def _open(self) -> None:
         win = self.win
         try:
-            chosen = [name for name, place in host.places(win.cfg).items() if place == win.HERE]
+            chosen = host.here(win.cfg, win.HERE)
         except ValueError as error:
             win._problem(error)
             return

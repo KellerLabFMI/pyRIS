@@ -465,6 +465,11 @@ class EphysEngine(StartsUp):
         if self.device_error:
             raise RuntimeError(self.device_error)
 
+    @property
+    def not_found(self) -> str:
+        """Why the device that takes the data does not answer. Empty: it does, or it is not known yet."""
+        return "" if self.starting else self.device_error
+
     def connect(self) -> None:
         """Try again to open the board."""
         with self._changing:

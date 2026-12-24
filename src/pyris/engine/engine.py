@@ -739,9 +739,19 @@ class Engine(StartsUp):
             return records_folder(cfg) / "current_stackid_test.json"
         return resolve_path(cfg, cfg["current_stack_id_file"])
 
+    @property
+    def not_found(self) -> str:
+        """Why the device that takes the data does not answer. Empty: it does, or it is not known yet."""
+        if self.state == "starting" or any(self.cam_info[i] for i in self.installed):
+            return ""
+        return next((self.cam_error[i] for i in self.installed if self.cam_error.get(i)), "")
+
     def read_leader(self) -> dict | None:
         """What a program that records along reads, see stackid.read_current."""
-        return stackid.read_current(self._follower_file(self.cfg))
+        file = self._follower_file(self.cfg)
+        if self.simulated and not file.parent.is_dir():
+            return None  # made with the first recording; on a real setup a missing folder is a file server that cannot be reached
+        return stackid.read_current(file)
 
     def _tell_auxiliary(self, cfg, recording, stack_ids, meanwhile=None) -> None:
         file = self._follower_file(cfg)

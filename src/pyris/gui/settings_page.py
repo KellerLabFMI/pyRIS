@@ -124,7 +124,7 @@ class _Field:
         return theme.form_field(self.label, self.widget)
 
 
-def _sections(cfg):
+def default_sections(cfg):
     """(name, top-level keys saved, note, [fields] or a custom builder name)."""
     cams = []
     for i, _ in enumerate(cfg["cameras"]):
@@ -303,7 +303,7 @@ class SettingsPage(QtWidgets.QWidget):
         col.addStretch(1)
         lay.addLayout(col, 1)
 
-        self.sections = sections or _sections(self.cfg)
+        self.sections = sections or default_sections(self.cfg)
         self.fields = {}
         for name, _keys, _note, spec in self.sections:
             self.nav.addItem(name)

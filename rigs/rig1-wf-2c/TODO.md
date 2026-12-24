@@ -74,5 +74,5 @@ enough, started by the start trigger of the recording; then the times are exact 
 - [ ] Opto is switched off on this setup (`hardware.opto`). If it comes back, it should be on the imaging board, with the galvos
 - [ ] Is the start trigger of the recording on `/Dev1/PFI0` of the auxiliary computer's board (`rms.trigger_playback` in its LabVIEW settings)? Its edge starts
       the pulses there (`pulse_out.start_in`)
-- [ ] The auxiliary computer has no setup in pyRIS yet (like `rig4-aux`): its inputs, stack ID file and stimulation lines have to be entered before
+- [ ] The setup of the auxiliary computer is [rig1-wf-2cx](../rig1-wf-2cx/TODO.md): its inputs, stack ID file and stimulation lines have to be entered before
       its Stim page can be used

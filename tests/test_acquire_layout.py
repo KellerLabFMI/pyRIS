@@ -91,8 +91,11 @@ def test_page_list_shows_icons_and_can_show_names(window):
     from pyris.gui.main_window import PAGES
     from pyris.gui.page_list import page_title
     titles = [page_title(p) for p in PAGES]
-    assert titles[:4] == ["Imaging", "Electrophysiology", "Stimulation", "Playback"]
+    assert titles[:5] == ["Imaging", "Electrophysiology", "Auxiliary recorder", "Stimulation", "Playback"]
     w = window
+    w.elsewhere.clear()  # as if the devices of all pages were on this computer
+    for page in w.PAGES:
+        w.page_list.lock(page, "")
     items = [w.nav.item(i) for i in range(w.nav.count())]
     assert len(items) == len(PAGES) and not any(i.icon().isNull() for i in items)
     assert [i.text() for i in items] == [""] * len(PAGES) and [i.toolTip() for i in items] == titles
@@ -113,6 +116,9 @@ def test_pages_can_be_dragged_into_another_order_which_the_profile_keeps(window)
     from pyris.engine import profiles
     from pyris.gui.page_list import PageList
     w, usual = window, list(window.PAGES)
+    w.elsewhere.clear()  # as if the devices of all pages were on this computer
+    for page in w.PAGES:
+        w.page_list.lock(page, "")
     left = QtCore.Qt.MouseButton.LeftButton
 
     def middle(page):
@@ -129,7 +135,7 @@ def test_pages_can_be_dragged_into_another_order_which_the_profile_keeps(window)
         w.pump(0.05)
     before = profiles.comparable(profiles.snapshot(w.cfg))
     drag("Playback", "ePhys")
-    order = ["Acquire", "Playback", "ePhys", "Stim", *usual[4:]]
+    order = ["Acquire", "Playback", "ePhys", "Record", "Stim", *usual[5:]]
     assert w.page_list.order() == order == w.cfg["display"]["page_order"]
     assert w.pages.currentWidget() is w.playback and w.nav.currentRow() == 1  # pressing the mouse opened it, and it stays open
     assert profiles.comparable(profiles.snapshot(w.cfg)) != before  # so the profile says that it can be updated
@@ -137,12 +143,12 @@ def test_pages_can_be_dragged_into_another_order_which_the_profile_keeps(window)
         QtTest.QTest.mouseClick(w.nav.viewport(), left, pos=middle(page))
         assert w.pages.currentIndex() == usual.index(page)
     w.show_page("Stim")
-    assert w.pages.currentWidget() is w.stim and w.nav.currentRow() == 3
+    assert w.pages.currentWidget() is w.stim and w.nav.currentRow() == 4
     again = PageList(w.PAGES, w.PAGE_ICONS, True, w.cfg["display"]["page_order"])  # at the next start
     assert [again.list.item(k).text() for k in range(3)] == ["Imaging", "Playback", "Electrophysiology"]
     w.page_list.item("Calibration").setHidden(True)
     w.page_list.move("Optics", -1)  # over the hidden one as well
-    assert w.page_list.order()[3:6] == ["Optics", "Stim", "Calibration"] and w.page_list.item("Calibration").isHidden()
+    assert w.page_list.order()[4:7] == ["Optics", "Stim", "Calibration"] and w.page_list.item("Calibration").isHidden()
     w.page_list.usual_order()
     assert w.page_list.order() == usual and w.cfg["display"]["page_order"] == [] and w.page_list.item("Calibration").isHidden()
 

@@ -129,9 +129,10 @@ def test_a_recording_that_the_board_misses_is_told(start):
 def test_boards_on_the_other_computer_and_a_new_choice(start, monkeypatch):
     w = start("twophoton", ephys={"rig4-ephys": "aux"})
     assert not w.guests
-    page(w, "ePhys")
+    assert "Expects NI board" in w.page_list.locked["ePhys"] and "auxiliary computer" in w.page_list.locked["ePhys"]
+    w.ephys.show_boards()  # as on a computer with another board
     boards = w.ephys.boards
-    assert boards.isVisible() and "auxiliary computer: control it there" in boards.states["rig4-ephys"].text() and boards.back_btn.isHidden()
+    assert "auxiliary computer: control it there" in boards.states["rig4-ephys"].text() and boards.back_btn.isHidden()
     asked = []
     monkeypatch.setattr(w.ephys, "start_again", lambda: asked.append(1))
     box = boards.boxes["rig4-ephys"]
@@ -150,6 +151,7 @@ def test_a_setup_that_cannot_be_opened_is_said_and_not_simulated(start, monkeypa
     monkeypatch.setattr(host, "why_not", lambda rig, simulate: "Its board is not there.")
     w = start("auxrec", ephys={"rig4-ephys": "aux"})
     page(w, "ePhys")
+    w.until(lambda: w.ephys.boards is not None)
     assert not w.guests and w.ephys.boards.states["rig4-ephys"].text() == "Its board is not there."
     assert says(w.guest_states.itemAt(0).widget()) == "rig4-ephys: not open"
 

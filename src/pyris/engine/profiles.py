@@ -25,7 +25,7 @@ DEVICE_KEYS = ("hardware", "cameras", "sensor", "leds", "led_limits", "board", "
                "calibration", "channels", "scan", "scanner", "piezo", "digitizer", "detectors", "detector",
                 "flicker", "imaging_laser", "power", "stage", "analog_in", "trigger", "ball", "outputs", "stim_modules", "stim_lines",
                 "pulse_out", "sound_out", "patch", "amplifier", "pulse_outputs", "electrodes", "lines", "manipulator",
-                "stimulator", "ephys")
+                "stimulator", "ephys", "auxrec")
 NOT_KEPT = {"mouse_id": "", "notes": ""}  # of session_info
 _NAME = re.compile(r"^\w[\w .\-]{0,39}$")
 _RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{i}" for d in ("com", "lpt") for i in range(1, 10))}

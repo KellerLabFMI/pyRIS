@@ -89,3 +89,6 @@ stim_lines:
 
 # Setups for electrophysiology that record together with this one: on which computer the board is (imaging or aux). Page ePhys, Boards
 ephys: {rig4-ephys: aux}
+
+# The auxiliary recorder that records along, and on which computer its board is (imaging or aux). Settings, Computers
+auxrec: {rig4-aux: aux}

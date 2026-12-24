@@ -313,6 +313,8 @@ class Detacher(QtCore.QObject):
             if item is None:
                 return ev.ignore()
             page = here.page_of(item)
+            if page in here.locked:
+                return self._menu(None, ev.globalPos(), lambda menu: (self.window.add_to_locked(menu, page), here.add_to(menu, page)))
             return self._menu(self.page_parts[here.pages.index(page)], ev.globalPos(), lambda menu: here.add_to(menu, page))
         x = w
         while x is not None and not isinstance(x, pg.GraphicsView):
@@ -555,7 +557,7 @@ class Detacher(QtCore.QObject):
         waiting, self._waiting = self._waiting, []
         for x in waiting:
             part = self.keys.get(x["part"])
-            if part is None:
+            if part is None or part in self.page_parts and self.window.PAGES[self.page_parts.index(part)] in self.window.page_list.locked:
                 self._waiting.append(x)
             elif part not in self.out:
                 self.take_out(part, x)
