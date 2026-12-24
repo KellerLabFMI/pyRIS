@@ -20,7 +20,7 @@ FIBER = _merge(DEFAULTS, {
     "board": {"buffer_s": 1.0, "camera_trigger_lines": ["port0/line0"], "laser_line": "port0/line1", "acquisition_active_line": "",
               "recording_trigger_line": "", "camera_exposure_in": [""]},
     "galvo": {"limit_v": 5.0, "park_v": [0.0, 0.0]},
-    "laser": {"name": "OBIS 473", "max_power_mw": 75.0},
+    "laser": {"name": "Coherent OBIS 473", "max_power_mw": 75.0},
     "acquisition": {"channel_mode": "single", "single": {"camera": 0, "led": 0}, "mode": "simultaneous",
                     "simultaneous_led": "continuous", "exposure_ms": 11.0, "fps": 50.0, "roi": [400, 520, 400, 160],
                     "duration_s": 300.0, "cameras_enabled": [True]},

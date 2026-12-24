@@ -188,3 +188,9 @@ def test_settings_and_cooling(window, tmp_path):
     w.pump(0.1)
     assert e.cfg["cameras"][0]["fan_speed"] == "Low" and not c.set_btn.isEnabled()
     assert "temperature_c: -5" in (tmp_path / "settings.yaml").read_text()
+
+
+def test_the_laser_panel_says_which_laser_it_is(window):
+    from PySide6 import QtWidgets
+    titles = [t.text() for t in window.laser_panel.findChildren(QtWidgets.QLabel) if t.property("kind") == "panel-title"]
+    assert titles == ["Laser · Coherent OBIS 473 nm"]

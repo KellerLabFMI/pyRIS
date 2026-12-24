@@ -5,6 +5,7 @@ driver: obis
 match: '473'  # must be in its answer to *IDN?
 settings:
   laser:
-    name: OBIS 473
+    name: Coherent OBIS 473
+    wavelength_nm: 473
     max_power_mw: 75.0  # the lower one of this and the rig file's value holds
     min_pulse_us: 20
