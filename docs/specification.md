@@ -1374,8 +1374,13 @@ choices made for that.
   start (`trace.Source.from_start`), `_events.csv` from the first sample of the file.
 - **Joined late** (`auxrec/follower.py`): how many rises there were is not known then. Between two rises the leader writes one number, long before the second one (if
   its file has `file_min`), so a number that is new just after a rise belongs to it.
-- **Outputs:** 0 V before anything else when the board opens, at Stop, after an error and at the end. Holding values and the closed loop are
+- **Outputs:** 0 V before anything else when the board opens, at Stop and at the end. Holding values and the closed loop are
   never restored at the start of the program. Everything is checked against the limits before the board sees it, and refused, not cut off.
+- **The command to a cell when something fails** (issue #237): it is at the holding value whenever nothing else is given. After an error of the board
+  it goes there, not to 0 V (`PatchBoard.rest`), and `Engine._listen_again` opens the board again at once, then after 1, 5 and 20 s; seal test, protocol and closed loop
+  stay off. A waveform that cannot be started leaves the holding value, not the place where the last one stood (`Core._play`). `Core._look_at_command` asks the board
+  whether it still gives the waveform (`failed`): the memory of its output can run empty. Nothing of this ends a recording: a command that fails is
+  told and noted in the details.
 - **Drawing the signals** (`gui/downsample.py`, `theme.signal_pen`; issue #199): *Downsample to* gives the share of the samples, 1 % at first, but never fewer than
   one point for two pixels nor more than two for one; each point pair is the lowest and the highest value of its stretch. The lines are one pixel wide, because
   Qt has a quicker way for these: 40 traces take 20 ms for a picture instead of 400 ms, during which the window stood still.

@@ -59,6 +59,9 @@ one of the repository is for rig 2, and is where the signals of this file come f
 
 - [ ] The internal channel that reads the command back exists (`_ao0_vs_aognd`), and shows the seal test without a shift between the channels
 - [ ] The command is at 0 V after Stop, after closing the program, and after the program was ended in the Task Manager (there it may not be)
+- [ ] With a holding value and a seal test: end only the reading process in the Task Manager. Listening begins again by itself (simulated: after 1.6 s), the command
+      is at the holding value. What is it in between? The same with the cable of a USB board pulled out and put back
+- [ ] A change of the holding value during a seal test, and at the end of a protocol: no jump to 0 in the recorded command
 - [ ] Seal test and resistances against the known values of the model cell, in both modes
 - [ ] A protocol of ten minutes together with a recording, no samples lost
 - [ ] Delay of the closed loop, from the perturbation to the light, on a second recorder. The program shows its own measure, which does not know about

@@ -35,11 +35,13 @@ It needs an NI board and an amplifier with analog outputs and an input for an ex
 set at the amplifier. A [MultiClamp 700B](#multiclamp-700b) tells them itself.
 
 - **It listens all the time.** As soon as the board is there, the signals run through the window. Nothing is saved until a recording starts.
-- **Holding** is given while the program listens. It is 0 when the program starts and after Stop.
+- **Holding** is given while the program listens. It is 0 when the program starts and after Stop. A new value counts at once, also during a seal
+  test. During a protocol it counts as soon as that is over.
 - **Seal test:** a small pulse again and again. The resistance comes from its end, the series resistance from the peak at its start (voltage
   clamp only).
 - **Protocol:** steps, ramps or trains of pulses, one sweep after the other, at once or some time after the next start trigger. It is set
   on the page [Stimulation](stimulation.md), which draws it beforehand, and started there or on the page Electrophysiology. *Sweeps* lays the answers of the cell over each other.
+  One that starts with a recording also ends with it.
 - **Steps of the command:** one sample of the inputs, 50 µs at 20 kHz, or 10 µs, whatever the recording has: a clock of its own on the same board then gives the
   command. Choose it in the bar *Timing* of the page Stimulation, which first says what it needs. A pulse of 10 µs is given as it is set, but the recorded command
   shows it only as well as the inputs are fast; `S1-T350012_patch_estim.csv` has its times, with fractions of a sample.
@@ -367,9 +369,10 @@ The raw data come first. Each of these was tried with simulated boards:
 |---|---|
 | The disk is full, or the server cannot be reached | The data wait in memory, up to 1 GB (7 minutes of 32 electrodes at 30 kHz), and are written as soon as it works again. Below 5 GB of free space it warns |
 | The folder for the details cannot be written | The raw data are not touched. Events and pulses go beside them |
-| A detector, the seal test or the sync pulse fails | Only that part ends, with a message |
-| The board of the electrodes stops in the middle | What there is becomes a complete file, and listening begins again by itself, up to three times. A cell is never touched by itself: press Connect and Listen |
-| The part of the program that reads ends | The files are completed and get their stack ID |
+| A detector, the seal test, a protocol or the sync pulse fails | Only that part ends, with a message |
+| The command to a cell cannot be given | The recording goes on, with a message. The command goes to its holding value |
+| The board stops in the middle | What there is becomes a complete file, and listening begins again by itself, up to three times. A cell gets its holding value at once, and nothing else: seal test, protocol and closed loop stay off |
+| The part of the program that reads ends | The files are completed and get their stack ID, and listening begins again. Until then, about 2 s, the command to a cell may keep its last value |
 | The computer went off | The files of that recording are completed at the next Listen |
 | The cable of a headstage is out | The recording goes on, with a message after half a second and in the details |
 | A call to the board does not come back | A message says where the program stands. A command that comes too late is not done any more |

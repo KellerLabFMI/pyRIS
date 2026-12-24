@@ -526,8 +526,10 @@ class EphysEngine(StartsUp):
             self.stim.armed.clear()
         self.now = {}
         if why:
-            self._msg(f"Not listening any more: {why}", "ERROR")
-            if not self._ending and DISK not in why:
+            again = DISK not in why
+            self._msg(f"Not listening any more: {why}" + ". The command to the cell stays at its holding value. Press Listen as soon as the disk works."
+                      * (self.cell and not again), "ERROR")
+            if again and not self._ending:
                 threading.Thread(target=self._listen_again, args=(stop,), name="listen again", daemon=True).start()
         else:
             self._msg("Stopped listening.")

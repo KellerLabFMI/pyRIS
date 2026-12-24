@@ -210,10 +210,11 @@ def test_the_samples_get_their_units_although_the_command_fails(with_amplifier, 
     def fails(self, *_):
         raise RuntimeError("the output is in use")
     monkeypatch.setattr(SimulatedPatch, "hold", fails)
-    e.amplifier.device.turn("voltage" if e.cfg["command"]["mode"] == "current" else "current")
-    until(lambda: any(t.startswith("Amplifier:") for t in words(e)[2:]) and any("could not be set to its holding value" in t for t in words(e)))
+    e.amplifier.device.turn(mode="voltage", gain=10.0)
+    until(lambda: e.cfg["command"]["mode"] == "voltage")
     monkeypatch.undo()
-    assert e.listening and e.per_bit[1] != before or e.cfg["command"]["mode"]
+    assert e.listening and e.per_bit[1] == pytest.approx(before / 10)
+    assert any("could not be set to its holding value" in t for t in words(e)) and any("so the seal test ended" in t for t in words(e))
 
 
 def test_listening_begins_again_with_the_cell_held(make, monkeypatch, boards):  # noqa: F811
@@ -235,6 +236,20 @@ def test_listening_begins_again_with_the_cell_held(make, monkeypatch, boards):  
     e.stop()
     assert second.set_to[-1] == 0
     until(lambda: not e.listening)
+
+
+def test_a_disk_that_stays_away_leaves_the_cell_held_and_says_so(make, monkeypatch, boards):  # noqa: F811
+    e = make()
+    e.listen()
+    holding(e, 100)
+    with monkeypatch.context() as m:
+        m.setattr(core, "QUEUE_BYTES", -1)
+        until(lambda: any("the disk does not keep up" in t for t in words(e)))
+    assert not e.listening and boards[-1].set_to[-1] == 100
+    assert any(t.endswith("The command to the cell stays at its holding value. Press Listen as soon as the disk works.") for t in words(e))
+    e.listen()
+    held(e, 100)
+    assert 0 not in boards[-1].set_to[boards[-1].set_to.index(100):]
 
 
 def test_after_errors_the_end_of_the_program_sets_the_command_to_0(make, monkeypatch, boards):  # noqa: F811

@@ -464,16 +464,15 @@ def test_files_that_are_there_are_never_written_over(make, tmp_path):
 
 def test_a_process_that_ends_unexpectedly_is_told_and_can_be_started_again(make):
     e = make(process=True)
-    e.listen()
     e._core.kill()
     until(lambda: e.device_error)
-    assert "command output may still have its last value" in e.device_error and not e.listening
+    assert "command output may still have its last value" in e.device_error and "press Connect" in e.device_error
     with pytest.raises(RuntimeError):
         e.listen()
     e.connect()
     e.wait_ready()
     e.listen()
-    until(lambda: e.now)
+    until(lambda: e.now)  # what happens while it listens: tests/test_patch_safe.py
 
 
 def test_gains_change_the_units_and_nothing_is_on_at_the_start(make):
@@ -645,6 +644,26 @@ def test_the_ni_board_gives_shorter_steps_from_a_clock_of_its_own(ni):
         b.play(wave, 1e6 / 3.3333)
     assert FakeTask.made[-1].closed
     b.close()
+
+
+def test_the_ni_board_tells_that_it_has_given_up_a_waveform_and_keeps_a_cell_held(ni):
+    b = ni({**settings(), "_rest": -0.35})  # listening begins again after an error
+    b.open()
+    assert FakeTask.made[0].calls[-1] == ("write", -0.35, True)
+    b.start()
+    assert b.failed() == ""
+    b.prepare(wave := np.zeros(50), 20000.0)
+    FakeTask.made[-1].is_task_done = lambda: 1 / 0
+    assert b.failed() == ""  # not started yet
+    b.play(wave, 20000.0)
+    assert b.failed() == "division by zero"
+    b.hold(0.1)
+    assert b.failed() == ""
+    b.stop()
+    assert FakeTask.made[-1].calls[-1] == ("write", -0.35, True)
+    b.rest = 0.0
+    b.close()
+    assert FakeTask.made[-1].calls[-1] == ("write", 0.0, True) and all(t.closed for t in FakeTask.made)
 
 
 def test_the_ni_board_is_not_opened_before_the_amplifier_is_known(ni):
