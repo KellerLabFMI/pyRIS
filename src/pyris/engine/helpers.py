@@ -20,8 +20,6 @@ import time
 from concurrent.futures import Future, ProcessPoolExecutor
 from pathlib import Path
 
-from .compression import _set_low_priority
-
 MOST = 61  # Windows cannot wait for more processes at once
 JOBS = 64  # so many can be under way
 MARK_S, FRESH_S = 1.0, 4.0  # how often a recording is marked, and how long a mark counts
@@ -143,6 +141,7 @@ _now = 0
 def _begin(ended, shared) -> None:
     global _all_ended
     _all_ended = ended
+    from .compression import _set_low_priority  # only the helper processes need it, not the window
     _set_low_priority()
     threading.Thread(target=_end_with_program, daemon=True).start()
     keep, args = pickle.loads(memoryview(shared).cast("B"))
