@@ -18,7 +18,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
-from ..engine.files import drive_use, recording_folders
+from ..engine.files import drive_use, file_minutes, recording_folders
 from ..engine.optics import wavelength_color
 from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
@@ -40,6 +40,7 @@ from .stim_trace import StimStrip, StimSwitch
 from labstyle import SIZE, plot_pen
 
 from . import theme
+from .reset_view import ResetView
 
 CHANNEL_LABELS = {"separate": "Separate cameras (one channel per camera)", "single": "Single channel",
                   "multiplexed": "One camera, LEDs multiplexed"}
@@ -383,6 +384,8 @@ class MainWindow(BaseWindow):
         self.left_scroll.diagram = self.diag
         self.diag.hideAxis("left")
         self.diag.setMouseEnabled(x=True, y=False)
+        self.reset_diag = ResetView(self._whole_diagram)
+        self.reset_diag.add(self.diag)
         v.addWidget(self.diag)
         for w in (self.mode, self.sim_led, self.binning):
             w.currentIndexChanged.connect(self._update_timing)
@@ -656,7 +659,7 @@ class MainWindow(BaseWindow):
             size, rate = self._loads.get(e["camera"], (0, 0))
             self._loads[e["camera"]] = (size + frame_b * n, rate + frame_b * sched.fps)
         self._disk_t = 0.0
-        minutes = float(self.cfg["storage"].get("max_file_min", 5.0))
+        minutes = file_minutes(self.cfg)
         per_file = int(round(minutes * 60 * sched.fps))
         files = -(-n // per_file) if per_file > 0 else 1
         in_files = f" in {files} files" if files > 1 else ""
@@ -830,9 +833,16 @@ class MainWindow(BaseWindow):
             label.setPos(-d["lead_ms"], y)
             self.diag.addItem(label)
             y += 1
-        self.diag.setXRange(-0.5 * d["cycle_ms"], 2 * d["cycle_ms"])
-        self.diag.setYRange(-0.2, y + 0.2)
+        self._diag_range = (-0.5 * d["cycle_ms"], 2 * d["cycle_ms"]), (-0.2, y + 0.2)
         self.diag.invertY(True)
+        self.reset_diag.reset()
+
+    _diag_range = (0, 1), (0, 1)
+
+    def _whole_diagram(self):
+        x, y = self._diag_range
+        self.diag.setXRange(*x)
+        self.diag.setYRange(*y)
 
     # ------------------------------------------------------------------ ROI and targets
     def _toggle_draw(self, on):

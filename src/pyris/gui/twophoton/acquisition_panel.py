@@ -75,7 +75,8 @@ class AcquisitionPanel(theme.Panel):
         self.duration_cell = theme.form_field("Duration", self.duration)
         self.max_file = _number(0.1, 1440, cfg["storage"]["max_file_min"], " min",
                                 tip="Longer recordings go on without a gap in a new file with its own stack ID. Stacks are "
-                                    "never divided unless one is longer than this.")
+                                    "never divided unless one is longer than this. The limit is switched on and off in Settings, Storage.")
+        self.show_file_limit()
         v.addLayout(theme.side_by_side(self.duration_cell, theme.form_field("Longest file", self.max_file)))
 
         # ---- z
@@ -182,6 +183,17 @@ class AcquisitionPanel(theme.Panel):
         self.show_places()
         self._show_rows()
 
+    def show_file_limit(self) -> None:
+        """The longest file, or "No limit" if that is chosen in Settings."""
+        storage, w = self.engine.cfg["storage"], self.max_file
+        on = storage["limit_file"]
+        w.blockSignals(True)
+        w.setSpecialValueText("" if on else "No limit")
+        w.setMinimum(0.1 if on else 0)
+        w.setValue(float(storage["max_file_min"]) if on else 0)
+        w.setEnabled(on)
+        w.blockSignals(False)
+
     # ------------------------------------------------------------------ values
     @property
     def type(self) -> str:
@@ -191,7 +203,8 @@ class AcquisitionPanel(theme.Panel):
         """The fields into cfg."""
         a, z = self.engine.cfg["acquisition"], self.engine.cfg["zseries"]
         a.update(type=self.type, duration_s=self.duration.value())
-        self.engine.cfg["storage"]["max_file_min"] = self.max_file.value()
+        if self.engine.cfg["storage"]["limit_file"]:
+            self.engine.cfg["storage"]["max_file_min"] = self.max_file.value()
         z.update(step_um=self.step.value(), frames=self.frames.value(), depth_duration_s=self.depth_s.value(),
                  go_back=self.go_back.isChecked(), order=self.order.currentData(), repeats=self.repeats.value(),
                  interval_s=self.interval.value(), power_on=self.comp_power.isChecked(), gain_on=self.comp_gain.isChecked(),
@@ -306,5 +319,6 @@ class AcquisitionPanel(theme.Panel):
                   self.step, self.frames, self.depth_s, self.order, self.repeats, self.interval,
                   self.comp_power, self.comp_gain, self.go_back, self.comp_box):
             w.setEnabled(free)
+        self.max_file.setEnabled(free and self.engine.cfg["storage"]["limit_file"])
         if free:
             self._show_rows()

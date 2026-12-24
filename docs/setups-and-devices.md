@@ -156,6 +156,9 @@ the devices in `devices/` one after the other at the start, takes the first that
 
 What the lab has, and what of it is in `devices/`: [Hardware of the lab](lab-hardware.md).
 
+**Two-photon scan heads:** the scanner says which mirrors it has (`scan.mirrors` in its file), and the digitizer has to fit it. See
+[Scan mirrors](two-photon.md#scan-mirrors).
+
 In each file, `what` says in one sentence what the device is for, and `tried: true` that pyRIS has been used with a real one.
 
 ## Adding a setup

@@ -30,6 +30,7 @@ from .ephys_traces import DEVICES, EphysTraces
 from .files_panel import FilesPanel
 from .image_panel import ImagePanel, RoiThumbnail, view_flip
 from .recording_list import RecordingsPanel
+from .reset_view import ResetView
 from .regions import SHAPES, RoiHands, delete_buttons, dragged, next_name, reshaped, shape_buttons
 from .stim_trace import EventSwitch, StimStrip, StimSwitch
 
@@ -81,6 +82,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._newest = None
         self._index = 0
         self._play_from = None  # (time, frame) while playing
+        self._flyback = False  # its lines are shown
         self._was_busy = None
         self._was_recording = False
         self._n_files = 0  # finished files of the running recording
@@ -236,6 +238,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.stim_strips: dict[str, StimStrip] = {}  # one per kind, below the plots of all channels
         self.event_strips: dict[str, StimStrip] = {}
         self.plots: dict[tuple, pg.PlotWidget] = {}  # (channel number, kind)
+        self.reset = ResetView(self._whole_time)  # the plots move together
         self.cursors: list[pg.InfiniteLine] = []
         self.curves: dict = {}
 
@@ -407,6 +410,7 @@ class PlaybackPage(QtWidgets.QWidget):
             panel.roi_drawn.connect(self._region_drawn)
             panel.polygon_drawn.connect(self._polygon_drawn)
             panel.color_chosen.connect(self.color_chosen)
+            panel.flyback_wanted.connect(self._show_flyback)
             self.hands.add(panel)
             self.panels.append(panel)
             self.images.addWidget(panel, 1)
@@ -421,7 +425,10 @@ class PlaybackPage(QtWidgets.QWidget):
                 panel.title.setText(channel_words(self.engine.cfg, m.suffix))
                 panel.set_channel(m.suffix, theme.channel_color(self.engine.cfg, m.suffix))
                 panel.set_aspect(m.aspect)
+                panel.offer_flyback(m.skip, self._flyback)
                 panel.set_sensor_size(m.width, m.height)
+                self._place(panel, m)
+                panel.reset.reset()
                 panel.set_flip(*view_flip(self.engine.cfg))
                 for kind, words in zip(KINDS, ("mean", "ΔF/F")):
                     self.plots[k, kind].setLabel("left", f"{m.suffix} {words}")
@@ -445,8 +452,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self._frames = {}
         self._index = -1
         self._go(0)
-        for plot in self.plots.values():
-            plot.setXRange(rec.start_s, rec.time(rec.n), padding=0.01)
+        self.reset.reset()
         self._say_what()
         self._regions_changed()
         self.opened.emit()
@@ -458,7 +464,7 @@ class PlaybackPage(QtWidgets.QWidget):
             return
         place = rec.movies[0].sensor_region()
         full = rec.movies[0].full_field() or (self.engine.sensor.width, self.engine.sensor.height)
-        skip = getattr(rec.movies[0], "skip", 0)  # the thumbnail begins below the flyback, too
+        skip = rec.movies[0].skip  # the thumbnail begins below the flyback, too
         if place and skip:
             place, full = (place[0], place[1] - skip, *place[2:]), (full[0], full[1] - skip)
         self.thumb.set_flip(*view_flip(self.engine.cfg))
@@ -473,7 +479,7 @@ class PlaybackPage(QtWidgets.QWidget):
         if rec.movies:
             m = rec.movies[0]
             rate = f"{rec.fps:.5g} Hz" if rec.rate_known else "frame rate unknown, times are frame numbers"
-            text = f"{rec.n:,} frames, {rec.n / rec.fps:.1f} s, {rate}, {m.width} x {m.height} px"
+            text = f"{rec.n:,} frames, {rec.n / rec.fps:.1f} s, {rate}, {m.width} x {m.height + m.skip} px"  # as in the files
         else:
             text = f"No images, {rec.n / rec.fps:.1f} s"
         if rec.mouse:
@@ -486,6 +492,25 @@ class PlaybackPage(QtWidgets.QWidget):
     def kinds(self) -> tuple:
         """Of the traces that are shown. Without images there is one column."""
         return self.show_kind.currentData() if self._rec is None or self._rec.movies else KINDS[-1:]
+
+    def _whole_time(self):
+        for plot in self.plots.values():
+            plot.setXRange(self._rec.start_s, self._rec.time(self._rec.n), padding=0.01)
+
+    def _place(self, panel, movie):
+        """All places count from the first line of the image: the flyback lies above it, if it is shown."""
+        skip = movie.skip if self._flyback else 0
+        panel.set_field((0, -skip, movie.width, movie.height + skip))
+
+    def _show_flyback(self, on):
+        """In the images of all channels alike, until the program ends."""
+        self._flyback = on
+        self.player.show_flyback(on)
+        for panel, movie in zip(self.panels, self._rec.movies):
+            panel.flyback_btn.setChecked(on)
+            self._place(panel, movie)
+            if not panel.reset.changed:
+                panel.reset.reset()
 
     def _show_plots(self):
         n = len(self._rec.movies) if self._rec else 0
@@ -521,6 +546,7 @@ class PlaybackPage(QtWidgets.QWidget):
         cursor.sigDragged.connect(lambda line: self._go_time(line.value()))
         plot.addItem(cursor, ignoreBounds=True)
         plot.scene().sigMouseClicked.connect(lambda ev, p=plot: self._plot_clicked(ev, p))
+        self.reset.add(plot)
         self.in_line(plot)
         column = KINDS.index(kind)
         if k == 0:
@@ -529,6 +555,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.cursors.append(pg.InfiniteLine(0, angle=90, movable=True, pen=cursor.pen))
             self.cursors[-1].sigDragged.connect(lambda line: self._go_time(line.value()))
             below.addItem(self.cursors[-1], ignoreBounds=True)
+            self.reset.add(below)
             self.plots_box.addWidget(below, BELOW + 3, column)
         self.plots[k, kind] = mark(plot, "Traces")
         self.cursors.append(cursor)
@@ -841,7 +868,8 @@ class PlaybackPage(QtWidgets.QWidget):
             for k, frame in frames.items():
                 m = self._rec.movies[k]
                 self._frames[k] = frame
-                self.panels[k].show_frame(frame, [0, 0, m.width, m.height], 1)
+                skip = len(frame) - m.height  # lines of the flyback, if they are shown
+                self.panels[k].show_frame(frame, [0, -skip, m.width, len(frame)], 1, skip=skip)
                 self._frame_text[k] = f"frame {index + 1}" + ("  blank" if m.blank[index] else "")
         part = self.player.median_progress()
         waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f}%"

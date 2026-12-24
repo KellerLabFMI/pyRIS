@@ -94,7 +94,8 @@ class EphysTraces(QtCore.QObject):
     def places(self) -> list:
         """The folders on this computer in which recordings are, without those of other computers."""
         own = [raw_folder(self.cfg, source) for source in SOURCES if str((self.cfg.get("save_folders") or {}).get(source) or "").strip()]
-        return list(dict.fromkeys([*recording_folders(self.cfg), *own, *(g.engine.folder() for g in self.guests)]))
+        guests = [g.engine.folder() for g in self.guests if hasattr(g.engine, "folder")]  # the page VR controller records nothing
+        return list(dict.fromkeys([*recording_folders(self.cfg), *own, *guests]))
 
     def others(self) -> list:
         """Those entered in Settings. They may be on another computer, that does not answer."""

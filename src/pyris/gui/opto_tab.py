@@ -21,6 +21,7 @@ from ..engine.stim.rows import source_nm
 from .detach import seen
 from .image_panel import TARGET_COLORS, ImagePanel
 from . import tables, theme
+from .reset_view import ResetView
 
 T_COLS = ["name", "shape", "x", "y", "radius", "width", "height", "fill", "spacing_px"]
 E_COLS = ["start_s", "targets", "pulse_ms", "freq_hz", "n_pulses", "power_mw", "repeats", "repeat_interval_s",
@@ -183,6 +184,8 @@ class OptoTab(QtWidgets.QWidget):
         self.plot.setLabel("bottom", "time from the first frame (s)")
         self.plot.setLabel("left", "target" if targets else "whole field")
         self.plot.setMaximumHeight(170)
+        self.reset = ResetView(self._whole)
+        self.reset.add(self.plot)
         el.addWidget(self.plot)
         lay.addWidget(eg, 3)
         self.refresh()
@@ -466,12 +469,18 @@ class OptoTab(QtWidgets.QWidget):
         except Exception as error:
             self.result.set("error", str(error))
 
+    def _whole(self):
+        """All events and targets."""
+        self.plot.enableAutoRange(axis="x")
+        self.plot.setYRange(0, max(1, len(self.plan.targets) if self.with_targets else 1))
+
     def check(self, duration_s=None):
         rows, rate, errors, words = self._expand(duration_s)
         self.plot.clear()
         names = [t.name for t in self.plan.targets] if self.with_targets else [""]
         self.plot.getAxis("left").setTicks([[(k + 0.4, n) for k, n in enumerate(names)]])
-        self.plot.setYRange(0, max(1, len(names)))
+        if not self.reset.changed:  # a zoom stays while the events are edited
+            self._whole()
         nm = None if self.with_targets else source_nm(self.engine.cfg, "opto")  # with targets the colours say which one it is, as in the image
         for k, name in enumerate(names):
             color = wavelength_color(nm) if nm else TARGET_COLORS[k % len(TARGET_COLORS)]

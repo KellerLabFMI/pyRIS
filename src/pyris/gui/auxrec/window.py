@@ -34,6 +34,8 @@ OF_PROGRAM = ("Acquire", "ePhys", "VR")  # not there when the window is itself a
 
 
 RATE = ("analog_in", "sample_rate_hz")
+FILES_FOLLOW = ("No limit of its own for the length of a file: a new one begins with each file of the leader. The limit is set there "
+                "(Settings, Storage, Limit the length of a file).")
 
 
 class RateTip(LimitTip):
@@ -116,7 +118,7 @@ class AuxRecWindow(BaseWindow):
         self.stim.parts_made.connect(self.detach.restore)
         parts = self._sections()
         self.rate_tip = RateTip(engine, next(f for _, _, _, fields in parts for f in fields if f.path == RATE))
-        below = {"Board": self.rate_tip}
+        below = {"Board": self.rate_tip, "General": theme.Status("idle", FILES_FOLLOW)}
         if host is None:
             parts = [*parts, computers.SECTION]
             below["Computers"] = computers.ComputersPart(self.cfg, self.HERE)

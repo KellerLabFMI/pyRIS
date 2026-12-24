@@ -47,7 +47,7 @@ from .placeimage import PlaceImage, check_place
 from .powerlog import PowerMeasurement
 from .psf import PsfMeasurement
 from .rois import LiveTraces, moved, save_rois
-from .scan import ScanPlan, chosen_roi, line_shift, make_plan, snap_roi, waveforms
+from .scan import RESONANT, ScanPlan, chosen_roi, line_shift, make_plan, set_timing, snap_roi, waveforms
 from .settings import pmt_name
 from .stage import StageMap, depth, moves
 from .tour import Tour, present_settings
@@ -86,6 +86,8 @@ class TwoPhotonEngine(StartsUp):
         self.kinds = tuple(k for k in drivers.kinds(cfg) if k != "power_meter" and (k != "laser" or self.has_opto))
         for kind in (*self.kinds, *(["laser"] if self.opto_on_aux else [])):  # its wavelength counts on the Optics page
             drivers.apply(cfg, drivers.expected(cfg, kind))
+        set_timing(cfg)
+        self.resonant = cfg["scan"]["mirrors"] == RESONANT
         folder = Path(cfg["_path"]).parent if cfg.get("_path") else None
         self.map = StageMap()
         self._no_map = ""
@@ -308,6 +310,8 @@ class TwoPhotonEngine(StartsUp):
         if mode not in flicker.MODES:
             raise ValueError(f"Monitor flicker: {mode}?")
         self._need("scanner")
+        if mode == "flicker" and not flicker.possible(self.cfg):
+            raise ValueError("The monitor can only flicker with a resonant mirror: its pulses are the clock.")
         times = []
         if flicker.is_timed(mode, self.cfg):
             times = flicker.times_of(self.cfg)
@@ -845,6 +849,12 @@ class TwoPhotonEngine(StartsUp):
         """Can fine z reach all depths of a z series, with coarse z where it is?"""
         for v in (plan.depths[0], plan.depths[-1]) if plan.uses_z else ():
             self.links["stage"].driver.check({"z_fine": v - float(now.get("z_coarse", 0.0))})
+
+    @property
+    def file_bytes_per_s(self) -> float:
+        """How fast the file of one channel and layer grows, with the present settings."""
+        scan = self.plan()[0]
+        return scan.frame_bytes * scan.rate_hz if scan else 0.0
 
     def bytes_of(self, scan: ScanPlan, plan: Acquisition) -> int:
         return plan.rounds * scan.layers * scan.frame_bytes * len(self.saved_channels)
@@ -1484,8 +1494,8 @@ class TwoPhotonEngine(StartsUp):
 
     def _start_scanner(self, item) -> str:
         """Its driver switches everything off when it opens, and does not open if that fails."""
-        return f"{self._opened('scanner', 'Check that the shutter is closed and the scanner is off.')}: shutter closed, galvo parked, " \
-               "resonant scanner off"
+        return f"{self._opened('scanner', 'Check that the shutter is closed and the scanner is off.')}: shutter closed, " \
+               + ("galvo parked, resonant scanner off" if self.resonant else "galvos parked")
 
     def _start_digitizer(self, item) -> str:
         return self._opened("digitizer")
@@ -1608,7 +1618,8 @@ class TwoPhotonEngine(StartsUp):
                     raise RuntimeError("; ".join(f"{NAMES[k]}: {v}" for k, v in self._closed.items()) + f". {look}")
                 if not used:
                     raise NotUsed("Not connected")
-                return "Shutter closed, galvo parked, resonant scanner off" if "scanner" in used else "Digitizer closed"
+                return "Digitizer closed" if "scanner" not in used else "Shutter closed, galvo parked, resonant scanner off" if self.resonant \
+                    else "Shutter closed, galvos parked"
             self._park_scanner()
             how = "did not answer and was ended"
         elif self._parking is None and not used:  # it did not even start

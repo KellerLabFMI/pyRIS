@@ -635,6 +635,9 @@ after a restart because devices are opened at start.
 - Under the save folder, or under each camera's folder, Imaging shows the free space of its drive and how long it
   lasts at the present data rate (less the `min_free_disk_gb` reserve). Cameras on one drive are added up. Red when
   the planned recording does not fit.
+- After a zoom or pan by the user, every image and graph shows the same small button in its upper left corner, which brings the first view
+  back (`gui/reset_view.py`). A graph that the mouse can zoom gets it with `ResetView(home).add(plot)`; `tests/test_reset_view.py` finds
+  those without. pyqtgraph's own "A" button is hidden there.
 - Playback ROIs: rectangle and circle by dragging, polygon by clicking its corners (double click finishes, right
   click takes back a corner). A pixel belongs to an ROI when its centre is inside; a polygon that crosses itself
   follows the even-odd rule. The ROI row stands under the images, as on the two-photon Imaging page.
@@ -748,7 +751,9 @@ after a restart because devices are opened at start.
 
 ## Long recordings in several files
 
-- `storage.max_file_min` (5 min): a longer recording continues in a new file with the next stack ID. The board plays one waveform and the cameras run once for the whole recording; only the writer
+- `storage.limit_file` (on) and `storage.max_file_min` (5 min), read through `file_minutes()` in `engine/files.py`, for all engines. The
+  fields in Settings come from `file_limit()` in `gui/settings_page.py`. With the limit off, or a time of 0, a recording is one file.
+- With the limit on, a longer recording continues in a new file with the next stack ID. The board plays one waveform and the cameras run once for the whole recording; only the writer
   thread of each camera changes files, at the same frame number in every channel (`engine/recorder.py`), so no
   frame, LED pulse or laser pulse is touched. A second thread flushes and describes the old file meanwhile.
 - The engine takes the next stack ID 60 s (or half a file) before it is needed, in a thread, because the file
@@ -795,6 +800,21 @@ now asked for problems 10 times a second, not for every frame.
 and the piezo. Lines are recorded in both directions: lines/s = 2 x resonance. 750 x 400 pixels are 60 Hz at 12 kHz (both
 setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz` is the only value to change for the other scanner.
 
+**Two galvos** (`scan.mirrors: galvo_galvo`; no setup of the lab has them, `scan.mirror_types` refuses them on rig2-2p and rig4-2p). `ScanPlan` stays one of lines
+in both directions, so files, display, ROIs and Playback are the same. Never run on hardware.
+
+- *Clock.* The board is the clock: one sample of the outputs per pixel (`scan.pixel_waveforms`, `ni_galvos`), and a whole number of samples of
+  the inputs per pixel (`ni_analog`), both divided from the same clock of the board. The outputs wait for the start trigger of the inputs. A rate that
+  the board can only come near to is refused, because the image would drift.
+- *Waveforms.* x is even while pixels are recorded and turns with an even acceleration in `scan.turn_us`; it goes beyond the field by a quarter of the
+  turn, in pixels. y moves to the next line during the turn. The number of lines played is always even, so that the loop has no jump.
+- *Lag.* `scan.mirror_lag_us` takes the place of `digitizer.start_delay`, and `samples_per_pixel` and `sample_rate_mhz` follow from the time for a pixel
+  (`scan.set_timing`). Line offset, turn-round light of the opto laser and calibration of its scan head then work as with a resonant mirror.
+- *Shutter.* It opens once the board has given samples (`Scanner.moving`), during the first frame. The frames that began before are left out like those of
+  `dark_ms`, and the opto pulses are moved by as many lines.
+- *Opto pulses* have one sample per pixel on the clock of the outputs (`PixelPulseOutput`), without counters.
+- *Numbers in the file* are the mean of the samples of a pixel in steps of the board (16 bit), with the sign of `digitizer.polarity`.
+
 **The resonant scanner stays on.** The first scan turns it on; it goes off when the program closes, not between scans. So the animal does not
 hear when a scan starts, and the scanner is warm. A control of its own in the window is still to come.
 
@@ -811,6 +831,10 @@ region in a user profile has no effect, and the Imaging page has no Region panel
 program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
 `pyris.flyback_lines` are shown whole. The galvo follows its voltage late (rig4: 4 lines), so the voltage of every line is given `scanner.galvo_delay_lines`
 earlier; otherwise the first lines after the flyback still show the way back.
+
+The user can show them above the image (`ImagePanel.offer_flyback`, off at every start, on Imaging and Playback): only the frame that is drawn and the
+field of the view change (`ScanPanel.place`, `PlaybackPage._place`). Places keep their coordinates, contrast and thumbnail follow the image
+without these lines (`show_frame(skip=...)`). Sizes that are named (`750 x 400 px`) are those of the raw frames, never those of the image shown.
 
 **Proportions of the image.** The scanned field (750 x 400 pixels) is taken as a square. The lines of the flyback are not shown, so the
 full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 lines. This holds in live view, playback, thumbnails and
@@ -1157,7 +1181,7 @@ camera; only what is different is written there. What the user sees: [fiber.md](
   left out for the screen. Messages carry the version of the fibers: values from before a change are dropped.
 - **Files:** `.tif`, `_config.h5`, `_aux.h5` exactly as FiberQuest wrote them, instead of `.wid`, because the lab's scripts for fiber
   recordings read them and the fibers, trials and settings belong to the movie. Written by the recorder like the other formats
-  (`fiberfile.py`). One movie however long the recording is, no online compression.
+  (`fiberfile.py`). No online compression. A long recording goes on in a new movie (storage.limit_file).
 - **Protocols** (`protocol.py`: file, checks, order of the trials; `stimulation.py`: from trials to a `PulseTable` for the board) know nothing of the window.
   A frame holds exposure, readout, laser pulse and margin; the pulse starts half a margin after the end of the readout. The mirrors go to
   the fiber at the start of the pre time.

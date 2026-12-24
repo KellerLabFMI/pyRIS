@@ -8,16 +8,16 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..laser import shortest_pulse_us, shutter_ms
 from ..opto import PulseTable
 
 
-def by_shutter(cfg) -> bool:
-    return cfg["laser"].get("switched_by") == "shutter"
-
-
 def closing_ms(cfg) -> float:
-    """How long light still comes out after the laser line has gone low: a shutter closes slowly. 0: not measured, or no shutter."""
-    return float(cfg["laser"].get("shutter_close_ms") or 0) if by_shutter(cfg) else 0.0
+    """How long light still comes out after the laser line has gone low: a shutter closes slowly. 0: no shutter, or not measured (see problems)."""
+    try:
+        return shutter_ms(cfg["laser"])[1]
+    except ValueError:
+        return 0.0
 
 
 def gap(sched, cfg) -> tuple[int, int, int]:
@@ -45,10 +45,13 @@ def budget(sched, cfg) -> str:
 def problems(sched, cfg) -> list[str]:
     _, pulse, spare = gap(sched, cfg)
     out = []
-    if by_shutter(cfg) and not closing_ms(cfg):
-        out.append("How long the shutter of the laser takes to close is not known (laser.shutter_close_ms): its light could fall into the frames.")
-    if pulse < max(1, float(cfg["laser"].get("min_pulse_us", 20)) * 1e-6 * sched.sample_rate_hz):
-        out.append("The laser pulse is shorter than the laser allows.")
+    try:
+        shortest = shortest_pulse_us(cfg["laser"])
+        if pulse < max(1, shortest * 1e-6 * sched.sample_rate_hz):
+            opening = " Its shutter has to open fully first." if shortest <= 1000 * shutter_ms(cfg["laser"])[0] else ""
+            out.append(f"The laser pulse is shorter than the laser allows ({shortest / 1000:g} ms).{opening}")
+    except ValueError as e:  # its light could fall into the frames
+        out.append(str(e))
     if spare < 0:
         out.append(budget(sched, cfg))
     return out

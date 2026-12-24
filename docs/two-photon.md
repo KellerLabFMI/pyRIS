@@ -14,7 +14,7 @@ described in [Files](files.md#two-photon).
 
 ![Recording a time series](screenshots/twophoton_acquire.png)
 
-**On this page:** [Recording](#recording) · [Laser and detectors](#laser-and-detectors) · [Images](#images) ·
+**On this page:** [Recording](#recording) · [Scan mirrors](#scan-mirrors) · [Laser and detectors](#laser-and-detectors) · [Images](#images) ·
 [Stage and saved locations](#stage-and-saved-locations) · [Several locations](#recording-at-several-locations) ·
 [Opto stimulation](#opto-stimulation) · [Monitor flicker](#monitor-flicker) · [Laser power at the sample](#laser-power-at-the-sample) ·
 [PSF](#psf) · [Optics](#optics) · [Safety](#safety)
@@ -28,7 +28,8 @@ described in [Files](files.md#two-photon).
 | Both | whole stacks repeated, or a time series at each depth |
 
 - **Depths:** start, middle and stop each have a *set here* and a *go to* button. Laser power and PMT gain can follow the depth.
-- **Long recordings** continue in a new file after 5 minutes, or after the time you enter.
+- **Long recordings** continue in a new file after 5 minutes, or after the time you enter. To record into one file however long it
+  takes, switch the limit off in Settings, Storage.
 - **Which channels are saved:** the ticks above the images. A channel without its tick stays on screen with "Not saving" above it,
   and gets no `.bin`, `.ini` or reference image. This does not depend on the on/off button of the PMT. More in
   [The window](window.md#which-channels-are-saved).
@@ -47,6 +48,40 @@ described in [Files](files.md#two-photon).
 
 Switched off on rig2-2p and rig4-2p, which always image and record the full field. With `scan.regions: true` in the `rig.yaml` the
 region is drawn on the image, and a thumbnail shows it in the full field. Fewer lines are faster.
+
+## Scan mirrors
+
+| Mirrors | Speed | State |
+|---|---|---|
+| Resonant x, galvo y | 750 x 400 pixels at 60 Hz | rig2-2p and rig4-2p |
+| Two galvos | 750 x 400 pixels at about 1.5 Hz with 2 µs for a pixel; smaller fields are faster, in x too | for new setups. Simulated and tested against a stand-in for the NI board, never run on hardware |
+| Two resonant mirrors | | not possible yet, see below |
+
+rig2-2p and rig4-2p have no other mirrors, so the other types are grey there (Settings, *Scanner*). `scan.mirror_types` in their `rig.yaml` says it.
+
+**A new setup with two galvos:** in the start window choose *Two galvos on an NI board* as scanner and *Analog inputs of the galvos' NI board* as
+digitizer. One NI board moves both mirrors and reads the PMTs, so it needs two analog outputs (a third one for a piezo) and one fast analog input
+for each PMT. The FPGA card of the present setups cannot read such a scan, and pyRIS says so if the two are combined.
+
+- **Enter for these galvos:** time for a pixel, time to turn round at the end of a line, and how late the mirrors follow their voltage. The
+  start values are only a guess that has to be checked with an oscilloscope, first with the laser blocked.
+- **Shutter:** without a resonant mirror the beam stands still between scans. The shutter opens only when the mirrors move and closes before they stop.
+  If the board fails, the scan ends, but for some tenths of a second the beam can stand on one place.
+- **Piezo layers:** *Piezo moves within* (Settings, *Scanner*) counts lines, and these are much slower here: 150 lines are 0.3 s. Lower it.
+- **Monitor flicker** is not possible: its clock is the resonant mirror, and a galvo turns too rarely. The monitor can still be dark.
+- **Files** are the same `.bin` and `.ini`. The `.ini` has in addition `pyris.scan.mirrors`, `pixel_us`, `turn_us` and `mirror_lag_us`; a file without
+  `pyris.scan.mirrors` is from a resonant and a galvo mirror.
+
+**What two resonant mirrors need.** They draw a Lissajous figure: there are no lines, and a pixel is hit at irregular times. So these have to be
+decided or made first:
+
+1. *The mirrors:* their two frequencies, and whether the ratio is fixed by their electronics. It decides how long it takes until every pixel was hit, which is
+   the frame rate.
+2. *A digitizer program* that records the samples without a pause, together with the pulses of both mirrors on the same clock. The FPGA programs of the lab wait for
+   one line trigger.
+3. *Another raw file:* samples in the order of time, with the phase of both mirrors for every frame. An image made from it leaves out or averages samples, so it is not the
+   raw data and cannot take the place of the `.bin`.
+4. *A reader* for the lab's analysis (`load_bin`), and in pyRIS for the display, ROIs, references and Playback, that makes the image from the samples.
 
 ## Laser and detectors
 
@@ -67,8 +102,11 @@ region is drawn on the image, and a thumbnail shows it in the full field. Fewer 
   stands above each image.
 - **Proportions:** the scanned field is shown as a square, less the lines of the flyback, so the image is 3.5 % lower than wide.
   The files keep their pixels.
-- **Flyback:** the lines in which the galvo flies back to the top (now 14 of 400) are only in the `.bin` files. They are not shown and
-  not in the reference images. `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
+- **Flyback:** the lines in which the galvo flies back to the top (now 14 of 400) are in the `.bin` files, not in the reference images. The
+  small button at the upper right of an image (Imaging and Playback) shows them above the image; it is off at every start. Display only.
+  `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
+- **Size:** the size above the images and in Playback is that of the raw frames as acquired, with the lines of the flyback, for example
+  750 x 400 px.
 - **ROIs** drawn on the images (Imaging and Playback) show the activity of cells. They are not saved. Click one to select it, move it
   with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key.
 

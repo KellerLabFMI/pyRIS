@@ -2,13 +2,77 @@
 
 from __future__ import annotations
 
-from ...drivers import choices, kinds
+from ...drivers import choices, devices, drivers, kinds, load
 from ...engine.twophoton.engine import NAMES
+from ...engine.twophoton.scan import GALVOS, MIRRORS, why_not
 from ..ephys_traces import SETTING as EPHYS_FOLDERS
 from ..image_panel import FLIP_NOTE
-from ..settings_page import LIVE, RESTART, _Field as F
+from ..settings_page import LIVE, RESTART, _Field as F, file_limit
 
 AXES = {"x": "x", "y": "y", "z_fine": "Fine z", "z_coarse": "Coarse z", "rotation": "Rotation"}
+
+
+def _other_heads(cfg: dict, kind: str) -> dict:
+    """Scanners and digitizers for mirrors that this setup does not have, and why they cannot be chosen."""
+    if kind not in ("scanner", "digitizer"):
+        return {}
+    names = {**{d.id: d.driver for d in devices(kind).values()}, **{n: n for n in drivers(kind) if n != "simulated"}}
+    why = {n: [why_not(cfg, m) for m in load(kind, driver).mirrors] for n, driver in names.items()}
+    return {n: reasons[0] for n, reasons in why.items() if all(reasons)}
+
+
+def _scanner(cfg: dict) -> list:
+    """The fields that belong to these mirrors. After a change of them the others are there at the next start."""
+    galvos = cfg["scan"]["mirrors"] == GALVOS
+    first = [F(("scan", "mirrors"), "Mirrors", "choice", list(MIRRORS.items()), off={m: why for m in MIRRORS if (why := why_not(cfg, m))},
+               tip="What draws the lines. A real scanner says it itself; this choice is for simulated devices.")]
+    if galvos:
+        first += [F(("scan", "pixel_us"), "Time for a pixel", "float", lo=0.1, hi=1000, suffix=" µs"),
+                  F(("scan", "turn_us"), "Turn at the end of each line", "float", lo=1, hi=10000, suffix=" µs",
+                    tip="Nothing is recorded meanwhile. Shorter is faster, but the galvos have to follow: see their manual"),
+                  F(("scan", "mirror_lag_us"), "The mirrors follow their voltage after", "float", lo=0, hi=10000, suffix=" µs",
+                    tip="Brings the two scan directions in line, together with Line offset on the Acquire page")]
+    else:
+        first += [F(("scan", "resonance_hz"), "Resonant scanner", "choice", [(8000, "8 kHz"), (12000, "12 kHz")],
+                    tip="Lines are recorded in both directions: 16,000 or 24,000 lines per second")]
+    middle = [F(("scan", "flyback_lines"), "Flyback of the y galvo", "int", lo=1, hi=200, suffix=" lines"),
+              F(("scan", "pixels"), "Pixels of the full field", "int", lo=64, hi=4096),
+              F(("scan", "lines"), "Lines of the full field", "int", lo=64, hi=4096),
+              F(("scan", "um_per_px"), "Size of a pixel x, y (µm)", "pair"),
+              F(("scanner", "device"), "Board")]
+    if galvos:
+        outputs = [F(("scanner", "galvo_x"), "X galvo output"), F(("scanner", "galvo_y"), "Y galvo output"),
+                   F(("scanner", "galvo_x_v"), "X galvo at the first and last pixel (V)", "pair"),
+                   F(("scanner", "galvo_v"), "Y galvo at the first and last line (V)", "pair")]
+    else:
+        outputs = [F(("scanner", "galvo_y"), "Y galvo output"), F(("scanner", "resonant_amplitude"), "Resonant amplitude output"),
+                   F(("scanner", "resonant_amplitude_v"), "Resonant amplitude", "float", lo=0, hi=5, suffix=" V"),
+                   F(("scanner", "galvo_v"), "Y galvo at the first and last line (V)", "pair"),
+                   F(("scanner", "line_clock_in"), "Line pulses from the FPGA", tip="Terminal of the board; it clocks galvo and piezo")]
+    return [*first, *middle, *outputs,
+            F(("scanner", "opto_line"), "Opto laser: digital line of the pulses"),
+            F(("scanner", "shutter_line"), "Shutter line"),
+            F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
+            F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
+            F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
+            F(("piezo", "retrace_lines"), "Piezo moves within", "int", lo=1, hi=1000, suffix=" lines")]
+
+
+def _digitizer(cfg: dict) -> list:
+    if cfg["scan"]["mirrors"] == GALVOS:
+        return [F(("digitizer", "inputs"), "Analog inputs of the detectors, in their order", "list", tip="On the board of the galvos, for example ai0, ai1"),
+                F(("digitizer", "polarity"), "More light gives", "choice", [(None, "not known"), (1, "a higher voltage"), (-1, "a lower voltage")]),
+                F(("digitizer", "input_range_v"), "Range of the inputs (±)", "float", lo=0.05, hi=10, suffix=" V"),
+                F(("digitizer", "input_rate_mhz"), "Samples of each input", "float", lo=0.01, hi=100, decimals=3, suffix=" MS/s",
+                  tip="A pixel has a whole number of them, which are averaged"),
+                F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
+    return [F(("digitizer", "resource"), "FPGA card"), F(("digitizer", "bitfile"), "Bitfile"),
+            F(("digitizer", "signature"), "Signature of the bitfile"),
+            F(("digitizer", "start_delay"), "Start delay (brings both scan directions in line)", "int", lo=0, hi=100000,
+              suffix=" samples"),
+            F(("digitizer", "packing"), "Two channels in one FIFO word", "choice",
+              [("", "not known"), ("interleaved", "one after the other"), ("two_int16", "two 16 bit halves")]),
+            F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]
 
 
 def sections(cfg: dict) -> list[tuple]:
@@ -63,7 +127,7 @@ def sections(cfg: dict) -> list[tuple]:
               tip="Where the ePhys program and the auxiliary recorder of other computers save: their save folders, and the folder of the ePhys program for "
                   "events and settings, with ; between them. Playback then shows EEG, LFP, patch clamp and the auxiliary channels in line with the images."),
             F(("min_free_disk_gb",), "Keep free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB"),
-            *(F(("hardware", k), NAMES[k], "choice", choices(k)) for k in kinds(cfg)),
+            *(F(("hardware", k), NAMES[k], "choice", choices(k), off=_other_heads(cfg, k)) for k in kinds(cfg)),
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
             F(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
               [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
@@ -82,24 +146,7 @@ def sections(cfg: dict) -> list[tuple]:
             *(F(("iris", a), f"Iris lists: {a} counts", "choice", [("", "not known"), ("same", "in the same direction"), ("opposite", "in the "
                 "opposite direction")], tip=f"Move the stage in {a} and compare the numbers of Iris and pyRIS. Needed to read the lists of "
                 "Iris; they do not say it.") for a in ("x", "y", "z"))]),
-        ("Scanner", ("scan", "scanner", "piezo"), RESTART, [
-            F(("scan", "resonance_hz"), "Resonant scanner", "choice", [(8000, "8 kHz"), (12000, "12 kHz")],
-              tip="Lines are recorded in both directions: 16,000 or 24,000 lines per second"),
-            F(("scan", "flyback_lines"), "Flyback of the y galvo", "int", lo=1, hi=200, suffix=" lines"),
-            F(("scan", "pixels"), "Pixels of the full field", "int", lo=64, hi=4096),
-            F(("scan", "lines"), "Lines of the full field", "int", lo=64, hi=4096),
-            F(("scan", "um_per_px"), "Size of a pixel x, y (µm)", "pair"),
-            F(("scanner", "device"), "Board"),
-            F(("scanner", "galvo_y"), "Y galvo output"), F(("scanner", "resonant_amplitude"), "Resonant amplitude output"),
-            F(("scanner", "resonant_amplitude_v"), "Resonant amplitude", "float", lo=0, hi=5, suffix=" V"),
-            F(("scanner", "galvo_v"), "Y galvo at the first and last line (V)", "pair"),
-            F(("scanner", "line_clock_in"), "Line pulses from the FPGA", tip="Terminal of the board; it clocks galvo and piezo"),
-            F(("scanner", "opto_line"), "Opto laser: digital line of the pulses"),
-            F(("scanner", "shutter_line"), "Shutter line"),
-            F(("scanner", "shutter_open_ms"), "Shutter opens in", "float", lo=0, hi=1000, suffix=" ms"),
-            F(("scanner", "piezo"), "Piezo output"), F(("piezo", "um_per_v"), "Piezo µm per volt", "number"),
-            F(("piezo", "limit_v"), "Piezo lowest and highest voltage (refused outside)", "pair"),
-            F(("piezo", "retrace_lines"), "Piezo moves within", "int", lo=1, hi=1000, suffix=" lines")]),
+        ("Scanner", ("scan", "scanner", "piezo"), RESTART, _scanner(cfg)),
         ("Monitor flicker", ("flicker",), RESTART, [
             F(("flicker", "line"), "Digital line of the monitor (high = lit)", tip="On the board of the scanner, for example port0/line10"),
             F(("flicker", "inverted_line"), "Line with the opposite, for a projector"),
@@ -108,14 +155,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("flicker", "clock_in"), "Pulses of the resonant scanner, one per period", tip="Terminal of the board, for example /Dev2/PFI2"),
             F(("flicker", "counter"), "Counter", tip="A free one of the board, for example ctr2. Not one of the opto laser's"),
             F(("flicker", "margin_us"), "Calculated times: dark before and after the pixels for", "float", lo=0, hi=20, suffix=" µs")]),
-        ("Digitizer", ("digitizer",), RESTART, [
-            F(("digitizer", "resource"), "FPGA card"), F(("digitizer", "bitfile"), "Bitfile"),
-            F(("digitizer", "signature"), "Signature of the bitfile"),
-            F(("digitizer", "start_delay"), "Start delay (brings both scan directions in line)", "int", lo=0, hi=100000,
-              suffix=" samples"),
-            F(("digitizer", "packing"), "Two channels in one FIFO word", "choice",
-              [("", "not known"), ("interleaved", "one after the other"), ("two_int16", "two 16 bit halves")]),
-            F(("digitizer", "buffer_s"), "Buffer", "float", lo=0.1, hi=60, suffix=" s")]),
+        ("Digitizer", ("digitizer",), RESTART, _digitizer(cfg)),
         ("Detectors", ("detectors", "detector", "channels"), RESTART, detectors),
         ("Image view", ("display",), f"{FLIP_NOTE} {LIVE}", [
             F(("display", "flip_x"), "Flip the PMT images left to right (view only, not the saved files)", "bool"),
@@ -154,8 +194,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("psf", "middle"), "Measure beads only in this middle part of the lines", "float", lo=0.1, hi=1, decimals=2,
               tip="A resonant scanner is slower near the ends of the lines, so the pixels are narrower there")]),
         ("Storage", ("storage",), LIVE, [
-            F(("storage", "max_file_min"), "Longest file (longer recordings continue in a new file and stack ID)", "float",
-              lo=0.1, hi=1440, decimals=1, suffix=" min"),
+            *file_limit(),
             F(("storage", "max_lost_percent"), "Stop at the next file if more frames than this were lost", "float", lo=0,
               hi=100, suffix=" %"),
             F(("storage", "save_details"), "Save all details of each recording in a file beside the movies (_acq.json)", "bool",

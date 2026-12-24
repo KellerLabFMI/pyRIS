@@ -18,6 +18,7 @@ from ..engine.stim.modules import MODULES
 from ..engine.stim.rows import Row, line_name, source_nm
 from . import theme
 from .detach import seen
+from .reset_view import ResetView
 from .stim_generator import ArmRow, GeneratorView, number_box
 from .stim_timing import TimingBar
 from .stim_trace import draw
@@ -289,7 +290,9 @@ class StimPage(QtWidgets.QWidget):
         self.plot.setLabel("bottom", "Time from the start of the recording (s)")
         self.plot.setMouseEnabled(x=True, y=False)
         self.plot.setMenuEnabled(False)
-        self.plot.hideButtons()
+        self._end = 1.0
+        self.reset = ResetView(lambda: self.plot.setXRange(0, self._end, padding=0))
+        self.reset.add(self.plot)
         self.plan.body.addWidget(self.plot, 1)
         right.addWidget(self.plan, 1)
         self.space = QtWidgets.QWidget()  # in its place while no module is used
@@ -444,4 +447,6 @@ class StimPage(QtWidgets.QWidget):
         axis.setTicks([[(-k - 0.6, row.name) for k, row in enumerate(rows)]])
         end = max([1.0, *(float(row.off[-1]) for row in rows)]) * 1.02
         draw(self.plot, rows, 0.0, end)
-        self.plot.setXRange(0, end, padding=0)
+        self._end = end
+        if not self.reset.changed:  # a zoom stays while the pulses are edited
+            self.reset.reset()

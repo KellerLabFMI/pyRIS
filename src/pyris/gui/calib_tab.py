@@ -9,6 +9,7 @@ from PySide6 import QtWidgets
 from ..drivers import is_simulated
 from ..engine.calibration import apply_map
 from . import theme
+from .reset_view import ResetView
 
 
 class CalibTab(QtWidgets.QWidget):
@@ -89,6 +90,8 @@ class CalibTab(QtWidgets.QWidget):
         self.plot = pg.PlotWidget(title="Spots (sensor px): measured o, fit +")
         self.plot.invertY(True)
         self.plot.setAspectLocked(True)
+        self.reset = ResetView(self.plot.enableAutoRange)
+        self.reset.add(self.plot)
         lay.addWidget(self.plot, 2)
         self.show_calibration()
 
