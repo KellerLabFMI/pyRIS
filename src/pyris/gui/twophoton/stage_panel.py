@@ -239,6 +239,10 @@ class StagePanel(theme.Panel):
         self.stop.clicked.connect(lambda: self._try(engine.stop_stage))
         v.addLayout(theme.side_by_side(theme.form_field("Step", self.step), theme.form_field("Turn by", self.turn)))
         v.addLayout(theme.side_by_side(self.origin, self.stop))
+        self.control = QtWidgets.QPushButton("Take control")
+        self.control.clicked.connect(self._change_control)
+        self.who = theme.ElidedLabel()
+        v.addLayout(theme.side_by_side((self.who, 1), (self.control, 0)))
 
     def _try(self, do):
         try:
@@ -252,6 +256,9 @@ class StagePanel(theme.Panel):
         if {"x": x, "y": y, "rotation": x != y}.get(axis):
             sign = -sign
         self._try(lambda: self.engine.step_stage(axis, sign * by))
+
+    def _change_control(self):
+        self._try(self.engine.take_stage if self.engine.stage_released else self.engine.leave_stage)
 
     def _set_origin(self):
         self._try(self.engine.set_origin)
@@ -282,10 +289,18 @@ class StagePanel(theme.Panel):
         else:
             self.depth.setText("Not connected" if link.answered else "Connecting", detail=link.error)
         free = link.connected and self.engine.state != "recording" and not self.engine.busy_with
-        for b in (*self.buttons, self.origin):
+        released = self.engine.stage_released
+        self.who.setText(("Moved by the control box" if released else "Moved by pyRIS") if link.connected else "", detail=released)
+        self.control.setText("Take control" if released else "Leave to box")
+        self.control.setToolTip("Let pyRIS move the stage again. Look at the microscope first" if released else
+                                "Stop the stage and leave it to the control box: pyRIS moves nothing until you take control again")
+        self.control.setEnabled(link.connected)
+        self.origin.setEnabled(free)
+        free = free and not released
+        for b in self.buttons:
             b.setEnabled(free)
         if "z" in self.values:
-            self.keep.setEnabled(free)
+            self.keep.setEnabled(link.connected and self.engine.state != "recording" and not self.engine.busy_with)
             self.back.setEnabled(free and self.engine.map.kept_z is not None)
         self.stop.setEnabled(link.connected)
 
@@ -446,5 +461,5 @@ class LocationsPanel(theme.Panel):
                              "at them again")
         self.save.setEnabled(ready and known)
         for b in (self.go, self.go_z):
-            b.setEnabled(ready and known and i is not None and e.state != "recording")
+            b.setEnabled(ready and not e.stage_released and known and i is not None and e.state != "recording")
         self.delete.setEnabled(i is not None and self.own and not e.tour.busy)

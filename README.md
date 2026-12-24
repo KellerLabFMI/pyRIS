@@ -158,6 +158,7 @@ What differs from the widefield window:
   says that it is above or below the present plane. **z is fine + coarse z.** Every *go to* moves x, y and fine z only, never the rotation; coarse z is
   only shown here and is moved at the microscope. To put the objective back after adding water: *keep this z*, lift with coarse z, lower it roughly,
   then *go to* the kept z. The distance that fine z may go by itself has a limit (500 µm).
+  If the stage moves without an order from pyRIS (control box), it is stopped, and pyRIS moves it again only after *Take control*.
 - **ROIs and reference images** are saved with every recording (`_rois.json` and `_ref_*.png`) and can be loaded again.
 - **Find reference**: after loading, *Measure shift* compares the live image with the reference at depths around the present
   one and says how far x, y and z are off, how much the tissue is turned, and how similar the images are. *Move there* makes

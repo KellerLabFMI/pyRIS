@@ -34,6 +34,10 @@ refuses to guess: the device then stays "not found", with the missing setting in
       counter 2, lines 10 to 12; the present auxiliary program gives its opto signal on Dev2/ao0
 - [ ] Piezo: µm per volt (`piezo.um_per_v`) and its limits (`piezo.limit_v`, now 0 to 10 V). Is the amplitude of the present
       program (9 V) the way from the first to the last layer, as pyRIS takes it? Its code does not say. It has no offset
+- [ ] **MCM5000: the control box sends on the same serial line as this PC** (confirmed 2026-12-24). Two that send at once garble each other's
+      commands, which have no checksum. pyRIS therefore does not open the stage (`stage.shared_line: true`), and the lab's present program
+      must not be used together with the box either. Needed: a switch or a small filter device that lets only one of them send, first measured
+      which pins the box uses and whether it needs the controller's answers. Then `shared_line: false`
 - [ ] MCM5000: for each axis the motor number, counts per µm (rotation: per degree), direction and allowed travel
       (`stage.axes`). Try the direction of z first, with small steps and nothing under the objective
 - [ ] Rotation stage: counts per degree and the angle with the least light (`power.zero_deg`); whether it finds its zero again
@@ -76,6 +80,9 @@ refuses to guess: the device then stays "not found", with the missing setting in
 - [ ] `scanner.shutter_open_ms` (20, a guess): how long the blade needs to open and to close
 - [ ] NI board: a digital line set by software (shutter) works while another line of the same port is clocked (opto pulses)
 - [ ] MCM5000: a new target while an axis still moves is accepted
+- [ ] MCM5000: does it still count from the same zero after it was off? If not, saved places and `min`/`max` are wrong by as much
+- [ ] MCM5000: movement that pyRIS did not order stops the stage (`stage.unexpected_um`, 10 µm). By how much does it overshoot, and how much
+      do readings vary? Try it with the control box, with the objective off
 
 **Not in the program yet**
 

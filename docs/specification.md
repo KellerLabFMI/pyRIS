@@ -736,7 +736,15 @@ the mean of the file (z series: of its middle depth), 16 bit, negative values 0.
 (`engine.go_to`, `stage.moves`); the rotation moves only with its own arrows, and coarse z only at the microscope:
 the window shows it but has no button for it. A place that was saved with another rotation (by more
 than 0.5 degrees) is refused. A way goes up first, then sideways, then down, and
-always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um`: refused.
+always ends downwards by `stage.backlash_um`. Farther than `stage.max_goto_um` (x, y: `max_goto_xy_um`): refused.
+
+**The control box moves the same stage** (`devices.Stage`). Every reading is compared with what pyRIS ordered: an axis stays where it rests or on
+its way to the target, within `stage.unexpected_um`. If two readings in a row say otherwise, or a move does not arrive in `timeout_s`, the stage is
+stopped and left to the box: pyRIS moves nothing until *Take control*, which is refused while the stage moves. *Leave to box* does the same by
+hand. Jobs and z series that are under way end with an error. Stop goes before everything that waits, drops the moves that wait, and has to be
+confirmed by the controller (three tries). All this lowers the risk; it cannot rule out a collision. The commands of the MCM5000 have no
+checksum, so two senders on one serial line can garble a move into another valid one. A real stage is therefore opened only with
+`stage.shared_line: false` in the rig file. pyRIS never sends home (`Z`, through the whole travel) and never sets a new zero (`z`).
 
 **Finding a reference again** (`register.py`, `finder.py`).
 

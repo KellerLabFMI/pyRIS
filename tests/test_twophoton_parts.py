@@ -207,6 +207,12 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     cfg["stage"]["axes"]["x"].update(motor=1, counts=2.0, min=-500, max=500)
     cfg["stage"]["axes"]["z_fine"].update(motor=3, counts=25.6, invert=True, min=-500, max=500)
     cfg["hardware"]["stage"] = "mcm5000"
+    for shared, why in ((None, "shared_line"), (True, "same serial line")):
+        cfg["stage"]["shared_line"] = shared
+        with pytest.raises(RuntimeError, match=why):
+            drivers.connect(cfg, "stage")
+    assert not sent
+    cfg["stage"]["shared_line"] = False
     stage = drivers.connect(cfg, "stage")[0]
     assert stage.axes == ("x", "z_fine") and stage.position() == {"x": 0, "z_fine": -100}
     stage.move_to({"x": 10.0, "z_fine": 50.0})
@@ -215,6 +221,25 @@ def test_stage_controller_speaks_as_expected(cfg, monkeypatch):
     with pytest.raises(ValueError):
         stage.move_to({"x": 10.0, "z_fine": 501.0})
     assert len(sent) == n  # refused before anything moved
+    assert not any(c[2] in "Zz" for c in sent)  # never home, which goes through the whole travel, and never a new zero
+
+    # Stop has to be confirmed
+    stage.stop()
+    lost = [2]
+    ask = stage._ask
+
+    def bad_line(axis, command):
+        if command == "TR" and lost[0]:
+            lost[0] -= 1
+            return ""
+        return ask(axis, command)
+    monkeypatch.setattr(stage, "_ask", bad_line)
+    stage.stop()  # the third time it came through
+    lost[0] = 1000
+    with pytest.raises(RuntimeError, match="did not confirm Stop"):
+        stage.stop()
+    stage.release("Test.")
+    assert "did not confirm Stop" in stage.released
 
 
 # ---------------------------------------------------------------------- files
