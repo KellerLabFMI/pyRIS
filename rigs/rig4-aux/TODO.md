@@ -9,7 +9,8 @@ this list is done.
 - [x] Which input has which signal: from two `.ach` files that AuxRec wrote on this setup in December 2026. They have the nine channels of
       `rig.yaml`, on Dev2 at 1000 Hz and 10 V. The other three of AuxRec's settings file (Opto ON, LED ON, OPTO PB) are not recorded
 - [ ] Opto (ai6) and Control LED (ai9) had no signal in these two recordings: see each of them once with the light on
-- [ ] GratingID goes up to 4.5 V in the recordings, but its `values` (taken over from AuxRec) end at 4: which voltage is which direction?
+- [ ] GratingID: the voltages in `rig.yaml` are those of `movgrating_VR.py` in `VR_core` (revision 627) and of almost all its copies: 0° is 3.5 V.
+      The copy in `VR_EEG` puts out 0.5 V less (0° is 3 V), and the recordings of December 2026 fit both. Which copy runs on this setup?
 - [ ] Model of the board (its name is Dev2). Is `terminal: RSE` right for all inputs? The `.ach` files do not say it
 - [ ] `current_stack_id_file` in the lab's private settings: the file that the leader writes, in a folder that both computers reach. The same
       path for rig4-2p, which writes it, and for this setup, which reads it

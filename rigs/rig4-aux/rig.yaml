@@ -2,6 +2,7 @@
 # It runs with simulated devices until TODO.md beside this file is worked through.
 # Every setting with its explanation: src/pyris/engine/auxrec/settings.py; what is not said here has its value there.
 # Board, inputs, channels, rate and range are those of the `.ach` files that AuxRec wrote on this setup in December 2026.
+# Only values and key of GratingID differ: AuxRec's ([0:0.5:4]) do not fit the voltages that the grating program puts out.
 rig:
   title: Auxiliary recorder of rig 4
   engine: auxrec
@@ -34,7 +35,7 @@ channels:
   - {name: Perturbation, input: ai2, values: "[0,1]", key: "[off,on]", description: Halts visual flow to induce mismatch}
   - {name: VisualFlow, input: ai3, values: "[-10:0.1:10]", key: analog, description: Visual flow speed encoded as a virtual position - diff to get speed}
   - {name: Running, input: ai4, values: "[-10:0.1:10]", key: analog, description: Running speed encoded as a virtual position - diff to get speed}
-  - {name: GratingID, input: ai5, values: "[0:0.5:4]", key: "[0,45,90,135,180,225,270,315]", description: "Drifting sinusoidal grating - direction in key, 0 is up, clockwise"}
+  - {name: GratingID, input: ai5, values: "[0,1.5:0.5:5]", key: "[none,180,225,270,315,0,45,90,135]", description: "Drifting sinusoidal grating - direction in key, 0 is up, clockwise"}
   - {name: Opto, input: ai6, values: "[0 5]", key: "[0 1]", description: Laser analog out control signal}
   - {name: AirPuff, input: ai8, values: "[0,1]", key: "[off,on]", description: Air puffs to elicit locomotion}
   - {name: Control LED, input: ai9, values: "[0,1]", key: "[off,on]", description: LED control signal}
