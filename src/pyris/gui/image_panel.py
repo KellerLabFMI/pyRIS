@@ -283,6 +283,8 @@ class _LutItem(pg.HistogramLUTItem):
     """The histogram with its colour bar; the colours follow the gamma curve between the two limits."""
 
     gamma = 1.0
+    cmap = None
+    STOPS = 17  # of the bar; pyqtgraph makes a movable tick for each, and 256 of them slowed the opening of a window
     BLEND_S = 0.3  # the heights follow new images over about this time
 
     def __init__(self, *args, **kwargs):
@@ -299,6 +301,15 @@ class _LutItem(pg.HistogramLUTItem):
     def set_gamma(self, gamma):
         self.gamma = float(gamma)
         self.gradientChanged()
+
+    def set_colormap(self, cmap: pg.ColorMap):
+        """The image gets all its colours, the bar beside it only STOPS of them."""
+        self.cmap = cmap
+        if len(cmap.pos) > self.STOPS:
+            at = np.linspace(0, 1, self.STOPS)
+            cmap = pg.ColorMap(at, cmap.map(at, mode="byte"))
+        self.gradient.setColorMap(cmap)
+        self.gradient.showTicks(False)
 
     def set_axis(self, lo, hi, whole_numbers):
         """The values from lo to hi, in bins that are the same for every image: otherwise the curve would jump."""
@@ -352,11 +363,14 @@ class _LutItem(pg.HistogramLUTItem):
         self.imageItem().setLookupTable(self.getLookupTable)
 
     def getLookupTable(self, img=None, n=None, alpha=None):
-        if self.gamma == 1.0:
+        if self.cmap is None:
             return super().getLookupTable(img, n, alpha)
-        if self.lut is None:  # fine steps: a low gamma stretches the dark end
-            at = np.linspace(0, 1, 4096) ** self.gamma
-            self.lut = self.gradient.getLookupTable(1024, alpha=alpha)[np.rint(at * 1023).astype(int)]
+        if self.lut is None:
+            if self.gamma == 1.0:
+                self.lut = self.cmap.getLookupTable(0, 1, 512)
+            else:  # fine steps: a low gamma stretches the dark end
+                at = np.linspace(0, 1, 4096) ** self.gamma
+                self.lut = self.cmap.getLookupTable(0, 1, 1024)[np.rint(at * 1023).astype(int)]
         return self.lut
 
 
@@ -775,9 +789,7 @@ class ImagePanel(QtWidgets.QWidget):
         if name == self.color:
             return
         self.color = name
-        cmap = theme.colormap(name)
-        self.hist.gradient.setColorMap(cmap)
-        self.hist.gradient.showTicks(False)
+        self.hist.set_colormap(theme.colormap(name))
         self.color_btn.setIcon(theme.swatch(name))
         self.color_btn.setToolTip(f"Image colour: {theme.color_name(name)}. Display only, files keep the counts.")
 

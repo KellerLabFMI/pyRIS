@@ -249,12 +249,27 @@ def test_gamma_handle_bends_the_curve_and_the_colours_follow(window):
     g = p.curve.gamma
     assert 0.2 < g < 0.8 and p._levels == levels  # black and white stay
     assert shown() > straight + 20
-    assert p.hist.getLookupTable(ramp)[2048][1] == p.hist.gradient.getLookupTable(1024)[
+    assert p.hist.getLookupTable(ramp)[2048][1] == p.hist.cmap.getLookupTable(0, 1, 1024)[
         int(np.rint((2048 / 4095) ** g * 1023))][1]
     p.full_btn.click()
     assert p.curve.gamma == g  # only the double click straightens it
     p.curve.changed.emit(1.0)
     assert shown() == straight
+
+
+def test_image_has_all_colours_and_the_bar_only_a_few_stops(window):
+    import numpy as np
+    import pyqtgraph as pg
+    from pyris.gui import theme
+    p = window.panels[0]
+    for name in ("magma", "grey", "#33cc66"):
+        p.set_color(name)
+        whole = pg.GradientEditorItem()
+        whole.setColorMap(theme.colormap(name))  # a stop for every colour
+        lut = p.hist.getLookupTable(np.zeros((4, 4), np.uint16))
+        for table, levels in ((whole.getLookupTable(512), 1), (p.hist.gradient.getLookupTable(512), 3)):
+            assert np.abs(lut[:, :3].astype(int) - table[:, :3]).max() <= levels
+        assert len(p.hist.gradient.ticks) <= 17
 
 
 def test_dff_images_have_their_own_limits(window):
