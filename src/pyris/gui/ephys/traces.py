@@ -70,8 +70,7 @@ class Traces(theme.Panel):
         groups = {units: chosen for units, chosen in groups.items() if chosen}
         top = QtWidgets.QHBoxLayout()
         top.setSpacing(SIZE["gap"])
-        self.words = theme.ElidedLabel()
-        top.addWidget(self.words, 1)
+        top.addStretch(1)
         self.choice = SignalChoice("Signals that are drawn")
         self.choice.set_groups([("Electrodes" if units == "uV" else f"Other inputs ({units})", [(name, name) for _, name in some])
                                 for units, some in groups.items()])
@@ -99,6 +98,9 @@ class Traces(theme.Panel):
         top.addWidget(self.keep)
         self.boxes["spacing_uv"].setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
         self.body.addLayout(top)
+        self.words = theme.ElidedLabel()  # what is different from the file, if anything is
+        self.words.hide()
+        self.body.addWidget(self.words)
         self.graphs = pg.GraphicsLayoutWidget()
         self.body.addWidget(self.graphs, 1)
         self.stacks = {}
@@ -153,7 +155,8 @@ class Traces(theme.Panel):
         if any(band) and not Band.ready():
             band = (0.0, 0.0)  # in a moment
         self.keep.name(self.engine.rate)
-        self.words.setText(self._state_words(band))
+        self.words.setText(words := self._state_words(band))
+        self.words.setVisible(bool(words))
         spacing, up = self.boxes["spacing_uv"].value(), bool(self.shown["negative_up"])
         if self.pause.held:
             if not self.pause.new(columns, band, spacing, up, str(self.cfg["reference"]), self.stim.switch.on):
