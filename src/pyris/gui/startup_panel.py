@@ -19,13 +19,15 @@ class StartupPanel(ChecklistPanel):
     TITLE = "pyRIS: startup check"
     WORKING = "Looking for the devices and setting all outputs to their start state."
     ALL_GREEN = "Everything is ready."
-    LOOK = "Check what is marked red. A device can be connected again in the main window."
+    LOOK = "Check what is marked red. To connect a device again, press Connect all on the Devices page of the main window."
 
     open_panels: set = set()
 
     def __init__(self, windows, checklists, threads, main: QtWidgets.QWidget):
         super().__init__(checklists, threads, main, parent=main)
         self.windows = set(windows)
+        if not any("Devices" in w.PAGES for w in windows):  # the auxiliary recorder has one board and no such page
+            self.LOOK = "Check what is marked red. To connect the board again, press Connect in the main window."
         self.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
         self.button.setText("Stop checking")
         self.button.setToolTip("Go on without waiting for the rest")
