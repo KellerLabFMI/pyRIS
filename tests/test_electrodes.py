@@ -181,7 +181,7 @@ def test_a_picture_is_the_same_whether_or_not_parts_of_it_were_drawn_before(make
             e._at[0] = end
             for seconds in (3.0, 3.3):
                 got = e.latest(seconds, points=500)
-                e._drawn = None
+                e._screen._kept = None
                 fresh = e.latest(seconds, points=500)
                 assert all(np.array_equal(a, b) for a, b in zip(got, fresh))
                 assert len(got[0]) <= 502 and got[0][-1] < 0

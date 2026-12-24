@@ -59,9 +59,10 @@ from .drawing import Drawing
 from .oefile import endings, repair
 from .protocol import command_hz, locate, protocol_volts, pulses, seal_volts, seen
 from .series import Series
-from .settings import COMMAND, board, check, electrodes, kind, reference, uses_lines
+from .settings import COMMAND, board, check, electrodes, kind, uses_lines
 from .host import needs, source_of
 from .stim import EphysStim
+from .view import Held, Samples
 
 SHOWN_S = 60.0  # kept for the display
 SWITCH_S = 1e-4  # so long another thread of the process of the board may go on when the one that reads wants to
@@ -145,13 +146,13 @@ class EphysEngine(StartsUp):
         if host and (records := host.records()):
             cfg["records_folder"] = str(records)
         self.simulated = cfg["_simulated"] = drivers.is_simulated(cfg, kind(cfg))
-        self.per_bit, self.rate, self.digital = np.ones(len(cfg["channels"])), float(board(cfg)["sample_rate_hz"]), 0
+        self.rate, self.digital = float(board(cfg)["sample_rate_hz"]), 0
+        self._use_scale(np.ones(len(cfg["channels"])))
         self.about: dict = {}  # what a board for electrodes has found and set
         self.limits: tuple = (None, None)  # BoardLimits of the output for the command, InputLimits
         self.impedances: dict = {}  # name of the channel: (ohm, degrees), as measured last
         self.measuring = False  # impedances
         self._loading = False  # listening stops for a moment, to get the stimulator ready
-        self._drawn: tuple | None = None  # of latest(): what the stretches are, number of the first one, their values
         self._leader = None  # of the simulated leader
         self._files: dict = {}  # number: what is known about a recording
         self._protocols: list[dict] = []  # since the start of listening
@@ -397,7 +398,12 @@ class EphysEngine(StartsUp):
 
     def _on_scale(self, per_bit):
         """After a recording: the amplifier was changed while it ran."""
-        self.per_bit, self._drawn = np.array(per_bit), None
+        self._use_scale(per_bit)
+
+    def _use_scale(self, per_bit) -> None:
+        """The unit of each channel for a number of 1, and with it a new beginning for the live view."""
+        self.per_bit = np.array(per_bit)
+        self._screen = Samples(self.cfg, self.rate, self.per_bit, self._read)
 
     def _on_leader(self, told):
         self._leader = told
@@ -536,7 +542,7 @@ class EphysEngine(StartsUp):
                 if not self.device_error and not self._ending:
                     scale = self._ask("amplifier", channels, command, words)
                     if scale is not None:
-                        self.per_bit, self._drawn = np.array(scale[0]), None
+                        self._use_scale(scale[0])
                         self._amplified.append((scale[1], self._amplifier_about(told)))
             except RuntimeError as error:
                 self._msg(f"The settings of the amplifier could not be used: {error}", "ERROR")
@@ -651,18 +657,25 @@ class EphysEngine(StartsUp):
         return [(self._saves_to, needs(self.cfg, seconds))] if self.listening else []
 
     # ------------------------------------------------------------------ for the window
-    def latest(self, seconds: float, points: int = 0) -> tuple[np.ndarray, np.ndarray, int]:
+    def latest(self, seconds: float, points: int = 0, columns: list[int] | None = None, band=(0.0, 0.0)) -> tuple[np.ndarray, np.ndarray, int]:
         """(time in s, 0 is now; [samples x channels] in the units of the channels; number of the last sample). points: at most about so many,
-        with the lowest and the highest value of each stretch, so that no action potential is left out. Electrodes: less the reference."""
+        with the lowest and the highest value of each stretch, so that no action potential is left out. Electrodes: less the reference, and from and to
+        the frequencies of `band` (0: no limit). columns: only these channels."""
         end, n = self._newest(seconds)
         if n <= 0:
-            return np.zeros(0), np.zeros((0, len(self.per_bit))), end
-        step = n // (points // 2) if points and n > points else 1
-        if step == 1:
-            return (np.arange(n) - n) / self.rate, self._values(end - n, n) * self.per_bit, end
-        count, last = n // step, end // step  # stretches begin at fixed samples, so that the picture does not flicker while it moves
-        t = np.repeat((np.arange(count) + 0.5 - count) * step / self.rate, 2)
-        return t, self._stretches(last - count, count, step).reshape(-1, len(self.per_bit)), last * step
+            return np.zeros(0), np.zeros((0, len(self.per_bit) if columns is None else len(columns))), end
+        return self._screen.picture(end, n, points, columns, band, end - self._newest(1e9)[1])
+
+    def hold(self) -> Held | None:
+        """What is in the memory now, about the last minute: it stays as it is, to be looked at. None: there is nothing yet."""
+        end, n = self._newest(1e9)
+        return Held(self._screen, end, n) if n > 1 else None
+
+    def at_the_limit(self, within_s: float = 2.0) -> list[str]:
+        """Electrodes, or signals of the amplifier, that were seen at the end of the range of their input: they may be larger than the file says."""
+        what = {self.cfg["patch"]["vm"], self.cfg["patch"]["im"]} if self.cell else set(electrodes(self.cfg))
+        since = max(0, int(self._at[0]) - round(within_s * self.rate))
+        return [c["name"] for c, last in zip(self.cfg["channels"], self._screen.limit) if c["name"] in what and last > since]
 
     def stim_rows(self, end: int, seconds: float) -> list[Row]:
         """The pulses in the `seconds` before the sample `end`, in s: 0 is that sample, as in latest(). One row for each line."""
@@ -680,7 +693,7 @@ class EphysEngine(StartsUp):
         """One channel as latest(), every sample."""
         end, n = self._newest(seconds)
         k = self._columns([channel])
-        return self._values(end - n, n, k)[:, 0] * self.per_bit[k[0]]
+        return self._screen.values(end - n, n, k)[:, 0] * self.per_bit[k[0]]
 
     # ------------------------------------------------------------------ around an event
     def events_to_look_at(self) -> list[str]:
@@ -720,39 +733,12 @@ class EphysEngine(StartsUp):
         a, column, until = self._around, self._columns([signal]), time.monotonic() + AROUND_S
         while column and time.monotonic() < until and (at := a.next(end)) is not None:
             there = self._in_memory(at - a.before, end)
-            a.add(at, self._values(at - a.before, a.n, column)[:, 0] * self.per_bit[column[0]] if there else None, list(self._came))
+            a.add(at, self._screen.values(at - a.before, a.n, column)[:, 0] * self.per_bit[column[0]] if there else None, list(self._came))
 
     def _newest(self, seconds: float) -> tuple[int, int]:
         """(number of the next sample, how many before it can be read)"""
         end = int(self._at[0])
         return end, min(end, round(seconds * self.rate), int(0.95 * len(self._ring)))  # the oldest are being written over
-
-    def _stretches(self, first: int, count: int, step: int) -> np.ndarray:
-        """[stretches x (lowest, highest) x channels], each stretch of step samples, from the stretch number first on. Those of the last
-        picture are not looked at again: only the newest are."""
-        key = step, str(self.cfg.get("reference"))
-        old, begin, kept = self._drawn or (None, 0, ())
-        kept = kept[first - begin:][:count] if old == key and begin <= first <= begin + len(kept) else np.zeros((0, 2, len(self.per_bit)), np.float32)
-        parts = [kept]
-        at, end, most = first + len(kept), first + count, max(1, round(self.rate / step))  # one second at a time
-        while at < end:
-            n = min(most, end - at)
-            v = self._values(at * step, n * step).reshape(n, step, -1)
-            parts.append((np.stack([v.min(axis=1), v.max(axis=1)], axis=1) * self.per_bit).astype(np.float32))
-            at += n
-        kept = np.concatenate(parts)
-        self._drawn = key, first, kept
-        return kept
-
-    def _values(self, first: int, n: int, columns: list[int] | None = None) -> np.ndarray:
-        """As in the file, electrodes less the reference. columns: only these."""
-        raw = self._read(first, n, columns)
-        if not (away := self._columns(reference(self.cfg))):
-            return raw
-        out, amplifiers = raw.astype(np.float32), self._columns(electrodes(self.cfg))
-        less = [k for k, c in enumerate(range(raw.shape[1]) if columns is None else columns) if c in amplifiers]
-        out[:, less] -= (raw[:, away] if columns is None else self._read(first, n, away)).mean(axis=1, dtype=np.float32, keepdims=True)
-        return out
 
     def _read(self, first: int, n: int, columns: list[int] | None = None) -> np.ndarray:
         size, which = len(self._ring), slice(None) if columns is None else columns
@@ -839,11 +825,12 @@ class EphysEngine(StartsUp):
             self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
         self._ask("settings", {**{k: self.cfg[k] for k in LIVE if k in self.cfg}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
         self.follower.restart()
-        self._protocols, self._leader, self._drawn, self.given, self._longest = [], None, None, [], 0
+        self._protocols, self._leader, self.given, self._longest = [], None, [], 0
         self._last_on = {}
         self.forget_around()
         about = self._ask("listen", self._loading or bool(self.stim.armed), within=self.LISTEN_S)
-        self.rate, self.per_bit, self.digital = about["rate"], np.array(about["per_bit"]), about["digital"]
+        self.rate, self.digital = about["rate"], about["digital"]
+        self._use_scale(about["per_bit"])
         self._amplified = [(0, self._amplifier_about(self.amplifier.told))] if self.amplifier else []
         self.listening = True
         self._halt = threading.Event()
@@ -1049,7 +1036,7 @@ class EphysEngine(StartsUp):
         check({**self.cfg, "channels": channels})
         if self.state == "recording":
             raise ValueError("Not during a recording: one file has one gain.")
-        self.per_bit, self._drawn = np.array(self._ask("gains", channels)), None
+        self._use_scale(self._ask("gains", channels))
         self.cfg["channels"] = channels
 
     def make_safe(self) -> None:

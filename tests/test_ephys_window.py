@@ -230,7 +230,7 @@ def test_electrodes_are_listened_to_and_recorded(make):
     w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
     w.until(lambda: not w.source.measure_btn.isEnabled() and w.trigger_state.text() == "pyRIS start trigger in: high")
     w.until(lambda: w.answers.words.text().startswith("Of the last"))
-    assert [len(s.columns) for s in w.signals.stacks.values()] == [32, 8]
+    assert [len(s.rows) for s in w.signals.stacks.values()] == [32, 8]
     x, y = w.signals.stacks["uV"].curves[1].getData()  # CH2, CH7, CH12 and so on
     assert len(x) % 7 == 0 and np.median(y[:len(x) // 7]) == pytest.approx(-400, abs=200)
     w.until(lambda: w.table.rowCount() == 1)
@@ -250,7 +250,7 @@ def test_reference_and_impedances(make):
     names.setText("CH99")
     names.editingFinished.emit()
     assert "CH99 is not one of the electrodes" in w.problem_text() and w.cfg["reference"] == names.text() == "CH3, CH4"
-    w.until(lambda: "Less the reference" in w.signals.words.text())
+    w.until(lambda: w.signals.words.text() == "Electrodes less the reference")
     w.until(lambda: w.source.measure_btn.isEnabled())
     w.source.measure_btn.click()
     w.until(lambda: w.source.table.item(5, 2).text() == "6.00 MΩ" and w.engine.listening)  # and it listens again

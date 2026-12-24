@@ -308,6 +308,10 @@ class EphysWindow(BaseWindow):
         self.trigger_state = theme.Status("idle", "")
         self.leader_state = theme.Status("idle", "")
         g.body.addWidget(self.trigger_state)
+        self.limit_state = theme.Status()
+        self.limit_state.setToolTip("Seen in the last 2 s. The input cannot measure more: the signal may be larger than the file says")
+        self.limit_state.hide()
+        g.body.addWidget(self.limit_state)
         g.body.addWidget(self.leader_state)
         r = self.cfg["recorder"]
         times = Fields([Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s"), Item("post_s", "After the end", high=LONGEST_S, suffix=" s"),
@@ -550,6 +554,10 @@ class EphysWindow(BaseWindow):
         high = now.get("images" if self.here else "trigger")  # that of the imaging, which starts, or follows. None: it has no wire
         self.trigger_state.setVisible(not self.here or high is not None)
         self.trigger_state.set("active" if busy and high else "idle", f"{START_IN}: {'not watched' if not busy else 'high' if high else 'low'}")
+        ends = self.engine.at_the_limit() if busy else []
+        self.limit_state.setVisible(bool(ends))
+        if ends:
+            self.limit_state.set("warning", f"At the end of the range: {', '.join(ends[:6])}{f' and {len(ends) - 6} more' if len(ends) > 6 else ''}")
         if not busy:
             return
         if seen(self.main_page) and self.live_view.due("signals"):

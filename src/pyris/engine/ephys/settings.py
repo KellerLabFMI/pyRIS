@@ -148,7 +148,10 @@ SAME = ("save_folder", "save_folders", "file_prefix", "records_folder", "min_fre
 
 ELECTRODES: dict = {
     **{k: copy.deepcopy(EPHYS[k]) for k in SAME},
-    "display": {**EPHYS["display"], "windows": [], "spacing_uv": 400.0, "spectrum_hz": 100.0},
+    "display": {**EPHYS["display"], "windows": [], "spacing_uv": 400.0, "spectrum_hz": 100.0,
+                "hidden": [],  # names of the channels that are not drawn. They are in the file all the same
+                "band_hz": [0.0, 0.0],  # the electrodes are drawn from and to this frequency. 0: no limit
+                "negative_up": False},
     "hardware": {"electrodes": "simulated",  # openephys | xdaq | simulated
                  "lines": "none",  # none | ni | simulated; only opened if one of the lines below is entered
                  "manipulator": "none"},
