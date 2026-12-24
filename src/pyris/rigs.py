@@ -26,11 +26,12 @@ ENGINES = {
     "twophoton": ("pyris.engine.twophoton.engine:TwoPhotonEngine", "pyris.gui.twophoton.window:TwoPhotonWindow"),
     "auxrec": ("pyris.engine.auxrec.engine:AuxRecEngine", "pyris.gui.auxrec.window:AuxRecWindow"),
     "vrcontrol": ("pyris.engine.vrcontrol.engine:VRControlEngine", "pyris.gui.vrcontrol.window:VRControlWindow"),
-    "ephys": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),
+    "ephys": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # patch clamp
+    "electrodes": ("pyris.engine.ephys.engine:EphysEngine", "pyris.gui.ephys.window:EphysWindow"),  # EEG, LFP: the same, with headstages
     "fiber": None,
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
-                "vrcontrol": "VR controller", "ephys": "electrophysiology",
+                "vrcontrol": "VR controller", "ephys": "electrophysiology", "electrodes": "electrophysiology",
                 "fiber": "fibre photometry"}
 
 

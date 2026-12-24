@@ -1,12 +1,13 @@
-"""The window of a setup for electrophysiology, with the simulated cell."""
+"""The window of a setup for electrophysiology, with the simulated cell and with simulated electrodes."""
 
 import copy
 import time
 
+import numpy as np
 import pytest
 
 from pyris.engine.ephys.engine import EphysEngine
-from pyris.engine.ephys.settings import EPHYS
+from pyris.engine.ephys.settings import ELECTRODES, EPHYS
 
 
 @pytest.fixture
@@ -18,8 +19,8 @@ def make(tmp_path, monkeypatch):
     monkeypatch.setattr(EphysEngine, "PROCESS", False)
     windows = []
 
-    def of(**changes):
-        cfg = copy.deepcopy(EPHYS)
+    def of(defaults=EPHYS, **changes):
+        cfg = copy.deepcopy(defaults)
         cfg.update(save_folder=str(tmp_path / "raw"), records_folder=str(tmp_path / "records"), test_stack_id_folder=str(tmp_path / "ids"),
                    min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"), **changes)
         cfg["simulation"].update(first_s=1.0, high_s=2.0, period_s=30.0)
@@ -55,7 +56,7 @@ def test_it_listens_by_itself_and_follows_the_start_trigger(make):
     assert w.PAGES[0] == "ePhys" and w.rec_btn.isHidden()
     w.until(lambda: w.state_shown() == ("idle", "Listening, not saving"))
     w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
-    assert not w.cell.gains.isEnabled()
+    w.until(lambda: not w.source.gains.isEnabled())
     w.until(lambda: w.table.rowCount() == 1)
     assert w.table.text(0, "name") == "S1-T1" and w.table.text(0, "status") == "Saved" and w.problem_text() == ""
     w._stop()
@@ -64,34 +65,34 @@ def test_it_listens_by_itself_and_follows_the_start_trigger(make):
 
 def test_seal_test_and_mode(make):
     w = make(started_by="here")
-    w.cell.seal_btn.click()
-    w.until(lambda: "MΩ" in w.cell.values["resistance"].text())
-    assert w.cell.seal_btn.text() == "Seal test on" and w.cell.values["series"].text() == "–"
-    choose(w.cell.mode, "mode", "voltage")
+    w.source.seal_btn.click()
+    w.until(lambda: "MΩ" in w.source.values["resistance"].text())
+    assert w.source.seal_btn.text() == "Seal test on" and w.source.values["series"].text() == "–"
+    choose(w.source.mode, "mode", "voltage")
     assert "End the seal test" in w.problem_text() and w.cfg["command"]["mode"] == "current"
-    assert w.cell.mode.inputs["mode"].currentData() == "current"  # the window shows what is in use
-    w.cell.seal_btn.click()
+    assert w.source.mode.inputs["mode"].currentData() == "current"  # the window shows what is in use
+    w.source.seal_btn.click()
     w.until(lambda: not w.engine.now.get("sealing"))
-    choose(w.cell.mode, "mode", "voltage")
-    assert w.cfg["command"]["mode"] == "voltage" and w.cell.value.inputs["first"].suffix() == " mV"
-    w.cell.holding["voltage"].inputs["holding_mv"].setValue(-70)
+    choose(w.source.mode, "mode", "voltage")
+    assert w.cfg["command"]["mode"] == "voltage" and w.source.value.inputs["first"].suffix() == " mV"
+    w.source.holding["voltage"].inputs["holding_mv"].setValue(-70)
     w.until(lambda: abs(w.engine.latest(0.01)[1][-1:, 0].sum() + 70) < 1)
-    w.cell.seal_btn.click()
-    w.until(lambda: "MΩ" in w.cell.values["series"].text())
-    assert float(w.cell.values["series"].text().split()[0]) == pytest.approx(20, rel=0.2)
-    assert float(w.cell.values["resistance"].text().split()[0]) == pytest.approx(140, rel=0.2)
+    w.source.seal_btn.click()
+    w.until(lambda: "MΩ" in w.source.values["series"].text())
+    assert float(w.source.values["series"].text().split()[0]) == pytest.approx(20, rel=0.2)
+    assert float(w.source.values["resistance"].text().split()[0]) == pytest.approx(140, rel=0.2)
 
 
 def test_record_a_protocol_from_here(make):
     w = make(started_by="here")
     assert not w.rec_btn.isHidden() and w.rec_btn.text() == "Record"
-    w.cell.value.inputs["increment"].setValue(20)
-    w.cell.shape.inputs["sweeps"].setValue(2)
-    choose(w.cell.when, "start", "recording")
-    w.cell.when.inputs["start_after_s"].setValue(0.2)
+    w.source.value.inputs["increment"].setValue(20)
+    w.source.shape.inputs["sweeps"].setValue(2)
+    choose(w.source.when, "start", "recording")
+    w.source.when.inputs["start_after_s"].setValue(0.2)
     w.answers.tabs.setCurrentIndex(1)
-    w.cell.run_btn.click()
-    w.until(lambda: w.cell.run_words.text() == "Waits for the next recording")
+    w.source.run_btn.click()
+    w.until(lambda: w.source.run_words.text() == "Waits for the next recording")
     w.until(lambda: w.engine.latest(2)[0][:1].sum() < -1.2)  # the time before the start is there, too
     w.rec_btn.click()
     w.until(lambda: w.rec_btn.text() == "End recording")
@@ -103,8 +104,8 @@ def test_record_a_protocol_from_here(make):
 
 def test_a_value_beyond_the_limit_is_refused_and_told(make):
     w = make(started_by="here")
-    w.cell.value.inputs["first"].setValue(1500)
-    w.cell.run_btn.click()
+    w.source.value.inputs["first"].setValue(1500)
+    w.source.run_btn.click()
     assert "the limit is 1000 pA" in w.problem_text() and not w.engine.now.get("protocol")
 
 
@@ -140,7 +141,7 @@ def test_detectors_and_rules_can_be_edited(make):
 def test_the_gain_is_kept_for_the_next_start(make, tmp_path):
     import yaml
     w = make(started_by="here")
-    w.cell.gains.inputs["Vm"].setValue(10)
+    w.source.gains.inputs["Vm"].setValue(10)
     kept = yaml.safe_load((tmp_path / "settings.yaml").read_text(encoding="utf-8"))["channels"]
     assert kept[0]["name"] == "Vm" and kept[0]["gain"] == 10 and w.cfg["channels"][0]["gain"] == 10
 
@@ -172,3 +173,60 @@ def test_spikes_are_shown(make):
     w.until(lambda: w.answers.left.getPlotItem().listDataItems())
     w.answers.learn_btn.click()
     w.until(lambda: "learning" in w.answers.words.text())
+
+
+# ------------------------------------------------------------------ electrodes
+def test_electrodes_are_listened_to_and_recorded(make):
+    w = make(ELECTRODES, lines={**ELECTRODES["lines"], "sync": "Dev2/port0/line0"})
+    assert [w.parts.tabText(k) for k in range(4)] == ["Electrodes", "Events", "Closed loop", "Recording"]
+    w.until(lambda: w.source.found.text() == "A1: 32 electrodes" and w.source.sync.text() == "Sync pulse on Dev2/port0/line0")
+    assert w.source.values["high_hz"].text() == "7,500 Hz"
+    w.until(lambda: w.state_shown() == ("active", "Recording") and w.rec_name.text() == "S1-T1")
+    w.until(lambda: not w.source.measure_btn.isEnabled() and w.trigger_state.text() == "pyRIS start trigger in: high")
+    w.until(lambda: w.answers.words.text().startswith("Of the last"))
+    assert [len(s.columns) for s in w.signals.stacks.values()] == [32, 8]
+    x, y = w.signals.stacks["uV"].curves[1].getData()  # CH2, CH7, CH12 and so on
+    assert len(x) % 7 == 0 and np.median(y[:len(x) // 7]) == pytest.approx(-400, abs=200)
+    w.until(lambda: w.table.rowCount() == 1)
+    assert w.table.text(0, "status") == "Saved" and w.problem_text() == ""
+
+
+def test_reference_and_impedances(make):
+    w = make(ELECTRODES, started_by="here")
+    choose(w.source.kind, "kind", "all")
+    assert w.cfg["reference"] == "all" and w.source.some.isHidden()
+    choose(w.source.kind, "kind", "some")
+    names = w.source.some.inputs["names"]
+    assert w.cfg["reference"] == "CH1, CH2, CH3" or w.cfg["reference"] == "CH1"
+    names.setText("CH3, CH4")
+    names.editingFinished.emit()
+    assert w.cfg["reference"] == "CH3, CH4"
+    names.setText("CH99")
+    names.editingFinished.emit()
+    assert "CH99 is not one of the electrodes" in w.problem_text() and w.cfg["reference"] == names.text() == "CH3, CH4"
+    w.until(lambda: "Less the reference" in w.signals.words.text())
+    w.until(lambda: w.source.measure_btn.isEnabled())
+    w.source.measure_btn.click()
+    w.until(lambda: w.source.table.item(5, 2).text() == "6.00 MΩ" and w.engine.listening)  # and it listens again
+
+
+def test_without_an_output_there_are_no_rules(make):
+    w = make(ELECTRODES, started_by="here")
+    w.until(lambda: w.rules.state.text() == "This setup has no output for pulses")
+    assert not w.rules.add_btn.isEnabled()
+    w.detectors.add_btn.click()
+    assert w.cfg["event_detectors"][0]["channel"] == "CH1"
+
+
+def test_channels_page_of_electrodes(make):
+    w = make(ELECTRODES, started_by="here")
+    page = w.pages.widget(1)
+    assert page.table.columnCount() == 3 and page.boxes["trigger"].currentText() == "TTL1"
+    page.table.item(0, 1).setText("ai0")
+    page.apply()
+    assert "'ai0' is no input" in page.msg.text()
+    page.table.item(0, 1).setText("A1-1")
+    page._remove()
+    page.boxes["trigger"].setCurrentText("ADC2")
+    page.apply()
+    assert w.cfg["_pending"]["trigger"]["channel"] == "ADC2" and w.cfg["_pending"]["channels"][0] == {"name": "CH1", "input": "A1-1", "units": "uV"}

@@ -1,5 +1,5 @@
-"""The window of a setup for electrophysiology. Its page ePhys has what is given to the cell and what is looked for on the left, the signals on
-the right.
+"""The window of a setup for electrophysiology: patch clamp, or electrodes (EEG, LFP). Its page ePhys has what is given to the cell or what is at
+the electrodes, and what is looked for, on the left; the signals on the right.
 
 It listens as soon as the board is there. Recordings are started by the start trigger of another program, or with Record, as the settings say.
 """
@@ -16,7 +16,7 @@ from labstyle import SIZE, icon, set_kind
 from ...drivers import choices
 from ...engine.auxrec.settings import LONGEST_S, START_IN
 from ...engine.config import START_OUT
-from ...engine.ephys.settings import check
+from ...engine.ephys.settings import check, kind
 from .. import theme
 from ..base_window import BaseWindow
 from ..detach import seen
@@ -25,9 +25,11 @@ from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
 from .cell_panel import CellPanel
 from .channels_page import ChannelsPage
+from .electrode_panel import ElectrodePanel
 from .fields import Fields, Item
 from .lists import DetectorList, RuleList
-from .views import Answers, Signals
+from .traces import Traces
+from .views import CellAnswers, ElectrodeAnswers, Signals
 
 PAGES = ("ePhys", "Channels", "Log", "Settings")
 PAGE_ICONS = ("lightning", "channels", "log", "gear")
@@ -44,6 +46,16 @@ def sections(cfg: dict) -> list[tuple]:
             F(("records_folder",), "Folder for events and settings of the recordings", tip="The save folder gets only the raw data"),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
+        *(_patch_sections() if kind(cfg) == "patch" else _electrode_sections(cfg)),
+        *([("Pulse outputs", ("pulse_outputs",), RESTART, [
+            F(("pulse_outputs", k, key), words, tip=tip) for k in range(len(cfg["pulse_outputs"])) for key, words, tip in (
+                ("name", "Name", "Of the output in the rules of the closed loop"), ("counter", "Counter of the board", "For example ctr0"),
+                ("terminal", "Terminal", "Where the pulses come out, for example PFI12"))])] if cfg["pulse_outputs"] else []),
+    ]
+
+
+def _patch_sections() -> list[tuple]:
+    return [
         ("Board", ("hardware", "patch"), RESTART, [
             F(("hardware", "patch"), "Board", "choice", choices("patch")),
             F(("patch", "device"), "Name in NI MAX"),
@@ -61,21 +73,43 @@ def sections(cfg: dict) -> list[tuple]:
             F(("command", "mv_per_v"), "Command in voltage clamp, mV for 1 V", "number", tip="From the manual of the amplifier"),
             F(("command", "limit_pa"), "Highest current (plus and minus)", "float", lo=0, hi=1e5, decimals=0, suffix=" pA", tip="More is refused"),
             F(("command", "limit_mv"), "Highest potential (plus and minus)", "float", lo=0, hi=1000, decimals=0, suffix=" mV", tip="More is refused")]),
-        *([("Pulse outputs", ("pulse_outputs",), RESTART, [
-            F(("pulse_outputs", k, key), words, tip=tip) for k in range(len(cfg["pulse_outputs"])) for key, words, tip in (
-                ("name", "Name", "Of the output in the rules of the closed loop"), ("counter", "Counter of the board", "For example ctr0"),
-                ("terminal", "Terminal", "Where the pulses come out, for example PFI12"))])] if cfg["pulse_outputs"] else []),
+    ]
+
+
+def _electrode_sections(cfg: dict) -> list[tuple]:
+    line = "With the name of the NI board, for example Dev2/port0/line0. Empty: not used"
+    return [
+        ("Board", ("hardware", "electrodes"), RESTART, [
+            F(("hardware", "electrodes"), "Board", "choice", choices("electrodes")),
+            F(("electrodes", "sample_rate_hz"), "Sampling rate per channel", "float", lo=1000, hi=30000, decimals=0, suffix=" Hz"),
+            F(("electrodes", "low_hz"), "Band of the amplifiers from", "float", lo=0.09, hi=500, decimals=4, suffix=" Hz"),
+            F(("electrodes", "high_hz"), "to", "float", lo=100, hi=20000, decimals=1, suffix=" Hz"),
+            F(("electrodes", "dsp_hz"), "Offset filter of the headstage", "float", lo=0, hi=10000, decimals=4, suffix=" Hz",
+              tip="It takes out what is slower than this. 0: off. All three get the nearest value that the headstage can"),
+            F(("electrodes", "block_ms"), "Read at once", "float", lo=0.5, hi=1000, decimals=1, suffix=" ms",
+              tip="The closed loop answers later by up to this time. Shorter blocks need more of the computer"),
+            F(("electrodes", "impedance_hz"), "Impedances are measured at", "float", lo=20, hi=5000, decimals=0, suffix=" Hz"),
+            F(("electrodes", "library"), "Folder with the maker's libraries", tip="Open Ephys board only. Empty: where Open Ephys has put them")]),
+        ("NI board beside it", ("hardware", "lines", "sync"), RESTART, [
+            F(("hardware", "lines"), "Digital lines", "choice", choices("lines")),
+            F(("lines", "sync"), "Sync pulse", tip="Goes to an input of this board and to the auxiliary recorder. " + line),
+            F(("sync", "shortest_s"), "It stays high, and low, for at least", "float", lo=0.05, hi=60, decimals=2, suffix=" s"),
+            F(("sync", "longest_s"), "and at most", "float", lo=0.05, hi=60, decimals=2, suffix=" s"),
+            F(("lines", "start_in"), START_IN, tip="Only if it does not come in at the board for the electrodes. " + line),
+            F(("lines", "start_line"), START_OUT, tip="High while a recording runs that was started here. " + line),
+            *([F(("lines", "device"), "Board of the pulse outputs", tip="Name in NI MAX")] if cfg["pulse_outputs"] else [])]),
     ]
 
 
 class EphysWindow(BaseWindow):
     PAGES, PAGE_ICONS = PAGES, PAGE_ICONS
     DRAWN_S = 0.06
-    PARTS = ("Cell", "Events", "Closed loop", "Recording")
 
     def __init__(self, engine):
         super().__init__(engine)
         self.resize(1700, 1050)
+        if not self.engine.cell:
+            self.DRAWN_S = 0.1  # many lines
         self._auto = True  # listen as soon as the board is connected
         self._drawn = 0.0
         self._listed = 0
@@ -95,9 +129,11 @@ class EphysWindow(BaseWindow):
         lay.addWidget(self.parts)
         self.stack = QtWidgets.QStackedWidget()
         lay.addWidget(self.stack, 1)
-        self.cell = CellPanel(engine, self._change, self._problem)
+        self.source = CellPanel(engine, self._change, self._problem) if self.engine.cell else \
+            ElectrodePanel(engine, self._change, self._problem, self._listen)
+        self.part_names = ("Cell" if self.engine.cell else "Electrodes", "Events", "Closed loop", "Recording")
         self.detectors, self.rules = DetectorList(engine, self._change), RuleList(engine, self._change)
-        for name, w in zip(self.PARTS, (self.cell, self.detectors, self.rules, self._build_recording())):
+        for name, w in zip(self.part_names, (self.source, self.detectors, self.rules, self._build_recording())):
             area = QtWidgets.QScrollArea()
             area.setWidgetResizable(True)
             area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
@@ -109,7 +145,10 @@ class EphysWindow(BaseWindow):
         row.addWidget(side)
         right = QtWidgets.QVBoxLayout()
         right.setSpacing(SIZE["gap"])
-        self.signals, self.answers = Signals(engine), Answers(engine, self._problem)
+        if self.engine.cell:
+            self.signals, self.answers = Signals(engine), CellAnswers(engine, self._problem)
+        else:
+            self.signals, self.answers = Traces(engine), ElectrodeAnswers(engine, self._problem)
         right.addWidget(self.signals, 5)
         right.addWidget(self.answers, 3)
         row.addLayout(right, 1)
@@ -139,7 +178,7 @@ class EphysWindow(BaseWindow):
         set_kind(self.rec_btn if here else self.listen_btn, "primary")
         self.stop_btn = QtWidgets.QPushButton("Stop")
         self.stop_btn.setIcon(icon("stop"))
-        self.stop_btn.setToolTip("Stop reading the board. The command goes to 0 V and the light off")
+        self.stop_btn.setToolTip("Stop reading the board. " + ("The command goes to 0 V and the light off" if self.engine.cell else "All outputs go off"))
         self.stop_btn.clicked.connect(self._stop)
         for b in (self.rec_btn, self.listen_btn, self.stop_btn):
             lay.addWidget(b)
@@ -242,7 +281,8 @@ class EphysWindow(BaseWindow):
         self._auto = False
         if self.engine.state == "recording":
             box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "Stop", "A recording is running. End it now?", parent=self)
-            box.setInformativeText("What was recorded so far is kept. The holding value and the light are switched off.")
+            box.setInformativeText("What was recorded so far is kept. " + ("The holding value and the light are switched off." if self.engine.cell else
+                                                                        "All outputs are switched off."))
             end = box.addButton("End recording", QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
             set_kind(end, "danger")
             go_on = box.addButton("Go on recording", QtWidgets.QMessageBox.ButtonRole.RejectRole)
@@ -265,7 +305,7 @@ class EphysWindow(BaseWindow):
             if not e.device_error:
                 self._listen()
         busy = state in ("live", "recording")
-        self.listen_btn.setEnabled(state == "idle")
+        self.listen_btn.setEnabled(state == "idle" and not e.measuring)
         self.listen_btn.setText("Connect" if e.device_error else "Listen")
         self.rec_btn.setEnabled(busy)
         self.rec_btn.setText("End recording" if state == "recording" else "Record")
@@ -276,6 +316,8 @@ class EphysWindow(BaseWindow):
             self.log.refresh()
         self._show_list()
         words = {"starting": ("idle", "Connecting"), "live": ("idle", "Listening, not saving"), "recording": ("active", "Recording")}
+        if e.measuring:
+            words["idle"] = ("active", "Measuring the impedances")
         self._show_state(*words.get(state, ("error", "Board not connected") if e.device_error else ("idle", "Not listening")))
         last, seconds = e.recordings[-1] if e.recordings else None, e.now.get("seconds", 0.0)
         if state == "recording":
@@ -295,7 +337,7 @@ class EphysWindow(BaseWindow):
             self._show_slow()
 
     def _draw(self, busy):
-        for w in (self.cell, self.detectors, self.rules):
+        for w in (self.source, self.detectors, self.rules):
             w.update_status()
         now = self.engine.now
         self.f_behind.setText(f"{max(0.0, now['behind_ms']):.0f} ms" if "behind_ms" in now else "–")
@@ -304,16 +346,11 @@ class EphysWindow(BaseWindow):
             self.trigger_state.set("idle", f"{START_IN}: not watched")
             return
         if not self.here:
-            high = self._trigger_high()
+            high = bool(self.engine.now.get("trigger"))
             self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
         if seen(self.main_page):
             self.signals.draw()
             self.answers.draw()
-
-    def _trigger_high(self) -> bool:
-        k = [c["name"] for c in self.cfg["channels"]].index(self.cfg["trigger"]["channel"])
-        _, v, _ = self.engine.latest(0.001)
-        return bool(len(v)) and v[-1, k] > float(self.cfg["trigger"]["threshold"])
 
     def _show_list(self):
         done = self.engine.recordings

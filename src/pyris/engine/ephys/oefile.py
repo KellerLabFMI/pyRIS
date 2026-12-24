@@ -1,9 +1,11 @@
 """Raw files in the binary format of Open Ephys, with the names that the lab gives them (load_EEG.m of calliope reads them).
 
-  <name>.dat    int16, little-endian, all channels of one sample next to each other. Times bit_volts: the unit of the channel
-  <name>.npy    time of each sample in s, float64. It counts from the start of listening, not from the start of the file
-  <name>.oebin  JSON: sample rate, and name, bit_volts and unit of each channel; keys as Open Ephys writes them
+  <name>_EEG.dat    int16, little-endian, all channels of one sample next to each other. Times bit_volts: the unit of the channel
+  <name>_EEG.npy    time of each sample in s, float64. It counts from the start of listening, not from the start of the file
+  <name>_EEG.oebin  JSON: sample rate, and name, bit_volts and unit of each channel; keys as Open Ephys writes them
   <name>_DIs.npy, <name>_DIt.npy   changes of the digital inputs: +line or -line (from 1), and when, in s
+
+Other recordings have another ending than EEG.
 
 Every block goes to Windows at once, so all but the last moment is there if the program ends unexpectedly. The number of samples in the
 head of the .npy file is then too small; the .dat file has them all.
@@ -53,6 +55,11 @@ class GrowingNpy:
                 self._file.close()
 
 
+def endings(ending: str, digital: bool) -> list[str]:
+    """What comes after the name of the recording, of all files of one stream."""
+    return [f"_{ending}.dat", f"_{ending}.npy", f"_{ending}.oebin", *(["_DIs.npy", "_DIt.npy"] if digital else [])]
+
+
 def oebin(rate: float, channels: list[dict], source: str, stream: str) -> dict:
     """channels: name, units, per_bit, and more that is kept as it is."""
     known = ("name", "units", "per_bit")
@@ -71,30 +78,26 @@ class StreamWriter:
 
     SYNC_S = 1.0
 
-    def __init__(self, base, rate: float, channels: list[dict], first: int, source: str, stream: str, lines: int = 0):
-        """base: folder and name without ending. lines: digital inputs, 0 for none."""
+    def __init__(self, base, ending: str, rate: float, channels: list[dict], first: int, source: str, stream: str, lines: int = 0):
+        """base: folder and name of the recording. lines: digital inputs, 0 for none."""
         self.base, self.rate, self.first, self.samples = Path(base), float(rate), int(first), 0
         self.channels, self.lines = len(channels), lines
-        self.paths = [self._path(e) for e in (".dat", ".npy", ".oebin")]
+        self.paths = [self.base.with_name(self.base.name + e) for e in endings(ending, bool(lines))]
         self._last, self._synced = None, 0
         self._npy = []
         self._dat = open(self.paths[0], "xb")
         try:
-            self._times = self._growing(".npy", "<f8")
+            self._times = self._growing(self.paths[1], "<f8")
             if lines:
-                self.paths += [self._path("_DIs.npy"), self._path("_DIt.npy")]
-                self._states, self._when = self._growing("_DIs.npy", "<i2"), self._growing("_DIt.npy", "<f8")
+                self._states, self._when = self._growing(self.paths[3], "<i2"), self._growing(self.paths[4], "<f8")
             with open(self.paths[2], "x", encoding="utf-8") as f:
                 json.dump(oebin(rate, channels, source, stream), f, indent=4)
         except Exception:
             self.close()
             raise
 
-    def _path(self, ending: str) -> Path:
-        return self.base.with_name(self.base.name + ending)
-
-    def _growing(self, ending, dtype) -> GrowingNpy:
-        self._npy.append(GrowingNpy(self._path(ending), dtype))
+    def _growing(self, path, dtype) -> GrowingNpy:
+        self._npy.append(GrowingNpy(path, dtype))
         return self._npy[-1]
 
     def write(self, data: np.ndarray, digital: np.ndarray | None = None) -> None:
@@ -143,7 +146,8 @@ class StreamWriter:
 
 
 def read(base) -> dict:
-    """A recording as it was written: {"data" int16 [samples x channels], "times", "rate", "channels" (of the .oebin file)}."""
+    """A recording as it was written, by the name of its files without .dat: {"data" int16 [samples x channels], "times", "rate",
+    "channels" (of the .oebin file)}."""
     base = Path(base)
     about = json.loads(base.with_name(base.name + ".oebin").read_text(encoding="utf-8"))["continuous"][0]
     data = np.fromfile(base.with_name(base.name + ".dat"), "<i2")

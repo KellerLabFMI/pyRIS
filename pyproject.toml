@@ -40,6 +40,10 @@ twophoton = [
 vrcontrol = [
     "pyvisa",
 ]
+# For electrodes with an XDAQ. Also needs the driver of the maker (KonteX) installed on the computer.
+xdaq = [
+    "pyxdaq>=0.8,<0.9",
+]
 
 [project.scripts]
 pyris = "pyris.main:main"

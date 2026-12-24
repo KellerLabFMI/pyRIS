@@ -1,8 +1,8 @@
 """The engine of the ePhys page: the one object that the GUI (or a script) talks to. No Qt in here.
 
-It records from a cell (or any other signals) on an NI board, gives current or voltage and light pulses, looks for events in the signals while they
-come in, and answers them (closed loop). What must not wait is in a process of its own, core.py. This object gives the commands, knows the
-names and stack IDs, and completes the files.
+It records from a cell (or any other signals) on an NI board, and gives current or voltage and light pulses; or it records from electrodes on
+the headstages of an Open Ephys board or an XDAQ. It looks for events in the signals while they come in, and answers them (closed loop). What
+must not wait is in a process of its own, core.py. This object gives the commands, knows the names and stack IDs, and completes the files.
 
     board <-> [process: core.py] <- commands, messages -> [this engine] <-> window
                      |-> raw data and events on the disk, under a temporary name
@@ -12,8 +12,9 @@ Recordings are started by another program (started_by: trigger) or here. With th
 "pyRIS start trigger in" and reads the stack ID that the leader has written. Started here it is the leader: it takes the stack ID, writes it
 for the auxiliary recorder, and gives "pyRIS start trigger out".
 
-Files of a recording S1-T350012: S1-T350012_patch.dat, .npy and .oebin in the save folder (oefile.py), and in the records folder
-S1-T350012_events.csv with everything that was found and done, and S1-T350012_ephys.json with all settings.
+Files of a recording S1-T350012: S1-T350012_patch.dat, .npy and .oebin in the save folder (oefile.py; for electrodes _EEG or _LFP, as file_ending
+says, and _DIs.npy, _DIt.npy), and in the records folder S1-T350012_events.csv with everything that was found and done, and S1-T350012_ephys.json
+with all settings.
 
 Script use:
     eng = EphysEngine(load_config("rigs/rig4-ephys/rig.yaml")); eng.wait_ready()
@@ -44,13 +45,14 @@ from ..journal import commands
 from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
 from .core import run
+from .oefile import endings
 from .protocol import locate, protocol_volts, seal_volts
-from .settings import check
+from .settings import board, check, electrodes, kind, reference, uses_lines
 
 SHOWN_S = 60.0  # kept for the display
 SHOWN_BYTES = 200e6
 REACH_S = 0.25  # the true start of a waveform is looked for so far around the one that the program knows
-LIVE = ("event_detectors", "closed_loop", "command", "recorder", "trigger", "seal", "protocol")  # may be changed while listening
+LIVE = ("event_detectors", "closed_loop", "command", "recorder", "trigger", "seal", "protocol", "reference")  # may be changed while listening
 
 
 def _process(cfg, pipe, name, shape) -> None:
@@ -75,11 +77,15 @@ class EphysEngine(StartsUp):
     NO_FAULT = ("listening was stopped", "listening started", "listening had only just started")
     ANSWER_S = 15.0  # the process answers a command within this
     LOOK_S = 5.0
+    IMPEDANCE_S = 120.0  # and the impedances, one electrode after the other, within this
+    LEFT = " The command output may still have its last value."
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
         cfg["closed_loop"]["on"] = False  # each day begins with nothing on, whatever was on when the program was closed
-        cfg["command"].update(holding_pa=0.0, holding_mv=0.0)
+        self.cell = kind(cfg) == "patch"
+        if self.cell:
+            cfg["command"].update(holding_pa=0.0, holding_mv=0.0)
         self.log: list[tuple] = []
         self.recordings: list[dict] = []  # since the start, oldest first
         self.events: list[dict] = []  # newest last, for the window
@@ -87,8 +93,12 @@ class EphysEngine(StartsUp):
         self.starting, self.listening, self._ending = True, False, False
         self.now: dict = {}  # what the core has told last
         self.current = ""  # base name of the running recording
-        self.simulated = cfg["_simulated"] = drivers.is_simulated(cfg, "patch")
-        self.per_bit, self.rate = np.ones(len(cfg["channels"])), float(cfg["patch"]["sample_rate_hz"])
+        self.simulated = cfg["_simulated"] = drivers.is_simulated(cfg, kind(cfg))
+        self.per_bit, self.rate, self.digital = np.ones(len(cfg["channels"])), float(board(cfg)["sample_rate_hz"]), 0
+        self.about: dict = {}  # what a board for electrodes has found and set
+        self.impedances: dict = {}  # name of the channel: (ohm, degrees), as measured last
+        self.measuring = False  # impedances
+        self._drawn: tuple | None = None  # of latest(): what the stretches are, number of the first one, their values
         self._leader = None  # of the simulated leader
         self._files: dict = {}  # number: what is known about a recording
         self._protocols: list[dict] = []  # since the start of listening
@@ -122,7 +132,7 @@ class EphysEngine(StartsUp):
         cfg.update({k: self.cfg[k] for k in ("_simulate", "_simulated") if k in self.cfg})
         cfg["_folder"], cfg["_records"] = str(self.folder()), str(records_folder(self.cfg))
         channels = len(cfg["channels"])
-        n = int(min(SHOWN_S * float(cfg["patch"]["sample_rate_hz"]), SHOWN_BYTES / 2 / channels))
+        n = int(min(SHOWN_S * float(board(cfg)["sample_rate_hz"]), SHOWN_BYTES / 2 / channels))
         self._drop_memory()
         self._memory = shared_memory.SharedMemory(create=True, size=8 + 2 * n * channels)
         self._ring, self._at = _views(self._memory, (n, channels))
@@ -149,7 +159,7 @@ class EphysEngine(StartsUp):
             except (OSError, BufferError):
                 pass
 
-    def _ask(self, name: str, *args, wait: bool = True):
+    def _ask(self, name: str, *args, wait: bool = True, within: float = ANSWER_S):
         """A command for the core. RuntimeError with its reason if it was not done."""
         if self.starting or self.device_error or self._core is None:
             raise RuntimeError(self.device_error or "The board is not connected yet.")
@@ -166,7 +176,7 @@ class EphysEngine(StartsUp):
         if not wait:
             return None
         try:
-            value, error = answer.get(timeout=self.ANSWER_S)
+            value, error = answer.get(timeout=within)
         except queue.Empty:
             raise RuntimeError("The program that reads the board does not answer.") from None
         finally:
@@ -198,8 +208,8 @@ class EphysEngine(StartsUp):
             self._halt.set()
             self.listening, self.now, self.current = False, {}, ""
             self._files.clear()
-            self._failed("The program that reads the board has ended unexpectedly. The command output may still have its last value: "
-                         "switch the external command off at the amplifier, then press Connect.")
+            self._failed("The program that reads the board has ended unexpectedly." + self.LEFT * self.cell
+                         + (" Switch the external command off at the amplifier, then press Connect." if self.cell else " Press Connect."))
         self._ready.set()
 
     def _failed(self, why: str) -> None:
@@ -211,8 +221,11 @@ class EphysEngine(StartsUp):
     # ------------------------------------------------------------------ messages of the core
     def _on_ready(self, label):
         self.label, self.starting = label, False
-        self._ready.set()
         self._msg(f"{label} is connected.")
+        self._ready.set()
+
+    def _on_about(self, content):
+        self.about = content
 
     def _on_failed(self, why):
         self._failed(why)
@@ -337,23 +350,55 @@ class EphysEngine(StartsUp):
     # ------------------------------------------------------------------ for the window
     def latest(self, seconds: float, points: int = 0) -> tuple[np.ndarray, np.ndarray, int]:
         """(time in s, 0 is now; [samples x channels] in the units of the channels; number of the last sample). points: at most about so many,
-        with the lowest and the highest value of each stretch, so that no action potential is left out."""
-        end = int(self._at[0])
-        n = min(end, round(seconds * self.rate), int(0.95 * len(self._ring)))  # the oldest are being written over
+        with the lowest and the highest value of each stretch, so that no action potential is left out. Electrodes: less the reference."""
+        end, n = self._newest(seconds)
         if n <= 0:
             return np.zeros(0), np.zeros((0, len(self.per_bit))), end
         step = n // (points // 2) if points and n > points else 1
-        if step > 1:  # stretches begin at fixed samples, so that the picture does not flicker while it moves
-            end -= end % step
-            n = min(end, n - n % step)
-        raw = self._read(end - n, n)
-        if step > 1:
-            parts = raw.reshape(-1, step, raw.shape[1])
-            raw = np.stack([parts.min(axis=1), parts.max(axis=1)], axis=1).reshape(-1, raw.shape[1])
-            t = np.repeat(np.arange(len(parts)) * step + step / 2, 2)
-        else:
-            t = np.arange(n)
-        return (t - n) / self.rate, raw * self.per_bit, end
+        if step == 1:
+            return (np.arange(n) - n) / self.rate, self._values(end - n, n) * self.per_bit, end
+        count, last = n // step, end // step  # stretches begin at fixed samples, so that the picture does not flicker while it moves
+        t = np.repeat((np.arange(count) + 0.5 - count) * step / self.rate, 2)
+        return t, self._stretches(last - count, count, step).reshape(-1, len(self.per_bit)), last * step
+
+    def signal(self, channel: str, seconds: float) -> np.ndarray:
+        """One channel as latest(), every sample."""
+        end, n = self._newest(seconds)
+        k = self._columns([channel])
+        return self._values(end - n, n, k)[:, 0] * self.per_bit[k[0]]
+
+    def _newest(self, seconds: float) -> tuple[int, int]:
+        """(number of the next sample, how many before it can be read)"""
+        end = int(self._at[0])
+        return end, min(end, round(seconds * self.rate), int(0.95 * len(self._ring)))  # the oldest are being written over
+
+    def _stretches(self, first: int, count: int, step: int) -> np.ndarray:
+        """[stretches x (lowest, highest) x channels], each stretch of step samples, from the stretch number first on. Those of the last
+        picture are not looked at again: only the newest are."""
+        key = step, str(self.cfg.get("reference"))
+        old, begin, kept = self._drawn or (None, 0, ())
+        kept = kept[first - begin:][:count] if old == key and begin <= first <= begin + len(kept) else np.zeros((0, 2, len(self.per_bit)), np.float32)
+        parts = [kept]
+        at, end, most = first + len(kept), first + count, max(1, round(self.rate / step))  # one second at a time
+        while at < end:
+            n = min(most, end - at)
+            v = self._values(at * step, n * step).reshape(n, step, -1)
+            parts.append((np.stack([v.min(axis=1), v.max(axis=1)], axis=1) * self.per_bit).astype(np.float32))
+            at += n
+        kept = np.concatenate(parts)
+        self._drawn = key, first, kept
+        return kept
+
+    def _values(self, first: int, n: int, columns: list[int] | None = None) -> np.ndarray:
+        """As in the file, electrodes less the reference. columns: only these."""
+        raw = self._read(first, n)
+        chosen = raw if columns is None else raw[:, columns]
+        if not (away := self._columns(reference(self.cfg))):
+            return chosen
+        out, amplifiers = chosen.astype(np.float32), self._columns(electrodes(self.cfg))
+        less = [k for k, c in enumerate(range(raw.shape[1]) if columns is None else columns) if c in amplifiers]
+        out[:, less] -= raw[:, away].mean(axis=1, dtype=np.float32, keepdims=True)
+        return out
 
     def _read(self, first: int, n: int) -> np.ndarray:
         size = len(self._ring)
@@ -380,6 +425,9 @@ class EphysEngine(StartsUp):
                 part = self._read(a, p["sweep"])[:, c] * self.per_bit[c]
                 out.append((np.arange(len(part)) / self.rate * 1000, part[:, 0], part[:, 1]))
         return {"settings": p["settings"], "command": p["command"], "sweeps": out, "of": p["sweeps"]}
+
+    def _columns(self, names: list[str]) -> list[int]:
+        return [k for k, c in enumerate(self.cfg["channels"]) if c["name"] in names]
 
     def _in_memory(self, first, end) -> bool:
         return first >= 0 and end - first < 0.9 * len(self._ring)
@@ -409,6 +457,8 @@ class EphysEngine(StartsUp):
         """Start reading the board. ValueError or RuntimeError if that is not possible."""
         if self.listening:
             return
+        if self.measuring:
+            raise RuntimeError("The impedances are being measured.")
         check(self.cfg)
         check_save_folder(self.cfg)
         if self.device_error:
@@ -425,11 +475,11 @@ class EphysEngine(StartsUp):
         self._check_disk()
         if not self.simulated and self.cfg["started_by"] == "trigger" and self.leader_file is None:
             self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
-        self._ask("settings", {**{k: self.cfg[k] for k in LIVE}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
+        self._ask("settings", {**{k: self.cfg[k] for k in LIVE if k in self.cfg}, "_folder": str(folder), "_records": str(records_folder(self.cfg))})
         self.follower.restart()
-        self._protocols, self._leader = [], None
+        self._protocols, self._leader, self._drawn = [], None, None
         about = self._ask("listen")
-        self.rate, self.per_bit = about["rate"], np.array(about["per_bit"])
+        self.rate, self.per_bit, self.digital = about["rate"], np.array(about["per_bit"]), about["digital"]
         self.listening = True
         self._halt = threading.Event()
         if self.cfg["started_by"] == "trigger":
@@ -484,6 +534,7 @@ class EphysEngine(StartsUp):
         self._ask("record", False)
 
     def set_seal(self, on: bool) -> None:
+        self._needs_cell()
         if not on:
             if self.now.get("sealing") or self.listening:
                 self._ask("seal", None, "")
@@ -495,6 +546,7 @@ class EphysEngine(StartsUp):
         self.now = {**self.now, "sealing": True, "seal": None}
 
     def start_protocol(self) -> None:
+        self._needs_cell()
         self._needs_listening()
         p = copy.deepcopy(self.cfg["protocol"])
         volts = protocol_volts(self.cfg, self.rate)
@@ -513,6 +565,32 @@ class EphysEngine(StartsUp):
         self._needs_listening()
         self._ask("give", rule)
 
+    def measure_impedances(self) -> dict:
+        """{name of the channel: (ohm, degrees)}, also in `impedances`. Takes some seconds; not while listening."""
+        if self.listening:
+            raise RuntimeError("Press Stop first: the board measures with a signal of its own.")
+        self.impedances = {}
+        self.impedances = self._ask("impedances", within=self.IMPEDANCE_S)
+        self._msg(f"Impedances at {float(self.cfg['electrodes']['impedance_hz']):g} Hz of {len(self.impedances)} electrodes measured.")
+        return self.impedances
+
+    def start_impedances(self) -> None:
+        """The same without waiting. `measuring` is True until it is done; a problem goes to the log."""
+        if self.listening:
+            raise RuntimeError("Press Stop first: the board measures with a signal of its own.")
+        if self.measuring:
+            return
+
+        def measure():
+            try:
+                self.measure_impedances()
+            except Exception as error:
+                self._msg(f"The impedances could not be measured: {error}", "ERROR")
+            finally:
+                self.measuring = False
+        self.measuring = True
+        threading.Thread(target=measure, name="impedances", daemon=True).start()
+
     def learn(self, detector: str) -> None:
         """Forget the units of the spike sorting and learn them anew."""
         self._ask("learn", detector)
@@ -526,7 +604,7 @@ class EphysEngine(StartsUp):
         check({**self.cfg, "channels": channels})
         if self._files:
             raise ValueError("Not during a recording: one file has one gain.")
-        self.per_bit = np.array(self._ask("gains", channels))
+        self.per_bit, self._drawn = np.array(self._ask("gains", channels)), None
         self.cfg["channels"] = channels
 
     def make_safe(self) -> None:
@@ -534,6 +612,10 @@ class EphysEngine(StartsUp):
         if self.listening:
             self._ask("quiet")
             self.cfg["closed_loop"] = {**self.cfg["closed_loop"], "on": False}
+
+    def _needs_cell(self) -> None:
+        if not self.cell:
+            raise RuntimeError("This setup has no output to a cell.")
 
     def _needs_listening(self) -> None:
         if not self.listening:
@@ -547,7 +629,7 @@ class EphysEngine(StartsUp):
         rest = [k for k in sections if k not in LIVE and sections[k] != self.cfg[k]]
         if rest and self.listening:
             raise ValueError("Stop listening first: the channels and the board cannot be changed meanwhile.")
-        if "command" in sections and sections["command"]["mode"] != self.cfg["command"]["mode"] and \
+        if self.cell and "command" in sections and sections["command"]["mode"] != self.cfg["command"]["mode"] and \
                 (self.now.get("sealing") or self.now.get("protocol")):
             raise ValueError("End the seal test and the protocol before you change the mode.")
         if not rest and not self.device_error and not self.starting:
@@ -581,7 +663,7 @@ class EphysEngine(StartsUp):
         self._await(lambda: not self.starting, self.READY_S, "The board does not answer.")
         if self.device_error:
             raise RuntimeError(f"Not connected: {self.device_error}")
-        return f"{self.label}: connected, command at 0 V, light off"
+        return f"{self.label}: connected" + (", command at 0 V, light off" if self.cell else ", outputs off" if uses_lines(self.cfg) else "")
 
     def shutdown(self, checklist: Checklist | None = None) -> Checklist:
         """Outputs are off and every file is closed and named when this returns. Step by step, see ../shutdown.py."""
@@ -604,7 +686,8 @@ class EphysEngine(StartsUp):
             self._ask("stop")
         if bad := [t for _, level, t in self.log[self._before[1]:] if level == "ERROR" and "Not listening" in t]:
             raise RuntimeError("; ".join(bad))
-        return "Command at 0 V, light off; " + ("recording stopped" if recording else "stopped listening" if listening else "nothing was running")
+        done = "recording stopped" if recording else "stopped listening" if listening else "nothing was running"
+        return ("Command at 0 V, light off; " if self.cell else "Outputs off; " if uses_lines(self.cfg) else "") + done
 
     def _end_files(self, item) -> str:
         done, told = self._before
@@ -631,7 +714,7 @@ class EphysEngine(StartsUp):
             raise RuntimeError(problem)
         if not used:
             raise NotUsed("Not connected")
-        return "Closed, command at 0 V"
+        return "Closed" + (", command at 0 V" if self.cell else "")
 
     def _end_core(self) -> str:
         """What went wrong, or an empty text."""
@@ -656,7 +739,7 @@ class EphysEngine(StartsUp):
                     break
                 time.sleep(0.05)
             if not in_time:
-                return "The program that reads the board had to be ended. The command output may still have its last value."
+                return "The program that reads the board had to be ended." + self.LEFT * self.cell
             return self._closed or ""
         finally:
             self._ending = ending
@@ -683,9 +766,11 @@ class EphysEngine(StartsUp):
             number, f["why"] = f["look"].number, f["look"].why
         if number is None:
             problems.append(f"no stack ID: {f['why'] or 'the leader did not answer in time'}")
-        protocols = self._protocols_of(f, raw / f"{temporary}_patch.dat")
+        s = f["settings"]
+        files = endings(s["file_ending"], bool(self.digital))
+        protocols = self._protocols_of(f, raw / f"{temporary}{files[0]}") if self.cell else []
         base = temporary
-        moves = [(raw, "_patch.dat"), (raw, "_patch.npy"), (raw, "_patch.oebin"), (records, "_events.csv")]
+        moves = [*((raw, ending) for ending in files), (records, "_events.csv")]
         if number is not None:
             name = f"{self.cfg['file_prefix']}{number}"
             to = record_folder(records, name)
@@ -701,15 +786,14 @@ class EphysEngine(StartsUp):
                 except OSError as error:
                     problems.append(f"could not be renamed to {name}: {error}")
         where = record_folder(records, base)
-        s = f["settings"]
         about = {"stack_id": number, "recorded_as": temporary, "setup": rig_name(self.cfg), "computer": socket.gethostname().lower(),
                  "started": f["started"].isoformat(timespec="milliseconds"), "sample_rate_hz": f["rate"], "samples": f["samples"],
                  "first_sample": f["first"],  # since the start of listening: the times in the .npy and .csv files count from there
                  "start_trigger_at_sample": f["rise"] - f["first"],
                  "start_trigger_low_at_sample": None if f["fall"] is None else f["fall"] - f["first"],
-                 "problems": problems, "protocols": protocols,
-                 "settings": {k: s[k] for k in ("started_by", "patch", "channels", "trigger", "recorder", "command", "pulse_outputs",
-                                                "event_detectors", "closed_loop", "seal", "session_info")}}
+                 "problems": problems, "protocols": protocols, "board": {"name": self.label, **self.about}, "impedances": self.impedances,
+                 "settings": {k: s[k] for k in ("started_by", "patch", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "command",
+                                                "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "session_info") if k in s}}
         try:
             savefile.write_text(where / f"{base}_ephys.json", json.dumps(about, indent=1, ensure_ascii=False))
         except OSError as error:

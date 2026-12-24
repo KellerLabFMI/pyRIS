@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import math
+import re
 
 from ..auxrec.settings import LONGEST_S
 
@@ -20,6 +22,7 @@ EPHYS: dict = {
     "current_stack_id_file": "",  # read with started_by: trigger, written with started_by: here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "hardware": {"patch": "simulated"},  # ni | simulated
+    "file_ending": "patch",  # S1-T350012_patch.dat
     "patch": {
         "device": "Dev1",
         "sample_rate_hz": 20000.0,  # per channel
@@ -102,6 +105,101 @@ EPHYS: dict = {
     "simulation": {"first_s": 3.0, "high_s": 20.0, "period_s": 30.0, "speed": 1.0, "seed": 1},
 }
 
+
+# ------------------------------------------------------------------ electrodes: a board with headstages instead of a cell
+UNITS = {"amp": "uV", "dc": "mV", "adc": "V"}  # of the inputs of such a board: an electrode, the same one unfiltered, an analog input
+
+
+def _electrode_channels(headstage: str, count: int) -> list[dict]:
+    return [{"name": f"CH{k}", "input": f"{headstage}-{k}", "units": UNITS["amp"]} for k in range(1, count + 1)]
+
+
+ANALOG_INPUTS = [{"name": f"ADC{k}", "input": f"ADC{k}", "units": UNITS["adc"]} for k in range(1, 9)]
+SAME = ("save_folder", "file_prefix", "records_folder", "min_free_disk_gb", "started_by", "stack_id_folder", "test_stack_id_folder",
+        "stack_id_first", "current_stack_id_file", "rig", "recorder", "session_info", "simulation")
+
+ELECTRODES: dict = {
+    **{k: copy.deepcopy(EPHYS[k]) for k in SAME},
+    "display": {**EPHYS["display"], "windows": [], "spacing_uv": 400.0, "spectrum_hz": 100.0},
+    "hardware": {"electrodes": "simulated",  # openephys | xdaq | simulated
+                 "lines": "simulated"},  # ni | simulated; only opened if one of the lines below is entered
+    "file_ending": "LFP",  # S1-T350012_LFP.dat
+    "electrodes": {
+        "sample_rate_hz": 30000.0,
+        "block_ms": 5.0,  # read at once: the closed loop is late by at least this
+        "low_hz": 0.1,  # band of the amplifiers in the headstage. The board takes the nearest that it can
+        "high_hz": 7500.0,
+        "dsp_hz": 0.6,  # the headstage takes out what is slower than this, after the numbers are made. 0: nothing is taken out
+        "library": "",  # folder with the maker's libraries. Empty: where their own program puts them
+        "impedance_hz": 1000.0,
+    },
+    # Taken off the electrodes for the detectors and the display, never in the file. Empty: nothing; all: the mean of all electrodes;
+    # or the mean of some, names with commas between them
+    "reference": "",
+    # In the order in which they are in the file. input: headstage, dash, number of the electrode (A1-7), with dc at its end for the
+    # unfiltered signal of a headstage for stimulation (1-7dc), or ADC1 to ADC8 for the analog inputs of the board.
+    "channels": [*_electrode_channels("A1", 32), *ANALOG_INPUTS],
+    "trigger": {"channel": "TTL1",  # name of a channel; TTL1 to TTL16: digital input of the board; empty: lines.start_in
+                "threshold": 2.0},
+    # Digital lines of an NI board, with its name: Dev2/port0/line0. Empty: not used
+    "lines": {
+        "start_in": "",  # "pyRIS start trigger in"
+        "start_line": "",  # "pyRIS start trigger out", only for started_by: here
+        "sync": "",  # random pulses, recorded by this board and by the auxiliary recorder, to align the two afterwards
+        "device": "",  # board of the pulse outputs
+    },
+    "sync": {"shortest_s": 0.5, "longest_s": 1.0},  # the line stays high, and low, for a random time between these, while listening
+    "pulse_outputs": [],
+    "event_detectors": [],
+    "closed_loop": {"on": False, "rules": []},
+}
+
+INPUT = re.compile(r"(?:(?P<headstage>[A-Za-z]?\d+)-(?P<number>\d+)(?P<dc>dc)?|ADC(?P<adc>[1-8]))", re.IGNORECASE)
+TTL = re.compile(r"TTL([1-9]|1[0-6])")
+LINE = re.compile(r"[\w ]+/port\d+/line\d+", re.IGNORECASE)
+
+
+def kind(cfg: dict) -> str:
+    """What is recorded from: patch (a cell, analog inputs) or electrodes (headstages). Also the name of the section and of the drivers."""
+    return "electrodes" if "electrodes" in cfg["hardware"] else "patch"
+
+
+def board(cfg: dict) -> dict:
+    """The settings of the board."""
+    return cfg[kind(cfg)]
+
+
+def input_of(channel: dict) -> tuple[str, str, int]:
+    """(amp | dc | adc, headstage, number from 1)"""
+    m = INPUT.fullmatch(str(channel.get("input") or "").strip())
+    if m is None:
+        raise ValueError(f"Channel {channel.get('name')}: {channel.get('input')!r} is no input. For example A1-7 for electrode 7 of headstage A1, "
+                         "or ADC1.")
+    if m["adc"]:
+        return "adc", "", int(m["adc"])
+    if int(m["number"]) < 1:
+        raise ValueError(f"Channel {channel.get('name')}: electrodes are counted from 1.")
+    return "dc" if m["dc"] else "amp", m["headstage"].upper(), int(m["number"])
+
+
+def uses_lines(cfg: dict) -> bool:
+    """Does this setup need the NI board beside the electrodes?"""
+    return kind(cfg) == "electrodes" and bool(cfg["pulse_outputs"] or any(cfg["lines"][k] for k in ("start_in", "start_line", "sync")))
+
+
+def electrodes(cfg: dict) -> list[str]:
+    """Names of the channels that are electrodes."""
+    return [c["name"] for c in cfg["channels"] if input_of(c)[0] == "amp"] if kind(cfg) == "electrodes" else []
+
+
+def reference(cfg: dict) -> list[str]:
+    """Names of the channels whose mean is taken off the electrodes."""
+    text = str(cfg.get("reference") or "").strip()
+    if text.lower() == "all":
+        return electrodes(cfg)
+    return [n for n in (x.strip() for x in text.split(",")) if n]
+
+
 STARTED_BY = ("trigger", "here")
 MODES = {"current": ("pA", "pa"), "voltage": ("mV", "mv")}  # units of the command, and the ending of its settings
 SHAPES = ("steps", "ramp", "pulses")
@@ -135,7 +233,7 @@ def check(cfg: dict) -> None:
     """ValueError with the reason when these settings cannot be used."""
     from .detectors import check_detector
     from .loop import check_rule, command_volts
-    p, r, c = cfg["patch"], cfg["recorder"], cfg["command"]
+    p, r, cell = board(cfg), cfg["recorder"], kind(cfg) == "patch"
     if cfg["started_by"] not in STARTED_BY:
         raise ValueError(f"started_by is {' or '.join(STARTED_BY)}, not {cfg['started_by']}.")
     if not cfg["channels"]:
@@ -147,24 +245,24 @@ def check(cfg: dict) -> None:
             raise ValueError(f"Channel {name} has no input.")
         if inputs.count(str(ch["input"]).strip().lower()) > 1:
             raise ValueError(f"Two channels have the same input: {ch['input']}.")
-        number(ch.get("gain"), f"The gain of channel {name}", 0, above=True)
-        if ch.get("per_volt") is not None and number(ch["per_volt"], f"Units per volt of channel {name}") == 0:
-            raise ValueError(f"Units per volt of channel {name} cannot be 0.")
-    if cfg["trigger"]["channel"] not in names and cfg["started_by"] == "trigger":
-        raise ValueError(f"The trigger channel {cfg['trigger']['channel']} is not one of the channels.")
+        if cell:
+            number(ch.get("gain"), f"The gain of channel {name}", 0, above=True)
+            if ch.get("per_volt") is not None and number(ch["per_volt"], f"Units per volt of channel {name}") == 0:
+                raise ValueError(f"Units per volt of channel {name} cannot be 0.")
+        elif ch.get("units") != UNITS[input_of(ch)[0]]:
+            raise ValueError(f"Channel {name}: the units of the input {ch['input']} are {UNITS[input_of(ch)[0]]}.")
+    trigger = cfg["trigger"]["channel"]
+    if cfg["started_by"] == "trigger" and trigger not in names and (cell or trigger and not TTL.fullmatch(trigger)):
+        raise ValueError(f"The trigger channel {trigger} is not one of the channels.")
     number(cfg["trigger"]["threshold"], "The threshold of the start trigger")
     for key, words in (("pre_s", "before"), ("post_s", "after")):
         number(r[key], f"The time {words} the signal in s", 0, LONGEST_S)
     number(r["longest_s"], "The longest recording in s", 0)
+    if not re.fullmatch(r"\w+", str(cfg["file_ending"])):
+        raise ValueError("The ending of the files can only have letters and digits.")
     number(p["sample_rate_hz"], "The sampling rate in Hz", 100, 500000)
     number(p["block_ms"], "The time of a block in ms", 0.5, 1000)
-    number(p["buffer_s"], "The memory of the driver in s", 1, 600)
-    if c["mode"] not in MODES:
-        raise ValueError(f"The mode of the amplifier is {' or '.join(MODES)}, not {c['mode']}.")
-    for units, end in MODES.values():
-        limit = number(c[f"limit_{end}"], "The limit of the command", 0)
-        if abs(number(c[f"holding_{end}"], "The holding value")) > limit:
-            raise ValueError(f"The holding value is {c[f'holding_{end}']:g} {units}, the limit is {limit:g} {units}.")
+    (_check_command if cell else _check_electrodes)(cfg, names)
     outputs = _names(cfg["pulse_outputs"], "A pulse output")
     if COMMAND in outputs:
         raise ValueError(f"A pulse output cannot be called {COMMAND}.")
@@ -174,13 +272,44 @@ def check(cfg: dict) -> None:
     _names(cfg["closed_loop"]["rules"], "A rule")
     used = {}
     for rule in cfg["closed_loop"]["rules"]:
-        check_rule(rule, detectors, [*outputs, COMMAND], names)
+        check_rule(rule, detectors, [*outputs, COMMAND] if cell else outputs, names)
         if rule["on"]:
             other = used.setdefault(rule["output"], rule["name"])
             if other != rule["name"]:  # what it does is prepared beforehand
                 raise ValueError(f"The rules {other} and {rule['name']} both use the output {rule['output']}. Only one of them can be on.")
             if rule["output"] == COMMAND:
                 command_volts(cfg, rule, float(p["sample_rate_hz"]))
+
+
+def _check_command(cfg: dict, names: list[str]) -> None:
+    c = cfg["command"]
+    number(cfg["patch"]["buffer_s"], "The memory of the driver in s", 1, 600)
+    if c["mode"] not in MODES:
+        raise ValueError(f"The mode of the amplifier is {' or '.join(MODES)}, not {c['mode']}.")
+    for units, end in MODES.values():
+        limit = number(c[f"limit_{end}"], "The limit of the command", 0)
+        if abs(number(c[f"holding_{end}"], "The holding value")) > limit:
+            raise ValueError(f"The holding value is {c[f'holding_{end}']:g} {units}, the limit is {limit:g} {units}.")
+
+
+def _check_electrodes(cfg: dict, names: list[str]) -> None:
+    e, lines = cfg["electrodes"], cfg["lines"]
+    low = number(e["low_hz"], "The lower end of the band in Hz", 0.09, 500)
+    number(e["high_hz"], "The upper end of the band in Hz", max(low, 100), 20000, above=True)
+    number(e["dsp_hz"], "The frequency of the offset filter in Hz", 0, 10000)
+    number(e["impedance_hz"], "The frequency for impedances in Hz", 20, 5000)
+    if missing := [n for n in reference(cfg) if n not in electrodes(cfg)]:
+        raise ValueError(f"The reference {missing[0]} is not one of the electrodes.")
+    if cfg["started_by"] == "trigger" and not cfg["trigger"]["channel"] and not lines["start_in"]:
+        raise ValueError("It is not entered where the start trigger comes in: a channel, a digital input (TTL1) or a line of an NI board.")
+    for key in ("start_in", "start_line", "sync"):
+        if lines[key] and not LINE.fullmatch(str(lines[key]).strip()):
+            raise ValueError(f"{lines[key]} is not a line of an NI board. For example Dev2/port0/line0.")
+    used = [str(lines[k]).strip().lower() for k in ("start_in", "start_line", "sync") if lines[k]]
+    if len(set(used)) < len(used):
+        raise ValueError("Two signals have the same line of the NI board.")
+    shortest = number(cfg["sync"]["shortest_s"], "The shortest time of the sync pulse in s", 0.05, 60)
+    number(cfg["sync"]["longest_s"], "The longest time of the sync pulse in s", shortest, 60)
 
 
 COMMAND = "Command"  # the analog output, among the outputs of the rules

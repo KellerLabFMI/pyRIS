@@ -1,6 +1,8 @@
-"""What is drawn: the signals of the last seconds, and below them the seal test, the sweeps of a protocol, or the spikes."""
+"""What is drawn: the signals of the last seconds, and below them the seal test, the sweeps of a protocol, the spectrum, or the spikes."""
 
 from __future__ import annotations
+
+import time
 
 import numpy as np
 import pyqtgraph as pg
@@ -9,6 +11,8 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, icon, plot_pen
 
 from ...engine.auxrec.settings import START_IN
+from ...engine.ephys.settings import electrodes
+from ...engine.ephys.spectrum import spectrum
 from .. import theme
 
 
@@ -104,13 +108,15 @@ class Signals(theme.Panel):
         return v
 
 
-class Answers(theme.Panel):
-    """What the cell does: seal test, sweeps or spikes, one at a time."""
+class _Below(theme.Panel):
+    """Two plots, for one view at a time. A subclass names the views, their axes and what draws them."""
 
-    VIEWS = ("Seal test", "Sweeps", "Spikes")
+    TITLE = ""
+    VIEWS: dict = {}  # name: (method that draws it, (x, y) of the left plot, (x, y) of the right one or None if there is only one)
+    SPIKES = "Spikes"
 
     def __init__(self, engine, tell):
-        super().__init__("Cell")
+        super().__init__(self.TITLE)
         self.engine, self.cfg, self.tell = engine, engine.cfg, tell
         top = QtWidgets.QHBoxLayout()
         top.setSpacing(SIZE["gap"])
@@ -132,6 +138,8 @@ class Answers(theme.Panel):
         self.learn_btn.clicked.connect(self._learn)
         top.addWidget(self.sorter)
         top.addWidget(self.learn_btn)
+        self.own = {self.SPIKES: (self.sorter, self.learn_btn)}  # view: what only it needs
+        self.controls(top)
         self.body.addLayout(top)
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
@@ -146,17 +154,24 @@ class Answers(theme.Panel):
         self._changed(0)
 
     def _changed(self, i) -> None:
-        mv, pa = "Potential (mV)", "Current (pA)"
-        axes = {0: (("Time (ms)", mv), ("Time (ms)", pa)), 1: (("Time (ms)", mv), ("Time (ms)", pa)),
-                2: (("Time (ms)", "Mean of each unit"), ("Component 1", "Component 2"))}[i]
-        for p, (x, y) in zip((self.left, self.right), axes):
+        name = self.tabs.tabText(i)
+        axes = self.VIEWS[name][1:]
+        self.right.setVisible(axes[1] is not None)
+        for p, words in zip((self.left, self.right), axes):
             p.clear()
-            p.setLabel("bottom", x)
-            p.setLabel("left", y)
-        for w in (self.sorter, self.learn_btn):
-            w.setVisible(i == 2)
+            p.getPlotItem().getAxis("left").setLogMode(False)
+            p.getPlotItem().getAxis("left").setTicks(None)
+            if words is not None:
+                p.setLabel("bottom", words[0])
+                p.setLabel("left", words[1])
+        for of, widgets in self.own.items():
+            for w in widgets:
+                w.setVisible(of == name)
         self.words.clear()
         self._drawn = None
+
+    def controls(self, row) -> None:
+        """More widgets in the row of the views, also into self.own."""
 
     def _learn(self) -> None:
         try:
@@ -176,34 +191,7 @@ class Answers(theme.Panel):
             plot.setYRange(low - room, top + room, padding=0)
 
     def draw(self) -> None:
-        (self._seal, self._sweeps, self._spikes)[self.tabs.currentIndex()]()
-
-    def _seal(self) -> None:
-        s = self.engine.now.get("seal")
-        if s is None:
-            self.words.setText("" if self.engine.now.get("sealing") else "Off")
-            return
-        if s is self._drawn or "vm_trace" not in s:
-            return
-        self._drawn = s
-        self.words.setText("Mean of the last pulses")
-        t = np.arange(len(s["vm_trace"])) / self.engine.rate * 1000
-        for plot, key, k in ((self.left, "vm_trace", 0), (self.right, "im_trace", 1)):
-            self._lines(plot, [(t, s[key], k)])
-
-    def _sweeps(self) -> None:
-        p = self.engine.last_protocol()
-        if p is None:
-            self.words.setText("No protocol yet")
-            return
-        key = (id(p["settings"]), len(p["sweeps"]))
-        if key == self._drawn or not p["sweeps"]:
-            return
-        self._drawn = key
-        self.words.setText(f"Sweep {len(p['sweeps'])} of {p['of']}")
-        shown = p["sweeps"][-40:]
-        for plot, c in ((self.left, 1), (self.right, 2)):
-            self._lines(plot, [(s[0], s[c], k) for k, s in enumerate(shown)])
+        getattr(self, self.VIEWS[self.tabs.tabText(self.tabs.currentIndex())][0])()
 
     def _spikes(self) -> None:
         views = {v["name"]: v for v in self.engine.now.get("detectors", ()) if "sorting" in v}
@@ -238,3 +226,82 @@ class Answers(theme.Panel):
             points = s["points"][s["points"][:, 2] == u]
             self.right.addItem(pg.ScatterPlotItem(points[:, 0], points[:, 1], size=4, pen=None, brush=plot_pen(u - 1).color()))
         self.right.enableAutoRange()
+
+
+SPIKES = ("_spikes", ("Time (ms)", "Mean of each unit"), ("Component 1", "Component 2"))
+MV, PA = ("Time (ms)", "Potential (mV)"), ("Time (ms)", "Current (pA)")
+
+
+class CellAnswers(_Below):
+    TITLE = "Cell"
+    VIEWS = {"Seal test": ("_seal", MV, PA), "Sweeps": ("_sweeps", MV, PA), "Spikes": SPIKES}
+
+    def _seal(self) -> None:
+        s = self.engine.now.get("seal")
+        if s is None:
+            self.words.setText("" if self.engine.now.get("sealing") else "Off")
+            return
+        if s is self._drawn or "vm_trace" not in s:
+            return
+        self._drawn = s
+        self.words.setText("Mean of the last pulses")
+        t = np.arange(len(s["vm_trace"])) / self.engine.rate * 1000
+        for plot, key, k in ((self.left, "vm_trace", 0), (self.right, "im_trace", 1)):
+            self._lines(plot, [(t, s[key], k)])
+
+    def _sweeps(self) -> None:
+        p = self.engine.last_protocol()
+        if p is None:
+            self.words.setText("No protocol yet")
+            return
+        key = (id(p["settings"]), len(p["sweeps"]))
+        if key == self._drawn or not p["sweeps"]:
+            return
+        self._drawn = key
+        self.words.setText(f"Sweep {len(p['sweeps'])} of {p['of']}")
+        shown = p["sweeps"][-40:]
+        for plot, c in ((self.left, 1), (self.right, 2)):
+            self._lines(plot, [(s[0], s[c], k) for k, s in enumerate(shown)])
+
+
+class ElectrodeAnswers(_Below):
+    TITLE = "Electrodes"
+    VIEWS = {"Spectrum": ("_spectrum", ("Frequency (Hz)", "µV / √Hz"), None), "Spikes": SPIKES}
+    OF_S = 10.0  # the spectrum is that of the last so many seconds
+    NEW_S = 0.5  # and is made again this often
+
+    def __init__(self, engine, tell):
+        super().__init__(engine, tell)
+        self._made = 0.0
+
+    def controls(self, row) -> None:
+        self.channel = theme.ShortCombo()
+        self.channel.addItems(electrodes(self.cfg))
+        self.channel.setToolTip("The electrode whose spectrum is shown")
+        self.channel.currentIndexChanged.connect(self._again)
+        self.highest = QtWidgets.QDoubleSpinBox()
+        self.highest.setRange(5, 10000)
+        self.highest.setDecimals(0)
+        self.highest.setPrefix("to ")
+        self.highest.setSuffix(" Hz")
+        self.highest.setKeyboardTracking(False)
+        self.highest.setValue(float(self.cfg["display"]["spectrum_hz"]))
+        self.highest.valueChanged.connect(self._again)
+        row.addWidget(self.channel)
+        row.addWidget(self.highest)
+        self.own["Spectrum"] = (self.channel, self.highest)
+
+    def _again(self, *_) -> None:
+        self._made = 0.0
+        self.cfg["display"]["spectrum_hz"] = self.highest.value()
+
+    def _spectrum(self) -> None:
+        if time.monotonic() - self._made < self.NEW_S or not self.channel.count():
+            return
+        self._made = time.monotonic()
+        x = self.engine.signal(self.channel.currentText(), self.OF_S)
+        f, density = spectrum(x, self.engine.rate, self.highest.value())
+        self.words.setText(f"Of the last {len(x) / self.engine.rate:.0f} s" if len(f) else "Not enough signal yet")
+        if len(f):
+            self.left.getPlotItem().getAxis("left").setLogMode(True)
+            self._lines(self.left, [(f, np.log10(np.maximum(density, 1e-4)), 0)])

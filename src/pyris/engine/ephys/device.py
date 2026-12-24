@@ -1,16 +1,77 @@
-"""What the patch clamp drivers (drivers/patch/) have in common."""
+"""What the drivers of the ePhys page have in common: boards for patch clamp (drivers/patch/), boards with headstages for electrodes
+(drivers/electrodes/), and the digital lines of an NI board beside the latter (drivers/lines/)."""
 
 from __future__ import annotations
 
 import numpy as np
 
 from ..device import Driver
-
+from .settings import input_of
 
 SIMULATED_SCALE = {"mV": 100.0, "pA": 1000.0}  # units per V at the inputs
 
 
-class PatchBoard(Driver):
+class EphysBoard(Driver):
+    """What is read: one stream of samples from one clock."""
+
+    digital = 0  # number of digital inputs, up to 16. If there are any, read() gives one column more at the end: bit 0 is line 1
+    source = stream = ""  # as Open Ephys calls them in the .oebin file; empty: the name of the board
+    lost = 0  # samples that the board has left out since start(). They are filled with the last ones, so that the time stays right
+
+    def open(self) -> str:
+        """Find the board, outputs low. Returns its name."""
+        raise NotImplementedError
+
+    def per_bit(self, channel: dict) -> float:
+        """Units of the channel for 1 in the file."""
+        raise NotImplementedError
+
+    def start(self) -> None:
+        """Start sampling."""
+        raise NotImplementedError
+
+    def read(self) -> np.ndarray:
+        """The next samples, int16 [samples x channels]; waits for them."""
+        raise NotImplementedError
+
+    def now(self) -> int:
+        """How many samples the board has taken since start()."""
+        raise NotImplementedError
+
+    def leader(self) -> dict | None:
+        """Simulated only: in place of the leader's file on the NAS."""
+        return None
+
+    def stop(self) -> None:
+        """Outputs off, no sampling. Every step is done, also after one that failed."""
+        raise NotImplementedError
+
+    def close(self) -> None:
+        self.stop()
+
+
+class Outputs:
+    """Digital pulses that are prepared beforehand, and the start trigger for other programs."""
+
+    def arm(self, output: str, delay_s: float, width_s: float, count: int, frequency_hz: float) -> None:
+        """Prepare pulses, so that fire() is quick."""
+        raise NotImplementedError
+
+    def fire(self, output: str) -> int:
+        """Give the pulses that were prepared. An error if the last ones are still running. Returns the sample at which the board was right
+        after the start, if it is the one that samples."""
+        raise NotImplementedError
+
+    def disarm(self) -> None:
+        """All pulse outputs low, nothing prepared any more."""
+        raise NotImplementedError
+
+    def start_line(self, high: bool) -> None:
+        """The start trigger for other programs."""
+        raise NotImplementedError
+
+
+class PatchBoard(EphysBoard, Outputs):
     """One board that samples the inputs, gives the command to the amplifier, and gives digital pulses.
 
     Everything runs on the clock of the inputs: a waveform for the command has one value for each sample. Only the start of a waveform
@@ -36,21 +97,8 @@ class PatchBoard(Driver):
             value = SIMULATED_SCALE.get(channel["units"], 1.0)
         return float(value)
 
-    def open(self) -> str:
-        """Find the board, command to 0 V, start trigger low. Returns its name."""
-        raise NotImplementedError
-
-    def start(self) -> None:
-        """Start sampling."""
-        raise NotImplementedError
-
-    def read(self) -> np.ndarray:
-        """The next samples, int16 [samples x channels]; waits for them. An error if any were lost."""
-        raise NotImplementedError
-
-    def now(self) -> int:
-        """How many samples the board has taken since start()."""
-        raise NotImplementedError
+    def per_bit(self, channel: dict) -> float:
+        return self.step * self.units_per_volt(channel) / float(channel["gain"])
 
     def hold(self, volts: float) -> None:
         """A constant command. Ends a waveform."""
@@ -61,28 +109,52 @@ class PatchBoard(Driver):
         Returns the sample at which the board was right after the start."""
         raise NotImplementedError
 
-    def arm(self, output: str, delay_s: float, width_s: float, count: int, frequency_hz: float) -> None:
-        """Prepare pulses, so that fire() is quick."""
+
+class ElectrodeBoard(EphysBoard):
+    """A board with headstages: amplifiers beside the electrodes that send numbers. What 1 in the file means is a property of the chip."""
+
+    can_measure = False  # impedances
+
+    def __init__(self, cfg: dict, **_):
+        self.cfg = cfg
+        e = cfg["electrodes"]
+        self.rate = float(e["sample_rate_hz"])  # open() puts the rate here that the board really has
+        self.block = max(1, round(self.rate * float(e["block_ms"]) / 1000))
+        self.label = self.title
+        self.inputs = [input_of(c) for c in cfg["channels"]]
+        self.lines = None  # the LineBoard of this setup, if there is one: what is wired to a simulated board
+
+    def about(self) -> dict:
+        """What the board has set and found: {"headstages": [words], "low_hz", "high_hz", "dsp_hz"}, for the window and the settings file."""
         raise NotImplementedError
 
-    def fire(self, output: str) -> int:
-        """Give the pulses that were prepared. An error if the last ones are still running. Returns the sample as play()."""
+    def impedances(self, hz: float) -> dict:
+        """{input: (ohm, degrees)}. Only while not sampling."""
+        raise RuntimeError("This board cannot measure impedances.")
+
+
+class LineBoard(Driver, Outputs):
+    """Digital lines of an NI board beside a board for electrodes: start trigger in and out, the pulse for aligning, prepared pulses."""
+
+    def __init__(self, cfg: dict, **_):
+        self.cfg = cfg
+        self.label = self.title
+        self.device = None  # the board for electrodes, for the simulated lines
+
+    def open(self) -> str:
+        """Find the board, all outputs low. Returns its name."""
         raise NotImplementedError
 
-    def disarm(self) -> None:
-        """All pulse outputs low, nothing prepared any more."""
+    def start_in(self) -> bool:
+        """Is "pyRIS start trigger in" high now?"""
         raise NotImplementedError
 
-    def start_line(self, high: bool) -> None:
-        """The start trigger for other programs."""
+    def sync(self, high: bool) -> None:
+        """The pulse that is recorded here and by the auxiliary recorder, to align the two."""
         raise NotImplementedError
-
-    def leader(self) -> dict | None:
-        """Simulated only: in place of the leader's file on the NAS."""
-        return None
 
     def stop(self) -> None:
-        """Command to 0 V, pulses low, start trigger low, no sampling. Every step is done, also after one that failed."""
+        """Everything low. Every step is done, also after one that failed."""
         raise NotImplementedError
 
     def close(self) -> None:

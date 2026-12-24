@@ -896,14 +896,37 @@ def ephys(shots: Path) -> None:
         until(lambda: w.engine.state == "recording", "the recording")
         w.rules.on_btn.click()
         w.answers.tabs.setCurrentIndex(1)
-        w.cell.run_btn.click()
+        w.source.run_btn.click()
         until(lambda: len((w.engine.last_protocol() or {"sweeps": ()})["sweeps"]) == 6, "the protocol")
-        w.parts.setCurrentIndex(EphysWindow.PARTS.index("Closed loop"))
+        w.parts.setCurrentIndex(w.part_names.index("Closed loop"))
         pump(0.5)
         w.grab().save(str(shots / "ephys_loop.png"))
         w.parts.setCurrentIndex(0)
         pump(0.3)
         w.grab().save(str(shots / "ephys_cell.png"))
+    finally:
+        w._may_close = True
+        w.close()
+        w.deleteLater()
+
+
+def ephys_electrodes(shots: Path) -> None:
+    """rig2-eeg: the electrodes during a recording, with their impedances."""
+    from pyris.engine.config import load_config
+    from pyris.engine.ephys.engine import EphysEngine
+    from pyris.gui.ephys.window import EphysWindow
+    cfg = load_config(ROOT / "rigs" / "rig2-eeg" / "rig.yaml")
+    cfg.update(_simulate=True, save_folder=str(WORK / "eeg"), records_folder=str(WORK / "eeg_records"),
+               test_stack_id_folder=str(WORK / "eeg_ids"), _path=str(WORK / "rig2-eeg" / "rig.yaml"))
+    cfg["simulation"].update(first_s=4, high_s=30, period_s=40)
+    w = EphysWindow(EphysEngine(cfg))
+    w.show()
+    try:
+        until(lambda: w.engine.listening, "the electrodes")
+        w.source.measure_btn.click()
+        until(lambda: w.engine.impedances and w.engine.state == "recording", "the recording")
+        pump(5.5)
+        w.grab().save(str(shots / "ephys_electrodes.png"))
     finally:
         w._may_close = True
         w.close()
@@ -1035,7 +1058,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, ephys, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
+WINDOWS = {f.__name__: f for f in (auxrec, ephys, ephys_electrodes, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
                                    twophoton_scan_head, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 

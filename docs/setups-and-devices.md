@@ -18,6 +18,8 @@
 | rig4-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs to be checked | [list](../rigs/rig4-aux/TODO.md) |
 | rig4-vrcontrol | sensor at the ball and analog outputs beside rig4-2p, on the computer of rig4-aux | VR controller | simulated only, sensor and outputs to be checked | [list](../rigs/rig4-vrcontrol/TODO.md) |
 | rig4-ephys | patch clamp beside rig4-2p, NI board of its own | ePhys | simulated only, board and amplifier not known yet | [list](../rigs/rig4-ephys/TODO.md) |
+| rig2-eeg | EEG beside rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-eeg/TODO.md) |
+| xdaq-lfp | electrodes with an XDAQ, 16-channel headstage, not tied to a rig | ePhys | simulated only, records only so far | [list](../rigs/xdaq-lfp/TODO.md) |
 | rig8-fiber | fibre photometry | not written yet | cannot start | [list](../rigs/rig8-fiber/TODO.md) |
 
 ## Installing and starting
@@ -28,6 +30,8 @@
 | pco cameras | `uv sync --extra hardware` | pco.sdk with the Silicon Software (Basler) ME4 Camera Link runtime |
 | Photometrics camera | `uv sync --extra photometrics` | PVCAM runtime |
 | two-photon | `uv sync --extra twophoton` (adds nifpga) | |
+| Open Ephys acquisition board | `uv sync` | the libraries that the Open Ephys program installs |
+| XDAQ | `uv sync --extra xdaq` | the maker's driver; Thunderbolt 3 or USB4 |
 | every setup | | NI-DAQmx driver, and the [private settings](#private-settings) |
 
 Python packages come from PyPI through uv, not conda.

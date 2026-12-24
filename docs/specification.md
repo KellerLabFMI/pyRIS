@@ -1103,7 +1103,7 @@ ported.
   loop needs a process of its own.
 - Not run with a real sensor or board: `rigs/rig4-vrcontrol/TODO.md`.
 
-## ePhys (engine/ephys/, gui/ephys/, drivers/patch/)
+## ePhys (engine/ephys/, gui/ephys/, drivers/patch/, drivers/electrodes/, drivers/lines/)
 
 Issue #116. Shreyas, 2026-12-24: all of ephys in pyRIS, no Open Ephys beside it, with its detectors and spike sorting written anew; patch clamp with recording,
 stimulation and the virtual reality in closed loop, on any NI board, whether or not an amplifier of Axon Instruments is there; planned for rig 4. The rest of this section are the
@@ -1133,3 +1133,23 @@ choices made for that.
   several units. Learning runs beside the reading, in a thread. Tested with two made-up cells on two electrodes: more than 98 % right.
 - **Not known:** an empty sensitivity (`per_volt`, `pa_per_v`, `mv_per_v`) is refused with a real board. With the simulated one a usual value is taken.
 - Not run with a real board: `rigs/rig4-ephys/TODO.md`.
+
+### Electrodes
+
+Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has to stay the same as raw data; their old parts need not be built again.
+
+- **One engine for both kinds.** `settings.kind(cfg)` says whether it is a cell (`patch`) or electrodes. Reading, detectors, closed loop, cutting and files
+  are shared; what differs is the board, the left column and the views.
+- **Same numbers as Open Ephys:** its program makes int16 from what the headstage sends, minus 32768 for electrodes and minus 35452 for the analog inputs,
+  cut off at 32767. The driver gives those numbers directly, so nothing is computed twice.
+- **Driver of the Open Ephys board** (`drivers/electrodes/openephys.py`, `drivers/oni.py`, `drivers/rhd2000.py`): from the plugin "OE FPGA Acquisition
+  Board" 0.2.7, through the maker's `liboni`. Checked by running the plugin's own C++ and this driver against one imitated board: identical
+  samples in seven cases; the registers differ only where no recording is affected (light on the board, lines out, inputs that are not used).
+- **Driver of the XDAQ** (`drivers/electrodes/xdaq.py`): through the maker's package `pyxdaq` 0.8 (MIT). Tried with the real package against an imitated device.
+- **Lost samples** (`drivers/counted.py`): both boards number their samples. Missing ones are filled with the last value and counted; a gap of more
+  than 10 s ends listening with a message.
+- **Reference** only in the window and for the detectors, never in the file: a mean that was taken off cannot be put back.
+- **Sync pulse** (`sync.py`): high and low for a random time between 0.5 and 1 s, as measured in a recording made with HACER-MAN. It comes from the program,
+  so its lengths go in steps of 5 ms. That does not matter, because both recorders see the same line.
+- **Impedances:** listening stops, because the headstage needs other filters for them.
+- Not run with real boards: `rigs/rig2-eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.

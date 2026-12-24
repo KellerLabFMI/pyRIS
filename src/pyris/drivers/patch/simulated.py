@@ -11,10 +11,9 @@ import time
 
 import numpy as np
 
-from ...engine import stackid
-from ...engine.config import resolve_path
 from ...engine.ephys.device import PatchBoard
 from ...engine.ephys.protocol import command_scale
+from ..simulated_leader import SimulatedLeader
 
 REST_MV, THRESHOLD_MV, R_GOHM, TAU_S = -72.0, -42.0, 0.12, 0.018
 SERIES_GOHM, FAST_S = 0.02, 0.0008  # voltage clamp: series resistance, and how quickly the capacitance is charged
@@ -27,7 +26,7 @@ class SimulatedPatch(PatchBoard):
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
         self.names = [c["name"] for c in cfg["channels"]]
-        self.told = None
+        self.lead = SimulatedLeader(cfg, self.rate)
         self.held, self._wave = 0.0, None  # (volts, first sample, again)
         self._armed: dict = {}
         self._pulses: dict = {}  # output: (first sample, waveform)
@@ -105,12 +104,6 @@ class SimulatedPatch(PatchBoard):
             out[inside] = wave[k[inside]]
         return out
 
-    def trigger(self, i: np.ndarray) -> np.ndarray:
-        """Is the start trigger of the simulated leader high at these samples?"""
-        s = self.cfg["simulation"]
-        t = i / self.rate - float(s["first_s"])
-        return (t >= 0) & (t % float(s["period_s"]) < float(s["high_s"]))
-
     def read(self) -> np.ndarray:
         n = self.block
         wait = (self.pos + n) / self.rate / float(self.cfg["simulation"]["speed"]) - (time.perf_counter() - self._t0)
@@ -118,8 +111,8 @@ class SimulatedPatch(PatchBoard):
             time.sleep(wait)
         i = np.arange(self.pos, self.pos + n)
         if self.cfg["started_by"] == "trigger":
-            self._lead()
-            high = self.trigger(i)
+            self.lead.look(self.pos, n)
+            high = self.lead.high(i)
         else:
             high = np.full(n, self._high)
         t = i / self.rate
@@ -141,16 +134,8 @@ class SimulatedPatch(PatchBoard):
         self.pos += n
         return np.clip(np.rint(out / self.step), -32768, 32767).astype(np.int16)
 
-    def _lead(self):
-        high = self.trigger(np.arange(self.pos - 1, self.pos + self.block))
-        if (high[1:] & ~high[:-1]).any():
-            folder = resolve_path(self.cfg, self.cfg["test_stack_id_folder"])
-            folder.mkdir(parents=True, exist_ok=True)
-            number = stackid.take(folder, 1, {"setup": "simulated"})
-            self.told = {"stack_ids": [number], "recording": f"{self.cfg['file_prefix']}{number}"}
-
     def leader(self) -> dict | None:
-        return self.told
+        return self.lead.told
 
     def _cell(self, command: np.ndarray, extra_pa: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """(mV, pA) of the next samples."""

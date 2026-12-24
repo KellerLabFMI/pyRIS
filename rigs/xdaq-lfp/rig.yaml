@@ -1,0 +1,43 @@
+# Setup xdaq-lfp: recording from electrodes with an XDAQ and a headstage for stimulation and recording with 16 electrodes. It is not tied to a rig: the
+# XDAQ can be moved. It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/ephys/settings.py; what is not said here has its value there.
+rig:
+  title: Electrodes with the XDAQ
+  engine: electrodes
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  electrodes: xdaq
+
+# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
+file_ending: LFP
+
+electrodes:
+  sample_rate_hz: 30000
+  low_hz: 0.1
+  high_hz: 7500
+  dsp_hz: 0.6
+
+channels:  # HDMI port 1; which electrode of the array each one is, is not known yet
+  - {name: CH1, input: 1-1, units: uV}
+  - {name: CH2, input: 1-2, units: uV}
+  - {name: CH3, input: 1-3, units: uV}
+  - {name: CH4, input: 1-4, units: uV}
+  - {name: CH5, input: 1-5, units: uV}
+  - {name: CH6, input: 1-6, units: uV}
+  - {name: CH7, input: 1-7, units: uV}
+  - {name: CH8, input: 1-8, units: uV}
+  - {name: CH9, input: 1-9, units: uV}
+  - {name: CH10, input: 1-10, units: uV}
+  - {name: CH11, input: 1-11, units: uV}
+  - {name: CH12, input: 1-12, units: uV}
+  - {name: CH13, input: 1-13, units: uV}
+  - {name: CH14, input: 1-14, units: uV}
+  - {name: CH15, input: 1-15, units: uV}
+  - {name: CH16, input: 1-16, units: uV}
+  - {name: ADC1, input: ADC1, units: V}
+  - {name: ADC2, input: ADC2, units: V}
+
+trigger:
+  channel: TTL1  # "pyRIS start trigger in" at the first digital input of the XDAQ

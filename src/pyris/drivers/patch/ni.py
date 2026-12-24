@@ -17,17 +17,16 @@ from __future__ import annotations
 
 import numpy as np
 
-from ...engine.ephys.device import PatchBoard, missing, pulse_output
+from ...engine.ephys.device import PatchBoard, missing
+from ..ni_outputs import NiOutputs, all_of
 
 
-class NiPatch(PatchBoard):
+class NiPatch(NiOutputs, PatchBoard):
     driver, title = "ni", "NI board"
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
-        self._ai = self._ao = self._line = None
-        self._pulses: dict = {}
-        self._ni = None
+        self._ai = self._ao = None
 
     def open(self) -> str:
         if gaps := missing(self.cfg):
@@ -109,67 +108,16 @@ class NiPatch(PatchBoard):
             raise
         return self.now()
 
-    # ------------------------------------------------------------------ pulses
-    def arm(self, output, delay_s, width_s, count, frequency_hz) -> None:
-        from nidaqmx.constants import AcquisitionType, Level, TaskMode
-        self._drop(output)
-        o = pulse_output(self.cfg, output)
-        # the counter counts its time base, for which a delay or a pause of 0 does not exist
-        low = 1 / frequency_hz - width_s if count > 1 else width_s
-        task = self._ni.Task()
-        try:
-            channel = task.co_channels.add_co_pulse_chan_time(f"{self.dev}/{o['counter']}", idle_state=Level.LOW,
-                                                              initial_delay=max(delay_s, 1e-6), low_time=low, high_time=width_s)
-            channel.co_pulse_term = f"/{self.dev}/{o['terminal']}"
-            if count > 1:
-                task.timing.cfg_implicit_timing(sample_mode=AcquisitionType.FINITE, samps_per_chan=count)
-            task.control(TaskMode.TASK_COMMIT)
-        except Exception:
-            task.close()
-            raise
-        self._pulses[output] = [task, False]
-
-    def fire(self, output) -> int:
-        entry = self._pulses[output]
-        task, fired = entry
-        if fired:
-            if not task.is_task_done():
-                raise RuntimeError("the last pulses are still running")
-            task.stop()
-        task.start()
-        entry[1] = True
-        return self.now()
-
-    def _drop(self, output) -> None:
-        entry = self._pulses.pop(output, None)
-        if entry is not None:
-            entry[0].close()
-
-    def disarm(self) -> None:
-        for output in list(self._pulses):
-            self._drop(output)
-
-    def start_line(self, high: bool) -> None:
-        if self._line is not None:
-            self._line.write(bool(high))
-
     # ------------------------------------------------------------------ end
     def stop(self) -> None:
         if self._ni is None:
             return
-        problems = []
 
         def ai():
             task, self._ai = self._ai, None
             if task is not None:
                 task.close()
-        for do in (lambda: self.hold(0.0), self.disarm, lambda: self.start_line(False), ai):
-            try:
-                do()
-            except Exception as error:
-                problems.append(str(error))
-        if problems:
-            raise RuntimeError("; ".join(problems))
+        all_of(lambda: self.hold(0.0), self.disarm, lambda: self.start_line(False), ai)
 
     def close(self) -> None:
         try:

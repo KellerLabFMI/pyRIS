@@ -9,7 +9,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, icon
 
 from ...engine.ephys.detectors import DEFAULTS, KINDS, channels_of
-from ...engine.ephys.settings import COMMAND, MODES
+from ...engine.ephys.settings import COMMAND, MODES, kind
 from .. import tables, theme
 from .fields import Fields, Item
 
@@ -89,6 +89,10 @@ class _List(QtWidgets.QWidget):
     def new(self) -> dict:
         raise NotImplementedError
 
+    def whole(self, row: dict) -> dict:
+        """The row with what the engine takes for settings that it does not name."""
+        return row
+
     @property
     def at(self) -> int:
         return self.table.currentRow()
@@ -116,7 +120,7 @@ class _List(QtWidgets.QWidget):
         if 0 <= self.at < len(rows):
             row = rows[self.at]
             self.fields = self.make_fields(row)
-            self.fields.show_values(row)
+            self.fields.show_values(self.whole(row))
             self.fields.changed.connect(self._changed)
             self.form.body.addWidget(self.fields)
 
@@ -160,7 +164,11 @@ class DetectorList(_List):
         return row["name"], row["channel"], "", "" if row["on"] else "Off"
 
     def new(self):
-        return {"name": self._free("Detector"), "kind": "crossing", "channel": self.cfg["patch"]["vm"], "on": True, **DEFAULTS["crossing"]}
+        first = self.cfg["patch"]["vm"] if kind(self.cfg) == "patch" else self.cfg["channels"][0]["name"]
+        return {"name": self._free("Detector"), "kind": "crossing", "channel": first, "on": True, **DEFAULTS["crossing"]}
+
+    def whole(self, row):
+        return {**DEFAULTS[row["kind"]], **row}
 
     def make_fields(self, row):
         names = [c["name"] for c in self.cfg["channels"]]
@@ -234,6 +242,9 @@ class RuleList(_List):
             cells.addWidget(cell, 0, n)
         p.body.addLayout(cells)
         self.lay.addWidget(p)
+        self.outputs = tuple((o["name"], o["name"]) for o in self.cfg["pulse_outputs"])
+        if kind(self.cfg) == "patch":
+            self.outputs += ((COMMAND, "Command of the amplifier"),)
 
     def rows(self):
         return self.cfg["closed_loop"]["rules"]
@@ -245,9 +256,8 @@ class RuleList(_List):
         return row["name"], row["output"], "On" if row["on"] else "Off"
 
     def new(self):
-        outputs = [o["name"] for o in self.cfg["pulse_outputs"]]
         first = next(iter(self.cfg["event_detectors"]), {"name": ""})
-        return {"name": self._free("Rule"), "on": False, "detector": first["name"], "spike_unit": 0, "output": (outputs or [COMMAND])[0],
+        return {"name": self._free("Rule"), "on": False, "detector": first["name"], "spike_unit": 0, "output": self.outputs[0][0],
                 "delay_ms": 0.0, "width_ms": 10.0, "pulses": 1, "frequency_hz": 20.0, "amplitude": 0.0, "probability": 1.0, "wait_s": 1.0,
                 "most": 0, "gate": "", "gate_above": 0.0, "recording_only": True}
 
@@ -255,8 +265,7 @@ class RuleList(_List):
         kinds = {d["name"]: d["kind"] for d in self.cfg["event_detectors"]}
         items = [Item("name", "Name", "text"), Item("on", "On", "tick"),
                  Item("detector", "When this happens", "choice", options=tuple((n, n) for n in kinds)),
-                 Item("output", "Give pulses at", "choice",
-                      options=tuple((o["name"], o["name"]) for o in self.cfg["pulse_outputs"]) + ((COMMAND, "Command of the amplifier"),))]
+                 Item("output", "Give pulses at", "choice", options=self.outputs)]
         if kinds.get(row["detector"]) == "spikes":
             items.append(Item("spike_unit", "Only for unit", "whole", 0, 20, tip="0: for every spike"))
         if row["output"] == COMMAND:
@@ -293,6 +302,9 @@ class RuleList(_List):
     def update_status(self) -> None:
         on, now = self.cfg["closed_loop"]["on"], self.engine.now.get("loop", {})
         self.on_btn.setEnabled(self.engine.listening)
+        self.add_btn.setEnabled(bool(self.outputs))
+        if not self.outputs:
+            self.state.set("idle", "This setup has no output for pulses")
         self.on_btn.set_lit(on)
         self.on_btn.setText(f"Closed loop {'on' if on else 'off'}")
         for key, v in self.values.items():

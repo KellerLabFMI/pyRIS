@@ -1,12 +1,14 @@
 # ePhys
 
-Electrophysiology in pyRIS. So far it has the patch clamp part; recording and stimulation with electrodes (XDAQ) and the EEG follow (issue #116). It
-has only run with a simulated cell, never with a real board.
+Electrophysiology in pyRIS: patch clamp, and electrodes (EEG, LFP, spikes). Electrical stimulation through electrodes follows (issue #116). All of
+it has only run with simulated devices, never with a real board.
 
-    uv run pyris --rig rig4-ephys --simulate
+    uv run pyris --rig rig4-ephys --simulate   # patch clamp
+    uv run pyris --rig rig2-eeg --simulate     # EEG with the acquisition board of Open Ephys
+    uv run pyris --rig xdaq-lfp --simulate     # electrodes with an XDAQ
 
-**On this page:** [Patch clamp](#patch-clamp) · [Recording](#recording) · [Events](#events) · [Spike sorting](#spike-sorting) ·
-[Closed loop](#closed-loop) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
+**On this page:** [Patch clamp](#patch-clamp) · [Electrodes](#electrodes) · [Recording](#recording) · [Events](#events) ·
+[Spike sorting](#spike-sorting) · [Closed loop](#closed-loop) · [Files](#files) · [What comes from Open Ephys](#what-comes-from-open-ephys)
 
 ## Patch clamp
 
@@ -22,6 +24,34 @@ amplifier, so its mode and its gains are entered as they are set there.
 - **Limits:** a command beyond the limit (Settings, *Amplifier*) is refused, never cut off.
 - **Not known yet:** a sensitivity that is empty is not guessed. A real board is only used once all are entered.
 
+## Electrodes
+
+| Board | Also needed on the PC |
+|---|---|
+| Open Ephys acquisition board with Open Ephys's own FPGA | the libraries that the Open Ephys program has installed. That program must be closed |
+| XDAQ of KonteX | `uv sync --extra xdaq`, and the maker's driver |
+| for the lines below: any NI board | NI-DAQmx |
+
+- **Display:** all electrodes under each other, the other inputs below. Beside them the spectrum of one electrode, or the sorted spikes.
+- **Band and offset filter** are set in the headstage, which only knows certain steps. The page shows what it really is.
+- **Reference:** the mean of all or some electrodes can be taken off, for the display and the detectors. **The file always has what the headstage
+  gives.**
+- **Impedances:** *Measure* sends a small current through one electrode after the other. Listening stops meanwhile. They are written into the
+  details of the recordings after that.
+- **Sync pulse:** a line of an NI board goes high and low for random times (0.5 to 1 s each) while the program listens. Recorded by this board
+  and by the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), it tells afterwards which sample of one belongs to which of the other.
+- **Lost samples:** the boards number their samples. If some got lost, their place is filled with the last value and a message says how many, so the
+  times after that stay right.
+
+Inputs, as they are entered on the page *Channels*:
+
+| Input | What |
+|---|---|
+| `A1-7` | electrode 7 of the first headstage at port A of the Open Ephys board (`A2-7`: the second one there) |
+| `1-7` | electrode 7 of the headstage at HDMI port 1 of the XDAQ |
+| `1-7dc` | the same, unfiltered, only with a headstage for stimulation |
+| `ADC1` | analog input 1 of the board |
+
 ## Recording
 
 Two ways, chosen in Settings, *General*:
@@ -29,7 +59,10 @@ Two ways, chosen in Settings, *General*:
 | Recordings are started by | Then |
 |---|---|
 | another program | it records while "pyRIS start trigger in" is high, with some time before and after, and uses the stack ID of the program that gives the signal, as the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder) does |
-| the Record button here | it takes a stack ID, writes it for the auxiliary recorder, and gives "pyRIS start trigger out" on `patch.start_line` |
+| the Record button here | it takes a stack ID, writes it for the auxiliary recorder, and gives "pyRIS start trigger out" on `patch.start_line` or `lines.start_line` |
+
+With electrodes, "pyRIS start trigger in" can come to a digital input of the board (`TTL1`), to a channel, or to a line of an NI board
+(`lines.start_in`). The first two are exact to one sample, the last one to about 5 ms, which the sync pulse makes good.
 
 ## Events
 
@@ -65,17 +98,19 @@ A rule says: when this detector finds something, give these pulses, on an output
 
 ## Files
 
-For the stack ID 350012, the raw data in the save folder, the rest in the folder for the details of recordings:
+For the stack ID 350012, the raw data in the save folder, the rest in the folder for the details of recordings. `patch` is `EEG` or `LFP` in
+the other setups:
 
 | File | Content |
 |---|---|
 | `S1-T350012_patch.dat` | all channels as int16, side by side, little-endian. Times `bit_volts`: the unit of the channel |
 | `S1-T350012_patch.npy` | the time of each sample in s |
 | `S1-T350012_patch.oebin` | sample rate, and name, `bit_volts` and unit of each channel (JSON) |
+| `S1-T350012_DIs.npy`, `S1-T350012_DIt.npy` | only with electrodes: which digital input changed (1 on, -1 off) and when, in s |
 | `S1-T350012_events.csv` | every event, spike, pulse and protocol: sample in the file, time, what it was. For a `rule`, `value` is the sample of the event that it answers |
 | `S1-T350012_ephys.json` | all settings, the start trigger, the protocols with the sample at which each really began |
 
-The first three have the format of Open Ephys and the names that the lab gives them, so `load_EEG.m` and other readers of that format can
+All but the last two have the format of Open Ephys and the names that the lab gives them, so `load_EEG.m` and other readers of that format can
 be used. Before the stack ID is known, they are called `ephys_<date>_<time>_<number>`.
 
 ```python
@@ -84,7 +119,13 @@ r = read("S1-T350012_patch")  # data, times, rate, channels
 vm = r["data"][:, 0] * r["channels"][0]["bit_volts"]
 ```
 
+**EEG as before:** `rig2-eeg` writes the files that Open Ephys and HACER-MAN wrote: the same names, 32 electrodes and 8 analog inputs in the same
+order, the same numbers for the same voltage. The sync pulse is in channel 33 (`ADC1`).
+
 ## What comes from Open Ephys
+
+How to talk to its acquisition board is taken from the plugin of that board (GPL-3.0). With both reading the same imitated board, the samples were identical
+in seven settings (1 to 30 kHz, one or three headstages).
 
 The detectors, the spike sorting and the file format do the work of its plugins Crossing Detector, Ripple Detector, Phase Detector, Spike
 Detector, Spike Sorter and Record Node. The code is new. Differences: the phase is computed instead of guessed from peaks, all times are

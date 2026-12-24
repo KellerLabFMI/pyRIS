@@ -219,7 +219,7 @@ def test_what_has_no_room_is_left_out_whole(app, monkeypatch):
     bar.deleteLater()
 
 
-@pytest.mark.parametrize("rig", ["rig1-wf-2c", "rig2-2p", "rig4-vrcontrol", "rig4-aux", "rig4-ephys", "rig1-wf-1c-4x"])
+@pytest.mark.parametrize("rig", ["rig1-wf-2c", "rig2-2p", "rig4-vrcontrol", "rig4-aux", "rig4-ephys", "rig2-eeg", "rig1-wf-1c-4x"])
 def test_every_kind_of_window_has_it_once(app, rig, monkeypatch, tmp_path):
     from pyris import rigs
     from pyris.engine.config import load_config

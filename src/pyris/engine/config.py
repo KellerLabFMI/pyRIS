@@ -255,6 +255,9 @@ def defaults(engine: str) -> dict:
     if engine == "ephys":
         from .ephys.settings import EPHYS
         return EPHYS
+    if engine == "electrodes":
+        from .ephys.settings import ELECTRODES
+        return ELECTRODES
     return DEFAULTS
 
 

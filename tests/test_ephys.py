@@ -264,7 +264,7 @@ def test_the_files_are_those_of_open_ephys(tmp_path):
     lines[100:300] |= 1
     lines[200:] |= 4
     channels = [{"name": n, "units": "uV", "per_bit": 0.195} for n in "abc"]
-    w = oefile.StreamWriter(tmp_path / "S1-T5_EEG", 30000, channels, 500, "test", "EEG", lines=8)
+    w = oefile.StreamWriter(tmp_path / "S1-T5", "EEG", 30000, channels, 500, "test", "Rhythm Data", lines=8)
     for i in range(0, 1000, 130):
         w.write(data[i:i + 130], lines[i:i + 130])
     w.close()
@@ -274,11 +274,11 @@ def test_the_files_are_those_of_open_ephys(tmp_path):
     about = json.loads((tmp_path / "S1-T5_EEG.oebin").read_text())["continuous"][0]
     assert about["num_channels"] == 3 and about["sample_rate"] == 30000
     assert [(c["channel_name"], c["bit_volts"], c["units"]) for c in about["channels"]] == [(n, 0.195, "uV") for n in "abc"]
-    assert np.load(tmp_path / "S1-T5_EEG_DIs.npy").tolist() == [1, 3, -1]
-    assert np.array_equal(np.load(tmp_path / "S1-T5_EEG_DIt.npy"), np.array([600, 700, 800]) / 30000)
+    assert np.load(tmp_path / "S1-T5_DIs.npy").tolist() == [1, 3, -1]
+    assert np.array_equal(np.load(tmp_path / "S1-T5_DIt.npy"), np.array([600, 700, 800]) / 30000)
     assert np.array_equal(oefile.read(tmp_path / "S1-T5_EEG")["data"], data)
     with pytest.raises(FileExistsError):
-        oefile.StreamWriter(tmp_path / "S1-T5_EEG", 30000, channels, 0, "test", "EEG")
+        oefile.StreamWriter(tmp_path / "S1-T5", "EEG", 30000, channels, 0, "test", "EEG")
 
 
 # ------------------------------------------------------------------ the whole engine with the simulated cell
@@ -476,7 +476,7 @@ class FakeTask:
             def __call__(self, *a, **k):
                 me.calls.append((self.path, a, k))
                 return Note(self.path)
-        for name in ("ai_channels", "ao_channels", "co_channels", "do_channels"):
+        for name in ("ai_channels", "ao_channels", "co_channels", "do_channels", "di_channels"):
             setattr(self, name, Note(name))
         self.timing = types.SimpleNamespace(samp_clk_rate=20000.0, cfg_samp_clk_timing=lambda *a, **k: self.calls.append(("clock", a, k)),
                                             cfg_implicit_timing=lambda **k: self.calls.append(("count", (), k)))
@@ -579,6 +579,31 @@ def test_the_ni_board_is_not_opened_before_the_amplifier_is_known(ni):
     with pytest.raises(RuntimeError, match="units per volt of the channel Vm, units per volt of the command"):
         ni(cfg).open()
     assert FakeTask.made == []
+
+
+def test_the_lines_of_an_ni_board_beside_the_electrodes(ni):
+    from pyris.drivers.lines.ni import NiLines
+    from pyris.engine.ephys.settings import ELECTRODES
+    cfg = copy.deepcopy(ELECTRODES)
+    cfg["lines"].update(start_in="Dev1/port0/line3", sync="Dev2/port0/line0", start_line="Dev2/port0/line1", device="Dev2")
+    cfg["pulse_outputs"] = [{"name": "Laser", "counter": "ctr0", "terminal": "PFI12"}]
+    b = NiLines(cfg)
+    assert b.open() == "NI PCIe-6321 (Dev1), NI PCIe-6321 (Dev2)"
+    start_in, sync, start = FakeTask.made
+    assert start_in.calls == [("di_channels.add_di_chan", ("Dev1/port0/line3",), {})]
+    assert sync.calls == [("do_channels.add_do_chan", ("Dev2/port0/line0",), {}), ("write", False, True)] and start.calls[-1] == ("write", False, True)
+    start_in.read = lambda: 1
+    assert b.start_in() is True
+    b.sync(True)
+    b.start_line(True)
+    assert sync.calls[-1] == start.calls[-1] == ("write", True, False)
+    b.arm("Laser", 0.0, 0.005, 1, 20.0)
+    assert b.fire("Laser") == 0 and FakeTask.made[3].calls[-1] == ("start",)
+    b.close()
+    assert sync.calls[-1] == start.calls[-1] == ("write", False, False) and all(t.closed for t in FakeTask.made)
+    cfg["lines"]["device"] = ""
+    with pytest.raises(RuntimeError, match="name of the NI board for the pulse outputs"):
+        NiLines(cfg).open()
 
 
 def test_the_stack_id_is_written_for_the_auxiliary_recorder(make, tmp_path):

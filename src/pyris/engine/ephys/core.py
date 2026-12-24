@@ -10,6 +10,7 @@ one block of a few milliseconds:
 All decisions about names, stack IDs and what is told to the user are made in the engine; the core only gets commands, and answers with
 messages (kind, content):
 
+    about           of a board for electrodes: what it has found and set
     ready, failed   the board is open, or why not
     log             (words, level)
     listening       {rate}
@@ -36,7 +37,8 @@ from . import detectors
 from .loop import Loop, command_volts, used_channels
 from .oefile import StreamWriter
 from .protocol import seal_result, to_volts
-from .settings import COMMAND
+from .settings import COMMAND, TTL, electrodes, kind, reference, uses_lines
+from .sync import RandomPulses
 
 FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording, as in the auxiliary recorder
 TELL_S = 0.1
@@ -71,9 +73,9 @@ class Writer:
                     f["failed"] = f["failed"] or f"writing failed: {error}"
             self.bytes -= size
 
-    def _open(self, number, base, events, rate, channels, first, source):
+    def _open(self, number, base, events, rate, channels, first, about):
         f = self._files[number] = {"stream": None, "events": None, "failed": "", "first": first, "rate": rate, "missing": 0}
-        f["stream"] = StreamWriter(base, rate, channels, first, source, "patch")
+        f["stream"] = StreamWriter(base, about["ending"], rate, channels, first, about["source"], about["stream"], about["digital"])
         Path(events).parent.mkdir(parents=True, exist_ok=True)
         f["events"] = open(events, "x", encoding="utf-8", newline="\n")
         f["events"].write(EVENTS_HEAD)
@@ -84,7 +86,10 @@ class Writer:
             f["missing"] += len(block)
             return
         try:
-            f["stream"].write(block)
+            if f["stream"].lines:  # the last column
+                f["stream"].write(block[:, :-1], block[:, -1].view(np.uint16))
+            else:
+                f["stream"].write(block)
         except Exception:
             f["missing"] += len(block)
             raise
@@ -121,6 +126,8 @@ class Core:
         """tell(kind, content). ring: int16 [samples x channels] and an int64 array whose first number counts the samples, both shared with the engine."""
         self.cfg, self.tell, self.ring = cfg, tell, ring
         self.device, self.listening = None, False
+        self.cell = kind(cfg) == "patch"
+        self.out = None  # what gives pulses and the start trigger: the board itself, or an NI board beside the one for electrodes
         self.writer = Writer(tell)
         self._number = 0  # of recordings
         self._parts: dict = {}  # Part -> number
@@ -132,28 +139,52 @@ class Core:
 
     # ------------------------------------------------------------------ commands
     def open(self) -> str:
-        self.device, label, _ = drivers.connect(self.cfg, "patch")
+        self.device, label, _ = drivers.connect(self.cfg, kind(self.cfg))
+        if self.cell:
+            self.out = self.device
+        elif uses_lines(self.cfg):
+            try:
+                self.out, lines, _ = drivers.connect(self.cfg, "lines")
+            except Exception:
+                device, self.device = self.device, None
+                device.close()
+                raise
+            self.out.device, self.device.lines = self.device, self.out
+            label = f"{label}, {lines}"
         return label
+
+    def about(self) -> dict:
+        """What a board for electrodes has found and set."""
+        return {} if self.cell else {**self.device.about(), "can_measure": self.device.can_measure}
+
+    def impedances(self) -> dict:
+        """{name of the channel: (ohm, degrees)}"""
+        if self.listening:
+            raise RuntimeError("Not while listening: the board measures with a signal of its own.")
+        found = self.device.impedances(float(self.cfg["electrodes"]["impedance_hz"]))
+        return {c["name"]: found[c["input"]] for c in self.cfg["channels"] if c["input"] in found}
 
     def listen(self) -> dict:
         """Start. Returns what the engine needs to read the ring."""
         cfg = self.cfg
         self.names = [c["name"] for c in cfg["channels"]]
         self.device.start()
-        self.rate = self.device.rate
+        self.rate, self._lost = self.device.rate, 0
         self.gains(cfg["channels"])
-        trigger = cfg["trigger"]
+        trigger = cfg["trigger"]["channel"]
         self.here = cfg["started_by"] == "here"
-        self._trigger = None if self.here else self.names.index(trigger["channel"])
+        self._trigger = self.names.index(trigger) if trigger in self.names else None
+        self._ttl = int(m[1]) if (m := TTL.fullmatch(trigger)) else 0
+        self._sync = RandomPulses(cfg["sync"]) if not self.cell and cfg["lines"]["sync"] else None
         self._cut = Splitter(0, 0.0, 0, 0, round(FOLLOWS_S * self.rate))
-        self.pos, self._parts, self._wanted, self._starts = 0, {}, False, None
+        self.pos, self._parts, self._wanted, self._starts, self._high = 0, {}, False, None, False
         self._seal = self._protocol = None
         if self.ring is not None:
             self.ring[1][0] = 0
         self._build()
         self.hold()
         self.listening = True
-        return {"rate": self.rate, "per_bit": self.per_bit.tolist(), "step": self.device.step}
+        return {"rate": self.rate, "per_bit": self.per_bit.tolist(), "digital": self.device.digital}
 
     def settings(self, sections: dict) -> None:
         """New detectors, rules, command and so on. Channels, board and rate need stop and listen."""
@@ -161,7 +192,7 @@ class Core:
         if self.device is not None:
             self.device.cfg.update({k: v for k, v in sections.items() if not k.startswith("_")})
         if self.listening:
-            if {"event_detectors", "closed_loop", "pulse_outputs", "command"} & set(sections):
+            if {"event_detectors", "closed_loop", "pulse_outputs", "command", "reference"} & set(sections):
                 self._build()
             if "command" in sections and self._seal is None and self._protocol is None:
                 self.hold()
@@ -171,10 +202,12 @@ class Core:
         if self._parts:
             raise RuntimeError("Not during a recording: one file has one gain.")
         self.cfg["channels"] = self.device.cfg["channels"] = channels
-        self.per_bit = np.array([self.device.step * self.device.units_per_volt(c) / float(c["gain"]) for c in channels])
+        self.per_bit = np.array([self.device.per_bit(c) for c in channels])
         return self.per_bit.tolist()
 
     def hold(self) -> None:
+        if not self.cell:
+            return
         try:
             volts = float(to_volts(self.cfg, np.zeros(1))[0])
         except ValueError as error:
@@ -192,13 +225,16 @@ class Core:
                 self._detectors.append((key, (d["name"], d["kind"], columns), before.get(key) or detectors.make(d, self.rate)))
         self.counts = {about[0]: 0 for _, about, _ in self._detectors}
         self._used = [self.names.index(c) for c in used_channels([d for d in self.cfg["event_detectors"] if d["on"]])]
-        self.device.disarm()
+        self._reference = [self.names.index(c) for c in reference(self.cfg)]
+        self._referred = {self.names.index(c) for c in electrodes(self.cfg)}
+        if self.out is not None:
+            self.out.disarm()
         rules = [r for r in self.cfg["closed_loop"]["rules"] if r["on"]]
         self._rules = {r["name"]: r for r in rules}
         self._volts = {r["name"]: command_volts(self.cfg, r, self.rate) for r in rules if r["output"] == COMMAND}
         for r in rules:
             if r["output"] != COMMAND:
-                self.device.arm(r["output"], float(r["delay_ms"]) / 1000, float(r["width_ms"]) / 1000, int(r["pulses"]),
+                self.out.arm(r["output"], float(r["delay_ms"]) / 1000, float(r["width_ms"]) / 1000, int(r["pulses"]),
                                 float(r["frequency_hz"]))
         old = self._loop
         self._loop = Loop(rules, self.rate, self.fire)
@@ -211,7 +247,8 @@ class Core:
         if r is None:
             raise RuntimeError("the rule is switched off")
         if r["output"] != COMMAND:
-            return self.device.fire(r["output"])
+            at = self.out.fire(r["output"])
+            return at if self.out is self.device else self.device.now()
         if self._seal is not None or self._protocol is not None:
             raise RuntimeError("the command output is in use")
         return self.device.play(self._volts[rule])
@@ -278,7 +315,8 @@ class Core:
 
     # ------------------------------------------------------------------ one round
     def step(self) -> None:
-        block = self.device.read()
+        everything = self.device.read()
+        block = everything[:, :len(self.names)]
         start, n = self.pos, len(block)
         self.pos += n
         rows = self._look(block, start) if self._detectors else []
@@ -289,12 +327,20 @@ class Core:
         if (told := self.device.leader()) != self._leader:
             self._leader = told
             self.tell("leader", told)
-        level = self._level(block, n)
+        if self._sync is not None and (high := self._sync.due(time.monotonic())) is not None:
+            self.out.sync(high)
+        level = self._level(everything, n)
+        self._high = bool(level[-1])
         if self._seal is not None:
             self._feed_seal(block, start)
         if self._protocol is not None and self.pos >= self._protocol["end"]:
             self._protocol = None
-        self._record(block, level)
+        self._record(everything, level)
+        if self.device.lost > self._lost:
+            lost, self._lost = self.device.lost - self._lost, self.device.lost
+            for part in self._parts:
+                part.problems.append(f"the board has left out {lost} samples, they are filled with the last ones before them")
+            self.tell("log", (f"The board has left out {lost} samples.", "ERROR"))
         if rows:
             self._note(rows)
         now = time.monotonic()
@@ -305,11 +351,18 @@ class Core:
     def _level(self, block, n) -> np.ndarray:
         if self.here:
             return np.full(n, self._wanted)
+        if self._ttl:
+            return (block[:, -1].view(np.uint16) >> (self._ttl - 1) & 1).astype(bool)
+        if self._trigger is None:
+            return np.full(n, self.out.start_in())
         return block[:, self._trigger] * self.per_bit[self._trigger] > float(self.cfg["trigger"]["threshold"])
 
     def _look(self, block, start) -> list[tuple]:
         """Detectors and rules. Returns what happened."""
         x = {c: block[:, c] * self.per_bit[c] for c in self._used}
+        if self._reference and self._referred & x.keys():
+            mean = (block[:, self._reference] @ self.per_bit[self._reference]) / len(self._reference)
+            x = {c: v - mean if c in self._referred else v for c, v in x.items()}
         rows, levels = [], None
         for _, (name, kind, columns), d in self._detectors:
             found = d.feed(np.stack([x[c] for c in columns], axis=1), start)
@@ -370,8 +423,8 @@ class Core:
             elif what == "data":
                 self.writer.put("data", self._parts[part], data[0].copy(), size=data[0].nbytes)
             elif what == "fall":
-                if self.here:
-                    self.device.start_line(False)
+                if self.here and self.out is not None:
+                    self.out.start_line(False)
                 self.tell("fell", self._parts[part])
             else:
                 self._end(part, [])
@@ -399,15 +452,16 @@ class Core:
         elif (short := round(float(self.cfg["recorder"]["pre_s"]) * self.rate) - (part.rise - part.first)) > 0:
             problems.append(f"{short} samples fewer before the start than set: listening had only just started")
         base = f"ephys_{started:%Y%m%d_%H%M%S}_{number}"
-        channels = [{"name": c["name"], "units": c["units"], "per_bit": k, "input": c["input"], "per_volt": c["per_volt"], "gain": c["gain"]}
-                    for c, k in zip(self.cfg["channels"], self.per_bit)]
-        self.writer.put("open", number, Path(self.cfg["_folder"]) / f"{base}_patch", Path(self.cfg["_records"]) / f"{base}_events.csv",
-                        self.rate, channels, part.first, self.device.label)
+        channels = [{**c, "per_bit": k} for c, k in zip(self.cfg["channels"], self.per_bit)]
+        d = self.device
+        self.writer.put("open", number, Path(self.cfg["_folder"]) / base, Path(self.cfg["_records"]) / f"{base}_events.csv",
+                        self.rate, channels, part.first, {"ending": self.cfg["file_ending"], "source": d.source or d.label,
+                                                          "stream": d.stream or self.cfg["file_ending"], "digital": d.digital})
         part.problems = problems
         if self._loop is not None:
             self._loop.new_recording()
-        if self.here:
-            self.device.start_line(True)
+        if self.here and self.out is not None:
+            self.out.start_line(True)
         self.tell("started", (number, {"base": base, "started": started, "rise": part.rise, "first": part.first, "follows": part.follows,
                                        "whole": part.whole}))
 
@@ -424,7 +478,7 @@ class Core:
             views.append(v)
         running = [p for p in self._parts if p.fall is None]
         delays = self._loop.delays_ms
-        return {"recording": len(self._parts), "seconds": (self.pos - running[-1].rise) / self.rate if running else 0.0,
+        return {"trigger": self._high, "recording": len(self._parts), "seconds": (self.pos - running[-1].rise) / self.rate if running else 0.0,
                 "detectors": views, "seal": self._seal["result"] if self._seal else None, "sealing": self._seal is not None,
                 "protocol": self._protocol is not None, "armed": self._starts is not None, "waiting_mb": self.writer.bytes / 1e6,
                 "behind_ms": 1000 * (self.device.now() - self.pos) / self.rate,
@@ -437,10 +491,11 @@ class Core:
         problem = why
         if self.listening:
             self.listening = False
-            try:
-                self.device.stop()
-            except Exception as error:
-                problem = problem or f"the board could not be stopped: {error}"
+            for board in self._boards():
+                try:
+                    board.stop()
+                except Exception as error:
+                    problem = problem or f"the board could not be stopped: {error}"
             self._seal = self._protocol = self._starts = None
             for part in list(self._parts):
                 self._end(part, [("ended before the start trigger went low: " if part.fall is None else "less than the set time at the end: ")
@@ -452,8 +507,18 @@ class Core:
             self.stop()
         finally:
             self.writer.close()
-            if self.device is not None:
-                self.device.close()
+            errors = []
+            for board in self._boards():
+                try:
+                    board.close()
+                except Exception as error:
+                    errors.append(error)
+            if errors:
+                raise errors[0]
+
+    def _boards(self) -> list:
+        """The one with the outputs first."""
+        return list(dict.fromkeys(b for b in (self.out, self.device) if b is not None))
 
 
 def run(cfg: dict, pipe, ring=None, gone=lambda: False) -> None:
@@ -471,7 +536,9 @@ def run(cfg: dict, pipe, ring=None, gone=lambda: False) -> None:
     core = Core(cfg, lambda kind, content=None: out.put((kind, content)), ring)
     try:
         try:
-            core.tell("ready", core.open())
+            label = core.open()
+            core.tell("about", core.about())
+            core.tell("ready", label)
         except Exception as error:
             core.tell("failed", str(error) or type(error).__name__)
         while True:
