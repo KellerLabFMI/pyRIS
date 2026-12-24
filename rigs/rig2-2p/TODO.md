@@ -39,6 +39,7 @@ refuses to guess: the device then stays "not found", with the missing setting in
       `D_FPGA_5772_2ch.vi`), not measured. First test with the laser shutter closed: 750 pixels should take 15 µs of a line
 - [ ] Terminal of the NI board that gets the line pulses (`scanner.line_clock_in`). Iris names /Dev2/PFI1 and
       /Dev2/PFI2 and connects one to the other; which one clocks the galvo was not settled from its code
+- [ ] `digitizer.dark_ms` in `devices/ni5772-7965r.yaml`: when does its first frame come? Until then the beam must not stand on one line; rig4 has 100
 - [ ] Volts of the y galvo at the first and last line (`scanner.galvo_v`; the settings file only has an amplitude of 3.5) and
       the lines it needs to fly back (`scan.flyback_lines`)
 - [ ] Opto pulses: a hardware timed digital line of the scanner's board to the TTL input of the OBIS (`scanner.opto_line`), and two

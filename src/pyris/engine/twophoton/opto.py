@@ -17,7 +17,7 @@ line, where no image is recorded. The PMTs then see almost nothing of it, and a 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -59,6 +59,10 @@ class Pulses:
     def mean_mw(self) -> float:
         """During a pulse."""
         return self.power_mw * self.share
+
+    def later(self, lines: int) -> "Pulses":
+        """The same pulses, so many lines later."""
+        return replace(self, on=self.on + lines, off=self.off + lines, galvo_t=None if self.galvo_t is None else self.galvo_t + lines)
 
     def gate(self, first: int, end: int) -> np.ndarray:
         """For each of these lines: does it belong to a pulse?"""

@@ -686,13 +686,15 @@ setups; 15 Hz for each of 4 piezo layers) and 40 Hz at 8 kHz. `scan.resonance_hz
 **The resonant scanner stays on.** The first scan turns it on; it goes off when the program closes, not between scans. So the animal does not
 hear when a scan starts, and the scanner is warm. A control of its own in the window is still to come.
 
-**Start of a scan.** The first frame comes 1.8 s after the start of the FPGA card (rig4, 2026-12-23), and until then the y galvo most likely gets
-no line pulse. The shutter therefore opens `digitizer.shutter_after_ms` (1500, as in Iris) after that start: the beam must not stand on one line of
-the sample. How to shorten the 1.8 s is open: a smaller `startup_delay`, or a card that runs on between scans.
+**Start of a scan.** The first frame has come 1.94 s after the start of the FPGA card (rig4, 2026-12-23, two bitfiles), and until then the y galvo most likely gets
+no line pulse. The beam must not stand on one line of the sample, so the shutter opens when the first frame has come. The
+frames of the first `digitizer.dark_ms` (rig4: 100 ms, in whole rounds of layers) are neither shown nor saved nor counted; the opto pulses are
+moved by as many lines, so that their times count from the first frame of the file. (Iris opens the shutter 1.5 s after the start.) How to shorten the 1.9 s is open: a smaller `startup_delay`, or a card that runs on between scans.
 
 **Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
 program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
-`pyris.flyback_lines` are shown whole.
+`pyris.flyback_lines` are shown whole. The galvo follows its voltage late (rig4: 4 lines), so the voltage of every line is given `scanner.galvo_delay_lines`
+earlier; otherwise the first lines after the flyback still show the way back.
 
 **Proportions of the image.** The scanned field (750 x 400 pixels) is taken as a square. The lines of the flyback are not shown, so the
 full image (750 x 386) is lower than wide by their share: 3.5 % for 14 of 400 lines. This holds in live view, playback, thumbnails and
@@ -1015,8 +1017,32 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
   listening started, gives no number. Looking ends when the signal falls, as the file may be about the next recording after that.
   A plain number (`ExpID.txt` of the LabVIEW programs) is read as well.
 - **`.lvd`**: big-endian doubles; samples per second, number of channels, start as the number YYYYMMDDhhmmss, input range in V; then the samples in
-  V, channels side by side. **`.ach`**: the `auxrec.` lines as in a file of AuxRec from 2023; its `mfb.` and `VR_controller.` lines are
-  missing, because those settings belong to other programs. `pyris.` lines are new: samples before the trigger, problems.
+  V, channels side by side. **`.ach`**: the `auxrec.` lines as in a file of AuxRec from 2023; its `mfb.` and `VR_controller.` lines
+  come from the VR controller (next section). `pyris.` lines are new: samples before the trigger, problems.
 - **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `rigs/rig4-aux/TODO.md`.
+
+## VR controller (engine/vrcontrol/, gui/vrcontrol/, drivers/ball/, drivers/analog_out/)
+
+Port of VR_controller (LabVIEW, `VR_controller.vi`, ball version, revision 687), 2026-12-23. The version for the running wheel is not
+ported.
+
+- **Signals** (`signals.py`), as in LabVIEW: each report of the sensor has signed counts, forward and rotation. A count above 1.4 times the one
+  before and above 3 counts half. A signal is a position: it moves by counts / 256 x gain and wraps at ±10 V. Outputs: running, visual flow,
+  rotation, and the number of the perturbation in volts. Number 1 holds visual flow and rotation, others only give their voltage.
+- **Perturbations**: the interval is drawn between mean - range and mean + range, from the end of one to the start of the next. If the gate
+  is low when one is due, it is left out. They are timed by the computer, to some milliseconds; what counts is the recorded signal.
+- **Playback**: perturbation, visual flow and running of an `.lvd` file from the sample before its shutter opens, clocked by the board and
+  started by the trigger input. The running of the animal is given out meanwhile. Then feedback again. Stop, an error and closing set 0 V.
+- **Settings in the `.ach` file** (`status.py`): the controller writes `vr_controller_file` every second and after each change, the
+  auxiliary recorder reads it when a recording starts and when it has ended. The later values have the names of LabVIEW, those that were
+  different at the start are in `pyris.at_start.` lines. A file older than 5 s is not used, with a warning in the log. Simulated programs
+  use a file of their own.
+- **Closing** works through the checklist (`engine/shutdown.py`): outputs, settings for the recorder, sensor, board. It says so if the outputs
+  could not be set to 0 V.
+- **One board, two programs**: each has its own tasks and closes only those. The device is never reset.
+- **Delay**: one thread reads the sensor and sets the outputs, in the program of the window. Measured on a cloud computer with a simulated
+  sensor at 1 kHz: with the window open 99 % of the rounds took less than 5 ms, single ones 12 to 29 ms. If this shows on the setup, the
+  loop needs a process of its own.
+- Not run with a real sensor or board: `rigs/rig4-vrcontrol/TODO.md`.

@@ -1,0 +1,36 @@
+"""The sections of the Settings page of a setup with the VR controller (settings_page.py)."""
+
+from __future__ import annotations
+
+from ...drivers import choices
+from ..settings_page import LIVE, RESTART, _Field as F
+
+
+def sections(cfg: dict) -> list[tuple]:
+    return [
+        ("General", ("hardware", "vr_controller_file"), RESTART, [
+            F(("hardware", "ball"), "Sensor at the ball", "choice", choices("ball")),
+            F(("hardware", "analog_out"), "Board", "choice", choices("analog_out")),
+            F(("vr_controller_file",), "File with the present settings",
+              tip="Read by the auxiliary recorder, which writes them into the .ach file of each recording")]),
+        ("Sensor", ("ball",), RESTART, [
+            F(("ball", "resource"), "VISA name", tip="USB::...::RAW, as NI MAX shows it"),
+            F(("ball", "forward_byte"), "Byte of the report: forward", "int", lo=0, hi=63),
+            F(("ball", "rotation_byte"), "Byte of the report: rotation", "int", lo=0, hi=63)]),
+        ("Board", ("outputs",), RESTART, [
+            F(("outputs", "running"), "Running (empty: not wired)"),
+            F(("outputs", "visual_flow"), "Visual flow (empty: not wired)"),
+            F(("outputs", "rotation"), "Rotation (empty: not wired)"),
+            F(("outputs", "perturbation"), "Perturbation (empty: not wired)"),
+            F(("outputs", "running_playback"), "Running of the played recording (empty: not wired)"),
+            F(("outputs", "playback_trigger"), "Trigger input that starts a playback"),
+            F(("outputs", "gate"), "Gate input for perturbations (empty: none)")]),
+        ("Playback", ("playback",), LIVE, [
+            F(("playback", "channels", "shutter"), "Channel of the shutter",
+              tip="Names as in the .ach file of the recording. A playback starts where this channel goes up."),
+            F(("playback", "channels", "visual_flow"), "Channel of the visual flow"),
+            F(("playback", "channels", "running_playback"), "Channel of running"),
+            F(("playback", "channels", "perturbation"), "Channel of the perturbations")]),
+        ("Display", ("display",), LIVE, [
+            F(("display", "seconds"), "Time shown", "float", lo=1, hi=60, decimals=0, suffix=" s")]),
+    ]

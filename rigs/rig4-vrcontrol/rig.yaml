@@ -1,0 +1,35 @@
+# Setup rig4-vrcontrol: the VR controller of the two-photon setup rig4-2p. It runs on the same computer as the auxiliary
+# recorder (rig4-aux) and uses the same boards.
+# It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/vrcontrol/settings.py; what is not said here has its value there.
+# Lines and gains are those of the settings file of the LabVIEW programs for this setup (GK_RIG04.ini, revision 687).
+rig:
+  title: VR controller of rig 4
+  engine: vrcontrol
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  ball: visa_mouse
+  analog_out: ni
+
+ball:
+  resource: ""  # VISA name of the sensor. Not in the settings file: chosen in the window of VR_controller.vi
+  forward_byte: 2
+  rotation_byte: 4
+
+outputs:
+  running: Dev2/ao0
+  visual_flow: Dev2/ao1
+  perturbation: Dev2/ao2
+  rotation: ""  # no line in the settings file
+  running_playback: ""  # no line in the settings file
+  playback_trigger: /Dev2/PFI0
+  gate: Dev1/port0/line0
+
+feedback:
+  speed_gain: 2.0
+  rotation_gain: 2.0
+
+perturbation:
+  mean_interval_s: 10.0

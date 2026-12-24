@@ -32,6 +32,7 @@ scanner:
   shutter_line: port0/line0
   line_clock_in: /Dev2/PFI0  # daq_ch.line_galvo_clock of the present program
   resonant_amplitude_v: 4.5
+  galvo_delay_lines: 4  # 0.17 ms, seen in the flyback of an image of a brain slice (2026-12-23)
 
 flicker:  # of the monitor in front of the animal, as in the present program
   line: port0/line1
@@ -49,7 +50,7 @@ acquisition:
 
 digitizer:
   resource: PXI1Slot4  # as in the present program (D_FPGA_5772_2ch.vi for the 7975R). CHECK in NI MAX
-  bitfile: ""  # path on this PC
+  bitfile: C:\Code\IrisOLD\FPGA Bitfiles\Iris-Rig4_FPGATarget_5772DFT2chnew_1bZOHz2KPv0.lvbitx  # path on this PC
   start_delay: 2538
   buffer_s: 13.5  # memory of the PC that the card fills by DMA, 1.9 GB. Iris asks for 500 million numbers there, 13.9 s
 

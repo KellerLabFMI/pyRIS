@@ -13,6 +13,7 @@ from pyris.engine.auxrec.device import AnalogIn
 from pyris.engine.camera import Camera
 from pyris.engine.config import DEFAULTS, complete, defaults, installed_cameras, load_config
 from pyris.engine.engine import Engine
+from pyris.engine.vrcontrol.device import Ball, Outputs
 from pyris.engine.laser import Laser
 from pyris.engine.twophoton import devices as twophoton
 from pyris.engine.waveforms import OutputLines
@@ -52,7 +53,8 @@ def lab(tmp_path, monkeypatch):
 def test_every_driver_and_device_file_can_be_used():
     for kind, base in (("camera", Camera), ("laser", Laser), ("scanner", twophoton.Scanner), ("digitizer", twophoton.Digitizer),
                        ("detector", twophoton.Detector), ("imaging_laser", twophoton.ImagingLaser),
-                       ("power", twophoton.Power), ("stage", twophoton.Stage), ("analog_in", AnalogIn)):
+                       ("power", twophoton.Power), ("stage", twophoton.Stage), ("analog_in", AnalogIn), ("ball", Ball),
+                       ("analog_out", Outputs)):
         assert all(issubclass(drivers.load(kind, n), base) for n in drivers.drivers(kind))
     for kind in drivers.KINDS:
         assert drivers.load(kind, "simulated").simulated
@@ -60,7 +62,7 @@ def test_every_driver_and_device_file_can_be_used():
     assert known
     for d in known.values():
         # its settings go into sections that exist; the opto lasers are on both kinds of setups
-        engines = [e for e in ("widefield", "twophoton", "auxrec") if all(k == "camera" or k in defaults(e) for k in d.settings)
+        engines = [e for e in ("widefield", "twophoton", "auxrec", "vrcontrol") if all(k == "camera" or k in defaults(e) for k in d.settings)
                    and d.kind in defaults(e)["hardware"]]
         assert engines, d.id
         have = {}
@@ -130,7 +132,7 @@ def test_every_setup(name):
     rig = rigs.rigs()[name]
     assert rig.title and (rig.path.parent / "TODO.md").exists()
     cfg = load_config(rig.path)
-    if rig.engine not in ("twophoton", "auxrec"):
+    if rig.engine not in ("twophoton", "auxrec", "vrcontrol"):
         assert cfg["optics_file"] == f"rigs/{name}/optics.yaml"
         assert cfg["calibration"]["file"] == f"rigs/{name}/galvo_calibration.yaml"
     if not rig.available:

@@ -66,6 +66,21 @@ def test_waveforms_stay_in_their_limits_and_close(cfg):
     assert abs(out["piezo"][0] - out["piezo"][-1]) < 0.01  # played again and again: no jump
 
 
+def test_galvo_voltage_comes_earlier_by_its_delay(cfg):
+    cfg["acquisition"].update(layers=2, piezo_amplitude_v=1.0)
+    plan = make_plan(cfg)
+    cfg["scanner"]["galvo_delay_lines"] = 0
+    plain = waveforms(plan, cfg["scanner"], cfg["piezo"])
+    cfg["scanner"]["galvo_delay_lines"] = 4
+    early = waveforms(plan, cfg["scanner"], cfg["piezo"])
+    assert np.array_equal(early["galvo_y"][:-4], plain["galvo_y"][4:]) and np.array_equal(early["galvo_y"][-4:], plain["galvo_y"][:4])
+    assert np.array_equal(early["piezo"], plain["piezo"])
+    for wrong in (-1, plan.flyback_lines + 1):
+        cfg["scanner"]["galvo_delay_lines"] = wrong
+        with pytest.raises(ValueError, match="galvo_delay_lines"):
+            waveforms(plan, cfg["scanner"], cfg["piezo"])
+
+
 def test_piezo_outside_its_limits_is_refused(cfg):
     a = cfg["acquisition"]
     for wrong in ({"layers": 5}, {"layers": 0}, {"layers": 4, "piezo_amplitude_v": 9.0, "piezo_offset_v": 1.5},

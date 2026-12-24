@@ -130,7 +130,10 @@ def waveforms(plan: ScanPlan, scanner: dict, piezo: dict) -> dict:
     galvo = (first + last) / 2 + (last - first) * (y / (plan.full[1] - 1) - 0.5) / plan.zoom
     if np.abs(galvo).max() > float(scanner["galvo_limit_v"]):
         raise ValueError("The y galvo would leave its limit (scanner.galvo_limit_v).")
-    out = {"galvo_y": np.tile(galvo, plan.layers)}
+    delay = int(scanner["galvo_delay_lines"])
+    if not 0 <= delay <= n:
+        raise ValueError(f"scanner.galvo_delay_lines has to be 0 to {n}, the lines of the flyback.")
+    out = {"galvo_y": np.roll(np.tile(galvo, plan.layers), -delay)}
     if plan.layers > 1:
         level = np.array(plan.piezo_v)
         v, r = np.repeat(level, h), int(piezo["retrace_lines"])

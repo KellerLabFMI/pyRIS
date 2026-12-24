@@ -15,6 +15,7 @@ Commands: ("open",) ("start", job) ("segment", {...}) ("part", {...}) ("grab", {
 from __future__ import annotations
 
 import gc
+import math
 import queue
 import threading
 import time
@@ -252,6 +253,9 @@ class Display:
         return out
 
 
+NO_IMAGE = "no image came for {:g} s. Check the resonant scanner and its line trigger."
+
+
 class Run:
     """One live view or recording."""
 
@@ -264,6 +268,9 @@ class Run:
         self.writer = Writer(self.plan, tell) if self.total else None
         self.segment, self.next, self.lost, self.saved, self.ended = None, 0, 0, 0, False
         self._t = 0.0
+        # the first frames of the card, which do not count
+        self.dark = math.ceil(float(scanner.cfg["digitizer"]["dark_ms"]) / 1000 * self.plan.rate_hz) * self.plan.layers
+        self.early = None
         self.origin = 0  # the round with which the first segment began
         self.no_frames_s, self._last = float(scanner.cfg["scanner"]["no_frames_s"]), time.monotonic()
         self.windows = list(job.get("means") or [])  # [first, end) of frames whose mean images are wanted (head.py)
@@ -275,18 +282,36 @@ class Run:
 
     def start(self):
         self.display.start()
-        self.digitizer.pulses = self.job.get("pulses")
-        self.scanner.start(self.plan, self.job.get("pulses"))
+        pulses = self.job.get("pulses")
+        if pulses is not None and self.dark:  # they are counted from the first line of the card, all else from the first frame with light
+            pulses = pulses.later(self.dark * self.plan.roi[3])
+        self.digitizer.pulses = pulses
+        self.scanner.start(self.plan, pulses)
         self.digitizer.set_line_offset(self.job.get("line_offset", 0))
-        wait = float(self.scanner.cfg["digitizer"]["shutter_after_ms"]) / 1000
-        self.waited = bool(wait)
-        if not wait:
+        if not self.dark:
             self.scanner.set_shutter(True)
         self.digitizer.start(self.plan)
-        if wait:  # the card gives no line pulse yet, so the beam would stand on one line of the sample
-            time.sleep(wait)
-            self.scanner.set_shutter(True)
+        if self.dark:
+            self._light()
         self._last = time.monotonic()
+
+    def _light(self) -> None:
+        """Opens the shutter once frames come: before, the card gives no line pulse, and the beam would stand on one line of the sample. The frames
+        taken meanwhile are left out, whole rounds of layers."""
+        i, end = -1, time.monotonic() + self.no_frames_s
+        while i < self.dark - 1:
+            got = self.digitizer.read(0.2)
+            if got is None:
+                if time.monotonic() > end:
+                    raise RuntimeError(NO_IMAGE.format(self.no_frames_s))
+                continue
+            if i < 0:
+                self.scanner.set_shutter(True)
+                begun = got[0] + 2 + self.digitizer.waiting()  # frames that began before it was open
+                if begun > self.dark:
+                    self.tell("error", f"The first {begun - self.dark} frames are dark: the shutter opened late (digitizer.dark_ms).")
+            i, end = got[0], time.monotonic() + self.no_frames_s
+        self.early = got if i >= self.dark else None  # after a loss: the first one that counts
 
     def arm(self, s: dict) -> None:
         """Save `rounds` rounds, beginning `skip` whole rounds from now, but not before `not_before` rounds after the first
@@ -328,12 +353,10 @@ class Run:
         self._mean = [k, total, n]
 
     def step(self) -> None:
-        got = self.digitizer.read(0.2)
+        got, self.early = self.early or self.digitizer.read(0.2), None
         waiting = self.digitizer.waiting()
         if got is not None:
-            i, frame = got
-            if self.next == 0 and waiting > 2 and self.waited:  # they came before the shutter opened
-                self.tell("error", f"The first {waiting} frames are dark: the card started sooner than expected (digitizer.shutter_after_ms).")
+            i, frame = got[0] - self.dark, got[1]
             for k in range(self.next, i):
                 self._save(k, None)
             self._save(i, frame)
@@ -345,7 +368,7 @@ class Run:
             if self.windows:
                 self._mean_of(i, frame)
         elif time.monotonic() - self._last > self.no_frames_s:
-            raise RuntimeError(f"no image came for {self.no_frames_s:g} s. Check the resonant scanner and its line trigger.")
+            raise RuntimeError(NO_IMAGE.format(self.no_frames_s))
         if self.writer is not None and self.writer.error:
             raise RuntimeError(self.writer.error)
         now = time.perf_counter()

@@ -18,7 +18,7 @@ import multiprocessing as mp
 import queue
 import threading
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
 from .. import journal, stackid
@@ -1015,9 +1015,11 @@ class TwoPhotonEngine(StartsUp):
         extra = {"stack_id": names["stack"], "acquisition": job["plan"].kind, "frames_planned": part["rounds"],
                  "file_of_recording": f"{part['index'] + 1} of {len(job['plan'].files)}",
                  "first_stack_id": job["parts"][0]["names"]["stack"], "first_frame_in_recording": part["first"],
-                 "wavelength_nm": now["imaging_laser"].get("wavelength_nm", 0), "laser_power_percent": now["power"].get("percent", 0),
+                 "wavelength_nm": now["imaging_laser"].get("wavelength_nm", "not known"),
+                 "laser_power_percent": now["power"].get("percent", "not known"),
                  "laser_power_mw": now["power_mw"] if now["power_mw"] is not None else "not measured",
                  "laser_power_measured": (self.sample_power.log.last(now["imaging_laser"].get("wavelength_nm") or 0) or {}).get("measured", "never")}
+        extra.update({f"fpga_{k}": v for k, v in self._fpga(cfg).items()})
         extra.update({f"stage_{a}_{'deg' if a == 'rotation' else 'um'}": round(v, 3) for a, v in now["stage"]["position"].items()})
         if job["place"]:
             p = job["place"]
@@ -1051,6 +1053,14 @@ class TwoPhotonEngine(StartsUp):
 
     def _lost_file(self, names) -> Path:
         return resolve_path(self.cfg, self.cfg["lost_frames_folder"]) / f"{names['base']}.txt"
+
+    @staticmethod
+    def _fpga(cfg) -> dict:
+        """The program of the FPGA card: another one gives other numbers for the same light."""
+        if drivers.is_simulated(cfg, "digitizer"):
+            return {"bitfile": "simulated", "signature": ""}
+        d = cfg["digitizer"]
+        return {"bitfile": PureWindowsPath(d["bitfile"]).name, "signature": d["signature"]}
 
     @staticmethod
     def _reference_of(plan, part) -> tuple:
@@ -1147,6 +1157,7 @@ class TwoPhotonEngine(StartsUp):
             "duration_s": round(part["rounds"] / scan.rate_hz, 6), "frames_per_channel": part["rounds"],
             "recording": {"file": part["index"] + 1, "of": len(plan.files), "first_stack_id": job["parts"][0]["names"]["stack"],
                           "first_frame": part["first"], "frames_per_channel": plan.rounds},
+            "fpga": self._fpga(cfg),
             "location": job["place"],  # one of several, see tour.py
             "acquisition": plan.kind, "scan": {**scan.to_dict(), "line_offset": cfg["acquisition"]["line_offset"]}, "um_per_px": self.finder.um_per_px() or cfg["scan"]["um_per_px"],
             "files": {s: str(p) for s, p in zip(job["channels"], names["bin"])},

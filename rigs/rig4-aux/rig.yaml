@@ -13,6 +13,7 @@ hardware:
   analog_in: ni
 
 # current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
+vr_controller_file: data/vr_controller.json  # of rig4-vrcontrol, which runs on this computer from the same folder
 
 analog_in:
   device: Dev2
