@@ -6,19 +6,22 @@
     find(image)          -> (points [parts x (x, y, likelihood)], others): in pixels of the camera image, NaN where nothing was found
     use(settings)        takes settings in LIGHT without a new start
 
-A pupil is the point PUPIL and the values SHAPE, whatever finds it. A new one is a new class here and a name in settings.METHODS.
+A pupil is the point PUPIL and the values SHAPE, whatever finds it. A new one is a new class here and a name in settings.METHODS. Body parts that
+were clicked are followed beside any of them (WithClicked).
 """
 
 from __future__ import annotations
 
 import numpy as np
 
+from .clicked import MOST_LOOKS, Clicked
 from .frames import MOST_PARTS
+from .labels import Labels
 from .model import PoseModel
 from .pupil import NAN, RAYS, PadTracker, PupilTracker, _circle_as_ellipse, _ellipse
 from .small import in_the_image, part_of, small
 
-LIGHT = ("max_rate_hz", "min_likelihood", "pupil_points")
+LIGHT = ("max_rate_hz", "min_likelihood", "pupil_points", "clicked", "labels")
 PUPIL = "pupil"
 # of the ellipse. The diameter is that of the circle with the same area, the angle that of the long axis, in degrees from the right downwards
 SHAPE = ("pupil_diameter", "pupil_long_axis", "pupil_short_axis", "pupil_angle")
@@ -142,14 +145,54 @@ class PupilAndPad:
         return points, others
 
 
+class WithClicked:
+    """What the method finds, and after it the body parts that were clicked and that the method does not know."""
+
+    def __init__(self, tracker, settings: dict, width: int, height: int):
+        """tracker: None if there is only what was clicked."""
+        self.tracker, self.size = tracker, (width, height)
+        self._from = None  # what self.clicked was made from
+        self.use(settings)
+
+    def use(self, settings: dict) -> None:
+        t = self.tracker
+        if t is not None:
+            t.use(settings)
+        parts = [] if t is None else list(t.parts)
+        names = [p for p in settings["clicked"] if p not in parts]
+        if self._from != (names, settings.get("labels")):  # else it goes on from where the body parts are now
+            self._from = names, settings.get("labels")
+            looks = Labels(settings["labels"][0]).looks(names, MOST_LOOKS) if names else {}
+            self.clicked = Clicked(looks, *self.size) if looks else None
+        clicked = [] if self.clicked is None else self.clicked.parts
+        self.parts, self.others = parts + clicked, () if t is None else t.others
+        if len(self.parts) > MOST_PARTS:
+            raise RuntimeError(f"At most {MOST_PARTS} body parts can be followed.")
+        about = {"name": "", "network": "", "trained_on": None, "pupil_points": []} if t is None else t.about
+        self.about = {**about, "clicked": clicked, "missing": [p for p in names if p not in clicked]}
+
+    def find(self, image: np.ndarray):
+        points, others = self.tracker.find(image) if self.tracker is not None else (np.zeros((0, 3)), ())
+        if self.clicked is not None:
+            points = np.vstack([points, self.clicked.find(image)[0]])
+        return points, others
+
+
 _CLASSES = {"network": Network, "pupil": PupilAndPad}
 
 
-def load(settings: dict, width: int, height: int):
-    """What the settings ask for, ready to work, or None if there is nothing to follow."""
-    if not settings["on"] or settings["method"] == "network" and not str(settings["model"]).strip():
+def _method(settings: dict, width: int, height: int):
+    if settings["method"] == "network" and not str(settings["model"]).strip():
         return None
     tracker = _CLASSES[settings["method"]](settings, width, height)
     for _ in range(2):  # the first image takes longer than the others: it should not be one of a recording
         tracker.find(np.zeros((height, width), np.uint8))
     return _CLASSES[settings["method"]](settings, width, height) if settings["method"] == "pupil" else tracker  # it remembers the last image
+
+
+def load(settings: dict, width: int, height: int):
+    """What the settings ask for, ready to work, or None if there is nothing to follow."""
+    if not settings["on"]:
+        return None
+    tracker = WithClicked(_method(settings, width, height), settings, width, height)
+    return tracker if tracker.parts else None

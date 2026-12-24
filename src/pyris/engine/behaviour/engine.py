@@ -41,13 +41,16 @@ from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
 from . import video
 from .camera import camera_worker
-from .eyefile import PointsWriter, ends
+from .clicked import binning_for
+from .eyefile import PointsWriter, ends, join_points
 from .frames import Frame, Frames
-from .settings import SMALLEST, check
+from .labels import Labels, Points, part_name
+from .settings import EXAMPLE, SMALLEST, check
 from .tracking import tracking_worker
+from .training import Training, set_name
 
 SHOWN = 6000  # images whose points are kept for the display
-FREE = ("on", "max_rate_hz")  # settings of the tracking that may also be changed during a recording
+FREE = ("on", "max_rate_hz", "clicked")  # settings of the tracking that may also be changed during a recording
 
 
 class _File:
@@ -60,6 +63,8 @@ class _File:
         self.look = None  # for the stack ID, not for a recording by hand
         self.tracked: dict = {}  # what followed the body parts
         self.points: PointsWriter | None = None
+        self.columns = None  # of this file: body parts and other values
+        self.pieces: list[Path] = []  # more than one if body parts were added during the recording
         self.closed = False  # points that come now are too late
         self.newest_t = 0.0  # of the images with points, also those after this recording
         self.delays: list[float] = []
@@ -67,12 +72,13 @@ class _File:
         self.problems: list[str] = []
 
 
-@commands(but=("wait_ready", "leader_state", "tracking_state", "folder", "latest", "values", "current", "check_region"))
+@commands(but=("wait_ready", "leader_state", "tracking_state", "folder", "networks_folder", "latest", "values", "current", "check_region"))
 class BehaviourEngine(StartsUp):
     LOOK_S = 5.0  # try again to read the leader's file
     LATE_S = 1.0  # points of the last image may come so late, or three times what the tracking takes for one image
     STUCK_S = 5.0  # no points for so long, or for three images: it is said
     OPEN_S = 30.0
+    LEAST_IMAGES = 4  # with clicked body parts, for a training
     # no fault of the program or the setup
     NO_FAULT = ("listening was stopped", "the signal was high already when listening started")
     check = staticmethod(check)
@@ -85,7 +91,7 @@ class BehaviourEngine(StartsUp):
         self.device_error = ""
         self.starting, self.listening = True, False
         self.now = {"fps": 0.0, "lost": 0, "high": False, "by_hand": False, "images": 0, "bytes": 0, "waiting": 0}  # several times a second
-        self.tracker: dict = {}  # what follows the body parts now: parts, others, name, network, trained_on, pupil_points
+        self.tracker: dict = {}  # what follows the body parts now: parts, others, name, network, trained_on, pupil_points, clicked, missing
         self.tracking_status = "off"  # off | loading | ready | failed
         self.tracking_error = ""
         self.simulated = drivers.is_simulated(cfg, "trigger_in")
@@ -94,6 +100,9 @@ class BehaviourEngine(StartsUp):
             resolve_path(cfg, cfg["current_stack_id_file"]) if str(cfg["current_stack_id_file"]).strip() else None
         self.follower = Follower(self._ask_leader)
         self._ending = False
+        self._labelled = self._known = 0  # how often the images with clicked body parts have changed; and when the tracking was last told
+        self.training = Training(self._msg)
+        self.training.use(self._shared_folder(), set_name(cfg))
         self._lock = threading.Lock()  # of the points and the files
         self._files: dict[int, _File] = {}  # not yet complete
         self._current: _File | None = None
@@ -207,7 +216,9 @@ class BehaviourEngine(StartsUp):
 
     def _use_tracking(self) -> None:
         self.tracking_status, self.tracking_error = "loading", ""
-        self._tracking_commands.put(("use", copy.deepcopy(self.cfg["tracking"]), (self.camera["width"], self.camera["height"])))
+        self._known = self._labelled
+        settings = {**copy.deepcopy(self.cfg["tracking"]), "labels": (str(self.labels.folder), self._labelled)}
+        self._tracking_commands.put(("use", settings, (self.camera["width"], self.camera["height"])))
 
     def _hear(self, process, messages, do, gone) -> None:
         """All messages of one process, in their order, until it has ended."""
@@ -306,16 +317,28 @@ class BehaviourEngine(StartsUp):
         elif what == "ready":
             with self._lock:
                 old, self.tracker = self.tracker, value
-                if old != value:
-                    self._points.clear()
+                self._keep_points(old, value)
             self.tracking_status, self._follow_from = "ready", time.perf_counter()
             if old != value:
-                self._msg(f"Following {', '.join(value['parts'])} with {value['name']}.")
+                self._msg(f"Following {', '.join(value['parts'])}" + (f" with {value['name']}" if value["name"] else "") + ".")
+            if value["missing"]:
+                self._msg(f"Not followed: {', '.join(value['missing'])}. No image in which this was clicked has the size of those from the camera.", "WARN")
         elif what == "off":
             self.tracking_status = "off"
         elif what == "failed":
             self.tracking_status, self.tracking_error = "failed", value
             self._msg(f"Body parts are not followed: {value}", "ERROR")
+
+    def _keep_points(self, old: dict, new: dict) -> None:
+        """If only clicked body parts came or went, the others keep their course in the plots."""
+        if old == new:
+            return
+        same = old and all(old[k] == new[k] for k in ("others", "name", "network", "pupil_points"))
+        at = [old["parts"].index(p) if p in old["parts"] else len(old["parts"]) for p in new["parts"]] if same else []
+        points = [(t, delay, took, np.vstack([places, [(np.nan, np.nan, 0.0)]])[at], others)
+                  for t, delay, took, places, others in self._points if len(places) == len(old["parts"])] if same else []
+        self._points.clear()
+        self._points.extend(points)
 
     def _take(self, number, index, saved, t, delay, took, points, others) -> None:
         with self._lock:
@@ -325,10 +348,14 @@ class BehaviourEngine(StartsUp):
             f = self._files.get(number)
             if f is None or f.closed:
                 return
-            if f.points is None:
-                f.tracked = {**self.tracker, "settings": copy.deepcopy(self.cfg["tracking"])}
-                f.points = PointsWriter(f.folder / f"{f.base}{f.ends['points']}", self.tracker["parts"], self.tracker["others"])
             try:
+                if f.columns != (columns := (self.tracker["parts"], self.tracker["others"])):
+                    if f.points is not None:
+                        f.points.close()
+                    file = f.folder / f"{f.base}{f.ends['points']}"
+                    f.pieces.append(file.with_stem(f"{file.stem}_{len(f.pieces) + 1}") if f.pieces else file)
+                    f.columns, f.tracked = columns, {**self.tracker, "settings": copy.deepcopy(self.cfg["tracking"])}
+                    f.points = PointsWriter(f.pieces[-1], *columns)
                 f.points.write(index, saved, 1000 * (t - f.rise), 1000 * (t - f.zero), delay, points, others)
                 f.delays.append(delay)
             except OSError as error:
@@ -433,7 +460,7 @@ class BehaviourEngine(StartsUp):
             raise RuntimeError("Not during a recording. Only the tracking as a whole can be switched on and off now.")
         self.check({**self.cfg, "tracking": new})
         self.cfg["tracking"] = new
-        if new == old and self.tracking_status != "failed":
+        if new == old and self.tracking_status != "failed" and self._labelled == self._known:
             return
         if self._images is None:
             return
@@ -441,6 +468,85 @@ class BehaviourEngine(StartsUp):
             self._start_tracking()
         else:
             self._use_tracking()
+
+    # ------------------------------------------------------------------ body parts that are clicked in still images
+    @property
+    def labels(self) -> Labels:
+        """The images of this view in which body parts were clicked."""
+        return Labels(resolve_path(self.cfg, self.cfg["training"]["labels_folder"]) / set_name(self.cfg))
+
+    def label(self, file: str, points: Points, image: np.ndarray | None = None) -> None:
+        """The places of body parts in a still image, instead of those that were known in it; image: only for a new one. A body part that is new
+        is followed from now on, also during a recording."""
+        before = self.labels.parts()
+        self.labels.put(file, points, image)
+        self._follow_clicked([*self.cfg["tracking"]["clicked"], *(p for p in map(part_name, points) if p not in before)])
+
+    def unlabel(self, file: str) -> None:
+        """This image is not used any more."""
+        self.labels.remove(file)
+        self._follow_clicked(self.cfg["tracking"]["clicked"])
+
+    def follow_part(self, part: str, on: bool) -> None:
+        """Whether a clicked body part is followed. Its places in the images stay."""
+        self._follow_clicked([*(p for p in self.cfg["tracking"]["clicked"] if p != part), *([part] if on else [])])
+
+    def rename_part(self, old: str, new: str) -> None:
+        """A clicked body part, in all images."""
+        self.labels.rename(old, new)
+        self._follow_clicked([part_name(new) if p == old else p for p in self.cfg["tracking"]["clicked"]])
+
+    def forget_part(self, part: str) -> None:
+        """A clicked body part goes, in all images."""
+        self.labels.forget(part)
+        self._follow_clicked(self.cfg["tracking"]["clicked"])
+
+    def _follow_clicked(self, parts) -> None:
+        """Those of them that are in an image. The images may have changed."""
+        there, before = self.labels.parts(), self.cfg["tracking"]["clicked"]
+        parts = [p for p in dict.fromkeys(parts) if p in there]
+        self._labelled += 1
+        self.set_tracking(clicked=parts, on=self.cfg["tracking"]["on"] or not set(parts) <= set(before))
+
+    # ------------------------------------------------------------------ networks from the computer that trains
+    def _shared_folder(self) -> str:
+        folder = str(self.cfg["training"]["folder"]).strip()
+        return str(resolve_path(self.cfg, folder)) if folder else ""
+
+    def set_training(self, **settings) -> None:
+        """Change settings in cfg["training"]. ValueError if they cannot be used."""
+        new = {**self.cfg["training"], **settings}
+        self.check({**self.cfg, "training": new})
+        self.cfg["training"] = new
+        self.training.use(self._shared_folder(), set_name(self.cfg))
+
+    def train(self) -> None:
+        """All images in which body parts were clicked go to the computer that trains. The network will see them like the one that is used now, or
+        if there is none, so small that a processor can follow them."""
+        labels, t = self.labels, self.cfg["tracking"]
+        points = {file: at for file, at in labels.read().items() if at}
+        if len(points) < self.LEAST_IMAGES:
+            raise ValueError(f"Click the body parts in at least {self.LEAST_IMAGES} images first. 20 or more are better.")
+        height, width = labels.image(list(points)[-1]).shape
+        x0, y0, w, h = t["region"] or (0, 0, width, height)
+        if not all(x0 <= x < x0 + w and y0 <= y < y0 + h for at in points.values() for x, y in at.values()):
+            x0, y0, w, h = 0, 0, width, height  # a body part that was clicked is outside the region
+        own = t["method"] == "network" and str(t["model"]).strip() not in ("", EXAMPLE)
+        self.training.send(labels, {"binning": int(t["binning"]) if own else binning_for(w, h), "region": None if (w, h) == (width, height) else [x0, y0, w, h],
+                                    "size": [width, height]})
+
+    def networks_folder(self) -> Path:
+        return self.labels.folder.parent / "networks"
+
+    def fetch_network(self) -> None:
+        """The newest network of the computer that trains is copied to this one. When it is there, use_network() can use it."""
+        self.training.fetch(self.networks_folder())
+
+    def use_network(self) -> None:
+        """The network that was fetched follows the body parts from now on."""
+        about, file = self.training.fetched
+        self.set_tracking(on=True, method="network", model=str(file), pupil_points=None, binning=about["binning"], region=about["region"])
+        self.training.fetched = None
 
     def set_saving(self, **settings) -> None:
         """Change settings in cfg["save"]. They count from the next recording on. ValueError or RuntimeError, and everything stays as it
@@ -451,9 +557,12 @@ class BehaviourEngine(StartsUp):
         self.check({**self.cfg, "save": new})
         if new["format"] == "avi":
             video.library()
-        self.cfg["save"] = new
+        other, self.cfg["save"] = new["ending"] != self.cfg["save"]["ending"], new
         if self.listening:
             self._commands.put(("save", copy.deepcopy(new)))
+        if other:  # another view, with images and a network of its own
+            self.set_training()
+            self._follow_clicked(self.cfg["tracking"]["clicked"])
 
     def set_exposure(self, ms: float) -> None:
         """What the camera has taken is in cfg["exposure_ms"] a moment later."""
@@ -540,6 +649,7 @@ class BehaviourEngine(StartsUp):
 
     def _end_tracking(self, item) -> str:
         self._over.set()
+        self.training.close()
         if self._tracking_process is None or not self._tracking_process.is_alive():
             raise NotUsed("Not running")
         self._tracking_commands.put(("quit",))
@@ -625,6 +735,8 @@ class BehaviourEngine(StartsUp):
         if f.points is not None:
             try:
                 f.points.close()
+                if len(f.pieces) > 1:
+                    join_points(f.pieces)
             except OSError as error:
                 f.problems.append(f"the file with the points could not be completed: {error}")
         f.problems += told.get("problems", [])

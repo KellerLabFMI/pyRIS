@@ -400,7 +400,7 @@ def load_config(path: str | Path | None = None, session: bool = True) -> dict:
 
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
-                "feedback", "perturbation", "playback", "fiber", "photometry", "tracking", "save", "exposure_ms")
+                "feedback", "perturbation", "playback", "fiber", "photometry", "tracking", "training", "save", "exposure_ms")
 
 
 SESSION_KEYS += ("save_folders",)  # of the sources with a folder of their own, see files.raw_folder

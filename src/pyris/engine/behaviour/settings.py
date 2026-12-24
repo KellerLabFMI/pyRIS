@@ -42,6 +42,8 @@ BEHAVIOUR: dict = {
         "max_rate_hz": 30.0,  # images per second that are given to the tracking at most
         "threads": 2,  # processor cores that a network may use at a time
         "min_likelihood": 0.6,  # points below are not drawn, nor used for the pupil; they are saved all the same, with their likelihood
+        # Body parts that were clicked in a still image. They are found again by their look, beside the method, unless its network knows them
+        "clicked": [],
         # The body parts of the network that lie on the edge of the pupil: an ellipse through them gives its place and diameter. None: as the
         # file of the network says, or else those with "pupil" in their name. []: none
         "pupil_points": None,
@@ -53,6 +55,12 @@ BEHAVIOUR: dict = {
             "pad": None,  # region of the whisker pad. None: it is not followed
             "max_pad_shift": 20.0,
         },
+    },
+    # The images in which body parts were clicked, and the computer that trains networks with them: see training.py
+    "training": {
+        "labels_folder": "data/behaviour_labels",  # on this computer
+        "folder": "",  # shared with the computer that trains, usually on the NAS. Its path does not belong into the repository
+        "images": 20,  # that are taken from a recording at a time
     },
     "session_info": {},
     "display": {"page_names": False, "seconds": 20.0, "windows": [], "channel_colors": {"behaviour camera": "grey"},  # or magma, green, "#rrggbb"
@@ -83,6 +91,10 @@ def check(cfg: dict) -> None:
         raise ValueError("The likelihood is between 0 and 1.")
     if t["pupil_points"] is not None and not isinstance(t["pupil_points"], list):
         raise ValueError("tracking.pupil_points is a list of body parts, or nothing.")
+    if not isinstance(t["clicked"], list):
+        raise ValueError("tracking.clicked is a list of body parts.")
+    if not str(cfg["training"]["labels_folder"]).strip():
+        raise ValueError("Enter the folder for the images in which body parts are clicked.")
     if t["pupil"]["looks"] not in LOOKS:
         raise ValueError(f"tracking.pupil.looks is bright or dark, not {t['pupil']['looks']!r}.")
     if not 4 <= float(t["pupil"]["min_diameter"]) < float(t["pupil"]["max_diameter"]):

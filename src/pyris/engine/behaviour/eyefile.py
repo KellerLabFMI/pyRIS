@@ -14,7 +14,7 @@ _eye.avi and _eye_times.csv: the images as Motion JPEG and their times, instead 
 _eye_points.csv: one line per image that was followed, see PointsWriter. Not every image is: compare the column `image`.
 _eye.json: the settings, the camera, what followed the body parts, what was lost, and problems.
 
-tools/deeplabcut/ uses this file on the computer with DeepLabCut, where only numpy is there: nothing else is imported here.
+tools/deeplabcut/ uses this file on the computer with DeepLabCut, where only numpy is there: of others nothing is imported here.
 """
 
 from __future__ import annotations
@@ -24,7 +24,10 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import savefile
+
 META = 9
+FIRST = ("image", "saved", "ms", "clock_ms", "delay_ms")  # columns of the files with points, before those of the body parts
 POINT = ("x", "y", "likelihood")
 
 
@@ -84,13 +87,29 @@ class PointsWriter(_File):
         super().__init__(path)
         self.lines = 0
         names = [str(p).replace(",", " ") for p in parts]
-        self._put((",".join(["image", "saved", "ms", "clock_ms", "delay_ms", *(f"{p}_{c}" for p in names for c in POINT), *others]) + "\r\n").encode())
+        self._put((",".join([*FIRST, *(f"{p}_{c}" for p in names for c in POINT), *others]) + "\r\n").encode())
 
     def write(self, index: int, saved: int, ms: float, clock_ms: float, delay_ms: float, points: np.ndarray, others=()) -> None:
         values = [f"{v:.4g}" if k % 3 == 2 else f"{v:.2f}" for k, v in enumerate(np.ravel(points).tolist())] + [f"{v:.3f}" for v in others]
         self._put((",".join([str(index), str(saved) if saved >= 0 else "", f"{ms:.3f}", f"{clock_ms:.3f}", f"{delay_ms:.1f}",
                              *("" if v == "nan" else v for v in values)]) + "\r\n").encode())
         self.lines += 1
+
+
+def join_points(files) -> None:
+    """All lines into the first of these files, with the columns of all: a body part that was added during the recording has no values before."""
+    texts = [Path(f).read_text(encoding="utf-8").splitlines() for f in files]
+    heads = [text[0].split(",") for text in texts]
+    columns = list(dict.fromkeys(c for head in reversed(heads) for c in head[len(FIRST):]))
+    lines = [",".join([*FIRST, *columns])]
+    for head, text in zip(heads, texts):
+        at = [head.index(c) if c in head else None for c in columns]
+        for line in text[1:]:
+            v = line.split(",")
+            lines.append(",".join(v[:len(FIRST)] + ["" if k is None else v[k] for k in at]))
+    savefile.write_text(files[0], "\r\n".join(lines) + "\r\n", newline="")
+    for f in files[1:]:
+        Path(f).unlink()
 
 
 def read_eye(path) -> tuple[np.ndarray, np.ndarray]:

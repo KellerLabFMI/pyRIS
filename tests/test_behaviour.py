@@ -429,6 +429,7 @@ def make(tmp_path):
     def make(first_s=0.4, high_s=1.0, period_s=2.5, tracking=None, save=None, listen=True, **simulation):
         cfg = settings(**(tracking or {}))
         cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
+        cfg["training"]["labels_folder"] = str(tmp_path / "labels")
         cfg["simulation"].update(first_s=first_s, high_s=high_s, period_s=period_s, **simulation)
         cfg["save"].update(save or {})
         e = BehaviourEngine(cfg)

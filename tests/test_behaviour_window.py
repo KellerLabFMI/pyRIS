@@ -25,6 +25,7 @@ def make(tmp_path):
     def make(tracking=None, **simulation):
         cfg = copy.deepcopy(BEHAVIOUR)
         cfg.update(save_folder=str(tmp_path / "data"), test_stack_id_folder=str(tmp_path / "ids"), min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"))
+        cfg["training"]["labels_folder"] = str(tmp_path / "labels")
         cfg["simulation"].update({"first_s": 1.0, "high_s": 1.5, "period_s": 60.0, **simulation})
         cfg["tracking"].update(tracking or {"model": "example"})
         w = BehaviourWindow(BehaviourEngine(cfg))

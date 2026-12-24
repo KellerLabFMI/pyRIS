@@ -19,7 +19,7 @@ def tracking_worker(images: tuple, results: tuple, new_image, commands, messages
     """images, results: (most pixels, name) of the shared memory for the images of the camera, and for those with points.
 
     commands: ("use", cfg["tracking"], (width, height) of the camera image), ("quit",)
-    messages: ("loading", None), ("ready", {parts, others, name, network, trained_on, pupil_points}), ("off", None), ("failed", why),
+    messages: ("loading", None), ("ready", {parts, others, name, network, trained_on, pupil_points, clicked, missing}), ("off", None), ("failed", why),
               ("points", (file, index, saved, t, delay in ms, time it took in ms, points, others))"""
     _set_low_priority()
     images, results = Frames(*images), Frames(*results)
@@ -37,6 +37,7 @@ def tracking_worker(images: tuple, results: tuple, new_image, commands, messages
             try:
                 if tracker is not None and all(settings[k] == before[k] for k in settings if k not in trackers.LIGHT):
                     tracker.use(settings)
+                    tracker = tracker if tracker.parts else None
                 else:
                     tracker = None  # the old one is not used while the new one is loaded
                     messages.put(("loading", None))
