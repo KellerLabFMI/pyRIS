@@ -259,8 +259,9 @@ def _sections(cfg):
 
 
 class SettingsPage(QtWidgets.QWidget):
-    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None, check=None, before_save=None):
-        """check(cfg): raises ValueError with the reason when the settings cannot be used. before_save(old, new): False if they are not to be saved."""
+    def __init__(self, engine, on_display=None, on_storage=None, parent=None, sections=None, check=None, before_save=None, parts=None):
+        """check(cfg): raises ValueError with the reason when the settings cannot be used. before_save(old, new): False if they are not to be saved.
+        parts: section -> a widget below its fields, which does something at once and is not a setting."""
         super().__init__(parent)
         self.check, self.before_save = check, before_save
         self.engine = engine
@@ -324,7 +325,9 @@ class SettingsPage(QtWidgets.QWidget):
                     c += 1
                     if c == 2:
                         r, c = r + 1, 0
-                grid.setRowStretch(r + 1, 1)
+                if name in (parts or {}):
+                    grid.addWidget(parts[name], r + 1, 0, 1, 2)
+                grid.setRowStretch(r + 2, 1)
                 self.fields[name] = spec
             self.stack.addWidget(page)
         self.nav.currentRowChanged.connect(self._show)
