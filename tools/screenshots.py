@@ -890,8 +890,11 @@ def auxrec(shots: Path) -> None:
     cfg.update(_simulate=True, save_folder=str(WORK / "auxrec"), test_stack_id_folder=str(WORK / "aux_ids"))
     cfg["simulation"].update(first_s=2, high_s=5, period_s=8)
     w = AuxRecWindow(AuxRecEngine(cfg))
+    w._auto = False  # its first recording begins when the page ePhys listens too
     w.show()
     try:
+        until(lambda: w.engine.state == "idle" and all(g.engine.state == "live" for g in w.guests if hasattr(g, "connecting")), "the boards", 90)
+        w._listen()
         until(lambda: len(w.engine.recordings) == 2 and w.engine.state == "recording" and w.engine.saved_s > 3, "the recordings")
         w.folder_edit.setText("D:/RawData")  # shown only
         pump(0.3)

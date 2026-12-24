@@ -130,6 +130,11 @@ class AuxRecWindow(BaseWindow):
         self.outer.addWidget(self._build_footer())
         self._start()
 
+    @property
+    def connecting(self) -> bool:
+        """It will listen in a moment. A recording that starts now would begin without it."""
+        return self._auto or self.engine.starting
+
     def done_share(self) -> None:
         """Nobody knows: a recording lasts as long as the start trigger."""
 

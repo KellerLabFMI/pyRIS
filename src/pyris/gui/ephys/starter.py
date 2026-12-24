@@ -7,9 +7,13 @@ the ePhys setup.
   - A board on this computer starts: its recording begins, then that of the imaging, whose start trigger takes over (EphysEngine.start_first).
     With no channel ticked and no stimulation of the imaging program there is nothing else to run: only the board records, and Live can go on.
   - A board on the other computer starts: Record becomes Listen, and every recording that is started there starts the imaging (waiting.py).
+
+Record waits for the boards of this program that are still connecting, or a recording would begin without them.
 """
 
 from __future__ import annotations
+
+import time
 
 from PySide6 import QtWidgets
 
@@ -21,8 +25,8 @@ from ...engine.ephys.waiting import Waiting
 
 
 def called(cfg: dict) -> str:
-    """What this ePhys setup records, in a word."""
-    return "Patch clamp" if cfg["rig"].get("engine") == "ephys" else cfg["file_ending"]
+    """What this ePhys setup records, in a word. Also of the auxiliary recorder."""
+    return {"ephys": "Patch clamp", "auxrec": "Auxiliary recorder"}.get(cfg["rig"].get("engine")) or cfg["file_ending"]
 
 
 def ask_to_end(parent, what: str, consequence: str = "") -> bool:
@@ -38,9 +42,12 @@ def ask_to_end(parent, what: str, consequence: str = "") -> bool:
 
 
 class Starter(QtWidgets.QComboBox):
+    PATIENCE_S = 20.0  # longer Record does not wait for a board that is connecting: without it there are at least the images
+
     def __init__(self, page):
         """page: the page ePhys of an imaging program."""
         super().__init__()
+        self._late = {}  # window of a board that is still connecting -> since when
         self.page, self.win, self.cfg, self.engine = page, page.win, page.win.cfg, page.win.engine
         self.waiting: Waiting | None = None
         self._second = []  # the same choice on the page ePhys
@@ -119,16 +126,27 @@ class Starter(QtWidgets.QComboBox):
         """The window of a board that records alone."""
         return next((g for g in self.page.guests if g.engine.alone), None)
 
+    def _connecting(self):
+        """The window of a board of this program that will listen in a moment, or None."""
+        now = time.monotonic()
+        self._late = {g: self._late.get(g, now) for g in self.win.guests if getattr(g, "connecting", False)}
+        return next((g for g, since in self._late.items() if now - since < self.PATIENCE_S), None)
+
     def show_record(self, words: str, images: bool, ready: bool) -> None:
         """On the Record button. words: if the imaging starts, images: a channel is ticked, ready: the imaging could start now."""
+        late, tip = self._connecting(), ""
         if g := self.recording:
             words, ready = f"End {called(g.cfg)} recording", self.engine.state != "recording"
         elif self.elsewhere:
             words, ready = "Listen", ready and self.waiting is None
         elif self._only(images):
             words, ready = f"Record {self.called[self.name]} only", self._window(self.name).engine.state == "live"
+        elif late is not None:
+            ready, tip = False, f"{called(late.cfg)} is connecting. Record waits for it, so that no recording begins without it"
         self.win.rec_btn.setText(words)
         self.win.rec_btn.setEnabled(ready)
+        if self.win.rec_btn.toolTip() != tip:
+            self.win.rec_btn.setToolTip(tip)
 
     def record(self, images: bool) -> bool:
         """Record was pressed. False: the imaging is to start as usual."""
