@@ -853,8 +853,9 @@ and never those of the mouse that is open. `mouse_folder` itself is never made: 
 `test_mouse_folder`. If another setup saves the same mouse meanwhile, the panel says so; both files stay.
 
 *Lists of Iris.* A mouse without places of pyRIS, but with lists of the POI navigator in its folder, can start with the newest one. Only the absolute
-positions are used: the relative ones of a row count from an origin that may have been set later. Its images have one channel, so *Measure shift* cannot use them:
-find the first place by eye, then *Here it is*. Whether x, y and z count in the same direction in both programs is a setting (`iris`), empty until somebody
+positions are used: the relative ones of a row count from an origin that may have been set later. Its images have one
+channel. *Measure shift* compares it with the first PMT; this was not tried with a real image of Iris. If nothing is found, find the first
+place by eye, then *Here it is*. Whether x, y and z count in the same direction in both programs is a setting (`iris`), empty until somebody
 compared them; until then no list is read.
 
 **Several locations** (`tour.py`, `gui/twophoton/tour_panel.py`). Each saved location has a `record` in `stage.yaml`: whether it is ticked, the
