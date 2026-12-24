@@ -28,7 +28,8 @@ import numpy as np
 
 from ... import drivers
 from .. import journal, savefile, stackid
-from ..config import check_save_folder, resolve_path, save_session
+from ..config import resolve_path, save_session
+from ..files import check_folders, raw_folder
 from ..journal import commands
 from ..shutdown import Checklist, NotUsed
 from ..startup import StartsUp
@@ -79,6 +80,7 @@ class AuxRecEngine(StartsUp):
         self.current = ""  # its name
         self._files: dict = {}  # Part -> _File, of the writer thread
         self._recording = 0
+        self._saves_to = self.folder()
         self._lock = threading.Lock()
         self._ring = np.zeros((0, len(cfg["channels"])))
         self._at = 0  # samples since the start of listening
@@ -169,15 +171,10 @@ class AuxRecEngine(StartsUp):
         for t in self._threads:
             t.join(timeout=5)
         check(self.cfg)
-        check_save_folder(self.cfg)
-        folder = self.folder()
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            probe = folder / f"aux_test_{socket.gethostname()}.tmp"
-            probe.write_bytes(b"")
-            probe.unlink()
-        except OSError as error:
-            raise RuntimeError(f"The save folder cannot be written: {error}") from None
+        folder = raw_folder(self.cfg)
+        if problem := check_folders([folder]):
+            raise RuntimeError(problem)
+        self._saves_to = folder
         self._check_disk()
         if not self.simulated and self.leader_file is None:
             self._msg("No file with the stack ID is set: recordings will only get temporary names.", "WARN")
@@ -205,16 +202,17 @@ class AuxRecEngine(StartsUp):
         """This program sets no outputs."""
 
     def folder(self) -> Path:
+        """As entered now. While it listens, the recordings go to the one that was checked at the start of it, _saves_to."""
         return resolve_path(self.cfg, self.cfg["save_folder"])
 
     def _check_disk(self) -> None:
         try:
-            free = shutil.disk_usage(self.folder()).free
+            free = shutil.disk_usage(self._saves_to).free
         except OSError as error:
             self._msg(f"The save folder cannot be reached: {error}", "ERROR")
             return
         if free < float(self.cfg["min_free_disk_gb"]) * 1e9:
-            self._msg(f"Only {free / 1e9:.1f} GB are free in {self.folder()}.", "ERROR")
+            self._msg(f"Only {free / 1e9:.1f} GB are free in {self._saves_to}.", "ERROR")
 
     def save_settings(self) -> None:
         save_session(self.cfg)
@@ -371,10 +369,10 @@ class AuxRecEngine(StartsUp):
         while f.writer is None and not f.failed:
             f.base = name if n == 1 else f"{name}_{n}"
             n += 1
-            if (self.folder() / f"{f.base}.ach").exists():
+            if (self._saves_to / f"{f.base}.ach").exists():
                 continue
             try:
-                f.writer = LvdWriter(self.folder() / f"{f.base}.lvd", rate, len(self.cfg["channels"]), f.started,
+                f.writer = LvdWriter(self._saves_to / f"{f.base}.lvd", rate, len(self.cfg["channels"]), f.started,
                                      float(self.cfg["analog_in"]["range_v"]))
             except FileExistsError:
                 continue
@@ -452,7 +450,7 @@ class AuxRecEngine(StartsUp):
 
     def _complete(self, f):
         vr, vr_start = self._vr_lines(f)
-        folder, temporary, samples = self.folder(), f.base, 0
+        folder, temporary, samples = self._saves_to, f.base, 0
         if f.writer is not None:
             folder, samples = f.writer.path.parent, f.writer.samples
             try:
@@ -467,14 +465,22 @@ class AuxRecEngine(StartsUp):
             f.problems.append(f"no stack ID: {f.look.why or 'the leader did not answer in time'}")
         elif f.writer is not None:
             name = f"{self.cfg['file_prefix']}{number}"
-            if (folder / f"{name}.lvd").exists() or (folder / f"{name}.ach").exists():
-                f.problems.append(f"there are files of {name} already, they were not touched")
-            else:
+            taken = f"there are files of {name} already, they were not touched"
+            claim = folder / f"{name}.ach"
+            try:  # made first and only if it is new: a second recorder that saves here may finish at the same moment
+                if (folder / f"{name}.lvd").exists():
+                    raise FileExistsError
+                claim.open("x").close()
                 try:
                     savefile.replace(f.writer.path, folder / f"{name}.lvd")
                     f.base = name
-                except OSError as error:
-                    f.problems.append(f"could not be renamed to {name}: {error}")
+                except OSError:
+                    claim.unlink(missing_ok=True)
+                    raise
+            except FileExistsError:
+                f.problems.append(taken)
+            except OSError as error:
+                f.problems.append(f"could not be renamed to {name}: {error}")
         trigger = self.cfg["trigger"]
         if f.writer is not None:
             try:
@@ -486,6 +492,8 @@ class AuxRecEngine(StartsUp):
                     "problems": "; ".join(f.problems), **vr_start}, vr)
             except OSError as error:
                 f.problems.append(f"the .ach file could not be written: {error}")
+                if (claim := folder / f"{f.base}.ach").exists() and not claim.stat().st_size:
+                    claim.unlink(missing_ok=True)  # better none than an empty one
         self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": samples / f.rate,
                                 "stack_id": number, "status": "Problem" if f.problems else "Saved",
                                 "problems": list(f.problems), "folder": str(folder)})

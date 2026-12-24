@@ -608,7 +608,7 @@ class Engine(StartsUp):
         needs = [(resolve_path(self.cfg, self.cfg["save_folder"]), 0)]
         needs += [(camera_folder(self.cfg, e["camera"]), frame_bytes * n_cycles) for e in saved]
         needs += self.other_needs()
-        err = check_disks(needs, float(self.cfg["min_free_disk_gb"]))
+        err = check_disks(needs, float(self.cfg["min_free_disk_gb"]), also=[records_folder(self.cfg)])
         if err:
             raise RuntimeError(err)
 
