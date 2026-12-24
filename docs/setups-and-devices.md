@@ -68,7 +68,7 @@ It has a `pyris/rigs/<setup>/rig.yaml` for each setup, which is merged over the 
 |---|---|
 | network folders (`stack_id_folder`, `current_stack_id_file`, `mouse_folder`) | devices |
 | Windows names of the PCs (`rig.computers`) | wiring and ports |
-| save folders | limits, `ready` |
+| save folders, other folders and files on a PC (`digitizer.bitfile`) | limits, `ready` |
 
 - **For all setups together** there is `pyris/rigs/lab.yaml`. To do: enter `user_folder` there, the folder on the NAS for the users with their
   profiles. It must exist and be writable from the PCs of the setups. Until then `rigs/lab.yaml` here names a dummy on the same PC
