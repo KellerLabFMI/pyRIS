@@ -663,11 +663,10 @@ class Engine:
     READING_MAX_WAITING = 4  # frames waiting in a camera or for the disk: playback pauses
     READING_HOLD_S = 10.0
 
-    def _new_files(self, cfg, chans, session=None) -> tuple[int, dict]:
+    def _new_files(self, cfg, chans) -> tuple[int, dict]:
         """The next stack ID and the file names for it. A number whose files already exist (test numbers in a
         folder that has some) is passed over: recorded data is never written over."""
-        who = self.session if session is None else session  # that of the recording: the mouse ID may be changed while it runs
-        info = {"setup": rig_name(cfg), "experimenter": who.get("experimenter", ""), "mouse": who.get("mouse_id", "")}
+        info = {"setup": rig_name(cfg), "experimenter": self.session.get("experimenter", "")}
         while True:
             if self.test_numbers:
                 folder = resolve_path(cfg, cfg["test_stack_id_folder"])
@@ -766,7 +765,7 @@ class Engine:
 
             def get():
                 try:
-                    files = self._new_files(job["cfg"], job["all_channels"], job["session"])
+                    files = self._new_files(job["cfg"], job["all_channels"])
                     self._tell_auxiliary(job["cfg"], job["parts"][0]["names"]["base"],
                                          [p["stack"] for p in job["parts"]] + [files[0]])
                     r["files"] = files
