@@ -70,23 +70,20 @@ class Match:
 
 
 # ---------------------------------------------------------------------- images
-def _blur(a: np.ndarray, sigma: float) -> np.ndarray:
-    """Gaussian along the last two axes; the edge counts only what is inside."""
-    out = a
-    for axis in (-1, -2):
-        n = out.shape[axis]
-        size = _fast(n + int(6 * sigma) + 1)
-        f = np.exp(-2 * (np.pi * sigma * np.fft.rfftfreq(size)) ** 2)
-        shape = [1] * out.ndim
-        shape[axis] = len(f)
-        take = [slice(None)] * out.ndim
-        take[axis] = slice(n)
-
-        def pass_(x):
-            return np.fft.irfft(np.fft.rfft(x, size, axis=axis) * f.reshape(shape), size, axis=axis)[tuple(take)]
-        one = np.ones([n if k == axis % out.ndim else 1 for k in range(out.ndim)])
-        out = pass_(out) / pass_(one)
-    return out
+def _blur(a: np.ndarray, *sigmas: float):
+    """Gaussian along the last two axes; the edge counts only what is inside. With several widths a list, for hardly more than one."""
+    shape = a.shape[-2:]
+    size = tuple(_fast(n + int(6 * max(sigmas)) + 1) for n in shape)
+    spectrum, out = np.fft.rfft2(a, size), []
+    for sigma in sigmas:
+        passed, inside = spectrum, 1.0
+        for axis, across in ((0, np.fft.fftfreq(size[0])[:, None]), (1, np.fft.rfftfreq(size[1]))):
+            passed = passed * np.exp(-2 * (np.pi * sigma * across) ** 2).astype(a.dtype)
+            f = np.exp(-2 * (np.pi * sigma * np.fft.rfftfreq(size[axis])) ** 2)
+            share = np.fft.irfft(np.fft.rfft(np.ones(shape[axis]), size[axis]) * f, size[axis])[:shape[axis]]
+            inside = inside * (share if axis else share[:, None])
+        out.append(np.fft.irfft2(passed, size)[..., :shape[0], :shape[1]] / inside.astype(a.dtype))
+    return out if len(out) > 1 else out[0]
 
 
 def _fast(n: int) -> int:
@@ -103,14 +100,17 @@ def _fast(n: int) -> int:
 
 def prepare(images: np.ndarray, size: int = 1) -> np.ndarray:
     """Cells without the slow background, and single bright ones not much stronger than the rest."""
-    x = (_blur(images, 1.0) if size == 1 else images) - _blur(images, 16.0 / size)
+    images = images.astype(np.float32)
+    fine, slow = _blur(images, 1.0, 16.0) if size == 1 else (images, _blur(images, 16.0 / size))
+    x = fine - slow
     power = _blur(x ** 2, 24.0 / size)
     return x / np.sqrt(power + power.mean(axis=(-1, -2), keepdims=True) + 1e-12)
 
 
 def structure(images: np.ndarray) -> np.ndarray:
     """0 to 1 for each channel: how much of the image is more than noise from pixel to pixel."""
-    x = images - _blur(images, 16.0)
+    x = images.astype(np.float32)
+    x -= _blur(x, 16.0)
     x = x - x.mean(axis=(-1, -2), keepdims=True)
     v = (x ** 2).mean(axis=(-1, -2)) + 1e-12
     return np.clip((x[..., :-2] * x[..., 2:]).mean(axis=(-1, -2)) / v, 0, 1)
@@ -122,15 +122,38 @@ def _binned(p: Picture, n: int) -> Picture:
     return Picture(a.mean(axis=(2, 4)), p.x0, p.y0)
 
 
-def _sample(images: np.ndarray, x: np.ndarray, y: np.ndarray):
-    """Values between the pixels (linear), and where these are inside."""
+def _at(images: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Values between the pixels (linear) at places that are all inside: [..., place]."""
     h, w = images.shape[-2:]
-    inside = (x >= 0) & (y >= 0) & (x <= w - 1) & (y <= h - 1)
-    x, y = np.clip(x, 0, w - 1), np.clip(y, 0, h - 1)
-    i, j = np.minimum(y.astype(int), h - 2), np.minimum(x.astype(int), w - 2)
-    fy, fx = y - i, x - j
-    return ((images[..., i, j] * (1 - fx) + images[..., i, j + 1] * fx) * (1 - fy)
-            + (images[..., i + 1, j] * (1 - fx) + images[..., i + 1, j + 1] * fx) * fy), inside
+    i, j = np.minimum(y.astype(np.intp), h - 2), np.minimum(x.astype(np.intp), w - 2)
+    fy, fx = (y - i).astype(images.dtype), (x - j).astype(images.dtype)
+    flat, first = images.reshape(*images.shape[:-2], h * w), i * w + j
+
+    def line(at):
+        left = flat.take(at, -1)
+        return left + (flat.take(at + 1, -1) - left) * fx
+    upper = line(first)
+    return upper + (line(first + w) - upper) * fy
+
+
+def _sample(images: np.ndarray, x: np.ndarray, y: np.ndarray):
+    """Values between the pixels, and where these are inside; 0 elsewhere."""
+    inside = _inside(images, x, y)
+    out = np.zeros((*images.shape[:-2], *x.shape), images.dtype)
+    out[..., inside] = _at(images, x[inside], y[inside])
+    return out, inside
+
+
+def _inside(images, x, y) -> np.ndarray:
+    h, w = images.shape[-2:]
+    return (x >= 0) & (y >= 0) & (x <= w - 1) & (y <= h - 1)
+
+
+def _places(ref: Picture, turn: np.ndarray, to=(0.0, 0.0)) -> np.ndarray:
+    """turn (2 x 2) @ (p - centre) + to for every pixel p of the reference: [x or y, line, pixel]."""
+    c, (h, w) = _centre(ref), ref.images.shape[-2:]
+    x, y = ref.x0 + np.arange(w) - c[0], (ref.y0 + np.arange(h) - c[1])[:, None]
+    return np.stack([turn[k, 0] * x + turn[k, 1] * y + to[k] for k in (0, 1)])
 
 
 def turned(angle: float, px_per_um: np.ndarray | None) -> np.ndarray:
@@ -208,18 +231,16 @@ def likeness(ref: Picture, a: Picture, b: Picture, at: Match, px_per_um=None) ->
     """Correlation of two images of the same place (even and odd frames) with the reference, as it would be without their noise.
     To compare depths: noise makes a correlation smaller, and a plane with fewer or dimmer cells has more of it than the next one, so
     the plain correlation is highest beside the true depth. How much noise there is, the two images say by how alike they are."""
-    fa, c, (h, w) = ref.prepared, _centre(ref), ref.images.shape[-2:]
-    px, py = np.meshgrid(ref.x0 + np.arange(w) - c[0], ref.y0 + np.arange(h) - c[1])
-    q = np.tensordot(turned(at.angle, px_per_um), np.stack([px, py]), 1)
-    ga, inside = _sample(a.prepared, q[0] + c[0] + at.shift[0] - a.x0, q[1] + c[1] + at.shift[1] - a.y0)
-    gb, _ = _sample(b.prepared, q[0] + c[0] + at.shift[0] - b.x0, q[1] + c[1] + at.shift[1] - b.y0)
+    q = _places(ref, turned(at.angle, px_per_um), _centre(ref) + at.shift - (a.x0, a.y0))
+    inside = _inside(a.images, *q)
     if inside.sum() < 500:
         return 0.0, 0.0
-    out = np.zeros(2)
-    for k, f, x, y in zip(ref.weight, fa, ga, gb):
-        if k:
-            r = np.corrcoef([f[inside], x[inside], y[inside]])
-            out += k * r[0, 1:] / np.sqrt(max(r[1, 2], 0.1))  # almost only noise: it stays small
+    out, use = np.zeros(2), np.flatnonzero(ref.weight)
+    x, y = q[:, inside]
+    ga, gb = _at(a.prepared[use], x, y), _at(b.prepared[use], x, y)
+    for k, f, one, other in zip(ref.weight[use], ref.prepared[use], ga, gb):
+        r = np.corrcoef([f[inside], one, other])
+        out += k * r[0, 1:] / np.sqrt(max(r[1, 2], 0.1))  # almost only noise: it stays small
     return float(out[0]), float(out[1])
 
 
@@ -231,28 +252,29 @@ def refine(ref: Picture, now: Picture, start: Match, px_per_um=None, turn: bool 
     weight, fa, fb = ref.weight[use], ref.prepared[use], now.prepared[use]
     gy, gx = np.gradient(fb, axis=(-2, -1))
     layers = np.stack([fb, gx, gy])
-    c, (h, w) = _centre(ref), fa.shape[-2:]
-    px, py = np.meshgrid(ref.x0 + np.arange(w) - c[0], ref.y0 + np.arange(h) - c[1])
-    p = np.stack([px, py])
+    w = fa.shape[-1]
+    middle = _centre(ref) - (now.x0, now.y0)
     t, angle, step = np.array(start.shift, float), float(start.angle), 1.0
     score, share = start.score, start.overlap
     for _ in range(25):
-        q = np.tensordot(turned(angle, px_per_um), p, 1)
-        (g, dx, dy), inside = _sample(layers, q[0] + c[0] + t[0] - now.x0, q[1] + c[1] + t[1] - now.y0)
-        share = inside.sum() / min(inside.size, fb[0].size)
-        if inside.sum() < 500:
+        q = _places(ref, turned(angle, px_per_um), middle + t)
+        inside = _inside(fb, *q)
+        n = int(np.count_nonzero(inside))
+        share = n / min(inside.size, fb[0].size)
+        if n < 500:
             return Match(t, angle, 0.0, float(share), start.lead, False)
-        dq = np.tensordot(turned(angle + 90, px_per_um), p, 1) * np.pi / 180  # by a degree
+        g, dx, dy = _at(layers, *q[:, inside])
+        by = _places(ref, turned(angle + 90, px_per_um) * np.pi / 180)[:, inside].astype(np.float32)  # by a degree
         rows, right, score = np.zeros((3, 3)), np.zeros(3), 0.0
         for k in range(len(use)):
-            f, m, ex, ey = fa[k][inside], g[k][inside], dx[k][inside], dy[k][inside]
+            f, m, ex, ey = fa[k][inside], g[k], dx[k], dy[k]
             f, m0 = (f - f.mean()) / f.std(), m.mean()
             s = m.std()
-            j = np.stack([ex, ey, ex * dq[0][inside] + ey * dq[1][inside]]) / s
+            j = np.stack([ex, ey, ex * by[0] + ey * by[1]]) / s
             j -= j.mean(axis=1, keepdims=True)
             m = (m - m0) / s
-            score += weight[k] * float((f * m).mean())
             r = float((f * m).mean())
+            score += weight[k] * r
             rows += weight[k] * r * r * (j @ j.T)  # f = r m + noise: noise does not pull the result
             right += weight[k] * r * (j @ (f - r * m))
         d = np.linalg.solve(rows, right) if turn else np.append(np.linalg.solve(rows[:2, :2], right[:2]), 0.0)
