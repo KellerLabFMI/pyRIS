@@ -10,11 +10,14 @@
 Not yet run on a board. CHECK there:
   - the internal channel that reads the output back (`_ao0_vs_aognd`) exists on this board, and how much it takes over from its neighbours
   - finite pulses need two counters on boards of the M series (the other one is then not free), one on the X series
-  - a prepared output starts again after stop() without being written anew
+  - a prepared output, and a prepared waveform of the command, starts again after stop() without being written anew, and the command stays at the last
+    value of the waveform meanwhile
   - the output keeps the last value of a waveform when its task is closed, and stays there while the next waveform is prepared (committed)
   - a waveform that the board gives up in the middle is noticed (`failed`), and the command goes to its holding value
   - how long the start of prepared pulses and of a prepared waveform takes: "Start of the output" in the panel Closed loop
   - with steps of 10 us for the command: a long protocol ends at the same sample of the recorded command as it should (no drift)
+  - the closed loop with an acceptable delay of 1 ms: what "Reached" says in its panel, and whether the board allows another way of waiting while it
+    samples (`_wait`). With a USB board also with a smaller `ai_usb_xfer_req_size` of the channels
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ INSIDE = {"PCI": True, "PCIE": True, "PXI": True, "PXIE": True, "USB": False, "C
 
 class NiPatch(NiOutputs, PatchBoard):
     driver, title = "ni", "NI board"
+    QUICK_S = 0.001
     wiring = (Wire("patch.device", "Name in NI MAX", "board"),
               Wire("channels.*.input", "Input", "ai"),
               Wire("channels.*.per_volt", "Units for 1 V, without the gain", "number", start=True, needed=lambda cfg: not amplifier.has_one(cfg)),
@@ -46,8 +50,9 @@ class NiPatch(NiOutputs, PatchBoard):
 
     def __init__(self, cfg: dict, **_):
         super().__init__(cfg)
-        self._ai = self._ao = self._next = None  # _next: the waveform that _ao is prepared for
+        self._ai = self._ao = self._next = self._made = None  # _next: the waveform that _ao is prepared for. _made: (that which it was made for, hz)
         self._limits: tuple = (None, None)
+        self._quick = False
 
     def open(self) -> str:
         if gaps := missing(self.cfg):
@@ -90,13 +95,30 @@ class NiPatch(NiOutputs, PatchBoard):
             task.in_stream.input_buf_size = size
             task.in_stream.over_write = OverwriteMode.DO_NOT_OVERWRITE_UNREAD_SAMPLES
             self.rate = float(task.timing.samp_clk_rate)
-            self._reader = AnalogMultiChannelReader(task.in_stream)
+            self._reader, self._quick = AnalogMultiChannelReader(task.in_stream), False
+            self._wait()
             task.start()
         except Exception:
             self.stop()
             raise
 
+    def _wait(self) -> None:
+        """How the driver waits for samples. It may look only now and then whether they are there, or wait until it is told, too late for blocks of a
+        fraction of a millisecond. For these it looks again and again, which takes a processor of its own."""
+        if (quick := self.block < self.QUICK_S * self.rate) == self._quick:
+            return
+        self._quick, stream = quick, self._ai.in_stream
+        try:
+            if quick:
+                from nidaqmx.constants import WaitMode
+                stream.wait_mode = WaitMode.YIELD
+            else:
+                del stream.wait_mode  # as usual on this board
+        except Exception:  # not every board allows it while it samples. The delay that is reached is measured and shown in any case
+            pass
+
     def read(self) -> np.ndarray:
+        self._wait()
         n = self.due(self._ai.in_stream.avail_samp_per_chan)
         volts = np.empty((len(self.cfg["channels"]), n))
         self._reader.read_many_sample(volts, n, timeout=10.0 + n / self.rate)
@@ -107,7 +129,7 @@ class NiPatch(NiOutputs, PatchBoard):
 
     # ------------------------------------------------------------------ command
     def _command_task(self):
-        task, self._ao, self._next = self._ao, None, None
+        task, self._ao, self._next, self._made = self._ao, None, None, None
         if task is not None:
             task.close()
         task = self._ni.Task()
@@ -143,11 +165,16 @@ class NiPatch(NiOutputs, PatchBoard):
 
     def prepare(self, volts: np.ndarray, hz: float) -> None:
         from nidaqmx.constants import TaskMode
-        self._waveform(volts, hz, False, lambda task: task.control(TaskMode.TASK_COMMIT))
+        made = self._made
+        if made is not None and made[0] is volts and made[1] == hz:
+            self._ao.stop()  # as it was before it was given: a new task takes much longer, and meanwhile nothing is read or answered
+        else:
+            self._waveform(volts, hz, False, lambda task: task.control(TaskMode.TASK_COMMIT))
+            self._made = volts, hz
         self._next = volts
 
     def play(self, volts: np.ndarray, hz: float, again: bool = False) -> int:
-        if self._next is volts and not again:
+        if self._next is volts and self._made[1] == hz and not again:
             self._next = None  # once: afterwards it is prepared anew
             self._ao.start()
         else:

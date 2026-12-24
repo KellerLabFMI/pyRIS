@@ -68,6 +68,9 @@ one of the repository is for rig 2, and is where the signals of this file come f
 - [ ] A protocol of ten minutes together with a recording, no samples lost
 - [ ] Delay of the closed loop, from the perturbation to the light, on a second recorder. The program shows its own measure, which does not know about
       the time inside the board
+- [ ] Closed loop with an acceptable delay of 1 ms and of 0.5 ms: what the panel says at *Reached* and *Start of the output*, and how busy the processor is.
+      If it is too slow: does the board allow the other way of waiting (`_wait` in `src/pyris/drivers/patch/ni.py`), and with USB, is it faster with a smaller
+      `ai_usb_xfer_req_size`?
 - [ ] The pulses have the right width and number (boards of the M series need a second counter for more than one pulse)
 - [ ] Vm and Im recorded by this program and by another one at the same time: same values
 - [ ] The stack ID is that of the leader, for several recordings in a row

@@ -1344,7 +1344,12 @@ choices made for that.
 - **Boards that send in blocks** get the size when listening starts (`at_once`, `EphysBoard.sends`). Their `now()` is the clock of the computer, compared with the
   samples that came quickest within the last one to two seconds (`CountedBoard._compare`), so the wait for a block is in the delays that are told.
 - **Outputs are ready beforehand:** counters are stopped and the waveform of the first rule for the command is prepared again as soon as nothing runs
-  (`Core._prepare`), so an answer has only to start them.
+  (`Core._prepare`), so an answer has only to start them. A waveform that is given again keeps its task (`NiPatch.prepare`): to make one anew takes time in
+  which nothing is read or answered.
+- **How the program waits for the samples** (issue #244): with blocks shorter than 1 ms the driver of an NI board looks for them again and again
+  (`NiPatch._wait`, `WaitMode.YIELD`), as its other ways can take longer than such a block lasts. Longer blocks keep the usual way of the board, which needs less
+  of the processor. A board may refuse the change while it samples; then nothing else changes. An XDAQ hands its samples over by itself. The simulated boards
+  look at the clock for the last 0.7 ms on Windows (`drivers/simulated_clock.py`), where a sleep can last longer than a block.
 - **The disk** has a thread and 1 GB of room. A write that fails is tried again every 0.5 s, from the first byte that is not in the file. If the room is
   used up, listening ends with a message; nothing is left out silently.
 - **Raw data first** (issue #158): events, pulses and details are files of their own (`core._Lines`), and an error in a detector, the seal test or the sync

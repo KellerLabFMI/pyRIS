@@ -73,19 +73,44 @@ def make(d: dict, rate: float):
 
 
 class _Filter:
-    """A filter that goes on from block to block. The first sample counts as if it had been there for ever."""
+    """A filter that goes on from block to block. sos: its sections, as SciPy's butter() gives them. The first sample counts as if it had been there for
+    ever; with from_zero there was nothing before it.
 
-    def __init__(self, order: int, hz, kind: str, rate: float):
-        from scipy.signal import butter, lfilter, sosfilt_zi
-        self._run, self.sos = lfilter, butter(order, hz, kind, fs=rate, output="sos")
-        self._zi, self._state = sosfilt_zi(self.sos), None
+    SciPy's functions take longer to begin than to filter the few samples of a block, and the closed loop waits for that. So the output and the state of a
+    short block come from one matrix, which the filter itself has given once for this number of samples."""
+
+    SHORT = 40  # samples
+
+    def __init__(self, sos, from_zero: bool = False):
+        from scipy.signal import lfilter, sosfilt_zi
+        self._run, self.sos, self._short = lfilter, np.asarray(sos), {}
+        self._zi, self._state = sosfilt_zi(self.sos).reshape(-1), np.zeros(2 * len(self.sos)) if from_zero else None  # two values for each section
+
+    @classmethod
+    def butter(cls, order: int, hz, kind: str, rate: float) -> _Filter:
+        from scipy.signal import butter
+        return cls(butter(order, hz, kind, fs=rate, output="sos"))
 
     def __call__(self, x: np.ndarray) -> np.ndarray:
         if self._state is None:
-            self._state = list(self._zi[..., None] * x[:1] if x.ndim > 1 else self._zi * x[0])
-        for k, s in enumerate(self.sos):  # as sosfilt, which takes much longer for the few samples of a block
-            x, self._state[k] = self._run(s[:3], s[3:], x, axis=0, zi=self._state[k])
-        return x
+            self._state = self._zi[:, None] * x[:1] if x.ndim > 1 else self._zi * x[0]
+        n = len(x)
+        if n > self.SHORT:
+            x, self._state = self._through(x, self._state)
+            return x
+        if n not in self._short:
+            each = np.eye(n + len(self._state))
+            self._short[n] = np.concatenate(self._through(each[:n], each[n:]))
+        out = self._short[n] @ np.concatenate([x, self._state])
+        self._state = out[n:]
+        return out[:n]
+
+    def _through(self, x: np.ndarray, state: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        after = []
+        for k, s in enumerate(self.sos):  # as sosfilt, which takes much longer to begin
+            x, z = self._run(s[:3], s[3:], x, axis=0, zi=state[2 * k:2 * k + 2])
+            after.append(z)
+        return x, np.concatenate(after)
 
 
 class _Edges:
@@ -202,7 +227,7 @@ class Band:
 
     def __init__(self, d: dict, rate: float):
         self.d, self.rate = d, rate
-        self.filter = _Filter(2, (float(d["low_hz"]), float(d["high_hz"])), "bandpass", rate)
+        self.filter = _Filter.butter(2, (float(d["low_hz"]), float(d["high_hz"])), "bandpass", rate)
         self.window = max(1, round(float(d["window_ms"]) * rate / 1000))
         self.edges = _Edges(*(round(float(d[k]) * rate / 1000) for k in ("stay_ms", "timeout_ms")))
         self.learned = _Learned(rate, float(d["learn_s"]), 5 / float(d["low_hz"]))
@@ -237,8 +262,7 @@ class Phase:
     that depends on the frequency only, which is measured and taken out. ahead_ms: say it earlier by the time that the output needs."""
 
     def __init__(self, d: dict, rate: float):
-        from scipy.signal import lfilter
-        self.d, self.rate, self._run = d, rate, lfilter
+        self.d, self.rate = d, rate
         low, high = float(d["low_hz"]), float(d["high_hz"])
         self.middle, self.half = (low + high) / 2, (high - low) / 2
         self.pole = np.exp(-2 * np.pi * self.half / rate)
@@ -247,8 +271,8 @@ class Phase:
         self.timeout = round(float(d["timeout_ms"]) * rate / 1000)
         self.learned = _Learned(rate, float(d["learn_s"]), 3 / self.half)
         self.slow = low / 4
-        self.rest = _Filter(1, self.slow, "highpass", rate)
-        self._zi = [np.zeros(1, complex), np.zeros(1, complex)]
+        self.rest = _Filter.butter(1, self.slow, "highpass", rate)
+        self.smooth = _Filter([[1 - self.pole, 0, 0, 1, -self.pole, 0]] * 2, from_zero=True)
         self._past = np.zeros(self.back, complex)
         self._before, self._free = None, 0
 
@@ -258,24 +282,23 @@ class Phase:
 
     def angle(self, x: np.ndarray, start: int) -> tuple[np.ndarray, np.ndarray]:
         """(phase in rad, amplitude) at each sample."""
-        turns = (start + np.arange(len(x))) * self.middle / self.rate
-        z = 2 * self.rest(x) * np.exp(-2j * np.pi * (turns % 1))
-        for i in range(2):
-            z, self._zi[i] = self._run([1 - self.pole], [1, -self.pole], z, zi=self._zi[i])
+        turned = 2 * np.pi * ((start + np.arange(len(x))) * self.middle / self.rate % 1)
+        z = self.smooth(2 * self.rest(x) * np.exp(-1j * turned))
         have = np.concatenate([self._past, z])
         self._past = have[-self.back:]
-        off = np.angle(have[self.back:] * np.conj(have[:-self.back])) / self.back  # rad per sample away from the middle frequency
-        off = np.clip(off, *(2 * np.pi * self.half / self.rate * np.array([-1, 1])))
+        off = np.angle(z * np.conj(have[:-self.back])) / self.back  # rad per sample away from the middle frequency
+        most = 2 * np.pi * self.half / self.rate
+        off = np.minimum(np.maximum(off, -most), most)
         hz = self.middle + off * self.rate / (2 * np.pi)
-        late = -2 * np.angle((1 - self.pole) / (1 - self.pole * np.exp(-1j * off))) - np.arctan(self.slow / hz)
-        gain = np.abs((1 - self.pole) / (1 - self.pole * np.exp(-1j * off))) ** 2
+        passed = (1 - self.pole) / (1 - self.pole * np.exp(-1j * off))  # what each of the two poles does to this frequency
+        late = -2 * np.angle(passed) - np.arctan(self.slow / hz)
         ahead = float(self.d["ahead_ms"]) / 1000 * 2 * np.pi * hz
-        return np.angle(z) + 2 * np.pi * (turns % 1) + late + ahead, np.abs(z) / gain
+        return np.angle(z) + turned + late + ahead, np.abs(z) / np.abs(passed) ** 2
 
     def feed(self, x: np.ndarray, start: int) -> list[tuple[int, float]]:
         angle, amplitude = self.angle(x[:, 0], start)
         used = self.learned.add(amplitude)
-        to_go = np.angle(np.exp(1j * (angle - np.deg2rad(float(self.d["phase_deg"])))))  # 0 at the wanted phase
+        to_go = (angle - np.deg2rad(float(self.d["phase_deg"])) + np.pi) % (2 * np.pi) - np.pi  # 0 at the wanted phase
         before = np.concatenate([[to_go[0] if self._before is None else self._before], to_go[:-1]])
         self._before = to_go[-1]
         if not self.ready:
@@ -295,7 +318,7 @@ class Spikes:
 
     def __init__(self, d: dict, rate: float):
         self.d, self.rate = d, rate
-        self.filter = _Filter(2, (float(d["low_hz"]), float(d["high_hz"])), "bandpass", rate)
+        self.filter = _Filter.butter(2, (float(d["low_hz"]), float(d["high_hz"])), "bandpass", rate)
         self.before, self.after = (max(1, round(float(d[k]) * rate / 1000)) for k in ("before_ms", "after_ms"))
         self.dead = max(1, round(float(d["timeout_ms"]) * rate / 1000))
         self.noise = _Noise(rate, float(d["learn_s"]))
