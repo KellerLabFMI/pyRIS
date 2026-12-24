@@ -457,12 +457,14 @@ class FiberWriter:
     """The three files of one recording for engine/recorder.py, used in the camera process.
 
     config: the arguments of write_config_h5 besides the path; the fibers' ROIs are in it. The files are opened before the
-    camera starts, so a folder that cannot be written is found in time.
+    camera starts, so a folder that cannot be written is found in time. Those of a long recording that goes on in a new
+    file are opened with its first frame: acquisition_start is empty then, and is filled in here.
     """
 
     def __init__(self, tif, config_h5, aux, config):
         self.config_h5, self.rois = config_h5, list(config["rois"])
         self.problem = ""  # of the _aux.h5: the movie goes on without it
+        config = {**config, "acquisition_start": config["acquisition_start"] or now_text()}
         write_config_h5(config_h5, **config)
         self._tif = TifWriter(tif, config["fps"], config["acquisition_start"])
         try:

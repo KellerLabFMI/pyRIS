@@ -748,7 +748,9 @@ after a restart because devices are opened at start.
 
 ## Long recordings in several files
 
-- `storage.max_file_min` (5 min): a longer recording continues in a new file with the next stack ID. The board plays one waveform and the cameras run once for the whole recording; only the writer
+- `storage.limit_file` (on) and `storage.max_file_min` (5 min), read through `file_minutes()` in `engine/files.py`, for all engines. The
+  fields in Settings come from `file_limit()` in `gui/settings_page.py`. With the limit off, or a time of 0, a recording is one file.
+- With the limit on, a longer recording continues in a new file with the next stack ID. The board plays one waveform and the cameras run once for the whole recording; only the writer
   thread of each camera changes files, at the same frame number in every channel (`engine/recorder.py`), so no
   frame, LED pulse or laser pulse is touched. A second thread flushes and describes the old file meanwhile.
 - The engine takes the next stack ID 60 s (or half a file) before it is needed, in a thread, because the file
@@ -1172,7 +1174,7 @@ camera; only what is different is written there. What the user sees: [fiber.md](
   left out for the screen. Messages carry the version of the fibers: values from before a change are dropped.
 - **Files:** `.tif`, `_config.h5`, `_aux.h5` exactly as FiberQuest wrote them, instead of `.wid`, because the lab's scripts for fiber
   recordings read them and the fibers, trials and settings belong to the movie. Written by the recorder like the other formats
-  (`fiberfile.py`). One movie however long the recording is, no online compression.
+  (`fiberfile.py`). No online compression. A long recording goes on in a new movie (storage.limit_file).
 - **Protocols** (`protocol.py`: file, checks, order of the trials; `stimulation.py`: from trials to a `PulseTable` for the board) know nothing of the window.
   A frame holds exposure, readout, laser pulse and margin; the pulse starts half a margin after the end of the readout. The mirrors go to
   the fiber at the start of the pre time.

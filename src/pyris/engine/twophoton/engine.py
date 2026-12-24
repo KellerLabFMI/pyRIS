@@ -850,6 +850,12 @@ class TwoPhotonEngine(StartsUp):
         for v in (plan.depths[0], plan.depths[-1]) if plan.uses_z else ():
             self.links["stage"].driver.check({"z_fine": v - float(now.get("z_coarse", 0.0))})
 
+    @property
+    def file_bytes_per_s(self) -> float:
+        """How fast the file of one channel and layer grows, with the present settings."""
+        scan = self.plan()[0]
+        return scan.frame_bytes * scan.rate_hz if scan else 0.0
+
     def bytes_of(self, scan: ScanPlan, plan: Acquisition) -> int:
         return plan.rounds * scan.layers * scan.frame_bytes * len(self.saved_channels)
 

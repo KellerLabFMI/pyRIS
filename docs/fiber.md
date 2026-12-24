@@ -94,6 +94,14 @@ Three files per recording, in the save folder and in the format of FiberQuest:
 | `S1-T350012_config.h5` | all settings, the fibers, the fiber scan, the protocol and every trial with its frames |
 | `S1-T350012_aux.h5` | time of each frame and the mean of each fiber, each with description, unit and sampling rate |
 
+A recording of more than 5 min goes on in a new movie with its own stack ID and its own two files, without a gap. FiberQuest wrote one movie
+however long it was: for that, switch off *Limit the length of a file* in Settings, Storage. In a divided recording:
+
+- The group `recording` of each `_config.h5` says which movie it is, the first stack ID, and how many frames are in the movies before.
+- The table of trials has those whose stimulation starts in this movie, with frames that count from its start. The pre time of the first
+  one can be in the movie before (`start_frame` is negative then), the end of the last one in the movie after.
+- `computer_time_s` starts at 0 in each file; `camera_frame_number` goes on.
+
 Playback opens these recordings like all others, with the traces that were saved with them.
 
 ## Who starts the frames

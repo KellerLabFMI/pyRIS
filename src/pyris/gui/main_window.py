@@ -18,7 +18,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..engine.config import resolve_path
-from ..engine.files import drive_use, recording_folders
+from ..engine.files import drive_use, file_minutes, recording_folders
 from ..engine.optics import wavelength_color
 from ..engine.stim.rows import rows_of_run
 from ..engine.timing import MODES, Roi, diagram, full_roi
@@ -654,7 +654,7 @@ class MainWindow(BaseWindow):
             size, rate = self._loads.get(e["camera"], (0, 0))
             self._loads[e["camera"]] = (size + frame_b * n, rate + frame_b * sched.fps)
         self._disk_t = 0.0
-        minutes = float(self.cfg["storage"].get("max_file_min", 5.0))
+        minutes = file_minutes(self.cfg)
         per_file = int(round(minutes * 60 * sched.fps))
         files = -(-n // per_file) if per_file > 0 else 1
         in_files = f" in {files} files" if files > 1 else ""

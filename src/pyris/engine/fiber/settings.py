@@ -24,7 +24,6 @@ FIBER = _merge(DEFAULTS, {
     "acquisition": {"channel_mode": "single", "single": {"camera": 0, "led": 0}, "mode": "simultaneous",
                     "simultaneous_led": "continuous", "exposure_ms": 11.0, "fps": 50.0, "roi": [400, 520, 400, 160],
                     "duration_s": 300.0, "cameras_enabled": [True]},
-    "storage": {"max_file_min": 0},  # one movie, however long the recording is
     "display": {"channel_colors": {"fibers": "grey"}, "live_rate_hz": 20},
     "simulation": {  # the simulated camera sees six fibers, which answer to the laser
         "fibers": True, "true_volts_to_px": [[249.66, -13.08, 612.0], [13.08, 249.66, 592.0]]},

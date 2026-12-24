@@ -256,6 +256,7 @@ TWOPHOTON: dict = {
         "middle": 0.5,  # only beads in this middle part of the lines count: near the ends a resonant scanner is slower
     },
     "storage": {
+        "limit_file": True,  # off: a recording is one file, however long it is
         "max_file_min": 5.0,
         "disk_mb_per_s": 1000,
         "max_lost_percent": 1.0,

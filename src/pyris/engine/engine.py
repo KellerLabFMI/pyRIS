@@ -30,7 +30,7 @@ from .. import drivers
 from .config import (START_OUT, camera_timed, check_save_folder, installed_cameras, on_aux, plays_opto, resolve_path, rig_name,
                      save_session, save_overrides)
 from .journal import commands
-from .files import camera_folder, check_disks, recording_folders, recording_names, records_folder
+from .files import camera_folder, check_disks, file_minutes, recording_folders, recording_names, records_folder
 from .laser import MissingLaser, NoLaser
 from .optics import laser_label
 from .playback import Player
@@ -641,7 +641,7 @@ class Engine(StartsUp):
         OutputLines.from_config(self.cfg)  # line assignments are checked before anything is switched
         if not dark:
             self._check_leds(chans)
-        per_file = int(round(float(self.cfg["storage"].get("max_file_min", 5.0)) * 60 * sched.fps)) if saved else 0
+        per_file = int(round(file_minutes(self.cfg) * 60 * sched.fps)) if saved else 0
         per_file = min(n_cycles, per_file) if per_file > 0 else n_cycles
         stack, names = stackid.in_time(lambda: self._new_files(self.cfg, chans, stack), meanwhile=self.meanwhile)
         self._tell_auxiliary(self.cfg, names["base"], [stack], self.meanwhile)
@@ -701,6 +701,13 @@ class Engine(StartsUp):
                 "files": self.job["n_files"]}
 
     # ---------------- files of a recording: cameras and board run on, the writers change files
+    @property
+    def file_bytes_per_s(self) -> float:
+        """How fast the file of one channel grows, with the present settings."""
+        params = self.params()
+        roi = params.roi or full_roi(self.sensor)
+        return self.plan(params).fps * ((roi.width // params.binning) * (roi.height // params.binning) * 2 + 4)
+
     def still_needs(self) -> list[tuple]:
         """(folder, bytes) that the running recording will still write, per channel."""
         job = self.job
