@@ -225,8 +225,8 @@ def test_page(tmp_path):
         wait(lambda: m.waits_for == 60 and p.enough.isEnabled())
         p.enough.click()
         wait(lambda: not m.busy and p.table.rowCount() == 1)
-        assert p.values.rowCount() == 3 and p.values.item(1, 1).text() == "36.00 mW" and p.table.item(0, 4).text() == "72.4 mW at 40 %"
-        assert p.table.item(0, 0).text() == time.strftime("%Y-%m-%d") and not p.there.isChecked()
+        assert p.values.rowCount() == 3 and p.values.item(1, 1).text() == "36.00 mW" and p.table.item(0, 3).text() == "72.4 mW at 40 %"
+        assert p.table.item(0, 0).text()[:10] == time.strftime("%Y-%m-%d") and not p.there.isChecked()
         w.nav.setCurrentRow(0)
         wait(lambda: not w.power_note.isVisible() and "mW at the sample" in w.laser.power_words.text())
         w.nav.setCurrentRow(PAGES.index("Laser power"))

@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ..drivers import choices, drivers, fixed_settings
 from ..engine.config import LAB_REPO, START_OUT, complete, defaults, has_opto, installed_cameras, save_overrides
-from . import theme
+from . import tables, theme
 
 RESTART = "Takes effect after restarting the program (devices are opened at start)."
 LIVE = "Takes effect when applied."
@@ -329,9 +329,8 @@ class SettingsPage(QtWidgets.QWidget):
         hint.setWordWrap(True)
         hint.setProperty("kind", "secondary")
         v.addWidget(hint)
-        self.sh_table = QtWidgets.QTableWidget(0, 5)
-        self.sh_table.setHorizontalHeaderLabels(["Name", "Line", "Mode", "Covers", "Opening time (ms)"])
-        self.sh_table.verticalHeader().setVisible(False)
+        self.sh_table = QtWidgets.QTableWidget()
+        tables.set_up(self.sh_table, ("Name", "Line", "Mode", "Covers", "Opening time (ms)"), ("Opening time (ms)",))
         self.sh_table.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.sh_table.setMinimumHeight(180)
         v.addWidget(self.sh_table)

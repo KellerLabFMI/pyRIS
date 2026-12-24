@@ -6,6 +6,8 @@ import numpy as np
 from PySide6 import QtWidgets
 
 from ..engine.playback import Region
+from labstyle import icon
+
 from . import theme
 
 SHAPES = {"rect": "Rectangle", "circle": "Circle", "polygon": "Polygon"}
@@ -55,3 +57,15 @@ def shape_buttons(chosen) -> dict:
         b.setToolTip(f"Draw {words.lower()} ROIs. Stays on for several; click again to stop drawing.")
         b.clicked.connect(lambda on, s=shape: chosen(s if on else None))
     return out
+
+
+def delete_button(one, all_) -> tuple:
+    """The button with the two ways to delete ROIs, and the entry for the selected one."""
+    b = QtWidgets.QPushButton()
+    b.setIcon(icon("trash"))
+    b.setAccessibleName("Delete ROI")
+    menu = QtWidgets.QMenu(b)
+    first = menu.addAction("Delete the selected ROI", one)
+    menu.addAction("Delete all ROIs", all_)
+    b.setMenu(menu)
+    return b, first
