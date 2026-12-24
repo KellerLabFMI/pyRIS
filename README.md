@@ -159,8 +159,9 @@ What differs from the widefield window:
   "Not saving" in grey above its image, and gets no `.bin`, `.ini` or reference image. It shows only what the scanner
   gives now; without live view or recording its image, histogram and traces are empty. The ticks cannot be changed during a
   recording, and all are set again when the program starts. Independent of the on/off button of the PMT.
-- **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
-  The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
+- **Imaging region**: switched off on rig2-2p and rig4-2p, which always image and record the full field. With `scan.regions: true` in the
+  `rig.yaml` it is drawn on the image, and a thumbnail shows it in the full field. Fewer lines are faster.
+- **Flyback**: the lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
   not in the reference images; `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.
 - **Stage**: position of every axis; a relative z that the button beside it sets to 0 anywhere without changing the origin; *Set origin*;
   and saved locations on a map. *Move with pyRIS* opens arrows as on a keyboard for x and y with the rotation beside them, and a pair for fine z
