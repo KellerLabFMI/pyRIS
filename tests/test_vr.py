@@ -144,7 +144,8 @@ def grating(direction, frequency):
     ("grating_45", {"scene": 2, "grating": grating(45, 15.0)}, 0.93),
     ("patch", {"scene": 3, "grating": grating(45, 2.0), "patch_at": (math.radians(60), math.radians(20), 1.0)}, 0.985)])
 def test_pictures_are_those_of_the_present_programs(painter, name, what, alike):
-    """data/vr_present_programs.npz: made with the Panda3D programs (revision 627), at a quarter of 1024 x 768."""
+    """data/vr_present_programs.npz: made with the Panda3D programs (revision 627), at a quarter of 1024 x 768. Drawn again on 2026-12-24 with
+    Panda3D 1.10.16: Infinite_VR at 7.3, movgrating_VR (15 periods, 0 and 45 degrees), VR_APC/localGratings_VR (60 and 20 degrees, size 1)."""
     theirs = np.load(Path(__file__).parent / "data" / "vr_present_programs.npz")[name].astype(float)
     ours = draw(painter, **what).reshape(192, 4, 256, 4).mean((1, 3))
     there = (theirs > 0) | (ours > 0)
