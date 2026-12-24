@@ -107,6 +107,35 @@ class _DrawBox(pg.ViewBox):
         self.addItem(self._outline, ignoreBounds=True)
 
 
+def _countable(image) -> bool:
+    return image.dtype.kind in "iu" and image.dtype.itemsize <= 2 and image.size > 0
+
+
+def _counts(image) -> tuple[int, np.ndarray]:
+    """The lowest value of a _countable image, and how many pixels have it, the next one, and so on."""
+    v = image.ravel().astype(np.intp)
+    low = int(v.min())
+    return low, np.bincount(v - low)
+
+
+def limits_of(image, shares) -> tuple[float, float]:
+    """np.percentile(image, shares), which would sort the values: whole numbers are only counted."""
+    if not _countable(image):
+        return tuple(map(float, np.percentile(image, shares)))
+    low, counts = _counts(image)
+    up_to = np.cumsum(counts)
+
+    def nth(k):
+        return low + int(np.searchsorted(up_to, k, side="right"))
+    out = []
+    for share in shares:
+        at = share / 100 * (image.size - 1)
+        k = int(at)
+        a = nth(k)
+        out.append(float(a + (nth(min(k + 1, image.size - 1)) - a) * (at - k)))
+    return tuple(out)
+
+
 def part_of(roi, sensor):
     """roi as a tuple, or None when it is the whole sensor (or not known)."""
     return None if roi is None or tuple(roi) == (0, 0, *sensor) else tuple(roi)
@@ -254,6 +283,8 @@ class _LutItem(pg.HistogramLUTItem):
     """The histogram with its colour bar; the colours follow the gamma curve between the two limits."""
 
     gamma = 1.0
+    cmap = None
+    STOPS = 17  # of the bar; pyqtgraph makes a movable tick for each, and 256 of them slowed the opening of a window
     BLEND_S = 0.3  # the heights follow new images over about this time
 
     def __init__(self, *args, **kwargs):
@@ -270,6 +301,15 @@ class _LutItem(pg.HistogramLUTItem):
     def set_gamma(self, gamma):
         self.gamma = float(gamma)
         self.gradientChanged()
+
+    def set_colormap(self, cmap: pg.ColorMap):
+        """The image gets all its colours, the bar beside it only STOPS of them."""
+        self.cmap = cmap
+        if len(cmap.pos) > self.STOPS:
+            at = np.linspace(0, 1, self.STOPS)
+            cmap = pg.ColorMap(at, cmap.map(at, mode="byte"))
+        self.gradient.setColorMap(cmap)
+        self.gradient.showTicks(False)
 
     def set_axis(self, lo, hi, whole_numbers):
         """The values from lo to hi, in bins that are the same for every image: otherwise the curve would jump."""
@@ -289,8 +329,14 @@ class _LutItem(pg.HistogramLUTItem):
         first, width, n = self._bins
         v = item.image
         step = max(1, int(np.sqrt(v.size / 100_000)))
-        at = np.floor((v[::step, ::step].astype(np.float32) - first) / width).ravel()
-        h = np.bincount(at[(at >= 0) & (at < n)].astype(np.intp), minlength=n).astype(float)
+        v = v[::step, ::step]
+        if _countable(v) and isinstance(width, int):
+            low, pixels = _counts(v)
+            at = (np.arange(len(pixels)) + low - int(first)) // width
+        else:
+            at, pixels = np.floor((v.astype(np.float32) - first) / width).ravel(), None
+        inside = (at >= 0) & (at < n)
+        h = np.bincount(at[inside].astype(np.intp), None if pixels is None else pixels[inside], minlength=n).astype(float)
         self._new = h / max(h.max(), 1)
         if self._heights is None:
             self.blend(np.inf)
@@ -317,11 +363,14 @@ class _LutItem(pg.HistogramLUTItem):
         self.imageItem().setLookupTable(self.getLookupTable)
 
     def getLookupTable(self, img=None, n=None, alpha=None):
-        if self.gamma == 1.0:
+        if self.cmap is None:
             return super().getLookupTable(img, n, alpha)
-        if self.lut is None:  # fine steps: a low gamma stretches the dark end
-            at = np.linspace(0, 1, 4096) ** self.gamma
-            self.lut = self.gradient.getLookupTable(1024, alpha=alpha)[np.rint(at * 1023).astype(int)]
+        if self.lut is None:
+            if self.gamma == 1.0:
+                self.lut = self.cmap.getLookupTable(0, 1, 512)
+            else:  # fine steps: a low gamma stretches the dark end
+                at = np.linspace(0, 1, 4096) ** self.gamma
+                self.lut = self.cmap.getLookupTable(0, 1, 1024)[np.rint(at * 1023).astype(int)]
         return self.lut
 
 
@@ -740,9 +789,7 @@ class ImagePanel(QtWidgets.QWidget):
         if name == self.color:
             return
         self.color = name
-        cmap = theme.colormap(name)
-        self.hist.gradient.setColorMap(cmap)
-        self.hist.gradient.showTicks(False)
+        self.hist.set_colormap(theme.colormap(name))
         self.color_btn.setIcon(theme.swatch(name))
         self.color_btn.setToolTip(f"Image colour: {theme.color_name(name)}. Display only, files keep the counts.")
 
@@ -811,8 +858,8 @@ class ImagePanel(QtWidgets.QWidget):
 
     def _aim_at(self, frame):
         """Auto contrast: where the limits should go for this frame."""
-        lo, hi = np.percentile(frame[::4, ::4], (0.5, 99.8))
-        lo, hi = float(lo), float(max(hi, lo + self._scale.gap))
+        lo, hi = limits_of(frame[::4, ::4], (0.5, 99.8))
+        hi = max(hi, lo + self._scale.gap)
         if self._follower.aim is None:
             self._follower.start(lo, hi)
             self._set_levels(lo, hi)
