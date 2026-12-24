@@ -26,6 +26,7 @@ rig so far.
 | rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](rigs/rig4-2p/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](rigs/rig8-wf-2c/TODO.md) |
 | rig4-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs to be checked | [list](rigs/rig4-aux/TODO.md) |
+| rig4-vrcontrol | sensor at the ball and analog outputs beside rig4-2p, on the computer of rig4-aux | VR controller | simulated only, sensor and outputs to be checked | [list](rigs/rig4-vrcontrol/TODO.md) |
 | rig8-fiber | fibre photometry | not written yet | cannot start | [list](rigs/rig8-fiber/TODO.md) |
 
 ## Start
@@ -199,6 +200,20 @@ or ephys recorder), on the same computer or on another one. Not yet run on a rea
   new number, the recording is kept as `aux_<date>_<time>`, with a message that stays until it is acknowledged.
 - Each rise of the signal is one recording, so each file of a long widefield recording gets its own auxiliary file. The seconds
   before and after overlap; nothing is missing between them.
+
+# The VR controller
+
+It takes the place of the LabVIEW program VR_controller: it reads the sensor at the ball and gives running, visual flow and
+perturbations as voltages to the computer of the virtual reality and to the auxiliary recorder. It runs on the computer of the
+auxiliary recorder. Nothing is saved here. Not yet run with a real sensor or board.
+
+    uv run pyris --rig rig4-vrcontrol --simulate
+
+![VR controller](docs/screenshots/vrcontrol.png)
+
+- Feedback: what the animal runs moves the virtual reality, with perturbations if they are switched on.
+- Arm playback: the visual flow of an earlier recording is shown, started by the trigger of the next recording. Feedback follows.
+- Its settings go into the `.ach` file of each recording, through a small file that both programs name (`vr_controller_file`).
 
 # The widefield engine
 

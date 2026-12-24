@@ -213,6 +213,9 @@ def defaults(engine: str) -> dict:
     if engine == "auxrec":
         from .auxrec.settings import AUXREC
         return AUXREC
+    if engine == "vrcontrol":
+        from .vrcontrol.settings import VRCONTROL
+        return VRCONTROL
     return DEFAULTS
 
 
@@ -323,7 +326,8 @@ def load_config(path: str | Path | None = None) -> dict:
     return complete(apply_lab(cfg, path))
 
 
-SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder")
+SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
+                "feedback", "perturbation", "playback")
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:

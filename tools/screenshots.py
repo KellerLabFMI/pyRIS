@@ -878,6 +878,30 @@ def auxrec(shots: Path) -> None:
         w.deleteLater()
 
 
+def vrcontrol(shots: Path) -> None:
+    """rig4-vrcontrol: feedback with perturbations."""
+    from pyris.engine.config import load_config
+    from pyris.engine.vrcontrol.engine import VRControlEngine
+    from pyris.gui.vrcontrol.window import VRControlWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-vrcontrol" / "rig.yaml")
+    cfg.update(_simulate=True, vr_controller_file=str(WORK / "vr_controller.json"))
+    cfg["perturbation"].update(on=True, mean_interval_s=2.0, range_s=0.0)
+    w = VRControlWindow(VRControlEngine(cfg))
+    w.show()
+    try:
+        until(w.rec_btn.isEnabled, "the devices")
+        w.rec_btn.click()
+        pump(5.5)
+        w.setFocus()
+        pump(0.2)
+        w.grab().save(str(shots / "vrcontrol.png"))
+    finally:
+        w._may_close = True
+        w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
+        w.close()
+        w.deleteLater()
+
+
 def twophoton(shots: Path) -> None:
     """rig2-2p: recording, z series with both channels in one image, opto stimulation, and a reference found again."""
     from pyris.engine.opto import make_sequence
@@ -975,7 +999,7 @@ PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages
             "opto": ("rig1-wf-optostim", lambda rig: None, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
 WINDOWS = {f.__name__: f for f in (auxrec, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
-                                   twophoton_scan_head)}
+                                   twophoton_scan_head, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
 

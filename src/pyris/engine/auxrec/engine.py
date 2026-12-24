@@ -28,6 +28,7 @@ import numpy as np
 
 from ... import drivers
 from .. import savefile, stackid
+from ..vrcontrol import status
 from ..config import check_save_folder, resolve_path, save_session
 from ..shutdown import Checklist, NotUsed
 from .follower import Follower
@@ -50,6 +51,8 @@ class _File:
         self.failed = False  # writing: the rest is not tried any more
         self.missing = 0  # samples that could not be written
         self.base = ""
+        self.vr: dict | str = {}  # lines of the VR controller at the start, or why there are none
+        self.vr_look: threading.Thread | None = None
         self.started = datetime.datetime.now()
 
 
@@ -85,6 +88,8 @@ class AuxRecEngine:
         self.leader_file = None if self.simulated or not str(cfg["current_stack_id_file"]).strip() \
             else resolve_path(cfg, cfg["current_stack_id_file"])
         self.follower = Follower(self._ask_leader)
+        vr = str(cfg["vr_controller_file"]).strip()
+        self.vr_file = status.file_for(resolve_path(cfg, vr), self.simulated) if vr else None
         self._opener = threading.Thread(target=self._open, name="open board", daemon=True)
         self._opener.start()
 
@@ -337,6 +342,11 @@ class AuxRecEngine:
         f = self._files[part] = _File(part, rate)
         self._recording += 1
         f.look = self.follower.rise(part.follows, part.whole)
+
+        def look():
+            f.vr = self._ask_vr()
+        f.vr_look = threading.Thread(target=look, name="VR controller", daemon=True)  # the samples must not wait for it
+        f.vr_look.start()
         if not part.whole:
             f.problems.append("the signal was high already when listening started")
         elif (short := round(float(self.cfg["recorder"]["pre_s"]) * rate) - (part.rise - part.first)) > 0:
@@ -394,7 +404,36 @@ class AuxRecEngine:
             except Exception as error:
                 self._msg(f"{f.base} could not be completed: {error}", "ERROR")
 
+    def _ask_vr(self) -> dict | str:
+        """The settings of the VR controller for the .ach file, or why they are missing."""
+        if self.vr_file is None:
+            return {}
+        try:
+            return status.read(self.vr_file)
+        except Exception as error:
+            return str(error) or type(error).__name__
+
+    def _vr_lines(self, f) -> tuple[dict, dict]:
+        """(lines of the VR controller, what was different at the start). What is odd goes to the log and is no problem of the
+        recording: its signals are complete, and changing a setting may be intended."""
+        end = self._ask_vr()  # first: the next setting may come soon
+        f.vr_look.join(timeout=5)
+        start = f.vr
+        why = next((v for v in (end, start) if isinstance(v, str)), "")
+        if why:
+            self._msg(f"{f.base}: settings of the VR controller may be missing: {why}.", "WARN")
+        start, end = ({} if isinstance(v, str) else v for v in (start, end))
+        if start and end:
+            changed = {k: start.get(k, "") for k in {**start, **end} if start.get(k) != end.get(k)}
+            if changed:
+                self._msg(f"{f.base}: settings of the VR controller were changed during the recording: {', '.join(changed)}.")
+            return end, {f"at_start.{k}": v for k, v in changed.items()}
+        if (start or end) and not why:
+            self._msg(f"{f.base}: the VR controller was {'closed' if start else 'opened'} during the recording.", "WARN")
+        return start or end, {"vr_controller": "read at the start only" if start else "read at the end only"} if start or end else {}
+
     def _complete(self, f):
+        vr, vr_start = self._vr_lines(f)
         folder, temporary, samples = self.folder(), f.base, 0
         if f.writer is not None:
             folder, samples = f.writer.path.parent, f.writer.samples
@@ -426,7 +465,7 @@ class AuxRecEngine:
                     "samples": samples, "samples_before_trigger": f.part.rise - f.part.first,
                     "samples_trigger_high": "" if f.part.fall is None else f.part.fall - f.part.rise,
                     "started": f.started.isoformat(timespec="milliseconds"), "recorded_as": temporary,
-                    "problems": "; ".join(f.problems)})
+                    "problems": "; ".join(f.problems), **vr_start}, vr)
             except OSError as error:
                 f.problems.append(f"the .ach file could not be written: {error}")
         self.recordings.append({"base": f.base, "started": f.started.strftime("%H:%M:%S"), "seconds": samples / f.rate,

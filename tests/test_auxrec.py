@@ -13,6 +13,7 @@ from pyris.engine.auxrec.engine import AuxRecEngine
 from pyris.engine.auxrec.follower import Follower
 from pyris.engine.auxrec.settings import AUXREC, check
 from pyris.engine.auxrec.splitter import Splitter
+from pyris.engine.vrcontrol import status
 
 
 def read_lvd(path):
@@ -372,3 +373,44 @@ def test_ni_driver_asks_for_every_channel_and_never_for_overwriting(monkeypatch)
     assert d.rate == 1000.5 and got.shape == (50, 2) and list(got[0]) == [0, 50]
     d.stop()
     task.close.assert_called_once()
+
+
+def test_settings_of_the_vr_controller_are_in_the_ach_file(run, tmp_path):
+    cfg, file = config(tmp_path), tmp_path / "vr_simulated.json"
+    cfg["vr_controller_file"] = str(tmp_path / "vr.json")
+    gain, stop = ["2.0"], threading.Event()
+
+    def controller():
+        while not stop.wait(0.005):
+            status.write(file, True, {"VR_controller.speedamplification": gain[0], "mfb.PSduration": "1.0"})
+    writer = threading.Thread(target=controller)
+    writer.start()
+    try:
+        e = run(cfg)
+        until(lambda: e.recordings)
+        until(lambda: e.state == "recording" and not isinstance(next(iter(e._files.values())).vr, str)
+              and next(iter(e._files.values())).vr)
+        gain[0] = "3.0"
+        until(lambda: len(e.recordings) >= 2)
+    finally:
+        stop.set()
+        writer.join()
+    first, second = (ach(tmp_path / "data" / f"S1-T{n}.ach") for n in (1, 2))
+    assert first["VR_controller.speedamplification"] == '"2.0"' and first["mfb.PSduration"] == '"1.0"'
+    assert not any("at_start" in name for name in first)
+    assert second["VR_controller.speedamplification"] == '"3.0"'
+    assert second["pyris.at_start.VR_controller.speedamplification"] == '"2.0"'
+    assert not any(r["problems"] for r in e.recordings[:2])  # told in the log, but not as an error
+    assert any("changed during the recording" in text for _, _, text in e.log)
+
+
+def test_settings_of_a_vr_controller_that_has_crashed_are_left_out_with_a_warning(run, tmp_path):
+    cfg, file = config(tmp_path), tmp_path / "vr_simulated.json"
+    cfg["vr_controller_file"] = str(tmp_path / "vr.json")
+    status.write(file, True, {"mfb.PSduration": "1.0"})
+    old = json.loads(file.read_text())
+    file.write_text(json.dumps({**old, "written": "2026-01-01T00:00:00+01:00"}))
+    e = run(cfg)
+    until(lambda: e.recordings)
+    assert "mfb.PSduration" not in ach(tmp_path / "data" / "S1-T1.ach") and not e.recordings[0]["problems"]
+    assert any(level == "WARN" and "may be missing" in text for _, level, text in e.log)

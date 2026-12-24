@@ -1,0 +1,94 @@
+"""The settings of the VR controller for the auxiliary recorder, which puts them into the .ach file of each recording.
+
+Both programs run on the same computer. The controller writes this small file again every second and after every
+change; the recorder reads it. No imports from the rest of the engine.
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import time
+from pathlib import Path
+
+from ..savefile import write_text
+
+FRESH_S = 5.0  # an older file: the controller has ended without saying so
+NAMES = ("VR_controller.", "mfb.")  # so begin the names of its lines; others belong to the recorder
+
+
+def write(file, running: bool, ach: dict) -> None:
+    """ach: names and values as they are to be in the .ach file."""
+    file = Path(file)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    now = datetime.datetime.now().astimezone().isoformat(timespec="milliseconds")
+    write_text(file, json.dumps({"written": now, "running": running, "ach": {k: str(v) for k, v in ach.items()}},
+                                indent=1), safe=False)
+
+
+def read(file) -> dict:
+    """The lines for the .ach file; empty when the controller is not running. RuntimeError with the reason when they should be
+    there and cannot be had."""
+    for last in (False, False, True):  # the file may just be replaced
+        try:
+            data = json.loads(Path(file).read_text(encoding="utf-8"))
+            running, lines = data["running"], dict(data["ach"])
+            age = (datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(data["written"])).total_seconds()
+            break
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            if last:
+                raise RuntimeError(f"they cannot be read: {error}") from None
+            time.sleep(0.05)
+    if not running:
+        return {}
+    if abs(age) > FRESH_S:
+        raise RuntimeError(f"it has not written them for {age:.0f} s, so it has probably ended without a stop")
+    if wrong := [name for name in lines if not name.startswith(NAMES)]:
+        raise RuntimeError(f"{wrong[0]} is not a name of the VR controller")
+    return lines
+
+
+def file_for(file, simulated: bool) -> Path:
+    """Simulated programs have a file of their own, so that a real recording never gets the settings of a simulation."""
+    file = Path(file)
+    return file.with_name(f"{file.stem}_simulated{file.suffix}") if simulated else file
+
+
+def ach_lines(cfg: dict, mode: str, playback_file: str) -> dict:
+    """The names that VR_controller.vi wrote, as far as pyRIS has the setting, and two new ones with pyris in
+    their names."""
+    p, b, o = cfg["perturbation"], cfg["feedback"], cfg["outputs"]
+
+    def number(v):
+        return f"{float(v):.6f}"
+
+    def several(values):
+        return "".join(f" {float(v):g}" for v in values)
+    main, vr = "mfb.", "VR_controller."
+    return {
+        main + "meanIPStime": number(p["mean_interval_s"]),
+        main + "speedamplification": number(b["speed_gain"]),
+        main + "rotspeedamplification": number(b["rotation_gain"]),
+        main + "PSduration": number(p["duration_s"]),
+        vr + "Feedback": mode == "feedback",
+        vr + "Playback": mode in ("armed", "playback"),
+        vr + "meanIPStime[s]": number(p["mean_interval_s"]),
+        vr + "speedamplification": number(b["speed_gain"]),
+        vr + "PSon": bool(p["on"]),
+        vr + "rotationamplification": number(b["rotation_gain"]),
+        vr + "restrictrot": bool(b["restrict_rotation"]),
+        vr + "PSduration[s]": number(p["duration_s"]),
+        vr + "RunAOON": bool(o["running"]),
+        vr + "VisualflowAOON": bool(o["visual_flow"]),
+        vr + "PSAOON": bool(o["perturbation"]),
+        vr + "RotationAOON": bool(o["rotation"]),
+        vr + "EnableextMMgate": bool(p["external_gate"]),
+        vr + "PSvalues": several(p["numbers"]),
+        vr + "EnableflexibleMMduration": bool(p["random_duration"]),
+        vr + "PSrange[s]": number(p["range_s"]),
+        vr + "PSdurations[s]": several(p["durations_s"]),
+        vr + "pyris_mode": mode,
+        vr + "pyris_playback_file": Path(playback_file).name if mode in ("armed", "playback") else "",
+    }
