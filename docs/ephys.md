@@ -264,7 +264,7 @@ The pulses run on the clock of the board, but their start waits for the program,
 - **The values below the field:** *Delay* and *Longest delay* of the answers that were given, *Too late* counts those beyond the acceptable delay, *Reached* is
   measured all the time, also without events, and *Start of the output* is the part that the board of the output needs.
 - **Measured** on a cloud computer with 4 processors, simulated boards, two cameras (170 MB/s) and 40 channels of EEG at 30 kHz, all recorded: half of the
-  answers within 0.4 ms, 99 of 100 within about 1 ms. Asked for 0.5 ms, that computer said that it does not reach it. **No real board has been measured.**
+  answers within 0.4 ms, all of them within 0.7 ms, *Reached* 0.85 ms. Asked for 0.5 ms, that computer reaches 0.6 ms and says so. **No real board has been measured.**
   Current through an electrode, 76 events, simulated headstage: half of the first pulses within 0.47 ms of the event, the slowest 1.07 ms. With a delay of 3 ms
   at the rule they came within 0.2 ms of their time, because the program is then ready before.
   The time that the samples need to come from the board is not in these values. To know it, connect the output to an input of the same board: the recorded

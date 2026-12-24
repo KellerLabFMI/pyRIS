@@ -1334,13 +1334,17 @@ choices made for that.
   (`closed_loop.latency_ms`), else `block_ms`. Before each command the rest is done first, so a command always finds everything at the same sample. A program
   that is late reads all that waits, up to 20 ms (`EphysBoard.due`), so it catches up and loses nothing.
 - **What made it slow before:** 5 ms were read at once, so an event waited 2.5 ms on average. Smaller blocks alone did not help: the splitter copied all samples
-  kept from before the start with every block, and SciPy's `sosfilt` takes 0.1 ms for a few samples. The process also has no garbage collection while it
+  kept from before the start with every block, and SciPy's `sosfilt` takes 0.1 ms for a few samples. A short block is now filtered with one matrix, which the
+  filter itself makes once for each block length (`detectors._Filter`, up to `SHORT` samples): the same values but for rounding, so the same events, and the
+  detectors need half the time (phase of an oscillation 30 instead of 58 µs per block, spikes 20 instead of 32 µs). The process also has no garbage collection while it
   listens (`first_of_all`), a short time before a thread gives way (`SWITCH_S`), and on Windows the highest priority for the thread that reads.
 - **Less live view** (`drawing.py`, `gui/live_view.py`): once per second the core tells within which time 99 of 100 answers would begin (`reached_ms`: age of the
   oldest sample of a block once it was looked at, plus the median start of the output). Two values in a row above the acceptable delay take the view down one
   step, never up again in that state, because a try would cost late answers. If the boards alone need longer, nothing is taken away, as it would not help.
-- **Lowest acceptable delay 0.5 ms** (`LOWEST_MS`): its blocks are 0.125 ms long, and with them the process of the board, its simulation included, already
-  needed a whole processor of the computer that was measured. To be looked at again with the measurement on a real board.
+- **Lowest acceptable delay 0.5 ms** (`LOWEST_MS`): its blocks are 0.125 ms long, and with them the process of the board, its simulation included, needs nearly
+  a whole processor of the computer that was measured. To be looked at again with the measurement on a real board.
+- **What is left of the delay,** measured with a board that costs nothing and 1 ms asked for: 0.27 ms in which a block fills up, 0.10 ms until the operating system
+  lets the program go on, 0.05 ms for the detectors. Faster code can change only the last of them.
 - **Boards that send in blocks** get the size when listening starts (`at_once`, `EphysBoard.sends`). Their `now()` is the clock of the computer, compared with the
   samples that came quickest within the last one to two seconds (`CountedBoard._compare`), so the wait for a block is in the delays that are told.
 - **Outputs are ready beforehand:** counters are stopped and the waveform of the first rule for the command is prepared again as soon as nothing runs
