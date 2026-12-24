@@ -1,0 +1,22 @@
+name: Cores (throwaway)
+on: {push: {branches: [cores-try]}}
+jobs:
+  measure:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env: {QT_QPA_FONTDIR: C:/Windows/Fonts, QT_QPA_PLATFORM: offscreen, PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - run: pipx install uv
+      - run: uv sync --locked --extra twophoton
+      - shell: bash
+        run: |
+          mkdir ../t; git worktree add -q --detach ../t/old 372044f7777d266da9d145206398e402cc4ec204; git worktree add -q --detach ../t/new 2ff76f4c2687d42f69cc55ec11f7d57ca4b2f4f4
+          T=$(cygpath -m "$(cd ../t && pwd)"); P=$(cygpath -m "$PWD")/.venv/Scripts/python.exe; W=$(cygpath -m "$PWD")
+          echo "cores $NUMBER_OF_PROCESSORS"
+          PYTHONPATH="$T/new/src;$T/new" $P try/mk.py; ls -la D:/data
+          for v in old new old new; do cd $T/$v; echo "== $v"; PYTHONPATH="$T/$v/src;$T/$v" timeout 200 $P $W/try/pb.py $v 2>&1 | tail -12; done
+          for v in old new; do cd $T/$v; echo "== search $v"; PYTHONPATH="$T/$v/src;$T/$v" timeout 200 $P $W/try/search.py 2>&1 | grep -E "^range|waits|Error"; done
+          $P -c "import numpy as np
+          for n in ('tr_%s_1','tr_%s_20','tr_%s_100','md_%s'): print(n, np.array_equal(np.load('D:/data/'+n%'old'+'.npy'),np.load('D:/data/'+n%'new'+'.npy'),equal_nan=True))"
