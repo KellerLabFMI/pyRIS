@@ -36,6 +36,7 @@ def make(tmp_path, **simulation):
     cfg["acquisition"].update(roi=[200, 100, 128, 80], duration_s=20)
     cfg["hardware"]["opto_from"] = "imaging"  # the setup itself has it on the auxiliary board: test_twophoton_opto.py
     cfg["scan"]["resonance_hz"] = 8000
+    cfg["storage"]["save_details"] = True
     return cfg
 
 
@@ -67,7 +68,7 @@ def world(e, name):
 
 
 def details(e):
-    file, = (Path(e.cfg["records_folder"]) / "0").glob("*_acq.json")
+    file, = Path(e.cfg["save_folder"]).glob("*_acq.json")
     return json.loads(file.read_text(encoding="utf-8"))
 
 

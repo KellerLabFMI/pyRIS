@@ -1,6 +1,7 @@
 """File names and the disk space check. Stack IDs: stackid.py.
 
-The save folder gets only the movies with their settings (.wid and .wii, .bin and .ini; .h5 if a compressed copy is chosen).
+The save folder gets only the movies with their settings (.wid and .wii, .bin and .ini), and if they are chosen in Settings, Storage,
+the _acq.json with all details (storage.save_details) and the compressed copy (.h5).
 Everything else about a recording is in records_folder, in subfolders of 1000 stack IDs like the stack IDs themselves, so that it is
 found from the name of the movie. Recordings from before have these files beside the movies; the readers look there first."""
 
@@ -43,21 +44,6 @@ def record_folder(records, base: str) -> Path:
     return Path(records) / str(int(number) // PER_FOLDER) if number else Path(records)
 
 
-def find_record(records, base: str, movies) -> Path | None:
-    """The _acq.json of a recording with these movie files. Test numbers are not unique: one of another recording does not count."""
-    path = record_folder(records, base) / f"{base}_acq.json"
-    try:
-        meta = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if meta.get("test_stack_id"):
-        def key(p):
-            return os.path.normcase(os.path.splitext(os.path.abspath(p))[0])  # the .h5 copy counts as well
-        if not {key(p) for p in movies} & {key(p) for p in (meta.get("files") or {}).values()}:
-            return None
-    return path
-
-
 def records_of_day(records, day: datetime.date, pattern: str) -> list[Path]:
     """Files in records_folder that were written on this day, oldest first. Subfolders without a new file since then are not searched."""
     out = []
@@ -74,7 +60,8 @@ def records_of_day(records, day: datetime.date, pattern: str) -> list[Path]:
 def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
                     cameras: list[int] | None = None) -> dict:
     """File names of one recording. suffixes and cameras: one per channel (default: one per camera).
-    Movie and .wii go to the folder of the channel's camera, everything else to records_folder."""
+    Movie and .wii go to the folder of the channel's camera, _acq.json (if it is chosen) to the save folder, everything else to
+    records_folder."""
     folder = resolve_path(cfg, cfg["save_folder"])
     base = f"{cfg['file_prefix']}{stack_id}"
     about = record_folder(records_folder(cfg), base)
@@ -89,7 +76,7 @@ def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
         out[f"wid{i}"] = stem.with_suffix(".wid")
         out[f"wii{i}"] = stem.with_suffix(".wii")
         out[f"frames{i}"] = about / f"{base}_{suffix}_frames.csv"
-    out["json"] = about / f"{base}_acq.json"
+    out["json"] = folder / f"{base}_acq.json"
     out["stim"] = about / f"{base}_stim.csv"
     out["opto"] = about / f"{base}_opto.yaml"
     out["calibration"] = about / f"{base}_galvo_calibration.yaml"
@@ -97,35 +84,55 @@ def recording_names(cfg: dict, stack_id: int, suffixes: list[str] | None = None,
 
 
 def recordings_today(cfg: dict) -> list[dict]:
-    """Recordings saved today in the save folder (from their _acq.json), oldest first."""
+    """Recordings saved today in the save folder, oldest first: from their _acq.json, or if there is none from the movies.
+    Not to be called during a recording."""
+    from .playback import find_recordings
     folder = resolve_path(cfg, cfg["save_folder"])
     today = datetime.date.today()
-    out = []
-    try:
-        files = sorted(folder.glob("*_acq.json"), key=lambda p: p.stat().st_mtime)
-    except OSError:
-        files = []
-    new = records_of_day(records_folder(cfg), today, "*_acq.json")
-    folders = recording_folders(cfg)
-    for p in files + new:
-        try:
-            if datetime.date.fromtimestamp(p.stat().st_mtime) != today:
+    out = {}
+    for r in reversed(find_recordings(recording_folders(cfg))):
+        if datetime.date.fromtimestamp(r["modified"]) == today:
+            try:
+                out[r["base"]] = _from_details(json.loads(Path(r["meta"]).read_text(encoding="utf-8")), folder) if r["meta"] else \
+                    _from_movies(r, cfg)
+            except (OSError, ValueError):
                 continue
-            m = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if p.parent != folder and not any(Path(f).parent in folders for f in (m.get("files") or {}).values()):
-            continue  # of another setup of this computer
-        res = m.get("result") or {}
-        chans = res.get("channels") or {}
-        probs = res.get("problems") or []
-        out.append({"base": m.get("base", p.stem), "folder": str(folder), "started": m.get("started", ""),
-                    "duration_s": m.get("duration_s", 0), "channels": list(chans),
-                    "frames": min((c.get("written", 0) for c in chans.values()), default=0),
-                    "frames_planned": m.get("frames_per_channel", 0),
-                    "mouse": (m.get("session") or {}).get("mouse_id", ""),
-                    "status": "Incomplete" if probs else "Done", "problems": probs})
-    return out
+    return list(out.values())
+
+
+def _from_details(m: dict, folder: Path) -> dict:
+    res = m.get("result") or {}
+    chans = res.get("channels") or {}
+    probs = res.get("problems") or []
+    return {"base": m.get("base", ""), "folder": str(folder), "started": m.get("started", ""),
+            "duration_s": m.get("duration_s", 0), "channels": list(chans),
+            "frames": min((c.get("written", 0) for c in chans.values()), default=0),
+            "frames_planned": m.get("frames_per_channel", 0),
+            "mouse": (m.get("session") or {}).get("mouse_id", ""),
+            "status": "Incomplete" if probs else "Done", "problems": probs}
+
+
+def _from_movies(entry: dict, cfg: dict) -> dict:
+    """What the movies and their .wii or .ini say."""
+    from .playback import Recording
+    rec = Recording(entry, records_folder(cfg))
+    info, frames = rec.movies[0].info, min(m.n for m in rec.movies)
+    try:
+        planned = int(info.get("Frames_planned") or info.get("pyris.frames_planned") or frames)
+    except ValueError:
+        planned = frames
+    problems = list(rec.problems)
+    if frames < planned:
+        problems.append(f"{frames} of {planned} frames saved")
+    blank = sum(int(m.blank.sum()) for m in rec.movies)
+    if blank:
+        problems.append(f"{blank} blank frames in the place of lost ones")
+    if any(int(m.info.get("Frames_missing_camera_counter") or 0) for m in rec.movies):
+        problems.append("frames missing in the camera counter")
+    started = info.get("time", "")[:19] or datetime.datetime.fromtimestamp(entry["modified"] - frames / rec.fps).strftime("%Y-%m-%d %H:%M:%S")
+    return {"base": rec.base, "folder": str(rec.folder), "started": started, "duration_s": planned / rec.fps,
+            "channels": list(entry["channels"]), "frames": frames, "frames_planned": planned, "mouse": rec.mouse,
+            "status": "Incomplete" if problems else "Done", "problems": problems}
 
 
 def check_disks(needs: list[tuple], min_free_gb: float) -> str | None:

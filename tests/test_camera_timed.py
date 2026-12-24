@@ -32,6 +32,7 @@ def config(tmp_path=None, wired="PFI0", mode="minimal_crosstalk", channels="mult
     if tmp_path is not None:
         cfg.update(save_folder=str(tmp_path), test_stack_id_folder=str(tmp_path / "ids"), lost_frames_folder=str(tmp_path / "lost"), records_folder=str(tmp_path / "records"), min_free_disk_gb=0)
         cfg["calibration"]["file"] = str(tmp_path / "cal.yaml")
+        cfg["storage"]["save_details"] = True
     return cfg
 
 

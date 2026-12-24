@@ -685,7 +685,8 @@ class Engine(StartsUp):
                 stack = stackid.take(resolve_path(cfg, cfg["stack_id_folder"]), int(cfg["stack_id_first"]), info)
             names = recording_names(cfg, stack, [e["suffix"] for e in chans], [e["camera"] for e in chans])
             movies = [names[f"wid{i}"] for i in range(len(chans))]
-            if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"))) and not names["json"].exists():
+            if not any(p.exists() for m in movies for p in (m, m.with_suffix(".h5"))) and not names["json"].exists() \
+                    and not any(names["records"].glob(f"{names['base']}_*")):
                 names["folder"].mkdir(parents=True, exist_ok=True)
                 names["records"].mkdir(parents=True, exist_ok=True)
                 return stack, names
@@ -1122,7 +1123,7 @@ class Engine(StartsUp):
         meta = {
             "rig": rig_name(cfg), "devices": dict(cfg.get("_devices") or {}),
             "simulated": [k for k in drivers.kinds(cfg) if drivers.is_simulated(cfg, k) and (k != "laser" or self.has_opto)],
-            "stack_id": part["stack"], "test_stack_id": self.test_numbers, "base": names["base"], "notes": job["notes"],
+            "stack_id": part["stack"], "base": names["base"], "notes": job["notes"],
             "session": dict(job.get("session", self.session)), "profile": cfg.get("_profile", ""),
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
             "duration_s": job["duration_s"] if job["n_files"] == 1 else round(part["frames"] / sched.fps, 6),
@@ -1151,8 +1152,9 @@ class Engine(StartsUp):
             "calibration": self.calibration.summary() if self.calibration else None,
             "result": summary,
         }
-        with open(names["json"], "w", encoding="utf-8") as f:
-            json.dump(meta, f, indent=2, default=str)
+        if cfg["storage"]["save_details"]:
+            with open(names["json"], "w", encoding="utf-8") as f:
+                json.dump(meta, f, indent=2, default=str)
         self._msg(f"Saved {names['base']}" + (": " + "; ".join(problems) if problems else ": all frames saved"),
                   "WARN" if problems else "INFO")
         self.recordings.append({

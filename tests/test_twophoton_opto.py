@@ -306,7 +306,7 @@ def test_recording_with_pulses(engine):
         time.sleep(0.02)
     assert not e.links["laser"].state["emission"]
     pulses = 0
-    for path in about(e).glob("*_acq.json"):
+    for path in e_folder(e).glob("*_acq.json"):
         m = json.loads(path.read_text(encoding="utf-8"))
         rows = list(csv.DictReader(open(about(e) / f"{m['base']}_stim.csv", encoding="utf-8")))
         assert len(rows) == m["opto"]["pulses_in_this_file"] and m["opto"]["wavelength_nm"] == 637
@@ -433,7 +433,7 @@ def test_line_on_the_auxiliary_board(tmp_path):
         while (e.last_result is None or e.state != "idle") and time.time() < end:
             app.processEvents()
             time.sleep(0.01)
-        meta = json.loads(next((tmp_path / "records").rglob("*_acq.json")).read_text(encoding="utf-8"))
+        meta = json.loads(next((tmp_path / "data").rglob("*_acq.json")).read_text(encoding="utf-8"))
         assert meta["opto_from"] == "aux" and meta["opto"] is None
     finally:
         w.close()

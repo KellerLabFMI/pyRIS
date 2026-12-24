@@ -12,7 +12,7 @@ from pyris.engine.twophoton.engine import TwoPhotonEngine
 from pyris.engine.twophoton.finder import deeper
 from pyris.engine.twophoton.tour import present_settings, settings_for
 from pyris.engine.twophoton.binfile import read_ini
-from test_twophoton_engine import about, e_folder, light, make
+from test_twophoton_engine import e_folder, light, make
 
 
 @pytest.fixture
@@ -30,7 +30,7 @@ def place(e, x, y, z, **record):
 
 
 def metas(e):
-    return sorted((json.loads(p.read_text(encoding="utf-8")) for p in about(e).glob("*_acq.json")), key=lambda m: m["stack_id"])
+    return sorted((json.loads(p.read_text(encoding="utf-8")) for p in e_folder(e).glob("*_acq.json")), key=lambda m: m["stack_id"])
 
 
 def until(e, done, seconds=20):
