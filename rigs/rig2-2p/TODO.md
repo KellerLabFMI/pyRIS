@@ -137,7 +137,7 @@ enough, started by the start trigger of the recording; then the times are exact 
 - [ ] The start trigger is named on `/Dev1/PFI0`, the opto line on Dev2. pyRIS needs both on one board: bring the start trigger to a PFI input of Dev2
 - [ ] The scanner's board cannot play ECT, TMS, DBS or transcranial pulses in pyRIS: these modules are refused if they are set to the imaging
       computer. To be written only if a setup needs it
-- [ ] The auxiliary computer has no setup in pyRIS yet (like `rig4-aux`): it is needed before its Stim page can be used
+- [ ] The auxiliary computer has no auxiliary recorder in pyRIS yet (like that of `rig4-2p-aux`): it is needed before its Stim page can be used
 - [ ] Sound: on which computer is the sound card (NI PCI-6738, amplifier TDT SA1, speaker TDT MF1)? The LabVIEW programs name `Dev4/ao14`,
       but no setup. **Placeholder** until then. It needs a start trigger on a PFI input of the card (`sound_out.start_in`)
 - [ ] Sound: volts of each tone at the wanted level. The calibration tables (`FIR_tonotopy.csv`, 2022) have three levels, but do not say which. Calibrate with the

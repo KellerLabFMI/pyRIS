@@ -16,32 +16,32 @@ def reasons(rig, here, **cfg):
 
 def test_each_computer_of_a_setup_has_the_pages_of_its_own_devices(monkeypatch):
     monkeypatch.setattr(streams, "this_computer", lambda: "bench")
-    imaging, aux = reasons("rig1-wf-2c", "imaging"), reasons("rig1-wf-2cx", "aux")
+    imaging, aux = reasons("rig1-wf-2c", "imaging"), reasons("rig1-wf-2c-aux", "aux")
     assert imaging["Acquire"] == "" and aux["Record"] == ""
-    assert imaging["Record"] == "Expects NI board Dev1 of rig1-wf-2cx, on the auxiliary computer. You are on the imaging computer BENCH."
+    assert imaging["Record"] == "Expects NI board Dev1 of rig1-wf-2c-aux, on the auxiliary computer. You are on the imaging computer BENCH."
     assert aux["Acquire"] == "Expects pco.edge 4.2 CL of rig1-wf-2c, on the imaging computer. You are on the auxiliary computer BENCH."
     assert "No setup for electrophysiology belongs to rig1-wf-2c yet" in imaging["ePhys"]
-    assert reasons("rig4-aux", "aux")["ePhys"] == "" and "rig4-ephys" in reasons("rig4-2p", "imaging")["ePhys"]
+    assert reasons("rig4-2p-aux", "aux")["ePhys"] == "" and "rig4-ephys" in reasons("rig4-2p", "imaging")["ePhys"]
 
 
 def test_the_names_of_the_computers_decide_if_they_are_known(monkeypatch):
     known = rigs.rigs()
-    named = {**known, "rig4-aux": rigs.Rig(**{**known["rig4-aux"].__dict__, "computers": ("one", "two")})}
+    named = {**known, "rig4-2p-aux": rigs.Rig(**{**known["rig4-2p-aux"].__dict__, "computers": ("one", "two")})}
     monkeypatch.setattr(streams.rigs, "rigs", lambda: named)
     monkeypatch.setattr(streams, "this_computer", lambda: "Two")
     assert reasons("rig4-2p", "imaging")["Record"] == ""  # although the rig file says aux
     monkeypatch.setattr(streams, "this_computer", lambda: "three")
     assert reasons("rig4-2p", "imaging")["Record"] == \
-        "Expects NI board Dev2 of rig4-aux, on the auxiliary computer ONE or TWO. You are on the imaging computer THREE."
-    here = reasons("rig4-2p", "imaging", auxrec={"rig4-aux": "imaging"})["Record"]
-    assert here == "Expects NI board Dev2 of rig4-aux, on the computer ONE or TWO. You are on the imaging computer THREE."
-    assert reasons("rig4-2p", "imaging", auxrec={"rig4-aux": "imaging"}, _simulate=True)["Record"] == ""  # to try it anywhere
+        "Expects NI board Dev2 of rig4-2p-aux, on the auxiliary computer ONE or TWO. You are on the imaging computer THREE."
+    here = reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "imaging"})["Record"]
+    assert here == "Expects NI board Dev2 of rig4-2p-aux, on the computer ONE or TWO. You are on the imaging computer THREE."
+    assert reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "imaging"}, _simulate=True)["Record"] == ""  # to try it anywhere
 
 
 def test_wrong_settings_lock_the_page_and_stop_nothing():
-    assert "somewhere" in reasons("rig4-2p", "imaging", auxrec={"rig4-aux": "somewhere"})["Record"]
+    assert "somewhere" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": "somewhere"})["Record"]
     assert "There is no setup nobody" in reasons("rig4-2p", "imaging", auxrec={"nobody": "aux"})["Record"]
-    assert "belongs to rig4-2p yet" in reasons("rig4-2p", "imaging", auxrec={"rig4-aux": None})["Record"]
+    assert "belongs to rig4-2p yet" in reasons("rig4-2p", "imaging", auxrec={"rig4-2p-aux": None})["Record"]
 
 
 def test_every_driver_tells_its_title_without_being_loaded():
@@ -98,12 +98,12 @@ def start(tmp_path):
 
 def test_a_locked_page_does_not_open_and_says_why(start):
     from PySide6 import QtCore, QtTest
-    w = start(auxrec={"rig1-wf-2cx": "aux"})
+    w = start(auxrec={"rig1-wf-2c-aux": "aux"})
     item = w.page_list.item("Record")
     assert not w.guests and not item.flags() & QtCore.Qt.ItemFlag.ItemIsEnabled
     for names in (False, True):
         w.page_list.show_names(names)
-        assert item.toolTip().startswith("Auxiliary recorder. Expects NI board Dev1 of rig1-wf-2cx, on the auxiliary computer")
+        assert item.toolTip().startswith("Auxiliary recorder. Expects NI board Dev1 of rig1-wf-2c-aux, on the auxiliary computer")
         QtTest.QTest.mouseClick(w.nav.viewport(), QtCore.Qt.MouseButton.LeftButton, pos=w.nav.visualItemRect(item).center())
         assert w.pages.currentIndex() == 0
     w.show_page("Record")
@@ -114,9 +114,9 @@ def test_a_recorder_on_the_imaging_computer_is_a_page_and_records_along(start, t
     from pyris.engine.auxrec import host
     settings = host.own_settings
     monkeypatch.setattr(host, "own_settings", lambda *a: {**settings(*a), "save_folder": str(tmp_path / "aux"),
-                                                             "_path": str(tmp_path / "rig1-wf-2cx" / "rig.yaml")})
-    (tmp_path / "rig1-wf-2cx").mkdir()  # its last settings are kept there, not beside the real ones
-    w = start(auxrec={"rig1-wf-2cx": "imaging"})
+                                                             "_path": str(tmp_path / "rig1-wf-2c-aux" / "rig.yaml")})
+    (tmp_path / "rig1-wf-2c-aux").mkdir()  # its last settings are kept there, not beside the real ones
+    w = start(auxrec={"rig1-wf-2c-aux": "imaging"})
     guest, = w.guests
     assert "Record" not in w.page_list.locked and guest.window() is w and guest.PAGES[0] == "Record" and "Acquire" not in guest.PAGES
     w.show_page("Record")
@@ -183,10 +183,10 @@ def test_the_computer_of_a_recorder_is_chosen_in_the_settings(start):
     from pyris.gui.computers import ComputersPart
     w = start()
     part = w.settings.findChild(ComputersPart)
-    box = part.boxes["auxrec", "rig4-aux"]
+    box = part.boxes["auxrec", "rig4-2p-aux"]
     box.setCurrentIndex(box.findData("aux"))
     box.activated.emit(box.currentIndex())
-    assert w.cfg["auxrec"] == {"rig4-aux": "aux"} == load_config(w.cfg["_path"])["auxrec"] and "started again" in part.note.text()
+    assert w.cfg["auxrec"] == {"rig4-2p-aux": "aux"} == load_config(w.cfg["_path"])["auxrec"] and "started again" in part.note.text()
 
 
 def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(tmp_path, copied_ephys_setups):
@@ -195,9 +195,9 @@ def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(t
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.gui.auxrec.window import AuxRecWindow
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    cfg = load_config(rigs.rigs()["rig4-aux"].path)
-    (tmp_path / "rig4-aux").mkdir()  # the setup is called as its folder
-    cfg.update(_simulate=True, _path=str(tmp_path / "rig4-aux" / "rig.yaml"), save_folder=str(tmp_path / "aux"), test_stack_id_folder=str(tmp_path / "ids"))
+    cfg = load_config(rigs.rigs()["rig4-2p-aux"].path)
+    (tmp_path / "rig4-2p-aux").mkdir()  # the setup is called as its folder
+    cfg.update(_simulate=True, _path=str(tmp_path / "rig4-2p-aux" / "rig.yaml"), save_folder=str(tmp_path / "aux"), test_stack_id_folder=str(tmp_path / "ids"))
     w = AuxRecWindow(AuxRecEngine(cfg))
     try:
         assert set(w.page_list.locked) == {"Acquire"} and w.ephys.names == ["rig4-ephys"]

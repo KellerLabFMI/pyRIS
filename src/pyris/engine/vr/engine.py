@@ -5,7 +5,7 @@
 Nothing is saved here. The auxiliary recorder records the visual flow signal and the marker outputs.
 
 Script use:
-    eng = VREngine(load_config("rigs/rig4-vr/rig.yaml")); eng.wait_ready()
+    eng = VREngine(load_config("rigs/rig4-2p-aux/vr/rig.yaml")); eng.wait_ready()
     eng.cfg["stimulus"] = "gratings"; eng.start(); ...; eng.stop(); eng.shutdown()
 """
 

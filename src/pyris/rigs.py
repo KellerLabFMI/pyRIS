@@ -6,7 +6,12 @@ settings, profiles and calibration made on the setup, in its own folder.
 
 Several setups that share one computer and one program are the units of a setup: folders in its folder, each with a
 rig.yaml that says only what is different (rigs/rig1-wf-1c-4x/A). Each unit has its own engine: own processes, board,
-settings, recordings and stack IDs."""
+settings, recordings and stack IDs.
+
+The computer beside an imaging setup is one setup too, <setup>-aux. What its rig.yaml says is the auxiliary recorder; the VR controller and the virtual
+reality, which run on the same computer, are its parts: folders vrcontrol and vr in its folder, each with settings of its own. They open as a page of
+the recorder, or alone (--rig "rig4-2p-aux vrcontrol"), and the start window does not list them. Where the inputs of the recorder are not known yet,
+the rig.yaml of the setup is that of the VR controller."""
 
 from __future__ import annotations
 
@@ -16,7 +21,8 @@ from pathlib import Path
 
 import yaml
 
-from .engine.config import REPO_ROOT, _merge, private_file, private_missing, read_rig, read_yaml
+from .engine.config import PARTS, REPO_ROOT, _merge, around_part, private_file, private_missing, read_rig, read_yaml, setup_id
+from .engine.renamed import carry_files, new_name
 
 RIG_FOLDER = REPO_ROOT / "rigs"
 
@@ -54,7 +60,22 @@ class Rig:
     @property
     def units(self) -> dict:
         """Name -> rig file of the units, empty for a usual setup."""
-        return {p.parent.name: p for p in sorted(self.path.parent.glob("*/rig.yaml"))}
+        return {p.parent.name: p for p in sorted(self.path.parent.glob("*/rig.yaml")) if p.parent.name not in PARTS}
+
+    @property
+    def setup(self) -> str:
+        """Its name, for a part that of the setup that it is in."""
+        whole = around_part(self.path)
+        return setup_id(whole or self.path)
+
+    @property
+    def is_part(self) -> bool:
+        return around_part(self.path) is not None
+
+    @property
+    def folder(self) -> str:
+        """In the repository, for messages."""
+        return "rigs/" + self.id.replace(" ", "/")
 
     @property
     def available(self) -> bool:
@@ -68,7 +89,9 @@ def read(path: Path) -> Rig:
     if engine not in ENGINES:
         raise ValueError(f"{path}: there is no engine {engine!r}.")
     made = bool(data.get("made_in_pyris"))
-    return Rig(id=path.parent.name, path=path, title=data.get("title", ""), engine=engine,
+    if (whole_path := around_part(path)) and not data.get("computers"):
+        data = {**data, "computers": read(whole_path).computers}
+    return Rig(id=setup_id(path), path=path, title=data.get("title", ""), engine=engine,
                computers=tuple(str(c).lower() for c in data.get("computers") or ()), made=made,
                auxrec=tuple((whole.get("auxrec") or {}).items()), vr=tuple((whole.get("vr") or {}).items()),
                ready=bool(data.get("ready")) and not (made and _incomplete(path)), missing=private_missing(path))
@@ -84,13 +107,20 @@ def _incomplete(path: Path) -> bool:
 
 
 def rigs(folder: Path | None = None) -> dict:
-    return {p.parent.name: read(p) for p in sorted(Path(folder or RIG_FOLDER).glob("*/rig.yaml"))}
+    """name -> Rig, each followed by its parts."""
+    out = {}
+    for p in sorted(Path(folder or RIG_FOLDER).glob("*/rig.yaml")):
+        for file in (p, *(p.parent / part / "rig.yaml" for part in PARTS)):
+            if file.exists():
+                rig = read(file)
+                out[rig.id] = rig
+    return out
 
 
 def for_computer(known: dict, computer: str | None = None) -> list[Rig]:
     """Setups that name this computer."""
     computer = (computer or socket.gethostname()).lower()
-    return [r for r in known.values() if computer in r.computers]
+    return [r for r in known.values() if computer in r.computers and not r.is_part]
 
 
 def last_choice(folder: Path | None = None) -> dict:
@@ -99,7 +129,9 @@ def last_choice(folder: Path | None = None) -> dict:
         data = yaml.safe_load((Path(folder or RIG_FOLDER) / "this_computer.yaml").read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    return {**data, "rig": new_name(str(data.get("rig") or ""))}
 
 
 def remember(rig: str, simulate: bool, folder: Path | None = None) -> None:
@@ -114,8 +146,10 @@ def preselect(known: dict, folder: Path | None = None, computer: str | None = No
     """(setups to offer, the selected one, simulated devices). On a setup's own computer its hardware is used."""
     own = for_computer(known, computer)
     # a setup from the start window can be opened wherever it was made, also if it belongs to another computer
-    offered = own + [r for r in known.values() if r.made and r not in own] if own else list(known.values())
+    offered = own + [r for r in known.values() if r.made and r not in own] if own else [r for r in known.values() if not r.is_part]
     last = last_choice(folder)
+    if last.get("rig") in known:
+        last["rig"] = known[last["rig"]].setup
     ids = [r.id for r in offered]
     rig = last.get("rig") if last.get("rig") in ids else next((r.id for r in offered if r.available), "")
     simulate = bool(last.get("simulate", True)) if rig not in [r.id for r in own] else False
@@ -125,7 +159,7 @@ def preselect(known: dict, folder: Path | None = None, computer: str | None = No
 def why_not(rig: Rig) -> str:
     """Why this setup cannot be started, or an empty text."""
     return "" if rig.available else (f"{rig.id} needs the {ENGINE_NAMES[rig.engine]} engine, which is not written yet. "
-                                     f"What is missing is in rigs/{rig.id}/TODO.md.")
+                                     f"What is missing is in {rig.folder}/TODO.md.")
 
 
 def unit_problems(cfgs: dict) -> list[str]:
@@ -163,3 +197,14 @@ def load_class(engine: str, window: bool = False):
     import importlib
     module, name = ENGINES[engine][int(window)].split(":")
     return getattr(importlib.import_module(module), name)
+
+
+def carry_old_settings() -> None:
+    """At the start: what is saved on this computer under old names of setups (engine/renamed.py)."""
+    from .engine import journal
+    try:
+        found = carry_files(RIG_FOLDER)
+    except (OSError, UnicodeDecodeError) as error:
+        return journal.write("WARN", f"Settings under the old name of a setup could not be carried over: {error}")
+    if found:
+        journal.write("INFO", "Settings of renamed setups carried over: " + ", ".join(found))

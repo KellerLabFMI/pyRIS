@@ -10,7 +10,7 @@ A recording is written under a temporary name (aux_<date>_<time>) and gets its s
 number it keeps that name. Nothing is ever written over.
 
 Script use:
-    eng = AuxRecEngine(load_config("rigs/rig4-aux/rig.yaml")); eng.wait_ready()
+    eng = AuxRecEngine(load_config("rigs/rig4-2p-aux/rig.yaml")); eng.wait_ready()
     eng.listen(); ...; eng.stop(); eng.shutdown()
 """
 

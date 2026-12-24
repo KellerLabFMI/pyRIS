@@ -20,7 +20,7 @@ RATE = 1000.0
 MIRRORS = {"trigger": "Dev2/port0/line7", "galvo_x": "Dev2/ao0", "galvo_y": "Dev2/ao1"}
 
 
-def config(tmp_path=None, rig="rig4-aux"):
+def config(tmp_path=None, rig="rig4-2p-aux"):
     cfg = load_config(str(REPO_ROOT / "rigs" / rig / "rig.yaml"))
     if tmp_path is not None:
         cfg.update(_simulate=True, _path=str(tmp_path / "rig.yaml"))
@@ -47,7 +47,7 @@ def test_what_is_refused(change, lines, word):
 
 
 def test_only_where_a_setup_names_it(tmp_path):
-    for rig, there in (("rig4-aux", True), ("rig4-2p", True), ("rig2-wf-1c", True), ("rig1-wf-optostim", True), ("rig1-wf-2c", False), ("rig2-2p", False)):
+    for rig, there in (("rig4-2p-aux", True), ("rig4-2p", True), ("rig2-wf-1c", True), ("rig1-wf-optostim", True), ("rig1-wf-2c", False), ("rig2-2p", False)):
         assert ("photoconversion" in config(rig=rig)["stim_lines"]) is there, rig
     assert source_nm({}, "photoconversion") == 405
 

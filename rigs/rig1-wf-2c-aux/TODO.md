@@ -1,0 +1,53 @@
+# rig1-wf-2c-aux: to do
+
+The auxiliary recorder of rig1-wf-2c, on the auxiliary computer. It has only run with simulated devices. The LabVIEW program AuxRec stays in use until
+this list is done.
+
+**Inputs** (from the `.ach` file of a recording that AuxRec made on this computer in autumn 2026, 10 kHz per channel;
+ai16 and ai19 as told on 24 December 2026)
+
+| Input of Dev1 | Signal | After the rewiring of [rig1-wf-2c](../rig1-wf-2c/TODO.md) |
+|---|---|---|
+| ai0 | Shutter | pyRIS start trigger out (line0 of the imaging board), as well as to PFI0 for the stimulation |
+| ai1 | CamExp | the same: exposure output of a camera |
+| ai2, ai3, ai4 | PerturbationLFM, VisualFlow, Running | the same: ao0, ao1, ao2 of this board (VR controller) |
+| ai5 | AirPuff | the same |
+| ai6 | StimulusID | the same |
+| ai7 | ScreenPhotodiode | the same |
+| ai8 | 470_LED | copy of line2 of the imaging board |
+| ai9 | 565_LED | copy of line1 of the imaging board, no longer of the 561 nm laser |
+| ai13 | Sync_LED | the same |
+| ai16 | rTMS_stim | the same |
+| ai19 | hallEffect_sensor | the same |
+
+**To find out**
+
+- [ ] **ECT_stim: on which input is it?** It is named in GK_RIG01_2CX.ini, but was not recorded in that file. Then enter it on the page *Channels* or in `rig.yaml`
+- [ ] Is it wired like this today? Compare the cables with the table
+- [ ] Windows name of the PC: `rig.computers` in the lab's private settings. The page *Auxiliary recorder* is then open on this computer only, and
+      the page *Imaging* only on the one of rig1-wf-2c
+- [ ] Model of the board Dev1
+- [ ] `terminal: RSE` for all inputs? The file does not say it. ai8, ai9 and ai13 have signals of their own, so ai0, ai1 and ai5 cannot be differential.
+      hallEffect_sensor (ai19): with RSE its second wire must not be on ai27, but on the ground of the board
+- [ ] StimulusID: the key begins with 0 V for the direction 0, which cannot be told from no grating. Which volts does the present program send?
+- [ ] `current_stack_id_file` in the lab's private settings: the file that rig1-wf-2c writes, in a folder that both computers reach
+
+**Lines that GK_RIG01_2CX.ini names twice, or that clash with the plan of rig1-wf-2c**
+
+- [ ] `port0/line2` (LED 470) and `port0/line4` (`wid.HR_LED_out`) of **this** computer are outputs for LEDs in the settings file, and line6 an input for the
+      camera exposure. pyRIS switches LED 470 from the imaging computer: only one of the two may be plugged into the LED driver
+- [ ] `port0/line2` is the air puff as well as LED 470; `port0/line15` the liquid reward as well as the gate of the mismatch; `ao3` the noise as well as the
+      playback of running. Which is plugged in?
+- [ ] `port0/line1` sends a start signal of its own (`loSt.trigger_line`). With pyRIS only the imaging computer sends it: unplug it here
+
+**To check with the real board**
+
+- [ ] The board samples for some hours without an error, also while the window is moved and used
+- [ ] The same shutter signal recorded by AuxRec and by pyRIS: same channels, same values in volts
+- [ ] The stack ID is that of the leader, for several recordings in a row, and for one with several files
+
+**Stimulation (Stim page)**
+
+- [ ] ECT: `Dev1/port0/line7`. Confirm the line, and that high fires the shock. More about ECT, TMS and the other modules is in the
+      [list of rig1-wf-2c](../rig1-wf-2c/TODO.md)
+- [ ] Does the start trigger arrive on `/Dev1/PFI0` (`pulse_out.start_in`)?

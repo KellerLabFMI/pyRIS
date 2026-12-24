@@ -5,9 +5,10 @@ electrophysiology on that one or on the auxiliary computer. The rig file of the 
 of each one is:
 
     ephys: {rig4-ephys: aux}
-    auxrec: {rig4-aux: aux}
-    vr: {rig4-vr: aux, rig4-vrcontrol: aux}
+    auxrec: {rig4-2p-aux: aux}
+    vr: {rig4-2p-aux: aux}
 
+A setup named there stands for its parts too (rigs.py): the VR controller and the virtual reality of rig4-2p-aux.
 The setup of an auxiliary recorder needs no such line about the images: it is found from the other side, in the rig files. If the private settings name the computers
 of a setup (`rig.computers`), these count and not the word imaging or aux. The window locks the page of a stream whose device is not here, and shows
 the reason (page_list.py)."""
@@ -18,6 +19,7 @@ import socket
 from dataclasses import dataclass
 
 from .. import drivers, rigs
+from . import renamed
 from .config import load_config, rig_name
 from .stim.control import PLACES
 
@@ -50,15 +52,27 @@ def this_computer() -> str:
 
 
 def places(cfg: dict, stream: str) -> dict:
-    """name of the setup -> imaging | aux. ValueError if the settings are wrong."""
-    out = {}
+    """name of the setup -> imaging | aux, for each setup and part that records this. ValueError if the settings are wrong."""
+    out, known = {}, rigs.rigs()
     for name, place in (cfg.get(stream) or {}).items():
         if place is None:  # taken out again
             continue
         if place not in PLACES:
             raise ValueError(f"{stream}.{name}: {place!r} is not one of {', '.join(PLACES)}.")
-        out[name] = place
+        out.update({n: place for n in members(stream, name, known)})
     return out
+
+
+def members(stream: str, name: str, known: dict) -> list[str]:
+    """What a setup named in the settings stands for: itself and its parts, those that record this. The name as it is if there is none."""
+    name = name if name in known else renamed.new_name(name)
+    return [r.id for r in known.values() if name in (r.id, r.setup) and r.engine in STREAMS[stream].engines] or [name]
+
+
+def choices(stream: str) -> dict:
+    """name -> Rig of the setups that can be named in the settings: without the parts, they go with their setup."""
+    known = rigs.rigs()
+    return {name: known[name] for name in dict.fromkeys(r.setup for r in known.values() if r.engine in STREAMS[stream].engines)}
 
 
 def setups(stream: str) -> dict:
@@ -101,7 +115,7 @@ def elsewhere(rig, place: str, here: str) -> str:
         there = f"the computer {' or '.join(n.upper() for n in rig.computers)}"
     else:
         there = _computer(place, rig.computers)
-    return f"Expects {device} of {rig.id}, on {there}. You are on {_computer(here, (this_computer(),))}."
+    return f"Expects {device} of {rig.setup}, on {there}. You are on {_computer(here, (this_computer(),))}."
 
 
 def lock_reasons(cfg: dict, here: str) -> dict:

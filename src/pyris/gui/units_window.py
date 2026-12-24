@@ -636,7 +636,7 @@ def start(app, rig, simulate: bool, steps, user: str | None = None) -> int:
         problems = unit_problems({n: load_config(p) for n, p in rig.units.items()})
         if problems:
             QtWidgets.QMessageBox.critical(None, f"pyRIS {rig.id}", "\n".join(problems)
-                                           + f"\nEnter it in rigs/{rig.id}/<setup>/rig.yaml.")
+                                           + f"\nEnter it in {rig.folder}/<setup>/rig.yaml.")
             return 1
     steps("modules of the setups loaded")
     win = window_class(rig.engine)(rig, simulate, user)

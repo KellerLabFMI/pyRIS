@@ -8,7 +8,7 @@ board, sensor or projector yet.
 It records the signals that belong to a recording but are not images: running, visual flow, perturbations and so on. It takes the place of
 the LabVIEW program AuxRec.
 
-    uv run pyris --rig rig4-aux --simulate
+    uv run pyris --rig rig4-2p-aux --simulate
 
 It is a page beside *Imaging* and *Electrophysiology*, and can be opened only on the computer that has its board: see
 [Pages and computers](setups-and-devices.md#pages-and-computers).
@@ -49,11 +49,11 @@ run on the same computer or on another one.
 The virtual reality and the VR controller, which are described below, are also a page of the auxiliary recorder and of the imaging programs, directly below
 *Stimulation*. It can be opened on the computer that has the projector or displays, or the board of the controller.
 
-- **Screen of the mouse** is the list at the top: *Dome: projector and mirror* (rig4-vr) or *Two flat displays in a V*, setups A to D (rig1-wf-1c-4x-vr). A change
+- **Screen of the mouse** is the list at the top: *Dome: projector and mirror* (rig4-2p-aux) or *Two flat displays in a V*, setups A to D (rig1-wf-1c-4x-aux). A change
   asks first if a stimulus is on the screen.
 - **Display for the mouse** has the stimuli, what the mouse sees, the choice of the projector, and the buttons to rotate and flip.
 - **Ball and signals** is the VR controller that goes with this screen.
-- **Which setups belong to a setup** is in its `rig.yaml`, or chosen in *Settings, Computers*: `vr: {rig4-vr: aux, rig4-vrcontrol: aux}`. With real devices only these
+- **Which setups belong to a setup** is in its `rig.yaml`, or chosen in *Settings, Computers*: `vr: {rig4-2p-aux: aux}`, which stands for the VR controller and the screen of that computer. With real devices only these
   open, and only when they are checked (`ready: true`). With simulated devices every screen can be tried.
 - **Recordings come first:** each picture is drawn in a process of its own. Nothing is opened or changed on this page while something is recorded; it follows when
   the recording has ended. A stimulus can be started and stopped at any time.
@@ -66,7 +66,7 @@ Do not start the same virtual reality as a program of its own at the same time.
 It reads the sensor at the ball and gives running, visual flow and perturbations as voltages to the computer of the virtual reality and to
 the auxiliary recorder. It takes the place of the LabVIEW program VR_controller, and runs on the computer of the auxiliary recorder.
 
-    uv run pyris --rig rig4-vrcontrol --simulate
+    uv run pyris --rig "rig4-2p-aux vrcontrol" --simulate
 
 ![VR controller](screenshots/vrcontrol.png)
 
@@ -80,7 +80,7 @@ the auxiliary recorder. It takes the place of the LabVIEW program VR_controller,
 
 rig1-wf-1c-4x has four setups, each with a mouse, a ball and a virtual reality of its own. Their controllers open in one window:
 
-    uv run pyris --rig rig1-wf-1c-4x-vrcontrol --simulate
+    uv run pyris --rig rig1-wf-1c-4x-aux --simulate
 
 - **All setups** shows the state and the signals of each. *Feedback*, *Arm playback* and *Stop* work for the ticked ones.
 - **Each setup has its own page,** the usual window with its own settings, profile and calibration of the ball.
@@ -119,7 +119,7 @@ speed the sensor is right at least: a report of the mouse holds no more than 127
 It draws the picture for the projector, which a spherical mirror throws onto the toroidal screen. It takes the place of the Panda3D programs
 `infinite_tunnel.py`, `movgrating_VR.py` and `localGratings_VR.py`.
 
-    uv run pyris --rig rig4-vr --simulate
+    uv run pyris --rig "rig4-2p-aux vr" --simulate
 
 ![Virtual reality](screenshots/vr.png)
 
@@ -141,7 +141,7 @@ It draws the picture for the projector, which a spherical mirror throws onto the
 rig1-wf-1c-4x has two flat displays in front of each mouse, which meet in a V. The four virtual realities open in one window, each drawn in a process of
 its own:
 
-    uv run pyris --rig rig1-wf-1c-4x-vr --simulate
+    uv run pyris --rig "rig1-wf-1c-4x-aux vr" --simulate
 
 The displays are like two windows to the tunnel or the gratings: each pixel shows what the mouse would see in its direction. For that pyRIS has to know where
 the displays are, so measure at each setup, and enter on the page Stimulus:

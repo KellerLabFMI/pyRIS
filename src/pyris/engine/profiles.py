@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from . import journal, users
+from . import journal, renamed, users
 from .config import DEFAULT_CONFIG_PATH, REPO_ROOT, _merge, apply_lab, complete, defaults, load_config, read_rig
 from .users import check_name  # noqa: F401  of one part of the name
 
@@ -238,11 +238,31 @@ def remember(name: str, cfg_path=None) -> None:
 
 # ------------------------------------------------------------------ profiles from before there were users
 _looked: set[Path] = set()  # old folders, once in every run of the program
+_rounds = -1  # comparisons with the NAS, when profiles under old names of setups were looked for: it may bring more
 
 
 def _use(rest: str) -> bool:
     """What follows the name of a user is a use and not a surname."""
     return rest[:1].isdigit() or rest[:1].islower()
+
+
+def _new_names() -> None:
+    """Profiles of setups that have another name now (renamed.py). The old ones stay as they are."""
+    global _rounds
+    if _rounds == users.rounds():
+        return
+    _rounds, root = users.rounds(), users.LOCAL
+    try:
+        found = renamed.carry_profiles(root, users.names(root))
+    except (OSError, UnicodeDecodeError) as error:
+        journal.write("WARN", f"The profiles of a renamed setup could not be carried over: {error}")
+        return
+    data = users.last(root)
+    if renamed.carry_choices(data):
+        users.remember(root, data)
+    if found:
+        users.changed()
+        journal.write("INFO", "Profiles of renamed setups carried over: " + ", ".join(found))
 
 
 def carry_over(cfg_path=None) -> None:
@@ -252,6 +272,7 @@ def carry_over(cfg_path=None) -> None:
     own = Path(cfg_path or DEFAULT_CONFIG_PATH)
     paths = [own]
     if users.folder(own) == users.LOCAL:
+        _new_names()
         paths = [*(REPO_ROOT / "rigs").glob("*/rig.yaml"), *(REPO_ROOT / "rigs").glob("*/*/rig.yaml")]
     paths = [p for p in paths if (old := p.with_name("profiles")) not in _looked and old.is_dir()]
     if not paths:

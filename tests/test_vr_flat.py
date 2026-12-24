@@ -19,7 +19,7 @@ from pyris.engine.vr.settings import VR, check, flat_of
 from pyris.engine.vr.stimuli import Position, Sequence, screen_picture, stripes_picture, tunnel_picture
 from test_vr import Task, ni, painter, sequence, until  # noqa: F401
 
-RIG = "rig1-wf-1c-4x-vr"
+RIG = "rig1-wf-1c-4x-aux vr"
 PLACE = {"width_cm": 50.0, "height_cm": 30.0, "angle_deg": 90.0, "distance_cm": 25.0, "eye_height_cm": 12.0, "gap_cm": 2.0}
 SIZE = (1600, 480)
 

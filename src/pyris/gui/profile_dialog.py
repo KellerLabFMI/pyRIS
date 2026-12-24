@@ -13,6 +13,7 @@ from .. import rigs as rigs_mod
 from ..engine import optics as om
 from ..engine import profiles, users
 from ..engine.config import load_config
+from ..engine.renamed import new_name
 from labstyle import SIZE, icon, set_kind
 
 from . import theme
@@ -225,7 +226,7 @@ class ProfileDialog(QtWidgets.QDialog):
                 text += " There are no users yet: New user makes one."
             self.user_info.set("idle", text)
             return
-        here = sorted({p.parent.name for p in (self.root / name).glob("*/*.yaml")}, key=str.lower)
+        here = sorted({new_name(p.parent.name) for p in (self.root / name).glob("*/*.yaml")}, key=str.lower)
         self.user_info.set("idle", f"Theme {theme.THEMES[theme.known(users.theme(name, self.root))]['title']}. "
                            + (f"Profiles on {', '.join(here)}." if here else "No profile on any setup yet."))
 
@@ -349,12 +350,12 @@ class ProfileDialog(QtWidgets.QDialog):
         self.on_rig(rig)
         self.change_rig_btn.setEnabled(rig.made)
         self.change_rig_btn.setToolTip("Devices, lines and ports of this setup" if rig.made else
-                                       f"This setup was written by hand: change rigs/{rig.id}/rig.yaml")
+                                       f"This setup was written by hand: change {rig.folder}/rig.yaml")
         if not rig.ready:
             self.sim_box.setChecked(True)
         self.sim_box.setEnabled(rig.ready)
         self.sim_box.setToolTip("" if rig.ready else "The wiring of this setup is not entered and checked yet: "
-                                                     + ("Change setup" if rig.made else f"rigs/{rig.id}/TODO.md"))
+                                                     + ("Change setup" if rig.made else f"{rig.folder}/TODO.md"))
         self.simulate = self.sim_box.isChecked()
         self.cfg_path = rig.path
         self.private.setVisible(bool(rig.missing))

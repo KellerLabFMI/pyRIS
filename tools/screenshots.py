@@ -881,11 +881,11 @@ def twophoton_scan_head(shots: Path) -> None:
 
 
 def auxrec(shots: Path) -> None:
-    """rig4-aux: the auxiliary recorder during its third recording."""
+    """rig4-2p-aux: the auxiliary recorder during its third recording."""
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import AuxRecWindow
-    cfg = load_config(ROOT / "rigs" / "rig4-aux" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml")
     # not "aux": Windows reserves that name
     cfg.update(_simulate=True, save_folder=str(WORK / "auxrec"), test_stack_id_folder=str(WORK / "aux_ids"))
     cfg["simulation"].update(first_s=2, high_s=5, period_s=8)
@@ -1110,7 +1110,7 @@ def stim(shots: Path) -> None:
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.engine.config import load_config
     from pyris.gui.auxrec.window import PAGES, AuxRecWindow
-    cfg = load_config(ROOT / "rigs" / "rig4-aux" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "rig.yaml")
     cfg.update(_simulate=True, _path=str(WORK / "stim.yaml"), save_folder=str(WORK / "stim"), test_stack_id_folder=str(WORK / "stim_ids"))
     cfg["simulation"].update(first_s=60)
     w = AuxRecWindow(AuxRecEngine(cfg))
@@ -1180,11 +1180,11 @@ def stim(shots: Path) -> None:
 
 
 def vr(shots: Path) -> None:
-    """rig4-vr: gratings all around."""
+    """rig4-2p-aux vr: gratings all around."""
     from pyris.engine.config import load_config
     from pyris.engine.vr.engine import VREngine
     from pyris.gui.vr.window import VRWindow
-    cfg = load_config(ROOT / "rigs" / "rig4-vr" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "vr" / "rig.yaml")
     cfg.update(_simulate=True, stimulus="gratings")
     cfg["gratings"].update(gap_s=[0.2, 0.2], stimulus_s=[60.0, 60.0])
     w = VRWindow(VREngine(cfg))
@@ -1204,11 +1204,11 @@ def vr(shots: Path) -> None:
 
 
 def vrcontrol(shots: Path) -> None:
-    """rig4-vrcontrol: feedback with perturbations."""
+    """rig4-2p-aux vrcontrol: feedback with perturbations."""
     from pyris.engine.config import load_config
     from pyris.engine.vrcontrol.engine import VRControlEngine
     from pyris.gui.vrcontrol.window import VRControlWindow
-    cfg = load_config(ROOT / "rigs" / "rig4-vrcontrol" / "rig.yaml")
+    cfg = load_config(ROOT / "rigs" / "rig4-2p-aux" / "vrcontrol" / "rig.yaml")
     cfg.update(_simulate=True, vr_controller_file=str(WORK / "vr_controller.json"))
     cfg["perturbation"].update(on=True, mean_interval_s=2.0, range_s=0.0)
     w = VRControlWindow(VRControlEngine(cfg))

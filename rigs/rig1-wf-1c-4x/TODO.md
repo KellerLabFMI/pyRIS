@@ -19,7 +19,7 @@ until March 2026 its name was GK_RIG02_WID.ini). Boards and LED lines are entere
 
 To do:
 
-- [ ] **VR controllers of the four setups:** [rig1-wf-1c-4x-vrcontrol](../rig1-wf-1c-4x-vrcontrol/TODO.md), one window with four independent controllers.
+- [ ] **VR controllers of the four setups:** [rig1-wf-1c-4x-aux](../rig1-wf-1c-4x-aux/TODO.md), one window with four independent controllers.
       Until its list is done LabVIEW does it
 - [ ] **The camera runs without a trigger input** (told on 24 December 2026), so it runs at its own rate (`board.frames_started_by: camera`). The
       LED stays on during a recording, so nothing has to come back from the camera. Then only the computer's clock says when a frame was made. If
@@ -61,4 +61,4 @@ enough, started by the start trigger of the recording; then the times are exact 
 - [ ] On the imaging board these modules are not possible yet, because the camera runs at its own rate (issue #52). Until then: auxiliary computer
 - [ ] The four setups start one by one or together: an auxiliary computer that stimulates needs the start trigger of the setup with that animal
       (line0 of Dev1, Dev3, Dev5 or Dev7) on a PFI input of its board, or one board for each
-- [ ] The auxiliary computer has no setup in pyRIS yet (like `rig4-aux`): it is needed before its Stim page can be used
+- [ ] The auxiliary computer has no auxiliary recorder in pyRIS yet (like that of `rig4-2p-aux`): it is needed before its Stim page can be used

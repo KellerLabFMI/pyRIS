@@ -20,7 +20,7 @@ from pyris.engine.vrcontrol.process import CRASHED, VRControlProcess
 from pyris.engine.vrcontrol.settings import VRCONTROL
 from test_vrcontrol import recording, until
 
-RIG = "rig1-wf-1c-4x-vrcontrol"
+RIG = "rig1-wf-1c-4x-aux"
 
 
 @pytest.fixture

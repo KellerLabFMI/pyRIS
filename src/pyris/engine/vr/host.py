@@ -1,9 +1,9 @@
 """The virtual reality as a page of an imaging program or of the auxiliary recorder (its page VR controller). No Qt in here.
 
-There are two kinds of screens for the mouse, each with a setup of its own in rigs/ (engine: vr): the dome with projector and mirror, and two flat displays
+There are two kinds of screens for the mouse, each with a setup or a part of one in rigs/ (engine: vr): the dome with projector and mirror, and two flat displays
 in a V. The section `vr` of a setup says which of them belongs to it, and which VR controller (engine: vrcontrol), and on which computer each is:
 
-    vr: {rig4-vr: aux, rig4-vrcontrol: aux}
+    vr: {rig4-2p-aux: aux}
 
 With real devices the page opens only those. With simulated devices any of them can be tried."""
 
@@ -51,9 +51,10 @@ def controller_of(cfg: dict, here: str, screen: str) -> str:
     if own := _here(cfg, here, "vrcontrol"):
         if not cfg.get("_simulate") or screen in _here(cfg, here, "vr") or not _here(cfg, here, "vr"):
             return own[0]
-    known = _setups("vrcontrol")
-    for rig in streams.rigs.rigs().values():
-        names = [n for n, place in rig.vr if place]
+    every = streams.rigs.rigs()
+    known = {n: r for n, r in every.items() if r.engine == "vrcontrol"}
+    for rig in every.values():
+        names = [n for name, place in rig.vr if place for n in streams.members("vr", name, every)]
         if screen in names and (found := [n for n in names if n in known]):
             return found[0]
     return own[0] if own else ""

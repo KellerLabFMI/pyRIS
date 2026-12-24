@@ -6,21 +6,21 @@ one of the repository is for rig 2, and is where the signals of this file come f
 **To find out**
 
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
-- [ ] The board: `patch.device`. It needs at least 7 analog inputs, 1 analog output, 1 counter and 1 digital line. rig4-aux samples on Dev2 of the
-      auxiliary computer and rig4-vrcontrol uses its outputs ao0 to ao2; a board samples its inputs for one program only, so this needs another board
+- [ ] The board: `patch.device`. It needs at least 7 analog inputs, 1 analog output, 1 counter and 1 digital line. rig4-2p-aux samples on Dev2 of the
+      auxiliary computer and the VR controller of rig4-2p-aux uses its outputs ao0 to ao2; a board samples its inputs for one program only, so this needs another board
 - [ ] The amplifier: is it the MultiClamp 700B? Then its program MultiClamp Commander has to run on the same computer, and pyRIS gets mode, gains and
       sensitivities from it. Which channel (`amplifier.channel`), and which outputs go to which inputs (`amplifier.primary`, `amplifier.secondary`)?
       Any other one: `hardware.amplifier: none`, and enter the units per volt of its outputs (`per_volt` of Vm and Im), the gain that is used, and the
       sensitivity of its command input (`command.pa_per_v`, `command.mv_per_v`). Until these are entered, no board is opened
 - [ ] Limits of the command (`command.limit_pa`, `command.limit_mv`): the presets 1000 pA and 150 mV are a guess
-- [ ] The wiring: ai0 to ai6 are a proposal. Running, VisualFlow and Perturbation are copies of the outputs of rig4-vrcontrol
+- [ ] The wiring: ai0 to ai6 are a proposal. Running, VisualFlow and Perturbation are copies of the outputs of the VR controller of rig4-2p-aux
 - [ ] Which signal starts a recording: "pyRIS start trigger out" of rig4-2p (`started_by: trigger`), or this program starts the others
       (`started_by: here`, `patch.start_line`)
 - [ ] Lining up with the images of rig4-2p: how long before the first saved image does the start signal rise? Record both with the auxiliary recorder. Then
       enter the two folders of this program there (Settings, General, *Folders with the ePhys recordings*)
-- [ ] Running and VisualFlow of rig4-vrcontrol are positions, not speeds: a rule that waits for the mouse to run needs the speed, which is not made yet
+- [ ] Running and VisualFlow of the VR controller of rig4-2p-aux are positions, not speeds: a rule that waits for the mouse to run needs the speed, which is not made yet
 - [ ] Light: which laser or LED, and its input for pulses (`pulse_outputs`)
-- [ ] `current_stack_id_file` in the lab's private settings: the same path as for rig4-2p and rig4-aux
+- [ ] `current_stack_id_file` in the lab's private settings: the same path as for rig4-2p and rig4-2p-aux
 
 - [ ] The old patch clamp program of rig 2 had: command at Dev2/ao0, amplifier at Dev1/ai0 to ai2, start of the auxiliary recorder at Dev1/port0/line5 to
       line7, opto trigger at line8, air puff or mismatch trigger at line3 and line4 (LabVIEW settings of rig 2). Only a hint for the wiring here
@@ -34,7 +34,7 @@ one of the repository is for rig 2, and is where the signals of this file come f
 **Stimulation (Stim page)**
 
 - [ ] Patch clamp is the only module here. Its output is `command.output`, above. ECT, TMS, DBS and transcranial are controlled on the auxiliary computer
-      (rig4-aux), opto on the imaging computer (rig4-2p); light for the closed loop comes from `pulse_outputs`
+      (rig4-2p-aux), opto on the imaging computer (rig4-2p); light for the closed loop comes from `pulse_outputs`
 - [ ] A protocol against an oscilloscope, before it goes to the amplifier: size, times, 0 V before and after
 
 <a id="micromanipulator"></a>**Micromanipulator**

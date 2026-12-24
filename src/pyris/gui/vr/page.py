@@ -98,8 +98,9 @@ class VRPage(QtWidgets.QWidget):
         self.screen = QtWidgets.QComboBox()
         self.screen.setAccessibleName("Screen of the mouse")
         self.screen.setToolTip("What the mouse looks at. A change ends what is shown now and opens the other setup.")
+        rigs = streams.setups("vr")
         for name, words in self.known.items():
-            self.screen.addItem(f"{words} ({name})", name)
+            self.screen.addItem(f"{words} ({rigs[name].setup})", name)
         self.screen.setCurrentIndex(max(0, self.screen.findData(host.usual_screen(cfg, here))))
         self.screen.activated.connect(self._changed)
         row.addWidget(theme.label("Screen of the mouse"))

@@ -5,18 +5,14 @@ data/
 __pycache__/
 *.pyc
 rigs/this_computer.yaml
-rigs/*/galvo_calibration.yaml
+# also of the units and parts of a setup (rigs/<setup>/A, rigs/<setup>/vr/A)
+rigs/**/galvo_calibration.yaml
 rigs/*/opto_calibration*
-rigs/*/session.yaml
-rigs/*/settings.yaml
-rigs/*/profiles/
+rigs/**/session.yaml
+rigs/**/settings.yaml
+rigs/**/profiles/
 rigs/*/stage*.yaml
-# of the units of a setup (rigs/<setup>/A)
-rigs/*/*/galvo_calibration.yaml
-rigs/*/*/session.yaml
-rigs/*/*/settings.yaml
-rigs/*/*/profiles/
 config/spectra/fpbase_*
-rigs/*/ball_calibration*.yaml
+rigs/**/ball_calibration*.yaml
 # users with their profiles, copied to the NAS
 /users/

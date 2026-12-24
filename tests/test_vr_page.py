@@ -11,7 +11,7 @@ from pyris.engine import streams
 from pyris.engine.config import load_config
 from pyris.engine.vr import host
 
-DOME, FLAT = "rig4-vr", "rig1-wf-1c-4x-vr"
+DOME, FLAT = "rig4-2p-aux vr", "rig1-wf-1c-4x-aux vr"
 
 
 def settings(rig, **more):
@@ -24,19 +24,19 @@ def test_the_list_has_the_dome_and_the_flat_displays():
 
 
 def test_the_screen_and_the_controller_of_the_setup_come_first():
-    aux, flat = settings("rig4-aux", _simulate=True), settings("rig1-wf-1c-4x", _simulate=True)
-    assert host.usual_screen(aux, "aux") == DOME and host.controller_of(aux, "aux", DOME) == "rig4-vrcontrol"
-    assert host.usual_screen(flat, "imaging") == FLAT and host.controller_of(flat, "imaging", FLAT) == "rig1-wf-1c-4x-vrcontrol"
-    assert host.controller_of(aux, "aux", FLAT) == "rig1-wf-1c-4x-vrcontrol"  # tried with simulated devices
+    aux, flat = settings("rig4-2p-aux", _simulate=True), settings("rig1-wf-1c-4x", _simulate=True)
+    assert host.usual_screen(aux, "aux") == DOME and host.controller_of(aux, "aux", DOME) == "rig4-2p-aux vrcontrol"
+    assert host.usual_screen(flat, "imaging") == FLAT and host.controller_of(flat, "imaging", FLAT) == "rig1-wf-1c-4x-aux"
+    assert host.controller_of(aux, "aux", FLAT) == "rig1-wf-1c-4x-aux"  # tried with simulated devices
     aux["display"]["vr_screen"] = FLAT
     assert host.usual_screen(aux, "aux") == FLAT
     real = {**aux, "_simulate": False}
     assert host.usual_screen(real, "aux") == DOME  # what was tried is not opened with real devices
-    assert host.controller_of(real, "aux", FLAT) == "rig4-vrcontrol"
+    assert host.controller_of(real, "aux", FLAT) == "rig4-2p-aux vrcontrol"
 
 
 def test_real_devices_only_of_this_setup_and_only_if_checked():
-    cfg = settings("rig4-aux", _simulate=False)
+    cfg = settings("rig4-2p-aux", _simulate=False)
     assert "does not belong to this setup" in host.refused(cfg, "aux", FLAT)
     assert host.refused(cfg, "aux", DOME)  # not ready
     assert host.refused({**cfg, "_simulate": True}, "aux", FLAT) == ""
@@ -46,14 +46,14 @@ def test_real_devices_only_of_this_setup_and_only_if_checked():
 def test_the_page_is_locked_where_the_devices_are_not():
     def why(rig, here):
         return streams.lock_reasons(settings(rig), here)["VR"]
-    assert why("rig4-aux", "aux") == "" and why("rig1-wf-1c-4x", "imaging") == ""
-    assert "rig4-vr, on the auxiliary computer" in why("rig4-2p", "imaging")
+    assert why("rig4-2p-aux", "aux") == "" and why("rig1-wf-1c-4x", "imaging") == ""
+    assert "rig4-2p-aux, on the auxiliary computer" in why("rig4-2p", "imaging")
     assert "No setup for virtual reality belongs" in why("rig8-wf-2c", "imaging")
 
 
 def test_the_rig_files_name_only_setups_that_exist():
     for rig in rigs.rigs().values():
-        assert {name for name, _ in rig.vr} <= set(streams.setups("vr")), rig.id
+        assert {name for name, _ in rig.vr} <= set(streams.choices("vr")), rig.id
 
 
 def test_the_page_is_directly_below_stimulation_everywhere():
@@ -101,7 +101,7 @@ def place(tmp_path, cfg):
 def aux(app, tmp_path):
     from pyris.engine.auxrec.engine import AuxRecEngine
     from pyris.gui.auxrec.window import AuxRecWindow
-    cfg = place(tmp_path, copy.deepcopy(settings("rig4-aux")))
+    cfg = place(tmp_path, copy.deepcopy(settings("rig4-2p-aux")))
     cfg["simulation"]["first_s"] = 1000  # no recording in between
     w = AuxRecWindow(AuxRecEngine(cfg))
     w.show()
@@ -124,7 +124,7 @@ def test_dome_and_flat_displays_are_chosen_from_the_list(app, aux, monkeypatch):
     assert page.screen.currentData() == DOME and page.parts[0].name == DOME and dome in aux.guests
     assert not page.parts[1].name  # the controller is opened with its tab
     page.tabs.setCurrentIndex(1)
-    assert page.parts[1].name == "rig4-vrcontrol"
+    assert page.parts[1].name == "rig4-2p-aux vrcontrol"
     page.tabs.setCurrentIndex(0)
     app.until(dome.rec_btn.isEnabled)
 
