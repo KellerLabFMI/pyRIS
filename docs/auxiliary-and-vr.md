@@ -31,8 +31,6 @@ run on the same computer or on another one.
   - The trigger channel is always saved and keeps its name in the file (`shutter`), because the analysis programs look for it.
   - The table, the trigger and your own names are in the user profile that is open, or in `settings.yaml` of the setup if there is none.
 
-![Channels of the auxiliary recorder](screenshots/auxrec_channels.png)
-
 ## VR controller
 
 It reads the sensor at the ball and gives running, visual flow and perturbations as voltages to the computer of the virtual reality and to
