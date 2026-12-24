@@ -180,6 +180,9 @@ class Core:
         self._count: dict = {}  # recording, module and signal: pulses in its file
         self._fell: int | None = None  # the start trigger is low since this sample
         self._told = 0.0
+        self._order: list[int] | None = None  # of the inputs, if the amplifier has them in another one than the channels
+        self._factor: np.ndarray | None = None  # from the present scale to that of the running recording
+        self._beyond = 0  # samples that did not fit into that scale
 
     # ------------------------------------------------------------------ commands
     def open(self) -> str:
@@ -254,6 +257,8 @@ class Core:
         self.names = [c["name"] for c in cfg["channels"]]
         self.device.start()
         self.rate, self._lost = self.device.rate, 0
+        self._inputs, self._parts = [c["input"] for c in cfg["channels"]], {}
+        self._order = self._factor = self.per_bit = None
         self.gains(cfg["channels"])
         trigger = cfg["trigger"]["channel"]
         self.here = cfg["started_by"] == "here"
@@ -261,7 +266,7 @@ class Core:
         self._ttl = int(m[1]) if (m := TTL.fullmatch(trigger)) else 0
         self._sync = RandomPulses(cfg["sync"]) if not self.cell and cfg["lines"]["sync"] else None
         self._cut = Splitter(0, 0.0, 0, 0, round(FOLLOWS_S * self.rate))
-        self.pos, self._parts, self._wanted, self._starts, self._high = 0, {}, False, None, False
+        self.pos, self._wanted, self._starts, self._high = 0, False, None, False
         self._seal = self._protocol = self._runner = None
         self._pulses, self._planned, self._begun, self._count, self._fell = [], [], [], {}, 0
         if self.ring is not None:
@@ -286,9 +291,56 @@ class Core:
         """The gain of the amplifier was changed. Returns the units for 1 in the file."""
         if self._parts:
             raise RuntimeError("Not during a recording: one file has one gain.")
-        self.cfg["channels"] = self.device.cfg["channels"] = channels
-        self.per_bit = np.array([self.device.per_bit(c) for c in channels])
+        self._scale(channels)
         return self.per_bit.tolist()
+
+    def _scale(self, channels: list) -> None:
+        """Other units for 1 at an input, or a signal that comes to another input. A file keeps its scale and its channels: during a recording the
+        samples are converted; otherwise the scale changes, and what is kept from before is converted."""
+        self.cfg["channels"] = self.device.cfg["channels"] = channels
+        order = [self._inputs.index(c["input"]) for c in channels]
+        self._order = None if order == list(range(len(order))) else order
+        new = np.array([self.device.per_bit(c) for c in channels])
+        old = new if self.per_bit is None else self.per_bit
+        same = np.allclose(new, old, rtol=1e-9, atol=0)
+        if self._parts:
+            self._factor = None if same else new / old
+            return
+        if not same:
+            if self.ring is not None:
+                self._converted(self.ring[0], old / new, self.ring[0])
+            self._beyond = 0
+            self._cut.convert(lambda x: self._converted(x, old / new))
+        self.per_bit, self._factor = new, None
+
+    def _converted(self, samples, factor, into=None):
+        """samples x factor of each channel, as whole numbers. What does not fit any more is the highest or the lowest."""
+        into = samples.copy() if into is None else into
+        for k in np.flatnonzero(np.abs(factor - 1) > 1e-9):
+            v = np.rint(samples[:, k] * factor[k])
+            self._beyond += int((np.abs(v) > 32767).sum())
+            into[:, k] = np.clip(v, -32768, 32767)
+        return into
+
+    def amplifier(self, channels: list, command: dict, words: str) -> tuple | None:
+        """The amplifier tells something else: mode, gains, what 1 V at the input for the command gives, or which signal comes where. Returns (units for
+        1 in the file, the sample from which on it counts), None while not listening."""
+        other = command != self.cfg["command"]
+        self.cfg["command"] = self.device.cfg["command"] = command
+        if not self.listening:
+            self.cfg["channels"] = self.device.cfg["channels"] = channels
+            return None
+        if other:  # a waveform in the units of the old mode must not go on
+            ended = ["seal test"] * (self._seal is not None) + ["protocol"] * (self._protocol is not None or self._starts is not None)
+            self._seal = self._protocol = self._starts = None
+            self.hold()
+            self._build()
+            self._note([(name, "stopped", self.pos, 0.0, "") for name in ended])
+            if ended:
+                self.tell("log", (f"The amplifier was changed, so the {' and the '.join(ended)} ended.", "WARN"))
+        self._scale(channels)
+        self._note([("amplifier", words, self.pos, 0.0, "")])
+        return self.per_bit.tolist(), self.pos
 
     def hold(self) -> None:
         if not self.cell:
@@ -318,7 +370,13 @@ class Core:
             self._cut_pulses(lambda g: g.module == RULES and g.line != COMMAND)
         rules = [r for r in self.cfg["closed_loop"]["rules"] if r["on"]]
         self._rules = {r["name"]: r for r in rules}
-        self._volts = {r["name"]: command_volts(self.cfg, r, self.rate) for r in rules if r["output"] == COMMAND}
+        self._volts = {}
+        for r in rules:
+            if r["output"] == COMMAND:
+                try:
+                    self._volts[r["name"]] = command_volts(self.cfg, r, self.rate)
+                except ValueError as error:  # the amplifier was changed since: the rule fails when its event comes
+                    self._volts[r["name"]] = error
         for r in rules:
             if r["output"] != COMMAND:
                 self.out.arm(r["output"], float(r["delay_ms"]) / 1000, float(r["width_ms"]) / 1000, int(r["pulses"]),
@@ -338,6 +396,8 @@ class Core:
             at, amount = at if self.out is self.device else self.device.now(), {}
         elif self._seal is not None or self._protocol is not None:
             raise RuntimeError("the command output is in use")
+        elif isinstance(self._volts[rule], ValueError):
+            raise RuntimeError(str(self._volts[rule]))
         else:
             at, amount = self.device.play(self._volts[rule]), self._amount(float(r["amplitude"]))
         first, width, period = at + samples(r["delay_ms"], self.rate), samples(r["width_ms"], self.rate), self.rate / float(r["frequency_hz"])
@@ -436,6 +496,10 @@ class Core:
     # ------------------------------------------------------------------ one round
     def step(self) -> None:
         everything = self.device.read()
+        if self._order is not None:
+            everything = everything[:, self._order]
+        if self._factor is not None:
+            everything = self._converted(everything, self._factor)
         block = everything[:, :len(self.names)]
         start, n = self.pos, len(block)
         self.pos += n
@@ -459,6 +523,14 @@ class Core:
         if self._protocol is not None and self.pos >= self._protocol["end"]:
             self._protocol = None
         self._record(everything, level)
+        if self._factor is not None and not self._parts:
+            self._scale(self.cfg["channels"])
+            self.tell("scale", self.per_bit.tolist())
+        if self._beyond:
+            for part in self._parts:
+                if (words := "since the amplifier was changed, some samples are beyond the range of the file") not in part.problems:
+                    part.problems.append(words)
+            self._beyond = 0
         if self.device.lost > self._lost:
             lost, self._lost = self.device.lost - self._lost, self.device.lost
             for part in self._parts:

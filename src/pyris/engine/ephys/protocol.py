@@ -24,7 +24,7 @@ def command_scale(cfg: dict) -> tuple[str, float, float, float]:
     if per_volt is None:
         raise ValueError(f"The sensitivity of the command input is not entered (command.{end}_per_v).")
     if number(per_volt, f"The sensitivity of the command input in {units} per V") == 0:
-        raise ValueError("The sensitivity of the command input cannot be 0.")
+        raise ValueError("The input for the command is off at the amplifier.")
     return units, float(per_volt), number(c[f"limit_{end}"], "The limit of the command", 0), \
         number(c[f"holding_{end}"], "The holding value")
 

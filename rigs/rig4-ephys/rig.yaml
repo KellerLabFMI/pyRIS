@@ -10,6 +10,7 @@ rig:
 
 hardware:
   patch: ni
+  amplifier: multiclamp-700b  # tells mode, gains and the sensitivity of the command itself. none: enter them below
   manipulator: mini-25-sm5
 
 # current_stack_id_file, stack_id_folder: paths in the lab's network, so they are in the lab's private settings, not here.
@@ -23,7 +24,12 @@ manipulator:
   com_port: ""  # not known yet, nor which number each axis has in the control box and which way it counts
   goes_in_with: approach
 
-# null: the amplifier is not known yet
+amplifier:
+  primary: ai0  # its outputs, as they are wired to the board
+  secondary: ai1
+  channel: 1
+
+# null: told by the amplifier
 channels:
   - {name: Vm, input: ai0, units: mV, per_volt: null, gain: 1.0}
   - {name: Im, input: ai1, units: pA, per_volt: null, gain: 1.0}

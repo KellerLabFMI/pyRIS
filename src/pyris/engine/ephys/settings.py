@@ -7,6 +7,7 @@ import math
 import re
 
 from .. import manipulator
+from . import amplifier
 from ..auxrec.settings import LONGEST_S
 
 EPHYS: dict = {
@@ -23,6 +24,7 @@ EPHYS: dict = {
     "current_stack_id_file": "",  # read with started_by: trigger, written with started_by: here
     "rig": {},  # title, engine, computers, ready: see pyris/rigs.py
     "hardware": {"patch": "simulated",  # ni | simulated
+                 "amplifier": "none",  # one that tells its settings: none | simulated | multiclamp-700b. none: they are entered by hand
                  "manipulator": "none"},  # of the pipette or the electrodes: none | simulated | mini-25-sm5
     "file_ending": "patch",  # S1-T350012_patch.dat
     "patch": {
@@ -37,8 +39,10 @@ EPHYS: dict = {
         "readback": "Command",  # and of the one that records the command. Protocols and closed loop are timed by it
         "start_line": "",  # "pyRIS start trigger out", for example port0/line0. Only for started_by: here
     },
+    "amplifier": amplifier.AMPLIFIER,
     # In the order in which they are in the file. per_volt: units for 1 V at the input, divided by gain, which is what is set at
-    # the amplifier. null: not known yet, the board is then not used.
+    # the amplifier. null: not known yet, the board is then not used. An amplifier that tells its settings enters them for the two channels of the
+    # cell itself, as well as mode, pa_per_v and mv_per_v of the command.
     "channels": [
         {"name": "Vm", "input": "ai0", "units": "mV", "per_volt": 100.0, "gain": 1.0},
         {"name": "Im", "input": "ai1", "units": "pA", "per_volt": 1000.0, "gain": 1.0},
@@ -296,12 +300,14 @@ def check(cfg: dict) -> None:
             other = used.setdefault(rule["output"], rule["name"])
             if other != rule["name"]:  # what it does is prepared beforehand
                 raise ValueError(f"The rules {other} and {rule['name']} both use the output {rule['output']}. Only one of them can be on.")
-            if rule["output"] == COMMAND:
+            c = cfg["command"] if cell else {}
+            if rule["output"] == COMMAND and c[f"{MODES[c['mode']][1]}_per_v"] != 0:  # 0: off at the amplifier for now
                 command_volts(cfg, rule, float(p["sample_rate_hz"]))
 
 
 def _check_command(cfg: dict, names: list[str]) -> None:
     c = cfg["command"]
+    amplifier.check(cfg)
     number(cfg["patch"]["buffer_s"], "The memory of the driver in s", 1, 600)
     if c["mode"] not in MODES:
         raise ValueError(f"The mode of the amplifier is {' or '.join(MODES)}, not {c['mode']}.")

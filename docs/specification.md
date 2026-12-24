@@ -1159,6 +1159,14 @@ choices made for that.
   never restored at the start of the program. Everything is checked against the limits before the board sees it, and refused, not cut off.
 - **Numbers in the file:** 32000 for the input range, so that the little more that a board measures still fits. A gain cannot be changed during a
   recording: a file has one `bit_volts` for each channel.
+- **An amplifier that tells its settings** (`amplifier.py`, `drivers/amplifier/`): asked every 50 ms in a thread of the engine. What it tells takes the place of
+  `per_volt`, `gain` and `input` of the two channels of the cell, and of `mode`, `pa_per_v` and `mv_per_v` of the command; the window cannot set them then. The outputs of
+  a MultiClamp change places with the mode, so the core sorts the inputs by signal (`Core._scale`). A file has one `bit_volts`: during a
+  recording the samples are multiplied and rounded instead, which only happens if a gain is changed, not with the mode alone. Samples that do not fit are
+  cut off and reported as a problem of the recording.
+- **MultiClamp 700B:** messages of Windows to and from MultiClamp Commander ("Telegraph Interface" in the maker's documents), read only. The other way, the maker's
+  library AxMultiClampMsg.dll, could also set the amplifier; not used. The hidden window is a real one, because windows only for messages do not get
+  what is sent to all, such as the message that the Commander was started again.
 - **Detectors** (`detectors.py`) give the same events whatever the size of the blocks (tested). Filters look only at the past. *Phase*: the signal is
   multiplied by the middle frequency of the band and smoothed twice; the delay of the smoothing follows from the measured frequency and is taken
   out. Off by less than 8 degrees for 6.5 to 10 Hz in a band from 5 to 11 Hz (tested without noise). *Spikes*: noise from the median, on

@@ -6,6 +6,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..device import Driver
+from . import amplifier
 from .settings import input_of
 
 SIMULATED_SCALE = {"mV": 100.0, "pA": 1000.0}  # units per V at the inputs
@@ -186,9 +187,11 @@ def pulse_output(cfg: dict, name: str) -> dict:
 
 def missing(cfg: dict) -> list[str]:
     """What has to be entered before a real board may be used. Never guessed."""
-    out = [] if str(cfg["patch"]["device"]).strip() else ["the name of the board"]
-    out += [f"units per volt of the channel {c['name']}" for c in cfg["channels"] if c.get("per_volt") is None]
-    out += [f"units per volt of the command ({k})" for k in ("pa_per_v", "mv_per_v") if cfg["command"][k] is None]
+    p, tells = cfg["patch"], amplifier.has_one(cfg)
+    out = [] if str(p["device"]).strip() else ["the name of the board"]
+    out += [f"units per volt of the channel {c['name']}" for c in cfg["channels"]
+            if c.get("per_volt") is None and not (tells and c["name"] in (p["vm"], p["im"]))]
+    out += [f"units per volt of the command ({k})" for k in ("pa_per_v", "mv_per_v") if cfg["command"][k] is None and not tells]
     if not cfg["command"]["output"]:
         out.append("the output for the command")
     return out

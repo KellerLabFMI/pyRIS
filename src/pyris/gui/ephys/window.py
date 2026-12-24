@@ -38,6 +38,8 @@ from .views import CellAnswers, ElectrodeAnswers, Signals
 
 PAGES = {"ePhys": "time-series", "Stim": "lightning", "Channels": "channels", "Log": "log", "Settings": "gear"}  # name: icon
 
+BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
+
 
 def sections(cfg: dict) -> list[tuple]:
     return [
@@ -72,10 +74,16 @@ def _patch_sections() -> list[tuple]:
               tip="The closed loop answers later by up to this time. Shorter blocks need more of the computer"),
             F(("patch", "buffer_s"), "Memory of the driver", "float", lo=1, hi=600, decimals=0, suffix=" s"),
             F(("patch", "start_line"), START_OUT, tip="For example port0/line0. High while a recording runs that was started here. Empty: none")]),
-        ("Amplifier", ("command",), RESTART, [
+        ("Amplifier", ("hardware", "amplifier", "command"), RESTART, [
+            F(("hardware", "amplifier"), "Tells its mode and gains", "choice", [(k, "No, they are entered by hand") if k == "none" else (k, words)
+                                                                            for k, words in choices("amplifier")]),
+            F(("amplifier", "primary"), "Input for its primary output", tip="Only if it tells its settings. It is the input of Vm or of Im"),
+            F(("amplifier", "secondary"), "Input for its secondary output", tip="Only if it tells its settings. It is the other one of Vm and Im"),
+            F(("amplifier", "channel"), "Channel of the amplifier", "choice", [(k, str(k)) for k in (1, 2)]),
+            F(("amplifier", "serial"), "Serial number", tip="Only if several amplifiers are connected to this computer"),
             F(("command", "output"), "Output for the command"),
-            F(("command", "pa_per_v"), "Command in current clamp, pA for 1 V", "number", tip="From the manual of the amplifier"),
-            F(("command", "mv_per_v"), "Command in voltage clamp, mV for 1 V", "number", tip="From the manual of the amplifier"),
+            F(("command", "pa_per_v"), "Command in current clamp, pA for 1 V", "number", tip=BY_HAND),
+            F(("command", "mv_per_v"), "Command in voltage clamp, mV for 1 V", "number", tip=BY_HAND),
             F(("command", "limit_pa"), "Highest current (plus and minus)", "float", lo=0, hi=1e5, decimals=0, suffix=" pA", tip="More is refused"),
             F(("command", "limit_mv"), "Highest potential (plus and minus)", "float", lo=0, hi=1000, decimals=0, suffix=" mV", tip="More is refused")]),
     ]
@@ -341,7 +349,7 @@ class EphysWindow(BaseWindow):
     def _tick(self):
         e, now = self.engine, time.monotonic()
         state = e.state
-        if self._auto and not e.starting:
+        if self._auto and not e.starting and not (e.amplifier and e.amplifier.told is None and not e.device_error):
             self._auto = False
             if not e.device_error:
                 self._listen()
@@ -359,6 +367,8 @@ class EphysWindow(BaseWindow):
         words = {"starting": ("idle", "Connecting"), "live": ("idle", "Listening, not saving"), "recording": ("active", "Recording")}
         if e.measuring:
             words["idle"] = ("active", "Measuring the impedances")
+        elif self._auto and e.amplifier and e.amplifier.told is None:
+            words["idle"] = ("idle", "Waiting for the amplifier")
         self._show_state(*words.get(state, ("error", "Board not connected") if e.device_error else ("idle", "Not listening")))
         last, seconds = e.recordings[-1] if e.recordings else None, e.now.get("seconds", 0.0)
         if state == "recording":

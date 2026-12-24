@@ -72,6 +72,11 @@ class Splitter:
         self._last = have[max(0, len(have) - self.pre):].copy()
         return out
 
+    def convert(self, how) -> None:
+        """how(samples): the scale of the samples that come from now on is another one. Not while a recording is open."""
+        if self._last is not None:
+            self._last = how(self._last)
+
     def _start(self, out, at, first, whole=True):
         begin = max(first, at - self.pre)
         part = Part(rise=at, first=begin, next=begin, follows=self._fall is not None and at - self._fall <= self.gap, whole=whole)

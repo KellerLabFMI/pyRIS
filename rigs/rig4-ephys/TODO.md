@@ -8,8 +8,10 @@ one of the repository is for rig 2, and is where the signals of this file come f
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
 - [ ] The board: `patch.device`. It needs at least 7 analog inputs, 1 analog output, 1 counter and 1 digital line. rig4-aux samples on Dev2 of the
       auxiliary computer and rig4-vrcontrol uses its outputs ao0 to ao2; a board samples its inputs for one program only, so this needs another board
-- [ ] The amplifier: units per volt of its outputs (`per_volt` of Vm and Im), the gain that is used, and the sensitivity of its command input
-      (`command.pa_per_v`, `command.mv_per_v`). Until these are entered, no board is opened
+- [ ] The amplifier: is it the MultiClamp 700B? Then its program MultiClamp Commander has to run on the same computer, and pyRIS gets mode, gains and
+      sensitivities from it. Which channel (`amplifier.channel`), and which outputs go to which inputs (`amplifier.primary`, `amplifier.secondary`)?
+      Any other one: `hardware.amplifier: none`, and enter the units per volt of its outputs (`per_volt` of Vm and Im), the gain that is used, and the
+      sensitivity of its command input (`command.pa_per_v`, `command.mv_per_v`). Until these are entered, no board is opened
 - [ ] Limits of the command (`command.limit_pa`, `command.limit_mv`): the presets 1000 pA and 150 mV are a guess
 - [ ] The wiring: ai0 to ai6 are a proposal. Running, VisualFlow and Perturbation are copies of the outputs of rig4-vrcontrol
 - [ ] Which signal starts a recording: "pyRIS start trigger out" of rig4-2p (`started_by: trigger`), or this program starts the others
@@ -25,7 +27,7 @@ one of the repository is for rig 2, and is where the signals of this file come f
 
 **Hardware of the lab's protocol for whole-cell recordings** ([Jordan 2021](https://doi.org/10.1016/j.xpro.2021.100347)). Is it the same on rig 4?
 
-- [ ] Amplifier MultiClamp 700B with headstage CV-7B
+- [ ] Amplifier MultiClamp 700B with headstage CV-7B (see below)
 - [ ] Micromanipulator Luigs & Neumann Mini 25, four axes, control box SM-5 with its hand control
 - [ ] The Micro1401 with Spike2 is replaced by the NI board: it has no driver here
 
@@ -44,6 +46,14 @@ one of the repository is for rig 2, and is where the signals of this file come f
 - [ ] Stop during a way; the serial cable pulled out during a way; the program ended in the Task Manager during a way: it stands still within one small step
 - [ ] A step of 2 µm and a way of 500 µm at 30 µm/s: size and time. The slow speed that is set at the box is the upper limit
 - [ ] Limits: 1000 µm deep, 50 µm/s inwards, 200 µm/s otherwise are a guess (`manipulator`)
+
+**MultiClamp 700B, with a model cell**
+
+- [ ] The outputs in the Commander: membrane current and membrane potential at the primary and the secondary output, in both modes
+- [ ] pyRIS shows the mode, the gains and the sensitivity that the Commander shows, and follows within about 0.1 s when one is changed
+- [ ] Vm and Im stay the same when a gain is changed, also that of the secondary output, and when the mode is changed
+- [ ] A command of 100 pA and of 10 mV, measured at the model cell
+- [ ] The Commander closed and started again while pyRIS listens: it says so, and follows again
 
 **To check with the real board, first with a model cell in place of the mouse**
 

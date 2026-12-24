@@ -46,10 +46,11 @@ from ..manipulator import Manipulator, has_one
 from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
 from ..stim.rows import Row, forms_of, name_of
+from . import amplifier
 from .core import MAY_GO_ON, Given, run
 from .oefile import endings
 from .protocol import locate, protocol_volts, pulses, seal_volts
-from .settings import board, check, electrodes, kind, reference, uses_lines
+from .settings import COMMAND, board, check, electrodes, kind, reference, uses_lines
 from .stim import EphysStim
 
 SHOWN_S = 60.0  # kept for the display
@@ -124,7 +125,13 @@ class EphysEngine(StartsUp):
         self.manipulator = Manipulator(cfg, self._msg) if has_one(cfg) else None
         self.stim = EphysStim(self)
         self._pipe = self._core = self._memory = None
+        self.amplifier: amplifier.Amplifier | None = None  # one that tells its settings
+        self.amplifier_wrong = ""  # what cannot be used of what it tells
+        self._amplified: list[tuple] = []  # since the start of listening: (sample, what it told)
+        self._changing = threading.RLock()  # it changes the settings, and so does the window
         self._start_core()
+        if self.cell and amplifier.has_one(cfg):
+            self.amplifier = amplifier.Amplifier(cfg, self._amplifier_said, self._msg)
 
     # ------------------------------------------------------------------ the process
     @property
@@ -275,6 +282,10 @@ class EphysEngine(StartsUp):
     def _on_now(self, content):
         self.now = content
 
+    def _on_scale(self, per_bit):
+        """After a recording: the amplifier was changed while it ran."""
+        self.per_bit, self._drawn = np.array(per_bit), None
+
     def _on_leader(self, told):
         self._leader = told
 
@@ -321,7 +332,7 @@ class EphysEngine(StartsUp):
 
     def _on_ended(self, content):
         number, about = content
-        f = {**self._files.pop(number), **about, "protocols": list(self._protocols), "rate": self.rate}
+        f = {**self._files.pop(number), **about, "protocols": list(self._protocols), "rate": self.rate, "amplifier": list(self._amplified)}
         if self.manipulator:
             f["tip"] = {"at_start": f["tip"], "at_end": self.manipulator.where()}
         if f["look"] is not None:
@@ -360,9 +371,53 @@ class EphysEngine(StartsUp):
 
     def connect(self) -> None:
         """Try again to open the board."""
-        if self.device_error and not self.listening and not self._ending:
-            self._end_core()
-            self._start_core()
+        with self._changing:
+            if self.device_error and not self.listening and not self._ending:
+                self._end_core()
+                self._start_core()
+
+    # ------------------------------------------------------------------ an amplifier that tells its settings
+    def _amplifier_said(self, told) -> bool:
+        """In the thread of the amplifier. False: the board is not ready yet."""
+        with self._changing:
+            if self.starting:
+                return False
+            channels, command, wrong = amplifier.fit(self.cfg, told)
+            words = amplifier.words(told)
+            try:
+                if command["mode"] != self.cfg["command"]["mode"]:
+                    self._loop_off()
+                if not self.device_error and not self._ending:
+                    scale = self._ask("amplifier", channels, command, words)
+                    if scale is not None:
+                        self.per_bit, self._drawn = np.array(scale[0]), None
+                        self._amplified.append((scale[1], self._amplifier_about(told)))
+            except RuntimeError as error:
+                self._msg(f"The settings of the amplifier could not be used: {error}", "ERROR")
+                return False
+            self.cfg["channels"], self.cfg["command"] = channels, command
+            for problem in wrong:
+                self._msg(f"{problem}.", "ERROR")
+            self.amplifier_wrong = "; ".join(wrong)
+            self._msg(f"Amplifier: {words}")
+            return True
+
+    def _amplifier_about(self, told) -> dict:
+        return {"name": self.amplifier.label if self.amplifier else "", **told._asdict(), "primary": told.primary._asdict(), "secondary": told.secondary._asdict()}
+
+    def _loop_off(self) -> None:
+        """Before the mode changes: the amplitude of a rule for the command would change from pA to mV, or the other way round."""
+        loop = self.cfg["closed_loop"]
+        if loop["on"] and any(r["on"] and r["output"] == COMMAND for r in loop["rules"]):
+            loop = {**loop, "on": False}
+            self._ask("settings", {"closed_loop": loop})
+            self.cfg["closed_loop"] = loop
+            self._msg("The closed loop was switched off: a rule gives a command, and the mode of the amplifier was changed.", "WARN")
+
+    def _needs_amplifier(self) -> None:
+        """If there is one that tells its settings: RuntimeError unless they are known now."""
+        if self.amplifier and self.amplifier.told is None:
+            raise RuntimeError(f"The mode and the gains of the amplifier are not known: {self.amplifier.error or 'it has not answered yet'}.")
 
     def _ask_leader(self):
         if self.simulated:
@@ -517,10 +572,17 @@ class EphysEngine(StartsUp):
     # ------------------------------------------------------------------ commands
     def listen(self) -> None:
         """Start reading the board. ValueError or RuntimeError if that is not possible."""
+        with self._changing:
+            self._listen()
+
+    def _listen(self) -> None:
         if self.listening:
             return
         if self.measuring:
             raise RuntimeError("The impedances are being measured.")
+        self._needs_amplifier()
+        if self.amplifier_wrong:
+            raise RuntimeError(f"{self.amplifier_wrong}. Choose it in the program of the amplifier.")
         check(self.cfg)
         check_save_folder(self.cfg)
         if self.device_error:
@@ -542,6 +604,7 @@ class EphysEngine(StartsUp):
         self._protocols, self._leader, self._drawn, self.given, self._longest = [], None, None, [], 0
         about = self._ask("listen")
         self.rate, self.per_bit, self.digital = about["rate"], np.array(about["per_bit"]), about["digital"]
+        self._amplified = [(0, self._amplifier_about(self.amplifier.told))] if self.amplifier else []
         self.listening = True
         self._halt = threading.Event()
         if self.cfg["started_by"] == "trigger":
@@ -620,9 +683,11 @@ class EphysEngine(StartsUp):
                 self._ask("seal", None, "")
             return
         self._needs_listening()
-        volts = seal_volts(self.cfg, self.rate)
-        self._ask("settings", {"seal": self.cfg["seal"], "command": self.cfg["command"]})
-        self._ask("seal", volts, self.cfg["command"]["mode"])
+        with self._changing:
+            self._needs_amplifier()
+            volts = seal_volts(self.cfg, self.rate)
+            self._ask("settings", {"seal": self.cfg["seal"], "command": self.cfg["command"]})
+            self._ask("seal", volts, self.cfg["command"]["mode"])
         self.now = {**self.now, "sealing": True, "seal": None}
 
     def start_protocol(self) -> None:
@@ -630,13 +695,15 @@ class EphysEngine(StartsUp):
         self._needs_listening()
         if not self.stim.uses("patch"):
             raise RuntimeError("Patch clamp is not used in this experiment. Press it on the page Stim.")
-        p = copy.deepcopy(self.cfg["protocol"])
-        volts = protocol_volts(self.cfg, self.rate)
-        sweeps = int(p["sweeps"]) * int(p["repeats"])
-        self._armed = {"settings": p, "command": copy.deepcopy(self.cfg["command"]), "volts": volts, "sweeps": sweeps,
-                       "sweep": (len(volts) - 1) // sweeps}
-        wait = float(p["start_after_s"]) if p["start"] == "recording" else None
-        self._ask("protocol", volts, f"{p['shape']}, {sweeps} sweeps", wait, pulses(p, self.rate))
+        with self._changing:
+            self._needs_amplifier()
+            p = copy.deepcopy(self.cfg["protocol"])
+            volts = protocol_volts(self.cfg, self.rate)
+            sweeps = int(p["sweeps"]) * int(p["repeats"])
+            self._armed = {"settings": p, "command": copy.deepcopy(self.cfg["command"]), "volts": volts, "sweeps": sweeps,
+                           "sweep": (len(volts) - 1) // sweeps}
+            wait = float(p["start_after_s"]) if p["start"] == "recording" else None
+            self._ask("protocol", volts, f"{p['shape']}, {sweeps} sweeps", wait, pulses(p, self.rate))
 
     def stop_protocol(self) -> None:
         if self.listening:
@@ -685,7 +752,9 @@ class EphysEngine(StartsUp):
         self.apply({"closed_loop": {**self.cfg["closed_loop"], "on": bool(on)}})
 
     def set_gain(self, channel: str, gain: float) -> None:
-        """As it is set at the amplifier."""
+        """As it is set at the amplifier, if that cannot tell it itself."""
+        if self.amplifier and channel in (self.cfg["patch"]["vm"], self.cfg["patch"]["im"]):
+            raise ValueError("The amplifier tells its gains itself.")
         channels = [{**c, "gain": float(gain)} if c["name"] == channel else c for c in self.cfg["channels"]]
         check({**self.cfg, "channels": channels})
         if self._files:
@@ -711,6 +780,13 @@ class EphysEngine(StartsUp):
     def apply(self, sections: dict) -> None:
         """New settings of these sections, whole. ValueError if they cannot be used: then nothing is changed. Sections that are not in LIVE need
         listening to be stopped."""
+        with self._changing:
+            self._apply(sections)
+
+    def _apply(self, sections: dict) -> None:
+        if self.amplifier and self.amplifier.told and {"channels", "command"} & set(sections):  # what it tells stays
+            channels, command, _ = amplifier.fit({**self.cfg, **sections}, self.amplifier.told)
+            sections = {**sections, **{k: v for k, v in (("channels", channels), ("command", command)) if k in sections}}
         new = {**self.cfg, **copy.deepcopy(sections)}
         check(new)
         rest = [k for k in sections if k not in LIVE and sections[k] != self.cfg[k]]
@@ -721,6 +797,8 @@ class EphysEngine(StartsUp):
         if self.cell and "command" in sections and sections["command"]["mode"] != self.cfg["command"]["mode"] and \
                 (self.now.get("sealing") or self.now.get("protocol")):
             raise ValueError("End the seal test and the protocol before you change the mode.")
+        if self.cell and new["command"]["mode"] != self.cfg["command"]["mode"] and "closed_loop" not in sections and self.listening:
+            self._loop_off()
         if not rest and not self.device_error and not self.starting:
             self._ask("settings", copy.deepcopy(sections))
         self.cfg.update(copy.deepcopy(sections))
@@ -746,7 +824,15 @@ class EphysEngine(StartsUp):
 
     # ------------------------------------------------------------------ start and end of the program
     def _startup_steps(self) -> list:
-        return [("Board", self._start_board), *([("Micromanipulator", self._start_manipulator)] if self.manipulator else [])]
+        return [("Board", self._start_board), *([("Amplifier", self._start_amplifier)] if self.amplifier else []),
+                *([("Micromanipulator", self._start_manipulator)] if self.manipulator else [])]
+
+    def _start_amplifier(self, item) -> str:
+        a = self.amplifier
+        self._await(lambda: not a.starting or self.device_error, self.READY_S, "The amplifier does not answer.")
+        if a.told is None:
+            raise RuntimeError(a.error or "Not asked: the board is not connected")
+        return f"{a.label}: {amplifier.words(a.told)}"
 
     def _start_manipulator(self, item) -> str:
         m = self.manipulator
@@ -812,6 +898,8 @@ class EphysEngine(StartsUp):
 
     def _end_board(self, item) -> str:
         used = not self.device_error
+        if self.amplifier:
+            self.amplifier.close()
         problem = self._end_core()
         if problem:
             raise RuntimeError(problem)
@@ -897,8 +985,8 @@ class EphysEngine(StartsUp):
                  "start_trigger_at_sample": f["rise"] - f["first"],
                  "start_trigger_low_at_sample": None if f["fall"] is None else f["fall"] - f["first"],
                  "problems": problems, "protocols": protocols, "stimulation": f["stimulation"], "board": {"name": self.label, **self.about}, "impedances": self.impedances,
-                 "manipulator": f["tip"],
-                 "settings": {k: s[k] for k in ("started_by", "patch", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "command",
+                 "manipulator": f["tip"], "amplifier": self._amplifier_of(f),
+                 "settings": {k: s[k] for k in ("started_by", "patch", "amplifier", "electrodes", "channels", "trigger", "lines", "sync", "recorder", "command",
                                                 "pulse_outputs", "reference", "event_detectors", "closed_loop", "seal", "stim", "stimulator",
                                                 "session_info") if k in s}}
         try:
@@ -910,6 +998,12 @@ class EphysEngine(StartsUp):
                                 "folder": str(raw)})
         self._msg(f"{base}: {f['samples'] / f['rate']:.1f} s saved" + "".join(f"; {p}" for p in problems) + ".",
                   "ERROR" if problems else "INFO")
+
+    def _amplifier_of(self, f) -> list[dict]:
+        """What the amplifier told, and from which sample of the file on it counts."""
+        said = [(at - f["first"], what) for at, what in f["amplifier"] if at < f["first"] + f["samples"]]
+        before = [x for x in said if x[0] <= 0]
+        return [{"at_sample": max(0, at), **what} for at, what in before[-1:] + said[len(before):]]
 
     def _protocols_of(self, f, dat) -> list[dict]:
         """The protocols that began in this recording, each with the sample in the file at which it really did."""

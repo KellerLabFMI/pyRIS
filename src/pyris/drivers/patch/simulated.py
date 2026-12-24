@@ -13,6 +13,7 @@ import numpy as np
 
 from ...engine.ephys.device import PatchBoard
 from ...engine.ephys.protocol import command_scale
+from ...engine.ephys.settings import MODES
 from ..simulated_leader import SimulatedLeader
 
 REST_MV, THRESHOLD_MV, R_GOHM, TAU_S = -72.0, -42.0, 0.12, 0.018
@@ -41,6 +42,7 @@ class SimulatedPatch(PatchBoard):
         self._filter = lfilter
         self.rng = np.random.default_rng(int(self.cfg["simulation"]["seed"]))
         self.pos, self._t0 = 0, time.perf_counter()
+        self._inputs = [c["input"] for c in self.cfg["channels"]]
         self._v, self._slow, self._syn, self._fast = 0.0, np.zeros(1), 0.0, np.zeros(1)
         self._spike_left = np.zeros(0)
         t = np.arange(round(0.003 * self.rate)) / self.rate * 1000
@@ -125,10 +127,11 @@ class SimulatedPatch(PatchBoard):
         signals = {self.cfg["patch"]["vm"]: vm, self.cfg["patch"]["im"]: im, self.cfg["patch"]["readback"]: command,
                    self.cfg["trigger"]["channel"]: 5.0 * high, "Running": running, "VisualFlow": running * ~perturbed,
                    "Perturbation": 5.0 * perturbed, **{k: 5.0 * v for k, v in lights.items()}}
-        out = np.empty((n, len(self.names)))
+        out = np.empty((n, len(self._inputs)))
         noise = {self.cfg["patch"]["vm"]: 0.1, self.cfg["patch"]["im"]: 4.0}
-        for k, channel in enumerate(self.cfg["channels"]):
-            name = channel["name"]
+        wired = {c["input"]: c for c in self.cfg["channels"]}  # an amplifier may change what comes to an input
+        for k, at in enumerate(self._inputs):
+            name = (channel := wired[at])["name"]
             v = signals.get(name, np.zeros(n)) + self.rng.normal(0, noise.get(name, 0.002), n)
             out[:, k] = v * float(channel["gain"]) / self.units_per_volt(channel)
         self.pos += n
@@ -137,6 +140,10 @@ class SimulatedPatch(PatchBoard):
     def leader(self) -> dict | None:
         return self.lead.told
 
+    def _per_volt(self) -> float:
+        c = self.cfg["command"]
+        return 0.0 if c[f"{MODES[c['mode']][1]}_per_v"] == 0 else command_scale(self.cfg)[1]  # 0: off at the amplifier
+
     def _cell(self, command: np.ndarray, extra_pa: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """(mV, pA) of the next samples."""
         n = len(command)
@@ -144,12 +151,12 @@ class SimulatedPatch(PatchBoard):
         syn, z = self._filter([1 - a], [1, -a], extra_pa + self.rng.normal(0, 6 * np.sqrt(self.rate / 100), n), zi=[a * self._syn])
         self._syn = z[0] / a
         if self.cfg["command"]["mode"] == "voltage":
-            mv = command * command_scale(self.cfg)[1]
+            mv = command * self._per_volt()
             a = np.exp(-1 / (FAST_S * self.rate))
             smooth, self._fast = self._filter([1 - a], [1, -a], mv, zi=self._fast)
             self._spike_left, self._v = np.zeros(0), 0.0
             return mv + 0.0, (mv - REST_MV) / (R_GOHM + SERIES_GOHM) + (mv - smooth) * (1 / SERIES_GOHM - 1 / (R_GOHM + SERIES_GOHM)) - syn
-        pa = command * command_scale(self.cfg)[1]
+        pa = command * self._per_volt()
         a = np.exp(-1 / (TAU_S * self.rate))
         drive = R_GOHM * (pa + syn) * (1 - a)
         v, at = np.empty(n), 0

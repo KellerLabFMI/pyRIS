@@ -12,8 +12,8 @@ it has only run with simulated devices, never with a real board.
 
 ## Patch clamp
 
-It needs an NI board and an amplifier with analog outputs and an input for an external command; no particular make. The program does not talk to the
-amplifier, so its mode and its gains are entered as they are set there.
+It needs an NI board and an amplifier with analog outputs and an input for an external command; no particular make. Mode and gains are entered as they are
+set at the amplifier. A [MultiClamp 700B](#multiclamp-700b) tells them itself.
 
 - **It listens all the time.** As soon as the board is there, the signals run through the window. Nothing is saved until a recording starts.
 - **Holding** is given while the program listens. It is 0 when the program starts and after Stop.
@@ -23,6 +23,23 @@ amplifier, so its mode and its gains are entered as they are set there.
   on the page [Stim](stimulation.md), which draws it beforehand, and started there or on the page ePhys. *Sweeps* lays the answers of the cell over each other.
 - **Limits:** a command beyond the limit (Settings, *Amplifier*) is refused, never cut off.
 - **Not known yet:** a sensitivity that is empty is not guessed. A real board is only used once all are entered.
+
+### MultiClamp 700B
+
+Its program MultiClamp Commander has to run on the same computer, started by the same Windows user. pyRIS then gets the mode, the gains, the signals
+at both outputs and the sensitivity of the command from it, and follows every change within about 0.1 s. pyRIS changes nothing at the amplifier.
+
+To set in Settings, *Amplifier*: *Molecular Devices MultiClamp 700B*, its channel, and which inputs of the board its primary and its secondary output are
+wired to. In the Commander, membrane potential and membrane current have to be at these two outputs, in either order; pyRIS finds which is which.
+
+- **Another mode:** a seal test or a protocol that runs ends, and the command goes to the holding value of the new mode. A closed loop with a command is
+  switched off, because its amplitude was meant in the other unit.
+- **I = 0:** no command can be given.
+- **During a recording** mode and gains may be changed. Vm and Im stay right: the file keeps the scale of its start, and the samples are converted.
+  Samples of the 0.1 s before pyRIS knows of the change still have the old scale. `S1-T350012_ephys.json` lists what the amplifier told, and from which sample on.
+- **The Commander does not answer:** the page says so. What runs goes on, but no new seal test or protocol can be started.
+
+> **Not tried with an amplifier yet.** [What to check](../rigs/rig4-ephys/TODO.md)
 
 ## Electrodes
 

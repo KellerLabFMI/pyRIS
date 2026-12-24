@@ -51,6 +51,19 @@ def choose(fields, key, value):
     box.activated.emit(box.currentIndex())
 
 
+def test_an_amplifier_that_tells_its_settings(make):
+    w = make(started_by="here", hardware={"patch": "simulated", "amplifier": "simulated", "manipulator": "none"})
+    cell = w.source
+    w.until(lambda: "Current clamp, Membrane Potential x1" in cell.told.text())
+    assert not cell.gains.isEnabled() and cell.holding["current"].isVisibleTo(cell) and not cell.holding["voltage"].isVisibleTo(cell)
+    choose(cell.mode, "mode", "voltage")  # with a simulated one the window takes the place of the hand
+    w.until(lambda: "Voltage clamp, Membrane Current x1" in cell.told.text() and cell.holding["voltage"].isVisibleTo(cell))
+    w.engine.amplifier.device.turn(gain=5.0)
+    w.until(lambda: cell.gains.inputs["Im"].value() == 5.0)
+    w.engine.amplifier.simulated = False
+    w.until(lambda: not cell.mode.isEnabled())
+
+
 def test_it_listens_by_itself_and_follows_the_start_trigger(make):
     w = make()
     assert w.PAGES[0] == "ePhys" and w.rec_btn.isHidden()

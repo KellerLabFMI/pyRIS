@@ -12,6 +12,7 @@
   drivers/ball/, analog_out/  of the VR controller: classes of engine.vrcontrol.device
   drivers/patch/, electrodes/, lines/
                     of the ePhys page: classes of engine.ephys.device
+  drivers/amplifier/  amplifiers for patch clamp that tell their settings: classes of engine.ephys.amplifier.AmplifierDevice
   drivers/manipulator/  micromanipulators for pipettes and electrodes: classes of engine.manipulator.ManipulatorDevice
 
 A new driver is a new file here, called like the `driver` name of the one class in it. Nothing else has to be changed.
@@ -47,8 +48,8 @@ from ..engine.config import REPO_ROOT
 
 WIDEFIELD = ("camera", "board", "laser")
 KINDS = ("camera", "board", "laser", "scanner", "digitizer", "detector", "imaging_laser", "power", "stage", "power_meter",
-         "analog_in", "ball", "analog_out", "pulse_out", "sound_out", "patch", "electrodes", "lines", "manipulator")
-OPTIONAL = ("manipulator",)
+         "analog_in", "ball", "analog_out", "pulse_out", "sound_out", "patch", "amplifier", "electrodes", "lines", "manipulator")
+OPTIONAL = ("amplifier", "manipulator")
 DEVICE_FOLDER = REPO_ROOT / "devices"
 SIMULATED = "simulated"
 AUTO = "auto"

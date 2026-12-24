@@ -7,6 +7,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE
 
 from ...engine.config import save_overrides
+from ...engine.ephys.amplifier import words as told_words
 from ...engine.ephys.protocol import about
 from ...engine.ephys.settings import MODES
 from .. import theme
@@ -40,8 +41,11 @@ class CellPanel(QtWidgets.QWidget):
         p = theme.Panel("Amplifier")
         c, names = self.cfg["command"], self.cfg["patch"]
         self.mode = Fields([Item("mode", "Mode, as set at the amplifier", "choice", options=(("current", "Current clamp"), ("voltage", "Voltage clamp")))], 1)
-        self.mode.changed.connect(lambda key, value: self._set("command", mode=value))
+        self.mode.changed.connect(lambda key, value: self._mode(value))
         p.body.addWidget(self.mode)
+        self.told = theme.Status()  # an amplifier that tells its settings
+        self.told.setVisible(self.engine.amplifier is not None)
+        p.body.addWidget(self.told)
         self.holding = {}
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(SIZE["gap"])
@@ -104,6 +108,13 @@ class CellPanel(QtWidgets.QWidget):
         self.change({section: {**self.cfg[section], **values}})
         self.load()
 
+    def _mode(self, value):
+        a = self.engine.amplifier
+        if a is None:
+            self._set("command", mode=value)
+        elif a.simulated and a.device is not None:  # in place of the hand at a real one
+            a.device.turn(value)
+
     def _gain(self, name, value):
         def do():
             self.engine.set_gain(name, value)
@@ -120,6 +131,7 @@ class CellPanel(QtWidgets.QWidget):
     # ------------------------------------------------------------------ display
     def load(self) -> None:
         c = self.cfg["command"]
+        self._loaded = c["mode"], [ch["gain"] for ch in self.cfg["channels"]]
         self.mode.show_values(c)
         for mode in MODES:
             for fields, values in ((self.holding, c), (self.pulse, self.cfg["seal"])):
@@ -141,5 +153,14 @@ class CellPanel(QtWidgets.QWidget):
         self.seal_words.setVisible(bool(s.get("problem")))
         self.protocol.setText(about(self.cfg))
         self.run.update_status()
-        for w in (self.mode, self.gains):
-            w.setEnabled(e.state != "recording")
+        a = e.amplifier
+        self.mode.setEnabled(a.simulated if a else e.state != "recording")
+        self.gains.setEnabled(a is None and e.state != "recording")
+        if a is None:
+            return
+        if (self.cfg["command"]["mode"], [ch["gain"] for ch in self.cfg["channels"]]) != self._loaded:
+            self.load()
+        if a.told is None:
+            self.told.set("error" if a.error else "idle", a.error or "Waiting for the amplifier")
+        else:
+            self.told.set("error" if e.amplifier_wrong else "ok", e.amplifier_wrong or f"{a.label}: {told_words(a.told)}")

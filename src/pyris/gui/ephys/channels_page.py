@@ -17,7 +17,7 @@ COLUMNS = (("name", "Name"), ("input", "Input"), ("units", "Units"))
 AMPLIFIER = (("per_volt", "Units per volt"), ("gain", "Gain"))  # only of a board without headstages
 NUMBERS = ("per_volt", "gain")
 WORDS = {"patch": "Units per volt: for 1 V at the input with a gain of 1, as in the manual of the amplifier; empty if it is not known yet. The gain is "
-                  "what is set at the amplifier.",
+                  "what is set at the amplifier. An amplifier that tells its settings (Settings, Amplifier) enters both for the potential and the current.",
          "electrodes": "Inputs: A1-7 is electrode 7 of the headstage A1 (XDAQ: 1-7 for HDMI port 1), in uV. With dc at the end, 1-7dc, the unfiltered signal "
                        "of a headstage for stimulation, in mV. ADC1 to ADC8 are the analog inputs of the board, in V."}
 NO_CHANNEL = "Line of the NI board (Settings)"
