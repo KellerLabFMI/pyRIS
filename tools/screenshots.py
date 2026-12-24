@@ -442,7 +442,7 @@ def small_rig(p: Program) -> None:
     from pyris import rigs
     from pyris.gui.profile_dialog import ProfileDialog
     known = {n: replace(r, missing="") for n, r in rigs.rigs().items()}  # as on a computer with the lab's private settings
-    start = ProfileDialog(known["rig1-wf-2c"].path, rigs=known.values(), simulate=True)
+    start = ProfileDialog(known["rig1-wf-2c"].path, rigs=[r for r in known.values() if not r.is_part], simulate=True)
     start._next()
     start.show()
     p.shot("start", start)

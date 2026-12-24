@@ -145,6 +145,8 @@ def test_electrophysiology_and_recorder_on_the_imaging_computer_record_together(
     eeg, aux = w.guests
     assert w.ephys.guests == [eeg] and isinstance(aux, PhotometryWindow) and set(w.page_list.locked) == {"VR"}
     w.until(lambda: eeg.engine.listening and aux.engine.listening)
+    aux.engine.lights_on()  # else the recorder rightly says after the recording that they were off
+    w.until(lambda: aux.engine._lit)
     listening = time.monotonic()
     w.until(lambda: time.monotonic() > listening + 1.5)  # both record 1 s before the start as well
     w.duration.setValue(1.5)
