@@ -47,7 +47,7 @@ class IrisFpga(Digitizer):
 
     def open(self):
         if not self.d["bitfile"]:
-            raise RuntimeError("digitizer.bitfile is empty: the path of the FPGA program (.lvbitx) on this computer. Enter it in "
+            raise RuntimeError("digitizer.bitfile is not entered: the path of the FPGA program (.lvbitx) on this computer. It belongs in "
                                f"pyris/rigs/<setup>/rig.yaml of {LAB_REPO}, or in the settings file itself if that is outside pyRIS.")
         self.need(self.d, "digitizer", "resource", "signature", "packing", "cosine", "sine", "data_scaling")
         if self.d["packing"] not in ("interleaved", "two_int16"):

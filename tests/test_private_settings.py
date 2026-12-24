@@ -138,7 +138,7 @@ def test_path_of_the_bitfile_comes_from_the_private_file(private_settings):
     path = REPO_ROOT / "rigs" / "rig4-2p" / "rig.yaml"
     public = read_rig(path)["digitizer"]
     write(private_settings, "rig4-2p")
-    with pytest.raises(RuntimeError, match=f"digitizer.bitfile is empty.*{config.LAB_REPO}"):
+    with pytest.raises(RuntimeError, match=f"digitizer.bitfile is not entered.*{config.LAB_REPO}"):
         IrisFpga(load_config(path)).open()
     write(private_settings, "rig4-2p", digitizer={"bitfile": "C:/path/to/the.lvbitx"})
     cfg = load_config(path)
