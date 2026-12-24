@@ -57,8 +57,10 @@ def start(tmp_path, monkeypatch, copied_ephys_setups):
         cfg = copy.deepcopy(KINDS[kind])
         path = tmp_path / "rig.yaml"
         path.write_text(f"rig: {{engine: {kind}}}\n", encoding="utf-8")
-        cfg.update(save_folder=str(tmp_path / "raw"), records_folder=str(tmp_path / "records"), test_stack_id_folder=str(tmp_path / "ids"),
+        cfg.update(save_folder=str(tmp_path / "raw"), test_stack_id_folder=str(tmp_path / "ids"),
                    min_free_disk_gb=0, _path=str(path), _simulate=True, ephys=ephys or {}, **changes)
+        if "records_folder" in cfg:  # the auxiliary recorder has none
+            cfg.update(records_folder=str(tmp_path / "records"))
         if "optics_file" in cfg:
             cfg.update(optics_file=str(tmp_path / "optics.yaml"))
         if kind == "widefield":

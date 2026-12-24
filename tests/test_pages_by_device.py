@@ -200,6 +200,11 @@ def test_the_recorder_of_rig4_opens_with_the_electrophysiology_of_its_computer(t
     try:
         assert set(w.page_list.locked) == {"Acquire"} and w.ephys.names == ["rig4-ephys"]
         assert "rig4-2p" in w.page_list.item("Acquire").toolTip()
+        end = time.monotonic() + 30
+        while not (w.engine.state == "recording" and w.guests[0].engine.state == "recording"):
+            assert time.monotonic() < end, "took too long"
+            app.processEvents()
+        w.guests[0]._tick()  # asks how much of the recording is over
     finally:
         w._may_close = True
         w.close()

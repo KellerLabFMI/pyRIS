@@ -19,8 +19,8 @@ from ... import drivers
 from ..config import save_overrides
 from ..sampling import SHORT_US, what_to_know
 from ..stim.control import Play, StimControl, write_given
+from ..stim.events import Events
 from ..stim.modules import MODULES
-from ..stim.photoconversion import Events
 from ..stim.precision import COARSE_US, FINE_US, STIMULATOR, BoardLimits, Need, Precision, in_words
 from ..vrcontrol import status
 from .pulse_out import is_digital, split_line

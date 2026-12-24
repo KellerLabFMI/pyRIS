@@ -62,8 +62,9 @@ class Host:
         """As entered in the program around it, for this kind of source or for all."""
         return str((self.cfg.get("save_folders") or {}).get(source) or self.cfg["save_folder"])
 
-    def records(self) -> Path:
-        return records_folder(self.cfg)
+    def records(self) -> Path | None:
+        """For the details of the recordings. None: the program has no such folder (the auxiliary recorder), then that of the ePhys setup counts."""
+        return records_folder(self.cfg) if "records_folder" in self.cfg else None
 
 
 def source_of(cfg: dict) -> str:

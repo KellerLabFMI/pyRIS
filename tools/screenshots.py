@@ -1333,6 +1333,9 @@ def main() -> None:
     apply_style(app)
     apply_plot_style()
     shutil.rmtree(WORK, ignore_errors=True)  # of a run that was interrupted
+    from pyris.engine.ephys import host
+    own = host.own_settings  # of the ePhys setups that are pages of other programs: their details would go into data/records
+    host.own_settings = lambda *setup: {**own(*setup), "records_folder": str(WORK / "page_records")}
     try:
         shots = WORK / "shots"
         shots.mkdir(parents=True)
@@ -1348,7 +1351,7 @@ def main() -> None:
             if name in WINDOWS:
                 print(name, flush=True)
                 WINDOWS[name](shots)
-                for of_one in ("rig2-2p", "rig2-wf-1c"):
+                for of_one in ("rig2-2p", "rig2-wf-1c", "page_records"):
                     shutil.rmtree(WORK / of_one, ignore_errors=True)  # each starts without the files of the one before
         # only now, when every picture was made
         out.mkdir(parents=True, exist_ok=True)

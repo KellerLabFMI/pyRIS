@@ -10,8 +10,9 @@ from pyris.engine.auxrec.pulse_out import PulseOut
 from pyris.engine.auxrec.stim import AuxStim
 from pyris.engine.config import REPO_ROOT, load_config
 from pyris.engine.stim.control import Play
+from pyris.engine.stim.events import Events
 from pyris.engine.stim.modules import MODULES
-from pyris.engine.stim.photoconversion import MISMATCH, RUNNING, VISUAL, Events
+from pyris.engine.stim.photoconversion import MISMATCH, RUNNING, VISUAL
 from pyris.engine.stim.rows import source_nm
 
 M = MODULES["photoconversion"]

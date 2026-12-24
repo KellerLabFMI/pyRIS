@@ -129,6 +129,9 @@ class AuxRecWindow(BaseWindow):
         self.outer.addWidget(self._build_footer())
         self._start()
 
+    def done_share(self) -> None:
+        """Nobody knows: a recording lasts as long as the start trigger."""
+
     def as_page(self) -> None:
         """Into the page Auxiliary recorder of another window, which has the top bar and the list of pages."""
         from .page import tabs_of
