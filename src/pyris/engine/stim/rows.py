@@ -1,0 +1,75 @@
+"""The stimulation of a recording as lines over time, to be shown in line with its traces: of the one that runs, or from its files. No Qt."""
+
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+from typing import NamedTuple
+
+import numpy as np
+
+from .modules import MODULES
+
+
+class Row(NamedTuple):
+    """The pulses of one line, in s from the start of the recording, in the order in which they begin. forms: as in control.Play; empty: TTL."""
+    name: str
+    on: np.ndarray
+    off: np.ndarray
+    forms: tuple = ()
+
+
+def line_name(module, signal: str) -> str:
+    """What a line is called in a plot. module: a Module."""
+    return module.name if signal == "trigger" else f"{module.name}, {module.signals.get(signal, signal).removesuffix(' line')}"
+
+
+def rows_of_run(engine) -> list[Row]:
+    """What the recording that runs gives, the pulses to come too. What another computer gives is not known here."""
+    job = engine.job or {}
+    out, stim = [], getattr(engine, "stim", None)
+    if stim is None:
+        return out
+    pulses, table = job.get("pulses"), job.get("table")
+    if pulses is not None:  # two-photon: timed by the lines of the scanner
+        out.append(Row(MODULES["opto"].name, pulses.on / pulses.line_rate_hz, pulses.off / pulses.line_rate_hz))
+    elif table is not None and table.log:
+        on, off = np.array([row[:2] for row in table.log], float).T / job["schedule"].sample_rate_hz
+        out.append(Row(MODULES["opto"].name, on, off))
+    rate = stim.rate() if job.get("stim") else 1.0
+    return out + [Row(line_name(stim.modules[p.module], p.signal), p.on / rate, p.off / rate, p.forms) for p in job.get("stim") or ()]
+
+
+def _forms(lines) -> tuple:
+    out = []
+    for r in lines:
+        if r.get("shape", "ttl") == "ttl":
+            return ()
+        what = (r["shape"], float(r["volts"]))
+        if out and out[-1][1:] == what:
+            out[-1] = (out[-1][0] + 1, *what)
+        else:
+            out.append((1, *what))
+    return tuple(out)
+
+
+def rows_of_files(folders, base: str, modules=MODULES) -> list[Row]:
+    """What was given in a recording: laser pulses (_stim.csv) and all other modules (_estim.csv). modules: of the setup, for the names of own ones.
+    Raises OSError or ValueError if a file cannot be read."""
+    out = []
+    for ending in ("stim", "estim"):
+        path = next((p for f in dict.fromkeys(map(Path, folders)) if (p := f / f"{base}_{ending}.csv").exists()), None)
+        if path is None:
+            continue
+        groups = {}
+        with open(path, encoding="utf-8", newline="") as f:
+            for r in csv.DictReader(f):
+                groups.setdefault((r.get("module", "opto"), r.get("signal", "trigger")), []).append(r)
+        for (key, signal), rs in groups.items():
+            try:
+                on, off = (np.array([float(r[k]) for r in rs]) for k in ("on_s", "off_s"))
+                name = line_name(modules[key], signal) if key in modules else key
+                out.append(Row(name, on, off, _forms(rs)))
+            except (KeyError, TypeError) as error:
+                raise ValueError(f"{path.name} has no {error}") from error
+    return out

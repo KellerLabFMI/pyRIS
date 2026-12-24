@@ -496,7 +496,7 @@ class AuxRecEngine(StartsUp):
                     "samples_trigger_high": "" if f.part.fall is None else f.part.fall - f.part.rise,
                     "started": f.started.isoformat(timespec="milliseconds"), "recorded_as": temporary,
                     "problems": "; ".join(f.problems), **vr_start,
-                    **{f"stim.{k}": ", ".join(f"{x} {v}" for x, v in s.items()) for k, s in (stim.settings if stim else {}).items()}}, vr)
+                    **{f"stim.{k}": words for k, words in (stim.settings if stim else {}).items()}}, vr)
             except OSError as error:
                 f.problems.append(f"the .ach file could not be written: {error}")
         try:

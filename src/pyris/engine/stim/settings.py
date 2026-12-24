@@ -17,5 +17,6 @@ STIM_LINES = {
 
 
 def stim_defaults() -> dict:
-    return copy.deepcopy({"stim_lines": STIM_LINES,
+    return copy.deepcopy({"stim_modules": {},  # made on the Stim page (own.py): key -> name, output, lowest_v, highest_v
+                          "stim_lines": STIM_LINES,
                           "stim": {"use": ["opto"], **{k: m.defaults() for k, m in MODULES.items()}}})  # use: chosen for the experiment

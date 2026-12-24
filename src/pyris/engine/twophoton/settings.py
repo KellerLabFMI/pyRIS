@@ -248,6 +248,7 @@ TWOPHOTON: dict = {
         "overlay": False,  # Acquire: the channels on top of each other in one image, each in its own colour
         "check_after_go_to": False,  # Saved locations: after a go-to compare the live image with that of the place
         "playback_after_recording": False,
+        "stim_trace": True,  # the stimulation in line with the traces
         "page_names": False,
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
         "windows": [],  # parts in windows of their own, and where (gui/detach.py)

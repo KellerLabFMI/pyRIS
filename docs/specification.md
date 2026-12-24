@@ -323,7 +323,14 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   ao (0 or 5 V) of the board with the start trigger. At most 30 min.
 - ECT is armed for one recording, has no preset for the duration of the shock, and gives one pulse. Its relay disconnects the EEG 200 ms before and after.
 - An error, stop or close ends the pulses and sets the lines low.
-- `_estim.csv`: the pulses that began in this file, cut off where the board was stopped.
+- Own modules (`own.py`, `gui/stim_generator.py`): name, output and limits in `stim_modules`, the steps in `stim.<key>.steps`. A step is a `Timing` with
+  a shape and volts. Volts beyond the limits, a wave of too few samples and squares that touch each other are refused. The key of a deleted module stays in
+  the settings as `null`, so that it is not used again: files name it. Not on the scanner's board, not with a camera at its own rate, and no analog
+  output on the widefield board.
+- `_estim.csv`: the pulses that began in this file, cut off where the board was stopped, with shape and volts.
+- In line with the traces (`rows.py`, `gui/stim_trace.py`): `rows_of_run` of the running recording, `rows_of_files` of a saved one. A `StimStrip` follows
+  the x axis of the plot above it, in s from the start of the recording, and draws only what is seen. The live widefield trace takes its times from
+  the frame numbers, not from when an image was displayed. One `StimSwitch` per window, kept in `display.stim_trace`.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)
 

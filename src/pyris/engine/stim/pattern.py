@@ -38,8 +38,9 @@ class Timing:
         """From the start of the first pulse to the end of the last one."""
         return (self.pulses_per_burst - 1) / self.intra_hz + self.pulse_ms / 1000 if self.pulses_per_burst > 1 else self.pulse_ms / 1000
 
-    def problems(self, rate: float) -> list[str]:
-        """What makes these times impossible at this number of samples per second, in words. Nothing is made to fit."""
+    def problems(self, rate: float, touching: bool = False) -> list[str]:
+        """What makes these times impossible at this number of samples per second, in words. Nothing is made to fit.
+        touching: a pulse may begin where the one before ends."""
         values = {f.name: getattr(self, f.name) for f in fields(self)}
         if not all(math.isfinite(v) for v in values.values()):
             return ["A value is not a number."]
@@ -56,14 +57,15 @@ class Timing:
             out.append("Frequencies and the length of a train have to be above 0.")
         if out:
             return out
-        if self.pulses_per_burst > 1 and self.pulse_ms / 1000 >= 1 / self.intra_hz:
+        slack = 0.5 / rate if touching else -1e-9
+        if self.pulses_per_burst > 1 and self.pulse_ms / 1000 > 1 / self.intra_hz + slack:
             out.append(f"A pulse of {self.pulse_ms:g} ms does not fit into a burst at {self.intra_hz:g} Hz.")
-        if self.bursts_per_train > 1 and self.burst_s >= 1 / self.inter_hz:
+        if self.bursts_per_train > 1 and self.burst_s > 1 / self.inter_hz + slack:
             out.append(f"A burst takes {1000 * self.burst_s:.4g} ms: too long for {self.inter_hz:g} bursts per second.")
         last = (self.bursts_per_train - 1) / self.inter_hz + self.burst_s
         if last > self.train_on_s + 0.5 / rate:
             out.append(f"The last burst would end {1000 * (last - self.train_on_s):.4g} ms after its train.")
-        elif self.trains > 1 and last >= self.train_on_s + self.train_off_s:
+        elif self.trains > 1 and last > self.train_on_s + self.train_off_s + slack:
             out.append("Without a pause the last pulse of a train runs into the next train.")
         if self.trains * self.bursts_per_train * self.pulses_per_burst > MOST_PULSES:
             out.append(f"More than {MOST_PULSES:,} pulses.")
