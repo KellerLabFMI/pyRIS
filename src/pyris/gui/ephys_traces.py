@@ -1,8 +1,10 @@
-"""The ePhys recording with the same stack ID on the Playback page: EEG, LFP, patch clamp, injected current.
+"""The signals of the other devices with the same stack ID on the Playback page: EEG, LFP, patch clamp, injected current, the traces of fibers and the
+channels of the auxiliary recorder.
 
-One chosen channel is drawn below the image traces, over them, or both. Over that channel goes either the image traces or another channel, for example
-the injected current over the membrane potential. An icon button for each of these three; what is chosen is kept in display.ephys_traces.
-The files are read by engine/ephys/trace.py.
+The chosen signals are drawn below the image traces: one alone with its axis, several under each other. The first of them can also go over the image
+traces. Over a signal that is alone goes either the image traces or another signal, for example the injected current over the membrane potential. An icon
+button for each of these three; what is chosen is kept in display.ephys_traces, separately for recordings without images, where all signals are drawn at
+first. What there is, is looked for by engine/recorded.py, and the samples are read by engine/ephys/trace.py, each in threads of their own.
 """
 
 from __future__ import annotations
@@ -14,48 +16,67 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, plot_pen
 
 from ..engine.config import resolve_path
-from ..engine.ephys.trace import Reader, find, folders_of
-from ..engine.files import record_folder, recording_folders
-from ..engine.stim.rows import rows_of_files
+from ..engine.ephys.trace import Reader, folders_of
+from ..engine.files import SOURCES, raw_folder, recording_folders
+from ..engine.recorded import Found, Look, everything
 from ..engine.twophoton.settings import channel_words
 from . import theme
 from .detach import mark
 from .overlay import Overlay, reserve
+from .signal_choice import SignalChoice
 
-START = {"below": True, "over_images": False, "over_ephys": False, "channel": "", "other": ""}
+# channels: names of the chosen signals, None: nothing was chosen yet. alone: the same for recordings without images
+START = {"below": True, "over_images": False, "over_ephys": False, "channels": None, "alone": None, "other": ""}
+DEVICES = {"patch": "Patch clamp", "Aux": "Auxiliary recorder"}  # the others are called as in the names of their files
+ROW = 14  # pixels that a name needs
 EXPANDING = QtWidgets.QSizePolicy.Policy.Expanding
-SETTING = "Folders with the ePhys recordings"  # its name in Settings, General
+SETTING = "Folders with ePhys and auxiliary recordings"  # its name in Settings, General
+
+
+def nice(value: float) -> float:
+    """1, 2 or 5 times a power of ten, not less than this."""
+    if not value > 0:
+        return 1.0
+    ten = 10.0 ** np.floor(np.log10(value))
+    return float(next((k * ten for k in (1, 2, 5) if k * ten >= value * 0.999), 10 * ten))
 
 
 class EphysTraces(QtCore.QObject):
-    def __init__(self, page):
-        """page: the PlaybackPage."""
+    found = QtCore.Signal(object)  # recorded.Found: what there is of the recording on screen, once for each time that more of it is known
+
+    def __init__(self, page, guests=()):
+        """page: the PlaybackPage. guests: windows whose programs record on this computer too (the page ePhys)."""
         super().__init__(page)
+        self.guests = guests
         self.page, self.cfg = page, page.engine.cfg
         self.state = self.cfg["display"].setdefault("ephys_traces", {})
         for k, v in START.items():
             self.state.setdefault(k, v)
-        self.sources, self.readers, self.problems, self.searched = [], [], [], []
+        self.sources, self.readers, self.problems, self.searched, self.look = [], [], [], [], None
+        self.names, self.images = {}, {}
+        self.scales: dict = {}  # (source, channel): (middle, height of its row), of the signals under each other
         self.data: dict = {}  # (source, channel): (seconds, values), as far as they are read
         self.plots: dict[str, pg.PlotWidget] = {}  # one for each kind of image trace, so that it is in line with that one
         self.lines: dict = {}
+        self.stacks: dict[str, list] = {}  # kind: the lines of several signals
         self.overlays: dict = {}  # plot: Overlay
+        self._waited = False
         self._asked = False  # a button was pressed though there is nothing to show
-        self.below_btn = self._button("ephys", "below", "ePhys trace below the image traces. EEG, LFP, patch clamp or injected current of the recording with "
-                                                        "this stack ID.")
-        self.over_btn = self._button("overlay", "over_images", "ePhys trace over the image traces. Its axis is at the right.")
-        self.back_btn = self._button("overlay", "over_ephys", "Draw this over the ePhys trace. Its axis is at the right.")
-        self.channel, self.other = theme.ShortCombo(12), theme.ShortCombo(12)
-        for combo, key, name in ((self.channel, "channel", "ePhys trace"), (self.other, "other", "Over the ePhys trace")):
-            combo.setAccessibleName(name)
-            combo.setMaximumWidth(220)
-            combo.activated.connect(lambda _i, combo=combo, key=key: self._chosen(key, combo.currentText()))
+        self.below_btn = self._button("ephys", "below", "Signals of the other devices with this stack ID below the image traces: EEG, LFP, patch clamp, "
+                                                        "injected current, fibers, auxiliary recorder.")
+        self.over_btn = self._button("overlay", "over_images", "The first chosen signal over the image traces. Its axis is at the right.")
+        self.back_btn = self._button("overlay", "over_ephys", "Draw this over the chosen signal, if that is one alone. Its axis is at the right.")
+        self.channel, self.other = SignalChoice("Signals"), theme.ShortCombo(12)
+        self.channel.changed.connect(lambda names: self._chosen(self._key, names))
+        self.other.setAccessibleName("Over the signal")
+        self.other.setMaximumWidth(220)
+        self.other.activated.connect(lambda _i: self._chosen("other", self.other.currentData()))
         self.status = theme.Status()
         self.row = QtWidgets.QWidget()
         lay = QtWidgets.QHBoxLayout(self.row)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
-        for w in (theme.label("ePhys"), self.channel, theme.label("Over it"), self.other, self.back_btn):
+        for w in (theme.label("Signals"), self.channel, theme.label("Over it"), self.other, self.back_btn):
             lay.addWidget(w)
         lay.addWidget(self.status, 1)
         self.row.hide()
@@ -68,36 +89,73 @@ class EphysTraces(QtCore.QObject):
         return b
 
     # ------------------------------------------------------------------ the recording
-    def _entered(self) -> list:
+    def places(self) -> list:
+        """The folders on this computer in which recordings are, without those of other computers."""
+        own = [raw_folder(self.cfg, source) for source in SOURCES if str((self.cfg.get("save_folders") or {}).get(source) or "").strip()]
+        return list(dict.fromkeys([*recording_folders(self.cfg), *own, *(g.engine.folder() for g in self.guests)]))
+
+    def others(self) -> list:
+        """Those entered in Settings. They may be on another computer, that does not answer."""
         return [resolve_path(self.cfg, str(f)) for f in folders_of(self.cfg.get("ephys_folders", ""))]
+
+    def waits(self) -> bool:
+        """While anything is recorded on this computer, no signals are read: its raw data need the disk."""
+        return self.page.player.busy() or self.page.player.gentle()
+
+    def _folders(self, rec) -> list:
+        beside = [rec.entry["beside"]] if "beside" in rec.entry else []
+        return [*self.others(), rec.folder, *beside, *self.places(), rec.records]
+
+    def of_recording(self, rec) -> Found:
+        """For a recording without images, called in the thread of the player: its length is that of its signals."""
+        return everything(rec.base, self._folders(rec), self.page.engine.stim.modules, self.cfg)
 
     def open(self, rec) -> None:
         self.close()
-        self.searched, self._asked = [*self._entered(), rec.folder, *recording_folders(self.cfg), rec.records], False
-        self.sources, self.problems = find(rec.base, self.searched)
-        for s in self.sources:
-            s.line_up(rec.n / rec.fps if rec.rate_known else None)
-        self.readers = [Reader(s, self.page.player.busy) for s in self.sources]
-        several = len(self.sources) > 1
-        self.names = {(f"{s.kind} " if several else "") + name: (k, c) for k, s in enumerate(self.sources) for c, (name, _) in enumerate(s.channels)}
-        images = [f"{channel_words(self.cfg, m.suffix)} of the ROIs" for m in rec.movies]
-        for combo, key, choices in ((self.channel, "channel", list(self.names)), (self.other, "other", [*images, *self.names])):
-            combo.clear()
-            combo.addItems(choices)
-            combo.setCurrentIndex(max(0, combo.findText(self.state[key])))
-        self.images = {words: k for k, words in enumerate(images)}
+        self.rec, self.searched, self._asked = rec, self._folders(rec), False
+        self._key = "channels" if rec.movies else "alone"
+        self.images = {f"{channel_words(self.cfg, m.suffix)} of the ROIs": k for k, m in enumerate(rec.movies)}
+        self.over_btn.setVisible(bool(rec.movies))
+        if rec.found is None:
+            self.look = Look(rec.base, self.searched, self.page.engine.stim.modules, self.cfg, rec.n / rec.fps if rec.rate_known else None,
+                             busy=self.waits)
+        self._use([])
+        self._take(rec.found or Found())
+
+    def _take(self, found: Found) -> None:
+        """What is known now."""
+        self.problems = found.problems
+        if found.sources != self.sources:
+            self._use(found.sources)
         self.show()
+        self.found.emit(found)
+
+    def _use(self, sources) -> None:
+        self.sources, self.readers = sources, [Reader(s, self.waits) for s in sources]
+        self.names = {f"{s.kind} {name}": (k, c) for k, s in enumerate(sources) for c, (name, _) in enumerate(s.channels)}
+        groups = [(DEVICES.get(s.kind, s.kind), [(f"{s.kind} {name}", name) for name, _ in s.channels]) for s in sources]
+        self.channel.set_groups(groups)
+        self.channel.choose(self._wanted())
+        self.other.clear()
+        for name in self.images:
+            self.other.addItem(name, name)
+        for device, signals in groups:
+            for key, name in signals:
+                self.other.addItem(name if len(groups) == 1 else f"{device}, {name}", key)
+        self.other.setCurrentIndex(max(0, self.other.findData(self.state["other"])))
+
+    def _wanted(self) -> list:
+        """Those that were chosen last. If this recording has none of them: the first one, or all if there are no images."""
+        chosen = self.state[self._key]
+        there = [n for n in self.names if n in (chosen or ())]
+        return there or ([] if chosen == [] else list(self.names) if self._key == "alone" else list(self.names)[:1])
 
     def close(self) -> None:
+        if self.look:
+            self.look.close()
         for r in self.readers:
             r.close()
-        self.sources, self.readers, self.names, self.images, self.data = [], [], {}, {}, {}
-
-    def stim_rows(self, rec) -> list:
-        """The pulses that the ePhys program gave, by the clock of the images. Raises like rows_of_files."""
-        places = dict.fromkeys(f for one in (*self._entered(), rec.folder, rec.records) for f in (one, record_folder(one, rec.base)))
-        return [r._replace(on=r.on * s.stretch, off=r.off * s.stretch)
-                for s in self.sources for r in rows_of_files(places, f"{rec.base}_{s.kind}", self.page.engine.stim.modules)]
+        self.sources, self.readers, self.names, self.images, self.data, self.scales, self.look = [], [], {}, {}, {}, {}, None
 
     # ------------------------------------------------------------------ what the user does
     def _switched(self, key: str, on: bool) -> None:
@@ -105,13 +163,13 @@ class EphysTraces(QtCore.QObject):
         self._asked = True
         self.show()
 
-    def _chosen(self, key: str, text: str) -> None:
-        self.state[key] = text
+    def _chosen(self, key: str, what) -> None:
+        self.state[key] = what
         self.show()
 
     # ------------------------------------------------------------------ display
     def add_plot(self, kind: str, like: pg.PlotWidget) -> pg.PlotWidget:
-        """Below the image traces of this kind (mean or ΔF/F), with the same time axis."""
+        """Below the image traces of this kind (mean or ΔF/F). like: one of them, with the same time axis."""
         p = self.plots[kind] = mark(pg.PlotWidget(), "Traces")
         p.setMinimumHeight(90)
         p.setSizePolicy(EXPANDING, QtWidgets.QSizePolicy.Policy.Ignored)
@@ -119,22 +177,30 @@ class EphysTraces(QtCore.QObject):
         p.getPlotItem().getAxis("left").setWidth(70)
         p.setMenuEnabled(False)
         p.setMouseEnabled(x=True, y=False)
-        p.setXLink(like)
-        p.part_name = "ePhys"
+        self.page.in_line(p)
+        p.part_name = "Signals"
         line = self.lines[kind] = pg.PlotDataItem(pen=pg.mkPen(theme.current().text2, width=1))
         line.curve.setSegmentedLineMode("on")
         p.addItem(line, ignoreBounds=True)
+        self.stacks[kind] = []
         like.getPlotItem().vb.sigXRangeChanged.connect(self._want)
         p.hide()
         return p
 
-    def _a(self):
-        return self.names.get(self.channel.currentText())
+    @property
+    def chosen(self) -> list[tuple]:
+        """(source, channel) of the signals to draw."""
+        return [self.names[n] for n in self.channel.chosen]
 
     def _b(self):
-        """(source, channel), or the number of an image channel."""
-        text = self.other.currentText()
-        return self.images[text] if text in self.images else self.names.get(text)
+        """(source, channel) of what goes over the signal, or the number of an image channel."""
+        name = self.other.currentData()
+        return self.images[name] if name in self.images else self.names.get(name)
+
+    @property
+    def _over(self) -> bool:
+        """Something goes over the signal below."""
+        return self.state["over_ephys"] and len(self.chosen) == 1
 
     def _overlay(self, plot) -> Overlay:
         if plot not in self.overlays:
@@ -143,18 +209,22 @@ class EphysTraces(QtCore.QObject):
 
     def show(self) -> None:
         """After a change of the recording, of a button or of a choice."""
-        there, s = bool(self.sources), self.state
-        self.row.setVisible(there and (s["below"] or s["over_images"]) or self._asked and (s["below"] or s["over_images"]))
-        for w in (self.channel, self.other, self.back_btn):
-            w.setEnabled(there)
-        kinds = self.page.show_kind.currentData()
+        there, s, images = bool(self.sources), self.state, bool(self.images)
+        below, over_images = s["below"] or not images, s["over_images"] and images
+        self.row.setVisible((there or self._asked) and (below or over_images))
+        self.below_btn.setEnabled(images)
+        self.channel.setEnabled(there)
+        for w in (self.other, self.back_btn):
+            w.setEnabled(there and len(self.chosen) == 1)
+        kinds = self.page.kinds()
         for kind, p in self.plots.items():
-            p.setVisible(there and s["below"] and kind in kinds)
+            p.setVisible(there and below and kind in kinds)
         for (k, _), p in self.page.plots.items():  # with one more plot below they share their room, and the images keep theirs
-            p.setSizePolicy(EXPANDING, QtWidgets.QSizePolicy.Policy.Ignored if there and s["below"] else EXPANDING)
-            p.showAxis("bottom", k == len(self.images) - 1 and not (there and s["below"]))
-        over = there and (s["over_images"] or s["below"] and s["over_ephys"])
-        for p in (*self.page.plots.values(), *self.plots.values(), *self.page.stim_strips.values()):
+            p.setSizePolicy(EXPANDING, QtWidgets.QSizePolicy.Policy.Ignored if there and below else EXPANDING)
+            p.showAxis("bottom", k == len(self.images) - 1 and not (there and below))
+        self.page.share_room(there and below, len(self.chosen))
+        over = there and (over_images or below and self._over)
+        for p in (*self.page.plots.values(), *self.plots.values(), *self.page.stim_strips.values(), *self.page.event_strips.values()):
             if p in self.overlays:
                 self.overlays[p].clear()
             reserve(p.getPlotItem(), over)
@@ -167,9 +237,9 @@ class EphysTraces(QtCore.QObject):
         if not self.sources or not self.page.plots:
             return
         first, last = self.page.plots[0, "mean"].getPlotItem().vb.viewRange()[0]
-        width = max(400, *(p.width() for p in self.page.plots.values() if p.isVisible()), 0) if self.page.plots else 400
+        width = max(400, *(p.width() for p in (*self.page.plots.values(), *self.plots.values()) if p.isVisible()), 0)
         wanted: dict = {}
-        for what in (self._a(), self._b() if self.state["over_ephys"] else None):
+        for what in (*self.chosen, *([self._b()] if self._over else [])):
             if isinstance(what, tuple):
                 wanted.setdefault(what[0], set()).add(what[1])
         for k, channels in wanted.items():
@@ -177,6 +247,11 @@ class EphysTraces(QtCore.QObject):
 
     def tick(self) -> None:
         """Called some times per second."""
+        if self.look and (found := self.look.take()):
+            self._take(found)
+        if self.waits() != self._waited:
+            self._waited = not self._waited
+            self._words()
         new = False
         for k, r in enumerate(self.readers):
             got = r.take()
@@ -190,57 +265,132 @@ class EphysTraces(QtCore.QObject):
             self._words()
 
     def _words(self) -> None:
-        a = self._a()
+        used = list(dict.fromkeys(k for k, _ in self.chosen))
         error = next((r.error for r in self.readers if r.error), "") or "; ".join(self.problems)
+        reading = [self.readers[k].share for k in used if self.readers[k].share < 1]
         if error:
             self.status.set("error", error[0].upper() + error[1:] + ".")
-        elif a is None:
+        elif self._waited and (reading or self.look and not self.look.done):
+            self.status.set("idle", "The signals are read when the recording that runs has ended.")
+        elif self.look and not self.look.done and not self.sources:
+            self.status.set("active", "Looking for signals with this stack ID")
+        elif not self.sources:
             base = self.page._rec.base if self.page._rec else "this recording"
             where = " or ".join(dict.fromkeys(map(str, self.searched)))
-            self.status.set("idle", f"No ePhys recording of {base} in {where}. Enter its folder in Settings, General: {SETTING}.")
-        elif self.readers[a[0]].share < 1:
-            self.status.set("active", f"Reading the ePhys data: {100 * self.readers[a[0]].share:.0f} %")
+            self.status.set("idle", f"No signals of {base} in {where}. Enter their folder in Settings, General: {SETTING}.")
+        elif not used:
+            self.status.set("idle", "No signal is chosen.")
+        elif reading:
+            self.status.set("active", f"Reading the signals: {100 * min(reading):.0f} %")
         else:
-            s = self.sources[a[0]]
-            self.status.set("ok" if s.known else "error", s.words + ".")
+            said: dict = {}
+            for k in used:
+                said.setdefault(self.sources[k].words, []).append(DEVICES.get(self.sources[k].kind, self.sources[k].kind))
+            words = [w if len(said) == 1 else f"{', '.join(of)}: {w[0].lower()}{w[1:]}" for w, of in said.items()]
+            self.status.set("ok" if all(self.sources[k].known for k in used) else "error", ". ".join([*words, *self._scale_words()]) + ".")
+
+    def _scale_words(self) -> list[str]:
+        """What the distance of two signals under each other is."""
+        if len(self.chosen) < 2:
+            return []
+        out = []
+        for k, s in enumerate(self.sources):
+            height = next((h for (of, c), (_, h) in self.scales.items() if of == k and s.together(c)), 0)
+            if height:
+                out.append(f"{s.kind}: {height:g} µV from one line to the next")
+        if any(not self.sources[k].together(c) for k, c in self.chosen):
+            out.append("The others each have a scale of their own" if out else "Each signal has a scale of its own")
+        return out
 
     def images_changed(self) -> None:
         """There are new values of the image traces."""
-        if self.sources and self.state["below"] and self.state["over_ephys"] and not isinstance(self._b(), tuple):
+        if self.sources and self.state["below"] and self._over and not isinstance(self._b(), tuple):
             self.draw()
 
     def draw(self) -> None:
-        a, b, s = self._a(), self._b(), self.state
-        if a is None:
-            return
+        chosen, s = self.chosen, self.state
         empty = (np.zeros(0), np.zeros(0))
-        pen, words = pg.mkPen(theme.current().text2, width=1), self._title(a)
-        kinds = self.page.show_kind.currentData()
-        t, y = self.data.get(a, empty)
-        if s["over_images"]:
+        kinds = self.page.kinds()
+        if s["over_images"] and chosen:
+            t, y = self.data.get(chosen[0], empty)
             for (k, kind), p in self.page.plots.items():
                 if kind in kinds and k < len(self.images):
-                    self._overlay(p).show([(t, y, pen)], words)
-        if not s["below"]:
-            return
+                    self._overlay(p).show([(t, y, pg.mkPen(theme.current().text2, width=1))], self._title(chosen[0]))
         for kind, p in self.plots.items():
-            if kind not in kinds:
+            if kind in kinds and (s["below"] or not self.images):
+                self._draw_one(kind, p, chosen[0]) if len(chosen) == 1 else self._draw_several(kind, p, chosen)
+
+    def _draw_one(self, kind, p, what) -> None:
+        empty = (np.zeros(0), np.zeros(0))
+        t, y = self.data.get(what, empty)
+        self._no_stack(kind, p)
+        p.getPlotItem().getAxis("left").setTicks(None)
+        p.setLabel("left", self._title(what))
+        self.lines[kind].setData(t, y)
+        if len(y):
+            low, high = float(y.min()), float(y.max())
+            room = max(0.05 * (high - low), 1e-9)
+            p.setYRange(low - room, high + room, padding=0)
+        if not self.state["over_ephys"]:
+            return
+        b = self._b()
+        if isinstance(b, tuple):
+            self._overlay(p).show([(*self.data.get(b, empty), plot_pen(1))], self._title(b))
+        elif b is not None:
+            lines = [(*(v if v is not None else np.zeros(0) for v in (c.xData, c.yData)), plot_pen(i))
+                     for (k, i, of), c in sorted(self.page.curves.items(), key=lambda x: x[0][:2]) if k == b and of == kind]
+            suffix = self.page._rec.movies[b].suffix
+            self._overlay(p).show(lines, f"{suffix} {'mean' if kind == 'mean' else 'ΔF/F'}")
+
+    def _no_stack(self, kind, p, keep: int = 0) -> None:
+        lines = self.stacks[kind]
+        while len(lines) > keep:
+            p.removeItem(lines.pop())
+
+    def _draw_several(self, kind, p, chosen) -> None:
+        """Under each other. Signals of one kind (electrodes) have one scale, all others are as high as their row."""
+        self.lines[kind].setData([], [])
+        self._no_stack(kind, p, len(chosen))
+        lines = self.stacks[kind]
+        while len(lines) < len(chosen):
+            line = pg.PlotDataItem()
+            line.curve.setSegmentedLineMode("on")
+            p.addItem(line, ignoreBounds=True)
+            lines.append(line)
+        self._measure(chosen)
+        empty = (np.zeros(0), np.zeros(0))
+        for row, (line, what) in enumerate(zip(lines, chosen)):
+            t, y = self.data.get(what, empty)
+            middle, height = self.scales.get(what, (0.0, 1.0))
+            line.setPen(plot_pen(row % len(theme.SET2)))
+            line.setData(t, (y - middle) / height - row)
+        n = max(1, len(chosen))
+        p.setLabel("left", "")
+        p.setYRange(0.6 - n, 0.6, padding=0)
+        every = max(1, int(np.ceil(ROW * n / max(1.0, p.getPlotItem().vb.height()))))
+        short = p.fontMetrics().elidedText
+        p.getPlotItem().getAxis("left").setTicks([[(-row, short(self.sources[k].channels[c][0], QtCore.Qt.TextElideMode.ElideRight, 62))
+                                                   for row, (k, c) in enumerate(chosen) if row % every == 0]])
+
+    def _measure(self, chosen) -> None:
+        """The scale of each signal, from what is on the screen. That of electrodes is the same for all of them, and a single artefact does not
+        change it."""
+        self.scales, spread = {}, {}
+        for what in chosen:
+            _, y = self.data.get(what, (None, ()))
+            if not len(y):
                 continue
-            p.setLabel("left", words)
-            self.lines[kind].setData(t, y)
-            if len(y):
-                low, high = float(y.min()), float(y.max())
-                room = max(0.05 * (high - low), 1e-9)
-                p.setYRange(low - room, high + room, padding=0)
-            if not s["over_ephys"]:
-                continue
-            if isinstance(b, tuple):
-                self._overlay(p).show([(*self.data.get(b, empty), plot_pen(1))], self._title(b))
-            elif b is not None:
-                lines = [(*(v if v is not None else np.zeros(0) for v in (c.xData, c.yData)), plot_pen(i))
-                         for (k, i, of), c in sorted(self.page.curves.items(), key=lambda x: x[0][:2]) if k == b and of == kind]
-                suffix = self.page._rec.movies[b].suffix
-                self._overlay(p).show(lines, f"{suffix} {'mean' if kind == 'mean' else 'ΔF/F'}")
+            if self.sources[what[0]].together(what[1]):
+                low, middle, high = np.nanpercentile(y, (1, 50, 99))
+                spread.setdefault(what[0], []).append(high - low)
+                self.scales[what] = (float(middle), 1.0)
+            else:
+                low, high = float(np.nanmin(y)), float(np.nanmax(y))
+                self.scales[what] = ((low + high) / 2, (high - low) / 0.8 or 1.0)
+        for k, all_ in spread.items():
+            height = nice(1.2 * float(np.median(all_)))
+            self.scales.update({what: (middle, height) for what, (middle, _) in self.scales.items()
+                                if what[0] == k and self.sources[k].together(what[1])})
 
     def _title(self, channel) -> str:
         name, units = self.sources[channel[0]].channels[channel[1]]

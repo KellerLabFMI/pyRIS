@@ -19,7 +19,7 @@ TWOPHOTON: dict = {
     # Setups for electrophysiology that belong to this one, and whose computer has their board, imaging or aux: {rig2-eeg: aux}. See ephys/host.py
     "ephys": {},
     "started_by": "",  # who starts a recording: empty the imaging, or the name of one of these setups. See gui/ephys/starter.py
-    "ephys_folders": "",  # where the recordings of the ePhys program are, for Playback; several with ; between them
+    "ephys_folders": "",  # for Playback: where the ePhys program and the auxiliary recorder of other computers save, with ; between the folders
     "lost_frames_folder": "data/lost_frames",  # while a recording runs: which frames were lost. Deleted at its end if none were
     # Origin, places, ROIs and reference images of every mouse: see mouse.py. A folder with one folder per user, and in it one per
     # mouse; the same for all setups. Empty: they stay on this computer. Simulated devices always use the test folder.
@@ -253,7 +253,8 @@ TWOPHOTON: dict = {
         "check_after_go_to": False,  # Saved locations: after a go-to compare the live image with that of the place
         "playback_after_recording": False,
         "stim_trace": True,  # the stimulation in line with the traces
-        "ephys_traces": {},  # Playback: which of them are shown, and where (gui/ephys_traces.py)
+        "event_trace": True,  # Playback: digital inputs, events and spikes in line with the traces
+        "ephys_traces": {},  # Playback: which signals are shown, and where (gui/ephys_traces.py)
         "page_names": False,
         "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter

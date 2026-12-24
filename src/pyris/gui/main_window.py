@@ -169,7 +169,7 @@ class MainWindow(BaseWindow):
         strip.addWidget(mark(self.thumb, "Region on the sensor", stretch=False))
         rl.addLayout(strip)
         self._build_more_pages()
-        self.playback = PlaybackPage(engine)
+        self.playback = PlaybackPage(engine, self.guests)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
         self.playback.opened.connect(self.detach.restore)

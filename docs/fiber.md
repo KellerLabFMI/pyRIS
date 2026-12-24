@@ -90,7 +90,7 @@ Three files per recording, in the save folder and in the format of FiberQuest:
 | `S1-T350012_config.h5` | all settings, the fibers, the fiber scan, the protocol and every trial with its frames |
 | `S1-T350012_aux.h5` | time of each frame and the mean of each fiber, each with description, unit and sampling rate |
 
-Playback opens these recordings like all others.
+Playback opens these recordings like all others, with the traces that were saved with them.
 
 ## Who starts the frames
 

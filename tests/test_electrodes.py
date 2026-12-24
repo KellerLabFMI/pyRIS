@@ -7,6 +7,7 @@ import time
 
 import numpy as np
 import pytest
+from test_recorded import found_of
 
 from pyris import rigs
 from pyris.engine.config import load_config
@@ -104,6 +105,7 @@ def test_an_eeg_recording_as_it_was_with_open_ephys(make, tmp_path, process):
     assert found == [os.path.join(*p.split("/")) for p in (
         "raw/S1-T1_DIs.npy", "raw/S1-T1_DIt.npy", "raw/S1-T1_EEG.dat", "raw/S1-T1_EEG.npy", "raw/S1-T1_EEG.oebin", "records/0/S1-T1_EEG_ephys.json",
         "records/0/S1-T1_EEG_events.csv")]
+    assert [s.kind for s in found_of("S1-T1", tmp_path / "raw", tmp_path / "records").sources] == ["EEG"]
     r = oefile.read(tmp_path / "raw" / "S1-T1_EEG")
     assert [c["channel_name"] for c in r["channels"]] == [f"CH{k}" for k in range(1, 33)] + [f"ADC{k}" for k in range(1, 9)]
     assert [c["units"] for c in r["channels"]] == ["uV"] * 32 + ["V"] * 8 and r["rate"] == 30000

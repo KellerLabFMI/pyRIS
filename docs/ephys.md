@@ -212,23 +212,36 @@ error as a band, and how often a detector finds something, for example action po
 - **Two circles** (patch clamp): another signal over the potential of the cell, for example the injected current. In voltage clamp it is drawn over
   the current of the cell.
 
-**On the page Playback** of the imaging program, once a recording has ended. In Settings, *General*, enter *Folders with the ePhys recordings*: the
-save folder of the ePhys program and its folder for events and settings, with `;` between them. The files with the same stack ID are then found by
-themselves. EEG, LFP and patch clamp are shown in the same way; the injected current is the channel `Im`.
+**On the page Playback** of the imaging program, once a recording has ended. What was recorded on this computer is found by itself. For the ePhys and the
+auxiliary recorder of other computers enter *Folders with ePhys and auxiliary recordings* in Settings, *General*: their save folders, and the folder of the
+ePhys program for events and settings, with `;` between them.
+
+| Signals | From |
+|---|---|
+| EEG, LFP, patch clamp | the ePhys program, or Open Ephys. The injected current is the channel `Im` |
+| Fibers | the traces that were saved with a fiber recording |
+| Auxiliary recorder | the `.lvd` file, with the names in the `.ach` file. Also of the LabVIEW program AuxRec |
 
 | Button | Shows |
 |---|---|
-| Lightning | all pulses below the image traces, also those of the ePhys program |
-| Spike | the chosen ePhys channel below the image traces |
-| Two circles, beside *Traces* | the chosen ePhys channel over the image traces |
-| Two circles, beside *Over it* | the image traces of the ROIs, or another ePhys channel, over the chosen one |
+| Lightning | all pulses below the image traces, whichever program gave them |
+| Wave | digital inputs, events and spikes below the image traces |
+| Spike | the chosen signals below the image traces |
+| Two circles, beside *Traces* | the first chosen signal over the image traces |
+| Two circles, beside *Over it* | the image traces of the ROIs, or another signal, over the chosen one, if that is one alone |
+
+*Signals* opens the list of all of them. A tick at a device chooses all of its signals. One alone has its axis; several stand under each other: electrodes on one
+scale, which the line beside them says, all others each on a scale of its own. **A recording without images** begins with all signals.
 
 What lies over a plot has its axis at the right. Drag and turn the wheel to zoom: from the whole recording down to single samples.
 
 **How the times are lined up:** 0 s is the start trigger, which the ePhys board records. The clocks of two boards differ a little, by about 0.1 s after an
-hour, so the end of the trigger is used too: the ePhys trace is stretched until both ends fit. The line beside the channel says so. If the trigger was high
+hour, so the end of the trigger is used too: the signals are stretched until both ends fit. Without images the first board is the clock for the others. The line
+beside the signals says so. If the trigger was high
 for another time than the images last, only its start is used, and the line says that. Files that Open Ephys wrote do not say when the start
-trigger came: they are shown from their first sample on, with a red note.
+trigger came: they are shown from their first sample on, with a red note. In a file of AuxRec the trigger is the channel `shutter`.
+
+**While anything is recorded** on this computer, Playback reads no signals: the raw data need the disk.
 
 > On the two-photon setups the shutter line is the start signal. It goes high up to 0.1 s before the first image that is saved. This is not
 > corrected yet.

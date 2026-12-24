@@ -342,7 +342,8 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 - `_estim.csv`: the pulses that began in this file, cut off where the board was stopped, with shape and volts.
 - In line with the traces (`rows.py`, `gui/stim_trace.py`): `rows_of_run` of the running recording, `rows_of_files` of a saved one. A `StimStrip` follows
   the x axis of the plot above it, in s from the start of the recording, and draws only what is seen. The live widefield trace takes its times from
-  the frame numbers, not from when an image was displayed. One `StimSwitch` per window, kept in `display.stim_trace`.
+  the frame numbers, not from when an image was displayed. One `StimSwitch` per window, kept in `display.stim_trace`. Playback has a second strip with
+  `EventSwitch` (`display.event_trace`) for digital inputs, events and spikes.
 
 ## 6b. Optics (engine/optics.py, gui/optics_tab.py)
 
@@ -575,6 +576,12 @@ after a restart because devices are opened at start.
 - Playback (`engine/playback.py`, page Playback) opens files read-only and reads in its own threads. It
   waits while a recording or calibration runs. Traces are the mean raw pixel value of a region in every
   frame, without the 14 time-stamp pixels; blank frames have no value.
+  What else there is of a recording is looked for by its name, in threads (`engine/recorded.py`): `Look` finds the signals (`Source` in
+  `engine/ephys/trace.py`, a class for each kind of file), the pulses of all programs, digital inputs, events, and all files; `Reader` reads the samples,
+  first the lowest and highest value of each 256. Neither begins anything while this program or one of its pages records (`EphysTraces.waits`).
+  A new kind of file gets a line in `recorded.WHAT`, and if it has signals a `Source` in `trace.KINDS`; `tests/test_recorded.py: found_of` fails for a file
+  that a program writes and Playback does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
+  Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
   "Downsample to" sets the share of the frame rate used for the images and the traces (default 1 %, every
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.

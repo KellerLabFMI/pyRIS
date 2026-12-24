@@ -7,6 +7,7 @@ import time
 
 import numpy as np
 import pytest
+from test_recorded import found_of
 
 from pyris.engine import stackid
 from pyris.engine.auxrec.engine import AuxRecEngine
@@ -228,6 +229,8 @@ def test_recordings_are_the_samples_of_the_board_in_the_lab_format(run, tmp_path
         assert time.strptime(str(int(head[2])), "%Y%m%d%H%M%S")
         rise = 2000 + 6000 * k
         assert np.array_equal(data, e.device.signal(rise - 1000, 5000))  # 1 s before, 3 s high, 1 s after
+        source, = found_of(f"S1-T{k + 1}", tmp_path / "data").sources
+        assert source.known and source.span == (-1, 4) and np.array_equal(source.data(), data)
         a = ach(tmp_path / "data" / f"S1-T{k + 1}.ach")
         assert a["auxrec.channel0"] == '"shutter"' and a["auxrec.channel1.physical_channel"] == '"Dev1/ai1"'
         assert a["auxrec.scanrate"] == '"1000"' and a["auxrec.dynamicRange"] == '"10"'

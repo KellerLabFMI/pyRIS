@@ -227,7 +227,7 @@ class TwoPhotonWindow(BaseWindow):
         self.show_row.addWidget(self.overlay_btn)
 
         # ---- the other pages
-        self.playback = PlaybackPage(engine)
+        self.playback = PlaybackPage(engine, self.guests)
         self.playback.problem.connect(self._problem)
         self.playback.color_chosen.connect(self._color_chosen)
         self.playback.opened.connect(self.detach.restore)

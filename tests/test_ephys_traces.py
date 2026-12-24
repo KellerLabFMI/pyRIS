@@ -3,14 +3,17 @@ ePhys window."""
 
 import copy
 import csv
+import datetime
 import json
 import time
 
 import numpy as np
 import pytest
+from PySide6 import QtCore
 from test_acquire_layout import window  # noqa: F401
 from test_ephys import make, until  # noqa: F401
 from test_ephys_window import make as make_window  # noqa: F401
+from test_recorded import found_of
 
 from pyris.engine.ephys import oefile, trace
 from pyris.engine.ephys.protocol import protocol_volts, pulses
@@ -164,6 +167,7 @@ def test_protocols_and_rules_are_listed_like_all_other_pulses(make, tmp_path):  
     assert len(light) == 10 and {(r["signal"], r["line"], r["shape"]) for r in light} == {("Light at the perturbation", "Opto", "ttl")}
     assert set(np.diff([int(r["on_sample"]) for r in light])) == {1000} and {int(r["off_sample"]) - int(r["on_sample"]) for r in light} == {200}
     assert [(r["pulse"], float(r["current_ua"])) for r in cell] == [("1", -1e-4), ("2", 1e-4), ("3", -1e-4)]
+    assert len(found_of("S1-T1", tmp_path / "raw", tmp_path / "records").stim) == 2
     data = oefile.read(tmp_path / "raw" / "S1-T1_patch")
     start = json.loads((tmp_path / "raw" / "S1-T1_patch.oebin").read_text())["start_trigger"]
     volts = data["data"] * [c["bit_volts"] for c in data["channels"]]
@@ -220,7 +224,7 @@ def test_playback_with_the_ephys_recording(window, tmp_path):  # noqa: F811
     w.pump(1)
     dff, below = page.plots[0, "dff"], e.plots["dff"]
     assert e.row.isVisible() and below.isVisible() and not e.plots["mean"].isVisible() and e.status.text() == "Lined up by the start trigger and its end."
-    assert [e.channel.itemText(k) for k in range(2)] == ["Vm", "Im"] and [e.other.itemText(k) for k in range(3)] == ["ch525 of the ROIs", "Vm", "Im"]
+    assert e.channel.text() == "Vm" and list(e.names) == ["patch Vm", "patch Im"] and [e.other.itemText(k) for k in range(3)] == ["ch525 of the ROIs", "Vm", "Im"]
     t, y = e.lines["dff"].getData()
     assert y.max() == 300 and abs(t[y.argmax()] - 5.6728) < 0.02 and t[0] < 0.05
     strip = page.stim_strips["dff"]
@@ -243,7 +247,8 @@ def test_playback_with_the_ephys_recording(window, tmp_path):  # noqa: F811
     w.pump(0.8)
     t, y = e.overlays[below].lines[0].getData()
     assert below.getPlotItem().getAxis("right").labelText == "Im (pA)" and np.allclose(y, 50 * np.sin(2 * np.pi * t), atol=0.1) and len(t) > 300
-    assert w.cfg["display"]["ephys_traces"] == {"below": True, "over_images": True, "over_ephys": True, "channel": "", "other": "Im"}
+    assert w.cfg["display"]["ephys_traces"] == {"below": True, "over_images": True, "over_ephys": True, "channels": None, "alone": None,
+                                                    "other": "patch Im"}
     # and all of it away again
     for b in (e.back_btn, e.over_btn, e.below_btn):
         b.click()
@@ -253,12 +258,143 @@ def test_playback_with_the_ephys_recording(window, tmp_path):  # noqa: F811
 
 def test_playback_without_an_ephys_recording(window, tmp_path):  # noqa: F811
     w, page, e = window, window.playback, window.playback.ephys
-    images(tmp_path, "S1-T6")
     ephys(tmp_path)  # of another one
+    images(tmp_path, "S1-T6")
     shown(w, page)
     assert not e.row.isVisible() and not e.plots["dff"].isVisible() and page.plots[0, "dff"].getPlotItem().getAxis("bottom").isVisible()
     e.over_btn.click()
-    assert e.row.isVisible() and e.status.text().startswith("No ePhys recording of S1-T6 in ") and "Folders with the ePhys recordings" in e.status.text()
+    assert e.row.isVisible() and e.status.text().startswith("No signals of S1-T6 in ") and "Folders with ePhys and auxiliary recordings" in e.status.text()
+
+
+# ------------------------------------------------------------------ what else there is, with or without images
+EEG = [{"name": f"CH{k + 1}", "units": "uV", "per_bit": 0.195} for k in range(8)]
+
+
+def eeg(folder, base="S1-T5", rate=1000, seconds=20):
+    """Eight sines of 100 µV, the start trigger from 1 s to 11 s, digital input 1 high for 0.5 s of every second, input 3 from the beginning to 4 s."""
+    n = rate * seconds
+    data = (100 / 0.195 * np.sin(2 * np.pi * np.arange(n)[:, None] * np.arange(1, 9) / rate)).round().astype(np.int16)
+    lines = (np.arange(n) % rate < rate // 2).astype(np.uint8) | (np.arange(n) < 5 * rate).astype(np.uint8) << 2
+    w = oefile.StreamWriter(folder / base, "EEG", rate, EEG, 5000, "made up", "EEG", lines=8, rise=rate + 5000)
+    w.write(data, lines)
+    w.close(11 * rate + 5000)
+
+
+def aux(folder, base="S1-T5", pyris=True, rate=1000):
+    """Running is the time in s, 10 V at most; the shutter is high from 2 s to 12 s."""
+    from pyris.engine.auxrec.lvdfile import LvdWriter, write_ach
+    t = np.arange(15 * rate) / rate
+    w = LvdWriter(folder / f"{base}.lvd", rate, 2, datetime.datetime(2026, 1, 1), 10)
+    w.write(np.stack([np.minimum(t, 10), 5.0 * ((t >= 2) & (t < 12))], axis=1))
+    w.close()
+    cfg = {"channels": [{"name": n, "input": f"ai{k}"} for k, n in enumerate(("Running", "Shutter" if not pyris else "start"))],
+           "analog_in": {"device": "Dev1", "range_v": 10}}
+    write_ach(folder / f"{base}.ach", cfg, rate, 5, "pc", {"trigger_channel": "start", "samples_before_trigger": 2000, "samples_trigger_high": 10000} if pyris else {})
+
+
+@pytest.mark.parametrize("pyris", [True, False])
+def test_the_auxiliary_recorder_is_lined_up_also_a_file_of_labview(tmp_path, pyris):
+    aux(tmp_path, pyris=pyris)
+    (s,), problems = trace.find("S1-T5", [tmp_path])
+    assert not problems and (s.kind, s.samples, s.start, s.stop, s.channels[0]) == ("Aux", 15000, 2000, 12000, ("Running", "V")) and s.span == (-2, 13)
+    r = trace.Reader(s)
+    for most in (100000, 50):  # every sample, and in stretches from the overview
+        t, y = read(r, (0,), 1.0, 7.0, most)[0]
+        assert abs(t[0] - 1) < 0.3 and np.allclose(y[2:-2], t[2:-2] + 2, atol=0.5)
+    r.close()
+    (tmp_path / "S1-T5.ach").unlink()  # then nobody knows which channel the trigger is
+    (s,), _ = trace.find("S1-T5", [tmp_path])
+    assert not s.known and s.channels == [("Channel 0", "V"), ("Channel 1", "V")]
+    (tmp_path / "S1-T5.lvd").write_bytes(b"something else, and not samples at all")
+    assert trace.find("S1-T5", [tmp_path])[1] == ["the auxiliary recording cannot be read: S1-T5.lvd is not a recording of the auxiliary recorder"]
+
+
+def test_digital_inputs_events_and_spikes(tmp_path):
+    eeg(tmp_path)
+    (tmp_path / "records").mkdir()
+    (tmp_path / "records" / "S1-T5_EEG_events.csv").write_text(
+        'sample,time_s,kind,name,value,unit\n500,0.5,event,"Theta, peak",1,\n700,0.7,spike,"CH1",-80,2\n100,0.1,spike,"CH1",-80,1\n'
+        '700,0.7,rule,"Light",500,Opto\n900,0.9,protocol,"stopped",0,\n')
+    (s,), _ = trace.find("S1-T5", [tmp_path])
+    rows = {r.name: r for r in s.events([tmp_path / "records"])}
+    assert list(rows) == ["EEG input 1", "EEG input 3", "Theta, peak", "CH1", "Protocol"]
+    assert np.allclose(rows["EEG input 1"].on, np.arange(-1, 19)) and np.allclose(rows["EEG input 1"].off, np.arange(-0.5, 19))
+    assert np.allclose(rows["EEG input 3"].on, [-1]) and np.allclose(rows["EEG input 3"].off, [4])
+    assert np.allclose(rows["CH1"].on, [0.1, 0.7]) and np.allclose(rows["Theta, peak"].on, [0.5]) and np.allclose(rows["Protocol"].on, [0.9])
+
+
+def test_a_recording_without_images_is_played(window, tmp_path):  # noqa: F811
+    w, page, e = window, window.playback, window.playback.ephys
+    (tmp_path / "aux").mkdir()
+    eeg(tmp_path)
+    aux(tmp_path / "aux")
+    (tmp_path / "aux" / "S1-T5_estim.csv").write_text("module,signal,on_s,off_s,shape,volts,current_ua\ntms,trigger,2.0,2.5,ttl,,\n")
+    aux(tmp_path / "aux", "S1-T4")
+    w.cfg["ephys_folders"] = str(tmp_path / "aux")
+    shown(w, page, lambda: len(e.data) == 10 and page.files.paths and page.table.rowCount() == 2)
+    assert [page.table.text(k, "channels") for k in range(2)] in (["EEG, Auxiliary recorder", "Auxiliary recorder"], ["Auxiliary recorder", "EEG, Auxiliary recorder"])
+    assert page.status.text() == "No images, 21.0 s" and page.name.text().startswith("S1-T5")
+    for part in (page.rois, page.frame_box, page.keep, page.show_images, page.show_kind, page.thumb, page.plots[0, "dff"], e.plots["mean"], e.over_btn):
+        assert not part.isVisible(), part
+    p = e.plots["dff"]
+    assert p.isVisible() and e.channel.text() == "10 of 10" and len(e.stacks["dff"]) == 10
+    assert e.status.text() == ("EEG: lined up by the start trigger. Auxiliary recorder: lined up by the start trigger and its end. "
+                               "EEG: 500 µV from one line to the next. The others each have a scale of their own.")
+    assert [r.name for r in page.stim_strips["dff"].rows] == ["TMS"] and [r.name for r in page.event_strips["dff"].rows] == ["EEG input 1", "EEG input 3"]
+    assert edges(p) == edges(page.stim_strips["dff"]) == edges(page.event_strips["dff"])
+    assert {f.name for f in page.files.paths} == {f.name for f in tmp_path.rglob("S1-T5*")} and page.files.table.item(0, 1).text() == "Pulses of the stimulation"
+    # the cursor goes through the time of the signals, which begins before the start trigger
+    assert page.time_label.text() == "-2.00 / 19.00 s"
+    page._go_time(5.0)
+    assert page.time_label.text().startswith("5.00 ") and page.cursors[0].value() == pytest.approx(5.0)
+    page._toggle_play()
+    w.pump(0.3)
+    page._pause()
+    assert page.cursors[0].value() > 5.1
+    # one alone has its own axis, and another one can go over it
+    e.channel.choose(["Aux Running"])
+    e.channel._tell()
+    e.other.setCurrentIndex(e.other.findData("EEG CH2"))
+    e.other.activated.emit(0)
+    e.back_btn.click()
+    w.pump(0.5)
+    t, y = e.lines["dff"].getData()
+    assert e.stacks["dff"] == [] and np.allclose(y[2:-2], np.minimum(t[2:-2] + 2, 10), atol=0.05) and p.getPlotItem().getAxis("right").labelText == "CH2 (µV)"
+    assert w.cfg["display"]["ephys_traces"]["alone"] == ["Aux Running"] and w.cfg["display"]["ephys_traces"]["channels"] is None
+    # and with images, all of it is where it was
+    images(tmp_path, "S1-T4")
+    page.open(str(tmp_path / "S1-T4_ch525.wid"))
+    page._rec = None
+    end = time.monotonic() + 10
+    while page._rec is None or not e.data:
+        assert time.monotonic() < end
+        w.pump(0.05)
+    w.pump(0.3)
+    assert page.rois.isVisible() and page.keep.isVisible() and e.channel.text() == "Running" and page.plots[0, "dff"].isVisible()
+
+
+def test_many_lines_are_gone_through_with_the_wheel(window):  # noqa: F811
+    from pyris.engine.stim.rows import Row
+    strip = window.playback.event_strips or None
+    window.playback._add_plot(0, "dff") if strip is None else None
+    strip = window.playback.event_strips["dff"]
+    strip.set_rows([Row(f"Input {k}", np.array([1.0]), np.array([2.0])) for k in range(12)])
+    assert len(strip.seen) == 8 and "8 of 12" in strip.toolTip()
+
+    class Wheel:
+        def __init__(self, y):
+            self.y = y
+
+        def angleDelta(self):
+            return QtCore.QPoint(0, self.y)
+
+        def accept(self):
+            pass
+    for _ in range(10):
+        strip.wheelEvent(Wheel(-120))
+    assert [r.name for r in strip.seen] == [f"Input {k}" for k in range(4, 12)]
+    strip.wheelEvent(Wheel(120))
+    assert strip.seen[0].name == "Input 3"
 
 
 # ------------------------------------------------------------------ live

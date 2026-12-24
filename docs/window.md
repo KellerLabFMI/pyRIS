@@ -108,8 +108,11 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - **Recordings page:** today's recordings with their status.
 - **Playback page:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
   every pixel divided by its median over the recording (baseline 1). Settings, Display can open it whenever a recording has ended (off by
-  default). EEG, LFP and patch clamp of the same recording can be shown below the traces or over them: [In line with the
-  images](ephys.md#in-line-with-the-images).
+  default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers,
+  the channels of the auxiliary recorder, digital inputs, events, spikes and stimulation. See [In line with the
+  images](ephys.md#in-line-with-the-images). *Files of this recording* lists every file with this stack ID, and what it is.
+- **Playback without images:** a recording of ePhys or auxiliary channels alone is in the list too, with what it has under *Channels*. Its signals
+  then stand under each other on the whole page. One with stimulation alone is in the list until pyRIS is closed, afterwards use *Open file* with any of its files.
 
 ![Recordings](screenshots/recordings.png)
 ![Playback with regions and traces](screenshots/playback.png)
