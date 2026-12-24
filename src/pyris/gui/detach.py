@@ -341,6 +341,8 @@ class Detacher(QtCore.QObject):
         if part in self.out:
             return
         is_page = part in self.page_parts
+        if hasattr(part, "make"):  # a page that was not opened yet
+            part.make()
         limits = part.minimumSize(), part.maximumSize()
         hidden = part.isHidden() and not is_page  # a page is hidden while another one is open
         parent = part.parentWidget()
@@ -540,6 +542,10 @@ class Detacher(QtCore.QObject):
             self._ready = True
             self._plan()
             self._waiting = [x for x in self._saved() if x["part"] != "main"]
+            for page, name in zip(self.page_parts, self.window.PAGES):
+                if hasattr(page, "make") and any(x["part"].startswith(f"{name}, ") for x in self._waiting):
+                    page.make()  # it is made when it is opened, but one of its parts is open now
+            self.find()
         waiting, self._waiting = self._waiting, []
         for x in waiting:
             part = self.keys.get(x["part"])

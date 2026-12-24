@@ -63,9 +63,13 @@ jobs:
         shell: bash
         run: |
           code=0
-          uv run --locked --extra twophoton python tools/performance.py --against "$BASE" --summary "$GITHUB_STEP_SUMMARY" || code=$?
+          uv run --locked --extra twophoton python tools/performance.py --against "$BASE" --since --summary "$GITHUB_STEP_SUMMARY" --json speed.json || code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
           test "$code" -le 1
+      - uses: actions/upload-artifact@v7  # for speed-note.yml, after the merge
+        with:
+          name: speed
+          path: speed.json
       - name: Much slower, so a person has to have reviewed it
         if: ${{ steps.measure.outputs.code == '1' }}
         shell: bash

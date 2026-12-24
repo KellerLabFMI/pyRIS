@@ -203,6 +203,7 @@ class EphysWindow(BaseWindow):
             self._build_stim_views()
         if "Stim" in self.PAGES:
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
+            self.stim.parts_made.connect(self.detach.restore)
         for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.log,
                   SettingsPage(engine, sections=sections(self.cfg), check=check)):
             self.pages.addWidget(w)
