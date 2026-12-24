@@ -878,6 +878,29 @@ def auxrec(shots: Path) -> None:
         w.deleteLater()
 
 
+def eyetracker(shots: Path) -> None:
+    """rig4-eye: the eye tracker during its second recording, with a whisker pad."""
+    from pyris.engine.config import load_config
+    from pyris.engine.eyetracker.engine import EyeTrackerEngine
+    from pyris.gui.eyetracker.window import EyeTrackerWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-eye" / "rig.yaml")
+    cfg.update(_simulate=True, save_folder=str(WORK / "eyetracker"), test_stack_id_folder=str(WORK / "eye_ids"))
+    cfg["simulation"].update(first_s=2, high_s=8, period_s=10)
+    cfg["regions"].update(pad=[10, 170, 76, 64], pupil=[95, 50, 140, 125])
+    w = EyeTrackerWindow(EyeTrackerEngine(cfg))
+    w.show()
+    try:
+        until(lambda: len(w.engine.recordings) == 1 and w.engine.state == "recording" and w.engine.current()[1] > 200, "the recordings")
+        w.folder_edit.setText("D:/RawData")  # shown only
+        pump(0.3)
+        w.grab().save(str(shots / "eyetracker_record.png"))
+    finally:
+        w._may_close = True
+        w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched
+        w.close()
+        w.deleteLater()
+
+
 def twophoton(shots: Path) -> None:
     """rig2-2p: recording, z series with both channels in one image, opto stimulation, and a reference found again."""
     from pyris.engine.opto import make_sequence
@@ -974,7 +997,7 @@ def shutter(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", lambda rig: None, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
+WINDOWS = {f.__name__: f for f in (auxrec, eyetracker, four_setups, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
                                    twophoton_scan_head)}
 PARTS = (*PROGRAMS, *WINDOWS)
 

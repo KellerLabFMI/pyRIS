@@ -99,6 +99,10 @@ class AuxRecEngine:
     def _msg(self, text: str, level: str = "INFO") -> None:
         self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
 
+    @property
+    def ready(self) -> bool:
+        return self.device is not None
+
     def wait_ready(self, timeout: float = 30) -> None:
         self._opener.join(timeout)
         if self.device_error:

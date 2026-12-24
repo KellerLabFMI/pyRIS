@@ -25,9 +25,11 @@ ENGINES = {
     "widefield": ("pyris.engine.engine:Engine", "pyris.gui.main_window:MainWindow"),
     "twophoton": ("pyris.engine.twophoton.engine:TwoPhotonEngine", "pyris.gui.twophoton.window:TwoPhotonWindow"),
     "auxrec": ("pyris.engine.auxrec.engine:AuxRecEngine", "pyris.gui.auxrec.window:AuxRecWindow"),
+    "eyetracker": ("pyris.engine.eyetracker.engine:EyeTrackerEngine", "pyris.gui.eyetracker.window:EyeTrackerWindow"),
     "fiber": None,
 }
 ENGINE_NAMES = {"widefield": "widefield", "twophoton": "two-photon", "auxrec": "auxiliary recorder",
+                "eyetracker": "eye tracker",
                 "fiber": "fibre photometry"}
 
 

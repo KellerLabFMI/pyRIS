@@ -39,6 +39,7 @@ twophoton = [
 [project.scripts]
 pyris = "pyris.main:main"
 pyris-compress = "pyris.engine.compression:main"
+pyris-eye = "pyris.engine.eyetracker.offline:main"
 
 [dependency-groups]
 dev = [

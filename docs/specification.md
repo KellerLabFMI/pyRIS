@@ -871,3 +871,30 @@ leader; files as before (`.lvd`). Song detection, playback, error handling and a
 - **Two-photon**: the shutter also opens in Live, and then a recording without a stack ID is made. A recording in several files
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `rigs/rig4-aux/TODO.md`.
+
+## Eye tracker (engine/eyetracker/, gui/eyetracker/, drivers/eye_camera/, drivers/trigger_in/)
+
+Port of eye_monitor (LabVIEW, `VideoRecorder/eye_monitor_left.vi` and `eye_monitor_right2.vi`, revision 687). Requirements, 2026-12-24: record the
+images of the eye during imaging; pupil (bright) position and diameter and the movement of the whisker pad in every image; if that is good
+enough during the recording, save only these values. The old tracking of eye_monitor (circular edge, template) is not ported.
+
+- **Way of the data**: camera → reader thread → queue (20 s) → writer thread: tracker, then file → finisher thread: name and `.json`. If the
+  computer does not keep up, listening ends with an error and what was read is saved. If the tracker fails, the images are saved all the same.
+- **Shutter signal** (`trigger_in`): a digital input, read about every 2 ms in a thread of its own, on demand and without a clock of the board, so the
+  auxiliary recorder can use the same board. An image belongs to a recording if it arrived between the rise and the fall. The times are those of
+  arrival in the program: exposure and transfer come before. If the signal was not looked at for more than 9 ms, a
+  gap between two widefield files (10 ms) may have been missed, and later files of that recording get no stack ID instead of a wrong one.
+- **Names**: `Follower` of the auxiliary recorder. Temporary name `eye_<date>_<time>`; never over an existing file.
+- **Lost images**: jumps of the camera's image number, counted, shown and written.
+- **Pupil** (`tracker.py`, numpy only): the pupil of the last image, or else a search for a bright round spot at several sizes. From its middle
+  64 rays go out; the steepest fall of brightness on each is a point of the outline. A circle on which most points agree removes reflections, whiskers
+  and the lid; the ellipse through the rest gives the middle, two axes and the diameter (of a circle of the same area). `quality` is the part
+  of the outline that was seen. Nothing is guessed: no pupil gives empty values.
+- **Whisker pad**: shift of its region against a reference image (normalised correlation, parts of a pixel), and `pad_motion`, the mean change of
+  brightness between two images. The reference is the first image after listening starts, or is taken with the button.
+- **`.eye`**: nine little-endian doubles and the pixels per image, see `eyefile.py`. With `save.images: check` it has one image every
+  `check_every_s`, and only the `.csv` has all.
+- **Accuracy so far**, on simulated images only (pupil of 20 to 60 px, blinks, reflections, whiskers): position within about 0.1 px, diameter 0.1 px
+  (standard deviation). Known weak points: lid over half of the pupil, a reflection of 14 px inside it. Real recordings are to be
+  compared before images are left out (`rigs/rig4-eye/TODO.md`); `pyris-eye` measures recorded files.
+- **Camera** (`imaqdx.py`): NI-IMAQdx through its C library, as eye_monitor used. Not run with a camera. No outputs are set by this program.

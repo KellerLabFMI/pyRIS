@@ -1,0 +1,24 @@
+# Setup rig4-eye: the eye tracker beside the two-photon setup rig4-2p, on the computer of the auxiliary recorder.
+# It runs with simulated devices until TODO.md beside this file is worked through.
+# Every setting with its explanation: src/pyris/engine/eyetracker/settings.py; what is not said here has its value there.
+rig:
+  title: Eye tracker of rig 4
+  engine: eyetracker
+  computers: []  # Windows name of the PC: in the lab's private settings
+  ready: false  # true once everything is checked; until then only simulated devices
+
+hardware:
+  eye_camera: imaqdx
+  trigger_in: ni
+
+eye: left
+
+# current_stack_id_file: a path in the lab's network, so it is in the lab's private settings, not here.
+
+camera:
+  name: ""  # in NI MAX. CHECK
+
+# The line of the LabVIEW settings file of this setup (GK_RIG04.ini, revision 687: eyemonitor.trigger1). CHECK
+trigger:
+  device: Dev2
+  line: port0/line2

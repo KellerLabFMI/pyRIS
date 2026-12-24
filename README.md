@@ -26,6 +26,7 @@ rig so far.
 | rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](rigs/rig4-2p/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](rigs/rig8-wf-2c/TODO.md) |
 | rig4-aux | auxiliary inputs beside rig4-2p, NI board | auxiliary recorder | simulated only, inputs to be checked | [list](rigs/rig4-aux/TODO.md) |
+| rig4-eye | eye camera beside rig4-2p | eye tracker | simulated only, camera and trigger to be checked | [list](rigs/rig4-eye/TODO.md) |
 | rig8-fiber | fibre photometry | not written yet | cannot start | [list](rigs/rig8-fiber/TODO.md) |
 
 ## Start
@@ -199,6 +200,29 @@ or ephys recorder), on the same computer or on another one. Not yet run on a rea
   new number, the recording is kept as `aux_<date>_<time>`, with a message that stays until it is acknowledged.
 - Each rise of the signal is one recording, so each file of a long widefield recording gets its own auxiliary file. The seconds
   before and after overlap; nothing is missing between them.
+
+# The eye tracker
+
+An infrared camera on the eye of the mouse during imaging. The light of the imaging laser comes out of the pupil, so the pupil is
+bright. It takes the place of the LabVIEW program eye_monitor, usually on the computer of the auxiliary recorder. Not yet run with a real camera.
+
+    uv run pyris --rig rig4-eye --simulate
+
+![Eye tracker](docs/screenshots/eyetracker_record.png)
+
+- It records while the shutter signal is high, one file per opening, with the stack ID of the leader, as the auxiliary recorder does.
+- In every image it measures the pupil (position, diameter) and the movement of the whisker pad. Draw three regions on the image: what is
+  saved, where to look for the pupil, and the whisker pad. The regions cannot be changed during a recording.
+- Files: `S1-T<stack ID>.eye` (right eye: `.eyeR`) with the images, as eye_monitor wrote them; `S1-T<stack ID>_eye.csv` with the values of every
+  image; `S1-T<stack ID>_eye.json` with the settings and what was lost.
+- **What is saved** can be set to the values alone, with one image every 10 s as a check. The pupil cannot be measured again from
+  such a file. Compare the values with your analysis of recorded images first:
+
+      uv run pyris-eye S1-T1234.eye      # writes S1-T1234_eye_tracked.csv, and never changes the .eye file
+
+- The pupil is only bright while the laser is on. An empty value means that no pupil was found, for example in a blink.
+- "Smallest pupil" has to be above the size of the reflections of lamps in the eye; a large one can otherwise be taken for the pupil. A
+  pupil that the lid covers by about half is often not found, or measured too small.
 
 # The widefield engine
 
