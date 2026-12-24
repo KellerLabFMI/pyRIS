@@ -2,28 +2,30 @@
 
 Two pco.edge 4.2 CL, LED 470 and LED 565, NI board. The software was built for this setup, but so far it has only run with simulated devices. The numbers are those of section 9 in `docs/specification.md`.
 
-**Present wiring, from the settings file of the LabVIEW program (GK_RIG01_2CI.ini, March 2026)**
+**Wiring: now, and planned for pyRIS** (now: settings file of the LabVIEW program, GK_RIG01_2CI.ini, March 2026)
 
-The lines in `rig.yaml` are those pyRIS wants, not those that are plugged in now. Three of them have another use today:
+Decided on 24 December 2026: the LEDs leave the Arduino for the NI board, and LED 565 (Solis 565D) takes the line of the 561 nm laser
+shutter. The lines of LED 470 and of the camera triggers are a proposal.
 
-| Line | In the LabVIEW program | In `rig.yaml` |
+| Line | Now | Planned (`rig.yaml`) |
 |---|---|---|
-| Dev1/port0/line0 | output that starts an experiment (`loSt.trigger_line`) | trigger of camera 1 |
-| Dev1/port0/line1 | shutter of the 561 nm laser (`wid.561laser_shutter`) | trigger of camera 2 |
+| Dev1/port0/line0 | output that starts an experiment (`loSt.trigger_line`) | not used |
+| Dev1/port0/line1 | shutter of the 561 nm laser (`wid.561laser_shutter`) | LED 565 |
 | Dev1/port0/line2 | **input**, the shutter signal that starts a recording (`wid.trigger`) | LED 470 |
+| Dev1/port0/line3 | not in the settings file: check | trigger of camera 1 (ch525) |
+| Dev1/port0/line4 | not in the settings file: check | trigger of camera 2 (ch610) |
+| Dev1/port0/line5, line6 | not in the settings file: check | acquisition active, recording trigger |
 | Dev1/port0/line7 | LED on before a recording (`wid.pre_recording_LEDon`) | not used |
-| Dev2/PFI1 | source of that trigger (`wid.trigger_source`) | not used, pyRIS knows one board |
+| Dev2/PFI1 | source of that trigger (`wid.trigger_source`) | not used |
 
-The LEDs are not on the NI board: an Arduino on COM5 switches them (its sketch has 470 nm on pin 3 and 565 nm on pin 7).
+The LEDs are on an Arduino on COM5 now (its sketch has 470 nm on pin 3 and 565 nm on pin 7).
 
 **Before the first start with hardware**
 
-- [ ] **Rewire first, or choose other lines.** With the present cables a start would open the 561 nm laser shutter with every trigger of
-  camera 2, and drive line2 against the signal that comes in there. pyRIS sets all lines of port0 as outputs, also those it does not
-  use: nothing that sends a signal may stay plugged into port0
+- [ ] Unplug the shutter signal from line2, and the 561 nm laser shutter from line1. pyRIS sets all lines of port0 as outputs, also those it
+  does not use: nothing that sends a signal may stay plugged into port0
+- [ ] LED 470 to line2, the TTL input of the DC22 (LED 565) to line1, camera triggers to line3 and line4
 - [ ] `ready: true` in `rig.yaml` once it is rewired; until then only simulated devices
-- [ ] LEDs from the Arduino to the NI board (`leds: do_line`), both camera triggers to the NI board
-- [ ] Is the 561 nm laser still on the setup, beside or instead of LED 565?
 - [ ] The settings file names two boards, Dev1 and Dev2. Which one can play port0 from a hardware clock?
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings
 - [ ] Check every line in `rig.yaml` (`leds`, `board`) against the cables
@@ -32,7 +34,7 @@ The LEDs are not on the NI board: an Arduino on COM5 switches them (its sketch h
 - [ ] NI board model: make `devices/<model>.yaml` with the model as `match`, so that a wrong board is refused
 - [ ] The name the camera gives itself: does it contain "edge 4.2"? (otherwise change `match` in `devices/pco-edge-42-cl.yaml`)
 - [ ] LED 565 (Thorlabs SOLIS-565D on a DC22): install Thorlabs' "DC22 and DC40" software 1.2, connect the DC22 over USB, its
-  TTL input to `port0/line3`, close Thorlabs' program. pyRIS then sets TTL mode at 80 % at the start. Check with a real DC22:
+  TTL input to `port0/line1`, close Thorlabs' program. pyRIS then sets TTL mode at 80 % at the start. Check with a real DC22:
   mode light on TTL, about 3.2 A shown on the Devices page, dark until the board switches it on, no flash at the start
 - [ ] Without galvos the digital outputs run on their own clock: is the NI board an M or X series? (10)
 
@@ -50,6 +52,6 @@ The LEDs are not on the NI board: an Arduino on COM5 switches them (its sketch h
 
 **If the opto laser and the galvos come back** (taken out for now, December 2026)
 
-- [ ] `opto: true` in `rig.yaml`; their settings are still there
+- [ ] `opto: true` in `rig.yaml`; their settings are still there. The laser needs another line than line4 (camera 2)
 - [ ] OBIS: found by itself on its USB port, digital modulation mode, commands (4)
 - [ ] Galvo scale, limits, park position; then a calibration with the fluorescent slide (5)

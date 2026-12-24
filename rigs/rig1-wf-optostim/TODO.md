@@ -24,6 +24,8 @@ Present wiring, from the settings file of the LabVIEW program (GK_RIG01_BE1.ini,
 
 To do:
 
+- [ ] **The camera runs without a trigger input** (told on 24 December 2026). pyRIS starts every frame with a trigger from the board, so it cannot record
+      here yet: either it learns to record from a free-running camera, or the camera gets a trigger cable
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings; is it the PC of rig1-wf-2c?
 - [ ] Laser: wavelength and highest power, then a file in `devices/` if it is not the OBIS 594. Until then the program refuses any other OBIS
 - [ ] **One board for all.** pyRIS plays camera, LEDs, galvos and laser from one board; here they are on Dev2, Dev3 and Dev6. Either rewire
@@ -42,7 +44,7 @@ To do:
 - [ ] Measure the laser power at the sample for a few settings
 - [ ] LEDs: is port0/line2 the 470 or the 530 nm one, and what switches the other (the Arduino on COM4?); highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
-- [ ] NI boards: exact models of Dev2, Dev3 and Dev6; which line triggers the camera (not in the settings file)
+- [ ] NI boards: exact models of Dev2, Dev3 and Dev6
 - [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now

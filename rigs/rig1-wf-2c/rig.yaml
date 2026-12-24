@@ -4,7 +4,7 @@
 # What belongs to a device itself (sensor, line time, highest power) is in devices/. Here is only what belongs to the
 # setup: which devices it has, how they are wired, and what it starts with.
 # Points marked CHECK in the code still have to be confirmed on the rig, see TODO.md beside this file.
-# The lines below are those pyRIS wants. On the setup line0, line1 and line2 of Dev1 have another use now: rewire first (TODO.md).
+# The lines below are the plan of 24 December 2026, not yet plugged in: rewire first (TODO.md).
 rig:
   title: Widefield, two cameras
   engine: widefield
@@ -43,7 +43,7 @@ leds:  # suffix: file name of this LED's channel when multiplexed on one camera;
   center_nm: 470
   fwhm_nm: 25
 - name: LED 565
-  do_line: port0/line3
+  do_line: port0/line1  # takes the place of the 561 nm laser shutter
   suffix: ch610
   center_nm: 565
   fwhm_nm: 30
@@ -56,11 +56,11 @@ led_limits:
 board:
   device: Dev1
   sample_rate_hz: 100000
-  camera_trigger_lines:
-  - port0/line0
-  - port0/line1
+  camera_trigger_lines:  # not named in the LabVIEW settings; line0 starts experiments of the LabVIEW program
+  - port0/line3
+  - port0/line4
   trigger_pulse_us: 100
-  laser_line: port0/line4
+  laser_line: port0/line4  # not used now. Camera 2 has this line: the program refuses both, so choose another if the laser comes back
   frame_marker_line: ''
   acquisition_active_line: port0/line5  # high while a recording acquires, low when done
   acquisition_active_in_live: false

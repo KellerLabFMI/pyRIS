@@ -21,12 +21,14 @@ with pco.panda 4.2 cameras:
 
 To do:
 
+- [ ] **The camera runs without a trigger input** (told on 24 December 2026). pyRIS starts every frame with a trigger from the board, so it cannot record
+      here yet: either it learns to record from a free-running camera, or the camera gets a trigger cable
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings
 - [ ] pco.panda: 4.2 (entered; the settings file says so too), or 4.2 bi?
 - [ ] Serial number of each camera into `A/rig.yaml` to `D/rig.yaml`. Without them the program does not start with hardware: nothing else tells the four apart
 - [ ] **NI boards: exact model.** It must play digital lines from a hardware clock (for example USB-6343, USB-6353, USB-6363). USB-6001 to 6009 and USB-6210 to 6218 cannot; the program says so and refuses them. Then the triggers have to be made in another way
 - [ ] NI boards: two for each setup. Check the names Dev1, Dev3, Dev5 and Dev7 in NI MAX
-- [ ] Wiring of each board: which line triggers the camera (not in the settings file)? pyRIS's default, line0, starts the experiment now
+- [ ] The default line of the camera trigger, line0, starts the experiment now: it must not be used for anything else
 - [ ] USB: four cameras at full frame and 40 Hz send 1.3 GB/s together. Each camera needs its own USB 3 controller, not only its own socket
 - [ ] Disk: 1.3 GB/s is more than one drive of 1 GB/s writes. Use binning, a smaller region, a lower rate, or a folder on another drive for two of the setups
 - [ ] LEDs: does port0/line1 switch the LED itself, or a shutter? Highest switching rate

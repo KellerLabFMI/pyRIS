@@ -24,6 +24,8 @@ Present wiring, from the settings file of the LabVIEW program (GK_RIG02_WAX.ini,
 
 To do:
 
+- [ ] **The camera runs without a trigger input** (told on 24 December 2026). pyRIS starts every frame with a trigger from the board, so it cannot record
+      here yet: either it learns to record from a free-running camera, or the camera gets a trigger cable
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings (is it the PC of rig2-2p?)
 - [ ] The settings file belongs to the auxiliary computer. Is its board the one pyRIS will use, or has the camera's computer a board of its own?
 - [ ] If it is the same board: pyRIS sets all lines of port0 as outputs, so the exposure output of the camera must leave line6 (to a PFI input,
@@ -34,7 +36,7 @@ To do:
 - [ ] 405 nm for the hemodynamic response: is no other emission filter needed?
 - [ ] LEDs: highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
-- [ ] NI board: exact model; which line triggers the camera (not in the settings file)
+- [ ] NI board: exact model
 - [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now
