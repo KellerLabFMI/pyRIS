@@ -227,7 +227,7 @@ RULE = {"name": "At the sync pulse", "on": True, "detector": "Sync", "spike_unit
 
 def follows(make, started_by="here", **changes):  # noqa: F811
     """An engine in which the sync pulse, which rises again and again, starts the current."""
-    e = make(started_by=started_by, simulation={"first_s": 1000.0}, lines={"sync": "Dev2/port0/line0"}, sync={"shortest_s": 0.05, "longest_s": 0.1},
+    e = make(started_by=started_by, simulation={"first_s": 1000.0, "follows_s": 0.0}, lines={"sync": "Dev2/port0/line0"}, sync={"shortest_s": 0.05, "longest_s": 0.1},
              event_detectors=[{**DEFAULTS["crossing"], "name": "Sync", "kind": "crossing", "on": True, "channel": "ADC1", "threshold": 2.5}])
     e.stim.use("dbs", True)
     e.stim.change("dbs", sites=[AT_SYNC])
