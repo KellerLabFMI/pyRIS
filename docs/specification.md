@@ -956,8 +956,10 @@ at every start, so that no mouse is taken over from the last user.
   *Set origin* asks in this state whether this is the old origin (all places move with it) or a new one (the list begins again).
 - *Another setup*: ways are converted with the calibrations of both (`between`), images are scaled to its pixels (`rescaled`). So it has to be
   calibrated first. This assumes that no setup shows the tissue as a mirror image of the other. Power and gain are not taken over.
-- *Images*: a place is saved with the image on screen (its average), so Live has to run. Drawn ROIs are not saved with it; those of older files are
-  kept in the file and not shown.
+- *Images*: a place is saved with an image of its own (`placeimage.py`), so Live has to run. Not the one on screen: that is a running average, which shows the
+  place before for a while after a move. The frames are taken after the stage came to rest, at least a quarter of a second of them or as many as the
+  average has, and the stage has to be at the same place after the last one. The engine refuses images that were taken elsewhere.
+  Drawn ROIs are not saved with it; those of older files are kept in the file and not shown.
 
 *Whose mouse?* The folder says it: the user in whose folder there is one with this ID. Only for a new mouse pyRIS asks before it makes the folder,
 which also catches typing errors. The ID begins with the first and the fifth letter of the user name. One user with these initials: suggested. Several:

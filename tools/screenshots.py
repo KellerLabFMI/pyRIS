@@ -641,6 +641,11 @@ class TwoPhoton:
             raise OSError(f"{name}.png was not written")
         print("  ", name, flush=True)
 
+    def save_here(self) -> None:
+        """With its image, which takes a moment."""
+        self.w.locations._save()
+        until(lambda: self.w.locations._then is None, "the image of this place")
+
     def close(self) -> None:
         self.engine.cfg.pop("_profile", None)
         self.w.close()
@@ -719,7 +724,7 @@ def twophoton_locations(shots: Path) -> None:
         p.live(1)  # a place of a mouse is saved with its image
         for x, y, z in ((60, -40, 150), (-50, 45, 185), (0, 0, 150)):
             p.go(x=float(x), y=float(y), z_fine=float(z))
-            w.locations._save()
+            p.save_here()
         w._stop()
         p.idle()
         w.acq.across.click()
@@ -916,7 +921,7 @@ def twophoton(shots: Path) -> None:
         for x, y, z in ((60, -40, 150), (-50, 45, 185), (0, 0, 150)):
             p.go(x=float(x), y=float(y), z_fine=float(z))
             if (x, y) != (0, 0):
-                w.locations._save()
+                p.save_here()
         w.stage.zero.click()
         w.acq.duration.setValue(16)
         p.record(13)
