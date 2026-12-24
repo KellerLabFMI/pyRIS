@@ -42,7 +42,7 @@ void main() {  // one triangle over the whole picture
 
 
 class Screen(Driver):
-    """The projector. show() draws a picture and returns when the projector takes it."""
+    """The projector, or two displays. show() draws a picture and returns when it is taken."""
 
     period_s = 1 / 60  # time from picture to picture
     waits = True  # show() waits for the projector; False: the caller has to keep the time

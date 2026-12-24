@@ -6,11 +6,13 @@ gives its analog inputs to one task only; then the visual flow needs an input of
 
 from __future__ import annotations
 
+from ...engine.device import Wire
 from ...engine.vr.device import PositionInput
 
 
 class NiPosition(PositionInput):
     driver, title = "ni", "NI board"
+    wiring = (Wire("position.input", "Visual flow from the VR controller", "ai", full=True, hint="Not on a board whose inputs another program reads"),)
     task = None
 
     def open(self) -> str:

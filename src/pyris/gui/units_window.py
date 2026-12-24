@@ -584,6 +584,9 @@ def window_class(engine: str):
     if engine == "vrcontrol":
         from .vrcontrol.units_window import VRUnitsWindow
         return VRUnitsWindow
+    if engine == "vr":
+        from .vr.units_window import VRSceneUnitsWindow
+        return VRSceneUnitsWindow
     return UnitsWindow
 
 

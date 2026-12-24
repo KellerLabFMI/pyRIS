@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+from ...drivers import is_simulated
+
 STIMULI = ("tunnel", "gratings", "patches")
 LONGEST_S = 3600.0
 
@@ -19,12 +21,22 @@ VR: dict = {
     "hardware": {"vr_screen": "simulated", "vr_position": "simulated", "vr_marker": "simulated"},
     # The picture on the projector. The ring in it is what the spherical mirror throws onto the toroidal screen.
     "screen": {
+        "shape": "ring",  # ring | flat: two flat displays that meet in a V ahead of the animal
         "monitor": 0,  # number of the projector among the screens of the PC, 1 is the first; 0: not entered
         "inner_radius": 0.245,  # of the ring, in halves of the picture's height. These two as in VR_core.py
         "outer_radius": 0.98,
         "centre_x": 0.0,  # of the ring, from the middle of the picture, in halves of its height; right and up are positive
         "centre_y": 0.0,
         "turn_deg": 0.0,  # counterclockwise
+        # Two flat displays. All in cm and measured at the setup; empty: not entered, and nothing is shown on real displays
+        "left_monitor": None,  # their numbers among the screens of the PC, left and right as the animal sees them
+        "right_monitor": None,  # empty if the graphics card gives both as one wide screen
+        "flat": {"width_cm": None,  # of the visible part of one display
+                 "height_cm": None,
+                 "angle_deg": None,  # between the two; 180: one flat wall
+                 "distance_cm": None,  # from the eye straight ahead to the edge where they meet
+                 "eye_height_cm": None,  # above the lower edge of the visible part
+                 "gap_cm": None},  # not visible where they meet: the two frames
         "background": 105,  # grey value (0..255) where a stimulus has nothing, for example behind the animal
         "margin_ms": 5.0,  # the position is read this long before the projector takes the next picture
     },
@@ -64,7 +76,9 @@ VR: dict = {
     },
     "session_info": {},
     "display": {"page_names": False},
-    "simulation": {"refresh_hz": 60.0},
+    "simulation": {"refresh_hz": 60.0,
+                   # for what is not entered, only with simulated displays: not those of any setup
+                   "flat": {"width_cm": 50.0, "height_cm": 30.0, "angle_deg": 90.0, "distance_cm": 25.0, "eye_height_cm": 15.0, "gap_cm": 1.0}},
 }
 
 IN_CONDITION = {"gratings": ("direction_deg", "volts", "spatial_frequency", "temporal_frequency_hz"),
@@ -95,9 +109,32 @@ def _grating(c: dict, words: str) -> None:
         _number(c["up_deg"], f"{words}: the place upwards", -90, 90)
 
 
+FLAT = {  # words, least, most
+    "width_cm": ("the width of a display", 1, 500), "height_cm": ("the height of a display", 1, 500),
+    "angle_deg": ("the angle between the displays", 10, 180), "distance_cm": ("the distance to the edge where they meet", 1, 500),
+    "eye_height_cm": ("the height of the eye", 0, 500), "gap_cm": ("the gap where they meet", 0, 100)}
+
+
+def flat_of(cfg: dict) -> dict:
+    """The place of the flat displays. ValueError if something was not entered or cannot be."""
+    given = dict(cfg["screen"]["flat"])
+    if is_simulated(cfg, "vr_screen"):
+        given = {k: cfg["simulation"]["flat"][k] if v is None else v for k, v in given.items()}
+    if missing := [FLAT[k][0] for k, v in given.items() if v is None]:
+        raise ValueError(f"Not entered yet: {', '.join(missing)}. Measure it at the setup.")
+    for key, value in given.items():
+        words, low, high = FLAT[key]
+        _number(value, words[0].upper() + words[1:], low, high)
+    return {k: float(v) for k, v in given.items()}
+
+
 def check(cfg: dict) -> None:
     """ValueError with the reason when these settings cannot be used."""
     s, p, t = cfg["screen"], cfg["position"], cfg["tunnel"]
+    if s["shape"] not in ("ring", "flat"):
+        raise ValueError(f"There is no screen of the shape {s['shape']!r}.")
+    if s["shape"] == "flat":
+        flat_of(cfg)
     _number(s["inner_radius"], "The inner radius of the ring", 0, 3)
     _number(s["outer_radius"], "The outer radius of the ring", float(s["inner_radius"]) + 0.01, 4)
     _number(s["background"], "The grey of the background", 0, 255)
@@ -140,3 +177,19 @@ def check(cfg: dict) -> None:
 
 def radians(degrees) -> float:
     return math.radians(float(degrees))
+
+
+def shared_by_units(cfgs: dict) -> list[str]:
+    """Why these cannot draw on one computer at the same time (name of the setup: settings)."""
+    used: dict = {}
+    for name, cfg in cfgs.items():
+        s, mine = cfg["screen"], set()
+        if not is_simulated(cfg, "vr_screen"):
+            mine |= {("screen", str(n)) for n in ([s["left_monitor"], s["right_monitor"]] if s["shape"] == "flat" else [s["monitor"]]) if n}
+        if not is_simulated(cfg, "vr_position") and cfg["position"]["input"]:  # a board gives its inputs to one program only
+            mine.add(("board for the position", str(cfg["position"]["input"]).strip("/").split("/")[0].lower()))
+        if not is_simulated(cfg, "vr_marker"):
+            mine |= {("marker output", str(line).strip("/").lower()) for line in cfg["marker"]["lines"]}
+        for what in mine:
+            used.setdefault(what, []).append(name)
+    return [f"{' and '.join(names)} have the same {what} ({which})." for (what, which), names in sorted(used.items()) if len(names) > 1]

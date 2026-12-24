@@ -1,0 +1,10 @@
+# Setup B of rig1-wf-1c-4x-vr: what is different from ../rig.yaml
+rig:
+  title: Virtual reality of setup B
+screen:
+  left_monitor: null  # numbers of its displays among the screens of the PC, left and right as the mouse sees them: not known yet
+  right_monitor: null
+position:
+  input: ""  # visual flow from the VR controller of setup B (../../rig1-wf-1c-4x-vrcontrol/B/rig.yaml): not known yet
+marker:
+  lines: []

@@ -1137,4 +1137,8 @@ In place of the Panda3D programs of the lab (revision 627), 2026-12-24: tunnel, 
 - **Late pictures** are counted, shown in the footer and told in the log.
 - **Markers**: voltage of the condition while it is shown, 0 V otherwise. Set by software just after the first picture was taken.
 - **Closing** ends the process, which sets the marker outputs to 0 V; it says so if that failed.
-- Not run with a real projector or board: `rigs/rig4-vr/TODO.md`. Not there yet: patches on the walls, sparse noise, other tunnels, flat screens.
+- Not run with a real projector or board: `rigs/rig4-vr/TODO.md`. Not there yet: patches on the walls, sparse noise, other tunnels.
+- **Two flat displays in a V** (`screen.shape: flat`, `drivers/vr_screen/displays.py`, setup `rig1-wf-1c-4x-vr`): the shader takes the place of each pixel in
+  cm and from it the direction from the eye; everything after that is the same as for the ring. One picture over both displays, so that they change
+  together. The place of the displays is measured and entered (`screen.flat`); without it only the grey is shown. Simulated displays have a place of their own.
+- **Several on one computer**: `gui/vr/units_window.py`. Two with the same screen, input board or marker output are refused.

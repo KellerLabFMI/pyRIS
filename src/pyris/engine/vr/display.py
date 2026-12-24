@@ -17,7 +17,7 @@ import numpy as np
 
 from ... import drivers
 from .device import PREVIEW
-from .stimuli import GREY, Position, Sequence, ring_picture, tunnel_picture
+from .stimuli import GREY, Position, Sequence, screen_picture, tunnel_picture
 
 KINDS = ("vr_screen", "vr_position", "vr_marker")
 NUMBERS = ("pictures", "late", "rate_hz", "units", "volts", "shown", "on", "condition", "showing", "slowest_ms", "spread_v")
@@ -153,7 +153,7 @@ class Display:
         except Exception as error:  # the board: the picture stops, and says so
             self._stopped(error)
             what, marks = {"scene": GREY, "blank": float(self.cfg["screen"]["background"]) / 255}, None
-        picture = {**ring_picture(self.cfg["screen"]), **what}
+        picture = {**screen_picture(self.cfg), **what}
         screen.show(picture)
         now = time.perf_counter()
         if not screen.waits:

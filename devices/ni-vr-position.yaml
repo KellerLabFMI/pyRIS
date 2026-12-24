@@ -1,0 +1,6 @@
+name: NI board, input of the visual flow
+what: Any NI board with a free analog input, for the visual flow signal of the VR controller
+kind: vr_position
+driver: ni
+automatic: false
+settings: {}

@@ -10,7 +10,7 @@ from collections import deque
 
 import numpy as np
 
-from .settings import radians, volts_of
+from .settings import FLAT, flat_of, radians, volts_of
 
 RANGE_V = 20.0  # the voltage is a position that goes from +10 V on to -10 V
 GREY, TUNNEL, GRATINGS, PATCH = 0, 1, 2, 3  # scene of the shader
@@ -110,7 +110,20 @@ def tunnel_picture(cfg: dict, position: float) -> dict:
             "tunnel": (float(cfg["half_width"]), float(cfg["height"]), period, 0.0)}
 
 
+def screen_picture(cfg: dict) -> dict:
+    """Where the picture goes: the ring, or two flat displays."""
+    if cfg["screen"]["shape"] == "ring":
+        return ring_picture(cfg["screen"])
+    try:
+        f = flat_of(cfg)
+    except ValueError:  # then nothing but one grey is shown (settings.check), for which their place does not matter
+        f = dict.fromkeys(FLAT, 1.0)
+    return {"shape": 1, "centre": (0.0, 0.0), "turn": 0.0, "background": float(cfg["screen"]["background"]) / 255,
+            "display": (f["width_cm"], f["height_cm"], f["eye_height_cm"], f["gap_cm"] / 2),
+            "vee": (f["distance_cm"], radians(f["angle_deg"]) / 2)}
+
+
 def ring_picture(cfg: dict) -> dict:
     """What the settings `screen` give."""
-    return {"centre": (float(cfg["centre_x"]), float(cfg["centre_y"])), "background": float(cfg["background"]) / 255,
+    return {"shape": 0, "centre": (float(cfg["centre_x"]), float(cfg["centre_y"])), "background": float(cfg["background"]) / 255,
             "ring": (float(cfg["inner_radius"]), float(cfg["outer_radius"])), "turn": radians(cfg["turn_deg"])}

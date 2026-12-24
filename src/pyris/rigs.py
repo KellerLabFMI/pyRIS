@@ -116,6 +116,9 @@ def unit_problems(cfgs: dict) -> list[str]:
     if any("analog_out" in cfg["hardware"] for cfg in cfgs.values()):
         from .engine.vrcontrol.settings import shared_by_units
         return shared_by_units(cfgs)
+    if any("vr_screen" in cfg["hardware"] for cfg in cfgs.values()):
+        from .engine.vr.settings import shared_by_units
+        return shared_by_units(cfgs)
     out, cameras, boards = [], {}, {}
     for name, cfg in cfgs.items():
         if not is_simulated(cfg, "camera"):

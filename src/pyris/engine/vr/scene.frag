@@ -1,11 +1,16 @@
 #version 330
-// The picture for the projector, computed for each pixel in one pass:
-//     pixel -> place on the ring -> direction seen by the animal -> what is there -> grey value
+// The picture for the projector or the displays, computed for each pixel in one pass:
+//     pixel -> place on the ring, or on one of two flat displays -> direction seen by the animal -> what is there -> grey value
 // The ring is what the spherical mirror throws onto the toroidal screen. Its mapping is that of the Panda3D program
 // (VR_core.py, slice11.egg): 12 tiles of 30 degrees, each a flat view of 30 x 70 degrees, bottom of the view at the inner edge.
+// Two flat displays meet in a V ahead of the animal and open towards it. The left half of the picture is the left one. What is behind them is
+// drawn as through two windows, right for an eye at the entered place.
 // Axes of the scene: x right, y ahead, z up. The animal's eye is at (0, position, EYE).
 
 uniform vec2 size;        // of the picture in pixels
+uniform int shape;        // 0 the ring, 1 two flat displays
+uniform vec4 display;     // width and height of one, height of the eye above its lower edge, half the gap where they meet; in cm
+uniform vec2 vee;         // from the eye to the edge where they meet, in cm; half the angle between them in radians
 uniform vec2 centre;      // of the ring, from the middle of the picture, in halves of its height, up is positive
 uniform vec2 ring;        // inner and outer radius, in halves of the height
 uniform float turn;       // of the ring on the picture, radians, counterclockwise
@@ -27,7 +32,15 @@ const float PATCH_DISTANCE = 3.0;
 // The wall of the gratings: a cylinder around the animal, open behind it
 const float RADIUS = 20.0, FOOT = -20.0, WALL_HEIGHT = 200.0, OPEN_ANGLE = PI / 2.0;
 
+vec3 through_display(vec2 p) {
+    float across = p.x * size.y / size.x;  // -1 at the left end of the picture, 0 where they meet, 1 at the right end
+    float along = display.w + abs(across) * display.x;
+    return vec3((p.x < 0.0 ? -1.0 : 1.0) * along * sin(vee.y), vee.x - along * cos(vee.y), 0.5 * (p.y + 1.0) * display.y - display.z);
+}
+
 vec3 direction(vec2 p) {
+    if (shape == 1)
+        return through_display(p);
     float height = (length(p) - ring.x) / (ring.y - ring.x);
     float around = mod(atan(p.y, p.x) - turn + PI * 7.0 / 12.0, 2.0 * PI);
     float tile = floor(around / TILE);
@@ -80,14 +93,15 @@ void main() {
     float pixel = 2.0 / size.y;
     // Stripes finer than a pixel fade to their mean instead of making new patterns
     float at = phase(direction(p));
-    vec2 change = vec2(phase(direction(p + vec2(pixel, 0.0))) - at, phase(direction(p + vec2(0.0, pixel))) - at);
+    float outwards = shape == 1 && p.x < 0.0 ? -pixel : pixel;  // not across the edge where the displays meet
+    vec2 change = vec2(phase(direction(p + vec2(outwards, 0.0))) - at, phase(direction(p + vec2(0.0, pixel))) - at);
     float x = min(length(change), 2.0 * PI) / 2.0;
     float soften = x < 1e-3 ? 1.0 : sin(x) / x;
     float sum = 0.0;
     for (int i = 0; i < 4; i++) {  // four places in the pixel, for smooth edges
         vec2 q = p + pixel * (vec2[4](vec2(-0.125, -0.375), vec2(0.375, -0.125), vec2(0.125, 0.375), vec2(-0.375, 0.125))[i]);
         float r = length(q);
-        if (r >= ring.x && r <= ring.y)
+        if (shape == 1 || r >= ring.x && r <= ring.y)
             sum += grey(direction(q), soften);
     }
     colour = vec4(vec3(sum / 4.0), 1.0);

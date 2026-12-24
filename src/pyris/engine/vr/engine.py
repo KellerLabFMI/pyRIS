@@ -33,6 +33,7 @@ SENT = ("screen", "position", "stimulus", "tunnel", "gratings", "patches", "mark
 class VREngine(StartsUp):
     def __init__(self, cfg: dict):
         self.cfg = cfg
+        self.words = {**WORDS, "vr_screen": "The displays"} if cfg["screen"]["shape"] == "flat" else WORDS
         self.log: list[tuple] = []
         self.labels: dict = {}  # kind: name of the open device
         self.errors: dict = {}  # kind: why it could not be opened
@@ -59,7 +60,7 @@ class VREngine(StartsUp):
 
     @property
     def device_error(self) -> str:
-        return " ".join(f"{WORDS[k]} cannot be used: {e}" for k, e in self.errors.items())
+        return " ".join(f"{self.words[k]} cannot be used: {e}" for k, e in self.errors.items())
 
     def _msg(self, text: str, level: str = "INFO") -> None:
         self.log.append((time.strftime("%H:%M:%S"), level, str(text)))
@@ -89,7 +90,7 @@ class VREngine(StartsUp):
         kind = self.cfg["stimulus"]
         for needed in ("vr_screen", "vr_position" if kind == "tunnel" else "vr_marker"):
             if needed in self.errors:
-                raise RuntimeError(f"{WORDS[needed]} cannot be used: {self.errors[needed]}")
+                raise RuntimeError(f"{self.words[needed]} cannot be used: {self.errors[needed]}")
         self._commands.put(("show", copy.deepcopy({k: self.cfg[k] for k in SENT})))
         self.showing = kind
         self._msg(f"On the screen: {kind}.")
@@ -107,7 +108,7 @@ class VREngine(StartsUp):
         """stop() has done it."""
 
     def move_ring(self) -> None:
-        """Place and size of the ring from the settings, at once."""
+        """Place and size of the ring, or of the flat displays, from the settings, at once."""
         check(self.cfg)
         self._commands.put(("screen", copy.deepcopy(self.cfg["screen"])))
 
@@ -157,18 +158,18 @@ class VREngine(StartsUp):
             if kind in labels and kind not in self.labels:
                 self._msg(f"{labels[kind]} is connected.")
             if kind in errors:
-                self._msg(f"{WORDS[kind]} cannot be used: {errors[kind]}", "ERROR")
+                self._msg(f"{self.words[kind]} cannot be used: {errors[kind]}", "ERROR")
         self.labels, self.errors = labels, errors
         self.starting = False
 
     # ------------------------------------------------------------------ start and end of the program
     def _startup_steps(self) -> list:
-        return [("Projector", lambda item: self._there("vr_screen", "grey")),
+        return [(self.words["vr_screen"][4:].capitalize(), lambda item: self._there("vr_screen", "grey")),
                 ("Input for the position", lambda item: self._there("vr_position", "connected")),
                 ("Marker outputs", lambda item: self._there("vr_marker", "at 0 V"))]
 
     def _there(self, kind, words) -> str:
-        self._await(lambda: not self.starting, self.READY_S, f"{WORDS[kind]}: no answer.")
+        self._await(lambda: not self.starting, self.READY_S, f"{self.words[kind]}: no answer.")
         if kind not in self.labels:
             raise RuntimeError(f"Not connected. {self.errors.get(kind, self._problem)}")
         return f"{self.labels[kind]}: {words}"

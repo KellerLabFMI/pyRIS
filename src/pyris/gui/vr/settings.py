@@ -7,14 +7,18 @@ from ..settings_page import LIVE, RESTART, _Field as F
 
 
 def sections(cfg: dict) -> list[tuple]:
+    flat, tip = cfg["screen"]["shape"] == "flat", "1 is the first screen of this PC. The page Devices names the screens if the number does not exist."
+    numbers = [F(("screen", key), words, "int", lo=0, hi=16, tip=tip) for key, words in (
+        (("left_monitor", "Screen number of the left display (0: not entered)"),
+         ("right_monitor", "Of the right one (0: both are one wide screen)")) if flat else
+        (("monitor", "Number of its screen (0: not entered)"),))]
     return [
         ("General", ("hardware",), RESTART, [
-            F(("hardware", "vr_screen"), "Projector", "choice", choices("vr_screen")),
+            F(("hardware", "vr_screen"), "Displays" if flat else "Projector", "choice", choices("vr_screen")),
             F(("hardware", "vr_position"), "Input for the position", "choice", choices("vr_position")),
             F(("hardware", "vr_marker"), "Marker outputs", "choice", choices("vr_marker"))]),
-        ("Projector", ("screen",), RESTART, [
-            F(("screen", "monitor"), "Number of its screen (0: not entered)", "int", lo=0, hi=16,
-              tip="1 is the first screen of this PC. The page Devices names the screens if the number does not exist."),
+        ("Displays" if flat else "Projector", ("screen",), RESTART, [
+            *numbers,
             F(("screen", "margin_ms"), "Position is read before the next picture", "float", lo=1, hi=50, decimals=1, suffix=" ms",
               tip="Smaller: less delay. Too small: pictures come late, see the footer."),
             F(("screen", "background"), "Grey where nothing is shown", "int", lo=0, hi=255)]),

@@ -94,3 +94,21 @@ It draws the picture for the projector, which a spherical mirror throws onto the
 - **Own settings:** save them as a profile. That replaces the sections with initials in the settings files of the present programs.
 - **Ring on the projector:** place and size of the ring, changed on the projector at once.
 - **Late pictures** are counted in the footer. More than a few: see `margin_ms` on the Settings page.
+
+### Two flat displays instead of the toroidal screen
+
+rig1-wf-1c-4x has two flat displays in front of each mouse, which meet in a V. The four virtual realities open in one window, each drawn in a process of
+its own:
+
+    uv run pyris --rig rig1-wf-1c-4x-vr --simulate
+
+The displays are like two windows to the tunnel or the gratings: each pixel shows what the mouse would see in its direction. For that pyRIS has to know where
+the displays are, so measure at each setup, and enter on the page Stimulus:
+
+- width and height of the visible part of one display,
+- the angle between the two,
+- the distance from the eye straight ahead to the edge where they meet,
+- the height of the eye above the lower edge of the visible part,
+- the gap: what is not visible where they meet, both frames together.
+
+Nothing is shown on real displays before all of it is entered. The stimuli are the same as on the toroidal screen, in the same units.

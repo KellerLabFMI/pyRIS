@@ -1,6 +1,6 @@
 """The window of the virtual reality, laid out like those of the other setups (base_window.py).
 
-Stimulus: what is shown and its settings on the left, a small copy of the projector's picture on the right. Then Devices and Settings.
+Stimulus: what is shown and its settings on the left, a small copy of the picture on the right. Then Devices and Settings.
 Nothing is saved here, and the top bar says so.
 """
 
@@ -14,7 +14,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import SIZE, icon, set_kind
 
 from ...drivers import is_simulated
-from ...engine.vr.settings import LONGEST_S, check
+from ...engine.vr.settings import FLAT, LONGEST_S, check, flat_of
 from .. import theme
 from ..base_window import BaseWindow
 from ..devices_page import _Card
@@ -167,6 +167,36 @@ class GratingSettings(QtWidgets.QWidget):
         return w
 
 
+class Picture(pg.GraphicsLayoutWidget):
+    """The small copy of what is on the screen."""
+
+    def __init__(self, engine):
+        super().__init__()
+        self.engine = engine
+        self.box = self.addViewBox(lockAspect=True, invertY=True, enableMouse=False, enableMenu=False)
+        self.image = pg.ImageItem(axisOrder="row-major")
+        self.image.setLevels((0, 255))
+        self.box.addItem(self.image)
+        self._shape = None
+
+    def draw(self):
+        picture = self.engine.picture()
+        if picture is None:
+            return
+        self.image.setImage(picture, autoLevels=False)
+        h, w = picture.shape
+        if self.engine.cfg["screen"]["shape"] == "flat":  # the copy has the size of the ring's picture; the displays are wider
+            try:
+                f = flat_of(self.engine.cfg)
+                w = h * 2 * f["width_cm"] / f["height_cm"]
+            except ValueError:
+                pass  # not all is entered yet
+        if (w, h) != self._shape:
+            self._shape = (w, h)
+            self.image.setRect(QtCore.QRectF(0, 0, w, h))
+            self.box.autoRange(padding=0.02)
+
+
 class DevicesPage(QtWidgets.QWidget):
     def __init__(self, engine):
         super().__init__()
@@ -177,9 +207,10 @@ class DevicesPage(QtWidgets.QWidget):
         p = theme.Panel("Devices")
         p.setFixedWidth(520)
         v = theme.body_layout(p)
-        number = cfg["screen"]["monitor"]
+        s, flat = cfg["screen"], cfg["screen"]["shape"] == "flat"
+        number = " and ".join(str(n) for n in ((s["left_monitor"], s["right_monitor"]) if flat else (s["monitor"],)) if n)
         self.cards = {}
-        for kind, title, address in (("vr_screen", "Projector", f"screen {number}" if number else ""),
+        for kind, title, address in (("vr_screen", "Displays" if flat else "Projector", f"screen {number}" if number else ""),
                                      ("vr_position", "Input for the position", cfg["position"]["input"]),
                                      ("vr_marker", "Marker outputs", ", ".join(map(str, cfg["marker"]["lines"])))):
             c = self.cards[kind] = _Card(title, "simulated" if is_simulated(cfg, kind) else address or "not entered")
@@ -225,7 +256,7 @@ class VRWindow(BaseWindow):
         self._t0 = None
         self.rec_btn.setText("Show")
         self.rec_btn.setIcon(icon("play", "on_accent"))
-        self.rec_btn.setToolTip("Show the chosen stimulus on the projector. While one is shown: start again with the present settings.\n"
+        self.rec_btn.setToolTip("Show the chosen stimulus to the animal. While one is shown: start again with the present settings.\n"
                                 "Nothing is saved here; the auxiliary recorder records the signals.")
         self.stop_btn.setToolTip("Grey screen, marker outputs at 0 V")
         self.live_btn.hide()
@@ -243,7 +274,8 @@ class VRWindow(BaseWindow):
         self.left.setSpacing(SIZE["gap"])
         row.addWidget(left)
         self._build_stimulus()
-        self._build_ring()
+        self.flat = self.cfg["screen"]["shape"] == "flat"
+        (self._build_flat if self.flat else self._build_ring)()
         self.left.addStretch(1)
         row.addWidget(self._build_picture(), 1)
 
@@ -309,6 +341,32 @@ class VRWindow(BaseWindow):
                 cells.append(theme.form_field(words, w))
             v.addLayout(theme.side_by_side(*cells))
 
+    def _build_flat(self):
+        s, v = self.cfg["screen"]["flat"], self._group("Two flat displays in a V").body
+        self.place = {}
+        tips = {"width_cm": "Of the visible part of one display", "height_cm": "Of the visible part of one display",
+                "angle_deg": "Between the two displays; 180° is one flat wall",
+                "distance_cm": "From the eye of the animal straight ahead to the edge where the displays meet",
+                "eye_height_cm": "Above the lower edge of the visible part", "gap_cm": "Not visible where they meet: both frames together"}
+        for keys in ((("width_cm", "Width of one"), ("height_cm", "Height of one"), ("angle_deg", "Angle")),
+                     (("distance_cm", "Eye to edge"), ("eye_height_cm", "Eye above edge"), ("gap_cm", "Gap"))):
+            cells = []
+            for key, words in keys:
+                low, high = FLAT[key][1:]
+                step = 1.0 if key == "angle_deg" else 0.5
+                w = self.place[key] = _spin(low - step, high, low - step if s[key] is None else s[key], "°" if key == "angle_deg" else " cm", step, 1, tips[key])
+                w.setSpecialValueText("not entered")
+                w.valueChanged.connect(lambda x, key=key, low=low: self._flat_changed(key, None if x < low else x))
+                cells.append(theme.form_field(words, w))
+            v.addLayout(theme.side_by_side(*cells))
+
+    def _flat_changed(self, key, value):
+        self.cfg["screen"]["flat"][key] = value
+        try:
+            self.engine.move_ring()
+        except ValueError as error:
+            self._flash(str(error))
+
     def _ring_changed(self, key, value):
         before, self.cfg["screen"][key] = self.cfg["screen"][key], value
         try:
@@ -322,15 +380,13 @@ class VRWindow(BaseWindow):
             self._flash(str(error))
 
     def _build_picture(self):
-        p = theme.Panel("On the projector")
-        view = pg.GraphicsLayoutWidget()
-        box = view.addViewBox(lockAspect=True, invertY=True, enableMouse=False, enableMenu=False)
-        self.image = pg.ImageItem(axisOrder="row-major")
-        self.image.setLevels((0, 255))
-        box.addItem(self.image)
+        p = theme.Panel("On the displays" if self.flat else "On the projector")
+        self.picture = Picture(self.engine)
         v = theme.body_layout(p)
-        v.addWidget(view, 1)
-        self.picture_words = theme.label("Small copy, ten times a second. Ahead of the animal is at the bottom of the ring, up is outside.")
+        v.addWidget(self.picture, 1)
+        self.picture_words = theme.label("Small copy, ten times a second. " + (
+            "Left half: left display, right half: right display. They meet in the middle, ahead of the animal." if self.flat else
+            "Ahead of the animal is at the bottom of the ring, up is outside."))
         v.addWidget(self.picture_words)
         return p
 
@@ -368,10 +424,10 @@ class VRWindow(BaseWindow):
         lay = QtWidgets.QHBoxLayout(f)
         lay.setSpacing(2 * SIZE["gap"])
         self.f = {}
-        for name, tip in (("Pictures", "Rate at which the projector takes them"),
+        for name, tip in (("Pictures", "Rate at which the screen takes them"),
                           ("Late", "Since the stimulus was started: the picture before stayed on the screen instead"),
-                          ("Longest delay", "From reading the position until the projector took the picture, since the start. The time in the "
-                                            "projector itself is not in it."),
+                          ("Longest delay", "From reading the position until the screen took the picture, since the start. The time in the "
+                                            "projector or display itself is not in it."),
                           ("Position", "Of the animal in the tunnel, since the start"), ("Input", "Voltage of the visual flow, and how much it varied in the last 5 s. While the ball stands still that is "
                                     "the noise: compare it with the noise on the Settings page, Tunnel."),
                           ("Shown", "Gratings since the start")):
@@ -396,9 +452,7 @@ class VRWindow(BaseWindow):
         self.devices.update_status()
         n = e.numbers()
         if self.pages.currentIndex() == 0:
-            picture = e.picture()
-            if picture is not None:
-                self.image.setImage(picture, autoLevels=False)
+            self.picture.draw()
         self.f["Pictures"].setText(f"{n['rate_hz']:.1f} Hz" if ready else "–")
         self.f["Late"].setText(f"{n['late']:.0f}" if showing else "–")
         self.f["Longest delay"].setText(f"{n['slowest_ms']:.1f} ms" if showing else "–")
