@@ -328,6 +328,10 @@ def test_reference_is_found_again_and_the_other_places_with_it(tmp_path):
         f.move()
         until(e, lambda: not f.busy)
         assert f.result.remaining and max(abs(v) for v in f.result.move.values()) < 0.3
+        f.file["images"].pop("ch610")  # as in a recording without this channel
+        f.measure(0)
+        until(e, lambda: not f.busy)
+        assert not f.error and f.result.clear and max(abs(v) for v in f.result.move.values()) < 0.5
         # far away it says that this is not the place
         e.go({"x": 700.0, "y": 500.0})
         until(e, stands_at(e, x=700, y=500))
@@ -390,9 +394,10 @@ def test_window(tmp_path, rig):
         # both channels in one image, and back
         w.overlay_btn.click()
         assert e.cfg["display"]["overlay"] and not w.panels[1].glw.isVisible()
-        w.show_boxes["ch610"].click()
-        assert not w.overlay_btn.isEnabled() and w.panels[1]._shown_in is w.panels[1].vb
-        w.show_boxes["ch610"].click()
+        w.save_boxes["ch610"].click()  # one channel is left: no overlay, until there are two again
+        assert not w.overlay_btn.isEnabled() and w.panels[1]._shown_in is w.panels[1].vb and "PMT 2 (ch610)" in w.panels[1].mark.text
+        w.save_boxes["ch610"].click()
+        assert w.panels[1]._shown_in is w.panels[0].vb and w.panels[1].mark is None and e.saved_channels == ["ch525", "ch610"]
         w.overlay_btn.click()
         assert w.panels[1].glw.isVisible() and not e.cfg["display"]["overlay"]
         # every arrow of the stage moves its axis by one step
@@ -482,6 +487,16 @@ def test_window(tmp_path, rig):
         (on, _), (off, _) = w.laser.pmts
         until(lambda: on.lit)
         assert fill(on) == COLOR["ok"] and fill(off) == COLOR["control"] and off.text() == "PMT 2 (ch610) off"
+        assert w.laser.shutter.lit and fill(w.laser.shutter) == COLOR["ok"] and not w.laser.opto.lit
+        w.laser.opto.click()
+        until(lambda: w.laser.opto.lit)
+        assert fill(w.laser.opto) == COLOR["ok"]
+        w.laser.opto.click()
+        until(lambda: not w.laser.opto.lit)
+        w.laser.shutter.click()
+        until(lambda: not w.laser.shutter.lit)
+        assert fill(w.laser.shutter) == COLOR["control"]
+
         class Unplugged:  # the engine as the panel sees it without the PMTs; the real one keeps its device
             links = {**e.links, "detector": SimpleNamespace(connected=False, state={})}
 
@@ -509,3 +524,89 @@ def test_window(tmp_path, rig):
     finally:
         w.close()
         app.processEvents()
+
+
+def test_a_channel_without_its_tick_is_shown_and_not_saved(tmp_path):
+    from PySide6 import QtWidgets
+
+    from labstyle import apply_style
+    from pyris.gui.twophoton.window import PAGES, TwoPhotonWindow
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    e = TwoPhotonEngine(make(tmp_path))
+    w = TwoPhotonWindow(e)
+    w.show()
+
+    def until(done, seconds=30):
+        t = time.time()
+        while not done():
+            assert time.time() - t < seconds, e.log
+            app.processEvents()
+            time.sleep(0.005)
+    try:
+        until(lambda: e.state == "idle")
+        e.session = {"mouse_id": "M1", "state": "awake"}  # else it asks
+        light(e)
+        e.set_gain(0, 40)
+        e.set_gain(1, 60)
+        until(lambda: e.links["detector"].state["gain"] == [40, 60])
+        both = w._load
+        w.save_boxes["ch525"].click()
+        assert w._load == tuple(x / 2 for x in both)
+        assert "Not saving: PMT 1 (ch525)" == w.panels[0].mark.text and w.panels[1].mark.text == "&nbsp;"
+        app.processEvents()
+        a, b = (p.vb.sceneBoundingRect() for p in w.panels)
+        assert a.top() >= w.panels[0].mark.sceneBoundingRect().bottom() and (a.top(), a.height()) == (b.top(), b.height())  # above the image, both as high
+
+        def traced():
+            return [any(x.xData is not None and len(x.xData) for x in curves) for curves in w.traces.curves]
+        until(w.rec_btn.isEnabled)
+        w.rec_btn.click()
+        until(lambda: w.panels[0].live is not None)  # shown all the same while frames come
+        until(lambda: traced() == [True, True])
+        assert not any(b.isEnabled() for b in w.save_boxes.values())
+        until(lambda: e.last_result is not None and e.state == "idle")
+        until(lambda: w.save_boxes["ch525"].isEnabled())
+        # its last frame does not stay, that of the other one does
+        assert w.panels[0].live is None and w.panels[0].img.image is None and w.panels[0].isVisible()
+        assert w.panels[1].live is not None and w.panels[1].img.image is not None and w.thumb is w.panels[1].thumb
+        until(lambda: traced() == [False, True])  # no image, no trace
+        m = details(e)
+        base = m["base"]
+        assert not list(e_folder(e).glob(f"{base}*ch525*"))
+        assert list(m["files"]) == list(m["result"]["channels"]) == ["ch610"] and m["channels_not_recorded"] == ["ch525"]
+        assert m["result"]["problems"] == [] and BinReader(m["files"]["ch610"]).n == m["frames_per_channel"]
+        ini = read_ini(m["files"]["ch610"].replace(".bin", ".ini"))
+        assert float(next(v for k, v in ini.items() if k.endswith("pmt_gain_percent"))) == 60  # its own, not that of PMT 1
+        # the file holds PMT 2: its mean is the reference image of PMT 2
+        images = load_rois(e_folder(e) / f"{base}_rois.json")["images"]
+        frames = BinReader(m["files"]["ch610"])
+        mean = np.mean([frames.frame(i) for i in range(frames.n)], axis=0)[-images["ch610"][0].shape[0]:]
+        assert list(images) == ["ch610"] and np.abs(np.clip(mean, 0, None) - images["ch610"][0]).max() <= 1
+        w.nav.setCurrentRow(PAGES.index("Playback"))
+        until(lambda: w.playback._rec is not None and w.playback._frames)
+        assert [p.title.text() for p in w.playback.panels if not p.isHidden()] == ["ch610"] and not w.playback._rec.problems
+        w.save_boxes["ch610"].click()
+        assert w.panels[1].live is None and w.panels[1].img.image is None  # at once
+        w.nav.setCurrentRow(0)
+        until(lambda: traced() == [False, False])
+        assert not len(w.panels[1].hist.plot.getData()[0])
+        with pytest.raises(ValueError, match="No channel is ticked"):
+            e.start_recording()
+        assert e.state == "idle"
+    finally:
+        w.close()
+        app.processEvents()
+
+
+def test_every_file_of_a_recording_has_the_ticked_channels(engine):
+    e = engine
+    light(e)
+    e.saved_channels = ["ch610"]
+    e.cfg["storage"]["max_file_min"] = 0.25 / 60  # 0.5 s in two files
+    e.start_recording()
+    e.saved_channels = ["ch525"]  # too late for this one
+    r = e.wait_idle(30)
+    assert r["problems"] == []
+    names = sorted(p.name for p in e_folder(e).glob("*.bin"))
+    assert len(names) == 2 and all(n.endswith("_ch610.bin") for n in names)

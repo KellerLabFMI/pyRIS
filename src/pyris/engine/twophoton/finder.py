@@ -83,13 +83,17 @@ class Finder(StageJob):
     def _key(found) -> tuple:
         return found["stage"].get("mouse", ""), found["saved"][:10]
 
+    def _reference_channels(self) -> list[int]:
+        """Numbers of the channels with a reference image; a channel that was not recorded has none."""
+        return [k for k, s in enumerate(self.e.channels) if self.file and self.file["images"].get(s)]
+
     @property
     def reference(self) -> Picture | None:
-        """All channels of the layer on screen."""
-        f = self.file
-        if f is None or not all(f["images"].get(s) for s in self.e.channels):
+        """The recorded channels of the layer on screen."""
+        f, channels = self.file, self._reference_channels()
+        if not channels:
             return None
-        stacks = [f["images"][s] for s in self.e.channels]
+        stacks = [f["images"][self.e.channels[k]] for k in channels]
         layer = min(self.e.layer, len(stacks[0]) - 1)
         return Picture.of([s[layer] for s in stacks], f["roi"])
 
@@ -182,7 +186,7 @@ class Finder(StageJob):
     def measure(self, range_um: float) -> None:
         """range_um: how far above and below the present depth to look; 0: x and y only."""
         if self.reference is None:
-            raise RuntimeError("The loaded file has no reference images of all channels.")
+            raise RuntimeError("The loaded file has no reference images.")
         if self.px_per_um is None:
             raise RuntimeError("First measure how the image moves with the stage (Calibrate), at this rotation of the stage.")
         z = self.e.position().get("z_fine")
@@ -197,9 +201,11 @@ class Finder(StageJob):
         ref, m = self.reference, self.px_per_um
         self.result = None
         compare = Comparer(ref, m)
+        self._compared = self._reference_channels()
         try:
             self._compare_with(compare, ref, m, range_um, remaining)
         finally:
+            self._compared = StageJob._compared
             compare.close()
 
     def _compare_with(self, compare, ref, m, range_um, remaining) -> None:

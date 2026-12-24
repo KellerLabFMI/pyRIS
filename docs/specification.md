@@ -619,6 +619,11 @@ the overlay of the reference; a smaller region keeps the same proportions (`Scan
 only how it looks: files, snapshots and ROI coordinates stay in pixels. A circle is drawn round on the screen, so in pixels it is
 wider than high (`Region.aspect`).
 
+**Channels that are recorded.** The ticks above the images set `TwoPhotonEngine.saved_channels`. `start_recording` copies it into the job, so all
+files of a recording have the same channels; the digitizer always reads all, and `Writer` writes those of `part["channels"]`. A channel
+without the tick is shown with words above its image (`ImagePanel.set_mark`), side by side with the others also if *Overlay* is on, without the last frame, its histogram and the traces once no new ones come (`_clear_unsaved`), and has no `.bin`, no `.ini` and no reference image; `_acq.json` names it in
+`channels_not_recorded`. *Find reference* then compares only the channels that the reference has. No channel ticked: refused.
+
 **Flip of the view.** `display.flip_x` and `flip_y` (Settings, Image view) mirror how the images of all PMTs are shown, for a microscope whose
 image comes out mirrored. Both PMTs flip together, as they come from the same scan. It is done in the view alone (`ImagePanel.set_flip` turns the
 axes of the view round), so ROIs, imaging region, opto targets and clicks keep their pixels of the scan, and a go-to or the laser goes to the same

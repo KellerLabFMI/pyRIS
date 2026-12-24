@@ -116,7 +116,7 @@ What differs from the widefield window:
 
 - **Laser and detectors**: PMT 1 (ch525) and PMT 2 (ch610). The channel in brackets also ends the file names; both names are in
   Settings, *Detectors*, and change after a restart. Wavelength and shutter of the tuneable laser, laser power (half-wave plate on a rotation stage, or
-  a Pockels cell), gain and on/off of each PMT (its button is green while it is on), power of the opto laser. Too much power or gain is refused, not reduced.
+  a Pockels cell), gain and on/off of each PMT (its button is green while it is on, like those of the laser shutter and the opto laser), power of the opto laser. Too much power or gain is refused, not reduced.
 - **Flip** (Settings, *Image view*): shows the images of both PMTs mirrored, left to right or top to bottom. **Only the view changes, never
   the saved files.** ROIs, thumbnail, playback, the map of the locations and the arrows of the stage follow the view, and "View flipped"
   stands above each image.
@@ -148,7 +148,11 @@ What differs from the widefield window:
 - **Proportions**: the scanned field of 750 x 400 pixels is shown as a square, less the lines of the flyback: the image is 3.5 %
   lower than wide. The files keep their pixels.
 - **Overlay** (above the images): both channels on top of each other in one image, each in its own colour and with its own contrast, in live view
-  and while recording. Again: side by side.
+  and while recording. Again: side by side. Off while fewer than two channels are ticked for the recording.
+- **Record ticks** (above the images): only the ticked channels are saved. A channel without the tick stays on screen, with
+  "Not saving" in grey above its image, and gets no `.bin`, `.ini` or reference image. It shows only what the scanner
+  gives now; without live view or recording its image, histogram and traces are empty. The ticks cannot be changed during a
+  recording, and all are set again when the program starts. Independent of the on/off button of the PMT.
 - **Imaging region**: draw it on the image; the thumbnail shows it in the full field. Fewer lines are faster.
   The lines in which the galvo flies back to the top (14 of 400 now) are only in the `.bin` files. They are not shown, and
   not in the reference images; `pyris.flyback_lines` in the `.ini` says how many to leave out in an analysis.

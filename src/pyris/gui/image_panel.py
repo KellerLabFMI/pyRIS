@@ -493,12 +493,13 @@ class ImagePanel(QtWidgets.QWidget):
         self.vb = _DrawBox()
         self.vb.drawn.connect(self.roi_drawn)
         self.vb.polygon_drawn.connect(self.polygon_drawn)
-        self.glw.addItem(self.vb)
+        self.glw.addItem(self.vb, row=1, col=0)  # above it: set_mark
         self.vb.scene().sigMouseMoved.connect(self.vb.mouse_moved)
         self.vb.setAspectLocked(True)
         self.vb.invertY(True)
         self.img = pg.ImageItem()
         self.vb.addItem(self.img)
+        self.mark = None  # set_mark
         self.flip = (False, False)
         self._shown_in = self.vb  # another panel's after lay_over
         # contrast: a low strip under the image, so that the image keeps the whole width, or a column beside it
@@ -626,6 +627,19 @@ class ImagePanel(QtWidgets.QWidget):
         if self.corner is not None:
             self.corner.set_flip(*self.flip)
         self._place_labels()
+
+    def set_mark(self, words: str | None = None):
+        """Grey words in the middle of a strip of their own above the image, which they never cover, in the font of the title.
+        "": the empty strip, so that images side by side stay equally large; None: no strip."""
+        if self.mark is not None:
+            self.glw.removeItem(self.mark)
+            self.mark = None
+        if words is not None:
+            self.mark = pg.LabelItem(color=theme.current().text2)
+            self.title.ensurePolished()
+            self.mark.item.setFont(self.title.font())
+            self.mark.setText(words or "&nbsp;")
+            self.glw.addItem(self.mark, row=0, col=0)
 
     def set_field(self, field):
         """(x0, y0, width, height): all that can be seen, if that is less than the sensor_size."""
@@ -920,6 +934,15 @@ class ImagePanel(QtWidgets.QWidget):
             if sat:
                 txt += f"  {sat} saturated px"
             self.info.setText(txt)
+
+    def clear_frame(self):
+        """No image until the next frame."""
+        self._frame = self._rect = self._frame_rect = None
+        self.img.clear()
+        self.hist.plot.setData([], [])
+        self.info.setText("")
+        if self.thumb is not None:
+            self.thumb.clear()
 
     def draw_thumb(self):
         if self._frame is None or self.thumb is None:
