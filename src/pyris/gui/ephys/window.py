@@ -6,6 +6,7 @@ It listens as soon as the board is there. Recordings are started by the start tr
 
 from __future__ import annotations
 
+import threading
 import time
 
 from PySide6 import QtCore, QtWidgets
@@ -157,6 +158,7 @@ class EphysWindow(BaseWindow):
         self._auto = True  # listen as soon as the board is connected
         self._drawn = 0.0
         self._listed = 0
+        self._tried = None  # save folder that was tried last while it listened
         self._alone_since = self._alone_told = None  # the recording of the window around it that this one misses
         self.here = self.cfg["started_by"] == "here"
         self.main_page = page = QtWidgets.QWidget()
@@ -176,9 +178,11 @@ class EphysWindow(BaseWindow):
         lay.addWidget(self.stack, 1)
         self.source = CellPanel(engine, self._change, self._problem) if self.engine.cell else \
             ElectrodePanel(engine, self._change, self._problem, self._listen)
-        self.part_names = ("Cell" if self.engine.cell else "Electrodes", "Events", "Closed loop", "Recording")
+        self.part_names = ("Cell" if self.engine.cell else "Electrodes", "Events", "Closed loop", "Recordings")
         self.detectors, self.rules = DetectorList(engine, self._change), RuleList(engine, self._change)
-        for name, w in zip(self.part_names, (self.source, self.detectors, self.rules, self._build_recording())):
+        done = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first", kind="Recordings since the start")
+        self.table = done.table
+        for name, w in zip(self.part_names, (self.source, self.detectors, self.rules, done)):
             area = QtWidgets.QScrollArea()
             area.setWidgetResizable(True)
             area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
@@ -187,6 +191,8 @@ class EphysWindow(BaseWindow):
             self.parts.addTab(name)
             self.stack.addWidget(area)
         self.parts.currentChanged.connect(self._part)
+        self.left = lay
+        self._build_recording()
         row.addWidget(side)
         right = QtWidgets.QVBoxLayout()
         right.setSpacing(SIZE["gap"])
@@ -239,10 +245,7 @@ class EphysWindow(BaseWindow):
         return w
 
     def _build_recording(self):
-        w = QtWidgets.QWidget()
-        self.left = QtWidgets.QVBoxLayout(w)
-        self.left.setContentsMargins(0, 0, 0, 0)
-        self.left.setSpacing(SIZE["gap"])
+        """Below the tabs, so that the save folder is seen whatever is set above."""
         g = self._group("Recording")
         self.trigger_state = theme.Status("idle", "")
         self.trigger_state.setVisible(not self.here)
@@ -255,18 +258,11 @@ class EphysWindow(BaseWindow):
         times.show_values(r)
         times.changed.connect(lambda key, value: self._change({"recorder": {**self.cfg["recorder"], key: value}}))
         g.body.addWidget(times)
-        self.folder_edit = theme.PathEdit(self._own_folder())
+        self.folder_edit = theme.PathEdit(self._folder())
         self.folder_edit.editingFinished.connect(self._folder_changed)
         g.body.addWidget(theme.form_field("Save folder", theme.folder_row(self.folder_edit, self._choose_folder)))
-        if self.host:
-            self.folder_edit.setToolTip("Only for these recordings. Empty: the save folder of the program")
         self.folder_watch, self.folder_free = FolderWatch(), theme.Status(short=True)
         g.body.addWidget(self.folder_free)
-        g = RecordingsPanel(("name", "started", "duration", "status"), "Made since the program started, newest first",
-                            kind="Recordings since the start")
-        self.table = g.table
-        self.left.addWidget(g, 1)
-        return w
 
     def _build_stim_views(self):
         m = self.engine.manipulator
@@ -332,21 +328,51 @@ class EphysWindow(BaseWindow):
         return True
 
     def _own_folder(self) -> str:
-        """As it is entered here. In the window of another program an empty one is that of the program."""
-        own = str(self.cfg["save_folders"].get(self.engine.source) or "").strip()
-        return own if self.host else own or str(self.cfg["save_folder"])
+        """The folder of this source alone, empty without one."""
+        return str(self.cfg["save_folders"].get(self.engine.source) or "").strip()
+
+    def _common_folder(self) -> str:
+        """Where a source without a folder of its own saves: in the window of another program that is the folder of the program."""
+        return self.engine.host.folder(self.engine.source) if self.host else str(self.cfg["save_folder"])
+
+    def _folder(self) -> str:
+        return self.engine.folder_text().strip()
 
     def _folder_changed(self):
         folder = self.folder_edit.text().strip()
-        if folder == self._own_folder():
+        if folder == self._folder():
             return
-        if self.host or self.cfg["save_folders"].get(self.engine.source):
-            self.cfg["save_folders"] = {**self.cfg["save_folders"], self.engine.source: folder}
+        if self.host or self._own_folder():
+            own = "" if folder == self._common_folder() else folder  # that of the program follows when it is changed there
+            self.cfg["save_folders"] = {**self.cfg["save_folders"], self.engine.source: own}
+            self._show_folder()
         else:
             self.cfg["save_folder"] = folder
-        self._disk_t = 0.0
-        if self.engine.listening:
-            self._flash("The new save folder counts from the next Listen on.")
+        self._disk_t = 0.0  # and see _use_folder
+
+    def _show_folder(self):
+        """Also when that of the program around this window was changed. Not while somebody types."""
+        if not self.folder_edit.hasFocus():
+            if self.folder_edit.text() != self._folder():
+                self.folder_edit.setText(self._folder())
+            if self.host:
+                self.folder_edit.setToolTip(self._folder() + "\n" + (
+                    "Only for these recordings. Leave it empty to use the save folder of the program" if self._own_folder() else
+                    "The save folder of the program. Enter another one to keep these recordings apart"))
+
+    def _use_folder(self):
+        """While the board is read already: the next recording goes to the folder that is shown. Tried in a thread, since a file server may hang."""
+        folder = self.engine.folder()
+        if folder == self._tried or not self.engine.listening or self.engine.state == "recording":
+            return
+        self._tried = folder
+
+        def work():
+            try:
+                self.engine.use_folder()
+            except Exception as error:
+                self.engine._msg(f"{error} Recordings still go to the folder before.", "ERROR")
+        threading.Thread(target=work, name="save folder", daemon=True).start()
 
     def _choose_folder(self):
         path = QtWidgets.QFileDialog.getExistingDirectory(self, "Save folder", str(self.engine.folder()))
@@ -479,8 +505,8 @@ class EphysWindow(BaseWindow):
         self.f_rate.setText(f"{e.rate:,.0f} Hz")
         free = SPACE.of(e.folder())[1]
         self.f_disk.setText("–" if free is None else f"{free / 1e9:,.0f} GB")
-        if self.host:
-            self.folder_edit.setPlaceholderText(f"As the program: {self.engine.host.folder(self.engine.source)}")
+        self._show_folder()
+        self._use_folder()
         if e.folder_text().strip():
             self.folder_free.set(*self.folder_watch.state(e.folder(), float(self.cfg["min_free_disk_gb"])))
         else:

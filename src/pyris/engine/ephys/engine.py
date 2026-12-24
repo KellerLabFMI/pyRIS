@@ -84,7 +84,7 @@ def _views(memory, shape) -> tuple[np.ndarray, np.ndarray]:
     return np.ndarray(shape, np.int16, memory.buf, 8), np.ndarray(1, np.int64, memory.buf)
 
 
-@commands(but=("wait_ready", "leader_state", "folder", "folder_text", "needs", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around"))
+@commands(but=("wait_ready", "leader_state", "folder", "folder_text", "use_folder", "needs", "latest", "stim_rows", "last_protocol", "settle", "signal", "events_to_look_at", "look_around"))
 class EphysEngine(StartsUp):
     PROCESS = True  # False (tests): the core runs in a thread of this process
     # what ending in the middle of a recording, or a start shortly before, does to a file
@@ -555,8 +555,28 @@ class EphysEngine(StartsUp):
         return own or str(self.host.folder(self.source) if self.host else self.cfg["save_folder"])
 
     def folder(self) -> Path:
-        """As entered now. While it listens the recordings go to the one that was tried at the start of it."""
+        """As entered now."""
         return resolve_path(self.cfg, self.folder_text())
+
+    def use_folder(self) -> None:
+        """While it listens: the next recording goes to the folder that is entered now, here or in the program around this one. A recording that
+        runs stays where it is. RuntimeError if the folder cannot be used; the recordings then go on going to the one before."""
+        with self._changing:
+            if not self.listening or self._files or self.folder() == self._saves_to:
+                return
+            folder = self._usable_folder()
+            self._ask("settings", {"_folder": str(folder)})
+            self._saves_to = folder
+            self._check_disk()
+            self._msg(f"The next recording goes to {folder}.")
+
+    def _usable_folder(self) -> Path:
+        if not str(self.folder_text()).strip():
+            raise RuntimeError("Enter a save folder.")
+        folder = self.folder()
+        if problem := check_folders([folder, records_folder(self.cfg)]):
+            raise RuntimeError(problem)
+        return folder
 
     def needs(self, seconds: float) -> list[tuple]:
         """(folder, bytes) that a recording of this length will take, for the program around this one."""
@@ -737,14 +757,9 @@ class EphysEngine(StartsUp):
         if self.amplifier_wrong:
             raise RuntimeError(f"{self.amplifier_wrong}. Choose it in the program of the amplifier.")
         check(self.cfg)
-        if not str(self.folder_text()).strip():
-            raise ValueError("Enter a save folder.")
         if self.device_error:
             raise RuntimeError(self.device_error)
-        folder = self.folder()
-        if problem := check_folders([folder, records_folder(self.cfg)]):
-            raise RuntimeError(problem)
-        self._saves_to = folder  # until the next Listen, whatever is entered meanwhile
+        folder = self._saves_to = self._usable_folder()  # tried; another one is used after use_folder
         self._check_disk()
         if not self._looked_for_old:
             self._looked_for_old = True
@@ -1127,7 +1142,7 @@ class EphysEngine(StartsUp):
         self._finish.task_done()
 
     def _complete(self, f):
-        raw, records, problems = self._saves_to, records_folder(self.cfg), f["problems"]
+        raw, records, problems = f["folder"], records_folder(self.cfg), f["problems"]
         if f["missing"]:
             problems.append(f"{f['missing']} samples were not saved")
         temporary, number = f["base"], f["number"]

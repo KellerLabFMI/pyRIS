@@ -152,9 +152,15 @@ class EphysPage(QtWidgets.QWidget):
             win.guests.append(guest)
         if win.guests and hasattr(win.engine, "other_needs"):  # the space for both is looked for before a recording starts
             before = win.engine.other_needs
-            win.engine.other_needs = lambda: [*before(), *(n for g in win.guests for n in g.engine.needs(win.planned_s()))]
+            win.engine.other_needs = lambda: [*before(), *self._needs()]
         for g in win.guests:
             g.as_page(self)
+
+    def _needs(self) -> list[tuple]:
+        """The program around this page is about to record: what the boards will write meanwhile, and into the folders that are entered now."""
+        for g in self.win.guests:
+            g.engine.use_folder()
+        return [n for g in self.win.guests for n in g.engine.needs(self.win.planned_s())]
 
     def show_guest(self, i: int) -> None:
         self.stack.setCurrentIndex(i)

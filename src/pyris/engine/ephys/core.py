@@ -845,7 +845,8 @@ class Core:
         channels = [{**c, "per_bit": k} for c, k in zip(self.cfg["channels"], self.per_bit)]
         d = self.device
         ending = self.cfg["file_ending"]
-        self.writer.put("open", number, Path(self.cfg["_folder"]) / base, Path(self.cfg["_records"]), self.rate, channels, part.first,
+        folder = Path(self.cfg["_folder"])
+        self.writer.put("open", number, folder / base, Path(self.cfg["_records"]), self.rate, channels, part.first,
                         {"ending": ending, "source": d.source or d.label, "stream": d.stream or ending, "digital": d.digital, "rise": part.rise})
         part.problems = problems
         if self._loop is not None:
@@ -864,7 +865,7 @@ class Core:
         if self.here and self.out is not None:
             self.out.start_line(True)
         self.tell("started", (number, {"base": base, "started": started, "rise": part.rise, "first": part.first, "follows": part.follows,
-                                       "whole": part.whole}))
+                                       "whole": part.whole, "folder": folder}))
 
     def _end(self, part, problems) -> None:
         inside = [g for g in self._begun if g.on >= part.rise]  # they go on after the end of the file

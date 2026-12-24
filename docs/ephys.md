@@ -23,8 +23,8 @@ with the same settings and files.
   recording. The top bar shows on every page what it does. If the images record and the board does not, a message says so within about 2 s.
 - **ePhys without images:** untick all channels on the page of the imaging and press *Record without images*. Start trigger and stack ID are given as
   usual, so the board, the auxiliary recorder and the stimulation follow; no image is saved. [More](window.md#which-channels-are-saved)
-- **Save folder:** the tab *Recording* on the page has one for this source (EEG, LFP or patch clamp). An empty one is that of the program. The space on the disk
-  is checked for images and ePhys together before a recording starts.
+- **Save folder:** at the left below the tabs, for this source alone (EEG, LFP or patch clamp). It is that of the program until you enter another one; empty it to
+  go back. A change counts from the next recording on. The space on the disk is checked for images and ePhys together before a recording starts.
 - **Raw data come first.** The board is read by a process of its own, with a higher priority than the window. A slow window cannot stop it.
 - **Stimulation** with the board (patch clamp, DBS, transcranial) is on the page [Stimulation](stimulation.md) of the program, together with the other modules.
 
