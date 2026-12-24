@@ -7,31 +7,21 @@ Known:
 - Per setup: one pco.panda sCMOS camera, one NI board on USB, one LED 470 nm, one channel
 - Each camera gets its own stack ID
 
-Present wiring, from the settings file of the LabVIEW program (GK_RIG02_WID.ini, March 2026). It says rig 2 and lists four setups A to D
-with pco.panda 4.2 cameras:
-
-| | A | B | C | D |
-|---|---|---|---|---|
-| Start of an experiment (output) | Dev1/port0/line0 | Dev3/port0/line0 | Dev5/port0/line0 | Dev7/port0/line0 |
-| LED (`rms.led_shutter`) | Dev1/port0/line1 | Dev3/port0/line1 | Dev5/port0/line1 | Dev7/port0/line1 |
-| Perturbation, visual flow (outputs) | Dev1/ao0, ao1 | Dev3/ao0, ao1 | Dev5/ao0, ao1 | Dev7/ao0, ao1 |
-| Running, running in playback (outputs) | Dev2/ao0, ao1 | Dev4/ao0, ao1 | Dev6/ao0, ao1 | Dev8/ao0, ao1 |
-| Wheel (input) | Dev1/ai0 | Dev3/ai0 | Dev5/ai0 | Dev7/ai0 |
-| Trigger of the playback (input) | Dev1/PFI0 | Dev3/PFI0 | Dev5/PFI0 | Dev7/PFI0 |
-
 To do:
 
 - [ ] **The camera runs without a trigger input** (told on 24 December 2026). pyRIS starts every frame with a trigger from the board, so it cannot record
       here yet: either it learns to record from a free-running camera, or the camera gets a trigger cable
+- [ ] Wiring: no settings file of the LabVIEW program is known for this setup. `GK_RIG02_WID.ini` also has four setups A to D with pco.panda cameras,
+      but belongs to another setup (told on 24 December 2026)
 - [ ] Windows name of the PC (`hostname` in a terminal) into `rig.computers` in the lab's private settings
-- [ ] pco.panda: 4.2 (entered; the settings file says so too), or 4.2 bi?
+- [ ] pco.panda: 4.2 (entered), 4.2 bi or 26?
 - [ ] Serial number of each camera into `A/rig.yaml` to `D/rig.yaml`. Without them the program does not start with hardware: nothing else tells the four apart
 - [ ] **NI boards: exact model.** It must play digital lines from a hardware clock (for example USB-6343, USB-6353, USB-6363). USB-6001 to 6009 and USB-6210 to 6218 cannot; the program says so and refuses them. Then the triggers have to be made in another way
-- [ ] NI boards: two for each setup. Check the names Dev1, Dev3, Dev5 and Dev7 in NI MAX
-- [ ] The default line of the camera trigger, line0, starts the experiment now: it must not be used for anything else
+- [ ] NI boards: name in NI MAX (now Dev1 to Dev4) and which one belongs to which setup
+- [ ] Wiring of each board: which line goes to the camera trigger, the LED, shutter and other programs
 - [ ] USB: four cameras at full frame and 40 Hz send 1.3 GB/s together. Each camera needs its own USB 3 controller, not only its own socket
 - [ ] Disk: 1.3 GB/s is more than one drive of 1 GB/s writes. Use binning, a smaller region, a lower rate, or a folder on another drive for two of the setups
-- [ ] LEDs: does port0/line1 switch the LED itself, or a shutter? Highest switching rate
+- [ ] LEDs: which line switches which one (TTL), highest switching rate
 - [ ] Filters and dichroics (Optics page, saved as `optics.yaml` here)
 - [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
