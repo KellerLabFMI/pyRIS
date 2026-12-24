@@ -20,3 +20,21 @@ this list is done.
 - [ ] The stack ID is that of the leader, for several recordings in a row, and for one with several files
 - [ ] Leader not reachable (network cable out): the recording is kept as `aux_...`, with a message
 - [ ] callioPY and calliope read the files (`load_lvd`, `parse_ach`, `load_exp`)
+
+**Stimulation (Stim page)**
+
+The pulses are played by Dev2 and started by the start trigger. The driver (`drivers/pulse_out/ni.py`) has not run on a board.
+
+- [ ] The start trigger of the recording on `/Dev2/PFI0` (`rms.trigger_playback`), the same signal as the channel `shutter`: is it there?
+- [ ] Opto: `Dev2/ao3` (`rms.AO_opto`), 0 or 5 V to the laser's TTL input. Is it a digital input, or does the voltage set the power? In the second case
+      pyRIS must not be used for it: it always gives 5 V
+- [ ] **Clash with the VR controller**: its playback uses the clock of the analog outputs of the same board. While it plays, an ao line cannot
+      stimulate. Better: move the opto line to a free line of port0, which has a clock of its own
+- [ ] ECT and TMS: no line in the LabVIEW settings of this setup, so both are **placeholders** ("line not set", never driven). This computer is the
+      recommended place for them: choose free lines of port0
+- [ ] DBS and transcranial: **placeholders** as well. A line here, or the computer of the stimulator
+- [ ] An electrical stimulation output is named in the air puffer's settings (`airpuffer.el_stim_output`, `Dev2/port1/line1`). What is it for? port1 has no clock,
+      so pyRIS cannot use it as it is
+- [ ] Record each trigger on an input of its own: the trace shows what was really given
+- [ ] With an oscilloscope, nothing connected to an animal: first pulse after the start trigger, all lines low after the last pulse, after *Stop stimulation*,
+      after an error and when the program is closed; only one run of pulses in a recording of several files

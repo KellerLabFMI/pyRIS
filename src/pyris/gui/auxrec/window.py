@@ -21,10 +21,11 @@ from ..detach import seen
 from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
 from ..settings_page import RESTART, SettingsPage, _Field as F
+from ..stim_page import StimPage
 from .channels_page import ChannelsPage
 
-PAGES = ("Record", "Channels", "Log", "Settings")
-PAGE_ICONS = ("time-series", "channels", "log", "gear")
+PAGES = ("Record", "Stim", "Channels", "Log", "Settings")
+PAGE_ICONS = ("time-series", "lightning", "channels", "log", "gear")
 
 
 def sections(cfg: dict) -> list[tuple]:
@@ -36,6 +37,13 @@ def sections(cfg: dict) -> list[tuple]:
                tip="The VR controller on this computer writes it. The settings go into the .ach file. Empty: there is none."),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
+        ("Stimulation", ("hardware", "pulse_out"), RESTART, [
+            F(("hardware", "pulse_out"), "Board with the stimulation lines", "choice", choices("pulse_out")),
+            F(("pulse_out", "start_in"), "Input of the start trigger",
+              tip=f"The same signal as {START_IN}, on a PFI input of the board with the stimulation lines, for example /Dev1/PFI0."),
+            F(("pulse_out", "sample_rate_hz"), "Samples per second", "float", lo=1000, hi=100000, decimals=0, suffix=" Hz",
+              tip="Pulses are timed in steps of one sample."),
+            F(("hardware", "opto"), "The line of the opto laser is on this computer", "bool")]),
         ("Board", ("hardware", "analog_in"), RESTART, [
             F(("hardware", "analog_in"), "Board", "choice", choices("analog_in")),
             F(("analog_in", "device"), "Name in NI MAX"),
@@ -71,7 +79,8 @@ class AuxRecWindow(BaseWindow):
         row.addWidget(side)
         row.addWidget(self._build_signals(), 1)
         self.log = LogPanel(engine)
-        for w in (page, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
+        self.stim = StimPage(engine)
+        for w in (page, self.stim, ChannelsPage(engine), self.log, SettingsPage(engine, sections=sections(self.cfg), check=check)):
             self.pages.addWidget(w)
         self.nav.currentRowChanged.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -245,6 +254,7 @@ class AuxRecWindow(BaseWindow):
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
             self._draw(busy)
+            self.stim.update_state()
         if now - self._disk_t > 2:
             self._disk_t = now
             self._show_slow()

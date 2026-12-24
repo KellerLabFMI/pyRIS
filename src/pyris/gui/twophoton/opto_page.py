@@ -148,8 +148,6 @@ class OptoPage(OptoTab):
         self.plot.setLabel("bottom", "time from the first frame (s)")
         self.changed.connect(self._changed)
         self._changed()
-        if engine.opto_on_aux:
-            self.laser.set("idle", f"{self.laser_name}: controlled by the auxiliary computer")
 
     def _make_images(self):
         """One image view; below it colour and contrast of each channel."""
@@ -275,8 +273,6 @@ class OptoPage(OptoTab):
             self.problem(str(error))
 
     def update_state(self):
-        if self.engine.opto_on_aux:
-            return
         state, link = self.engine.state, self.engine.links["laser"]
         free = state != "recording" and not self.engine.tour.busy
         for w in (self.target_panel, self.et, self.turn, self.live_btn):

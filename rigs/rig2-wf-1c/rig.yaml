@@ -27,3 +27,8 @@ acquisition:
   mode: minimal_crosstalk
 display:
   channel_colors: {ch525: green, ch405: blue}
+
+# The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
+stim_lines:  # lines of the auxiliary computer in the LabVIEW settings (GK_RIG02_WFX.ini)
+  ect: {from: aux, trigger: Dev1/port0/line8, eeg_off: Dev1/port0/line12}  # ect.trigger_line, ect.disconnection_line
+  tms: {from: aux, trigger: Dev1/ao3}  # not in the settings file: from the lab book and TMS_screen.vi

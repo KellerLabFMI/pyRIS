@@ -47,19 +47,6 @@ def engine(tmp_path):
     e.shutdown()
 
 
-def grey_with_reason(page):
-    """Nothing in it can be used, and the mouse finds the reason everywhere."""
-    from PySide6 import QtCore, QtGui, QtWidgets
-    widgets = [page, *page.findChildren(QtWidgets.QWidget)]
-    for w in widgets:
-        QtWidgets.QToolTip.hideText()
-        ev = QtGui.QHelpEvent(QtCore.QEvent.Type.ToolTip, QtCore.QPoint(1, 1), w.mapToGlobal(QtCore.QPoint(1, 1)))
-        QtWidgets.QApplication.sendEvent(w, ev)
-        if w.isEnabled() or (w.isVisible() and "auxiliary computer" not in QtWidgets.QToolTip.text()):
-            return False
-    return True
-
-
 def light(e):
     e.set_laser_shutter(True)
     e.set_power(15)

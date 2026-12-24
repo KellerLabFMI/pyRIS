@@ -29,6 +29,7 @@ from ..journal import commands
 from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
 from ..lostframes import LostFrames, remove
 from ..opto import OptoPlan
+from ..stim.control import NoBoardStim
 from ..playback import Player, Region
 from ..shutdown import Checklist, NotUsed, end_process, files_told, wait_for
 from ..startup import StartsUp
@@ -91,6 +92,7 @@ class TwoPhotonEngine(StartsUp):
                 self.map = StageMap.load(folder / name)
             except Exception as error:  # a damaged file must not be written over
                 self._msg(f"The saved stage locations cannot be read, new ones will not be kept: {error}", "ERROR")
+        self.stim = NoBoardStim(self)  # the modules of the Stim page; opto_plan is that of the module opto
         self.has_scan_head = self.has_opto and bool(cfg["hardware"]["opto_scan_head"])
         self.calibration = None  # of the scan head
         self._calibration_file = None
@@ -693,7 +695,7 @@ class TwoPhotonEngine(StartsUp):
             return None, Acquisition(self.cfg["acquisition"]["type"], errors=[str(error)])
         nm = max(self._on_the_way(), key=lambda v: mw_at(self.cfg["power"], 100, v, self.cfg.get("_power_curves")) or 0)  # the one with the most light
         plan = plan_acquisition(settings or self.cfg, scan, nm)
-        if self.has_opto and self.opto_plan.events:
+        if self.stim.uses("opto") and self.opto_plan.events:
             if plan.uses_z:
                 plan.errors.append("Opto stimulation needs a time series: during a z series the stage moves between the depths. "
                                    "Delete the events or choose Time series.")
@@ -860,6 +862,7 @@ class TwoPhotonEngine(StartsUp):
             raise RuntimeError("The stage is still on its way: wait, or press Stop stage.")
         self._need("scanner", "digitizer")
         self.check_channels()
+        self.stim.for_recording()
         saved = [s for s in self.channels if s in self.saved_channels]  # stays so until the end, also in the next files
         settings = settings or self.cfg
         scan, plan = self.plan(settings)
@@ -1429,7 +1432,7 @@ class TwoPhotonEngine(StartsUp):
         steps = [(k, do) for k, do in (("scanner", self._start_scanner), ("imaging_laser", self._start_imaging_laser),
                                        ("power", self._start_power), ("detector", self._start_detector),
                                        ("laser", self._start_opto_laser), ("digitizer", self._start_digitizer),
-                                       ("stage", self._start_stage)) if k in self.kinds or k == "laser" and self.opto_on_aux]
+                                       ("stage", self._start_stage)) if k in self.kinds]
         return [(NAMES[k], do) for k, do in steps]
 
     def _opened(self, kind: str, look: str = "") -> str:
@@ -1485,8 +1488,6 @@ class TwoPhotonEngine(StartsUp):
         return f"{label}: all off"
 
     def _start_opto_laser(self, item) -> str:
-        if self.opto_on_aux:
-            raise NotUsed("Switched by the auxiliary computer, pyRIS leaves it alone")
         look = "Check that it is off."
         label = self._opened("laser", look)
         self._told_to("laser", lambda d: d.off(), look)

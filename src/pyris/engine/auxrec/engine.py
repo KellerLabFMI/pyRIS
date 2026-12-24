@@ -37,6 +37,7 @@ from .follower import Follower
 from .lvdfile import LvdWriter, write_ach
 from .settings import check
 from .splitter import Splitter
+from .stim import AuxStim
 
 FOLLOWS_S = 1.0  # the signal low for less: next file of the same recording (pyRIS makes a gap of 10 ms)
 SHOWN_S = 60.0  # kept for the display
@@ -91,6 +92,7 @@ class AuxRecEngine(StartsUp):
         self.leader_file = None if self.simulated or not str(cfg["current_stack_id_file"]).strip() \
             else resolve_path(cfg, cfg["current_stack_id_file"])
         self.follower = Follower(self._ask_leader)
+        self.stim = AuxStim(self, FOLLOWS_S)  # the modules of the Stim page
         vr = str(cfg["vr_controller_file"]).strip()
         self.vr_file = status.file_for(resolve_path(cfg, vr), self.simulated) if vr else None
         self._opener = threading.Thread(target=self._open, name="open board", daemon=True)
@@ -184,6 +186,7 @@ class AuxRecEngine(StartsUp):
         self.device.start()
         rate = self.device.rate
         self.follower.restart()
+        self.stim.listen()
         with self._lock:
             self._ring = np.full((max(1, round(rate * SHOWN_S)), len(self.cfg["channels"])), np.nan)
             self._at = 0
@@ -202,7 +205,8 @@ class AuxRecEngine(StartsUp):
         self._halt.set()
 
     def make_safe(self) -> None:
-        """This program sets no outputs."""
+        """The only outputs are the lines of the stimulation."""
+        self.stim.abort()
 
     def folder(self) -> Path:
         return resolve_path(self.cfg, self.cfg["save_folder"])
@@ -226,7 +230,7 @@ class AuxRecEngine(StartsUp):
         self._await(lambda: not self.starting, self.READY_S, "The board does not answer.")
         if self.device is None:
             raise RuntimeError(f"Not connected: {self.device_error}")
-        return f"{self.label}: connected, it has no outputs to set"
+        return f"{self.label}: connected. Stimulation lines are touched only when they are armed"
 
     def shutdown(self, checklist: Checklist | None = None) -> Checklist:
         """Every file is closed and named when this returns. Step by step, see ../shutdown.py."""
@@ -268,6 +272,10 @@ class AuxRecEngine(StartsUp):
     def _end_board(self, item) -> str:
         if self._opener.is_alive():
             raise RuntimeError("The board does not answer.")
+        try:
+            self.stim.close()
+        except Exception as error:
+            raise RuntimeError(f"Stimulation lines may be high: {error}. Switch the stimulator off.") from error
         if self.device is None:
             raise NotUsed("Not connected")
         self.device.close()
@@ -276,9 +284,12 @@ class AuxRecEngine(StartsUp):
     # ------------------------------------------------------------------ reading
     def _read_loop(self, halt, blocks):
         reason = ""
+        trigger = self.cfg["trigger"]
+        k = [c["name"] for c in self.cfg["channels"]].index(trigger["channel"])
         try:
             while not halt.is_set():
                 block = self.device.read()
+                self.stim.feed(block[:, k] > float(trigger["threshold_v"]), self.device.rate)  # before the disk, which may be slow
                 blocks.put(block, timeout=5)
                 self._show(block)
         except queue.Full:
@@ -291,6 +302,7 @@ class AuxRecEngine(StartsUp):
             except Exception as error:
                 reason = reason or f"The board could not be stopped: {error}"
             halt.set()
+            self.stim.ended()
             blocks.put(reason)  # what was read before is still written
             if reason:
                 self._msg(f"Not listening any more: {reason}", "ERROR")
@@ -475,7 +487,7 @@ class AuxRecEngine(StartsUp):
                     f.base = name
                 except OSError as error:
                     f.problems.append(f"could not be renamed to {name}: {error}")
-        trigger = self.cfg["trigger"]
+        trigger, stim = self.cfg["trigger"], self.stim.of_file(f.part.rise)
         if f.writer is not None:
             try:
                 write_ach(folder / f"{f.base}.ach", self.cfg, f.rate, number, socket.gethostname().lower(), {
@@ -483,9 +495,14 @@ class AuxRecEngine(StartsUp):
                     "samples": samples, "samples_before_trigger": f.part.rise - f.part.first,
                     "samples_trigger_high": "" if f.part.fall is None else f.part.fall - f.part.rise,
                     "started": f.started.isoformat(timespec="milliseconds"), "recorded_as": temporary,
-                    "problems": "; ".join(f.problems), **vr_start}, vr)
+                    "problems": "; ".join(f.problems), **vr_start,
+                    **{f"stim.{k}": ", ".join(f"{x} {v}" for x, v in s.items()) for k, s in (stim.settings if stim else {}).items()}}, vr)
             except OSError as error:
                 f.problems.append(f"the .ach file could not be written: {error}")
+        try:
+            self.stim.file_saved(f.part.rise, folder / f.base, f.rate)
+        except OSError as error:
+            f.problems.append(f"the times of the stimulation could not be written: {error}")
         self.recordings.append({"base": f.base, "started": f.started.strftime("%Y-%m-%d %H:%M:%S"), "seconds": samples / f.rate,
                                 "stack_id": number, "status": "Problem" if f.problems else "Saved",
                                 "problems": list(f.problems), "folder": str(folder)})

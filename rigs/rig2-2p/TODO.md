@@ -115,3 +115,20 @@ refuses to guess: the device then stays "not found", with the missing setting in
       simulation: with the real one, find power and time per spot on a fluorescent slide, then *Check aim* at three depths.
       Specification, Two-photon engine, *A scan head for the opto laser*
 - [ ] Imaging regions that are not in the middle of a line (x): the FPGA driver refuses them until the scan direction is checked
+
+**Stimulation (Stim page)**
+
+Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is
+enough, started by the start trigger of the recording; then the times are exact to a sample of that board.
+
+- [ ] Opto: stays on the auxiliary computer (`Dev2/ao0`, second output `Dev2/ao1`). Better on the scanner's board only if single pulses have to begin at a known
+      line of a frame (`hardware.opto_from: imaging`, see above). pyRIS knows one opto line per computer: is the second one used?
+- [ ] ECT: the settings file only names a recorded channel (`ECTstim`), no output. The lab book says that the air puff line was used for it. **Placeholder**:
+      give it a line of its own on the auxiliary computer
+- [ ] TMS: no line, **placeholder**. Recommended: the auxiliary computer. Its pulses were recorded in the channel `ECTstim`: use a channel of its own
+- [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
+      computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line
+- [ ] The start trigger is named on `/Dev1/PFI0`, the opto line on Dev2. pyRIS needs both on one board: bring the start trigger to a PFI input of Dev2
+- [ ] The scanner's board cannot play ECT, TMS, DBS or transcranial pulses in pyRIS: these modules are refused if they are set to the imaging
+      computer. To be written only if a setup needs it
+- [ ] The auxiliary computer has no setup in pyRIS yet (like `rig4-aux`): it is needed before its Stim page can be used

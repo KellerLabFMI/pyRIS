@@ -25,6 +25,8 @@ run on the same computer or on another one.
 - **Channels** are on the Channels page. In the `.ach` file the trigger channel keeps its name (`shutter`), because the analysis programs look
   for it.
 
+- **Stimulation:** the page *Stim* gives the pulses for ECT, TMS, opto and so on, started by the start trigger: see [Stimulation](stimulation.md).
+
 ## VR controller
 
 It reads the sensor at the ball and gives running, visual flow and perturbations as voltages to the computer of the virtual reality and to

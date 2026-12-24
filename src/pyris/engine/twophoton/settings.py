@@ -5,7 +5,10 @@ None and empty texts stand for what is not known: a driver refuses to start with
 
 import re
 
+from ..stim.settings import stim_defaults
+
 TWOPHOTON: dict = {
+    **stim_defaults(),  # stim_lines, stim: the modules of the Stim page
     "save_folder": "data",
     "stack_id_folder": "",
     "test_stack_id_folder": "data/stackid_test",

@@ -29,6 +29,7 @@ from .optics_tab import OpticsTab
 from .playback_page import PlaybackPage
 from .session_page import MouseField, SessionPage, details_on
 from .settings_page import SettingsPage
+from .stim_page import StimPage
 from labstyle import SIZE, plot_pen
 
 from . import theme
@@ -40,7 +41,7 @@ MODE_LABELS = {"simultaneous": "Simultaneous",
                "sequential": "Sequential (LED from before the first row to after the last)"}
 LED_COLORS = theme.SET2
 PAGE_ICONS = ("camera", "play", "lightning", "crosshair", "prism", "clipboard", "plug", "gear")
-PAGES = ("Acquire", "Playback", "Opto stimulation", "Calibration", "Optics", "Recordings", "Devices", "Settings")
+PAGES = ("Acquire", "Playback", "Stim", "Calibration", "Optics", "Recordings", "Devices", "Settings")
 TRACE_WINDOW_S = 60.0
 
 
@@ -159,13 +160,14 @@ class MainWindow(BaseWindow):
         self.playback.color_chosen.connect(self._color_chosen)
         self.playback.opened.connect(self.detach.restore)
         self.pages.addWidget(self.playback)
-        self.opto = self.calib = None  # only on setups with laser and galvos
-        if engine.has_opto or engine.opto_on_aux:
-            self._build_opto()
+        self.opto = self.calib = None  # only if this computer controls laser and galvos
+        self.stim = StimPage(engine, {"opto": self._opto_view()})
+        self.pages.addWidget(self.stim)
+        if self.opto:
+            self._build_calibration()
         else:
-            for name in ("Opto stimulation", "Calibration"):  # an empty page keeps the numbers of the others
-                self.pages.addWidget(QtWidgets.QWidget())
-                self.nav.item(PAGES.index(name)).setHidden(True)
+            self.pages.addWidget(QtWidgets.QWidget())  # an empty page keeps the numbers of the others
+            self.nav.item(PAGES.index("Calibration")).setHidden(True)
         self.optics = OpticsTab(engine)
         self.pages.addWidget(self.optics)
         self.session = SessionPage(engine)
@@ -191,8 +193,10 @@ class MainWindow(BaseWindow):
     def _profile_optics(self):
         return self.optics.optics
 
-    def _build_opto(self):
-        from .calib_tab import CalibTab
+    def _opto_view(self) -> QtWidgets.QWidget | None:
+        """What the Stim page shows for the module opto; none if this computer does not control it."""
+        if not self.engine.has_opto:
+            return None
         from .opto_tab import OptoTab
         self.opto = OptoTab(self.engine)
         self.opto.changed.connect(self._draw_targets)
@@ -200,15 +204,15 @@ class MainWindow(BaseWindow):
         self.opto.image.clicked.connect(self._image_clicked)
         self.opto.image.color_chosen.connect(self._color_chosen)
         self.opto.live_requested.connect(lambda on: self._live() if on else self._stop())
-        self.pages.addWidget(self.opto)
+        return self.opto
+
+    def _build_calibration(self):
+        from .calib_tab import CalibTab
         self.calib = CalibTab(self.engine)
         page = QtWidgets.QScrollArea()  # taller than a low screen: must not make the whole window that high
         page.setWidgetResizable(True)
         page.setWidget(self.calib)
         self.pages.addWidget(page)
-        if self.engine.opto_on_aux:
-            for w in (self.opto, self.calib):
-                theme.leave_to_aux(w, "The opto line")
 
     # ------------------------------------------------------------------ header, toolbar, footer
     def _build_traces(self):
@@ -968,6 +972,7 @@ class MainWindow(BaseWindow):
         if now - self._trace_t > 0.2:
             self._trace_t = now
             self._draw_traces()
+            self.stim.update_state()
         busy = state != "idle"
         self.live_btn.setEnabled(not busy and bool(self._sched and self._sched.ok))
         self.rec_btn.setEnabled(self._can_record() and bool(self._sched and self._sched.ok))

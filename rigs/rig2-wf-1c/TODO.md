@@ -67,3 +67,21 @@ To do:
 - [ ] Save folder, and `stack_id_folder` (the lab's folder on the NAS), in the lab's private settings
 - [ ] `ready: true` in `rig.yaml`, start with hardware, and go through Test outputs on the Devices page
 - [ ] First recording: compare frame count, brightness and `.wid` file with the program used until now
+
+**Stimulation (Stim page)**
+
+Where a line should be: on the imaging board only if the pulses have to fall at a known place in a frame. Otherwise an auxiliary computer is
+enough, started by the start trigger of the recording; then the times are exact to a sample of that board.
+
+- [ ] ECT: `Dev1/port0/line8` of the **auxiliary computer**, and `Dev1/port0/line12` for the relay that disconnects the EEG (`ect.trigger_line` and
+      `ect.disconnection_line` in GK_RIG02_WFX.ini). Recommended place: there, with the start trigger, because the EEG and the relay are there too
+- [ ] EEG relay: is high = disconnected? pyRIS sets it from 200 ms before to 200 ms after the shock, as in the settings file
+- [ ] TMS: `Dev1/ao3` of the auxiliary computer (lab book of 28 May 2026 and `TMS_screen.vi`: 5 V pulses). The settings file uses the same output for the
+      running speed in playback (`rms.AO_running_Playback`), so both cannot be used together: confirm it or choose another line
+- [ ] DBS and transcranial: no line in any LabVIEW settings file, so both are **placeholders** ("line not set", never driven). Recommended: an auxiliary
+      computer with the start trigger, or the computer of the stimulator. Name the stimulator, its trigger input and a free line
+- [ ] On the imaging board these modules are not possible yet, because the camera runs at its own rate (issue #52). Until then: auxiliary computer
+- [ ] Is the start trigger of the recording on `/Dev1/PFI0` of the auxiliary computer's board (`rms.trigger_playback` in its LabVIEW settings)? Its edge starts
+      the pulses there (`pulse_out.start_in`)
+- [ ] The auxiliary computer has no setup in pyRIS yet (like `rig4-aux`): its inputs, stack ID file and stimulation lines have to be entered before
+      its Stim page can be used

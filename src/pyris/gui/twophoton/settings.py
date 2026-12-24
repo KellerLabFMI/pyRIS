@@ -63,7 +63,7 @@ def sections(cfg: dict) -> list[tuple]:
             F(("hardware", "opto"), "An optogenetic laser is on this setup", "bool"),
             F(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
               [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
-              tip="On the auxiliary board: pyRIS leaves the laser alone, and its opto pages are grey."),
+              tip="On the auxiliary board: pyRIS leaves the laser alone, and only the Stim page says so."),
             F(("hardware", "opto_scan_head"), "The optogenetic laser has a scan head of its own", "bool",
               tip="Then the Opto stimulation page has targets. Without one the laser lights the whole field.")]),
         ("Mouse folder", ("mouse_folder", "mouse_folder_local", "mouse_folder_keep_days", "iris"), RESTART, [

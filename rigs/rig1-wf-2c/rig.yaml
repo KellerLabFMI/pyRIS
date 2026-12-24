@@ -156,3 +156,8 @@ simulation:
     - 175.0
     - 1024.0
   spot_sigma_px: 6.0
+
+# The Stim page. from: imaging (this computer) or aux; a line that is not here is a placeholder, never driven. To confirm: TODO.md
+stim_lines:  # lines of the auxiliary computer in the LabVIEW settings (GK_RIG01_2CX.ini)
+  ect: {from: aux, trigger: Dev1/port0/line7}  # ECT_trig.DOout; no line for the EEG relay is named
+  tms: {from: aux, trigger: Dev1/port0/line0}  # the default of TMS_stim.vi, not in the settings file

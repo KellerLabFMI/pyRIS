@@ -103,6 +103,8 @@ later, see [Files](files.md#compression).
 
 ## Opto stimulation
 
+On the page *Stim*, module *Opto*, together with [all other stimulation](stimulation.md). Untick it to record without laser pulses.
+
 1. **Targets:** draw points, circles or rectangles on the camera image. The image is a live frame, or a max or mean projection of the
    last seconds; *Hold* keeps it while you place them.
 2. **Sequence:** plan times, targets, pulses, power and repeats before the start. The generator makes sequential or random blocks.
@@ -136,10 +138,10 @@ With a fluorescent slide it finds which galvo volts belong to which camera pixel
 
 All of these need a restart.
 
-- **No opto stimulation:** Settings, General, *Opto stimulation is on this rig*. The pages that need it disappear.
+- **No opto stimulation:** Settings, General, *Opto stimulation is on this rig*. The module Opto and the Calibration page disappear.
 - **One camera:** Settings, Cameras, *Camera 1 is on this rig*. The choices that need it disappear.
 - **Opto line on the imaging or the auxiliary board:** Settings, General, *The opto stimulation line is on*. On the auxiliary board
-  pyRIS leaves the laser alone, and its opto pages are grey and say so. This is there for all setups with opto stimulation.
+  pyRIS leaves the laser alone, hides its controls, and only the Stim page says where it is controlled.
 - **Checking the wiring:** [Test outputs](window.md#devices-and-test-outputs) also moves galvo X and galvo Y on a sine, with the amplitude and
   frequency beside them.
 

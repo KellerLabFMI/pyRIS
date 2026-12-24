@@ -158,6 +158,9 @@ lies.
 
 ## Opto stimulation
 
+On the page *Stim*, module *Opto*, together with [all other stimulation](stimulation.md). This section is for a laser line on the scanner's
+board. If the line is on the auxiliary computer, there are no opto controls here, and the Stim page says so.
+
 The table is the same as on the widefield setups. Each event has a start time, pulse width, frequency, number of pulses and power.
 *Generate sequence* makes events from a list of times or a regular interval.
 

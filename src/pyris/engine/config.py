@@ -15,6 +15,7 @@ from pathlib import Path
 import yaml
 
 from .savefile import write_text
+from .stim.settings import stim_defaults
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG_PATH = REPO_ROOT / "rigs" / "rig1-wf-2c" / "rig.yaml"
@@ -42,7 +43,7 @@ DEFAULTS: dict = {
         "usual_camera": "",  # with camera: auto, the file in devices/ that is tried first, and simulated
         "opto": True,  # False: no laser and no galvos on this rig; the board's analog outputs are not used
         # Where the stimulation line of the laser is. imaging: on the board that runs the imaging, played by pyRIS. aux: on the
-        # board of the auxiliary computer; pyRIS then leaves laser and galvos alone and its pages for them are grey.
+        # board of the auxiliary computer; pyRIS then leaves laser and galvos alone, and the Stim page says so.
         "opto_from": "imaging",
     },
     # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
@@ -123,6 +124,7 @@ DEFAULTS: dict = {
         "settle_us": 300,  # small step settle time; laser is blanked during moves
         "max_step_v": 20.0,
     },
+    **stim_defaults(),  # stim_lines, stim: the modules of the Stim page (engine/stim/settings.py)
     # Optional shutters on board DO lines (high = open). mode auto: open during live view, recording and
     # calibration (the first trigger waits open_ms), closed otherwise; manual: opened and closed by the user,
     # also during a run. covers: what the shutter blocks (led:<index> or laser).
@@ -370,7 +372,7 @@ def load_config(path: str | Path | None = None) -> dict:
 
 
 SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "storage", "display", "session_info", "psf", "recorder",
-                "feedback", "perturbation", "playback", "seal", "protocol", "command", "event_detectors", "closed_loop")
+                "feedback", "perturbation", "playback", "stim", "seal", "protocol", "command", "event_detectors", "closed_loop")
 
 
 def save_overrides(cfg: dict, sections: dict) -> Path:

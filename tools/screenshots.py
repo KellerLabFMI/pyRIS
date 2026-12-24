@@ -284,7 +284,8 @@ def playback(p: Program) -> None:
 
 def opto_pages(p: Program) -> None:
     w = p.w
-    p.page("Opto stimulation")
+    p.page("Stim")
+    p.w.stim.select("opto")
     w.opto.live_btn.click()
     pump(3)
     w._start_placing("circle")
@@ -835,7 +836,8 @@ def twophoton_scan_head(shots: Path) -> None:
         p.regions_on_cells(4)
         w._stop()
         p.idle()
-        p.page("Opto stimulation")
+        p.page("Stim")
+        p.w.stim.select("opto")
         o = w.opto
         d = CalibrationDialog(e.cfg, w)
         d.show()
@@ -969,6 +971,37 @@ def ephys_electrodes(shots: Path) -> None:
         w.deleteLater()
 
 
+def stim(shots: Path) -> None:
+    """The Stim page of the auxiliary recorder: ECT and TMS in one experiment, the opto line not used. The lines are examples."""
+    from pyris.engine.auxrec.engine import AuxRecEngine
+    from pyris.engine.config import load_config
+    from pyris.gui.auxrec.window import PAGES, AuxRecWindow
+    cfg = load_config(ROOT / "rigs" / "rig4-aux" / "rig.yaml")
+    cfg.update(_simulate=True, _path=str(WORK / "stim.yaml"), save_folder=str(WORK / "stim"), test_stack_id_folder=str(WORK / "stim_ids"))
+    cfg["simulation"].update(first_s=60)
+    w = AuxRecWindow(AuxRecEngine(cfg))
+    w.show()
+    try:
+        s = w.engine.stim
+        until(lambda: w.engine.listening and s.high is False, "the recorder")
+        s.set_lines("ect", "aux", trigger="Dev2/port0/line8", eeg_off="Dev2/port0/line9")
+        s.set_lines("tms", "aux", trigger="Dev2/port0/line10")
+        s.use("ect", True)
+        s.use("tms", True)
+        s.change("ect", start_delay_s=2.0, pulse_ms=500.0)
+        s.change("tms", start_delay_s=4.0, pulses_per_burst=3, inter_hz=5.0, train_on_s=2.0, train_off_s=1.0, trains=2)
+        s.arm("ect")
+        s.arm("tms")
+        w.nav.setCurrentRow(PAGES.index("Stim"))
+        w.stim.select("tms")
+        pump(0.5)
+        w.grab().save(str(shots / "stim.png"))
+    finally:
+        w._may_close = True
+        w.close()
+        w.deleteLater()
+
+
 def vrcontrol(shots: Path) -> None:
     """rig4-vrcontrol: feedback with perturbations."""
     from pyris.engine.config import load_config
@@ -1045,7 +1078,8 @@ def twophoton(shots: Path) -> None:
         w.acq.types["time"].click()
         w.acq.duration.setValue(60)
         p.go(z_fine=150.0)
-        p.page("Opto stimulation")
+        p.page("Stim")
+        p.w.stim.select("opto")
         w.opto.live_btn.click()
         e.opto_plan.events = make_sequence([], 0, 1, times=[5, 12.5, 20, 31, 44], pulse_ms=15, freq_hz=20, n_pulses=20,
                                            power_mw=20)
@@ -1094,7 +1128,8 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, ephys, ephys_electrodes, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations, twophoton_power, twophoton_psf,
+WINDOWS = {f.__name__: f for f in (auxrec, stim, ephys, ephys_electrodes, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
+                                   twophoton_power, twophoton_psf,
                                    twophoton_scan_head, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
 
