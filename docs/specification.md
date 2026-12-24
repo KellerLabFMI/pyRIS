@@ -458,7 +458,7 @@ after a restart because devices are opened at start.
   - The gain of the PMTs goes to the start value of the profile (`default_percent`), as before; the PMTs stay off.
   - An opto laser on the auxiliary board is grey ("Not used"): pyRIS does not connect to it.
   - The main window takes no clicks until the check is over; "Stop checking" goes on without it. If a step failed the panel stays, and the
-    main window can be used beside it, to connect the device again.
+    main window can be used beside it: Connect all on its Devices page tries the missing devices again (auxiliary recorder: Connect).
   - Closing the program ends the check first, so that two checklists never switch the same devices.
   - Every engine has `startup(checklist)` from `StartsUp`; it gives `_startup_steps()`.
 - The board process ending, or a camera that gets no frames for 3 s, is reported during the run, not after it.

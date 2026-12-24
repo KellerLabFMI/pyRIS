@@ -183,6 +183,7 @@ def test_the_panel_closes_itself_only_if_all_is_green(app, tmp_path, missing):
     if missing:
         until(app, lambda: time.monotonic() - begin > 2.5)
         assert p.isVisible() and p.windowModality() == modal.NonModal and "1 step failed" in p.head.text()
+        assert "Connect all on the Devices page" in p.head.text()
     else:
         until(app, lambda: p not in StartupPanel.open_panels, 5)
         assert time.monotonic() - begin > 1.8 and w.startup_panel is None and w.isVisible()
