@@ -166,6 +166,32 @@ exact rate played.
 ROI: drawn in sensor pixels, then grown to the pco steps (x step 4, y step 2, times binning) and kept
 symmetric about the sensor middle (dual readout on Camera Link). Binning does not shorten the readout.
 
+### Cameras without a trigger input (`board.frames_started_by: camera`)
+
+Everywhere except on rig1-wf-2c the cameras have no trigger cable and run at their own rate (told on 24 December 2026).
+Two clocks that are not the same cannot be kept together by a plan, so here the camera starts each frame and the board follows
+it. It is the exception to "the board is the only clock": the light within a frame is still timed by the board, in hardware.
+
+- Each rising edge of the camera's exposure output (`board.camera_exposure_in`, a PFI input) starts a counter that gives as many
+  ticks as the LED pattern of one frame has samples. They clock the digital lines; between two bursts the lines hold their state.
+  No software is between an exposure and its light. Burst k has the pattern of the k-th frame (`waveforms.ExposureClocked`), so
+  LEDs that take turns do so from exposure to exposure. A pattern ends at least 0.1 ms and 1 % of the period before the next exposure is due.
+- The board gets ready first, then the camera starts (`Engine._start_run`): exposure 0 meets the pattern of channel 0.
+- A second counter notes the time of every exposure on the board's 100 kHz clock. `exposure_log.ExposureFollower` says from it which
+  LED each exposure of the camera had. An exposure that the board did not see is dark: its frame is left out and a blank one stands
+  in its place. After it the LEDs are one frame late, and the log says so: the channels do not swap. The same for frames lost on the
+  way (the image counter of the camera, which starts at 1) and for a pulse before the camera runs.
+- The last column of the frames csv, `exposure_tick`, is the start of the exposure on the board's clock. The frame rate in the .wii is
+  the one that the camera says it has; the planned, the told and the measured period are in `_acq.json` (`board.camera_period_s`).
+- The run ends with an error if the camera is faster than the patterns, if patterns and exposures do not agree in number, or if frames
+  come but no exposure signal does (then no LED was on).
+- pco: auto sequence; the delay is set until the camera's own frame period is the planned one. Prime 95B: it cannot wait between
+  frames, so its exposure fills the rest of the period, which does not change the light.
+- One LED that stays on (simultaneous, continuous) also works without the exposure output. The time of a frame on the board's clock is
+  then not known, and the drop of the recording trigger between two files is only as exact as the two clocks agree.
+- Refused, with the reason: sequential (its LED must be on before the exposure starts), two cameras, a switched LED without the exposure
+  output, opto stimulation and galvo calibration (timed by the board's triggers).
+
 ## 4. Files
 
 See the README table. The `.wid` layout was checked on the existing recordings in
@@ -261,6 +287,11 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
 - `hardware.opto: false`: no laser is opened (`NoLaser`), the stimulation plan is ignored, the pages Opto stimulation
   and Calibration are hidden, and the board uses no analog output: the digital outputs run on their own sample clock
   (`do/SampleClock`), which the exposure counters then use too. A board without analog outputs is enough.
+- `hardware.opto_from`: where the stimulation line of the laser is. `imaging` (preset): on the board that runs the imaging, played by pyRIS. `aux`:
+  on the board of the auxiliary computer. pyRIS then does the same as with `opto: false`, also in the two-photon engine: it opens neither
+  laser nor galvos, drives no line of theirs, and plays no pulses. But the pages stay in view, grey, and say where to control it; the Optics page
+  still counts the laser. `opto_from` is in `_acq.json`; the times of the pulses are only in the file of the auxiliary recorder. The key is
+  `<stim>_from`, so that another stimulation can get the same choice (`config.on_aux`, `theme.leave_to_aux`).
 - `cameras[i].installed: false`: no process is started for that camera and no channel offers it. Camera numbers stay
   as they are. One camera can still record two LEDs multiplexed; there is one display per LED at least.
 - An installed device that does not open is not fatal: it is reported, the rest is usable, Connect all on the Devices
@@ -445,6 +476,9 @@ after a restart because devices are opened at start.
     PyVCAM reports while it waits for a trigger (`drivers/camera/photometrics.py`).
 13. pco.panda: its name as the camera gives it, trigger delay, shortest time between triggers for small regions.
 14. NI boards on USB: that `do_max_rate` is given, and that streaming on four of them at once has no underflow.
+15. Cameras that run at their own rate, with an oscilloscope on the exposure output and the LED line: the LED goes on after the readout and
+    off before the exposure of the first row ends; it keeps its state between the bursts and at the start; no pulse comes out of the camera
+    before its first exposure; the first image has the number 1; the frame period that the pco says is the one on the oscilloscope.
 
 ## Live view during a recording, and playback
 
@@ -466,11 +500,15 @@ after a restart because devices are opened at start.
   100th frame); the frames in between are skipped, not averaged, so faster signals can alias.
 - `simulation.lose_frames: [40, 41]` makes the simulated cameras lose these images, to test the counting.
 - `simulation.prerendered: true` lets the simulated cameras keep up with the full data rate for such tests.
-- Image contrast starts at 0 to 65,535 counts (the largest value of the 16-bit camera), with the histogram over
-  that whole range. It lies in a 92 px strip under the image; colour, Full range and Auto contrast are
-  stacked to its right in a column of the same height. In the overview of several units it is a vertical column to the
+- Images start with Auto contrast on and the histogram over all possible values (ΔF/F images with fixed limits, see below).
+  The histogram lies in a 92 px strip under the image; colour, Full range and Auto contrast are stacked to its right in a
+  column of the same height. In the overview of several units it is a vertical column to the
   right of the image (`ImagePanel(vertical_lut=True)`), so that the low tiles keep their height for the image.
-  "Auto contrast" or dragging the histogram handles narrows both; "Full range" goes back.
+  The histogram shows all possible values (counts 0 to 65,535, two-photon -4,000 to 32,767, ΔF/F 0 to 3), or with the zoom
+  button the part around the limits. Its bins are fixed, so that the curve does not jump from frame to frame.
+- "Auto contrast": 0.5 and 99.8 percentile of the image, averaged over about 0.5 s; the image always has these limits. Those drawn in the
+  histogram stay until they are off by more than 8 % of its present axis, then they glide there (`_Follower` in `gui/image_panel.py`).
+  They do not move while the mouse is on one of them; dragging one switches Auto contrast off. "Full range" goes back.
 - Playback opens with the ΔF/F traces; "Traces" also offers the mean, or both.
 - ΔF/F in playback is the mean of a region divided by its own median over the shown (downsampled) frames, so
   baseline is 1, as `act` in the metafiles. The camera's dark offset (about 100 counts) is not subtracted.

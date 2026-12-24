@@ -31,6 +31,7 @@ def make(tmp_path, rig="rig2-2p", **simulation):
     cfg["power_meter"].update(folder=str(tmp_path / "power"), sensor_max_mw=500, settle_s=0.05, readings=2)
     cfg["simulation"].update(simulation)
     cfg["acquisition"].update(roi=[200, 100, 128, 80], duration_s=0.5)
+    cfg["hardware"]["opto_from"] = "imaging"  # the setup itself has it on the auxiliary board: test_twophoton_opto.py
     cfg["scan"]["resonance_hz"] = 8000  # 200 Hz with 80 lines
     return cfg
 
@@ -41,6 +42,19 @@ def engine(tmp_path):
     e.wait_ready()
     yield e
     e.shutdown()
+
+
+def grey_with_reason(page):
+    """Nothing in it can be used, and the mouse finds the reason everywhere."""
+    from PySide6 import QtCore, QtGui, QtWidgets
+    widgets = [page, *page.findChildren(QtWidgets.QWidget)]
+    for w in widgets:
+        QtWidgets.QToolTip.hideText()
+        ev = QtGui.QHelpEvent(QtCore.QEvent.Type.ToolTip, QtCore.QPoint(1, 1), w.mapToGlobal(QtCore.QPoint(1, 1)))
+        QtWidgets.QApplication.sendEvent(w, ev)
+        if w.isEnabled() or (w.isVisible() and "auxiliary computer" not in QtWidgets.QToolTip.text()):
+            return False
+    return True
 
 
 def light(e):

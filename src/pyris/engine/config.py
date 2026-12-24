@@ -39,6 +39,9 @@ DEFAULTS: dict = {
         "laser": "simulated",
         "usual_camera": "",  # with camera: auto, the file in devices/ that is tried first, and simulated
         "opto": True,  # False: no laser and no galvos on this rig; the board's analog outputs are not used
+        # Where the stimulation line of the laser is. imaging: on the board that runs the imaging, played by pyRIS. aux: on the
+        # board of the auxiliary computer; pyRIS then leaves laser and galvos alone and its pages for them are grey.
+        "opto_from": "imaging",
     },
     # Two cameras. 'suffix' becomes the file name suffix (S1-T123_ch525.wid).
     # 'led' is the index of the LED that excites the fluorophore this camera records.
@@ -83,6 +86,9 @@ DEFAULTS: dict = {
     "board": {
         "device": "Dev1",
         "sample_rate_hz": 100000,  # 10 us resolution for every TTL and galvo sample
+        # board: a trigger from the board starts every frame. camera: the camera has no trigger and runs at its own
+        # rate; its exposure output (camera_exposure_in) then plays the LED pattern of each frame
+        "frames_started_by": "board",
         "camera_trigger_lines": ["port0/line0", "port0/line1"],
         "trigger_pulse_us": 100,
         "laser_line": "port0/line4",
@@ -201,9 +207,33 @@ def installed_cameras(cfg: dict) -> list[int]:
     return [i for i, c in enumerate(cfg["cameras"]) if c.get("installed", True)]
 
 
+def camera_timed(cfg: dict) -> bool:
+    """The cameras have no trigger and run at their own rate; the board follows their exposure output."""
+    by = cfg["board"].get("frames_started_by", "board")
+    if by not in ("board", "camera"):
+        raise ValueError(f"board.frames_started_by is board or camera, not {by}.")
+    return by == "camera"
+
+
 def has_opto(cfg: dict) -> bool:
-    """Laser and galvos are on this rig."""
+    """Laser and galvos are on this rig, whoever controls them."""
     return bool(cfg["hardware"].get("opto", True))
+
+
+STIM_FROM = ("imaging", "aux")
+
+
+def on_aux(cfg: dict, stim: str = "opto") -> bool:
+    """This stimulation is on the setup, but its line is on the board of the auxiliary computer (hardware.<stim>_from)."""
+    where = cfg["hardware"].get(f"{stim}_from", "imaging")
+    if where not in STIM_FROM:
+        raise ValueError(f"hardware.{stim}_from: {where!r} is not one of {', '.join(STIM_FROM)}.")
+    return where == "aux" and bool(cfg["hardware"].get(stim, True))
+
+
+def plays_opto(cfg: dict) -> bool:
+    """pyRIS itself controls laser and galvos."""
+    return has_opto(cfg) and not on_aux(cfg)
 
 
 def defaults(engine: str) -> dict:

@@ -18,10 +18,10 @@ rig so far.
 
 | Setup | What | Engine | State | To do |
 |---|---|---|---|---|
-| rig1-wf-2c | widefield, two pco.edge 4.2, two LEDs (opto laser and galvos taken out for now) | widefield | wiring entered, not yet run on the rig | [list](rigs/rig1-wf-2c/TODO.md) |
-| rig1-wf-optostim | widefield, one pco.edge 4.2 CLHS, 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring not entered | [list](rigs/rig1-wf-optostim/TODO.md) |
+| rig1-wf-2c | widefield, two pco.edge 4.2, two LEDs (opto laser and galvos taken out for now) | widefield | simulated only until it is rewired: still wired for LabVIEW | [list](rigs/rig1-wf-2c/TODO.md) |
+| rig1-wf-optostim | widefield, one pco.edge 4.2 CLHS, 470 and 530 nm, Coherent OBIS with Thorlabs galvos | widefield | simulated only, wiring entered in part | [list](rigs/rig1-wf-optostim/TODO.md) |
 | rig1-wf-1c-4x | four widefield setups A to D on one computer, each with a pco.panda, its own USB NI board and a 470 nm LED | widefield, four times | simulated only, wiring not entered | [list](rigs/rig1-wf-1c-4x/TODO.md) |
-| rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, wiring not entered | [list](rigs/rig2-wf-1c/TODO.md) |
+| rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, planned wiring entered | [list](rigs/rig2-wf-1c/TODO.md) |
 | rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](rigs/rig2-2p/TODO.md) |
 | rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](rigs/rig4-2p/TODO.md) |
 | rig8-wf-2c | widefield, two channels on one Photometrics Prime 95B | widefield | planned; simulated only | [list](rigs/rig8-wf-2c/TODO.md) |
@@ -248,6 +248,8 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   Live or a recording.
 - **Rigs without opto stimulation or with one camera**: Settings, General ("Opto stimulation is on this rig") and
   Settings, Cameras ("Camera 1 is on this rig"), then restart. The pages and choices that need them disappear.
+- **Opto line on the imaging board or on the auxiliary board**: Settings, General ("The opto stimulation line is on"), for all setups with
+  opto stimulation, then restart. On the auxiliary board pyRIS leaves the laser alone, and its opto pages are grey and say so.
 - **Settings**: a side list (General, Cameras, LEDs, Laser, Galvo, Board, Shutters, Storage,
   Display) with Restore defaults, Cancel and Apply. Applied sections are kept in
   `settings.yaml` in the setup's folder, which is read over `rig.yaml` at start (so the comments in
@@ -273,7 +275,9 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   short recordings, but memory fills up in long ones, so Acquire warns. The 1200 x 1108 region at 100 Hz
   (530 MB/s) and both alternating modes are well below the limit. Settings, Storage, "Speed of one drive".
 - **Contrast**: drag the two edges on the histogram for black and white, and the handle on the curve between them for the
-  gamma (up brightens dark parts, double click for a straight curve). Display only.
+  gamma (up brightens dark parts, double click for a straight curve). The histogram always shows all possible values; the
+  magnifier beside "Full range" zooms it to the limits, which also makes room for the handle if they are close together. With "Auto contrast" (on at the start) the image follows its
+  brightness all the time; the limits drawn in the histogram move only when they are off by more than 8 % of its axis. Dragging a limit switches it off. Display only.
 - **ΔF/F images**: Playback, Images, "ΔF/F" shows every pixel divided by its median over the recording (baseline 1).
 - Settings, Display: show playback when a recording has ended (off by default).
 - Stop during a recording asks "Stop recording?" first (Keep recording, or Stop recording).
@@ -349,6 +353,7 @@ Each setup has its own board, so they start within about a second of each other 
 | Pseudocolour for each channel (default ch525 green, ch610 red), the same in live, recording, playback and opto; the recording ROI fills the view, with one grey full-frame thumbnail for all channels at the bottom right | colour button beside the histogram |
 | Session details saved with every recording; today's recordings | Session page |
 | Every frame matched to the trigger that started it, from the cameras' exposure outputs counted by the board: an ignored trigger or a lost frame gets a marked blank frame, so frames keep their time and multiplexed channels never swap | `board.camera_exposure_in` |
+| Cameras without a trigger input: the camera runs at its own rate, and its exposure output switches the LEDs through the board, frame by frame. Not with sequential mode or opto stimulation | Settings, Cameras: Frames are started by (`board.frames_started_by`) |
 | Device status and the log | Devices page |
 
 ## Imaging modes

@@ -6,8 +6,8 @@ finishes the old file (flush to disk, frames csv, .wii), so neither the camera n
 
 A part is one file per channel of this camera, under one stack ID:
   {"index": 0, "outputs": [{"wid", "wii", "frames_csv", "wii_extra"}, ...],
-   "lost_file": the temporary file of lostframes.py}
-The frames csv is written only if frames were lost, or if it has the only record of when the frames were taken.
+   "lost_file": the temporary file of lostframes.py, "own_rate": True for a camera that runs at its own rate}
+The frames csv is written only if frames were lost, or for a camera at its own rate: nothing else says when each frame was taken.
 The first part comes with the job; the engine sends each next one well before it is needed.
 """
 
@@ -26,6 +26,7 @@ class _Part:
     def __init__(self, spec: dict, last_counter: int | None):
         self.index = spec["index"]
         self.outputs = spec["outputs"]
+        self.own_rate = spec["own_rate"]
         self.writers = [WidWriter(o["wid"]) for o in self.outputs]
         self.rows = [[] for _ in self.outputs]
         self.lost = LostFrames(spec["lost_file"])  # numbers in this file; before a gap in the counter: of the next frame
@@ -191,8 +192,7 @@ class Recorder:
             for k, o in enumerate(part.outputs):
                 try:
                     part.writers[k].close(wait_for_disk=not self._writer.is_alive())
-                    # "tick": from a camera that runs at its own rate, the time of each frame on the clock of the board
-                    if result["lost"] or any("tick" in r for r in part.rows[k]):
+                    if result["lost"] or part.own_rate:
                         self._write_rows(o["frames_csv"], part.rows[k], part.index * self.per_file)
                     extra = dict(o.get("wii_extra", {}))
                     extra["Frames_saved"] = part.writers[k].frames
@@ -217,10 +217,12 @@ class Recorder:
         with open(path, "w", encoding="utf-8") as f:
             # status: ok, or blank = all-zero frame put where a trigger gave no frame (exposure log).
             # arrival_s counts from the start of the whole recording, frame from the start of this file
-            f.write("frame,camera_counter,arrival_s,status\n")
+            # exposure_tick: only from a camera that runs at its own rate, the start of the exposure on the board's clock
+            ticks = any("tick" in r for r in rows)
+            f.write("frame,camera_counter,arrival_s,status" + (",exposure_tick" if ticks else "") + "\n")
             for r in rows:
                 a = f"{r['arrival']:.6f}" if r["arrival"] != "" else ""
-                f.write(f"{r['frame'] - first_frame},{r['counter']},{a},{r['status']}\n")
+                f.write(f"{r['frame'] - first_frame},{r['counter']},{a},{r['status']}" + (f",{r.get('tick', '')}" if ticks else "") + "\n")
 
 
 def info_writer(job: dict, frame_shape, exposure_log: bool):

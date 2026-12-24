@@ -161,7 +161,7 @@ class MainWindow(BaseWindow):
         self.playback.opened.connect(self.detach.restore)
         self.pages.addWidget(self.playback)
         self.opto = self.calib = None  # only on setups with laser and galvos
-        if engine.has_opto:
+        if engine.has_opto or engine.opto_on_aux:
             self._build_opto()
         else:
             for name in ("Opto stimulation", "Calibration"):  # an empty page keeps the numbers of the others
@@ -207,6 +207,9 @@ class MainWindow(BaseWindow):
         page.setWidgetResizable(True)
         page.setWidget(self.calib)
         self.pages.addWidget(page)
+        if self.engine.opto_on_aux:
+            for w in (self.opto, self.calib):
+                theme.leave_to_aux(w, "The opto line")
 
     # ------------------------------------------------------------------ header, toolbar, footer
     def _build_traces(self):

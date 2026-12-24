@@ -64,7 +64,7 @@ class LaserPanel(theme.Panel):
 
         # ---- opto laser
         self.opto = None
-        if engine.has_opto:
+        if engine.has_opto or engine.opto_on_aux:
             nm = float(cfg["laser"].get("wavelength_nm") or 0)
             self.opto = self._toggle("Opto laser", "Emission of the optogenetic laser. Its light comes only with the pulses that are planned on the "
                                      "Opto stimulation page; a recording with pulses switches it on by itself. Off after Stop and "
@@ -79,6 +79,10 @@ class LaserPanel(theme.Panel):
             self.opto_state = theme.ElidedLabel()
             self.opto_name = f"{cfg['laser']['name']}" + (f", {nm:g} nm" if nm else "")
             v.addLayout(theme.side_by_side((self.opto, 0), (self.opto_mw, 1), (self.opto_state, 2)))
+            if engine.opto_on_aux:
+                self.opto_state.setText("On the auxiliary computer")
+                for w in (self.opto, self.opto_mw, self.opto_state):
+                    theme.leave_to_aux(w, "The opto line")
         self.status = theme.Status()
         self.status.hide()
         v.addWidget(self.status)
@@ -157,7 +161,7 @@ class LaserPanel(theme.Panel):
             if pmt.connected:
                 if not in_use(gain):
                     show_value(gain, pmt.state["gain"][k])
-        if self.opto is not None:
+        if self.opto is not None and self.engine.has_opto:
             link = links["laser"]
             for w in (self.opto, self.opto_mw):
                 w.setEnabled(link.connected)

@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtWidgets
 from labstyle import StatusDot, icon, set_kind
 
 from ..drivers import is_simulated, kinds
-from ..engine.board import SINE_MAX_HZ
+from ..engine.board import SINE_MAX_HZ, exposure_inputs
 from . import theme
 
 
@@ -264,6 +264,14 @@ class DevicesPage(QtWidgets.QWidget):
         self.update_status()
 
     # ------------------------------------------------------------------ status
+    def _timing(self, i: int) -> str:
+        """What starts the frames of a camera, for its card."""
+        b = self.cfg["board"]
+        if self.engine.camera_timed:
+            wired = exposure_inputs(self.cfg)[i]
+            return ", runs at its own rate" + (f", exposure output on {wired}" if wired else "")
+        return f", external trigger from {b['camera_trigger_lines'][i]}" if i < len(b["camera_trigger_lines"]) else ""
+
     def update_status(self):
         e = self.engine
         for i, info in enumerate(e.cam_info):
@@ -275,8 +283,7 @@ class DevicesPage(QtWidgets.QWidget):
             if info:
                 c.set("active" if busy else "ok", {"live": "Live", "record": "Recording", "calibration": "Calibrating"}
                       .get("live" if shown else e.job["kind"], "Busy") if busy else "Connected",
-                      f"{info.get('model', '')}, external trigger from {self.cfg['board']['camera_trigger_lines'][i]}"
-                      if i < len(self.cfg['board']['camera_trigger_lines']) else info.get("model", ""))
+                      info.get("model", "") + self._timing(i))
             elif e.state == "starting":
                 c.set("idle", "Starting")
             else:

@@ -17,6 +17,10 @@ frame read from the camera its trigger, so
 
 Nothing here is used when board.camera_exposure_in is empty for a camera; frames are then given
 to channels in arrival order, as before. No Qt; only the camera and board processes use this.
+
+A camera that runs at its own rate (board.frames_started_by: camera) has no triggers. There ExposureFollower takes the
+place of ExposureMatcher: each exposure edge has played the LED pattern of the next channel, so the edges say which
+channel each exposure of the camera belongs to.
 """
 
 from __future__ import annotations
@@ -69,6 +73,61 @@ class ExposureMatcher:
         return [(i // n, i % n) for i in range(triggers_sent) if (i // n, i % n) not in self.seen]
 
 
+class ExposureFollower:
+    """Board side, for a camera that runs at its own rate: exposure edges -> (cycle, slot, tick) of each exposure of
+    the camera, or None for one that the board did not see, whose frame is dark (no edge, no light).
+
+    An edge starts a burst, unless the burst of the last edge is still playing. Burst b lights channel b % n_out.
+    The exposures of the camera are counted by time: two periods between two edges mean that one was not seen."""
+
+    def __init__(self, n_out: int, period_ticks: float, burst_ticks: int):
+        self.n_out, self.period, self.burst_ticks = n_out, float(period_ticks), int(burst_ticks)
+        self.bursts = 0  # started so far
+        self.exposures = 0  # of the camera, seen or not
+        self.unseen = 0
+        self.extra: list[int] = []  # edges that are no exposures
+        self._first = self._last = None
+        self._waiting: list[list] = []  # one entry per burst: what is known of the exposures up to it
+        self._played = 0
+
+    def edges(self, ticks) -> None:
+        for t in ticks:
+            t = int(t)
+            if self._last is None:
+                n = 1
+            else:
+                dt = t - self._last
+                if dt < self.burst_ticks:
+                    self.extra.append(t)
+                    continue
+                n = max(1, round(dt / self.period))
+                if self.bursts == 1 and abs(dt / self.period - n) > 0.1:
+                    # the first edge came before the camera ran: it has played a pattern, but no frame belongs to it
+                    self.extra.append(self._last)
+                    self.exposures, n, self._first, self._waiting[0] = 0, 1, None, []
+            self._last = t
+            self._first = t if self._first is None else self._first
+            self.unseen += n - 1
+            self.exposures += n
+            self._waiting.append([None] * (n - 1)
+                                 + [((self.exposures - 1) // self.n_out, self.bursts % self.n_out, t)])
+            self.bursts += 1
+
+    def played(self, bursts: int, last: bool = False) -> list:
+        """What can be told now that so many bursts have been played to their end. The first one waits for the second."""
+        n = min(bursts, self.bursts)
+        if self.bursts < 2 and not last:
+            n = 0
+        out = [e for burst in self._waiting[self._played:n] for e in burst]
+        self._waiting[self._played:n] = [None] * max(0, n - self._played)
+        self._played = max(self._played, n)
+        return out
+
+    @property
+    def measured_period(self) -> float | None:
+        return (self._last - self._first) / (self.exposures - 1) if self.exposures > 1 else None
+
+
 def edge_ticks(counts: np.ndarray, start_tick: int, last_count: int) -> tuple[list[int], int]:
     """Ticks at which a sampled edge counter went up (one tick per edge)."""
     c = np.asarray(counts, dtype=np.int64)
@@ -81,11 +140,21 @@ def edge_ticks(counts: np.ndarray, start_tick: int, last_count: int) -> tuple[li
     return ticks, int(c[-1])
 
 
+def first_image(counter: int) -> int:
+    """Number that the camera gave to the first image of this run, from the first one that arrived: the count starts at 1
+    (CHECK: on every camera). If it does not, no loss before the first frame can be known."""
+    return 1 if 1 <= int(counter) <= 50 else int(counter)
+
+
 class FrameAssigner:
     """Camera side: frames in arrival order + the exposure log -> (channel, frame number) for each,
-    with blank frames where a trigger started no exposure or a frame was lost."""
+    with blank frames where a trigger started no exposure or a frame was lost.
 
-    def __init__(self, n_out: int, frames_per_channel: int, wait_s: float = 2.0):
+    camera_timed: the camera runs at its own rate. It goes on after the board has ended, and those frames are not
+    wanted. A frame lost before the first one that came is known too, as the camera counts its images from 1."""
+
+    def __init__(self, n_out: int, frames_per_channel: int, wait_s: float = 2.0, camera_timed: bool = False):
+        self.camera_timed = camera_timed
         self.n_out = n_out
         self.frames_per_channel = frames_per_channel
         self.wait_s = wait_s
@@ -103,14 +172,14 @@ class FrameAssigner:
     def add_log(self, item) -> None:
         kind, data = item
         if kind == "exp":
-            self.log.extend(tuple(x) for x in data)
+            self.log.extend(x and tuple(x) for x in data)
         elif kind == "end":
             self.log_total = int(data["exposures"])
             self.sent_cycles = int(data["cycles"])
 
     def add_frame(self, frame, counter, arrival_s) -> None:
         if self.first_counter is None:
-            self.first_counter = int(counter)
+            self.first_counter = first_image(counter) if self.camera_timed else int(counter)
         self.pending.append((frame, int(counter), arrival_s))
 
     def ready(self, now_s: float, flush: bool = False):
@@ -119,8 +188,16 @@ class FrameAssigner:
         while self.pending:
             frame, counter, arrival = self.pending[0]
             e = counter - self.first_counter  # exposure number (counts frames lost in transfer)
+            tick = []
             if e < len(self.log):
-                cyc, slot = self.log[e]
+                if self.log[e] is None:  # dark: the board did not see this exposure
+                    self.pending.popleft()
+                    self._last_e = e
+                    continue
+                cyc, slot, *tick = self.log[e]
+            elif self.camera_timed and self.log_total is not None:  # made after the last LED pattern
+                self.pending.popleft()
+                continue
             elif flush or (self.log_total is not None) or now_s - arrival > self.wait_s:
                 # no log entry for it: keep arrival order (as without the exposure log)
                 if self.fallback == 0:
@@ -142,7 +219,7 @@ class FrameAssigner:
                 self.notes.append(f"exposure {e} (cycle {cyc}, slot {slot}) out of order or past the end: dropped")
                 continue
             out.append((slot, frame, {"frame": cyc, "counter": counter, "arrival": arrival, "cycle": cyc,
-                                      "status": "ok"}))
+                                      "status": "ok", **({"tick": tick[0]} if tick else {})}))
             self.next[slot] = cyc + 1
         return out
 

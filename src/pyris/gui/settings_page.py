@@ -122,6 +122,10 @@ def _sections(cfg):
                  _Field(("board", "camera_trigger_lines"), "Trigger lines (board → cameras, in camera order)", "list")
                  if i == 0 else None]
     cams = [f for f in cams if f is not None]
+    cams.insert(0, _Field(("board", "frames_started_by"), "Frames are started by", "choice",
+                          [("board", "The board, with a trigger for every frame"), ("camera", "The camera, at its own rate")],
+                          tip="The camera: for a camera without a trigger cable. Its exposure output, wired to the board, then "
+                              "switches the LEDs."))
     cams += [_Field(("sensor", "line_time_us"), "Line time (if not read from the camera)", "float", lo=1, hi=100,
                     decimals=3, suffix=" µs"),
              _Field(("sensor", "trigger_delay_us"), "Measured trigger delay", "float", lo=0, hi=10000, suffix=" µs"),
@@ -162,6 +166,9 @@ def _sections(cfg):
             _Field(("hardware", "opto"), "Opto stimulation is on this rig (laser and galvos)", "bool",
                    tip="Off: the program works without laser and galvos, hides their pages, and does not use the "
                        "board's analog outputs."),
+            _Field(("hardware", "opto_from"), "The opto stimulation line is on", "choice",
+                   [("imaging", "Imaging board, controlled by pyRIS"), ("aux", "Auxiliary board, controlled by the auxiliary computer")],
+                   tip="On the auxiliary board: pyRIS leaves the laser alone, and its opto pages are grey."),
         ]),
         ("Cameras", ("cameras", "sensor", "board"), RESTART, cams),
         ("LEDs", ("leds", "led_limits"), RESTART, leds),
@@ -197,7 +204,7 @@ def _sections(cfg):
             _Field(("board", "camera_exposure_in"), "Camera exposure outputs in (counter inputs, e.g. PFI0, PFI1)",
                    "list", tip="Each camera's 'Status Expos' output, wired to the board. Frames are then "
                    "matched to their triggers; empty: frames are placed in arrival order."),
-            _Field(("board", "exposure_counters"), "Counters for them", "list"),
+            _Field(("board", "exposure_counters"), "Counters for them (two if the camera runs at its own rate)", "list"),
             _Field(("board", "buffer_s"), "Output buffer", "float", lo=0.1, hi=60, suffix=" s"),
             _Field(("board", "chunk_s"), "Write chunk", "float", lo=0.01, hi=10, decimals=3, suffix=" s"),
         ]),

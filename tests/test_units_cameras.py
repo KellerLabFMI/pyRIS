@@ -200,7 +200,7 @@ def test_units_that_mean_the_same_device_are_refused():
         c["cameras"][0]["serial"] = 100 + i
     assert rigs.unit_problems(cfgs) == []
     cfgs["B"]["cameras"][0]["serial"] = 100
-    cfgs["D"]["board"]["device"] = "dev3"
+    cfgs["D"]["board"]["device"] = cfgs["C"]["board"]["device"].lower()
     assert [p.split(" have")[0] for p in rigs.unit_problems(cfgs)] == ["A and B", "C and D"]
     for c in cfgs.values():
         c["_simulate"] = True
@@ -388,6 +388,10 @@ def test_regions_are_moved_in_the_overview(four):
 def test_contrast_is_the_same_in_the_overview_and_on_the_page(four):
     w, _ = four
     tile, page = w.tiles["B"].panel, w.wins["B"].panels[0]
+    assert all(t.panel.auto.isChecked() for t in w.tiles.values()) and page.auto.isChecked()  # at the start
+    w._tick()
+    w.auto.click()
+    assert not any(t.panel.auto.isChecked() for t in w.tiles.values()) and not page.auto.isChecked()
     tile._set_levels(120.0, 900.0)
     tile.set_gamma(0.5)
     w.tabs.setCurrentIndex(2)
@@ -466,8 +470,8 @@ def test_overview_shows_progress_and_lost_frames(four):
     assert win.f_dropped.text() == "3 frames"
     box = win._lost_box  # a warning that holds up nothing, only from the camera that lost some
     assert box.isVisible() and not box.isModal() and box.text().endswith(": 3 frames were lost") and w.wins["A"]._lost_box is None
-    folder = path.parents[2]
-    assert {p.parent.name for p in folder.rglob("*_frames.csv")} == {"B"} and not list((folder / "lost").iterdir())
+    folder = path.parents[2]  # cameras at their own rate: with their frame times also if nothing was lost
+    assert {p.parent.name for p in folder.rglob("*_frames.csv")} == {"A", "B"} and not list((folder / "lost").iterdir())
     w.wins["A"]._live()
     w._tick()
     assert a.frames.text() == "–" and a.progress.value() == 0 and a.name_label.text() == ""
