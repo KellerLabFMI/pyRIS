@@ -78,14 +78,14 @@ class NumberList(QtWidgets.QLineEdit):
 class Signals(QtWidgets.QWidget):
     """One plot below the other for each signal, over the last seconds."""
 
-    def __init__(self, engine):
+    def __init__(self, engine, names=SHOWN):
         super().__init__()
-        self.engine = engine
+        self.engine, self.rows = engine, [SHOWN.index(n) for n in names]
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
         self.plots, self.lines = [], []
-        for k, name in enumerate(SHOWN):
+        for k, name in zip(self.rows, names):
             p = pg.PlotWidget()
             p.setLabel("left", f"{NAMES[name]} (V)")
             p.getPlotItem().getAxis("left").setWidth(62)
@@ -101,7 +101,7 @@ class Signals(QtWidgets.QWidget):
     def draw(self):
         seconds = float(self.engine.cfg["display"]["seconds"])
         t, volts = self.engine.latest(seconds)
-        for k, (plot, line) in enumerate(zip(self.plots, self.lines)):
+        for k, plot, line in zip(self.rows, self.plots, self.lines):
             v = volts[:, k].copy()
             v[1:][np.abs(np.diff(v)) > LIMIT_V] = np.nan  # from one end of the range to the other: no line across
             line.setData(t, v)
@@ -393,6 +393,10 @@ class VRControlWindow(BaseWindow):
         lay.addWidget(self.f["Playback"])
         return f
 
+    def animal_shown(self) -> tuple[str, str]:
+        """(status kind, words)"""
+        return ("idle", "Not measured") if not self.engine.mode else ("active", "Runs") if self.engine.runs else ("idle", "Stands")
+
     def _tick(self):
         self._take_loaded()
         e, mode = self.engine, self.engine.mode
@@ -417,7 +421,7 @@ class VRControlWindow(BaseWindow):
         self.ball_btn.setToolTip("Turn it by hand a known number of times: speeds are then in cm/s, also in the files of the recorder"
                                  if ready and not mode else "Stop first" if ready else "The sensor is not connected")
         now, c = e.motion, e.calibration
-        self.animal.set(*(("idle", "Not measured") if not mode else ("active", "Runs") if e.runs else ("idle", "Stands")))
+        self.animal.set(*self.animal_shown())
         self.f["Forward"].setText("–" if not mode else f"{e.speed[0]:.1f} cm/s" if c else f"{now[0]:.1f} counts per report")
         self.f["Rotation"].setText("–" if not mode else f"{e.speed[1]:.0f} °/s" if c and c.deg_per_count else
                                    f"{now[1]:.1f} counts per report")

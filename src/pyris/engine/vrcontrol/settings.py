@@ -92,3 +92,23 @@ def check(cfg: dict) -> None:
     lines = [str(o[k]).lower() for k in ("running", "visual_flow", "rotation", "perturbation", "running_playback") if o[k]]
     if len(set(lines)) < len(lines):
         raise ValueError("Two signals have the same output.")
+
+
+def shared_by_units(cfgs: dict) -> list[str]:
+    """Why these VR controllers cannot run on one computer at the same time (name of the setup: settings). Two must not have
+    the same board, even with different lines of it: they would stop each other's playback, or not open. Nor may the settings
+    of one go into the recording of another."""
+    from ...drivers import is_simulated
+    used: dict = {}  # (what it is, its name): the setups
+    for name, cfg in cfgs.items():
+        mine = {("file with the settings for the recorder", str(cfg["vr_controller_file"])),
+                ("calibration of the ball", str(cfg["ball"]["calibration_file"]))}
+        lines = [] if is_simulated(cfg, "analog_out") else list(cfg["outputs"].values())
+        if not is_simulated(cfg, "ball"):
+            lines.append(cfg["ball"]["input"])
+            if cfg["ball"]["resource"]:
+                mine.add(("sensor", str(cfg["ball"]["resource"])))
+        mine |= {("board", str(line).strip("/").split("/")[0]) for line in lines if line}
+        for what, which in mine:
+            used.setdefault((what, which.lower()), (which, []))[1].append(name)
+    return [f"{' and '.join(names)} have the same {what} ({which})." for (what, _), (which, names) in sorted(used.items()) if len(names) > 1]

@@ -1,0 +1,12 @@
+# Setup B of rig1-wf-1c-4x-vrcontrol: what is different from ../rig.yaml
+rig:
+  title: VR controller of setup B
+ball:
+  input: Dev3/ai0
+outputs:
+  perturbation: Dev3/ao0
+  visual_flow: Dev3/ao1
+  playback_trigger: /Dev3/PFI0
+  running: Dev4/ao0
+  running_playback: ""  # LabVIEW: Dev4/ao1. The trigger is on the other board: see TODO.md
+vr_controller_file: data/B/vr_controller.json

@@ -40,6 +40,17 @@ the auxiliary recorder. It takes the place of the LabVIEW program VR_controller,
   (`vr_controller_file`).
 - **Sensor:** an optical USB mouse that looks at the ball, or a rotary encoder at its axis that gives the speed as a voltage (Settings, General).
 
+### Several controllers on one computer
+
+rig1-wf-1c-4x has four setups, each with a mouse, a ball and a virtual reality of its own. Their controllers open in one window:
+
+    uv run pyris --rig rig1-wf-1c-4x-vrcontrol --simulate
+
+- **All setups** shows the state and the signals of each. *Feedback*, *Arm playback* and *Stop* work for the ticked ones.
+- **Each setup has its own page,** the usual window with its own settings, profile and calibration of the ball.
+- **They are independent.** Each runs in a process of its own, with its own boards. If one stops or crashes, the others go on; *Connect all* on its
+  Devices page starts it again. A setup that shares a board, a sensor or a file with another one is refused at the start.
+
 ### Calibrating the ball
 
 Without a calibration, speeds are only known in counts of the sensor. With it the window shows cm/s, and each recording says how many cm of running one volt is.
