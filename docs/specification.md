@@ -312,6 +312,8 @@ A channel is one camera plus one LED and is saved as one `.wid`/`.wii` pair.
   trigger. `Timing` (`pattern.py`) makes pulses, bursts and trains, and refuses what does not fit.
 - `engine.stim` (`control.py`) knows what is chosen, where the lines are (`stim_lines.<module>.from`: imaging or aux; opto: `hardware.opto_from`) and what
   is armed. Only modules whose line is on this computer are controlled here. Lines are kept for the next start; what is armed is not.
+- `StimPage.make()` makes the contents of the page when it is opened for the first time, or when one of its parts was left in a window of its own. Made with
+  the window, it made a setup with four windows open a third slower. New parts are announced to the Detacher (`parts_made`).
 - Looking and using are apart: the button with the name (`StimPage.buttons`) only shows a module, the one beside it (`use_btns`) uses it or leaves it out.
 - A line without a value is a placeholder: the module cannot be armed and nothing is driven. The same line twice, or one of a camera, LED, laser or
   shutter, is refused.
@@ -656,10 +658,14 @@ after a restart because devices are opened at start.
 ## Speed (tools/performance.py)
 
 - Compares two versions on one computer, in turns, with simulated devices: opening the windows, live images, Find reference, writing files,
-  Playback, and memory. Times of different computers cannot be compared, so no numbers are kept in the repository.
+  Playback, and memory. Times of different computers cannot be compared, only the versions that were measured in one run.
 - A time is the shortest of three rounds. Much slower means by over a quarter and by over 0.15 s, 1 ms or 25 MB; it is measured six
-  more times before it is reported. Smaller losses that add up over many merges are found with `--against` an older commit.
-- GitHub runs it in the merge queue. If something is much slower the merge waits for a person (CLAUDE.md).
+  more times before it is reported.
+- `--since` measures a fixed older version too (`SINCE`), so that small losses which add up over many merges are seen.
+- GitHub runs it in the merge queue, with `--since`. If something is much slower than `master` the merge waits for a person (CLAUDE.md). A loss
+  against the fixed version is only reported.
+- After the merge, `.github/workflows/speed-note.yml` writes the table as a comment on the pull request and adds it to the branch
+  `speed-history` (`tools/speed_note.py`): all values in `history.csv`, and in its `README.md` the change of each merge against the fixed version.
 
 ## User profiles
 
