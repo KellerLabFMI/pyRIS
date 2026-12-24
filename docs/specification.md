@@ -696,6 +696,10 @@ no line pulse. The beam must not stand on one line of the sample, so the shutter
 frames of the first `digitizer.dark_ms` (rig4: 100 ms, in whole rounds of layers) are neither shown nor saved nor counted; the opto pulses are
 moved by as many lines, so that their times count from the first frame of the file. (Iris opens the shutter 1.5 s after the start.) How to shorten the 1.9 s is open: a smaller `startup_delay`, or a card that runs on between scans.
 
+**Full field only.** With `scan.regions: false` (rig2-2p and rig4-2p) `make_plan` gives the full field whatever `acquisition.roi` says, so an old
+region in a user profile has no effect, and the Acquire page has no Region panel. Everything below about regions holds for
+`scan.regions: true`. ROIs drawn for the traces, and playback of older recordings of a region, do not depend on it.
+
 **Flyback.** In the first `scan.flyback_lines` lines of every frame the y galvo returns. The `.bin` has them, as in the present
 program; display, playback, ROI files and reference images do not (`ScanPlan.shown`, `BinMovie.skip`). Files without
 `pyris.flyback_lines` are shown whole. The galvo follows its voltage late (rig4: 4 lines), so the voltage of every line is given `scanner.galvo_delay_lines`

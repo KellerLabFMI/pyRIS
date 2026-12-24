@@ -166,11 +166,9 @@ class TwoPhotonWindow(BaseWindow):
         strip.setSpacing(SIZE["gap"])
         self.traces = LiveTraces(engine)
         strip.addWidget(mark(self.traces, "Traces"), 1)
-        self.thumb = RoiThumbnail(full, words="The imaging region in the full field, the same for all channels")
-        self.thumb.SIDE = 160
-        self.thumb.set_roi(None, (1, 1))
-        self.thumb.set_roi(None, full)
-        strip.addWidget(mark(self._build_region(), "Region", stretch=False))
+        self.thumb = self.draw_btn = self.full_btn = None  # only where a part of the field may be imaged
+        if self.cfg["scan"]["regions"]:
+            strip.addWidget(mark(self._build_region(full), "Region", stretch=False))
         self.strip = QtWidgets.QWidget()
         strip.setContentsMargins(0, 0, 0, 0)
         self.strip.setLayout(strip)
@@ -270,8 +268,12 @@ class TwoPhotonWindow(BaseWindow):
         return self.optics.optics
 
     # ------------------------------------------------------------------ left column
-    def _build_region(self):
+    def _build_region(self, full):
         """The region in the full field, and the buttons that change it."""
+        self.thumb = RoiThumbnail(full, words="The imaging region in the full field, the same for all channels")
+        self.thumb.SIDE = 160
+        self.thumb.set_roi(None, (1, 1))
+        self.thumb.set_roi(None, full)
         box = QtWidgets.QWidget()
         box.setFixedWidth(self.thumb.width() + 2)
         lay = QtWidgets.QVBoxLayout(box)
@@ -343,14 +345,15 @@ class TwoPhotonWindow(BaseWindow):
         if scan is not None:
             x, y, w, h = scan.shown
             skip = scan.flyback_lines
-            self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}. The .bin files have {skip} lines "
-                                   "more at the top of every frame, in which the galvo flies back.")
+            if self.thumb:
+                self.roi_label.setText(f"{w} x {h} at {x}, {y}", detail=f"{w} x {h} pixels at {x}, {y}. The .bin files have {skip} lines "
+                                       "more at the top of every frame, in which the galvo flies back.")
+                self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
             self.f_rate.setText(f"{scan.frame_rate_hz:.1f} Hz" + (f", {scan.rate_hz:.1f} Hz per layer" if scan.layers > 1 else ""))
             for p in self.panels:
                 p.set_aspect(scan.aspect)
                 p.set_field((0, skip, scan.full[0], scan.full[1] - skip))
                 p.set_region(scan.shown)
-            self.thumb.set_roi((x, y - skip, w, h), (scan.full[0], scan.full[1] - skip), scan.aspect)  # it begins below the flyback
             self.rois.set_layers(scan.layers)
             self.psf.show_scan(scan)
             if self.opto:
@@ -360,8 +363,8 @@ class TwoPhotonWindow(BaseWindow):
             self._load = (size, rate)
             self._show_size()
             running = (self.engine.job or {}).get("scan")
-            if self.engine.state == "live" and running is not None and running != scan and running.zoom == 1 and not self.draw_btn.isChecked() \
-                    and not self.engine.head.busy:
+            if self.engine.state == "live" and running is not None and running != scan and running.zoom == 1 \
+                    and not (self.draw_btn and self.draw_btn.isChecked()) and not self.engine.head.busy:
                 self._live_pending = True  # the running one has the old region
                 self.engine.stop()
             if self.acq.across.isChecked():
@@ -446,7 +449,7 @@ class TwoPhotonWindow(BaseWindow):
         flip = view_flip(self.cfg)
         for p in (*self.panels, *self.playback.panels, self.psf.image, *(self.opto.images if self.opto else ())):
             p.set_flip(*flip)
-        for thumb in (self.thumb, self.playback.thumb):
+        for thumb in filter(None, (self.thumb, self.playback.thumb)):
             thumb.set_flip(*flip)
 
     def _storage_settings_changed(self):
@@ -488,7 +491,8 @@ class TwoPhotonWindow(BaseWindow):
         self.middle.setStretchFactor(self.over_box, int(wide))
         self.middle.setStretchFactor(self.image_box, int(not wide))
         self._mark_unsaved()
-        self.thumb.feed_from(next((p for p in self.panels if self.save_boxes[p.channel].isChecked()), self.panels[0]), self.panels)
+        if self.thumb:
+            self.thumb.feed_from(next((p for p in self.panels if self.save_boxes[p.channel].isChecked()), self.panels[0]), self.panels)
 
     def _update_colors(self):
         for p in self.panels + (self.opto.images if self.opto else []) + [self.psf.image]:
@@ -649,7 +653,7 @@ class TwoPhotonWindow(BaseWindow):
         self.rec_btn.setEnabled(state in ("idle", "live") and not self.engine.busy_with and
                                 (self.tour.ready if self.acq.across.isChecked() else bool(self._plan and not self._plan.errors)))
         self.stop_btn.setEnabled(state in ("live", "recording") or touring)
-        for w in (self.draw_btn, self.full_btn, self.folder, *self.save_boxes.values()):
+        for w in filter(None, (self.draw_btn, self.full_btn, self.folder, *self.save_boxes.values())):
             w.setEnabled(state != "recording" and not touring)
         if state != "live" and not (state == "recording" and self.live_rec.isChecked()):  # no new frames come
             self._clear_unsaved()

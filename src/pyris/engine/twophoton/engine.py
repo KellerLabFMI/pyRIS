@@ -45,7 +45,7 @@ from .opto import Pulses, make_pulses, write_stim
 from .powerlog import PowerMeasurement
 from .psf import PsfMeasurement
 from .rois import LiveTraces, moved, save_rois
-from .scan import ScanPlan, line_shift, make_plan, snap_roi, waveforms
+from .scan import ScanPlan, chosen_roi, line_shift, make_plan, snap_roi, waveforms
 from .settings import pmt_name
 from .stage import StageMap, depth, moves
 from .tour import Tour, present_settings
@@ -619,7 +619,7 @@ class TwoPhotonEngine(StartsUp):
         if not at:
             raise RuntimeError("The stage gives no position.")
         self.mouse.check()
-        place = self.map.add(at, name, self.session.get("mouse_id", ""), self.cfg["acquisition"].get("roi"),
+        place = self.map.add(at, name, self.session.get("mouse_id", ""), chosen_roi(self.cfg),
                              {"on": True, **present_settings(self, at)})
         if self.mouse.mouse:
             self.mouse.store(place, images)

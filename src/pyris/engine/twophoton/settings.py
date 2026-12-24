@@ -43,6 +43,7 @@ TWOPHOTON: dict = {
         "pixels": 750,  # of the full field
         "lines": 400,  # of the full field, with the flyback of the y galvo
         "flyback_lines": 14,  # first lines of every frame, in which the y galvo returns
+        "regions": True,  # may a part of the field be imaged? False: always the full field, and no controls for it
         "min_lines": 64,  # smallest imaging region
         "min_pixels": 64,
         "roi_step": 2,
@@ -180,7 +181,7 @@ TWOPHOTON: dict = {
     "acquisition": {
         "type": "time",  # time | z | time_z
         "duration_s": 300.0,
-        "roi": None,  # [x0, y0, width, height] in pixels of the full field
+        "roi": None,  # [x0, y0, width, height] in pixels of the full field; ignored without scan.regions
         "layers": 1,  # planes that the piezo visits in turn, frame by frame
         "piezo_amplitude_v": 4.0,  # from the first to the last layer
         "piezo_offset_v": 0.0,  # first layer; without layers the piezo stands there
