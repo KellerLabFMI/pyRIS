@@ -15,7 +15,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
 from ..engine.config import resolve_path
-from ..engine.files import recording_folders
+from ..engine.files import recording_folders, stack_id_of
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
 from ..engine.twophoton.rois import load_rois, mouse_doubt, moved, save_rois
 from labstyle import SIZE, icon, plot_pen
@@ -124,8 +124,13 @@ class PlaybackPage(QtWidgets.QWidget):
         right.setSpacing(gap)
         lay.addLayout(right, 1)
         self.status = theme.Status()
-        self.status.set("idle", "No recording open. Choose one in the list, or use Open file.")
-        right.addWidget(self.status)
+        self.name = theme.RecordingName()
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(gap)
+        row.addWidget(self.name, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+        row.addWidget(self.status, 1)
+        right.addLayout(row)
+        self._say("idle", "No recording open. Choose one in the list, or use Open file.")
         self.images = QtWidgets.QHBoxLayout()
         self.images.setSpacing(gap)
         right.addLayout(self.images, 3)
@@ -236,6 +241,13 @@ class PlaybackPage(QtWidgets.QWidget):
         for p in self.panels:
             p.set_color(theme.channel_color(self.engine.cfg, p.channel))
 
+    def _say(self, kind: str, text: str, base: str = "") -> None:
+        """The line above the images. base: the recording it is about, with its stack ID to copy."""
+        number = stack_id_of(base)
+        self.name.set(base, () if number is None else (number,))
+        self.name.setVisible(bool(base))
+        self.status.set(kind, text)
+
     # ------------------------------------------------------------------ recordings
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -282,11 +294,12 @@ class PlaybackPage(QtWidgets.QWidget):
             when = time.strftime("%d.%m. %H:%M", time.localtime(e["modified"]))
             for c, text in enumerate((e["base"], when, ", ".join(e["channels"]))):
                 self.table.setItem(i, c, QtWidgets.QTableWidgetItem(text))
+            theme.copy_in_cell(self.table, i, 0, stack_id_of(e["base"]))
             if self._entry_key(e) == shown:
                 self.table.selectRow(i)
         self.table.blockSignals(False)
         if not self._entries and self._rec is None and not recording:
-            self.status.set("idle", f"No recordings in {' or '.join(map(str, folders))}. Use Open file for another folder.")
+            self._say("idle", f"No recordings in {' or '.join(map(str, folders))}. Use Open file for another folder.")
 
     def _row_chosen(self):
         rows = self.table.selectionModel().selectedRows()
@@ -305,11 +318,11 @@ class PlaybackPage(QtWidgets.QWidget):
         try:
             self.player.open(source)
         except RuntimeError as error:
-            self.status.set("idle", str(error))
+            self._say("idle", str(error))
             return
         self._rec = None
         name = source["base"] if isinstance(source, dict) else Path(source).name
-        self.status.set("idle", f"Opening {name}")
+        self._say("idle", f"Opening {name}")
         self._set_enabled()
 
     def _layer_chosen(self, i):
@@ -397,13 +410,13 @@ class PlaybackPage(QtWidgets.QWidget):
         for plot in self.plots.values():
             plot.setXRange(0, rec.n / rec.fps, padding=0.01)
         rate = f"{rec.fps:.5g} Hz" if rec.rate_known else "frame rate unknown, times are frame numbers"
-        text = f"{rec.base}: {rec.n:,} frames, {rec.n / rec.fps:.1f} s, {rate}, {w} x {h} px"
+        text = f"{rec.n:,} frames, {rec.n / rec.fps:.1f} s, {rate}, {w} x {h} px"
         if rec.mouse:
             text += f", mouse {rec.mouse}"
         if rec.problems:
-            self.status.set("error", text + ". Problems in this recording: " + "; ".join(rec.problems))
+            self._say("error", text + ". Problems in this recording: " + "; ".join(rec.problems), rec.base)
         else:
-            self.status.set("ok", text)
+            self._say("ok", text, rec.base)
         self._regions_changed()
         self.opened.emit()
 
@@ -725,7 +738,7 @@ class PlaybackPage(QtWidgets.QWidget):
         for text in self.player.take_errors():
             self.problem.emit(text)
             if self._rec is None and not self.player.opening:
-                self.status.set("error", text)
+                self._say("error", text)
         busy = self.player.busy()
         recording = self.engine.state == "recording"
         n_files = len(self.engine.finished_files()) if recording else 0

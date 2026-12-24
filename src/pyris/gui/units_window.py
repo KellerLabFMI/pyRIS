@@ -43,7 +43,7 @@ class _Tile(QtWidgets.QFrame):
         self.box.setChecked(True)
         self.box.setToolTip("Included when Record, Live or Stop is pressed here")
         self.dot = StatusDot("idle", "Starting")
-        self.name_label = theme.label("", "numbers")
+        self.name_label = theme.RecordingName()
         self.facts = theme.ElidedLabel(kind="secondary")
         self.facts.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(self.box)
@@ -104,7 +104,7 @@ class _Tile(QtWidgets.QFrame):
 
     def update_from(self, win: MainWindow) -> None:
         self.dot.set_status(*win.state_shown())
-        self.name_label.setText(win.recording)
+        self.name_label.set(win.recording, win.rec_name.ids() if win.recording else ())
         self._show_progress(win)
         sched, e = win._sched, win.engine
         mouse = e.session.get("mouse_id")

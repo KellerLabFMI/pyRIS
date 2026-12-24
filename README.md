@@ -247,6 +247,8 @@ only from the `labstyle/` folder, an unchanged copy from that repo. From top to 
   two-photon recordings have the mouse in their `_rois.json` too. Recording without a mouse ID asks first.
 - **Recordings**: today's recordings with their status. *Settings, Display, Session details and notes* (off by default) adds a form with
   experimenter, project, experiment, awake or anesthetized and notes, and a note for every recording on the Acquire page.
+- **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in Playback): copies the
+  number alone, for your notes. For a recording in several files the top bar copies the IDs of all of them, "350012, 350013".
 - **ROI files of another mouse**: loading a `_rois.json` warns when its mouse is not the chosen one or either is missing, and saving
   one warns when there is no mouse ID (two-photon).
 - **Devices**: a card per camera, the board, galvos, laser, LEDs and shutters with address and

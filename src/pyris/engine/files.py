@@ -38,10 +38,16 @@ def records_folder(cfg: dict) -> Path:
     return resolve_path(cfg, str(cfg["records_folder"] or "").strip() or "data/records")  # never the folder of the program itself
 
 
+def stack_id_of(base: str) -> int | None:
+    """The stack ID in the name of a recording (S1-T350012)."""
+    number = base[len(base.rstrip("0123456789")):]
+    return int(number) if number else None
+
+
 def record_folder(records, base: str) -> Path:
     """Where in records_folder the files about the recording `base` (S1-T350012) are."""
-    number = base[len(base.rstrip("0123456789")):]
-    return Path(records) / str(int(number) // PER_FOLDER) if number else Path(records)
+    number = stack_id_of(base)
+    return Path(records) if number is None else Path(records) / str(number // PER_FOLDER)
 
 
 def records_of_day(records, day: datetime.date, pattern: str) -> list[Path]:

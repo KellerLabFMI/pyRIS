@@ -244,8 +244,14 @@ class AuxRecWindow(BaseWindow):
                  "recording": ("active", "Recording")}
         self._show_state(*words.get(state, ("error", "Board not connected") if e.device is None else ("idle", "Not listening")))
         last = e.recordings[-1] if e.recordings else None
-        self.counter.setText(f"{e.current_name()}   {e.saved_s:.1f} s saved" if state == "recording" else
-                             f"Last: {last['base']}, {last['seconds']:.1f} s" if last else "")
+        if state == "recording":
+            number, name, saved = e.current_stack_id(), e.current_name(), f"{e.saved_s:.1f} s saved"
+        elif last:
+            number, name, saved = last["stack_id"], f"Last: {last['base']}", f"{last['seconds']:.1f} s"
+        else:
+            number, name, saved = None, "", ""
+        self.rec_name.set(name, () if number is None else (number,))
+        self.counter.setText(saved)
         self._show_clock(e.saved_s if state == "recording" else 0)
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
@@ -283,6 +289,7 @@ class AuxRecWindow(BaseWindow):
                 if c == 2:
                     item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(0, c, item)
+            theme.copy_in_cell(self.table, 0, 1, r["stack_id"])
             self.table.setCellWidget(0, 3, status)
 
     def _show_slow(self):
