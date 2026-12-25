@@ -449,7 +449,7 @@ class QuestsPage(QtWidgets.QWidget):
                 helps = ("It is between the four lines. A swelling of a thin process without a dendrite is not a spine." if q.game == "spines" else
                          "Its outline is drawn. If this is a cell, but the outline is wrong, draw a better one.")
                 return f"<b>Is this a {one}?</b>&ensp;{theme.secondary(f'{play.at + 1} of {len(play.asks)}')}", helps, f"Not a {one}", "Cannot tell", one.capitalize()
-            more = " or only a dotted one" if (q.marks > len(q.places)).any() else ""  # those were not asked about
+            more = " or only a dashed one" if (q.marks > len(q.places)).any() else ""  # those were not asked about
             helps = ("Click each spine that has no mark. The wheel shows the other depths." if q.game == "spines" else
                      f"Click each cell that has no outline{more}, or draw one around it.")
             return f"Is a {one} missing?", helps, "", "Not sure", "No, all are marked"

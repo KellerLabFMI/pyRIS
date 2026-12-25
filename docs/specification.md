@@ -1355,8 +1355,8 @@ to use it: `quests.md`.
 - **While this computer records, nothing of it runs.** Whether it does is one question for all of pyRIS, `helpers.recording()`: here, or in another pyRIS on this computer.
   The process that makes questions is ended, not paused: a paused one keeps its memory and its open files, and what it had written is whole anyway. The threads rest, the game
   pauses, and the page is not even loaded, because loading it holds the window for 0.4 s. Answers wait in memory until the recording is over.
-- **Record says it first** (`BaseWindow._recording_begins`), before the recording is prepared, so the process is gone before the first control signal. A recording at several
-  locations counts as one, also while the stage moves.
+- **Record says it first** (`BaseWindow._recording_begins`), before the recording is prepared: the window wakes the thread that ends the process (`helpers.when_one_begins`).
+  Another pyRIS on this computer sees it within a tenth of a second. A recording at several locations counts as one, also while the stage moves.
 - **Measured, not only said:** `tools/quests/beside_recordings.py` records with simulated devices with and without somebody who plays, here or in a second pyRIS, and
   compares missing frames, frames that waited, and how late the control signals came. On 2026-12-25, on Linux with 4 cores: 68 recordings of 8 s, widefield,
   two-photon and fiber, 28,480 frames, none missing. The signals came 0.1 to 0.8 ms after their time (median), 99.9 % of them within 4 to 16 ms, with somebody who plays as without.
@@ -1370,7 +1370,7 @@ to use it: `quests.md`.
 - **The same proposals as elsewhere** (`making.py`): spines come from the code of the 3D view, cells from that of the data viewer (`celljob.plan_for`), body parts from the trackers of
   the behaviour camera. So what people correct is what they would get there. Without a network, spines are looked for by eye, and active cells are proposed.
 - **Not every faint spot** (`making.MANY`, `WEAK`): of an image with cells, at most 6 are asked about that two searches or more have found, and 2 that only one has found. With
-  all of them, about two of three answers would be "no" (by eye, in images of the lab). The others are drawn dotted at the end: a click takes them. Nothing is learned
+  all of them, about two of three answers would be "no" (by eye, in images of the lab). The others are drawn with a dashed outline at the end: a click takes them. Nothing is learned
   from a mark that nobody was asked about.
 - **Brightness** (`look.py`): each picture has its own black and white, on a common scale with one strip for the contrast. What is asked about is drawn at a set brightness; a dendrite
   beside a dim spine is then not one white block. If it is itself the brightest, only its brightest pixel is white. Only what is drawn changes.

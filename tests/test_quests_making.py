@@ -16,6 +16,7 @@ from test_twophoton_stack3d import NETWORK as SPINES
 from test_twophoton_stack3d import neuron
 from test_twophoton_stack3d import recording as z_series
 
+from pyris.engine import helpers
 from pyris.engine.behaviour.eyefile import EyeWriter
 from pyris.engine.quests import files, making, networks, sources
 from pyris.engine.quests.desk import READY, Desk
@@ -241,6 +242,21 @@ def test_nothing_runs_while_something_is_recorded(desk, recorded):
     desk.records[0] = False
     until(lambda: not d.unsaved, 10)
     assert len(list(desk.folder.rglob("*.Anna.npz"))) == 1 and not scratch.exists()  # nothing is left of what it was at
+
+
+def test_a_recording_in_this_program_ends_the_process_at_once(desk, recorded, monkeypatch):
+    """The desk is woken up: it does not only look now and then."""
+    monkeypatch.setattr("pyris.engine.quests.desk.LOOKS_S", 60)
+    d = desk()
+    d.rests = helpers.recording
+    given(desk.folder, images=2)
+    d.use("cells", "Anna", str(recorded))
+    process = until(lambda: d._process)
+    helpers.tell(desk, True)
+    until(lambda: d._process is None and not process.is_alive(), 10)
+    helpers.tell(desk, False)
+    d.close()
+    assert d._wake not in helpers._begins
 
 
 def test_at_the_end_answers_are_saved_even_during_a_recording(desk):

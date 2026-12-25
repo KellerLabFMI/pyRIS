@@ -225,15 +225,18 @@ def test_missing_ones_are_clicked(app, opened):
     assert len(a.added) == 1 and a.marks.max() == 4
 
 
-def test_marks_that_were_not_asked_about_are_dotted_and_can_be_clicked(app, opened):
+def test_marks_that_were_not_asked_about_are_dashed_and_can_be_clicked(app, opened):
     page = opened("cells", images=1)
 
-    def dotted():
-        return [item for view, item in page.board._items if view is page.board.left and item.opts["pen"].style() == QtCore.Qt.PenStyle.DotLine]
+    def drawn():
+        """{colour: corners} of the outlines in one picture."""
+        return {item.opts["pen"].color().name().lower(): len(item.xData) for view, item in page.board._items if view is page.board.left}
+    accent = theme.current().accent.lower()
     page.say(YES)
-    assert not dotted() and "dotted" not in page.help.text()
+    whole = drawn()[accent]  # of the second mark, which is asked about now
+    assert "dashed" not in page.help.text()
     page.say(NO)
-    assert len(dotted()) == 1 and "dotted" in page.help.text()  # the third one
+    assert 0.2 * whole < drawn()[accent] < 0.7 * whole and len(drawn()) == 3 and "dashed" in page.help.text()  # the third one
     click(app, page.board.left, 95, 50)
     page.say(YES)
     page.wait(lambda: not page.desk.unsaved)
@@ -242,7 +245,7 @@ def test_marks_that_were_not_asked_about_are_dotted_and_can_be_clicked(app, open
     page = opened("spines", images=1)
     for _ in range(3):
         page.say(YES)
-    assert "dotted" not in page.help.text()
+    assert "dashed" not in page.help.text()
 
 
 def test_a_better_outline_is_drawn(app, opened):

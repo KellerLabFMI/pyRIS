@@ -34,10 +34,21 @@ def cores() -> int:
 _here: dict = {}  # who records in this program: when it was last told
 _marked = _looked = 0.0
 _elsewhere = False
+_begins: list = []  # what is called when the first one begins in this program
 
 
 def _marks() -> Path:
     return Path(tempfile.gettempdir()) / "pyris_recording"
+
+
+def when_one_begins(call) -> None:
+    """call() as soon as a recording begins in this program. It is the window that calls: it may wake up a thread, and nothing more."""
+    _begins.append(call)
+
+
+def no_longer(call) -> None:
+    if call in _begins:
+        _begins.remove(call)
 
 
 def tell(who, on: bool) -> None:
@@ -47,6 +58,9 @@ def tell(who, on: bool) -> None:
     file, before, now = _marks() / str(os.getpid()), bool(_here), time.monotonic()
     if on:
         _here[id(who)] = now
+        if not before:
+            for call in tuple(_begins):
+                call()
     else:
         _here.pop(id(who), None)
     try:

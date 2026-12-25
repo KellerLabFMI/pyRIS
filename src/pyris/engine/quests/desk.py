@@ -30,7 +30,7 @@ LOOK_S = 60.0  # until the shared folder is looked through again
 AGAIN_S = 15.0  # if it does not answer
 OFTEN, CHECK = 5, 0.1  # a body part that so many images of a setup did not show is not asked about there, except in this share of the images
 AT_ONCE = 200  # answers that are read for that between two other things
-LOOKS_S = 0.05  # while new questions are made: until it is looked again whether a recording has begun
+LOOKS_S = 0.05  # while new questions are made: until it is looked again whether another pyRIS has begun to record. One in this program says so itself
 RESTS = "This computer records: Quests waits until it has ended."
 
 
@@ -85,6 +85,11 @@ class Desk:
         if self._thread is None or not self._thread.is_alive():
             self._thread = threading.Thread(target=self._work, name="quests", daemon=True)
             self._thread.start()
+            helpers.no_longer(self._wake)
+            helpers.when_one_begins(self._wake)
+        self._wake()
+
+    def _wake(self) -> None:
         self._tasks.put(None)
 
     def next(self) -> Question | None:
@@ -152,6 +157,7 @@ class Desk:
 
     def close(self) -> None:
         """At the end of the program: what was answered is saved first."""
+        helpers.no_longer(self._wake)
         self._over = True
         self._tasks.put(None)
         if self._thread is not None:
