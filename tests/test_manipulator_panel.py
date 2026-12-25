@@ -41,6 +41,7 @@ def panel():
     p.until = shown
 
     def press(button):
+        shown(button.isEnabled)  # a click on a grey button does nothing, and it can be grey for one look when a step has just ended
         button.click()
         shown(lambda: not p.waiting)
     p.press = press
