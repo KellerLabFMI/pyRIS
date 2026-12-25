@@ -1241,10 +1241,12 @@ that thread for the first z series, and the 3D window when it is first opened: s
   puts the result in place of the frames, as whole numbers. "Average each depth" stops after the first step; the page then goes by depths. Its mean images are kept while the
   deconvolution runs, so that both can be compared at once. Its timer runs also while another page is shown, so that a recording ends the process.
 - Without a measured PSF it asks, and `psf_guess.py` estimates one in the same process from the depths in line: a blurred line is fitted in 3D to up to 600 places on thin
-  processes, with its depth, direction, slope and both widths; until 100 fit well; the median of the thinnest 40 % counts. It is Gaussian, as wide in x as in y, is never stored among the
-  measurements, and gives way to one. It is used for 15 rounds at most, a measured one for 40: further ones only drew dark lines beside
-  the dendrites. Rather too wide than too narrow: 20 % too narrow brought much less in made-up images, 40 % too wide did no harm to them as a whole.
-  On 42 real z series (2 µm steps, no beads to compare with) 35 gave one, 7.1 to 9.4 µm in z and 0.9 to 1.2 µm sideways; the others had 6 to 11 good fits of the 12 that are needed.
+  processes, with its depth, direction, slope and both widths; until 100 fit well; the median of the thinnest 40 % counts. It is as wide in x as in y, is never stored among the
+  measurements, and gives way to one. It is used for 20 rounds at most, a measured one for 40: further ones bring little but grain. Rather too wide than too narrow: 20 % too narrow brought much less in made-up images, 40 % too wide did no harm to them as a whole.
+  The PSF of the deconvolution (`sharpen._Blur`), and the one that is fitted, is that of a focused beam (squared Gaussian beam) with these widths in focus: wider and dimmer above
+  and below. Before, it was as wide at every depth, and dendrites that were out of focus became dark or double lines. In made-up tissue seen through such a beam of 6.5 x 0.8 µm the
+  guess is now 6.6 x 0.87 µm (before 8.7 x 0.9), and the likeness of the result to the truth 0.78 instead of 0.76 (images: 0.67). A round takes 0.6 s for 45 depths of 750 x 400 pixels.
+  With the PSF as it was fitted before, on 42 real z series (2 µm steps, no beads to compare with) 35 gave one, 7.1 to 9.4 µm in z and 0.9 to 1.2 µm sideways; the others had 6 to 11 good fits of the 12 that are needed.
 - The 3D view (`reconstruct.py`, a process of its own) takes over what the check has found, or does it first. The process is ended when a recording begins,
   not only held: some of its steps take seconds and gigabytes. Afterwards it goes on with the step that it was at. Results are not saved meanwhile either.
 - *Hologram* (`engine/twophoton/hologram.py`, `gui/twophoton/hologram_window.py`) runs the same first two steps for each channel, one after the other, then draws the
