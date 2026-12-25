@@ -94,7 +94,7 @@ class AcquisitionPanel(theme.Panel):
             grid.addWidget(_Icon(name, words), r, 0)
             grid.addWidget(theme.label(words), r, 1)
             box = self.at[key] = _number(-100000, 100000, 0, " µm", tip="z (fine + coarse), from the origin of the stage")
-            box.setSpecialValueText("not set")
+            theme.word_at_lowest(box, "not set")
             grid.addWidget(box, r, 2)
             self.set_btns[key] = theme.icon_button("set-here", {
                 "start": "Set start to the present position", "stop": "Set stop to the present position",
@@ -188,7 +188,7 @@ class AcquisitionPanel(theme.Panel):
         storage, w = self.engine.cfg["storage"], self.max_file
         on = storage["limit_file"]
         w.blockSignals(True)
-        w.setSpecialValueText("" if on else "No limit")
+        theme.word_at_lowest(w, "" if on else "No limit")
         w.setMinimum(0.1 if on else 0)
         w.setValue(float(storage["max_file_min"]) if on else 0)
         w.setEnabled(on)

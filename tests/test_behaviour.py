@@ -497,7 +497,7 @@ def make(tmp_path):
 
 
 def test_one_recording_per_signal_with_its_points(make, tmp_path):
-    e = make()
+    e = make(period_s=8.0)  # long: on a busy computer the third signal came before the end
     assert not e.startup().failed
     until(lambda: e.state == "recording" and e.latest() is not None and e.latest().points is not None)
     with pytest.raises(RuntimeError, match="during a recording"):

@@ -31,6 +31,46 @@ def test_gui_does_not_call_device_libraries_or_sleep():
     assert not found, found
 
 
+def test_a_typed_number_takes_the_place_of_a_word():
+    """After one click into a field that shows a word, such as No limit, Qt alone takes no digit. So only theme.word_at_lowest may set such a word."""
+    found = [str(p.relative_to(ROOT)) for p in _files(SRC / "gui") if "setSpecialValueText" in p.read_text(encoding="utf-8") and p.name != "theme.py"]
+    assert not found, f"theme.word_at_lowest is for this: {found}"
+
+    from PySide6 import QtCore, QtTest, QtWidgets
+
+    from pyris.gui import theme
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+    def field(kind, low, words, prefix=""):
+        box = kind()
+        box.setRange(low, 1000)
+        box.setPrefix(prefix)
+        box.setSuffix(" µm")
+        theme.word_at_lowest(box, words)
+        box.setValue(low)
+        box.show()
+        app.processEvents()
+        return box
+
+    def typed(box, keys, before=False) -> str:
+        """What it shows after a click behind its text, or before it, and these keys."""
+        edit = box.lineEdit()
+        QtTest.QTest.mouseClick(edit, QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(1 if before else edit.width() - 2, edit.height() // 2))
+        QtTest.QTest.keyClicks(box, keys)
+        QtTest.QTest.keyClick(box, QtCore.Qt.Key.Key_Return)
+        return box.text()
+    whole = field(QtWidgets.QSpinBox, 0, "No limit")
+    assert whole.text() == "No limit" and typed(whole, "x") == "No limit" and typed(whole, "40") == "40 µm"
+    assert typed(whole, "1", before=True) == "140 µm"  # a number is not replaced
+    broken = field(QtWidgets.QDoubleSpinBox, -100, "not set", "± ")
+    assert broken.text() == "not set" and typed(broken, "-2.5") == "± -2.50 µm" and broken.value() == -2.5
+    theme.word_at_lowest(whole, "")  # an ordinary field again
+    whole.setValue(0)
+    assert whole.text() == "0 µm" and typed(whole, "7", before=True) == "70 µm"
+    for box in (whole, broken):
+        box.close()
+
+
 def test_labstyle_is_present_and_names_its_version():
     from labstyle import STYLE_VERSION
     assert STYLE_VERSION in (ROOT / "AGENTS.md").read_text(encoding="utf-8")

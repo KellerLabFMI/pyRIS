@@ -108,7 +108,7 @@ class FindPanel(theme.Fold):
         self.range.setSingleStep(5)
         self.range.setPrefix("± ")
         self.range.setSuffix(" µm")
-        self.range.setSpecialValueText("x and y only")
+        theme.word_at_lowest(self.range, "x and y only")
         self.range.setToolTip("How far above and below the present depth to look. The stage moves in fine z during this and "
                               "then returns.")
         self.measure = QtWidgets.QPushButton("Measure shift")

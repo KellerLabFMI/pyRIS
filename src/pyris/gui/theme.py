@@ -288,9 +288,11 @@ class _Word(QtCore.QObject):
 
 
 def word_at_lowest(box: QtWidgets.QAbstractSpinBox, words: str) -> None:
-    """The field shows these words at its lowest value, and a number that is typed takes their place. Qt alone takes no digit after a click into them."""
+    """The field shows these words at its lowest value, and a number that is typed takes their place. Qt alone takes no digit after a click into them.
+    Without words it shows the number, as always."""
     box.setSpecialValueText(words)
-    box.installEventFilter(_Word(box))
+    if words and box.findChild(_Word) is None:
+        box.installEventFilter(_Word(box))
 
 
 def set_error(widget: QtWidgets.QWidget, on: bool) -> None:
@@ -420,6 +422,15 @@ def icon_button(name: str, words: str, clicked, own: bool = True) -> QtWidgets.Q
     b.setAccessibleName(words.split(".")[0])
     b.setFixedWidth(40)
     b.clicked.connect(lambda _checked=False: clicked())
+    return b
+
+
+def stop_motion_button(words: str, tip: str) -> QtWidgets.QPushButton:
+    """The button that stops a stage or a manipulator: red whenever it can be pressed, the same in every panel, so that it is found at once."""
+    b = QtWidgets.QPushButton(words)
+    b.setIcon(icon("stop", "on_error"))
+    b.setToolTip(tip)
+    set_kind(b, "danger")
     return b
 
 

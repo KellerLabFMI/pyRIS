@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
+import textwrap
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import COLOR, SIZE
 
+from ...engine.ephys.device import GROUND, is_open
 from ...engine.ephys.settings import electrodes, reference
 from .. import tables, theme
 from .fields import Fields, Item
@@ -24,6 +26,12 @@ def in_order(name: str) -> list:
     return [int(part) if n % 2 else part.lower() for n, part in enumerate(re.split(r"(\d+)", name))]
 
 
+def partners(names) -> str:
+    """The first ones of the electrodes with which one has a shunt, and how many more there are."""
+    names = ["Ground" if name == GROUND else name for name in sorted(names, key=in_order)]
+    return ", ".join(names) if len(names) < 4 else f"{names[0]}, {names[1]} and {len(names) - 2} more"
+
+
 class ElectrodePanel(QtWidgets.QWidget):
     """change(sections) gives new settings to the engine; it returns False if they cannot be used. listen() starts listening again."""
 
@@ -31,7 +39,7 @@ class ElectrodePanel(QtWidgets.QWidget):
         super().__init__()
         self.engine, self.cfg, self.change, self.tell, self.listen = engine, engine.cfg, change, tell, listen
         self._again = False  # listen again when the impedances are measured
-        self._shown = None
+        self._shown, self._shunts = None, ()
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SIZE["gap"])
@@ -98,7 +106,7 @@ class ElectrodePanel(QtWidgets.QWidget):
         self.limit.setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
         self.limit.setKeyboardTracking(False)
         self.limit.setToolTip("The highest impedance that you want. The names of the electrodes below it are green, and the others come first. "
-                              "0: no limit")
+                              "Those with a shunt are red and never green. 0: no limit")
         self.limit.setAccessibleName("Upper limit")
         self.limit.setValue(int(self.cfg["display"].get("impedance_limit_kohm") or 0))
         self.limit.valueChanged.connect(self._limit_changed)
@@ -108,9 +116,14 @@ class ElectrodePanel(QtWidgets.QWidget):
         row.addWidget(self.limit)
         p.body.addLayout(row)
         self.table = QtWidgets.QTableWidget()
-        tables.set_up(self.table, ("Electrode", "Input", "Impedance", "Phase"), numbers=("Impedance", "Phase"), read_only=True)
+        tables.set_up(self.table, ("Electrode", "Input", "Impedance", "Phase", "Shunted with"), numbers=("Impedance", "Phase"), read_only=True)
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)  # it would hide the colour of a name
-        self.table.horizontalHeader().setStretchLastSection(True)
+        head = self.table.horizontalHeader()
+        head.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
+        head.setStretchLastSection(True)
+        self.table.horizontalHeaderItem(4).setToolTip(
+            "Electrodes of the same headstage that are connected with each other, for example by moisture at a connector: they record nearly the same.\n"
+            "If they are many at once, look at the ground first. Without a good contact there, all electrodes show the same")
         self.table.setMinimumHeight(200)
         names = electrodes(self.cfg)
         self.rows = [c for c in self.cfg["channels"] if c["name"] in names]
@@ -183,19 +196,50 @@ class ElectrodePanel(QtWidgets.QWidget):
             self._again = False
             self.listen()
         else:
-            self.measure_words.set("idle", f"At {float(self.cfg['electrodes']['impedance_hz']):g} Hz" + ", not while recording" * (e.state == "recording"))
+            shunted = len({name for a, b, _ in e.shunts for name in (a, b)} - {GROUND})
+            kind, more = ("idle", ", not while recording") if e.state == "recording" else ("error", f", {shunted} shunted") if shunted else (
+                "idle", ", no shunts" if e.impedances else "")
+            self.measure_words.set(kind, f"At {float(self.cfg['electrodes']['impedance_hz']):g} Hz{more}")
         if e.impedances is not self._shown and not e.measuring:
-            self._shown = e.impedances
+            self._shown, self._shunts = e.impedances, e.shunts
             self._fill()
 
     def _fill(self) -> None:
-        """The names of the electrodes below the limit are green. The others come first, both in the order of their names."""
-        found, limit = self._shown or {}, 1000 * self.limit.value()
-        good = {name for name, (size, _) in found.items() if size < limit}
-        for r, c in enumerate(sorted(self.rows, key=lambda c: (c["name"] in good, in_order(c["name"])))):
+        """At the top the electrodes with a shunt, their names are red. Then those that are not below the limit, and last those that are, their names are green.
+        Each group is in the order of the names. The tooltip of a row that is not green says what the issue is."""
+        found, limit, shunted = self._shown or {}, 1000 * self.limit.value(), {}
+        for a, b, share in self._shunts:
+            for one, other in ((a, b), (b, a)):
+                shunted.setdefault(one, {})[other] = share
+        group = {c["name"]: 0 if c["name"] in shunted else 2 if found.get(c["name"], (limit,))[0] < limit else 1 for c in self.rows}
+        for r, c in enumerate(sorted(self.rows, key=lambda c: (group[c["name"]], in_order(c["name"])))):
             size, phase = found.get(c["name"], (None, None))
-            for k, text in enumerate((c["name"], c["input"], ohms(size), "–" if phase is None else f"{phase:.0f}°")):
+            others = shunted.get(c["name"], {})
+            tip = "" if group[c["name"]] == 2 else self._issue(size, others)
+            for k, text in enumerate((c["name"], c["input"], ohms(size), "–" if phase is None else f"{phase:.0f}°", partners(others))):
                 self.table.item(r, k).setText(text)
-            color = QtGui.QBrush(QtGui.QColor(COLOR["ok"])) if c["name"] in good else None
-            self.table.item(r, 0).setData(QtCore.Qt.ItemDataRole.ForegroundRole, color)
+                self.table.item(r, k).setToolTip(tip)
+            color = (COLOR["error"], None, COLOR["ok"])[group[c["name"]]]
+            self.table.item(r, 0).setData(QtCore.Qt.ItemDataRole.ForegroundRole, color and QtGui.QBrush(QtGui.QColor(color)))
         self.table.scrollToTop()
+
+    def _issue(self, size: float | None, others: dict) -> str:
+        """Why the name of an electrode is red, or not green. others: with which ones it has a shunt."""
+        lines, near = [], sorted(set(others) - {GROUND}, key=in_order)
+        if GROUND in others:
+            lines.append("Shunted with the ground or the reference: less than 100 Ω to it, so it records next to nothing.")
+        if near:
+            least, most = (f"{100 * pick(others[other] for other in near):.0f}" for pick in (min, max))
+            lines.append(f"Shunted with {', '.join(near)}: {least if least == most else f'{least} to {most}'} % of the voltage is at both, so their signals mix.")
+            look = "look for moisture, solder or wires that touch."
+            # Without a good contact at the ground, all electrodes show the same.
+            lines.append(f"Check the contact of the ground first, then {look}" if 2 * len(near) >= len(self.rows) else look.capitalize())
+        if size is None:
+            lines.append("It could not be measured." if self._shown else "Not measured yet.")
+        else:
+            limit = 1000 * self.limit.value()
+            if too_high := 0 < limit <= size:
+                lines.append(f"Too high: {ohms(size) if size > 1.01 * limit else f'{size / 1e3:.1f} kΩ'}, the upper limit is {self.limit.text()}.")
+            if is_open(size, float(self.cfg["electrodes"]["impedance_hz"])):
+                lines.append(f"{'That' if too_high else ohms(size)} is as high as with nothing connected: look for a broken wire or a loose plug.")
+        return "\n".join(textwrap.fill(line, 100) for line in lines or ["No issue found. With an upper limit you see which impedances are too high."])
