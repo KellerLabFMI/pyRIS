@@ -14,7 +14,8 @@ def found_of(base, *folders):
     got = recorded.everything(base, folders)
     there = {p for f in folders for p in Path(f).rglob(f"{base}[._]*")}
     assert set(got.files) == there and there
-    assert not [p.name for p in there if recorded.what_is(p.name) == recorded.OTHER] and {recorded.base_of(p.name) for p in there} == {base}
+    names = {p.name for p in there}
+    assert not [n for n in names if recorded.what_is(n, names) == recorded.OTHER] and {recorded.base_of(n) for n in names} == {base}
     return got
 
 
@@ -22,9 +23,21 @@ def found_of(base, *folders):
     ("S1-T350012_ch525.wid", "Images, ch525"), ("S1-T350012_ch525.h5", "Images, ch525, compressed copy"), ("S1-T350012_config.h5", "Fibers: settings, ROIs and trials"),
     ("S1-T350012_DIt.npy", "Digital inputs, EEG"), ("S1-T350012_LFP_DIt.npy", "Digital inputs, LFP"), ("S1-T350012_LFP.npy", "Time of every sample, LFP"),
     ("S1-T350012_patch_estim.csv", "Pulses given with the patch"), ("S1-T350012_estim.csv", "Pulses of the stimulation"),
-    ("S1-T350012_ch1_frames.csv", "Lost and blank images"), ("S1-T350012.lvd", "Raw data, auxiliary recorder")])
+    ("S1-T350012_ch1_frames.csv", "Lost and blank images"), ("S1-T350012.lvd", "Raw data, auxiliary recorder"),
+    ("S1-T350012_acq.json", "All details of the recording"), ("S1-T350012_rois.json", "ROIs, and where the stage was"), ("S1-T350012_stim.csv", "Laser pulses"),
+    ("S1-T350012_photometry.csv", "Fibre photometry: every pulse of light"),
+    ("S1-T350012_eye.avi", "Images of the behaviour camera, eye"), ("S1-T350012_face_repaired.avi", "Images of the behaviour camera, face"),
+    ("S1-T350012.eyeR", "Images of the behaviour camera, eyeR, uncompressed"),
+    ("S1-T350012_eyeR_times.csv", "Time of every image of the behaviour camera, eyeR"),
+    ("S1-T350012_eye_points.csv", "Body parts and pupil, eye"), ("S1-T350012_eye_tracked.csv", "Body parts and pupil, followed again after the recording, eye"),
+    ("S1-T350012_eye_stim.csv", "Pulses at the inputs of the behaviour camera, eye"), ("S1-T350012_eye.json", "Details of the behaviour camera, eye")])
 def test_the_names(name, words):
     assert recorded.what_is(name) == words and recorded.base_of(name) == "S1-T350012"
+
+
+def test_a_recording_without_a_stack_id_keeps_its_date_and_time():
+    names = {f"behaviour_20261225_043100_2{ending}" for ending in ("_eye.avi", "_eye_repaired.avi", ".eye", "_eye_times.csv", "_eye_points.csv", "_eye.json")}
+    assert {recorded.base_of(name) for name in names} == {"behaviour_20261225_043100_2"}
 
 
 def test_a_file_that_is_not_known_is_listed_too(tmp_path):

@@ -1,5 +1,5 @@
 """The page Data viewer (Playback in the code): play a finished recording and plot the mean activity of drawn regions, in line with everything else that was recorded: electrophysiology,
-auxiliary recorder, fibers, digital inputs, events and stimulation. A recording without images is shown with these alone.
+auxiliary recorder, fibers, behaviour camera, digital inputs, events and stimulation. A recording without images is shown with these alone.
 
 All reading is done by engine.player (engine/playback.py) and by engine/recorded.py in background threads; this page asks
 for frames and traces on a timer. While a recording runs, playback waits.
@@ -24,6 +24,7 @@ from ..engine.twophoton.settings import channel_words
 from labstyle import SIZE, icon, plot_pen
 
 from . import theme
+from .behaviour.film import CameraImages
 from .borders import SIDE, UP, Borders
 from .detach import mark, seen
 from .downsample import KEEP_PERCENT
@@ -37,7 +38,7 @@ from .stim_trace import EventSwitch, StimStrip, StimSwitch
 
 SPEEDS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100)
 KINDS = ("mean", "dff")  # the two plots of every channel
-FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd);;All files of a recording (*)"
+FILTER = "Recordings (*.wid *.h5 *.bin *.tif *.oebin *.dat *.lvd *.avi *.eye *.eyeR);;All files of a recording (*)"
 BELOW = 100  # row under the plots of all channels
 
 
@@ -147,6 +148,7 @@ class PlaybackPage(QtWidgets.QWidget):
         self.images = Borders(SIDE, "images")
         right.addWidget(self.images, 1)
         self.panels: list[ImagePanel] = []
+        self.cameras = CameraImages(self)
         self.rois = self._build_rois()
         right.addWidget(self.rois)
 
@@ -281,7 +283,7 @@ class PlaybackPage(QtWidgets.QWidget):
         return box
 
     def update_colors(self):
-        for p in self.panels:
+        for p in (*self.panels, *self.cameras.panels):
             p.set_color(theme.channel_color(self.engine.cfg, p.channel))
 
     def _say(self, kind: str, text: str, base: str = "") -> None:
@@ -426,7 +428,7 @@ class PlaybackPage(QtWidgets.QWidget):
             panel.flyback_wanted.connect(self._show_flyback)
             self.hands.add(panel)
             self.panels.append(panel)
-            self.images.add(panel, share=1)
+            self.images.add(panel, share=1, at=len(self.panels) - 1)  # the behaviour cameras are on the right
         for k in range(max(1, n)):  # the first ones carry the time axis of all others, also when they are hidden
             for kind in KINDS:
                 if (k, kind) not in self.plots:
@@ -494,10 +496,10 @@ class PlaybackPage(QtWidgets.QWidget):
             rate = f"{rec.fps:.5g} Hz" if rec.rate_known else "frame rate unknown, times are frame numbers"
             text = f"{rec.n:,} frames, {rec.n / rec.fps:.1f} s, {rate}, {m.width} x {m.height + m.skip} px"  # as in the files
         else:
-            text = f"No images, {rec.n / rec.fps:.1f} s"
+            text = f"{'Images of the behaviour camera only' if self.cameras.cameras else 'No images'}, {rec.n / rec.fps:.1f} s"
         if rec.mouse:
             text += f", mouse {rec.mouse}"
-        if problems := [*rec.problems, *self.ephys.problems]:
+        if problems := [*rec.problems, *self.ephys.problems, *self.cameras.problems]:
             self._say("error", text + ". Problems in this recording: " + "; ".join(problems), rec.base)
         else:
             self._say("ok", text, rec.base)
@@ -596,7 +598,7 @@ class PlaybackPage(QtWidgets.QWidget):
     def share_room(self, signals: bool, lines: int):
         """Between images, their traces and the other signals. signals: they are shown, as so many lines."""
         n = len(self._rec.movies) if self._rec else 0
-        self.rows.set_share(self.upper, 3 if n or not signals else 0)
+        self.rows.set_share(self.upper, 3 if n or self.cameras.cameras or not signals else 0)
         self.rows.set_share(self.below, (3 if signals else 2) if n or signals else 0)
         for k in {k for k, _ in self.plots}:
             self.plots_box.setRowStretch(k, int(k < n))
@@ -622,6 +624,11 @@ class PlaybackPage(QtWidgets.QWidget):
         for c in self.cursors:
             c.setValue(t)
         self.player.request(index)
+        self.cameras.go(t)
+
+    def now(self) -> float:
+        """The time in view, in s from the start trigger."""
+        return self._rec.time(max(0, self._index)) if self._rec else 0.0
 
     def _snap(self, index: float) -> int:
         """The nearest frame that is kept with the chosen downsampling."""
@@ -674,6 +681,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _pause(self):
         self._play_from = None
+        self.cameras.go(self.now())
         self.play_btn.setText("Play")
         self.play_btn.setIcon(icon("play"))
 
@@ -778,7 +786,8 @@ class PlaybackPage(QtWidgets.QWidget):
         if rec is None:
             return
         if not rec.movies:
-            self.trace_status.set("idle", "This recording has no images. Everything else of it is below, in line with the start trigger.")
+            first = "Only the behaviour camera has recorded images" if self.cameras.cameras else "This recording has no images"
+            self.trace_status.set("idle", f"{first}. Everything else of it is below, in line with the start trigger.")
             return
         traces = {(k, i): self.player.trace(k, r) for k in range(len(rec.movies)) for i, r in enumerate(self.regions)}
         state = tuple((key, None if t is None else (t.count, t.error)) for key, t in traces.items())
@@ -871,10 +880,12 @@ class PlaybackPage(QtWidgets.QWidget):
             return
         if self._play_from is not None:
             t0, i0 = self._play_from
-            target = i0 + int((time.perf_counter() - t0) * self._rec.fps * self.speed.currentData())
-            self._go(min(target // self._step * self._step, self._last()))
-            if target >= self._rec.n - 1:
+            at = min(i0 + (time.perf_counter() - t0) * self._rec.fps * self.speed.currentData(), self._rec.n - 1)
+            self._go(min(int(at) // self._step * self._step, self._last()))
+            self.cameras.go(self._rec.time(at))  # all of its images, also between the frames that are left out
+            if at >= self._rec.n - 1:
                 self._pause()
+        self.cameras.tick()
         got = self.player.take_frames()
         if got is not None:
             index, frames = got

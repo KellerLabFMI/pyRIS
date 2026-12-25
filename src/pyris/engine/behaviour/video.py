@@ -118,7 +118,8 @@ def _whole(packet) -> bool:
 class AviImages:
     """The images of a video like an array: len(), shape and [n], uint8 [rows x columns]. Fast one after the other."""
 
-    def __init__(self, path):
+    def __init__(self, path, between=lambda: None):
+        """between: called after each image while those of a video without an index are counted: of a long one, all of the file is read then."""
         self._av, self.path = library(), Path(path)
         try:
             self._video = self._av.open(str(path))
@@ -129,8 +130,11 @@ class AviImages:
         self.rate = float(self._stream.average_rate or RATE)
         self._decoded, self._next = None, 0
         count = self._stream.frames
-        if not count:  # without an index: the program ended in the middle
-            count = sum(_whole(p) for p in self._video.demux(self._stream))
+        self.indexed = bool(count)
+        if not count:  # the program ended in the middle
+            for packet in self._video.demux(self._stream):
+                count += _whole(packet)
+                between()
             self._video.seek(0, stream=self._stream)
         self.shape = count, self._stream.codec_context.height, self._stream.codec_context.width
 

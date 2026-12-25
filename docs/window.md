@@ -117,11 +117,14 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
 - **Recordings page:** today's recordings with their status.
 - **Data viewer:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
   every pixel divided by its median over the recording (baseline 1). Settings, Display can open it whenever a recording has ended (off by
-  default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers,
-  the channels of the auxiliary recorder, digital inputs, events, spikes and stimulation. See [In line with the
+  default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers and of
+  the photometry, the channels of the auxiliary recorder, pupil and body parts, digital inputs, events, spikes and stimulation. See [In line with the
   images](ephys.md#in-line-with-the-images). *Files of this recording* lists every file with this stack ID, and what it is.
-- **Data viewer without images:** a recording of ePhys or auxiliary channels alone is in the list too, with what it has under *Channels*. Its signals
-  then stand under each other on the whole page. One with stimulation alone is in the list until pyRIS is closed, afterwards use *Open file* with any of its files.
+- **Behaviour camera in the data viewer:** its image at the time in view is beside those of the microscope, with the pupil and the body parts.
+  [More](behaviour-camera.md#in-the-data-viewer)
+- **Data viewer without images:** a recording of ePhys, auxiliary channels, photometry or the behaviour camera alone is in the list too, with what it has under
+  *Channels*. Its signals then stand under each other on the whole page. One with stimulation alone is in the list until pyRIS is closed, afterwards use *Open file*
+  with any of its files.
 
 ![Recordings](screenshots/recordings.png)
 ![Data viewer with regions and traces](screenshots/playback.png)

@@ -11,7 +11,9 @@ go side by side. QT_SCALE_FACTOR=2 gives pictures with twice as many pixels.
 
 import argparse
 import dataclasses
+import datetime
 import getpass
+import json
 import os
 import re
 import shutil
@@ -1102,6 +1104,93 @@ def playback_ephys(shots: Path) -> None:
         p.close()
 
 
+def _eye(folder: Path, base: str, seconds: float, fps: float = 20) -> None:
+    """Files of the behaviour camera, with the drawn eye of the simulated one. The points are where it was drawn."""
+    from pyris.drivers.behaviour_camera.simulated import SimulatedBehaviourCamera
+    from pyris.engine.behaviour import eyefile
+    from pyris.engine.behaviour.settings import BEHAVIOUR
+    camera = SimulatedBehaviourCamera({**BEHAVIOUR, "simulation": {**BEHAVIOUR["simulation"], "width": 480, "height": 360, "fps": fps}})
+    camera.open()
+    rng, parts, others = np.random.default_rng(1), ("pupil", "whisker_pad"), ("pupil_diameter", "pupil_long_axis", "pupil_short_axis", "pupil_angle")
+    images, points = eyefile.EyeWriter(folder / f"{base}.eye"), eyefile.PointsWriter(folder / f"{base}_eye_points.csv", parts, others)
+    pad = np.cumsum(rng.normal(0, 1, (int(seconds * fps), 2)), axis=0) * 0.4
+    for n in range(int(seconds * fps)):
+        ms, eye = 1000 * (n + 0.5) / fps, camera.truth(n)
+        images.write(camera.draw(n), ms, ms)
+        d = eye["diameter"] + rng.normal(0, 0.4)
+        points.write(n, n, ms, ms, 20.0, np.array([(eye["x"], eye["y"], 0.98), (96 + pad[n, 0] % 12, 290 + pad[n, 1] % 9, 0.9)]), (d, d, d, 0))
+    images.close()
+    points.close()
+    pulses = eyefile.PulseWriter(folder / f"{base}_eye_stim.csv")
+    for t in np.arange(4, seconds - 1, 6):
+        pulses.write("Laser 594", t, t + 1)
+    pulses.close()
+    tracking = {"images": int(seconds * fps), "parts": parts, "others": others, "pupil_points": [], "clicked": [], "settings": {"method": "pupil"}}
+    (folder / f"{base}_eye.json").write_text(json.dumps({"program": "pyRIS behaviour camera", "started_by": "signal", "seconds": seconds, "image_size": [480, 360],
+                                                         "saved": {"ending": "eye", "format": "eye", "region": None}, "tracking": tracking, "problems": []}))
+
+
+def _photometry(folder: Path, base: str, seconds: float, rate: int = 1000) -> None:
+    """Files of the auxiliary recorder with the fibre photometry: two lights in turn, and transients that only the second one shows."""
+    from pyris.engine.auxrec.lvdfile import LvdWriter
+    rng, before, names = np.random.default_rng(2), rate, ("405 nm", "561 nm")
+    n = int((seconds + 2) * rate)
+    w = LvdWriter(folder / f"{base}.lvd", rate, 1, datetime.datetime.now(), 10.0)
+    w.write(np.zeros((n, 1)))
+    w.close()
+    about = {"pyris.samples_before_trigger": before, "pyris.samples_trigger_high": int(seconds * rate), "auxrec.channel0": "FiberPhotometry",
+             "pyris.photometry.light0": names[0], "pyris.photometry.light0.control": 1, "pyris.photometry.light0.wavelength_nm": 405,
+             "pyris.photometry.light1": names[1], "pyris.photometry.light1.control": 0, "pyris.photometry.light1.wavelength_nm": 561}
+    (folder / f"{base}.ach").write_text("\n".join(f'{name} = "{value}"' for name, value in about.items()))
+    activity, lines = 0.0, ["light,time_s,volts,dark_volts"]
+    for k, at in enumerate(np.arange(0.005, n / rate - 0.03, 0.030)):
+        activity = 0.985 * activity + (rng.random() < 0.012) * rng.uniform(0.04, 0.12)
+        bleach, moves = np.exp(-at / 300), 1 + 0.02 * np.sin(at)
+        for name, delay, volts in ((names[0], 0, 0.8), (names[1], 0.015, 1.6 * (1 + activity))):
+            lines.append(f"{name},{at + delay:.6f},{volts * bleach * moves + rng.normal(0, 0.003):.6f},0.01")
+    (folder / f"{base}_photometry.csv").write_text("\n".join(lines) + "\n")
+
+
+def playback_camera(shots: Path) -> None:
+    """The data viewer with made-up files of the behaviour camera: beside images of the microscope, and with fibre photometry instead of them."""
+    from pyris.engine.playback import Region
+    from pyris.engine.widfile import WidWriter
+    rng, fps, seconds, folder = np.random.default_rng(3), 20, 24, WORK / "rig2-wf-1c"
+    p = Program(folder, shots)
+    page = p.w.playback
+    try:
+        _eye(folder, "S1-T8", seconds)
+        y, x = np.mgrid[:200, :200]
+        spot, light = np.exp(-((x - 90) ** 2 + (y - 105) ** 2) / 900.0), 3000 + 1500 * np.exp(-((x - 100) ** 2 + (y - 100) ** 2) / 9000.0)
+        movie = WidWriter(folder / "S1-T8_ch525.wid")
+        for t in np.arange(seconds * fps) / fps:
+            movie.write((light * (1 + 0.05 * np.exp(-((t - 4) % 6) / 0.8) * (t > 4) * spot) + rng.normal(0, 40, light.shape)).astype(np.uint16))
+        movie.close()
+        (folder / "S1-T8_ch525.wii").write_text(f"FrameRate = {fps}\n")
+        p.page("Playback", 1)
+        until(lambda: page._rec is not None and page.cameras.cameras, "the made-up recording")
+        page.keep.setCurrentIndex(0)
+        page.regions[:] = [Region("R1", "circle", 90, 105, radius=22)]
+        page._regions_changed()
+        e = page.ephys
+        e.channel.choose(["Camera Pupil diameter", "Camera Pupil x", "Camera Pupil y"])
+        e._chosen("channels", e.channel.chosen)
+        page._go(210)
+        p.auto_contrast(page.panels)
+        pump(2)
+        p.shot("playback_camera")
+        _eye(folder, "S1-T9", seconds)
+        _photometry(folder, "S1-T9", seconds)
+        page.refresh()
+        page.table.selectRow(0)
+        until(lambda: page._rec is not None and page._rec.base == "S1-T9" and page.cameras.cameras, "the recording without images")
+        page._go(1000)
+        pump(2)
+        p.shot("playback_photometry")
+    finally:
+        p.close()
+
+
 def ephys_dbs(shots: Path) -> None:
     """xdaq-lfp: DBS at two places with frequencies of their own, and at a third one at the peak of theta, during a recording; then the rule for that."""
     from pyris.engine.config import load_config
@@ -1421,7 +1510,7 @@ def triggered(rig: dict) -> None:
 PROGRAMS = {"widefield": ("rig1-wf-2c", shutter, (acquire, playback, other_pages, modes, files_and_profiles)),
             "opto": ("rig1-wf-optostim", triggered, (opto_pages,)),
             "small": ("rig2-wf-1c", lambda rig: None, (small_rig,))}
-WINDOWS = {f.__name__: f for f in (auxrec, behaviour, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
+WINDOWS = {f.__name__: f for f in (auxrec, behaviour, stim, ephys, ephys_electrodes, ephys_page, ephys_dbs, playback_ephys, playback_camera, four_setups, manipulator, twophoton, twophoton_images, twophoton_locations,
                                    twophoton_power, twophoton_psf,
                                    twophoton_scan_head, vr, vrcontrol)}
 PARTS = (*PROGRAMS, *WINDOWS)
