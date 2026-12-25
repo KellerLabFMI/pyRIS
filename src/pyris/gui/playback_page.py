@@ -108,8 +108,9 @@ class PlaybackPage(QtWidgets.QWidget):
         self.engine = engine
         self.player = engine.player
         gentle = self.player.gentle
-        self.player.gentle = lambda: gentle() or any(g.engine.state == "recording" for g in guests)
+        self.player.gentle = lambda: gentle() or any(g.engine.state == "recording" for g in guests) or self._reads_from_recorder()
         self._elsewhere, self._far = _Elsewhere(), []  # recordings in folders of other computers
+        self._far_folders, self._more_there, self._others_recorded = [], False, False  # those that were known last
         self.regions: list[Region] = []
         self._other_layers: dict[int, list] = {}  # ROIs on the piezo layers that are not on screen
         self._step = 100  # every step-th frame is played and used for the traces
@@ -155,7 +156,17 @@ class PlaybackPage(QtWidgets.QWidget):
         self.file_btn.clicked.connect(self._choose_file)
         row.addWidget(self.refresh_btn)
         row.addWidget(self.file_btn)
-        self.far_status = theme.Status(short=True)  # beside the buttons, so that the list stays where it is
+        row.addStretch(1)
+        body.addLayout(row)
+        row = QtWidgets.QHBoxLayout()
+        self.linked_box = QtWidgets.QCheckBox("Include linked computers")
+        self.linked_box.setToolTip("Also list what Main and Listeners have saved on their own computers with the same stack IDs, and show it together with the "
+                                   "data of this one: images, signals, triggers, stimulation, behaviour camera. Nothing there is changed.")
+        self.linked_box.setChecked(bool(engine.cfg["display"].get("linked_computers", True)))
+        self.linked_box.toggled.connect(self._include_linked)
+        row.addWidget(self.linked_box)
+        self.far_status = theme.Status(short=True)  # beside the box, so that the list stays where it is
+        self._far_words = ("", "", "")
         row.addWidget(self.far_status, 1)
         body.addLayout(row)
         ll.addWidget(p, 3)
@@ -449,7 +460,7 @@ class PlaybackPage(QtWidgets.QWidget):
         recording = self.engine.state == "recording"
         # while recording only its own finished files are offered, and no folder is searched
         self._entries = self.engine.finished_files() if recording else self._with_others(find_recordings(folders, signals=True))
-        if look and not recording:
+        if look and not recording and not self.ephys.others_record():
             self._elsewhere.look(self.ephys.others())
         self._list(folders, recording)
 
@@ -462,7 +473,9 @@ class PlaybackPage(QtWidgets.QWidget):
                                     "modified": datetime.datetime.fromisoformat(r["started"]).timestamp() + r["duration_s"], "signals": {}}
         for e in self._far:
             if e["base"] in there:
-                there[e["base"]]["signals"] = {**there[e["base"]]["signals"], **e["signals"]}
+                near = there[e["base"]]  # its own files count first; a channel that only the other computer has comes with them
+                there[e["base"]] = {**(near if near["channels"] or not e["channels"] else e), "signals": {**near["signals"], **e["signals"]},
+                                    "channels": {**near["channels"], **{c: p for c, p in e["channels"].items() if c not in near["channels"]}}}
             else:
                 there[e["base"]] = e
         return sorted(there.values(), key=lambda e: e["modified"], reverse=True)[:100]
@@ -492,8 +505,65 @@ class PlaybackPage(QtWidgets.QWidget):
             self.table.clearSelection()
             self.open(path)
 
+    def _reads_from_recorder(self) -> bool:
+        """What is opened or on screen is on a linked computer that records now."""
+        if not self.ephys.others_record():
+            return False
+        source, rec = self.player._opening, self.player.recording
+        if isinstance(source, dict) and (not source["channels"] or self.ephys.linked.far(source["folder"])):
+            return True
+        return rec is not None and any(self.ephys.linked.far(m.path.parent) for m in rec.movies)
+
+    def _include_linked(self, on: bool):
+        """The box: the list and the recording on screen with or without what is on the linked computers."""
+        self.engine.cfg["display"]["linked_computers"] = bool(on)
+        if on or self.engine.state == "recording":
+            return  # what is there comes with _linked_answered
+        self._far_folders, self._more_there = self.ephys.others(), False
+        gone, self._far = self._far, []
+        self.refresh()
+        rec = self._rec
+        if rec is None or not any(e["base"] == rec.base for e in gone):
+            return
+        entry = next((e for e in self._entries if e["base"] == rec.base), None)
+        if entry is not None and (entry["channels"] or entry.get("signals")):
+            self.open(entry)
+        else:  # all of it was there
+            self.player.close_recording()
+            self._rec = None
+            self.ephys.close()
+            self._say("idle", f"{rec.base} is on a linked computer")
+            self._set_enabled()
+
+    def _linked_answered(self):
+        """Folders of the linked computers can be read since a moment ago, or a recording there has ended: also the recording on screen may have more there."""
+        records, before = self.ephys.others_record(), self._others_recorded
+        self._others_recorded = records
+        if before and not records and self.engine.state != "recording":
+            self.refresh()
+        far = self.ephys.others()
+        if far == self._far_folders or self.engine.state == "recording":
+            return
+        new, self._far_folders = set(far) - set(self._far_folders), far
+        if new:
+            self._more_there = True
+            self.refresh()
+
+    def _more_of_this(self):
+        """The list of the other computers has come: signals of the recording on screen that were not looked for yet."""
+        rec, self._more_there = self._rec, False
+        if rec is None or set(self.ephys.others()) <= set(self.ephys.searched) or not any(e["base"] == rec.base for e in self._far):
+            return
+        entry = next((e for e in self._entries if e["base"] == rec.base), rec.entry)
+        if rec.movies and set(entry["channels"]) <= set(rec.entry["channels"]):
+            self.ephys.open(rec)
+        else:
+            self.open(entry)
+
     def open(self, source):
         self._pause()
+        if isinstance(source, dict) and self.ephys.with_linked and (records := self.ephys.linked.records_of(source["folder"])):
+            source = {**source, "records": str(records)}
         try:
             self.player.open(source)
         except RuntimeError as error:
@@ -1258,12 +1328,19 @@ class PlaybackPage(QtWidgets.QWidget):
                 self._open_newest()
         if self.files.words.busy() and self.ephys.look and self.ephys.look.done:
             self.files.set_files([])  # none were found; if some were, they come with the next look at it
-        if (looking := self._elsewhere.looking()) != self.far_status.busy():
-            self.far_status.set("busy" if looking else "", "Looking on other computers" if looking else "")
+        self._linked_answered()
+        kind, words, more = ("busy", "Looking on other computers", "") if self._elsewhere.looking() else \
+            self.ephys.linked.words() if self.ephys.with_linked else ("", "", "")
+        if (kind, words, more) != self._far_words:
+            self._far_words = kind, words, more
+            self.far_status.set(kind, words)
+            self.far_status.setToolTip(more)
         if (far := self._elsewhere.take()) is not None and far != self._far:
             self._far = far
             if not recording:
                 self.refresh(look=False)
+                if self._more_there:
+                    self._more_of_this()
         rec = self.player.recording
         if rec is not None and rec is not self._rec:
             self._opened(rec)

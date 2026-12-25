@@ -633,6 +633,12 @@ after a restart because devices are opened at start.
   that a program writes and the data viewer does not know. A recording without movies has positions at 100 Hz (`RATE_HZ`) from its first to its last signal or pulse.
   A table in which every line has a time of its own is a `Timed`: photometry (`Lights`) and behaviour camera (`Camera` in `engine/behaviour/film.py`). It is in memory,
   and a gap in it is a gap in the trace. Folders of other computers (`ephys_folders`) are listed in a thread too, so that one that does not answer never holds the window.
+- **Recordings on the linked computers** (`engine/linked.py`; issue #383): each window (`BaseWindow._say_where`) writes where it saves into a small file beside
+  `current_stack_id_file`, which Main and Listeners share anyway, so nothing else has to be entered or linked. The path for the others comes from the shared folders
+  in the registry of Windows, or from the network folder behind a drive letter. pyRIS shares no folder and opens no port. The data viewer takes only folders that
+  have answered, each tried in a thread of its own. The same file says every 2 s that the computer records: then `EphysTraces.waits` is true and no signal is read
+  there, movies on that computer are read as gently as beside an own recording, and nothing is listed. No news for 10 s counts as recording. A recording
+  that begins during a read stops it after at most about 2 s. Programs with simulated devices take no part.
 - **Filters for the signals of electrodes and of a cell** (`engine/ephys/filters.py`, `gui/signal_filter.py`; issue #345), only for the view: each frequency of the
   signal is multiplied by 1 / (1 + q⁴), with q = 1 at the limits and the frequencies scaled as in a digital filter. That is `filtfilt(butter(2, ...))`, compared in
   `tests/test_ephys_filters.py`. What is farther away than `Filter.lead_s` does not count, so `Reader` filters any piece by itself: first those on the screen,

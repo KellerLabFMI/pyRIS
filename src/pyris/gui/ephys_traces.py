@@ -86,6 +86,7 @@ class EphysTraces(QtCore.QObject):
         """page: the PlaybackPage. guests: windows whose programs record on this computer too (the page ePhys)."""
         super().__init__(page)
         self.guests = guests
+        self.linked = None  # engine/linked.py: where the other computers of the setup save. The window sets it
         self.page, self.cfg = page, page.engine.cfg
         self.state = self.cfg["display"].setdefault("ephys_traces", {})
         for k, v in START.items():
@@ -133,12 +134,22 @@ class EphysTraces(QtCore.QObject):
         return list(dict.fromkeys([*recording_folders(self.cfg), *own, *guests]))
 
     def others(self) -> list:
-        """Those entered in Settings. They may be on another computer, that does not answer."""
-        return [resolve_path(self.cfg, str(f)) for f in folders_of(self.cfg.get("ephys_folders", ""))]
+        """Those entered in Settings, which may be on another computer that does not answer, and those of the linked computers that do."""
+        entered = [resolve_path(self.cfg, str(f)) for f in folders_of(self.cfg.get("ephys_folders", ""))]
+        return list(dict.fromkeys([*entered, *(self.linked.folders() if self.with_linked else ())]))
+
+    @property
+    def with_linked(self) -> bool:
+        """The linked computers count: there can be some, and the user has not switched them off."""
+        return self.linked is not None and self.cfg["display"].get("linked_computers", True)
+
+    def others_record(self) -> bool:
+        """A linked computer records: its raw data need its disk."""
+        return self.with_linked and self.linked.recording()
 
     def waits(self) -> bool:
-        """While anything is recorded on this computer, no signals are read: its raw data need the disk."""
-        return self.page.player.busy() or self.page.player.gentle()
+        """While anything is recorded on this computer or on a linked one, no signals are read: its raw data need the disk."""
+        return self.page.player.busy() or self.page.player.gentle() or self.others_record()
 
     def _folders(self, rec) -> list:
         beside = [rec.entry["beside"]] if "beside" in rec.entry else []
@@ -340,7 +351,7 @@ class EphysTraces(QtCore.QObject):
         elif not self.names:
             base = self.page._rec.base if self.page._rec else "this recording"
             where = " or ".join(dict.fromkeys(map(str, self.searched)))
-            self.status.set("idle", f"No signals of {base} in {where}. Enter their folder in Settings, General: {SETTING}.")
+            self.status.set("idle", f"No signals of {base} in {where}. If they are on another computer: share their folder there, or enter it in Settings, General: {SETTING}.")
         elif not used:
             self.status.set("idle", "No signal is chosen.")
         elif reading:

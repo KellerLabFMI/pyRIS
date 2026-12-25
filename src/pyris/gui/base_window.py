@@ -19,7 +19,8 @@ from PySide6 import QtCore, QtWidgets
 from ..drivers import fixed_settings
 from ..engine import helpers, journal, profiles, users
 from ..engine.config import rig_name
-from ..engine.files import recording_folders, records_folder, stack_id_of
+from ..engine.files import SOURCES, raw_folder, recording_folders, records_folder, stack_id_of
+from ..engine.linked import Linked
 from ..engine.pace import Pace
 from ..engine.shutdown import Checklist
 from ..engine.streams import STREAMS, device_words, lock_reasons, this_computer
@@ -159,6 +160,7 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._answered = set()  # pages whose device has answered since the start: they stay open, also if it fails later
         self._open_anyway = set()  # pages that the user wants to open without the device
         self._locks_t = 0.0
+        self.linked = Linked(self.cfg, bool(getattr(engine, "simulated", False))) if host is None else None  # where the other computers save
         self.starter = None  # of an imaging program: does it start the recordings, or a board of the page ePhys?
         if self.HERE and host is None:
             from .ephys.page import EphysPage
@@ -184,6 +186,10 @@ class BaseWindow(QtWidgets.QMainWindow):
         self._kept = profiles.comparable(profiles.snapshot(self.cfg))  # to see what was changed since
         self._show_profile()
         self._lock_pages()
+        if self.linked is not None:
+            self._say_where()
+            if hasattr(self, "playback"):
+                self.playback.ephys.linked = self.linked
         if self.FIRST_PAGE:
             self.show_page(self.FIRST_PAGE)
         if self.host is None:  # otherwise its parts are those of the window around it
@@ -196,6 +202,22 @@ class BaseWindow(QtWidgets.QMainWindow):
         if time.monotonic() - self._locks_t > 0.5:
             self._locks_t = time.monotonic()
             self._lock_pages()
+            if self.linked is not None:
+                self._say_where()
+
+    def _say_where(self) -> None:
+        """For the data viewers of the linked computers: where this window and its pages save."""
+        folders, records = [], []
+        for w in self.windows:
+            cfg = w.cfg
+            if hasattr(w.engine, "folder"):
+                folders.append(w.engine.folder())
+            elif str(cfg.get("save_folder") or "").strip():
+                own = [s for s in SOURCES if str((cfg.get("save_folders") or {}).get(s) or "").strip()]
+                folders += [*recording_folders(cfg), *(raw_folder(cfg, s) for s in own)]
+            if "records_folder" in cfg:
+                records.append(records_folder(cfg))
+        self.linked.saves_to(folders, dict.fromkeys(records))
 
     def _doing(self) -> str:
         return getattr(self.engine, "mode", "") or self.engine.state  # the VR controller has modes
@@ -663,6 +685,8 @@ class BaseWindow(QtWidgets.QMainWindow):
                 ev.ignore()
                 return
             shut_down(self.windows)
+        if self.linked is not None:
+            self.linked.close()
         ev.accept()
         self.open_windows.difference_update(self.guests)
         if self in self.open_windows:

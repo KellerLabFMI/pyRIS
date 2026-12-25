@@ -389,6 +389,7 @@ class Recording:
         self.folder = Path(entry["folder"])
         self.layer = int(entry.get("layer", 0))
         meta = Path(entry.get("meta") or self.folder / f"{self.base}_acq.json")
+        records = entry.get("records") or records  # those of the linked computer that recorded it
         self.records = record_folder(records, self.base) if records else self.folder  # its frame lists and ROIs
         self.movies = [open_movie(p, self.layer, self.records) for p in entry["channels"].values()]
         self.layers = max((getattr(m, "layers", 1) for m in self.movies), default=1)

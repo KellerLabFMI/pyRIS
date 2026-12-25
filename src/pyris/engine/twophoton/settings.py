@@ -304,6 +304,7 @@ TWOPHOTON: dict = {
         "signals_keep_percent": 1,  # data viewer: share of the samples of EEG, LFP and so on that is drawn, lowest and highest value of each stretch
         "ephys_traces": {},  # data viewer: which signals are shown, and where (gui/ephys_traces.py)
         "responses": {},  # data viewer: the mean around each trigger, its baseline and times (engine/responses.py)
+        "linked_computers": True,  # data viewer: also what Main and Listeners have saved on their own computers (engine/linked.py)
         "page_names": False,
         "page_order": [],  # as the user has put the pages. Empty: the usual order
         "session_details": False,  # the form on the Recordings page and the note of a recording. Off: the user profile is the experimenter
