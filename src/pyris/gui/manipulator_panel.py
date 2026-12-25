@@ -10,7 +10,7 @@ import time
 
 from PySide6 import QtCore, QtWidgets
 
-from labstyle import SIZE, icon, set_kind
+from labstyle import SIZE
 
 from ..engine.manipulator import NAMES, NotDone
 from . import theme
@@ -33,7 +33,6 @@ class ManipulatorPanel(theme.Panel):
         super().__init__("Micromanipulator")
         self.m, self.problem = manipulator, problem
         self.setMinimumWidth(self.WIDTH)
-        self._stop_kind = ""
         self._orders: list = []  # (function, is it one step), the first one is being done
         self._refused: list[str] = []
         self._since, self._lock = 0.0, threading.Lock()
@@ -129,9 +128,7 @@ class ManipulatorPanel(theme.Panel):
         v.addLayout(theme.side_by_side(self.go, self.out))
 
         # ---- always in view
-        self.stop = QtWidgets.QPushButton("Stop")
-        self.stop.setIcon(icon("stop"))
-        self.stop.setToolTip("Stop every axis now")
+        self.stop = theme.stop_motion_button("Stop", "Stop every axis now")
         self.stop.clicked.connect(self._stop)
         self.control = QtWidgets.QPushButton("Take control")
         self.control.clicked.connect(self._change_control)
@@ -238,9 +235,6 @@ class ManipulatorPanel(theme.Panel):
         if not waits and self.into.currentData() != m.axis:  # it was refused
             self.into.setCurrentIndex(self.into.findData(m.axis))
         self.stop.setEnabled(m.may_move or waits)
-        if (kind := "danger" if busy else "") != self._stop_kind:
-            self._stop_kind = kind
-            set_kind(self.stop, kind)
         self.control.setText("Leave to the hand" if m.taken else "Take control" if m.connected else "Connect")
         self.control.setToolTip("Stop, and leave it to the hand control: pyRIS moves nothing until you take control again" if m.taken else
                                 "Let pyRIS move it. Look at the tip first" if m.connected else "Look for the control box again")

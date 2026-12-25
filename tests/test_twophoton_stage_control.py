@@ -156,6 +156,23 @@ def test_z_series_ends_when_the_box_moves_the_stage(engine):
     assert "z coarse" in e.stage_released and any("z series was stopped" in p for p in e.last_result["problems"])
 
 
+def test_the_stop_is_red_also_while_nothing_moves(engine):
+    from labstyle import COLOR, apply_style
+    from PySide6 import QtGui, QtWidgets
+
+    from pyris.gui.twophoton.stage_panel import StagePanel
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    apply_style(app)
+    panel = StagePanel(engine, lambda text: pytest.fail(text))
+    panel.show()
+    panel.update_state()
+    app.processEvents()
+    assert panel.stop.isEnabled() and not engine.stage_released
+    assert panel.stop.grab().toImage().pixelColor(6, panel.stop.height() // 2) == QtGui.QColor(COLOR["error"])
+    panel.close()
+    panel.deleteLater()
+
+
 def test_buttons_follow_the_control(engine):
     from PySide6 import QtWidgets
 
