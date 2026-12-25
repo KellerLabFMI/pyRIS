@@ -347,7 +347,19 @@ def set_program_icon(app: QtWidgets.QApplication) -> None:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KellerLabFMI.pyRIS")
 
 
+def _kept(key: str, make) -> QtGui.QPixmap | None:
+    """make(), or the same picture from before: Qt keeps them. A window needs some of them a dozen times."""
+    pix = QtGui.QPixmapCache.find(key)
+    if pix is None and (pix := make()) is not None:
+        QtGui.QPixmapCache.insert(key, pix)
+    return pix
+
+
 def _own_pixmap(name: str, role: str) -> QtGui.QPixmap | None:
+    return _kept(f"pyris {name} {COLOR[role]}", lambda: _draw_own(name, role))
+
+
+def _draw_own(name: str, role: str) -> QtGui.QPixmap | None:
     own = Path(__file__).parent / "icons" / f"{name}.svg"
     if not own.exists():
         return None
@@ -589,7 +601,12 @@ def page_icon(name: str) -> QtGui.QIcon:
     out = QtGui.QIcon()
     for mode, role in ((QtGui.QIcon.Mode.Normal, "text_secondary"), (QtGui.QIcon.Mode.Selected, "text")):
         out.addPixmap(_own_pixmap(name, role) or icon(name, role).pixmap(256, 256), mode)
-    locked = out.pixmap(256, 256).scaled(256, 256)
+    out.addPixmap(_kept(f"pyris {name} locked {COLOR['text_secondary']} {COLOR['text']}", lambda: _with_lock(out)), QtGui.QIcon.Mode.Disabled)
+    return out
+
+
+def _with_lock(page: QtGui.QIcon) -> QtGui.QPixmap:
+    locked = page.pixmap(256, 256).scaled(256, 256)
     paint = QtGui.QPainter(locked)
     paint.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
     paint.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_Clear)
@@ -597,8 +614,7 @@ def page_icon(name: str) -> QtGui.QIcon:
     paint.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_SourceOver)
     paint.drawPixmap(QtCore.QRect(108, 100, 156, 156), _own_pixmap("lock", "text"))
     paint.end()
-    out.addPixmap(locked, QtGui.QIcon.Mode.Disabled)
-    return out
+    return locked
 
 
 def shape_icon(shape: str) -> QtGui.QIcon:

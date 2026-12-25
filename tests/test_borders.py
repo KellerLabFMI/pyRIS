@@ -34,6 +34,19 @@ def _places(w):
     return {k: (*p.mapTo(p.part_page, p.rect().topLeft()).toTuple(), p.width(), p.height()) for k, p in w.detach.keys.items() if p.isVisibleTo(w)}
 
 
+def _settled(w, want=None):
+    """The places once nothing moves any more, or once they are what they should be. On a busy computer that takes longer than any fixed time."""
+    last, same = None, 0
+    for _ in range(400):
+        w.pump(0.025)
+        now = _places(w)
+        same = same + 1 if now == last else 0
+        if now == want or want is None and same >= 24 or same >= 80:
+            break
+        last = now
+    return now
+
+
 def _borders(page):
     """Those that are on the screen: (Borders, number of the widget behind it)."""
     all_ = page.findChildren(Borders) + [page] * isinstance(page, Borders)
@@ -49,12 +62,11 @@ def test_every_part_comes_back_to_its_place_and_size(start, two_photon):
         if w.PAGES[i] in w.page_list.locked:
             continue
         w.show_page(w.PAGES[i])
-        w.pump(0.4)  # some panels get other words, and with them another height
+        _settled(w)  # some panels get other words, and with them another height
         for n, (b, k) in enumerate(_borders(page)):
             _drag(b, k, 37 if n % 2 else -29)
             dragged += bool(b.moved())
-        w.pump(0.05)
-        before = _places(w)
+        before = _settled(w)
         parts = [p for p in w.detach.keys.values() if p.part_page is page and p is not page and p.isVisibleTo(w)]
         for part in parts:  # one after the other
             w.detach.take_out(part)
@@ -62,8 +74,7 @@ def test_every_part_comes_back_to_its_place_and_size(start, two_photon):
             win.resize(win.width() + 150, win.height() + 80)
             w.pump(0.03)
             w.detach.put_back(part)
-            w.pump(0.03)
-            assert _places(w) == before, part.part_key
+            assert _settled(w, before) == before, part.part_key
         for part in parts:  # all at once, back in the same order, and the main window has another size meanwhile
             w.detach.take_out(part)
         w.resize(1800, 1050)
@@ -71,8 +82,7 @@ def test_every_part_comes_back_to_its_place_and_size(start, two_photon):
         w.resize(1700, 1000)
         for part in parts:
             w.detach.put_back(part)
-        w.pump(0.1)
-        assert _places(w) == before, w.PAGES[i]
+        assert _settled(w, before) == before, w.PAGES[i]
     assert dragged > 5
 
 

@@ -3,9 +3,8 @@
 One frame is `height` lines, in both directions. In the first flyback_lines of them the y galvo returns, so they show no useful image; they
 are recorded all the same, as in the lab's present files. scan.mirrors says what draws the lines:
 
-  resonant_galvo     a resonant mirror. It gives the rate of the lines, so a lower region is faster, a narrower one only makes smaller files
-  galvo_galvo        a second galvo. A line takes scan.pixel_us for each pixel and scan.turn_us to turn round: a narrower region is faster, too
-  resonant_resonant  not possible yet: a Lissajous figure has no lines (NOT_YET)
+  resonant_galvo  a resonant mirror. It gives the rate of the lines, so a lower region is faster, a narrower one only makes smaller files
+  galvo_galvo     a second galvo. A line takes scan.pixel_us for each pixel and scan.turn_us to turn round: a narrower region is faster, too
 
 scan.mirror_types are those that a setup can have.
 """
@@ -19,10 +18,8 @@ import numpy as np
 from .settings import check_channels
 
 MAX_ZOOM = 20.0
-RESONANT, GALVOS, TWO_RESONANT = "resonant_galvo", "galvo_galvo", "resonant_resonant"
-MIRRORS = {RESONANT: "Resonant x, galvo y", GALVOS: "Two galvos", TWO_RESONANT: "Two resonant mirrors"}
-NOT_YET = ("Two resonant mirrors are not possible yet: they draw a Lissajous figure instead of lines, which needs another kind of raw data "
-           "(docs/two-photon.md, Scan mirrors).")
+RESONANT, GALVOS = "resonant_galvo", "galvo_galvo"
+MIRRORS = {RESONANT: "Resonant x, galvo y", GALVOS: "Two galvos"}
 
 
 @dataclass(frozen=True)
@@ -85,7 +82,7 @@ def why_not(cfg: dict, mirrors: str) -> str:
         return f"scan.mirrors: {mirrors!r} is not one of {', '.join(MIRRORS)}."
     if mirrors not in cfg["scan"]["mirror_types"]:
         return f"{MIRRORS[mirrors]}: the scan head of this setup does not have them (scan.mirror_types)."
-    return NOT_YET if mirrors == TWO_RESONANT else ""
+    return ""
 
 
 def turn_pixels(cfg: dict) -> int:

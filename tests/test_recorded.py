@@ -38,7 +38,7 @@ ESTIM = "module,signal,on_s,off_s,shape,volts,current_ua\n"
 
 
 def test_the_stimulation_of_all_computers_is_there_once(tmp_path):
-    a, b = tmp_path / "records" / "0", tmp_path / "aux"
+    a, b = tmp_path / "records" / "0", tmp_path / "aux_data"
     for f in (a, b):
         f.mkdir(parents=True)
         (f / "S1-T5_estim.csv").write_text(ESTIM + "tms,trigger,1.0,1.1,ttl,,\n")  # both know of it
