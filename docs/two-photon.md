@@ -309,7 +309,7 @@ The settings:
 - **By itself, when a time series is opened:** once this is ticked, the search starts as soon as a recording is shown, if there is a network.
 
 A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. Not every ROI is a cell: check them against the images before you use
-their traces.
+their traces. Click one to select it: then its corners can be dragged, and Delete removes it.
 
 All frames are used for these images, up to 15 GB of a file; of a larger one, as many as that, evenly spread. With fewer frames, cells are missed.
 
