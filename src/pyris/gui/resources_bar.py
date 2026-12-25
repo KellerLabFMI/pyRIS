@@ -117,6 +117,8 @@ class ResourcesBar(QtWidgets.QWidget):
             lay.addWidget(part)
             self.parts[names] = part
         lay.addStretch(1)
+        # as high as with numbers from the beginning: the page below does not move when the first ones come, a second after the window
+        self.setMinimumHeight(max(map(len, self.PARTS)) * theme.label("0", "numbers").sizeHint().height())
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(1000)
