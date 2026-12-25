@@ -45,6 +45,8 @@ how often two people say the same.
 - **All setups of the lab, in turn:** every pyRIS enters its finished recordings in a list in the shared folder. The next image comes from the setup with the fewest answers.
   So the network sees all of them: the cameras look at the mouse from different sides, some closer than others, and each microscope has its own pixels. New images are
   made of the newest 200 recordings of each setup.
+  A recording on a file server can be used everywhere. One on the disk of a setup can only be read there, so its images are made when somebody opens *Quests* at that setup;
+  from then on everybody sees them.
 - **A folder of your own:** any folder with recordings, three levels deep.
 
 New images are made of the recordings while you play. The recordings are only read. The first images come with pyRIS, in the folder `quests/`.
@@ -117,8 +119,8 @@ micromamba run -n quests python tools/quests/trainer.py <shared folder>
 
 PyTorch 2.5 also runs on cards from before 2018 (GTX 10). Newer cards may need a newer one.
 
-**Tried so far:** spines with the answers of a person, on Windows with a GTX 1080: 84 images in 15 minutes, with 4.5 GB of its memory. Cells and body parts with
-made-up answers only.
+**Tried so far,** on Windows with a GTX 1080: spines with the answers of a person (84 images, 15 minutes, 4.5 GB of its memory), and cells with made-up answers (48 images,
+7 minutes, 3.7 GB). Body parts only with made-up answers and without a graphics card.
 
 ## Who uses the networks
 

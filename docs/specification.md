@@ -1392,7 +1392,7 @@ to use it: `quests.md`.
   server that hangs holds up nothing. Deleting the `.json` takes a network back on all computers.
 - **The training** (`trainer.py`) runs each time in a process of its own, which is ended when its computer records. How far it is stands in `training.json`, which the page reads. DeepD3 is
   trained in PyTorch (`tools/deepd3/network.py`), because its TensorFlow version does not run with the other two in one environment. Doubtful places are left out, not learned as "none".
-- Cells and body parts were trained with made-up answers only.
+- Cells and body parts were trained with made-up answers only, body parts not on a graphics card yet.
 
 ## Fibre photometry with a point detector (engine/photometry/, gui/photometry/, drivers/modulation/)
 
