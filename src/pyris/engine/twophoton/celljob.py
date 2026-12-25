@@ -159,7 +159,9 @@ def _size(plan: Plan, folder: Path, step) -> None:
 def _ask(plan: Plan, folder: Path, step) -> None:
     step(0, 1)
     mean, activity, highest = images_in(folder)
-    np.save(folder / "network.npy", cells.ask(mean, activity, plan.um_per_px, cells.Network(plan.network), plan.settings, step, highest))
+    network = cells.Network(plan.network)
+    np.savez(folder / "network.npz", raw=cells.ask(mean, activity, plan.um_per_px, network, plan.settings, step, highest),
+             names=cells.searches(network, plan.settings, activity, highest))
 
 
 def _active(folder: Path, diameter: float, step) -> cells.Found:
@@ -178,7 +180,10 @@ def _over_time(plan: Plan, folder: Path, step) -> None:
 def _find(plan: Plan, folder: Path, step) -> dict:
     step(0, 1)
     s, um, shape = plan.settings, plan.um_per_px, images_in(folder)[0].shape
-    found = cells.searched(np.load(folder / "network.npy"), shape, um, s) if plan.needs("network") else []
+    found = []
+    if plan.needs("network"):
+        with np.load(folder / "network.npz") as f:
+            found = cells.searched(f["raw"], shape, um, s, f["names"].tolist())
     if plan.needs("time"):
         with np.load(folder / "time.npz") as f:
             found.append(cells.clearer(cells.Found(f["labels"], f["certain"]), min(s.likely, WITH_ANOTHER) if found and s.found_by != "one" else s.likely))

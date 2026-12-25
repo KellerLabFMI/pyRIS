@@ -293,13 +293,13 @@ def test_the_process_ends_while_something_is_recorded(series):
         until(job, lambda: job.state == "idle")
         assert job.error == "" and len(job.result["outlines"]) >= 0.6 * labels.max()
         assert (job.folder / "images.npz").stat().st_mtime_ns == images  # what was finished is not done again
-        done = [(job.folder / k).stat().st_mtime_ns for k in ("network.npy", "time.npz")]
+        done = [(job.folder / k).stat().st_mtime_ns for k in ("network.npz", "time.npz")]
         many = len(job.result["outlines"])
         assert job.result["searches"] == 4  # the network in three images, and what is active over time
         job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(found_by="two")))
         until(job, lambda: job.state == "idle")
         both = len(job.result["outlines"])
-        assert [(job.folder / k).stat().st_mtime_ns for k in ("network.npy", "time.npz")] == done and 3 <= both <= many and min(job.result["certain"]) >= 0.5
+        assert [(job.folder / k).stat().st_mtime_ns for k in ("network.npz", "time.npz")] == done and 3 <= both <= many and min(job.result["certain"]) >= 0.5
         job.start(celljob.Plan(str(path), "", "", UM))  # no network: only what is active
         until(job, lambda: job.state == "idle")
         assert job.error == "" and job.result["searches"] == 1 and 3 <= len(job.result["outlines"]) <= many
@@ -355,7 +355,7 @@ def test_a_cell_that_is_hardly_active_counts_if_another_search_finds_it_too(tmp_
     labels = drawn((200, 300), (0.4, 0.4), seed=5)
     n = labels.max()
     np.savez(tmp_path / "images.npz", mean=np.zeros(labels.shape), highest=np.zeros(labels.shape), top=0)
-    np.save(tmp_path / "network.npy", given(np.where(labels == n, 0, labels)))  # the last one is not in the image
+    np.savez(tmp_path / "network.npz", raw=given(np.where(labels == n, 0, labels)), names=["mean"])  # the last one is not in the image
     np.savez(tmp_path / "time.npz", labels=labels, certain=np.where(np.arange(1, n + 1) == 1, 0.1, 0.3))
     many = {}
     for found_by in cells.FOUND_BY:
@@ -364,16 +364,17 @@ def test_a_cell_that_is_hardly_active_counts_if_another_search_finds_it_too(tmp_
     assert many == {"one": n - 1, "first": n - 1, "two": n - 2}  # two: neither the one that only time shows nor the one that hardly is there over time
 
 
-def test_what_only_the_first_search_finds_counts():
-    each = np.zeros((4, 40, 100), np.int32)
-    each[0, 5:15, 5:15] = 1  # only in the first image
-    each[1, 5:15, 30:40] = 1  # only in the second
-    each[2:, 5:15, 55:65] = 1  # in the last two
-    found = [cells.Found(k, np.ones(1)) for k in each]
+def test_what_only_one_search_finds_counts_in_the_mean_and_if_it_is_large_in_the_activity():
+    each = np.zeros((4, 40, 125), np.int32)
+    each[0, 5:13, 5:13] = 1  # only in the mean
+    each[1, 5:15, 30:40], each[1, 5:13, 55:63] = 1, 2  # only in the activity: as large as a cell of 12 pixels, or smaller
+    each[2, 5:15, 80:90] = 1  # only in the maximum
+    each[2:, 25:35, 105:115] = [[[2]], [[1]]]  # in the maximum and over time
+    found = [cells.Found(k, np.ones(k.max()), search=name) for k, name in zip(each, (*cells.SERIES["all"], ""))]
     at = {k: set(np.unique(np.nonzero(cells.together(found, (1, 1), cells.Settings(found_by=k)).labels)[1] // 25).tolist()) for k in cells.FOUND_BY}
-    assert at == {"one": {0, 1, 2}, "first": {0, 2}, "two": {2}}
-    assert cells.together(found, (1, 1), cells.Settings()).left_out == {"found by too few searches": 1}
-    assert cells.together(found[1:2], (1, 1), cells.Settings()).count == 1  # there is only one search
+    assert at == {"one": {0, 1, 2, 3, 4}, "first": {0, 1, 4}, "two": {4}}
+    assert cells.together(found, (1, 1), cells.Settings()).left_out == {"found by too few searches": 2}
+    assert cells.together(found[1:2], (1, 1), cells.Settings()).count == 2  # there is only one search
 
 
 # ---------------------------------------------------------------------- the window

@@ -32,7 +32,8 @@ ALIKE = 0.4  # two searches found the same cell if their outlines have so much i
 ON_IT = 0.5  # share of the smaller of two outlines that lies on the other one: from here on only one of them is a cell
 PICTURES = {"both": "Mean and activity in one", "all": "Mean, then activity, then maximum", "each": "Mean, then activity", "mean": "Mean", "activity": "Activity", "max": "Maximum"}
 SERIES = {"each": ("mean", "activity"), "all": ("mean", "activity", "max")}  # one image after the other
-FOUND_BY = {"first": "The first image, or two searches", "two": "Two searches", "one": "Any search"}  # which cells count, see together()
+FOUND_BY = {"first": "Mean or activity, or two searches", "two": "Two searches", "one": "Any search"}  # which cells count, see together()
+AS_LARGE = 0.7  # of the area of a round cell: what only the activity shows counts from here on. Smaller things there are boutons and pieces of dendrites
 WIDE = 2.0  # cells: the light of the maximum is made even over so far
 GUESS_PX, FITS = 28.0, (0.87, 1.15)  # the size of a cell, if that of a pixel is not known; a guess that fits so well is kept
 
@@ -55,6 +56,7 @@ class Found:
     certain: np.ndarray = field(default_factory=lambda: np.zeros(0))  # for each cell: the mean of how likely its pixels are
     left_out: dict = field(default_factory=dict)  # why: how many
     by: np.ndarray = field(default_factory=lambda: np.zeros((0, 0), bool))  # [cell, search]: which of several searches found it, see agreed()
+    search: str = ""  # the image, if it was one of several
 
     @property
     def count(self) -> int:
@@ -266,11 +268,16 @@ def scale(network: Network, um_per_px, s: Settings) -> tuple:
     return tuple(float(d) * network.diameter / s.diameter for d in um_per_px)
 
 
+def searches(network: Network, s: Settings, activity: np.ndarray | None, highest: np.ndarray | None) -> tuple:
+    """The names of the images that this network looks at."""
+    return pictures_of(s.picture or network.picture or UNKNOWN_PICTURE, activity, highest)
+
+
 def ask(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Network, s: Settings = Settings(), step=lambda done, of: None,
         highest: np.ndarray | None = None) -> np.ndarray:
     """What the network gives for these images, at its own size of a pixel: the slow part. Several images: one after the other."""
     which = s.picture or network.picture or UNKNOWN_PICTURE
-    some, across = pictures_of(which, activity, highest), [s.diameter / d for d in um_per_px]
+    some, across = searches(network, s, activity, highest), [s.diameter / d for d in um_per_px]
     out = [network(_scaled(picture(mean, activity, one, highest, across), scale(network, um_per_px, s)), lambda k, n, i=i: step(i * n + k, len(some) * n))
            for i, one in enumerate(some)]
     return np.stack(out) if which in SERIES else out[0]
@@ -289,16 +296,16 @@ def sized(labels: np.ndarray, um_per_px, s: Settings) -> Settings:
     return replace(s, diameter=s.guess if FITS[0] < d / s.guess < FITS[1] else float(np.clip(d, s.guess / 2, s.guess * 2)))
 
 
-def cells_in(raw: np.ndarray, shape, um_per_px, s: Settings = Settings()) -> Found:
-    """The cells, in the pixels of the recording, from what ask() gave."""
-    found = searched(raw, shape, um_per_px, s)
+def cells_in(raw: np.ndarray, shape, um_per_px, s: Settings = Settings(), names=()) -> Found:
+    """The cells, in the pixels of the recording, from what ask() gave. names: of the images, see searches()."""
+    found = searched(raw, shape, um_per_px, s, names)
     return found[0] if len(found) == 1 else together(found, um_per_px, s)
 
 
-def searched(raw: np.ndarray, shape, um_per_px, s: Settings = Settings()) -> list[Found]:
+def searched(raw: np.ndarray, shape, um_per_px, s: Settings = Settings(), names=()) -> list[Found]:
     """The same for each image that was searched."""
     if raw.ndim == 4:
-        return [found for one in raw for found in searched(one, shape, um_per_px, s)]
+        return [replace(searched(one, shape, um_per_px, s)[0], search=str(name)) for one, name in zip(raw, names or [""] * len(raw), strict=True)]
     labels, left = divided(raw, s)
     at = np.ix_(*(np.minimum((np.arange(n) + 0.5) * m / n, m - 1).astype(int) for n, m in zip(shape, labels.shape)))
     out, small = tidied(labels[at], smallest_of(um_per_px, s))
@@ -321,15 +328,19 @@ def clearer(found: Found, least: float) -> Found:
 
 
 def together(found: list[Found], um_per_px, s: Settings) -> Found:
-    """The cells that count, of all searches. On recordings marked by people, a cell that is found in the mean image alone is right two times out of five, one
-    that only another search finds hardly one time out of five, and one that two searches find six times out of ten or more."""
-    return agreed(found, smallest_of(um_per_px, s), 1 if s.found_by == "one" else 2, (0,) if s.found_by == "first" else ())
+    """The cells that count, of all searches. Looked at by eye on two setups, without knowing which search it was: what only the mean image showed was a cell in
+    34 of 35 places that could be told, only the activity (or the maximum) in 20 of 27, only the search over time in none of 30, two searches in 42 of 43. On
+    recordings marked by people, small things that only the activity shows are none."""
+    alone = {}
+    if s.found_by == "first":
+        alone = {k: smallest_of(um_per_px, replace(s, smallest=AS_LARGE)) if k else 0 for k, f in enumerate(found) if k == 0 or f.search == "activity"}
+    return agreed(found, smallest_of(um_per_px, s), 1 if s.found_by == "one" else 2, alone)
 
 
-def agreed(found: list[Found], smallest: float = 0, least: int = 1, alone=()) -> Found:
+def agreed(found: list[Found], smallest: float = 0, least: int = 1, alone: dict | None = None) -> Found:
     """The cells of several searches in the same recording, each of them once: first those on which most searches agree. An outline holds the pixels that most
     of the searches which found the cell gave it; half of them are enough with the one that is most like the others. certain: the share of the searches that
-    found it. least: so many have to find it, if there are as many; the searches with these numbers (alone) need no other one."""
+    found it. least: so many have to find it, if there are as many. alone: {number of a search that needs no other one: from so many pixels on}."""
     shape, left = found[0].labels.shape, {}
     for f in found:
         for why, n in f.left_out.items():
@@ -352,7 +363,7 @@ def agreed(found: list[Found], smallest: float = 0, least: int = 1, alone=()) ->
         if not waiting[k]:
             continue
         waiting[on_it[k] > ON_IT] = False
-        if (alike[k] > 0).sum() < min(least, len(found)) and not (alike[k][list(alone)] > 0).any():
+        if (alike[k] > 0).sum() < min(least, len(found)) and not any(alike[k][i] > 0 and size[k] >= pixels for i, pixels in (alone or {}).items()):
             too_few += 1
             continue
         those = [k, *(i for i in best[k][alike[k] > 0] if i != k)]
@@ -377,7 +388,7 @@ def find(mean: np.ndarray, activity: np.ndarray | None, um_per_px, network: Netw
         raise ValueError("The size of a pixel and the diameter of a cell are needed.")
     if not s.diameter:  # a first look at the mean image
         s = sized(find(mean, None, um_per_px, network, replace(s, diameter=s.guess, picture="mean"), step).labels, um_per_px, s)
-    return cells_in(ask(mean, activity, um_per_px, network, s, step, highest), np.shape(mean), um_per_px, s)
+    return cells_in(ask(mean, activity, um_per_px, network, s, step, highest), np.shape(mean), um_per_px, s, searches(network, s, activity, highest))
 
 
 # ---------------------------------------------------------------------- outlines
