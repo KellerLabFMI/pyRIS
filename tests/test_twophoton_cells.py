@@ -546,7 +546,7 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     seen = []
     images, found, certain, by = celljob.at_once(plan, lambda name, done, of: seen.append(name))
     assert list(dict.fromkeys(seen)) == [k for k in celljob.STEPS if k != "follow"] and found.max() == len(certain)
-    assert set(images) == {"mean", "activity", "highest", "shifts", "hints", "across"} and np.allclose(images["across"] * UM, 12)
+    assert set(images) == {"mean", "activity", "highest", "shifts", "hints", "across", "picture"} and np.allclose(images["across"] * UM, 12)
     assert by.shape == (len(certain), 3) and by.any(1).all() and by.all(1).any() and np.allclose(by.mean(1), certain)  # mean, activity, over time
     assert {images[k].shape for k in ("mean", "activity", "highest")} == {labels.shape} == {found.shape} and not found[:3].any()
     truth = np.roll(labels, tuple(np.round(np.median(images["shifts"] + way, 0)).astype(int)), (0, 1))  # the places are those of the recording
@@ -564,6 +564,7 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
         job.start(plan)
         until(job, lambda: job.result is not None)
         assert np.array_equal(np.load(job.folder / "labels.npy"), found) and job.result["certain"] == certain.tolist()
+        assert images["picture"].shape == labels.shape and np.array_equal(job.picture(), images["picture"])
     finally:
         job.close()
 
