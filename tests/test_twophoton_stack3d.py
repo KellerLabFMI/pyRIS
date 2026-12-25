@@ -1125,12 +1125,13 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
         d.button.click()
         pump(lambda: "0.35" in d.button.toolTip())
         assert d.button.text() == "Deconvolve" and "0.35 x 0.40 x 2.00 µm" in d.button.toolTip()
+        d.average.click()
         page._go(100)  # depth 9
         pump(lambda: page._frame_text[0].startswith("frame 101"))
         plain, moved = page._frames[0], page._moved
         d.button.click()
         pump(lambda: "deconvolved" in page._frame_text[0])
-        assert d.button.text() == "Show as recorded" and "PSF of 2020-01-20" in d.status.text() and "simulated" in d.status.text() and "file and the traces are not changed" in d.status.text()
+        assert d.button.text() == "Show without it" and d.average.isChecked() and "PSF of 2020-01-20" in d.status.text() and "simulated" in d.status.text() and "file and the traces are not changed" in d.status.text()
         shown = page.panels[0]._frame
         assert shown.shape == (240, 400) and shown.dtype == plain.dtype and page._frames[0] is not None and page.panels[0]._rect.topLeft().isNull()
         light = ndimage.gaussian_filter(neuron()[0] * 400.0 + neuron()[1] * 330.0, (0.6, 1.5, 1.5))
@@ -1138,37 +1139,44 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
 
         def like(image):
             return bright[int(np.argmax([np.corrcoef(image.ravel(), light[k].ravel())[0, 1] for k in bright]))]
-        assert len(bright) > 5 and like(shown) == 8 and [like(d.job.image(0, 12 * k + 3)) for k in bright] == bright  # each depth at its own place
+        assert len(bright) > 5 and like(shown) == 8 and [like(d.job.image(0, 12 * k + 3)[0]) for k in bright] == bright  # each depth at its own place
         assert shown.max() > 1.1 * light[8].max() + 100
         same = page._moved
         assert (same is None) == (moved is None)  # the traces are read as before
 
-        page._go(103)  # the same depth, another frame
-        pump(lambda: page._frame_text[0].startswith("frame 104"))
-        assert np.array_equal(page.panels[0]._frame, shown)
+        d.button.click()  # the plain mean at once, for comparison, and back
+        pump(lambda: page._frame_text[0] == "mean of 12 frames  depth 9 of 16")
+        mean = page.panels[0]._frame
+        assert mean.shape == shown.shape and like(mean) == 8 and shown.max() > 1.05 * mean.max() and d.job.state == "idle" and "mean of all frames of each depth" in d.status.text()
+        d.button.click()
+        pump(lambda: "deconvolved" in page._frame_text[0])
+        assert d.job.state == "idle" and np.array_equal(page.panels[0]._frame, shown)
         page.show_images.setCurrentIndex(1)
         pump(lambda: page.panels[0]._frame.dtype.kind == "f" and "ΔF/F is shown of the recorded" in d.status.text())
         page.show_images.setCurrentIndex(0)
         pump(lambda: np.array_equal(page.panels[0]._frame, shown))
         page.corrected.click()  # as recorded: calculated anew
         pump(lambda: d.job.state == "working")
-        process, held[0] = d.job._job._process, True  # something is recorded: the process is gone, also when nobody looks at this page
+        process, held[0] = d.job._jobs[0]._process, True  # something is recorded: the process is gone, also when nobody looks at this page
         page.hide()
         pump(lambda: not process.is_alive() and d.job.state == "waits")
         page.show()
         pump(lambda: "waits until nothing is recorded" in d.status.text())
         held[0] = False
         pump(lambda: d.job.state == "idle" and d.job.images and "Deconvolved with" in d.status.text())
-        assert not d.job.task.in_line and d.job._job.folder is None and not d.timer.isActive()
-        d.button.click()
-        pump(lambda: "deconvolved" not in page._frame_text[0])
+        assert not d.job.task.in_line and not d.timer.isActive()
+        folder = d.job._jobs[0].folder
+        assert folder.exists()
+        d.average.click()  # and every frame as recorded
+        pump(lambda: page._frame_text[0].startswith("frame "))
         pump(lambda: d.button.text() == "Deconvolve")
-        assert not d.status.isVisible() and not d.job.images
+        assert not d.button.isChecked() and not d.status.isVisible() and not d.job.images and not d.job.means and not folder.exists()
 
         measured("21", [0.1, 0.1, 0.5])
         pump(lambda: "0.10 x 0.10 x 0.50" in d.button.toolTip())
         d.button.click()
         assert not d.button.isChecked() and "too large for this PSF" in d.status.text()
+        pump(lambda: "too large for this PSF" in d.status.text() and "mean of all frames of each depth is shown" in d.status.text())
         page.open(str(other))
         pump(lambda: page._rec is not None and page._rec.base == "S1-T8" and page._checked)
         assert not d.status.isVisible()
@@ -1240,3 +1248,74 @@ def test_several_processes_find_the_same_and_stop_for_a_recording(tmp_path, monk
                     p.kill()
             return super().get(k, again)
     assert stacklook.look([movie], lay, by=Broken) == alone
+
+
+def test_the_frame_in_the_middle_of_each_depth():
+    from pyris.engine.twophoton.deconvolve import depths_in
+    lay = zlayout.Layout(4, (30.0, 20.0, 10.0), stacks=2)
+    assert depths_in(lay, 24) == [2, 6, 10, 14, 18, 22] and depths_in(lay, 26) == [2, 6, 10, 14, 18, 22]  # what follows the last stack is none
+    assert depths_in(lay, 9) == [2, 6, 8]  # the last depth is not whole
+    assert depths_in(zlayout.Layout(4, (30.0, 20.0, 10.0), stacks=2, first=8), 16) == [2, 6, 10, 14]
+
+
+def test_the_data_viewer_goes_through_averaged_depths(tmp_path):
+    from PySide6 import QtWidgets
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    path, _ = recording(tmp_path / "data", name="S1-T8", shake=0, extra={  # as Iris writes it: no size of a pixel, which an average does not need
+        "piezo.nbrlayers": 1, "FPGA.framesperzstep": 2, "FPGA.framesperlayer": 6, "FPGA.zstep": 1.0})
+    before = path.read_bytes()
+    e = TwoPhotonEngine(make(tmp_path))
+    page = PlaybackPage(e)
+    d = page.deconvolve
+
+    def pump(done, seconds=90):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, (d.status.text(), page._frame_text)
+            app.processEvents()
+            time.sleep(0.01)
+    try:
+        page.resize(1300, 800)
+        page.show()
+        page.open(str(path))
+        pump(lambda: page._checked and page._frames)
+        assert page.slider.maximum() == 95 and page.frame_label.text() == "Frame"
+        d.average.click()
+        assert (page.slider.minimum(), page.slider.maximum(), page.frame_box.minimum(), page.frame_box.maximum()) == (0, 15, 1, 16)
+        assert page.frame_label.text() == "Depth" and d.box is None
+        pump(lambda: "The mean of all frames of each depth is shown" in d.status.text())
+        page.slider.setValue(8)
+        pump(lambda: page._frame_text[0] == "mean of 6 frames  depth 9 of 16")
+        raw = np.mean([page._rec.movies[0].frame(k).astype(float) for k in range(48, 54)], 0)
+        assert page._index == 51 and page.frame_box.value() == 9
+        if page._moved is None:
+            assert np.abs(page.panels[0]._frame[20:-20, 20:-20] - raw[20:-20, 20:-20]).max() < 60  # the frames are followed by parts of a pixel
+        page.frame_box.setValue(3)
+        pump(lambda: page._frame_text[0] == "mean of 6 frames  depth 3 of 16")
+        assert page._index == 15 and page.slider.value() == 2
+        page.speed.setCurrentIndex(page.speed.findData(5.0))
+        page._toggle_play()  # through the depths, to the last one
+        pump(lambda: page._play_from is None, 20)
+        assert page.slider.value() == 15 and page._index == 93
+        d.average.click()
+        pump(lambda: page._frame_text[0].startswith(f"frame {page._index + 1} "))
+        assert page.slider.maximum() == 95 and page.slider.value() == page._index and page.frame_box.value() == page._index + 1 and page.frame_label.text() == "Frame"
+        assert page.average.isEnabled()
+        page.average.setValue(4)
+        page._go(20)  # the third of its depth
+        pump(lambda: page._frame_text[0] == "mean of frames 19 to 21  depth 4 of 16")
+        assert np.abs(page.panels[0]._frame - np.mean([page._rec.movies[0].frame(k).astype(float) for k in (18, 19, 20)], 0)).max() <= 0.51
+        d.average.click()
+        assert not page.average.isEnabled()  # it is the mean of all of them
+        page.open(str(path))  # another recording: frame by frame again
+        assert not d.average.isChecked() and not page._depths
+        pump(lambda: page._rec is not None and page._frames)
+        assert page.slider.maximum() == 95
+    finally:
+        page.close()
+        e.shutdown()
+    assert path.read_bytes() == before
