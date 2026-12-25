@@ -254,6 +254,23 @@ frames. Output HDF5, one chunk per frame, Blosc2-zstd with bit shuffle (about 2x
 real data will differ) or gzip (readable by plain MATLAB). Each copy is verified byte for byte
 against the `.wid` before the raw file may be deleted (off by default).
 
+## 5a. Notes, and one file of all computers (engine/notes.py, engine/combine.py)
+
+- The raw formats stay. An `.h5` that is being written the usual way cannot be opened any more if the program is killed, a `.wid` can; so nothing is recorded into an `.h5`.
+- An engine calls `notes.sign_in` once a recording runs and `notes.sign_out` when its files are closed. Both only put it into a list and never raise. The thread first
+  writes to `data/recording_notes/waiting`, then the checksums (it gives up as soon as `helpers.recording()`), then to the shared folder.
+- A listener signs in as soon as it knows the stack ID. A recording without one has no notes.
+- `combine` reads each large file once as numbers and "the rest" (`Layout`: what is before, between and after the numbers), so an original is the two put together again. A file that
+  does not fit, because it is damaged or of an unknown kind, is kept as bytes.
+- `.wid` and `.bin` are left out by default (`LEFT`, wish of the lab): only their name, checksum, times and the way to them from the `.h5` are in it.
+- The times come from `recorded.everything`, as in the data viewer. If the auxiliary recorder has the exposures of the camera (`CamExp`), their distance gives its clock, not
+  the length of the start trigger, which is right only to one image (`lineup.by_exposures`). The time of every single exposure is not used.
+- Files of the older programs say less, and `engine/lineup.py` finds it: the times of the images of Iris in the galvo signal of the auxiliary recorder (read as calliope's
+  `get_frame_times` does it), the start of an EEG of Open Ephys by the pattern of the sync pulses (`ADC1` and `EEGsync`), and lost widefield images by the counter in the pco
+  time stamp. What does not fit is not used, and `clocks/<name>` says so.
+- NWB: the lab's part is in `general/pyris`. pynwb does not read a file with a group of its own in `/scratch`.
+- Every engine test that looks at its files with `found_of` also combines them, and compares what is restored (tests/test_recorded.py).
+
 ## 6. Opto stimulation (engine/opto.py)
 
 - Targets: point, circle or rectangle in sensor pixels of the calibration camera. Circles and

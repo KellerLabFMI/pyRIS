@@ -28,6 +28,7 @@ from ..calibration import GalvoCalibration
 from ..journal import commands
 from ..files import check_disks, record_folder, recording_folders, records_folder, write_png16
 from ..lostframes import LostFrames, remove
+from ..notes import Notes
 from ..opto import OptoPlan
 from ..stim.control import NoBoardStim
 from ..playback import Player, Region
@@ -73,6 +74,7 @@ class TwoPhotonEngine(StartsUp):
         self.log: list[tuple] = []
         self.session: dict = {}
         self.recordings: list[dict] = []
+        self.notes = Notes("imaging", self._msg)
         self.job: dict | None = None
         self.last_result: dict | None = None
         self.progress: dict = {}
@@ -924,7 +926,7 @@ class TwoPhotonEngine(StartsUp):
             if place:
                 place = {**place, "first_stack_id": place["first_stack_id"] or names["stack"]}
             job = self._begin(scan, "record", plan=plan, cfg=cfg, channels=saved, notes=notes, parts=[], started=time.time(), changes=[], pulses=plan.pulses,
-                              opto_plan=copy.deepcopy(self.opto_plan), place=place, led=led, reserve=None, units=0, wanted=None,
+                              opto_plan=copy.deepcopy(self.opto_plan), place=place, led=led, given=stack is not None, reserve=None, units=0, wanted=None,
                               session=dict(self.session), at_start=self._settings_now(), segments_done=0)
             part = self._add_part(job, names)
             start = {"run": job["run"], "plan": scan, "pulses": plan.pulses, "rounds": plan.rounds, "sizes": [n * scan.layers for n in plan.files],
@@ -1311,6 +1313,8 @@ class TwoPhotonEngine(StartsUp):
             "duration_s": meta["duration_s"], "channels": list(job["channels"]), "frames": written,
             "frames_planned": part["rounds"], "mouse": job["session"].get("mouse_id", ""),
             "status": "Problem" if problems else "Saved" if job["channels"] else "No images", "problems": problems})
+        self.notes.sign_out(cfg, names["stack"], names["base"], [names["folder"], names["records"]], problems, self.test_numbers, started=meta["started"],
+                            seconds=meta["duration_s"])
         part["saved"], part["problems"] = time.time(), problems
 
     def finished_files(self) -> list[dict]:
@@ -1444,6 +1448,8 @@ class TwoPhotonEngine(StartsUp):
         elif kind == "part_started" and job is not None:
             part = job["parts"][data["index"]]
             part["started"] = time.time()
+            self.notes.sign_in(job["cfg"], part["names"]["stack"], part["names"]["base"], self.test_numbers, role="listener" if job["given"] else "main",
+                               file=part["index"] + 1, first_stack_id=job["parts"][0]["names"]["stack"])
             if part["index"]:
                 self._msg(f"Recording goes on in {part['names']['base']} (file {part['index'] + 1} of {len(job['plan'].files)})")
                 if len(job["parts"]) < len(job["plan"].files):

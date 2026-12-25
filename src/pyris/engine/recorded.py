@@ -29,6 +29,7 @@ WHAT = [(re.compile(ending + "$", re.IGNORECASE), words) for ending, words in (
     (r"_config\.h5", "Fibers: settings, ROIs and trials"),
     (r"_aux\.h5", "Fibers: traces, and the time of every image"),
     (r"_([^_.]+)\.h5", "Images, {0}, compressed copy"),
+    (r"\.h5", "All files of the recording in one"),  # combine.py
     (r"\.tif", "Images of the fibers"),
     (r"_([^_.]+)\.(?:wii|ini)", "Settings of the images, {0}"),
     (r"_acq\.json", "All details of the recording"),
@@ -144,8 +145,10 @@ def stimulation(base: str, folders, sources, modules=MODULES, cfg=None) -> list[
     return out
 
 
-def everything(base: str, folders, modules=MODULES, cfg=None, seconds: float | None = None, tell=lambda found: None) -> Found:
-    """seconds: how long the images lasted, None if there are none. tell: called with what is there already, before the slow parts."""
+def everything(base: str, folders, modules=MODULES, cfg=None, seconds: float | None = None, tell=lambda found: None,
+               line_up=lambda sources: None) -> Found:
+    """seconds: how long the images lasted, None if there are none. tell: called with what is there already, before the slow parts. line_up: called with
+    the sources, for those whose files do not say when the start trigger came: lineup.py."""
     from .ephys.trace import find
     out = Found()
     out.sources, out.problems = find(base, folders)
@@ -155,6 +158,7 @@ def everything(base: str, folders, modules=MODULES, cfg=None, seconds: float | N
             s.line_up(seconds)
         elif leading is not None and s is not leading:  # without images the first board is the clock
             s.line_up(leading.high_s, f"with the {leading.kind} it was")
+    line_up(out.sources)
     try:
         out.stim = stimulation(base, folders, out.sources, modules, cfg)
     except (OSError, ValueError, KeyError) as error:

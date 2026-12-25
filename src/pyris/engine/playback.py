@@ -109,6 +109,8 @@ def find_recordings(folders, limit: int = 100, base: str = "", signals: bool = F
             beside = signals and _signals_in(e.name, names)
             if ext not in (".wid", ".h5", ".bin", ".tif") and not e.name.endswith("_acq.json") and not beside or e.name.endswith(FIBER_H5):
                 continue
+            if ext == ".h5" and not _split_name(stem)[1]:  # all files of a recording in one (combine.py): no movie
+                continue
             try:
                 modified = e.stat().st_mtime
             except OSError:  # deleted since: the raw file of one that was compressed

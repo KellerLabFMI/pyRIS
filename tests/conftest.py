@@ -100,6 +100,17 @@ def own_quests(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def own_notes(tmp_path_factory):
+    """No test leaves notes about its recordings on this computer, or in the folder that all setups share. Gives the folder used instead."""
+    from pyris.engine import notes
+    folder = tmp_path_factory.mktemp("notes")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(notes, "LOCAL", folder / "local")
+        patch.setattr(notes, "shared_folder", lambda: (folder / "shared", True))
+        yield folder
+
+
+@pytest.fixture(autouse=True)
 def no_other_recording(tmp_path_factory):
     """Neither the recording of a test before, nor one of other tests or of pyRIS on the same computer, makes the data viewer wait here."""
     from pyris.engine import helpers
