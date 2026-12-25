@@ -3,6 +3,8 @@ view for the moment and are not saved."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -34,7 +36,7 @@ def dragged(name: str, shape: str, x0, y0, x1, y1, layer: int = 0, aspect: float
 def reshaped(r: Region, x, y, size) -> Region:
     """After its item was moved or changed on an image (ImagePanel.set_targets)."""
     if r.shape == "polygon":
-        return Region.polygon(r.name, size, r.layer) if len(size) >= 3 else r
+        return replace(Region.polygon(r.name, size, r.layer), moved=r.moved) if len(size) >= 3 else r
     if r.shape == "circle":
         return Region(r.name, r.shape, float(x), float(y), radius=abs(float(size[0])) / 2, layer=r.layer, aspect=r.aspect)
     return Region(r.name, r.shape, float(x), float(y), width=abs(float(size[0])), height=abs(float(size[1])), layer=r.layer)
@@ -74,10 +76,12 @@ def delete_buttons(one, all_) -> tuple:
     return b, every
 
 
-def at_point(regions, x: float, y: float, near: float = 3.0) -> int | None:
-    """Number of the ROI at this point of the image; the smallest if there are several. near: so many pixels beside it count too."""
-    found = []
+def at_point(regions, x: float, y: float, near: float = 3.0, frame: int = 0) -> int | None:
+    """Number of the ROI at this point of the image; the smallest if there are several. near: so many pixels beside it count too. frame: that is shown."""
+    found, at = [], (x, y)
     for i, r in enumerate(regions):
+        down, across = r.beside(frame)
+        x, y = at[0] - across, at[1] - down
         if r.shape == "polygon":
             shape = QtGui.QPolygonF([QtCore.QPointF(*c) for c in r.corners])
             hit, size = shape.containsPoint(QtCore.QPointF(x, y), QtCore.Qt.FillRule.OddEvenFill), r.width * r.height
@@ -113,7 +117,7 @@ class RoiHands(QtCore.QObject):
         if panel.vb.shape_to_draw is None:
             panel.glw.setFocus()
             # after the mouse handler has returned: the items are replaced
-            QtCore.QTimer.singleShot(0, lambda: self.select(at_point(self.shown(), x, y)))
+            QtCore.QTimer.singleShot(0, lambda: self.select(at_point(self.shown(), x, y, frame=panel.followed)))
 
     def eventFilter(self, view, ev):
         if ev.type() not in (QtCore.QEvent.Type.KeyPress, QtCore.QEvent.Type.ShortcutOverride):
