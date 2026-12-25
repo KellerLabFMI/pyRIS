@@ -1413,8 +1413,9 @@ to use it: `quests.md`.
   81 of 100 pairs, and 73 % of what is asked is a cell. Before, marks came first that were found in the mean or by two searches: 64 of 100 pairs, and 64 %, no better than by chance. How
   bright a mark is beside what is around it says nothing (52 to 55 of 100). Not yet counted in images of the lab.
 - **The maximum projection for the eye** (`cells.for_the_eye`): a little smoother (0.115 of a cell), and in units of the mean around each pixel (1.5 by 1.2 cells), as the lab does it for
-  figures. So a dim cell is seen beside a bright one, and where the field is dark. It takes the place of the plain one on the page. The question keeps that one too, because the
-  training reads it. Noise stays noise: where few photons are counted, the mean image shows more.
+  figures. So a dim cell is easier to see, above all where the field is dark: of the cells that people outlined in the 19 recordings, 30 % are at least a tenth of the range from black
+  to white brighter than what is around them, in the plain one 23 %. If very bright cells count less for the mean around them, that does not change. It takes the place of the plain one
+  on the page. The question keeps that one too, because the training reads it. Noise stays noise: where few photons are counted, the mean image shows more.
 - **Outlines are put right only by who wants to** ("Feeling adventurous?", `gui/quests/page.py::Tools`): yes, no and cannot tell stay the whole game for everybody else, because many
   simple answers are worth more than a few perfect ones. What a person has done to an outline is saved with it (`Answer.how`, `clicks`), and the question still has the one that was
   proposed. So a training can use either, and other ways to find an outline can be tried with the same clicks.

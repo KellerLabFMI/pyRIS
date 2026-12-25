@@ -92,7 +92,7 @@ def evened(a: np.ndarray, across: tuple) -> np.ndarray:
 
 def for_the_eye(highest: np.ndarray, mean: np.ndarray, across) -> np.ndarray:
     """The brightest moment of each pixel, 0 to 1, as a person sees the cells in it best: a little smoother, and in units of how bright it is around there. So a
-    dim cell is not lost beside a bright one, or where little light arrives. across: lines and pixels of a cell."""
+    dim cell is easier to see, above all where little light arrives. across: lines and pixels of a cell."""
     a = ndimage.gaussian_filter(np.asarray(highest, np.float32), [CALM * k for k in across]) - np.percentile(mean, 0.5)
     around = ndimage.gaussian_filter(a, [wide * k for wide, k in zip(AROUND, across)])
     a = a / np.maximum(around, max(0.25 * float(np.median(around)), 1e-6))  # where hardly any light is, the noise stays dark
