@@ -665,6 +665,8 @@ def test_a_network_is_trained_further(training, tmp_path):
         assert len(found.files) == 2 * result["images_apart"]
     cells.Network(tmp_path / "new" / "network.onnx")
     assert training.train(tmp_path / "labels", NETWORK, tmp_path / "none", lambda *a: a[0] < 1, epochs=3) is None and not (tmp_path / "none").exists()
+    with pytest.raises(ValueError, match="no labels of r9.* some of r0, r1"):
+        training.train(tmp_path / "labels", NETWORK, tmp_path / "none", apart={"r9"})
 
 
 def test_a_network_learns_to_see_all_images_at_once(training, tmp_path):

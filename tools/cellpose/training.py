@@ -265,6 +265,8 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
         raise ValueError(f"{old.with_suffix('.pth').name} is missing beside {old.name}: without it the network cannot be trained further.")
     examples, agree = read(labels)
     apart = apart_of(examples) if apart is None else set(apart)
+    if unknown := apart - {e.recording for e in examples}:
+        raise ValueError(f"There are no labels of {', '.join(sorted(unknown))}. There are some of {', '.join(sorted({e.recording for e in examples}))}.")
     test = [e for e in examples if e.recording in apart and e.whole]  # otherwise nobody knows what is wrong
     if apart and not test:
         raise ValueError("None of the recordings that are kept apart has an image in which all cells are marked.")
@@ -372,10 +374,13 @@ def main() -> int:
     p.add_argument("--rate", type=float, default=1e-3, help="how fast it learns")
     p.add_argument("--turns", type=int, default=0, help="so many networks are trained, each without some of the places, to see how good they are there, and then one with all")
     p.add_argument("--at-once", action="store_true", help="the new network sees mean, activity and maximum together")
+    p.add_argument("--apart", nargs="+", metavar="SETUP/PLACE", help="places that it is not trained with, instead of those that the program chooses")
     a = p.parse_args()
+    if a.apart and a.turns:
+        p.error("--turns keeps every place apart once: leave out --apart")
     how = {"say": lambda k, n, words: print(f"{k} of {n}: {words}", flush=True), "epochs": a.epochs, "rate": a.rate, "at_once": a.at_once}
     try:
-        result = in_turn(a.labels, a.old, a.new, a.turns, **how) if a.turns else train(a.labels, a.old, a.new, **how)
+        result = in_turn(a.labels, a.old, a.new, a.turns, **how) if a.turns else train(a.labels, a.old, a.new, apart=a.apart, **how)
     except ValueError as error:
         p.error(str(error))
     (a.new / "result.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
