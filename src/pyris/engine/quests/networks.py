@@ -2,6 +2,7 @@
 
     <folder>/<game>/networks/<when>.onnx    and <when>.json with how good it is
     <folder>/<game>/training.json           what the computer that trains does (`state`)
+    <folder>/settings.json                  after how many images a training begins (`enough`)
 
 There is one network for each game, for all setups. The computer that trains (tools/quests/trainer.py) puts a network there only if it does clearly better
 than the one before, in recordings that were kept out of the training. Its .json comes last: from then on it counts. A file with the same name and
@@ -20,8 +21,8 @@ from pathlib import Path
 
 from ..savefile import write_bytes
 
-FOLDER, STATE = "networks", "training.json"
-MORE = 20  # images that were answered: so many until the first training, and until each further one. Later a quarter of all
+FOLDER, STATE, SETTINGS = "networks", "training.json", "settings.json"
+MORE = 100  # images that were answered: so many until the first training, and until each further one, if the lab has chosen no other number (`enough`)
 FEWEST = 30  # spines, cells or points to find in the images of a comparison: with fewer, one or two images decide it
 FINDS = 0.9  # of what the network before found, a new one has to find
 WEIGHTS = (".pt", ".pth")  # of spines and of cells
@@ -132,16 +133,26 @@ def say(folder, game: str, **what) -> None:
     _write(Path(folder) / game / STATE, {**what, "at": time.strftime("%Y-%m-%d %H:%M:%S")})
 
 
-def next_at(before: int) -> int:
-    """How many images have to be answered for the next training, after one with so many."""
-    return before + max(MORE, before // 4)
+def enough(folder) -> int:
+    """How many images of a game have to be answered before its first training, and before each further one. The same number for all games and all computers."""
+    images = _read(Path(folder) / SETTINGS).get("images")
+    return images if isinstance(images, int) and images > 0 else MORE
 
 
-def in_words(told: dict, answered: int) -> str:
-    """told: from state(). For the page."""
+def set_enough(folder, images: int) -> None:
+    _write(Path(folder) / SETTINGS, {"images": int(images)})
+
+
+def next_at(before: int, images: int = MORE) -> int:
+    """How many images have to be answered for the next training, after one with so many. images: from enough(). Later it is a quarter more."""
+    return before + max(images, before // 4)
+
+
+def in_words(told: dict, answered: int, images: int = MORE) -> str:
+    """told: from state(); images: from enough(). For the page."""
     if told.get("state") == "training":
         return f"A network learns from {told.get('answers', 0)} images now, {100 * told.get('done', 0):.0f} % done"
-    missing = next_at(learned_from(told)) - answered
+    missing = next_at(learned_from(told), images) - answered
     words = f"The next network learns after {missing} more image{'s' * (missing != 1)}" if missing > 0 else "There are enough images for the next network"
     return f"The last training failed: {told.get('words', '')}\n{words}" if told.get("state") == "failed" else words
 
