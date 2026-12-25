@@ -19,3 +19,4 @@ jobs:
           for i in 1 2 3 4 5; do one old t; one new t; done
           for i in 1 2; do one old p $i; one new p $i; done
           "$PY" "$T/diff.py" "$T/old2.pkl" "$T/new2.pkl"
+          "$PY" "$T/top.py" "$T/new2.pkl"
