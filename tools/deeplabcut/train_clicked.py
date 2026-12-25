@@ -32,7 +32,7 @@ from pyris.engine.behaviour.labels import SCORER, TABLE, Labels, png  # noqa: E4
 from pyris.engine.behaviour.small import in_the_small_image, small  # noqa: E402
 
 BATCH = 8  # images in one step
-STEPS = 4000  # after so many a small network does not get better any more, whatever it began with
+STEPS = 4000  # with 30 clicked images, body parts were half as far off as after 1600
 EPOCHS = 50, 1000  # at least and at most. In one epoch every image is seen twice (project)
 LARGEST = 448  # pixels of a side that the network gets at a time in the training
 GRID = 32  # pixels: the size of its largest cells, and of the steps in which it gets the images live (divisor in engine/behaviour/model.py)
