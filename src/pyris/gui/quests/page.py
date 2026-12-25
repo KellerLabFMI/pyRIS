@@ -218,6 +218,7 @@ class QuestsPage(QtWidgets.QWidget):
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
         self.board.clicked.connect(self._clicked)
         self.board.drawn.connect(self._drawn)
+        self.board.switches.changed.connect(self._show)
         self.board.dragged.connect(lambda lines, pixels, number: self._put_right(lambda play: play.shift(lines, pixels, number)))
         self.board.resized.connect(lambda steps: self._put_right(lambda play: play.resize(steps)))
         self.note = self._build_note()
@@ -348,7 +349,7 @@ class QuestsPage(QtWidgets.QWidget):
         for keys, do in (((Key.Key_Return, Key.Key_Enter), lambda: self.another_round() if self.over else self._pressed(YES)),
                          ((Key.Key_Right,), lambda: self._pressed(YES)), ((Key.Key_Left,), lambda: self._pressed(NO)),
                          ((Key.Key_Down,), lambda: self._pressed(UNSURE)), ((Key.Key_Backspace,), self.back), ((Key.Key_S,), self.skip),
-                         ((Key.Key_H,), self.hide_btn.toggle), ((Key.Key_N,), self.board.turn_middle), ((Key.Key_A,), lambda: self.game != "pose" and self.tools.open(not self.tools.is_open)),
+                         ((Key.Key_H,), self.hide_btn.toggle), ((Key.Key_N,), self.board.turn_middle), ((Key.Key_3,), self.board.turn_view), ((Key.Key_A,), lambda: self.game != "pose" and self.tools.open(not self.tools.is_open)),
                          *(((key,), lambda b=b: b.isVisible() and b.click()) for key, b in (
                              (Key.Key_D, self.tools.draw_btn), (Key.Key_Minus, self.tools.shrink_btn), (Key.Key_Plus, self.tools.enlarge_btn),
                              (Key.Key_R, self.tools.reset_btn))),
@@ -423,6 +424,7 @@ class QuestsPage(QtWidgets.QWidget):
     def end(self) -> None:
         """The program closes."""
         self.timer.stop()
+        self.board.close_3d()
         self.desk.close()
 
     # ------------------------------------------------------------------ the game
@@ -550,8 +552,10 @@ class QuestsPage(QtWidgets.QWidget):
                 sides = self.board.turn is not None
                 helps = ("Click: draws the outline from there. Drag: moves it. Wheel: shrinks and enlarges it. Then answer as always." if cells and tools else
                          "Its outline is drawn." if cells else
+                         "Click where it is in the picture of one depth, or drag the four lines there. Then answer as always." if tools and self.board.in_3d else
                          "Click where it is, from above or in one depth, or drag the four lines there. Then answer as always." if tools and sides else
                          "Click where it is, in the depth before or after as well, or drag the four lines there. Then answer as always." if tools else
+                         "It is between the four lines. Turn it to see whether it stands out. A swelling without a dendrite is not a spine." if self.board.in_3d else
                          "It is between the four lines. One that points straight up stands out from the side. A swelling without a dendrite is not a spine." if sides else
                          "It is between the four lines. A swelling of a thin process without a dendrite is not a spine.")
                 return f"Is this a {one}?", DRAWING if self.board.drawing else helps, f"Not a {one}", "Cannot tell", one.capitalize()

@@ -73,10 +73,11 @@ def _from_middle(places: np.ndarray, shape) -> np.ndarray:
     return (places[:, ::-1] - (np.array(shape[::-1]) - 1) / 2).astype(np.float32)
 
 
-def make_scene(images: np.ndarray, size_um, z_drawn: float = 1.0) -> Scene:
-    cube, size_um = cube_of(images.shape, size_um, z_drawn), drawn(size_um, z_drawn)
+def make_scene(images: np.ndarray, size_um, z_drawn: float = 1.0, cube_um: float = 0.0, limits: tuple | None = None) -> Scene:
+    """cube_um: 0 for the usual one. limits: what is black and what is the brightest; None: by the images."""
+    cube, size_um = cube_um or cube_of(images.shape, size_um, z_drawn), drawn(size_um, z_drawn)
     a = _cubes(images, size_um, cube)
-    low, high = np.percentile(a[:, ::2, ::2], (1, 99.95))
+    low, high = limits or np.percentile(a[:, ::2, ::2], (1, 99.95))
     a = np.clip((a - low) / max(high - low, 1e-6) * 255, 0, 255).astype(np.uint8)
     counts = np.bincount(a.ravel(), minlength=256)
     more = np.cumsum(counts[::-1])[::-1]  # points at least so bright
@@ -118,8 +119,9 @@ def turned(sideways: float, over: float) -> np.ndarray:
 
 
 def draw(scene: Scene, turn: np.ndarray, colors: dict, volume: bool = True, low: float = 0.0, high: float = 1.0, chosen: int = 0,
-         chosen_color=(255, 255, 255)) -> np.ndarray:
-    """uint8 [side, side, 3]. colors: "volume" and those surfaces that are shown: (r, g, b). chosen: number of a spine.
+         chosen_color=(255, 255, 255), table: np.ndarray | None = None) -> np.ndarray:
+    """uint8 [side, side, 3]. colors: "volume" and those surfaces that are shown: (r, g, b). chosen: number of a spine. table: [256, 3], the colours of
+    the volume from dark to bright, in place of colors["volume"], low and high.
     A larger z is deeper, away from the viewer."""
     side = scene.side
     out = np.zeros((side * side, 3), np.uint8)
@@ -133,7 +135,8 @@ def draw(scene: Scene, turn: np.ndarray, colors: dict, volume: bool = True, low:
         gray[places(scene.points)] = scene.values
         g = gray.reshape(side, side)
         g = np.maximum(g, ndimage.median_filter(g, 3))  # turned cubes leave single dark pixels between them
-        table = np.clip((np.arange(256) / 255 - low) / max(high - low, 1e-3), 0, 1)[:, None] * np.array(colors["volume"])
+        if table is None:
+            table = np.clip((np.arange(256) / 255 - low) / max(high - low, 1e-3), 0, 1)[:, None] * np.array(colors["volume"])
         out = table.astype(np.uint8)[g.ravel()]
     shown = [(k, scene.surfaces[k]) for k in SURFACES if k in colors and k in scene.surfaces and len(scene.surfaces[k][0])]
     if shown:
