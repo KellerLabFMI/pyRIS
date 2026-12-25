@@ -1407,7 +1407,7 @@ Shreyas, 2026-12-24: the EEG recorded so far with Open Ephys and HACER-MAN has t
 - **Sync pulse** (`sync.py`): high and low for a random time between 0.5 and 1 s, as measured in a recording made with HACER-MAN. It comes from the program,
   so its lengths go in steps of 5 ms. That does not matter, because both recorders see the same line.
 - **Impedances:** listening stops, because the headstage needs other filters for them.
-- Not run with real boards: `rigs/rig2-eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
+- Not run with real boards: `rigs/rig2-wf-1c/eeg/TODO.md`, `rigs/xdaq-lfp/TODO.md`.
 
 ### Stimulation through electrodes
 

@@ -56,9 +56,8 @@ Each imaging setup is followed by its auxiliary computer (`-aux`) and by what el
 | rig1-wf-optostim-photometry | fibre photometry with a detector, beside rig1-wf-optostim | [list](rigs/rig1-wf-optostim-photometry/TODO.md) |
 | rig1-wf-1c-4x | four widefield setups on one PC | [list](rigs/rig1-wf-1c-4x/TODO.md) |
 | rig1-wf-1c-4x-aux | auxiliary computer beside rig1-wf-1c-4x: four VR controllers and the displays, one for each setup | [VR controllers](rigs/rig1-wf-1c-4x-aux/TODO.md), [displays](rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
-| rig2-wf-1c | widefield, one camera | [list](rigs/rig2-wf-1c/TODO.md) |
+| rig2-wf-1c | widefield, one camera, with EEG | [imaging](rigs/rig2-wf-1c/TODO.md), [EEG](rigs/rig2-wf-1c/eeg/TODO.md) |
 | rig2-wf-1c-aux | auxiliary computer beside rig2-wf-1c: VR controller | [list](rigs/rig2-wf-1c-aux/TODO.md) |
-| rig2-eeg | EEG beside rig2-wf-1c | [list](rigs/rig2-eeg/TODO.md) |
 | rig2-2p | two-photon | [list](rigs/rig2-2p/TODO.md) |
 | rig2-2p-aux | auxiliary computer beside rig2-2p: VR controller | [list](rigs/rig2-2p-aux/TODO.md) |
 | rig4-2p | two-photon | [list](rigs/rig4-2p/TODO.md) |

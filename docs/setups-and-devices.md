@@ -18,8 +18,8 @@
 | rig1-wf-1c-4x-aux | for each of the setups A to D a rotary encoder at the ball and analog outputs of its own two boards | VR controller, four times | simulated only, sensors and lines to be checked | [list](../rigs/rig1-wf-1c-4x-aux/TODO.md) |
 | rig1-wf-1c-4x-aux, part vr | for each of the setups A to D two flat LCD displays that meet in a V in front of the mouse | virtual reality, four times | simulated only, displays to be measured | [list](../rigs/rig1-wf-1c-4x-aux/vr/TODO.md) |
 | rig2-wf-1c | widefield, one pco.edge 4.2 CL, 470 and 405 nm | widefield | simulated only, planned wiring entered | [list](../rigs/rig2-wf-1c/TODO.md) |
+| rig2-wf-1c, part eeg | EEG on the computer of rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-wf-1c/eeg/TODO.md) |
 | rig2-wf-1c-aux | rotary encoder at the ball and analog outputs beside rig2-wf-1c, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-wf-1c-aux/TODO.md) |
-| rig2-eeg | EEG beside rig2-wf-1c, Open Ephys acquisition board, sync pulse from an NI board | ePhys | simulated only, start trigger to be checked | [list](../rigs/rig2-eeg/TODO.md) |
 | rig2-2p | two-photon, resonant scanner, two PMTs, PXIe-7965R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig2-2p/TODO.md) |
 | rig2-2p-aux | optical mouse at the ball and analog outputs beside rig2-2p, on its auxiliary computer | VR controller | simulated only, sensor and lines to be checked | [list](../rigs/rig2-2p-aux/TODO.md) |
 | rig4-2p | two-photon, resonant scanner, two PMTs, PXIe-7975R, MCM5000 stage | two-photon | simulated only, hardware to be checked | [list](../rigs/rig4-2p/TODO.md) |

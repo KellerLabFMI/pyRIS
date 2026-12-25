@@ -5,8 +5,9 @@ is done.
 
 **To find out**
 
-- [x] The auxiliary recorder runs on the same computer as rig2-eeg: the files of both in a recording of 8 December 2026 name the same one
-- [ ] **Is the camera of rig2-wf-1c on this computer too, or on another one?** How to check: first point of [rig2-eeg](../rig2-eeg/TODO.md)
+- [ ] **Which computer has the auxiliary recorder?** The EEG is on the computer of rig2-wf-1c (told on 25 December 2026), and in a recording of 8 December
+      2026 the EEG and the auxiliary recorder name the same computer. So the recorder is probably there too. If so, write `imaging` instead of `aux` for
+      `vr` in `../rig2-wf-1c/rig.yaml`. See the first point of [the EEG](../rig2-wf-1c/eeg/TODO.md)
 - [ ] Windows name of the PC: `rig.computers` in the lab's private settings
 - [x] Sensor at the ball: a rotary encoder (told on 24 December 2026), although the settings file also has the bytes of an optical mouse
 - [ ] The encoder: is its analog input free? The board samples its analog inputs for only one program at a time, so it must not be the board of

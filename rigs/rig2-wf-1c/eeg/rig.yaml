@@ -1,11 +1,11 @@
-# Setup rig2-eeg: EEG in the mouse under the widefield microscope of rig 2 (rig2-wf-1c), with the acquisition board of Open Ephys. In place of
-# Open Ephys and the LabVIEW program HACER-MAN on the auxiliary computer; the files are the same. Work through TODO.md beside this file; it
+# Part of rig2-wf-1c: EEG in the mouse under the microscope, with the acquisition board of Open Ephys, on the same computer. In place of
+# Open Ephys and the LabVIEW program HACER-MAN; the files are the same. Work through TODO.md beside this file; it
 # runs with simulated devices until then.
 # Every setting with its explanation: src/pyris/engine/ephys/settings.py; what is not said here has its value there.
 rig:
-  title: EEG of rig 2
+  title: EEG of rig2-wf-1c
   engine: electrodes
-  computers: []  # Windows name of the PC: in the lab's private settings
+  computers: []  # those of rig2-wf-1c
   ready: false  # true once everything is checked; until then only simulated devices
 
 hardware:
@@ -27,6 +27,6 @@ electrodes:  # what Open Ephys is set to: with these the headstage gets the same
 trigger:
   channel: ""  # not at the board: lines.start_in
 
-lines:  # NI boards of the auxiliary computer, as in the LabVIEW settings (GK_RIG02_WFX.ini)
+lines:  # as in the LabVIEW settings (GK_RIG02_WFX.ini). Whether this board is on the computer of rig2-wf-1c: TODO.md
   sync: Dev2/port0/line0  # to ADC1 of the board, and to the channel EEGsync of the auxiliary recorder
   start_in: Dev2/port0/line1  # eeg.trigger_line there. Not certain: TODO.md

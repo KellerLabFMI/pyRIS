@@ -18,13 +18,13 @@ KINDS = {"widefield": DEFAULTS, "twophoton": TWOPHOTON, "auxrec": AUXREC}
 
 def test_the_ephys_setups_and_where_their_boards_are():
     known = host.setups()
-    assert {"rig2-eeg", "rig4-ephys", "xdaq-lfp"} <= set(known)
-    assert host.places({"ephys": {"rig2-eeg": "aux", "xdaq-lfp": None}}) == {"rig2-eeg": "aux"} and host.places({}) == {}
+    assert {"rig2-wf-1c eeg", "rig4-ephys", "xdaq-lfp"} <= set(known)
+    assert host.places({"ephys": {"rig2-wf-1c eeg": "aux", "xdaq-lfp": None}}) == {"rig2-wf-1c eeg": "aux"} and host.places({}) == {}
     with pytest.raises(ValueError, match="somewhere"):
-        host.places({"ephys": {"rig2-eeg": "somewhere"}})
-    assert not host.why_not(known["rig2-eeg"], simulate=True)
-    assert host.why_not(known["rig2-eeg"], simulate=False)  # its devices are not there: never simulated ones instead
-    assert host.source_of(load_config(known["rig2-eeg"].path)) == "eeg" and host.source_of(load_config(known["rig4-ephys"].path)) == "patch"
+        host.places({"ephys": {"rig2-wf-1c eeg": "somewhere"}})
+    assert not host.why_not(known["rig2-wf-1c eeg"], simulate=True)
+    assert host.why_not(known["rig2-wf-1c eeg"], simulate=False)  # its devices are not there: never simulated ones instead
+    assert host.source_of(load_config(known["rig2-wf-1c eeg"].path)) == "eeg" and host.source_of(load_config(known["rig4-ephys"].path)) == "patch"
 
 
 def test_the_setups_name_only_ephys_setups_that_exist():
@@ -95,9 +95,9 @@ def says(dot) -> str:
 
 
 def test_one_recording_of_images_and_electrodes(start, tmp_path):
-    w = start(ephys={"rig2-eeg": "imaging", "rig4-ephys": "aux"}, save_folders={"eeg": str(tmp_path / "eeg")})
+    w = start(ephys={"rig2-wf-1c eeg": "imaging", "rig4-ephys": "aux"}, save_folders={"eeg": str(tmp_path / "eeg")})
     guest, = w.guests
-    assert w.ephys.names == ["rig2-eeg"] and guest.window() is w
+    assert w.ephys.names == ["rig2-wf-1c eeg"] and guest.window() is w
     w.until(lambda: says(guest.host_state) == "EEG: listening, not saving")
     w.duration.setValue(1.5)
     w._record(asked=True)
@@ -119,7 +119,7 @@ def test_one_recording_of_images_and_electrodes(start, tmp_path):
 
 
 def test_a_recording_that_the_board_misses_is_told(start):
-    w = start(ephys={"rig2-eeg": "imaging"})
+    w = start(ephys={"rig2-wf-1c eeg": "imaging"})
     guest, = w.guests
     guest.ALONE_S = 0.3
     guest._stop()
@@ -188,7 +188,7 @@ def test_an_empty_save_folder_is_that_of_the_program(start, tmp_path):
 
 
 def test_the_space_for_the_ephys_is_looked_for_as_well(start):
-    w = start(ephys={"rig2-eeg": "imaging"})
+    w = start(ephys={"rig2-wf-1c eeg": "imaging"})
     guest, = w.guests
     needed = guest.engine.needs(10)
     assert sum(n for _, n in needed) == 30000 * 10 * (40 * 2 + 8)
@@ -199,7 +199,7 @@ def test_the_space_for_the_ephys_is_looked_for_as_well(start):
 
 def test_another_save_folder_counts_from_the_next_recording_on(start, tmp_path):
     """The board is read all the time, so the folder cannot wait for the next Listen."""
-    w = start(ephys={"rig2-eeg": "imaging"})
+    w = start(ephys={"rig2-wf-1c eeg": "imaging"})
     guest, = w.guests
     page(w, "ePhys")
     assert guest.folder_edit.isVisible() and guest.folder_free.isVisible()  # whatever is set above
