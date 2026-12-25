@@ -107,10 +107,10 @@ def test_a_network_learns_from_real_images_alone(places, tmp_path, monkeypatch):
     np.save(simulated / "spines.npy", np.array([(6.0, 8.0, 8.0, 0, 0, 0, 0, 0, k, 1) for k in range(10)]))
     judged = [w for f in places for w in ("--judged", *f)]
     out = tmp_path / "out" / "new.onnx"
-    monkeypatch.setattr(sys, "argv", ["train.py", *map(str, (tmp_path / "start.pt", simulated, out, *judged, "--only-judged", "--minutes", 0.3, "--rate", 0.01))])
+    monkeypatch.setattr(sys, "argv", ["train.py", *map(str, (tmp_path / "start.pt", simulated, out, *judged, "--only-judged", "--steps", 100, "--rate", 0.02))])
     train.main()
     about = json.loads(out.with_suffix(".json").read_text())
-    assert about["judged_places"] == 58 and about["difference of the .onnx"] < 1e-3 and about["steps"] > 5
+    assert about["judged_places"] == 58 and about["difference of the .onnx"] < 1e-3 and about["steps"] == 100
     kept = torch.load(out.with_suffix(".pt"), weights_only=True)
     net.load_state_dict(kept["weights"])
     x, far, yes = train.Judged(places).some(np.random.default_rng(9), 40, 1)

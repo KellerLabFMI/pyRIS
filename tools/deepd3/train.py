@@ -177,6 +177,7 @@ def main():
     p.add_argument("--try", type=Path, dest="tried", help="folder of implant.py with recordings that are kept for the test")
     p.add_argument("--depths", type=int, default=3, choices=(1, 3, 5))
     p.add_argument("--minutes", type=float, default=120)
+    p.add_argument("--steps", type=int, default=0, help="so many batches, however long they take, in place of --minutes")
     p.add_argument("--z", type=float, default=2.0, help="µm from one depth to the next in the simulated images")
     p.add_argument("--rate", type=float, default=5e-4)
     p.add_argument("--judged", type=Path, nargs=2, action="append", metavar=("folder", "answers"), help="of candidates.py, or of again.py --judged")
@@ -242,7 +243,7 @@ def main():
         for part in net.modules():
             if isinstance(part, nn.BatchNorm2d):
                 part.eval()
-    while (done := (time.time() - start) / 60 / a.minutes) < 1:
+    while (done := k / a.steps if a.steps else (time.time() - start) / 60 / a.minutes) < 1:
         for g in adam.param_groups:
             g["lr"] = a.rate * min(1, (k + 1) / 200) * (0.5 + 0.5 * np.cos(np.pi * done)) + 1e-6
         x, y = [], []
@@ -281,7 +282,7 @@ def main():
     if judged:
         about["judged_places"] = len(judged.yes)
     off = save(net, a.out, about)
-    a.out.with_suffix(".json").write_text(json.dumps({**says, **about, "steps": k, "minutes": a.minutes, "difference of the .onnx": off}, indent=1))
+    a.out.with_suffix(".json").write_text(json.dumps({**says, **about, "steps": k, "minutes": round((time.time() - start) / 60, 1), "difference of the .onnx": off}, indent=1))
     print(f"{a.out}: at most {off:.1e} from the probabilities of torch")
 
 
