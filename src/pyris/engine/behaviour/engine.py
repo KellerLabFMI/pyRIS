@@ -37,7 +37,7 @@ from ... import drivers
 from .. import journal, savefile, stackid
 from ..auxrec.follower import Follower
 from ..config import check_save_folder, resolve_path, save_session
-from ..files import check_folders
+from ..files import check_folders, file_minutes
 from ..journal import commands
 from ..shutdown import Checklist, NotUsed, end_process
 from ..startup import StartsUp
@@ -48,7 +48,7 @@ from .eyefile import PointsWriter, PulseWriter, ends, join_points
 from .frames import Frame, Frames
 from .labels import Labels, Points, part_name
 from .room import Room
-from .settings import EXAMPLE, SMALLEST, check, pulse_inputs
+from .settings import EXAMPLE, SMALLER, SMALLEST, check, format_of, pulse_inputs
 from .stimulation import Pulses
 from .tracking import tracking_worker
 from .training import Training, set_name
@@ -528,12 +528,12 @@ class BehaviourEngine(StartsUp):
             self._commands.put(("stop",))
 
     def record_by_hand(self, on: bool) -> None:
-        """A recording without the start signal, for example for the training of a network. It gets no stack ID. If the signal rises
-        meanwhile, this one ends and that of the signal begins."""
+        """A recording without the start signal, for example for the training of a network. It gets no stack ID. A long one goes on in a new
+        file, without a gap (cfg["storage"]). If the signal rises meanwhile, this one ends and that of the signal begins."""
         if on and not self.listening:
             self.listen()
         if self.camera:
-            self._commands.put(("by_hand", bool(on)))
+            self._commands.put(("by_hand", bool(on), 60 * file_minutes(self.cfg)))
 
     def make_safe(self) -> None:
         """This program sets no outputs."""
@@ -684,6 +684,14 @@ class BehaviourEngine(StartsUp):
         if other:  # another view, with images and a network of its own
             self.set_training()
             self._follow_clicked(self.cfg["tracking"]["clicked"])
+
+    @property
+    def file_bytes_per_s(self) -> float:
+        """How fast the file with the images grows, about, with the present settings. 0: not known."""
+        save = self.cfg["save"]
+        _, _, width, height = save["region"] or (0, 0, self.camera.get("width", 0), self.camera.get("height", 0))
+        rate = self.now["fps"] if save["images"] == "all" else 1 / float(save["some_every_s"])
+        return width * height * rate / SMALLER.get(format_of(save), math.inf)
 
     def set_exposure(self, ms: float) -> None:
         """What the camera has taken is in cfg["exposure_ms"] a moment later."""

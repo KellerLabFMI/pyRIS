@@ -8,6 +8,8 @@ BEHAVIOUR: dict = {
     "save_folder": "data",
     "file_prefix": "S1-T",
     "min_free_disk_gb": 5,  # less is an error message; the recording is made all the same
+    # A longer recording by hand goes on in a new file. The files of the start signal are as long as those of the Main computer
+    "storage": {"limit_file": True, "max_file_min": 5.0},
     # Written by the Main computer (the one that starts the recordings) before the start signal rises: see engine/stackid.py,
     # write_current. Usually on the NAS. Its path does not belong into the repository.
     "current_stack_id_file": "",
@@ -78,9 +80,15 @@ BEHAVIOUR: dict = {
 
 FORMATS = {"avi 1": "Motion JPEG (.avi), finest, about 4 times smaller", "avi 2": "Motion JPEG (.avi), about 10 times smaller",
            "avi 5": "Motion JPEG (.avi), coarse, about 20 times smaller", "eye": "Uncompressed (.eye), as from LabVIEW"}  # format and quality
+SMALLER = {"avi 1": 4, "avi 2": 10, "avi 5": 20, "eye": 1}  # so many times, about
 METHODS = {"network": "Network from DeepLabCut", "pupil": "Pupil and whisker pad, without a network"}
 LOOKS = {"bright": "Bright (two-photon laser)", "dark": "Dark (infrared lamp)"}  # of a pupil
 SMALLEST = 32  # pixels of a region, after binning
+
+
+def format_of(save: dict) -> str:
+    """Format and quality in cfg["save"], as the keys of FORMATS."""
+    return f"avi {save['quality']}" if save["format"] == "avi" else save["format"]
 
 
 def pulse_inputs(cfg: dict, simulated: bool = False) -> list[dict]:

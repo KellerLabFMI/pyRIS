@@ -17,7 +17,7 @@ from labstyle import SIZE, icon, plot_pen, set_kind
 from ...drivers import choices
 from ...engine.auxrec.settings import START_IN
 from ...engine.behaviour.engine import FREE
-from ...engine.behaviour.settings import FORMATS, LOOKS, METHODS
+from ...engine.behaviour.settings import FORMATS, LOOKS, METHODS, format_of
 from ...engine.behaviour.small import part_of
 from ...engine.behaviour.trackers import PUPIL, SHAPE
 from ...engine.files import SPACE, FolderWatch
@@ -27,7 +27,7 @@ from ..detach import seen
 from ..image_panel import ImagePanel
 from ..log_panel import LogPanel
 from ..recording_list import RecordingsPanel
-from ..settings_page import RESTART, SettingsPage, _Field as F
+from ..settings_page import LIVE, RESTART, SettingsPage, _Field as F, file_limit
 from ..stim_trace import StimStrip, StimSwitch
 from .marks import mark_icon, mark_of, words_of
 from .points import PointsWindow, TrainingState
@@ -36,6 +36,7 @@ PAGES = ("Behaviour camera", "Log", "Settings")
 PAGE_ICONS = ("mouse", "log", "gear")
 CHANNEL = "behaviour camera"  # in display.channel_colors
 STIMULATION = "Stimulation"  # section of the settings
+WITH_SIGNAL = "With the start signal, the files are as long as those of the Main computer."
 REGIONS = {"save": ("Saved part", "Whole image"), "look": ("Tracked part", "Whole image"), "pad": ("Whisker pad", "Not followed")}  # words, and without a region
 
 
@@ -46,6 +47,9 @@ def sections(cfg: dict) -> list[tuple]:
               tip=f"The computer that starts the recordings writes it before {START_IN} rises. Usually on the NAS."),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
+        ("Storage", ("storage",), LIVE,
+         file_limit(f"No limit: a recording by hand is one file, however long it is. {WITH_SIGNAL}",
+                    f"A longer recording by hand goes on in a new file, without a gap. {WITH_SIGNAL}")),
         ("Camera", ("hardware", "camera"), RESTART, [
             F(("hardware", "behaviour_camera"), "Camera", "choice", choices("behaviour_camera")),
             F(("camera", "name"), "Name in NI MAX"),
@@ -293,8 +297,8 @@ class BehaviourWindow(BaseWindow):
                             "The live tracking always gets the images as they come from the camera.")
         for key, words in FORMATS.items():
             self.format.addItem(words, key)
-        if self._format() not in FORMATS:  # another quality, from the rig.yaml
-            self.format.addItem(f"Motion JPEG (.avi), quality {save['quality']}", self._format())
+        if format_of(save) not in FORMATS:  # another quality, from the rig.yaml
+            self.format.addItem(f"Motion JPEG (.avi), quality {save['quality']}", format_of(save))
         self.format.activated.connect(self._format_chosen)
         g.body.addWidget(theme.form_field("File format", self.format))
         g.body.addLayout(theme.side_by_side(theme.form_field("Saved are", self.what), self.every_field, theme.form_field("Exposure time", self.exposure)))
@@ -545,11 +549,6 @@ class BehaviourWindow(BaseWindow):
             self._problem(error)
         return False
 
-    def _format(self) -> str:
-        """As the keys of FORMATS."""
-        save = self.cfg["save"]
-        return f"avi {save['quality']}" if save["format"] == "avi" else save["format"]
-
     def _format_chosen(self, _i):
         name, *quality = self.format.currentData().split()
         self._saving(format=name, **({"quality": int(quality[0])} if quality else {}))
@@ -565,7 +564,7 @@ class BehaviourWindow(BaseWindow):
 
     def _show_saving(self):
         few = self.cfg["save"]["images"] == "some"
-        self.format.setCurrentIndex(self.format.findData(self._format()))
+        self.format.setCurrentIndex(self.format.findData(format_of(self.cfg["save"])))
         self.what.setCurrentIndex(self.what.findData(self.cfg["save"]["images"]))
         self.every_field.setVisible(few)
         self.few_note.setVisible(few)

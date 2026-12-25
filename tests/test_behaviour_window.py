@@ -1,6 +1,7 @@
 """The window of the behaviour camera, with simulated devices."""
 
 import copy
+import re
 import time
 
 import numpy as np
@@ -99,6 +100,20 @@ def test_by_hand(make):
     w.hand_btn.click()
     w.until(lambda: w.table.rowCount() == 1)
     assert w.table.text(0, "name").startswith("behaviour_") and w.hand_btn.text() == "Record by hand"
+
+
+def test_settings_say_what_happens_to_a_long_recording(make):
+    w = make(first_s=60)
+    w.until(lambda: w.engine.now["fps"] > 25)
+    w.settings.show_field(("storage", "limit_file"))
+    box, minutes = w.settings.fields["Storage"]
+    words = box.status.text()
+    assert words.startswith("The limit is 5 min. A longer recording by hand goes on in a new file, without a gap. With the start signal") and "stack ID" not in words
+    assert re.search(r"a file of 5 min has 0\.3\d? GB\.$", words)  # 744 x 480 pixels at 30/s, a tenth of it as .avi
+    box.widget.setChecked(False)
+    assert box.status.text().startswith("No limit: a recording by hand is one file") and not minutes.widget.isEnabled()
+    w.settings.apply()
+    assert w.cfg["storage"] == {"limit_file": False, "max_file_min": 5.0} and "Applied" in w.settings.msg.text()
 
 
 def test_stop_asks_first(make, monkeypatch):

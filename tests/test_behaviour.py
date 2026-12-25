@@ -332,11 +332,11 @@ class Signal:
         return any(a <= plan.shown < b for a, b in plan.high)
 
 
-def record(tmp_path, high, by_hand=(), save=None, stop_at=None, give_every_s=0.0, **camera):
+def record(tmp_path, high, by_hand=(), save=None, stop_at=None, give_every_s=0.0, longest_s=0.0, **camera):
     told, given = queue.Queue(), []
     plan = Plan(high)
     r = Recorder(Camera(plan, **camera), Signal(plan), told.put, lambda *a: given.append(a[1:]))
-    r.SILENT_S, r.give_every_s = 0.1, give_every_s
+    r.SILENT_S, r.give_every_s, r.longest_s = 0.1, give_every_s, longest_s
     r.listen(tmp_path, {**SAVE, **(save or {})})
     for a, b in by_hand:
         until(lambda: plan.at >= a)
@@ -375,6 +375,18 @@ def test_a_recording_by_hand_ends_when_the_signal_rises(tmp_path):
     assert [b["by_hand"] for b in began] == [True, False]
     a, b = (list(read_eye(tmp_path / f"{x['base']}.eye")[1][:, 0, 0]) for x in began)
     assert a[-1] == 29 and b == list(range(30, 40)) and not ended[1]["problems"]
+
+
+def test_a_long_recording_by_hand_goes_on_in_a_new_file(tmp_path):
+    """No image is lost or twice there. A recording of the signal is not divided here, but by the Main computer."""
+    began, ended, given, _ = record(tmp_path, [(40.5, 59.5)], by_hand=[(5, 60)], longest_s=0.04)
+    *hand, of_signal = began
+    assert len(hand) > 1 and all(b["by_hand"] for b in hand) and not of_signal["by_hand"] and not any(e["problems"] for e in ended)
+    files = [read_eye(tmp_path / f"{b['base']}.eye") for b in began]
+    assert all((np.diff(images[:, 0, 0]) == 1).all() for _, images in files)
+    assert [images[0, 0, 0] for _, images in files[1:]] == [images[-1, 0, 0] + 1 for _, images in files[:-1]] and files[-1][1][0, 0, 0] == 40
+    assert all((meta[:, 0] >= 0).all() for meta, _ in files) and all(e["fall"] - b["rise"] >= 0.04 for b, e in zip(hand[:-1], ended))
+    assert [e["fall"] for e in ended[:-2]] == [b["rise"] for b in hand[1:]] and {file for _, _, file, _, _ in given} == set(range(len(began) + 1))
 
 
 def test_only_some_images_and_a_region_are_saved_if_that_is_chosen(tmp_path):
@@ -634,6 +646,26 @@ def test_by_hand_without_a_signal_and_stopped_in_the_middle(make, tmp_path):
     r = e.recordings[0]
     assert r["base"].startswith("behaviour_") and r["stack_id"] is None and [p for p in r["problems"] if "stopped" not in p] == []
     assert json.loads((tmp_path / "data" / f"{r['base']}_eye.json").read_text())["started_by"] == "hand"
+
+
+def test_a_recording_by_hand_keeps_to_the_limit_in_the_settings(make, tmp_path):
+    e = make(first_s=60)
+    e.cfg["storage"]["max_file_min"] = 1 / 60
+    e.record_by_hand(True)
+    until(lambda: len(e.recordings) == 2)
+    e.record_by_hand(False)
+    until(lambda: len(e.recordings) == 3 and e.state == "live")
+    assert not any(r["problems"] for r in e.recordings) and all(1 <= r["seconds"] < 2 for r in e.recordings[:2])
+    clock = []
+    for r in e.recordings:
+        meta, rows = read_eye(tmp_path / "data" / f"{r['base']}.eye")[0], lines(tmp_path / "data" / f"{r['base']}_eye_points.csv")
+        assert len(meta) == r["images"] and rows and all(float(p["clock_ms"]) == pytest.approx(meta[int(p["saved"]), 1], abs=0.001) for p in rows)
+        clock += list(meta[:, 1])
+    assert (np.diff(clock) > 0).all() and e.file_bytes_per_s == pytest.approx(744 * 480 * 30, rel=0.3)
+    e.cfg["storage"]["limit_file"] = False
+    e.record_by_hand(True)
+    until(lambda: (e.current() or {"seconds": 0})["seconds"] > 1.5)
+    assert len(e.recordings) == 3
 
 
 def test_an_older_file_is_never_written_over(make, tmp_path):

@@ -70,6 +70,7 @@ class Recorder:
         in its file, from 0, else -1. pulse_in(): the open device.PulseIn; None: no pulses are followed."""
         self.camera, self.trigger, self.send, self.give, self.pulse_in = camera, trigger, send, give, pulse_in
         self.by_hand = False  # a recording without the signal
+        self.longest_s = 0.0  # it goes on in a new file after this time. 0: never
         self.give_every_s = 0.0  # at least so long between two images that are given away. inf: none
         self.fps, self.lost, self.high = 0.0, 0, False
         self._threads: list[threading.Thread] = []
@@ -264,6 +265,10 @@ class Recorder:
                 self._end(t)
             if level:
                 self._begin(t, level, seen)
+        f = self._file
+        if f is not None and f.level == HAND and 0 < self.longest_s <= until - f.rise < float("inf"):
+            self._end(until)
+            self._begin(until, HAND, True)
 
     def _begin(self, t, level, seen):
         self._numbers += 1
@@ -342,7 +347,8 @@ class Recorder:
 
 def camera_worker(cfg: dict, commands, messages, new_image) -> None:
     """commands: ("open",), ("listen", folder, cfg["save"], (most pixels, name) of the shared memory), ("save", cfg["save"]), ("stop",),
-              ("by_hand", on), ("exposure", ms), ("give", at least so many seconds between two images), ("quit",)
+              ("by_hand", on, seconds of the longest file, 0: no limit), ("exposure", ms), ("give", at least so many seconds between two images),
+              ("quit",)
     messages: those of Recorder, ("opened", {...}), ("not_opened", [why]), ("exposure", ms), ("closed", problem)"""
     _high_priority()
     camera = trigger = pulses = recorder = frames = None
@@ -414,7 +420,9 @@ def camera_worker(cfg: dict, commands, messages, new_image) -> None:
             elif command == "save":
                 recorder.use(values[0])
             elif command == "by_hand":
-                recorder.by_hand = bool(values[0])
+                if values[0]:
+                    recorder.longest_s = values[1]
+                recorder.by_hand = values[0]
             elif command == "exposure":
                 send(("exposure", camera.set_exposure(values[0])))
             elif command == "give":
