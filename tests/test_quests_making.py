@@ -87,7 +87,7 @@ def test_without_a_network_bright_places_and_active_cells_are_shown(recorded):
     q = next(making.spines(source(recorded, "spines"), (), set(), nothing))
     assert not len(q.places) and q.made == "without a network" and Play(q).stage == "missing"
     (q,) = making.cells(source(recorded, "cells"), (), set(), nothing)
-    assert q.kinds == ("max", "mean", "activity", "even_0.5", "even_1.5") and len(q.places) >= 5 and q.made == "without a network" and Play(q).stage == "mark"
+    assert q.kinds == ("max", "mean", "activity", "sum") and len(q.places) >= 5 and q.made == "without a network" and Play(q).stage == "mark"
 
 
 def test_cells_are_asked_about_with_their_brightness_over_time(recorded, monkeypatch):
@@ -95,7 +95,7 @@ def test_cells_are_asked_about_with_their_brightness_over_time(recorded, monkeyp
     monkeypatch.setattr(making, "CLEAREST", 99)
     path, truth = Path(source(recorded, "cells").path), drawn()[14:]  # the file does not say in how many lines the mirror goes back
     (q,) = making.cells(source(recorded, "cells"), (str(CELLS),), set(), nothing)
-    assert q.image.shape == (5, *truth.shape) and q.image.dtype == np.int16 and np.allclose(q.um, (0.8, 0.5)) and q.traces.shape[0] == len(q.places) > 5
+    assert q.image.shape == (4, *truth.shape) and q.image.dtype == np.int16 and np.allclose(q.um, (0.8, 0.5)) and q.traces.shape[0] == len(q.places) > 5
     assert q.trace_hz == pytest.approx(40) and q.name.startswith(path.stem) and q.made == CELLS.name
     whole = [k for k in np.unique(truth) if k and (truth == k).sum() > 0.8 * (drawn() == k).sum()]
     right, wrong = score(np.where(q.marks <= len(q.places), q.marks, 0).astype(int), truth)  # what is cut by the edge is not asked about

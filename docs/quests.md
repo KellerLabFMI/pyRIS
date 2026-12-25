@@ -26,7 +26,7 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | Arrow down | cannot tell. It is no mistake: such a mark is left out of the training |
 | Backspace | takes the last answer back |
 | H | hides the marks |
-| N | *Ring any cells?*: the next local normalisation: none, 0.5 cell, 1.5 cells |
+| N | *Ring any cells?*: the picture in the middle: mean, maximum and activity together, or only the maximum |
 | S | skips this image, without an answer |
 
 After the last mark it asks whether one is missing. Click it. In *Spine by me* the mouse wheel turns through the depths.
@@ -34,11 +34,11 @@ After the last mark it asks whether one is missing. Click it. In *Spine by me* t
 In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clearest, and some of the others. The rest has a dashed outline at the end: click those that are cells.
 
 - **Contrast:** every picture is as bright as what is asked about needs it. *Auto* and the two limits are those of all images in pyRIS.
-- **The pictures:** a spine in its own depth, with the one before and the one after beside it; a cell in the mean image, the maximum projection and the image of the
-  activity, with its ΔF/F over time. A small picture shows what is around.
-- **Local normalisation** (*Ring any cells?*, below the maximum projection, or N): each pixel divided by how bright it is around there, so that dim cells are easier to see, above
-  all where the field is dark. With *1.5 cells* the whole field gets evenly bright. *0.5 cell* shows edges more clearly, but puts dark rings around bright cells. *None* is the
-  maximum projection as it is.
+- **The pictures:** a spine in its own depth, with the one before and the one after beside it; a cell in the mean image, in the image of the activity, and between them in a
+  picture of mean, maximum projection and activity together, with its ΔF/F over time. A small picture shows what is around.
+- **Mean, maximum and activity together** (*Ring any cells?*, in the middle): each of the three is made even first, which means: how far a pixel is above what is around it, in units of how
+  much the brightness varies there. So a dim cell is seen beside a bright one, and a silent one beside an active one. The search for cells in the Data viewer uses the same picture.
+  *Only maximum* below it, or N, shows the maximum projection of the time series as it is.
 - **The gear** opens the rest: your name, whose images you see, how many images of each setup are answered, and when the next network comes.
 
 Your name stands in the names of your answers. You see each image once, first those that nobody has answered; every eighth is one that somebody else has answered, to see

@@ -5,7 +5,7 @@ them, in the same three columns: a small one that shows what is around, the ques
 close-ups of it, always in the middle:
 
   spines      the depth before, that of the mark, the one after
-  cells       mean, maximum projection of the time series, activity. In the line below the maximum one chooses how it is normalised (`Normalised`)
+  cells       mean; these three pictures in one, or the maximum projection of the time series, as one chooses in the line below it (`Middle`); activity
   body parts  only two, as wide as the three: the image of the camera, and a close-up
 
 Is one missing? Then the three show the whole image with all marks. How bright they are drawn at first: engine/quests/look.py.
@@ -24,7 +24,6 @@ from labstyle import SIZE, set_kind
 from ...engine.quests import look
 from ...engine.quests import play as p
 from ...engine.quests.files import NO, UNSURE, YES
-from ...engine.twophoton.cells import FOR_THE_EYE
 from .. import theme
 from ..behaviour.marks import mark_of, words_of
 from ..image_panel import ImagePanel, _DrawBox
@@ -111,30 +110,27 @@ class _Scale(QtWidgets.QWidget):
         painter.drawText(self.rect(), QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter, self.words)
 
 
-class Normalised(QtWidgets.QWidget):
-    """cells: which maximum projection is shown. In the line below it, so that the pictures lose no room and one sees at once what it does."""
+class Middle(QtWidgets.QWidget):
+    """cells: what the picture in the middle shows. In the line below it, so that the pictures lose no room and one sees at once what it does."""
 
     changed = QtCore.Signal()
-    WORDS = ("Maximum projection, local normalisation:", "Maximum, local normalisation:", "Maximum:")
+    WORDS = ("Mean, maximum and activity:", "All three:")
 
     def __init__(self):
         super().__init__()
         row = QtWidgets.QHBoxLayout(self)
         row.setContentsMargins(SIZE["gap"], 0, 0, 0)
         row.setSpacing(SIZE["padding"])
-        self.choices = {"max": QtWidgets.QRadioButton("None")}
-        self.choices["max"].setToolTip("The brightest moment of each pixel, as it is (N: the next choice)")
-        for kind, wide in FOR_THE_EYE.items():
-            b = self.choices[kind] = QtWidgets.QRadioButton(f"{wide:g} cell{'s' * (wide > 1)}")
-            b.setToolTip(f"Each pixel in units of how bright it is around there, a Gaussian with a sigma of {b.text()}:\n"
-                         "dim cells are seen beside bright ones (N: the next choice)")
-        for b in self.choices.values():
-            b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
-            row.addWidget(b)
-        self.kind = list(self.choices)[-1]
-        self.choices[self.kind].setChecked(True)
+        self.choices = {"sum": QtWidgets.QRadioButton("Together"), "max": QtWidgets.QRadioButton("Only maximum")}
+        self.choices["sum"].setToolTip("The mean, the maximum projection and the activity in one picture. Each is made even: how far a pixel is above\n"
+                                       "what is around it. So dim cells are seen beside bright ones, and silent ones beside active ones (N: the other one)")
+        self.choices["max"].setToolTip("The maximum projection of the time series: the brightest moment of each pixel, as it is (N: the other one)")
+        self.kind = "sum"
         for kind, b in self.choices.items():
+            b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
+            b.setChecked(kind == self.kind)
             b.toggled.connect(lambda on, kind=kind: on and self._choose(kind))
+            row.addWidget(b)
 
     def _choose(self, kind: str) -> None:
         self.kind = kind
@@ -146,8 +142,7 @@ class Normalised(QtWidgets.QWidget):
         return next((words for words in self.WORDS if self.fontMetrics().horizontalAdvance(words) < room), "")
 
     def turn(self) -> None:
-        kinds = list(self.choices)
-        self.choices[kinds[(kinds.index(self.kind) + 1) % len(kinds)]].setChecked(True)
+        self.choices["max" if self.kind == "sum" else "sum"].setChecked(True)
 
 
 class View(QtWidgets.QWidget):
@@ -289,9 +284,9 @@ class Board(QtWidgets.QWidget):
             v.drawn.connect(self._polygon)
             v.turned.connect(self._turned)
         self.lut.changed.connect(self._recolor)
-        self.normalised = Normalised()
-        self.normalised.changed.connect(self.show_marks)
-        self.middle.below.insertWidget(1, self.normalised)
+        self.which = Middle()
+        self.which.changed.connect(self.show_marks)
+        self.middle.below.insertWidget(1, self.which)
         self._items: list = []
         self.apart = 2 * SIZE["padding"]  # pixels between two pictures
         self._images = self._seen = None  # of this question, on one scale; for which mark
@@ -335,8 +330,8 @@ class Board(QtWidgets.QWidget):
         ask = max(column, self.ask.minimumSizeHint().width())  # in a small window its buttons need more: beside the small picture there is room
         self.ask.setGeometry(column + apart + (column - ask) // 2, top, ask, low)
         self.trace.setGeometry(2 * (column + apart), top, column, low)
-        if self.normalised.isVisible():
-            self.middle.words.setText(self.normalised.words(column))
+        if self.which.isVisible():
+            self.middle.words.setText(self.which.words(column))
 
     # ------------------------------------------------------------------ the pictures
     def set_play(self, play: p.Play | None) -> None:
@@ -371,10 +366,10 @@ class Board(QtWidgets.QWidget):
                 v.img.setLookupTable(self.lut.hist.getLookupTable)
                 v.img.setLevels(self.lut.levels())
 
-    def normalise(self) -> None:
-        """cells: the next choice for the maximum projection."""
-        if self.normalised.isVisible():
-            self.normalised.turn()
+    def turn_middle(self) -> None:
+        """cells: the other picture in the middle."""
+        if self.which.isVisible():
+            self.which.turn()
 
     def turn_depth(self, by: int) -> None:
         """spines: another depth, while something is looked for that is missing."""
@@ -425,8 +420,8 @@ class Board(QtWidgets.QWidget):
         play, q, images = self.play, self.play.q, self._images
         asked = play.stage == p.MARK
         close = self._close() if asked or play.pose else None
-        choice = q.game == "cells" and set(self.normalised.choices) <= set(q.kinds)  # older questions have the plain one only
-        self.normalised.setVisible(choice)
+        choice = q.game == "cells" and set(self.which.choices) <= set(q.kinds)  # older questions have the maximum only
+        self.which.setVisible(choice)
         self.middle.scale.setVisible(not choice)  # the pictures beside it have the same
         if q.game == "spines":
             if asked:
@@ -442,8 +437,8 @@ class Board(QtWidgets.QWidget):
             else:
                 self.around.show_image(images.max(0), "All depths in one", len(images), None, q.aspect)
         elif q.game == "cells":
-            best = self.normalised.kind if choice else "max"
-            named = {**KINDS, best: self.normalised.words(self.middle.width())} if choice else KINDS
+            best = self.which.kind if choice else "max"
+            named = {**KINDS, best: self.which.words(self.middle.width())} if choice else KINDS
             for v, kind in ((self.left, "mean"), (self.middle, best), (self.right, "activity")):
                 if kind in q.kinds:
                     k = q.kinds.index(kind)
