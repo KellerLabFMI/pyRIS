@@ -23,7 +23,7 @@ from ...engine.twophoton.settings import channel_words
 from .. import theme
 from ..borders import SIDE, Borders
 from ..detach import fit
-from .stack_window import SEEN, View, _Painter, layout_of
+from .stack_window import SEEN, SHORT_Z, SHORT_Z_TIP, View, _Painter, layout_of
 
 Qt = QtCore.Qt
 WAYS = {"brightest": ("Brightest points", "Along each line of sight the brightest point is seen. Shows thin and dim structures best"),
@@ -258,6 +258,11 @@ class HologramWindow(QtWidgets.QWidget):
         self.turning = QtWidgets.QCheckBox("Turn by itself")
         self.turning.setToolTip("Slowly around the axis from top to bottom, until you untick it. It waits while you drag")
         row.addWidget(self.turning)
+        self.short_z = QtWidgets.QCheckBox(SHORT_Z)
+        self.short_z.setToolTip(SHORT_Z_TIP)
+        self.short_z.setChecked(self.cfg["short_z"])
+        self.short_z.toggled.connect(self._short_chosen)
+        row.addWidget(self.short_z)
         row.addStretch(1)
         self.save_btn = QtWidgets.QPushButton("Save picture")
         self.save_btn.setIcon(icon("floppy-disk"))
@@ -274,7 +279,8 @@ class HologramWindow(QtWidgets.QWidget):
     def open(self, rec):
         """A finished recording, deconvolved if the data viewer shows it so."""
         if self.painter is None:
-            self.painter = _Painter(lambda *folders: hologram.load(folders), hologram.draw)
+            self.painter = _Painter(lambda *folders: hologram.load(folders),
+                                    lambda scenes, turn, short, **how: hologram.draw([s.seen(short) for s in scenes], turn, **how))
         self.show()
         self.raise_()
         self.activateWindow()
@@ -455,12 +461,16 @@ class HologramWindow(QtWidgets.QWidget):
         self.way.setToolTip(WAYS[self.way.currentData()][1])
         self._changed()
 
+    def _short_chosen(self, on):
+        self.cfg["short_z"] = on
+        self._changed()
+
     def _changed(self, *_):
         self._stale = True
 
     def _look(self) -> hologram.Look:
         n = max(1, self.bottom.maximum())
-        scenes = self._scenes()
+        scenes = self._drawn()
         if self._cut_from is None or not self.hold.isChecked():
             self._cut_from = self.view.turn.copy()
         cut = hologram.cut_from_front(scenes, self._cut_from, self.front.value() / 100)
@@ -469,6 +479,9 @@ class HologramWindow(QtWidgets.QWidget):
 
     def _scenes(self):
         return self.painter.scene or ()
+
+    def _drawn(self):
+        return [s.seen(self.short_z.isChecked()) for s in self._scenes()]
 
     # ------------------------------------------------------------------ in the timer
     def _tick(self):
@@ -485,8 +498,8 @@ class HologramWindow(QtWidgets.QWidget):
             self._ask()
         got = self.painter.take()
         if got is not None and self._scenes():
-            scenes = self._scenes()
-            self.view.um_per_px, self.view.extent = hologram.pixel_um(scenes), self._room(scenes)
+            scenes = [s.seen(got[2]["short"]) for s in self._scenes()]
+            self.view.um_per_px, self.view.extent, self.view.z_drawn = hologram.pixel_um(scenes), self._room(scenes), scenes[0].z_drawn
             self.view.edges = hologram.edges(scenes, got[1])
             self.view.set_picture(got[0])
         self._say(waits)
@@ -541,8 +554,8 @@ class HologramWindow(QtWidgets.QWidget):
             if self._colors is None:
                 self._colors = theme.colormap(theme.IMAGE_COLORMAP_ALTERNATIVE).getLookupTable(1.0, 0.35, 256)[:, :3]
             by_depth = self._colors
-        self.view.scale = None if by_depth is None else (by_depth, "top", f"{self._scenes()[0].extent_um[0]:.0f} µm deeper")
-        self.painter.draw(self.view.turn.copy(), look=self._look(), colors=colors, by_depth=by_depth)
+        self.view.scale = None if by_depth is None else (by_depth, "top", f"{self._scenes()[0].deep_um:.0f} µm deeper")
+        self.painter.draw(self.view.turn.copy(), short=self.short_z.isChecked(), look=self._look(), colors=colors, by_depth=by_depth)
 
     def _part(self) -> float:
         """Of the whole calculation, 0 to 1. It never goes back."""
@@ -589,7 +602,7 @@ class HologramWindow(QtWidgets.QWidget):
     def _clicked(self, x, y):
         if self.waits() or not self._scenes() or self._plan is None:
             return
-        at = hologram.place_at([s for s, w in zip(self._scenes(), self.channels) if w.isChecked()], self.view.turn, self._look(), x, y)
+        at = hologram.place_at([s for s, w in zip(self._drawn(), self.channels) if w.isChecked()], self.view.turn, self._look(), x, y)
         if at is None:
             return
         plan, page = self._plan, self.page

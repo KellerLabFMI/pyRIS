@@ -659,6 +659,34 @@ def test_the_surface_in_front_hides_the_other_and_a_click_finds_the_spine():
     assert render.spine_at(scene, np.eye(3), c, c) == 3 and render.spine_at(scene, np.eye(3), 5, 5) == 0
 
 
+def test_without_the_spread_in_z_only_the_picture_is_shorter():
+    size, (z, y, _) = (2.0, 0.27, 0.27), np.meshgrid(np.arange(25) * 2.0, np.arange(120) * 0.27, np.arange(160) * 0.27, indexing="ij")
+    um = np.array([24.0, 16.0, 20.0])
+    tube = np.exp(-0.5 * (((y - um[1]) / 0.6) ** 2 + ((z - um[0]) / 0.6 * render.Z_DRAWN) ** 2)) * 200  # along x, blurred in z by as much as that takes away
+    scene = render.make_scene(tube.astype(np.float32), size)
+    scene.short = render.make_scene(tube.astype(np.float32), size, render.Z_DRAWN)
+    front, colors = render.turned(0, -90), {"volume": (255, 255, 255), "spines": (255, 0, 0)}
+
+    def extent(short):
+        s = scene.seen(short)
+        picture = render.draw(s, np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float), {"volume": (255, 255, 255)})[..., 0] > 120  # along the tube: y to the right, z down
+        return [np.ptp(np.flatnonzero(picture.any(axis))) * s.cube_um for axis in (0, 1)]
+    wide, high = extent(False)
+    assert high > 7 * wide
+    wide, high = extent(True)
+    assert high == pytest.approx(wide, abs=2 * scene.short.cube_um)
+    assert scene.deep_um == pytest.approx(scene.short.deep_um) and scene.short.cube_um <= scene.cube_um
+    for s in (scene, scene.short):  # a place is the same one in both
+        at = (render.place_of(s, *um) @ front.T)[:2] + (s.side - 1) / 2
+        around = tuple(slice(int(v) - 2, int(v) + 4) for v in at[::-1])
+        assert render.draw(s, front, colors)[around].max() > 200
+    labels = (tube > 100).astype(np.int32) * 7
+    points, ways, numbers = render.surface(labels, render.drawn(size, render.Z_DRAWN), scene.short.cube_um)
+    scene.short.surfaces = {"spines": (points, ways, numbers)}
+    assert np.ptp(points[:, 2]) == pytest.approx(np.ptp(points[:, 1]), abs=3) and np.allclose(np.linalg.norm(ways, axis=1), 1, atol=0.01)
+    assert render.spine_at(scene.short, front, *at) == 7
+
+
 # ---------------------------------------------------------------------- the process
 def plan_for(path, **other):
     movie = open_movie(path)
@@ -862,6 +890,14 @@ def test_the_window_in_playback(tmp_path):
         w.view.mouseMoveEvent(SimpleNamespace(position=lambda: QtCore.QPointF(180, 140), buttons=lambda: QtCore.Qt.MouseButton.LeftButton))
         QtTest.QTest.mouseRelease(w.view, QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(180, 140))
         pump(lambda: not np.array_equal(first, w.view._data))
+        assert w.short_z.isChecked() and w.view.z_drawn == render.Z_DRAWN
+        short = w.view.um_per_px
+        w.short_z.click()  # at once, from the same side
+        pump(lambda: w.view.z_drawn == 1)
+        assert w.view.um_per_px >= short and w.job.state == "idle" and not w.cfg["short_z"]
+        w.short_z.click()
+        pump(lambda: w.view.z_drawn < 1)
+        w.grab()
         w.find_btn.click()
         pump(lambda: w.working.isVisible())
         assert w.working.text().endswith(" %") and not w.find_btn.isEnabled()

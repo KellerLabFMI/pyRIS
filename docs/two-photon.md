@@ -248,7 +248,10 @@ no network and no graphics card. To look for spines use [3D (experimental)](#z-s
 - **Colour by depth** gives each depth its colour, in place of those of the channels. **For red-cyan glasses** makes one picture for each eye.
 - **Cut into it:** *From the front*, or Shift and wheel, takes away what is nearest to you. *Keep the cut where it is*, then turn the stack to look at the cut from the
   side. *From depth* and *To depth* show only a part of the depths.
-- Along z everything looks longer than it is, because the microscope blurs more in z than in the plane: thin structures are sharpest from above. In densely labelled tissue
+- **Control the z-spread:** along z everything looks longer than it is, because the focus of the microscope is about ten times as long as it is wide. Tick this to draw
+  z at 10.8 % of its length: then dendrites look round, and the stack can be looked at from the side. The value was chosen by eye on z series of the lab; it is not
+  measured. The picture says it, with a bar in real µm for z, and a clicked place is the same one. Cells are drawn flat like this: they are thicker than the blur.
+- Without it, thin structures are sharpest from above. In densely labelled tissue
   *Solid* shows little more than a crust; use *Brightest points* there, or raise *Leave out below*.
 - **Click a place** to see where it is; the data viewer goes to its depth.
 - **Save picture** writes what you see as a `.png` file.
@@ -262,7 +265,9 @@ calculated or drawn.
 The data viewer shows the button **3D (experimental)** above the images when the open recording is a z series. It opens a window of its own.
 
 1. **Images:** the frames of each depth are averaged, after they were moved onto each other in parts of a pixel, and shown in 3D. In dim recordings the
-   way of the animal is found from many frames together. Drag to turn, right button to move, wheel to zoom. This needs nothing else. Files of Iris do
+   way of the animal is found from many frames together. Drag to turn, right button to move, wheel to zoom. This needs nothing else.
+   *Control the z-spread* below the picture is on at first: z is drawn at 10.8 % of its length, which takes away how much longer everything looks in z
+   ([more](#hologram-of-a-z-series)). It works for the whole field of view and for a region. Lengths and volumes in the table and the saved files do not change. Files of Iris do
    not say the size of a pixel: enter it, and check the frames per depth (`FPGA.framesperlayer`) and the step.
 2. **Movement with z:** *Move the depths into line* takes out what the [check](#check-of-every-z-series) has found, in parts of a pixel. Untick *Also an
    even shift* if most dendrites run obliquely the same way: then only the jumps are taken out. By how much each depth was moved is in `about.json`.
