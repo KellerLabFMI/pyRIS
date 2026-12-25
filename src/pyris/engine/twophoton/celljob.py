@@ -144,8 +144,8 @@ def _size(plan: Plan, folder: Path, step) -> None:
     step(0, 1)
     s = plan.settings
     if not s.diameter:
-        first = replace(s, diameter=s.guess, picture="mean")
-        found = cells.find(images_in(folder)[0], None, plan.um_per_px, cells.Network(plan.network), first, step) if plan.network else _active(folder, s.guess, step)
+        first, (mean, activity, highest) = replace(s, diameter=s.guess, picture="mean"), images_in(folder)
+        found = cells.find(mean, activity, plan.um_per_px, cells.Network(plan.network), first, step, highest) if plan.network else _active(folder, s.guess, step)
         s = cells.sized(found.labels, plan.um_per_px, s)
     np.save(folder / "size.npy", s.diameter)
 
