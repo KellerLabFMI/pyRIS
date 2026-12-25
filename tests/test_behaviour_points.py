@@ -174,11 +174,12 @@ def test_what_is_clicked_is_followed_at_once_also_during_a_recording(make, tmp_p
     until(lambda: e.tracker.get("parts") == ["eye_corner"] and e.latest().points is not None)
     assert np.abs(e.latest().points[0, :2] - CORNER).max() < 1
     until(lambda: e.state == "recording" and e.now["images"] > 20)
+    added = time.monotonic()
     e.label("one.png", {"eye_corner": CORNER, "fur": (150.0, 100.0)})
     until(lambda: e.tracker["parts"] == ["eye_corner", "fur"])
     before = e.now["images"]
     until(lambda: e.now["images"] > before + 20)
-    assert len(e.values(20)[0]) > 30  # the first one has kept its course
+    assert e.values(20)[0][0] < added - time.monotonic()  # the course of the first one goes back to before that
     until(lambda: e.recordings)
     assert not e.recordings[0]["problems"] and e.shutdown().failed == []
     rows, about = lines(tmp_path / "data" / "S1-T1_eye_points.csv"), json.loads((tmp_path / "data" / "S1-T1_eye.json").read_text())
