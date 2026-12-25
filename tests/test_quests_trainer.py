@@ -245,15 +245,48 @@ def test_two_networks_are_compared_by_the_spines_that_they_find(tmp_path):
     assert t.compared([(2, 110, 60)], e) == {**nothing, "wrong": 1} and t.compared([(2, 1, 60), (0, 110, 60)], e) == nothing  # at the edge: not counted
 
 
-def test_a_network_that_sees_several_depths_is_trained_with_them(tmp_path):
+def test_only_the_middle_of_a_spine_is_sure(tmp_path):
+    """A mark that has grown from a click reaches onto the dendrite, and nobody has said where the spine ends."""
+    t = tool("quests", "train_spines")
+    q = spines()
+    judged(tmp_path, q, YES, NO, UNSURE)
+    (e,) = t.read(tmp_path / "spines")
+    yes, no, unsure = ((q.marks == k)[2] for k in (1, 2, 3))
+    told, counts = t.lesson(e, 2, far=0.2)
+    core = yes & (told == t.YES)
+    assert 0 < core.sum() < yes.sum() and core.sum() * UM * UM < 1.2 * np.pi * t.CORE_UM ** 2 and (told[~yes] != t.YES).all()
+    assert (counts[yes & ~core] == 0).all() and counts[core].sum() == pytest.approx(t.USUAL)  # the rest of the mark counts nothing
+    assert (told[no] == t.NO).all() and counts[no].sum() == pytest.approx(t.USUAL)  # however large the marks are, each one counts the same
+    assert (told[unsure] == t.UNKNOWN).all()
+    y, x = np.argwhere(yes).mean(0).astype(int)
+    beside, far = (y, x + round(0.8 / UM) + 4), (125, 125)
+    assert not yes[beside] and counts[beside] == 1 and counts[far] == pytest.approx(1 if e.kind[(2, *far)] == t.NO else 0.2)
+    e.drawn = (int(e.whose[2][yes][0]),)  # a person has drawn this outline: all of it is sure
+    assert (t.lesson(e, 2)[0][yes] == t.YES).all()
+
+
+def test_what_is_told_moves_with_the_image(tmp_path, monkeypatch):
+    t = tool("quests", "train_spines")
+    judged(tmp_path, spines(), YES, NO, YES)
+    (e,) = t.read(tmp_path / "spines")
+    e.image[:] = 0.1 + 0.8 * (e.whose > 0)
+    monkeypatch.setattr(t, "NOISE", 0)
+    images, told, counts = t.Batches([e]).next(24)
+    spine = told == t.YES
+    bright = images[:, 0] > 0.6 * images[:, 0].max((1, 2), keepdims=True)
+    assert spine.sum() > 100 and (bright & spine).sum() > 0.95 * spine.sum()
+
+
+def test_a_network_that_sees_several_depths_is_trained_with_them(tmp_path, monkeypatch):
     t = tool("quests", "train_spines")
     for k in range(3):
         judged(tmp_path, spines(f"S{k}__000", place=f"place {k}"), YES, NO, YES)
     examples = t.read(tmp_path / "spines")
     examples[0].image[:] = np.arange(5)[:, None, None] / 10
     b = t.Batches(examples[:1], 3, 1.0)
-    images, kind = b.next(40)
-    assert images.shape == (40, 3, 128, 128) and kind.shape == (40, 128, 128) and images.dtype == np.float32
+    monkeypatch.setattr(t, "NOISE", 0)
+    images, told, counts = b.next(40)
+    assert images.shape == (40, 3, 128, 128) and told.shape == counts.shape == (40, 128, 128) and images.dtype == counts.dtype == np.float32
     before, itself, after = images[:, :, 0, 0].T
     assert np.allclose(itself - before, after - itself, atol=1e-6) and (after > itself).all()  # the depth before, the one in question, the one after
     assert np.array_equal(t.Batches(examples[:1], 3, 2.0).beside[0], (-2, 0, 2)) and t.Batches(examples).next(2)[0].shape == (2, 1, 128, 128)
@@ -352,17 +385,20 @@ def test_every_camera_is_trained_with(tmp_path):
 def test_what_nobody_has_judged_stays_as_it_was():
     torch = pytest.importorskip("torch")
     t = tool("quests", "train_spines")
-    before = torch.full((1, 2, 8, 8), 0.3)
-    kind = torch.full((1, 8, 8), t.UNKNOWN)
-    none = float(t.error(before.clone(), before, kind))
+    before, counts = torch.full((1, 2, 8, 8), 0.3), torch.full((1, 8, 8), t.FAR)
+    told = torch.full((1, 8, 8), t.UNKNOWN)
+    assert float(t.error(before.clone(), before, told, counts)) == pytest.approx(0, abs=1e-6)
     for channel in (0, 1):  # dendrites and spines
         other = before.clone()
         other[0, channel, 2, 2] = 0.9
-        assert float(t.error(other, before, kind)) > none + 1e-3
-    kind[0, 2, 2] = t.YES
+        assert float(t.error(other, before, told, counts)) > 1e-4
+    told[0, 2, 2], counts[0, 2, 2] = t.YES, t.USUAL
     more, fewer = before.clone(), before.clone()
     more[0, 1, 2, 2], fewer[0, 1, 2, 2] = 0.9, 0.1
-    assert float(t.error(more, before, kind)) < float(t.error(before, before, kind)) < float(t.error(fewer, before, kind))  # what was judged counts, not what was there before
+    of = [float(t.error(some, before, told, counts)) for some in (more, before, fewer)]
+    assert of[0] < 1e-6 < of[1] < of[2]  # what was judged counts, not what was there before
+    counts[:] = 0
+    assert float(t.error(fewer, before, told, counts)) == pytest.approx(0, abs=1e-6)  # the edge of a mark
 
 
 @pytest.mark.parametrize("joined", (False, True))
