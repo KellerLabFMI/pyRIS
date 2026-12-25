@@ -56,7 +56,7 @@ class ElectrodePanel(QtWidgets.QWidget):
         return p
 
     def _reference(self):
-        p = theme.Panel("Reference")
+        p = theme.Panel("Reference and view")
         self.kind = Fields([Item("kind", "Taken off the electrodes", "choice", options=(
             ("", "Nothing"), ("all", "The mean of all electrodes"), ("some", "The mean of these")),
             tip="For the display and the detectors. The file always has what the headstage gives")])
@@ -65,6 +65,15 @@ class ElectrodePanel(QtWidgets.QWidget):
         self.some.changed.connect(lambda key, value: self._set(value))
         p.body.addWidget(self.kind)
         p.body.addWidget(self.some)
+        only = "Only for the view, and only the electrodes. The file, the detectors and the closed loop are not filtered"
+        most = float(self.cfg["electrodes"]["sample_rate_hz"]) / 2
+        self.band = Fields([Item("low", "Drawn from", high=most, suffix=" Hz", tip=only), Item("high", "to", high=most, suffix=" Hz", tip=only),
+                            Item("negative_up", "Negative upwards", "tick", tip="As is usual for EEG. Only in the live view")])
+        for key, words in (("low", "Lowest"), ("high", "Highest")):
+            self.band.inputs[key].setSpecialValueText(words)  # 0: no limit
+            self.band.inputs[key].setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
+        self.band.changed.connect(self._view_changed)
+        p.body.addWidget(self.band)
         return p
 
     def _impedances(self):
@@ -99,6 +108,13 @@ class ElectrodePanel(QtWidgets.QWidget):
         else:
             self._set(value)
 
+    def _view_changed(self, key, value):
+        shown = self.cfg["display"]
+        if key == "negative_up":
+            shown["negative_up"] = bool(value)
+        else:
+            shown["band_hz"] = [float(self.band.inputs[k].value()) for k in ("low", "high")]
+
     def _set(self, value: str) -> None:
         self.change({"reference": value})
         self.load()
@@ -119,6 +135,9 @@ class ElectrodePanel(QtWidgets.QWidget):
         self.kind.show_values({"kind": kind})
         self.some.show_values({"names": now if kind == "some" else ""})
         self.some.setVisible(kind == "some")
+        shown = self.cfg["display"]
+        low, high = shown.get("band_hz") or (0.0, 0.0)
+        self.band.show_values({"low": low, "high": high, "negative_up": shown.get("negative_up")})
 
     def update_status(self) -> None:
         e, about = self.engine, self.engine.about

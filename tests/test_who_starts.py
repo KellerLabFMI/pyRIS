@@ -241,7 +241,7 @@ def test_the_choice_on_the_auxiliary_computer(start, tmp_path):  # noqa: F811
     guest.who.activated.emit(1)
     assert guest.cfg["started_by"] == "here"
     w.until(lambda: guest.engine.listening and guest.rec_btn.isEnabled() and guest.rec_btn.text() == "Record")
-    assert guest.trigger_state.isHidden()
+    w.until(lambda: not guest.trigger_state.isHidden() and guest.trigger_state.text() == "pyRIS start trigger in: low")  # of images that follow
     guest.rec_btn.click()
     w.until(lambda: guest.engine.now.get("seconds", 0) > 0.3 and guest.rec_btn.text() == "End recording")
     guest.rec_btn.click()

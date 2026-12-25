@@ -1,16 +1,19 @@
 """What is given to the cell, and what the seal test tells: computed only, without devices.
 
-A waveform is an array of volts for the command input of the amplifier, one value for each sample of the inputs. Everything is checked
-against the limits here, before a device sees it: a value beyond them is refused, never cut off.
+A waveform is an array of volts for the command input of the amplifier: one value for each sample of the inputs, or more if shorter steps are set
+(command.step_us). `rate` is then the number of these values per second. Everything is checked against the limits here, before a device
+sees it: a value beyond them is refused, never cut off.
 """
 
 from __future__ import annotations
+
+import math
 
 import numpy as np
 
 from .settings import MODES, SHAPES, number
 
-LONGEST_S = 600.0  # of one waveform
+LONGEST_S, MOST = 600.0, 30_000_000  # of one waveform: its time, and its values, for the memory. 5 minutes in steps of 10 us
 SIMULATED_PER_V = {"pa": 400.0, "mv": 20.0}  # a simulated amplifier does not need to be known
 
 
@@ -44,6 +47,35 @@ def to_volts(cfg: dict, values: np.ndarray, range_v: float = 10.0) -> np.ndarray
     return volts
 
 
+def holding_volts(cfg: dict) -> float:
+    """What the command is while nothing else is given."""
+    return float(to_volts(cfg, np.zeros(1))[0])
+
+
+def command_hz(cfg: dict, rate: float) -> float:
+    """Values of a waveform per second, for inputs with this sampling rate: the same, or more where command.step_us asks for shorter steps."""
+    us = cfg["command"].get("step_us")
+    return 1e6 / float(us) if us and 1e6 / float(us) > 1.001 * rate else rate
+
+
+def _check_length(n: int, rate: float, what: str) -> None:
+    if n > min(LONGEST_S * rate, MOST):
+        raise ValueError(f"{what} would last longer than {min(LONGEST_S, MOST / rate):g} s"
+                         + (f", which is the most in steps of {1e6 / rate:g} \u00b5s." if LONGEST_S * rate > MOST else "."))
+
+
+def seen(volts: np.ndarray, per: float, first: int = 0, n: int | None = None) -> np.ndarray:
+    """A waveform as the inputs see it, which take a sample for every `per` of its values: the mean during each of n samples, from the sample number
+    `first` after its start on. n None: all of it. After its end the last value stays."""
+    n = math.ceil(len(volts) / per - 1e-9) if n is None else n
+    if per == 1:
+        return volts[np.clip(np.arange(first, first + n), 0, len(volts) - 1)]
+    at = np.clip(np.arange(first, first + n + 1) * per, 0, len(volts))
+    a, b = int(at[0]), math.ceil(at[-1])
+    area = np.interp(at - a, np.arange(b - a + 1), np.concatenate([[0.0], np.cumsum(volts[a:b])]))
+    return np.diff(area) / per + (1 - np.diff(at) / per) * volts[-1]
+
+
 def samples(ms: float, rate: float) -> int:
     return round(float(ms) * rate / 1000)
 
@@ -52,13 +84,12 @@ def pulse_train(rate: float, delay_ms: float, width_ms: float, count: int, frequ
     """1 during the pulses, 0 between them; ends with the last pulse."""
     width, period = samples(width_ms, rate), round(rate / float(frequency_hz)) if count > 1 else 0
     if width < 1:
-        raise ValueError(f"A pulse has to last at least one sample ({1000 / rate:g} ms).")
+        raise ValueError(f"A pulse has to last at least one step ({1000 / rate:g} ms).")
     if count > 1 and period <= width:
         raise ValueError(f"Pulses of {width_ms:g} ms do not fit a frequency of {frequency_hz:g} Hz.")
     start = samples(delay_ms, rate)
     n = start + (count - 1) * period + width
-    if n > LONGEST_S * rate:
-        raise ValueError(f"The pulses would last longer than {LONGEST_S:g} s.")
+    _check_length(n, rate, "The pulses")
     out = np.zeros(n)
     for k in range(count):
         out[start + k * period:start + k * period + width] = 1
@@ -66,21 +97,20 @@ def pulse_train(rate: float, delay_ms: float, width_ms: float, count: int, frequ
 
 
 def _read(p: dict, rate: float) -> dict:
-    """The settings of a protocol, times in samples. ValueError if they make no sense."""
+    """The settings of a protocol, times in values of the waveform. ValueError if they make no sense."""
     if p["shape"] not in SHAPES:
         raise ValueError(f"The shape of a protocol is {', '.join(SHAPES)}, not {p['shape']}.")
     n, repeats = int(number(p["sweeps"], "The number of sweeps", 1, 1000)), int(number(p["repeats"], "The number of repeats", 1, 1000))
     before, on, after = (samples(number(p[k], "A time of the protocol in ms", 0), rate) for k in ("before_ms", "on_ms", "after_ms"))
     if on < 1:
-        raise ValueError("A sweep has to last at least one sample.")
+        raise ValueError(f"A sweep has to last at least one step ({1000 / rate:g} ms).")
     first, step = number(p["first"], "The first value"), number(p["increment"], "The increment")
     out = {"values": [first + k * step for k in range(n)], "repeats": repeats, "before": before, "on": on, "after": after}
     if p["shape"] == "pulses":  # `on` is one pulse
         count, hz = int(number(p["pulses"], "The number of pulses", 1, 10000)), number(p["frequency_hz"], "The frequency in Hz", 0, above=True)
         out["train"] = pulse_train(rate, 0, p["on_ms"], count, hz)
         out["on"] = len(out["train"])
-    if (before + out["on"] + after) * n * repeats > LONGEST_S * rate:
-        raise ValueError(f"The protocol would last longer than {LONGEST_S:g} s.")
+    _check_length((before + out["on"] + after) * n * repeats, rate, "The protocol")
     return out
 
 
@@ -109,7 +139,7 @@ def outline(cfg: dict, rate: float) -> tuple[list[tuple[np.ndarray, np.ndarray]]
 
 
 def pulses(p: dict, rate: float) -> list[tuple[int, int, float]]:
-    """(first sample, first sample after it, pA or mV without the holding value) of each pulse, step or ramp. Those of 0 are left out."""
+    """(first value, first value after it, pA or mV without the holding value) of each pulse, step or ramp. Those of 0 are left out."""
     r = _read(p, rate)
     edges = np.flatnonzero(np.diff(r["train"], prepend=0, append=0)).reshape(-1, 2).tolist() if p["shape"] == "pulses" else [(0, r["on"])]
     length, out = r["before"] + r["on"] + r["after"], []
@@ -131,10 +161,7 @@ def about(cfg: dict) -> str:
 
 def protocol_volts(cfg: dict, rate: float) -> np.ndarray:
     """The whole protocol for the board. It ends with the holding value."""
-    out = np.concatenate(sweeps(cfg["protocol"], rate))
-    if len(out) > LONGEST_S * rate:
-        raise ValueError(f"The protocol would last longer than {LONGEST_S:g} s.")
-    return to_volts(cfg, np.append(out, 0.0))
+    return to_volts(cfg, np.concatenate([*sweeps(cfg["protocol"], rate), [0.0]]))
 
 
 def locate(expected: np.ndarray, recorded: np.ndarray, reach: int) -> int | None:

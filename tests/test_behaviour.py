@@ -711,7 +711,10 @@ def test_a_signal_that_was_not_watched_for_a_moment_gives_no_second_number():
     f.may_have_missed("the computer was busy")
     second = f.rise(True, True)
     second.fell.set()
-    assert second.done.wait(10) and second.number is None and "busy" in second.why
+    assert second.done.wait(10) and second.number is None and second.why == "the computer was busy, probably S1-T6 or S1-T7"
+    told["now"] = {**told["now"], "stack_ids": [5, 6, 7, 8], "file_min": 5.0}
+    third = f.rise(True, True)  # a number that is new just after a rise belongs to this rise
+    assert third.done.wait(10) and third.number == 8
 
 
 # ------------------------------------------------------------------ recorded files, cameras

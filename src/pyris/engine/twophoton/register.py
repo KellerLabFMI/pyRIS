@@ -11,12 +11,14 @@ the image moves with the stage: shift of the image in pixels = px_per_um @ move 
 
 from __future__ import annotations
 
-import multiprocessing as mp
-from concurrent.futures import ProcessPoolExecutor
+import threading
+from concurrent.futures import Future
 from dataclasses import dataclass
 from functools import cached_property
 
 import numpy as np
+
+from ..helpers import Pool, recording
 
 MIN_OVERLAP = 0.2  # of the smaller image
 APART_PX = 24  # another peak farther than this is another place
@@ -187,36 +189,50 @@ def _centre(ref: Picture) -> np.ndarray:
     return np.array([ref.x0 + (w - 1) / 2, ref.y0 + (h - 1) / 2])
 
 
+def small(p: Picture, size: int = 4) -> Picture:
+    """`size` times smaller and prepared: what the angles are tried with."""
+    b = _binned(p, size)
+    return Picture(prepare(b.images, size).astype(np.float32), b.x0, b.y0)
+
+
 def coarse(ref: Picture, now: Picture, px_per_um=None, angles=(0.0,), size: int = 4) -> Match:
     """The best shift to a few pixels, in images `size` times smaller, for the best of the angles."""
-    weight = ref.weight
-    a, b = _binned(ref, size), _binned(now, size)
-    fa, fb = prepare(a.images, size).astype(np.float32), prepare(b.images, size).astype(np.float32)
+    a, b = small(ref, size), small(now, size)
+    return _best(ref, a, b, px_per_um, angles, [_at_angle(ref, a, b, px_per_um, angle, size) for angle in angles], size)
+
+
+def _at_angle(ref: Picture, a: Picture, b: Picture, px_per_um, angle: float, size: int = 4):
+    """For one angle: how sure each shift is, and the part of the images that overlaps at the best one. a, b: small."""
+    fa, fb = a.images, b.images
     c, mid = _centre(ref), (size - 1) / 2  # of a small pixel
     ma = np.ones(fa.shape[-2:], np.float32)
     h, w = fb.shape[-2:]
-    smaller = min(ma.size, h * w)
-    corner = np.array([b.x0 - a.x0, b.y0 - a.y0])
-    px, py = np.meshgrid(b.x0 + mid + size * np.arange(w), b.y0 + mid + size * np.arange(h))
+    if angle:  # the present image, turned back
+        px, py = np.meshgrid(b.x0 + mid + size * np.arange(w), b.y0 + mid + size * np.arange(h))
+        q = np.tensordot(turned(angle, px_per_um), np.stack([px - c[0], py - c[1]]), 1)
+        g, inside = _sample(fb, (q[0] + c[0] - b.x0 - mid) / size, (q[1] + c[1] - b.y0 - mid) / size)
+        g, mb = g.astype(np.float32), inside.astype(np.float32)
+    else:
+        g, mb = fb, np.ones((h, w), np.float32)
+    scores, n = _correlation(fa, ma, g, mb)
+    share = np.minimum(n / min(ma.size, h * w), 1)
+    sure = np.tensordot(ref.weight, scores, 1) * np.sqrt(share)  # a small overlap reaches a high score by chance
+    sure[share < MIN_OVERLAP] = 0
+    return sure, float(share.flat[int(np.argmax(sure))])
+
+
+def _best(ref: Picture, a: Picture, b: Picture, px_per_um, angles, tried: list, size: int = 4) -> Match:
+    """tried: what _at_angle gave for each angle. Changes it."""
+    corner, (h, w) = np.array([b.x0 - a.x0, b.y0 - a.y0]), b.images.shape[-2:]
     best, maps = None, []
-    for angle in angles:
+    for angle, (sure, share) in zip(angles, tried):
         turn = turned(angle, px_per_um)
-        if angle:  # the present image, turned back
-            q = np.tensordot(turn, np.stack([px - c[0], py - c[1]]), 1)
-            g, inside = _sample(fb, (q[0] + c[0] - b.x0 - mid) / size, (q[1] + c[1] - b.y0 - mid) / size)
-            g, mb = g.astype(np.float32), inside.astype(np.float32)
-        else:
-            g, mb = fb, np.ones((h, w), np.float32)
-        scores, n = _correlation(fa, ma, g, mb)
-        share = np.minimum(n / smaller, 1)
-        sure = np.tensordot(weight, scores, 1) * np.sqrt(share)  # a small overlap reaches a high score by chance
-        sure[share < MIN_OVERLAP] = 0
         k = np.unravel_index(int(np.argmax(sure)), sure.shape)
         # shifts run from -(size of the first - 1) to size of the second - 1, the negative ones at the end
         u = np.array([k[1] - (sure.shape[1] if k[1] >= w else 0), k[0] - (sure.shape[0] if k[0] >= h else 0)])
         maps.append((turn, sure))
         if best is None or sure[k] > best[0]:
-            best = (float(sure[k]), turn @ (size * u + corner), float(angle), float(share[k]))
+            best = (float(sure[k]), turn @ (size * u + corner), float(angle), share)
     sure, t, angle, overlap = best
     second, r = 0.0, int(np.ceil(APART_PX / size))
     for turn, m in maps:  # without the same place, which other angles see as well
@@ -296,32 +312,58 @@ def find(ref: Picture, now: Picture, px_per_um=None, turn: bool = True) -> Match
 
 
 class Comparer:
-    """Compares pictures with one reference in processes of their own, so that the window stays quick meanwhile.
-    Each method gives a Future."""
+    """Compares pictures with one reference in processes of their own (helpers.py), on as many cores as there are, so that the window
+    stays quick meanwhile. Each method gives a Future. This setup cannot record during a search; if another program does, there is less at once."""
 
-    def __init__(self, ref: Picture, px_per_um=None, workers: int = 2):
+    def __init__(self, ref: Picture, px_per_um=None, most: int = len(ANGLES)):
+        """most: processes. There is never more to do at once than all angles of one picture: the next one comes long after."""
         _ = ref.prepared, ref.weight  # computed once, and sent with it
-        self.pool = ProcessPoolExecutor(workers, mp.get_context("spawn"), _keep, (ref, px_per_um))
+        self.ref, self.px_per_um, self._small = ref, px_per_um, small(ref)
+        self.pool = Pool(_keep, (ref, px_per_um, self._small), most)
+        self.job = self.pool.job()
 
-    def coarse(self, now, angles): return self.pool.submit(_compare, coarse, now, (), (angles,))
-    def find(self, now): return self.pool.submit(_compare, find, now, (), ())
-    def refine(self, now, start): return self.pool.submit(_compare, refine, now, (start,), ())
-    def likeness(self, halves, at): return self.pool.submit(_compare, likeness, halves[0], (halves[1], at), ())
+    def coarse(self, now, angles) -> Future:
+        """All angles at the same time, or one after the other while something is recorded on this computer."""
+        out, b = Future(), small(now)
+        parts = [self.job.submit(_compare_angles, b, some) for some in ([angles] if recording() else [(a,) for a in angles])]
+        left = [len(parts)]
+        lock = threading.Lock()
+
+        def one_done(_):
+            with lock:
+                left[0] -= 1
+                if left[0]:
+                    return
+            try:
+                out.set_result(_best(self.ref, self._small, b, self.px_per_um, angles, [x for p in parts for x in p.result()]))
+            except BaseException as error:  # also that it was cancelled
+                out.set_exception(error)
+        for p in parts:
+            p.add_done_callback(one_done)
+        return out
+
+    def refine(self, now, start): return self.job.submit(_compare, refine, now, (start,))
+    def likeness(self, halves, at): return self.job.submit(_compare, likeness, halves[0], (halves[1], at))
 
     def close(self) -> None:
-        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.pool.close()
 
 
 _reference: list = []  # in the processes of a Comparer
 
 
-def _keep(ref, px_per_um) -> None:
-    _reference[:] = [ref, px_per_um]
+def _keep(ref, px_per_um, a) -> None:
+    _reference[:] = [ref, px_per_um, a]
 
 
-def _compare(f, now, before, after):
-    ref, px_per_um = _reference
-    return f(ref, now, *before, px_per_um, *after)
+def _compare(f, now, more):
+    ref, px_per_um, _ = _reference
+    return f(ref, now, *more, px_per_um)
+
+
+def _compare_angles(b, angles):
+    ref, px_per_um, a = _reference
+    return [_at_angle(ref, a, b, px_per_um, angle) for angle in angles]
 
 
 def move_for(shift, px_per_um) -> np.ndarray:

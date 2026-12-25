@@ -12,10 +12,12 @@ import struct
 import sys
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
 EVERY_S = 2.0
+FULL_SPEED = ("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", "e9a42b02-d5df-448d-aa00-03f14749eb61")  # power plans High performance and Ultimate performance
 UNASKED_S = 15.0  # the thread ends when nobody wants the values any more
 
 
@@ -88,6 +90,22 @@ def drive_of(folder) -> str | None:
     """"D:" for a folder on a drive of this computer. None for a network folder: its server does not say how busy it is."""
     drive = Path(folder).drive
     return drive.upper() if len(drive) == 2 and drive[1] == ":" else None
+
+
+def full_speed() -> bool | None:
+    """Does the power plan of Windows keep the processors at full speed? None: not known."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    plan = ctypes.POINTER(ctypes.c_ubyte * 16)()
+    try:
+        if ctypes.windll.powrprof.PowerGetActiveScheme(None, ctypes.byref(plan)):
+            return None
+        name = str(uuid.UUID(bytes_le=bytes(plan.contents)))
+        ctypes.windll.kernel32.LocalFree(plan)
+    except (OSError, AttributeError, ValueError):
+        return None
+    return name in FULL_SPEED
 
 
 class Watcher:

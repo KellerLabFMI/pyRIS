@@ -28,7 +28,7 @@ from ..live_view import NoView
 from ..log_panel import LogPanel
 from ..manipulator_panel import ManipulatorPanel
 from ..recording_list import RecordingsPanel
-from ..settings_page import RESTART, SettingsPage, _Field as F
+from ..settings_page import RESTART, SettingsPage, _Field as F, file_limit
 from ..stim_page import StimPage
 from .cell_panel import CellPanel
 from .channels_page import ChannelsPage
@@ -46,7 +46,8 @@ PAGES = {"ePhys": "time-series", "Stim": "lightning", "Channels": "channels", "L
 BY_HAND = "From the manual of the amplifier. Not used if the amplifier tells it"
 
 
-def sections(cfg: dict) -> list[tuple]:
+def sections(cfg: dict, imaging: bool = False) -> list[tuple]:
+    """imaging: as a page of an imaging program, whose own page Settings has what counts for all its recordings."""
     return [
         ("General", ("file_prefix", "records_folder", "current_stack_id_file", "stack_id_folder", "min_free_disk_gb"), RESTART, [
             F(("current_stack_id_file",), "File with the stack ID of the running recording",
@@ -55,6 +56,11 @@ def sections(cfg: dict) -> list[tuple]:
             F(("records_folder",), "Folder for events and settings of the recordings", tip="The save folder gets only the raw data"),
             F(("file_prefix",), "File name prefix"),
             F(("min_free_disk_gb",), "Tell when less is free on disk", "float", lo=0, hi=100000, decimals=0, suffix=" GB")]),
+        ("Storage", (), "The limit for the length of a file is set for all recordings of this program together, on its own page Settings (Storage, Limit the "
+         "length of a file).", []) if imaging else
+        ("Storage", ("storage",), "For recordings that are started here, from the next one on. If the imaging starts, a new file begins with each of its files.",
+         file_limit("No limit: a recording is one file, however long it is. A computer with less memory than that may not be able to open it. "
+                    "The free disk space is checked as before.")),
         *(_patch_sections() if kind(cfg) == "patch" else _electrode_sections(cfg)),
         ("Closed loop", ("closed_loop",), "The same field is on the page Electrophysiology, beside the rules.", [
             F(("closed_loop", "latency_ms"), "Acceptable delay", "float", lo=0.01, hi=1000, decimals=2, suffix=" ms",
@@ -215,7 +221,8 @@ class EphysWindow(BaseWindow):
             self.stim = StimPage(engine, self.stim_views, [(self.tip, tuple(self.stim_views))])
             self.stim.parts_made.connect(self.detach.restore)
         for w in (page, *([self.stim] if self.stim else []), ChannelsPage(engine), self.log,
-                  SettingsPage(engine, sections=sections(self.cfg), check=check, on_applied=self._applied)):
+                  SettingsPage(engine, sections=sections(self.cfg, host is not None and engine.host.here == "imaging"), check=check,
+                               on_applied=self._applied)):
             self.pages.addWidget(w)
         self.page_list.opened.connect(self._page_changed)
         self.outer.addWidget(self._build_footer())
@@ -301,6 +308,10 @@ class EphysWindow(BaseWindow):
         self.trigger_state = theme.Status("idle", "")
         self.leader_state = theme.Status("idle", "")
         g.body.addWidget(self.trigger_state)
+        self.limit_state = theme.Status()
+        self.limit_state.setToolTip("Seen in the last 2 s. The input cannot measure more: the signal may be larger than the file says")
+        self.limit_state.hide()
+        g.body.addWidget(self.limit_state)
         g.body.addWidget(self.leader_state)
         r = self.cfg["recorder"]
         times = Fields([Item("pre_s", "Before the start", high=LONGEST_S, suffix=" s"), Item("post_s", "After the end", high=LONGEST_S, suffix=" s"),
@@ -465,6 +476,9 @@ class EphysWindow(BaseWindow):
     def frames_saved(self) -> int:
         return 0
 
+    def _needs_the_cores(self) -> bool:
+        return super()._needs_the_cores() or self.engine.listening and self.engine.cfg["closed_loop"]["on"]  # it answers without a recording too
+
     def _tick(self):
         e, now = self.engine, time.monotonic()
         state = e.state
@@ -493,18 +507,19 @@ class EphysWindow(BaseWindow):
             words["idle"] = ("idle", "Waiting for the amplifier")
         self._show_state(*words.get(state, ("error", "Board not connected") if e.device_error else ("idle", "Not listening")))
         self._watch_host(state, now)
-        last, seconds = e.recordings[-1] if e.recordings else None, e.now.get("seconds", 0.0)
+        last, total = e.recordings[-1] if e.recordings else None, e.now.get("total_s", 0.0)  # of all files of the recording
         if state == "recording":
-            number, name, saved = e.current_stack_id(), e.current_name(), f"{seconds:.1f} s"
+            number, name = e.current_stack_id(), e.current_name()
+            saved = f"{e.now.get('seconds', 0.0):.1f} s" + (f" (file {e.current_file})" if e.current_file > 1 else "")
         elif last:
             number, name, saved = last["stack_id"], f"Last: {last['base']}", f"{last['seconds']:.1f} s"
         else:
             number, name, saved = None, "", ""
         self.rec_name.set(name, () if number is None else (number,))
         self.counter.setText(saved)
-        self._show_clock(seconds if state == "recording" else 0)
+        self._show_clock(total if state == "recording" else 0)
         longest = float(self.cfg["recorder"]["longest_s"]) if e.alone else 0
-        self.live_view.instead(state == "recording", min(1.0, seconds / longest) if longest else self.host.done_share() if self.host else None, saved)
+        self.live_view.instead(state == "recording", min(1.0, total / longest) if longest else self.host.done_share() if self.host else None, saved)
         if now - self._drawn > self.DRAWN_S:
             self._drawn = now
             if self.stim and seen(self.stim):
@@ -539,12 +554,15 @@ class EphysWindow(BaseWindow):
         now = self.engine.now
         self.f_behind.setText(f"{max(0.0, now['behind_ms']):.0f} ms" if "behind_ms" in now else "–")
         self.f_queue.setText(f"{now['waiting_mb']:.1f} MB" if "waiting_mb" in now else "–")
+        high = now.get("images" if self.here else "trigger")  # that of the imaging, which starts, or follows. None: it has no wire
+        self.trigger_state.setVisible(not self.here or high is not None)
+        self.trigger_state.set("active" if busy and high else "idle", f"{START_IN}: {'not watched' if not busy else 'high' if high else 'low'}")
+        ends = self.engine.at_the_limit() if busy else []
+        self.limit_state.setVisible(bool(ends))
+        if ends:
+            self.limit_state.set("warning", f"At the end of the range: {', '.join(ends[:6])}{f' and {len(ends) - 6} more' if len(ends) > 6 else ''}")
         if not busy:
-            self.trigger_state.set("idle", f"{START_IN}: not watched")
             return
-        if not self.here:
-            high = bool(self.engine.now.get("trigger"))
-            self.trigger_state.set("active" if high else "idle", f"{START_IN}: {'high' if high else 'low'}")
         if seen(self.main_page) and self.live_view.due("signals"):
             self.signals.draw()
             self.answers.draw()
