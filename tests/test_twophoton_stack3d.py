@@ -282,18 +282,18 @@ def test_the_check_waits_for_recordings_and_gives_up_what_was_left(tmp_path):
     assert not check._thread.is_alive()
 
 
-def z_file(folder, cells, shifts, per_depth=16, name="S1-T9"):
+def z_file(folder, cells, shifts, per_depth=16, name="S1-T9", channel="ch525"):
     """The same as a file of pyRIS."""
     movie = Frames(cells, shifts, per_depth)
     folder.mkdir(exist_ok=True)
-    w = BinWriter(folder / f"{name}_ch525.bin", cells.shape[1:])
+    w = BinWriter(folder / f"{name}_{channel}.bin", cells.shape[1:])
     for image in movie.rows(range(movie.n), 0, movie.height):
         w.write(image)
     w.close()
-    write_ini(folder / f"{name}_ch525.ini", {
+    write_ini(folder / f"{name}_{channel}.ini", {
         "piezo.nbrlayers": 1, "pyris.framerate_per_layer_hz": 30.0, "pyris.scan.acquisition": "z", "pyris.scan.z_order": "stacks", "pyris.scan.z_stacks": 1,
         "pyris.scan.um_per_px": list(UM), "pyris.scan.z_depths_um": [100 - 2.0 * k for k in range(len(cells))], "pyris.scan.z_frames_per_depth": per_depth})
-    return folder / f"{name}_ch525.bin"
+    return folder / f"{name}_{channel}.bin"
 
 
 def test_regions_stay_on_what_they_were_drawn_on(tmp_path):
@@ -341,6 +341,9 @@ def test_playback_checks_and_corrects_every_z_series(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     shifts = (np.arange(10) - 4.5)[:, None] * np.array([0.0, 3.0])
     path = z_file(tmp_path / "data", tissue(10, (160, 220), upright=((80, 110),)), shifts)
+    dim = np.zeros((10, 160, 220), np.float32)
+    dim[:, 76:85, 104:117] = 1  # the other channel shows only one thing: its own images would not be enough
+    z_file(tmp_path / "data", dim, shifts, channel="ch610")
     no_z = z_file(tmp_path / "other", np.ones((3, 40, 50), np.float32), np.zeros((3, 2)), 4, "S1-T10")
     no_z.with_suffix(".ini").unlink()
     write_ini(no_z.with_suffix(".ini"), {"piezo.nbrlayers": 1, "pyris.framerate_per_layer_hz": 30.0, "pyris.scan.acquisition": "time"})
@@ -370,19 +373,20 @@ def test_playback_checks_and_corrects_every_z_series(tmp_path):
         page._go(159)
         pump(lambda: page._frame_text.get(0, "").startswith("frame 160"))
         assert "depth 10 of 10" in page._frame_text[0] and abs(page.panels[0]._rect.x() - 13.5) < 1.5
+        assert len(page.panels) == 2 and page.panels[1]._rect.x() == page.panels[0]._rect.x()  # both channels
         page.keep.setCurrentIndex(page.keep.findData(1))  # all frames
         page.regions = [Region("1", "rect", 110, 80, width=5, height=3)]
         page._regions_changed()
 
-        def trace():
-            pump(lambda: (t := e.player.trace(0, page.regions[0])) is not None and t.done.all())
-            return e.player.trace(0, page.regions[0]).values.reshape(10, 16).mean(1)
-        upright = trace()  # a dendrite that goes straight down stays in its ROI
-        assert upright.min() > 0.5 * upright.max(), upright
+        def traces():
+            pump(lambda: all((t := e.player.trace(k, page.regions[0])) is not None and t.done.all() for k in (0, 1)))
+            return [e.player.trace(k, page.regions[0]).values.reshape(10, 16).mean(1) for k in (0, 1)]
+        for upright in traces():  # a dendrite that goes straight down stays in its ROI
+            assert upright.min() > 0.5 * upright.max(), upright
         page.corrected.click()
         assert page._moved is None
-        slanted = trace()
-        assert slanted[[0, -1]].max() < 0.5 * slanted.max(), slanted
+        for slanted in traces():
+            assert slanted[[0, -1]].max() < 0.5 * slanted.max(), slanted
         pump(lambda: page.panels[0]._rect.x() == 0 and "Not corrected: the image moved" in page.stack_status.text())
         page.corrected.click()
         pump(lambda: page.panels[0]._rect.x() > 10)
