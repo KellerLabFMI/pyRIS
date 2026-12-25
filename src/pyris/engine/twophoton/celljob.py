@@ -31,7 +31,7 @@ STEPS = ("read", "size", "network", "time", "find")
 WEAKEST = 0.2  # how clear a cell has to be over time to be kept for other limits
 WITH_ANOTHER = 0.25  # and to count if another search has to find it too. On public recordings marked by people this is better than the limit for a cell alone
 MANY = 400  # things that are looked at over time, mostly: for how far it is
-WORDS = {"read": "Reading the images", "size": "Finding out how large the cells are", "time": "Looking for what is active together", "network": "Looking for cells in the images", "find": "Dividing them"}
+WORDS = {"read": "Reading the images", "size": "Size of the cells", "network": "Cells in the images", "time": "Cells over time", "find": "Outlines"}  # short: beside a bar
 
 
 @dataclass(frozen=True)

@@ -399,7 +399,7 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         w.network.setText(str(NETWORK))
         assert e.cfg["cells"]["network"] == str(NETWORK)
         w.find_btn.click()
-        assert w.stop_btn.isEnabled() and not w.find_btn.isEnabled()
+        assert w.working.isVisible() and w.working.text().endswith("%") and not w.find_btn.isEnabled()
         pump(lambda: w.job.state == "idle" and w._told is w.job.result is not None)
         n = len(w.job.result["outlines"])
         assert n > active
@@ -418,7 +418,8 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         w.find_btn.click()
         app.processEvents()
         assert w.job.state == "waits" and w.job._process is None and "being recorded" in w.status.text()
-        w.stop_btn.click()
+        w.working.stop_btn.click()
+        assert w.job.state == "idle" and not w.working.isVisible()
         e.player.busy = free
         w.likely.setValue(0.5)
         w.close()
