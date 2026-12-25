@@ -38,7 +38,7 @@ from pyris.engine.twophoton import spines
 PX, LOW, SURE = 0.135, 0.3, 0.6
 FINE = 0.54  # µm: pixels for laying the days onto each other
 NEAR_UM, NEAR_Z = 0.8, 1.5
-CLEAR = 2.3  # of whole(): the same places of the lab on two days had 2.9 and 9, different places up to 1.8
+CLEAR = 2.7  # of whole(): the same places of the lab on two days had 2.9 to 23 (23 pairs), different places up to 2.5 (49 pairs)
 OTHER_PLACE = "These recordings do not show the same place."
 
 

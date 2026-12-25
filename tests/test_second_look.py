@@ -11,6 +11,7 @@ from scipy import ndimage
 
 pytest.importorskip("onnxruntime")
 sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "deepd3"))
+import pick
 import second_look as look
 
 NETWORK = Path(__file__).parent / "data" / "deepd3_small.onnx"
@@ -71,6 +72,63 @@ def test_it_learns_what_a_spine_looks_like_at_places_that_it_did_not_see(folders
     assert kept["judged"] == 71 and len(kept["numbers"]) == len(kept["weights"]) == len(kept["mean"]) == len(look.OF_IMAGE) + len(look.OF_NETWORK)
     with pytest.raises(SystemExit):
         look.main()  # the file is there
+
+
+def test_the_places_that_teach_most_are_picked_for_the_next_page(folders, tmp_path, monkeypatch, capsys):
+    """Of the edges, axons and specks of made-up recordings a person could not tell some: those come seldom, and so does what is clear by now."""
+    many, _ = folder_of(tmp_path / "many", ("S5-T1", "S6-T1"), 11)
+    about = json.loads((many / "candidates.json").read_text(encoding="utf-8"))
+    for p in about["places"]:
+        p["test"] = p["recording"] == "S6-T1"
+    (many / "candidates.json").write_text(json.dumps(about), encoding="utf-8")
+    words = ("pick.py", tmp_path / "out", many, "--judged", *folders[0], "--judged", *folders[1], "--networks", NETWORK, "--count", 24, "--twice", 3, "--letter", "r",
+             "--numbers", tmp_path / "numbers.npz", "--processes", 1)
+    monkeypatch.setattr(sys, "argv", list(map(str, words)))
+    pick.main()
+    said = capsys.readouterr().out
+    got = json.loads((tmp_path / "out" / "candidates.json").read_text(encoding="utf-8"))
+    places, before = got["places"], {tuple(p["voxel"]): p for p in about["places"]}
+    assert len(places) == 24 and {p["id"] for p in places} == {f"r{k:03d}" for k in range(1, 25)} and got["networks"] == about["networks"]
+    assert "S6-T1: 12 of 24 places, by lot" in said and "S5-T1: 12 of 24 places, worth" in said
+    for p in places:
+        assert {**before[tuple(p["voxel"])], "id": 0, "stands_for": 0} == {**p, "id": 0, "stands_for": 0}
+        assert p["stands_for"] == pytest.approx(4) if p["test"] else p["stands_for"] >= 2
+    page = (tmp_path / "out" / "page.html").read_text(encoding="utf-8")
+    assert page.count("data:image/jpeg") == 24 and len(re.findall(r"r\d+-again", page)) == 3
+    assert (np.load(tmp_path / "out" / "S5-T1.npy") == np.load(many / "S5-T1.npy")).all()
+    monkeypatch.setattr(look, "numbers", None)  # all is in the file now
+    with pytest.raises(SystemExit, match="already has"):
+        pick.main()
+    monkeypatch.setattr(sys, "argv", [str(tmp_path / "again") if k == 1 else str(w) for k, w in enumerate(words)])
+    pick.main()
+    assert json.loads((tmp_path / "again" / "candidates.json").read_text(encoding="utf-8")) == got
+
+
+def test_how_much_an_answer_teaches():
+    """One number says if it is a spine, another one if a person can tell."""
+    rng = np.random.default_rng(0)
+    seen = rng.normal(0, 1, (300, 2))
+    some = [{"yes": bool(a + rng.normal(0, 0.3) > 0), "told": bool(b + rng.normal(0, 0.3) > 0), "tissue": k % 6} for k, (a, b) in enumerate(seen)]
+    open_and_clear, known, blurred = pick.useful(np.array([[0, 2.0], [2.0, 2.0], [0, -2.0]]), seen, some)
+    assert open_and_clear > 0.8 and known < 0.2 and blurred < 0.2
+
+
+def test_places_come_as_often_as_is_said():
+    rng, chance = np.random.default_rng(0), np.array([1, 1, 2, 4, 50, 0.5, 0.5, 1])
+    came = np.zeros(8)
+    for _ in range(4000):
+        some, likely = pick.by_lot(chance, 3, rng)
+        assert len(some) == 3
+        came[some] += 1
+    assert likely.sum() == pytest.approx(3) and likely[4] == 1 and np.allclose(came / 4000, likely, atol=0.03)
+    assert pick.by_lot(chance, 20, rng)[0].tolist() == list(range(8)) and len(pick.by_lot(chance, 0, rng)[0]) == 0
+
+
+def test_what_cannot_be_told_is_shared_among_the_others():
+    places = [{"stands_for": v} for v in (1, 1, 2, 4)]
+    assert look.candidates.counts_for(places, np.array([True, True, True, True])).tolist() == [1, 1, 2, 4]
+    assert look.candidates.counts_for(places, np.array([True, True, True, False])).tolist() == [2, 2, 4, 0]
+    assert look.candidates.counts_for(places, np.zeros(4, bool)).tolist() == [0, 0, 0, 0]
 
 
 def test_what_is_only_true_of_one_place_is_not_taken_for_learned():

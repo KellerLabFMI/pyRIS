@@ -203,23 +203,33 @@ def choose(a):
                            "voxel": [round(float(v), 2) for v in p["at"]], "z_um": float(stack.z_um[int(round(p["at"][0]))]), "y_um": round((p["at"][1] + 0.5) * size[1], 2),
                            "x_um": round((p["at"][2] + 0.5) * size[2], 2), "picture": picture(images, p["at"])})
         np.save(a.out / f"{name}.npy", images.astype(np.float16) if np.abs(images).max() < 6e4 else images)  # for training at these places
+    written(a.out, chosen, {"networks": [Path(p).name for p in a.networks], "sure": sure, "um_per_px": PX, "kinds": all_kinds}, len(chosen) // 10, rng)
+
+
+def written(out, chosen, about, twice, rng, letter="p"):
+    """The page and candidates.json. chosen: places, each with its `picture`. twice: so many come a second time. letter: of their numbers on the page."""
     order = rng.permutation(len(chosen))
     pictures = {}
     for number, i in enumerate(order, 1):
-        chosen[i]["id"] = f"p{number:03d}"
+        chosen[i]["id"] = f"{letter}{number:03d}"
         pictures[chosen[i]["id"]] = chosen[i].pop("picture")
     shown = sorted(pictures)
-    again = [str(v) for v in rng.permutation(shown[:len(shown) * 2 // 3])[:len(shown) // 10]]
+    again = [str(v) for v in rng.permutation(shown[:len(shown) * 2 // 3])[:twice]]
     for one in again:  # far from the first time
         first = shown.index(one)
         shown.insert(int(rng.integers(min(first + 30, len(shown)), len(shown) + 1)), one + "-again")
     page = (Path(__file__).parent / "judge.html").read_text(encoding="utf-8")
     page = page.replace("{}/*PICTURES*/", json.dumps(pictures)).replace("[]/*ORDER*/", json.dumps(shown))
-    (a.out / "page.html").write_text(page, encoding="utf-8")
-    (a.out / "candidates.json").write_text(json.dumps({
-        "networks": [Path(p).name for p in a.networks], "sure": sure, "um_per_px": PX, "kinds": all_kinds,
-        "places": sorted(chosen, key=lambda c: c["id"])}, indent=1), encoding="utf-8")
-    print(f"{len(chosen)} places, {len(again)} of them twice: {a.out / 'page.html'}")
+    (out / "page.html").write_text(page, encoding="utf-8")
+    (out / "candidates.json").write_text(json.dumps({**about, "places": sorted(chosen, key=lambda c: c["id"])}, indent=1), encoding="utf-8")
+    print(f"{len(chosen)} places, {len(again)} of them twice: {out / 'page.html'}")
+
+
+def counts_for(some, told):
+    """[weight of each] of places of one kind: so many each stands for, and what those stand for of which the person could not tell is shared among the others.
+    told: whether the person could tell, for each."""
+    each = np.array([p["stands_for"] for p in some], float) * told
+    return each * (sum(p["stands_for"] for p in some) / max(each.sum(), 1e-9))
 
 
 # ---------------------------------------------------------------------- answers
@@ -261,7 +271,7 @@ def count(a):
         cells = {}
         for p in part:
             cells.setdefault((p["recording"], p["kind"]), []).append(p)
-        told = [(p, len(some) * p["stands_for"] / max(1, sum(answers[q["id"]] != "unsure" for q in some))) for some in cells.values() for p in some if answers[p["id"]] != "unsure"]
+        told = [(p, w) for some in cells.values() for p, w in zip(some, counts_for(some, np.array([answers[q["id"]] != "unsure" for q in some]))) if w]
         if len(told) < 10:
             continue
         yes, weight = np.array([answers[p["id"]] == "yes" for p, _ in told]), np.array([w for _, w in told])

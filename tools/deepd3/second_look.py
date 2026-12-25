@@ -24,6 +24,7 @@ import argparse
 import json
 from pathlib import Path
 
+import candidates
 import numpy as np
 from scipy import ndimage, optimize, special
 
@@ -38,8 +39,9 @@ OF_NETWORK = ("spine", "spine in another depth", "dendrite here", "dendrite near
 
 
 # ---------------------------------------------------------------------- places
-def judged(sets, same=()):
-    """The places of which the person could tell. Each with `yes`, `weight` (so many places it stands for), `tissue`, and `says` (network: probability)."""
+def judged(sets, same=(), every=False):
+    """The places of which the person could tell, or every one that was judged. Each with `yes`, `told`, `weight` (so many places it stands for; 0 if the person
+    could not tell), `tissue`, and `says` (network: probability)."""
     out = []
     for folder, answers in sets:
         about = json.loads((folder / "candidates.json").read_text(encoding="utf-8"))
@@ -49,10 +51,10 @@ def judged(sets, same=()):
             if p["id"] in said:
                 cells.setdefault((p["recording"], p["kind"]), []).append(p)
         for (name, _), some in cells.items():
-            told = [p for p in some if said[p["id"]] in ("yes", "no")]
+            told = np.array([said[p["id"]] in ("yes", "no") for p in some])
             tissue = next((group[0] for group in same if any(part in name for part in group)), name)
-            out += [{**p, "yes": said[p["id"]] == "yes", "weight": len(some) * p["stands_for"] / len(told), "tissue": tissue, "folder": folder,
-                     "says": dict(zip(about["networks"], p["p"]))} for p in told]
+            out += [{**p, "yes": said[p["id"]] == "yes", "told": bool(t), "weight": float(w), "tissue": tissue, "folder": folder, "says": dict(zip(about["networks"], p["p"]))}
+                    for p, t, w in zip(some, told, candidates.counts_for(some, told)) if t or every]
     return out
 
 
