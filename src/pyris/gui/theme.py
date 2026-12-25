@@ -279,6 +279,19 @@ def folder_row(edit: QtWidgets.QLineEdit, choose) -> QtWidgets.QHBoxLayout:
     return side_by_side((edit, 1), (edit.browse, 0))
 
 
+class _Word(QtCore.QObject):
+    def eventFilter(self, box, ev) -> bool:
+        if ev.type() == QtCore.QEvent.Type.KeyPress and ev.text().strip() and box.text() == box.specialValueText():
+            box.selectAll()
+        return False
+
+
+def word_at_lowest(box: QtWidgets.QAbstractSpinBox, words: str) -> None:
+    """The field shows these words at its lowest value, and a number that is typed takes their place. Qt alone takes no digit after a click into them."""
+    box.setSpecialValueText(words)
+    box.installEventFilter(_Word(box))
+
+
 def set_error(widget: QtWidgets.QWidget, on: bool) -> None:
     set_state(widget, "error" if on else "")
 

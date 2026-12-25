@@ -6,7 +6,7 @@ import time
 
 import numpy as np
 import pytest
-from test_electrical_recording import DBS, armed, follows, listed, rules_of
+from test_electrical_recording import DBS, armed, follows, listed, rules_of, told_how_late
 from test_electrodes import make, until  # noqa: F401
 from test_ephys_page import start  # noqa: F401
 from test_ephys_safe import taken  # noqa: F401
@@ -275,7 +275,7 @@ def test_a_protocol_goes_on_and_one_that_waits_starts_once(make, tmp_path):  # n
     begun = [[(d["first_sample"] + p["at_sample"] - start, p["found_in_the_recorded_command"]) for p in d["protocols"]] for d in details]
     assert begun[0] == [] and begun[1] == begun[2] and len(begun[1]) == 1  # it began in the second file and went on in the third
     at, exact = begun[1][0]
-    assert exact and abs(at / e.rate - 1.3) < 0.01 and details[2]["protocols"][0]["at_sample"] < 0
+    assert exact and told_how_late(e, "starts", [at - 1.3 * e.rate], 1.01) and details[2]["protocols"][0]["at_sample"] < 0
 
 
 # ------------------------------------------------------------------ the imaging listens to an ePhys on the other computer
