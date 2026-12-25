@@ -61,6 +61,11 @@ dev = [
     "pytest",
 ]
 
+[tool.uv]
+# Pillow is here only through pyxdaq (by matplotlib), and pyRIS does not use it itself. 13.0.0 has CVE-2026-137940 (ImageMath can crash on a crafted
+# picture); the fix is in Pillow's code, but not released yet. With the release after 13.0.0, make this ">13.0.0".
+constraint-dependencies = ["pillow>=13"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
