@@ -114,7 +114,31 @@ def test_how_many_cores_a_network_uses(monkeypatch):
     assert [model.cores_for(n) for n in (0, 1, 2, 30)] == [14, 1, 2, 30]
     monkeypatch.setattr(os, "cpu_count", lambda: 2)
     assert model.cores_for(0) == 1
-    assert [model.PoseModel("example", n).at_a_time for n in (1, 2, 3, 4, 14)] == [1, 1, 2, 2, 7]
+    assert [model.PoseModel("example", n).at_a_time for n in (1, 2, 5)] == [1, 2, 5]
+
+
+def test_few_images_have_help_and_many_get_one_thread_each():
+    net, used, go_on = model.PoseModel("example", 5), [], threading.Event()
+
+    class Session:
+        def __init__(self, name):
+            self.name = name
+
+        def run(self, _, image):
+            used.append(self.name)
+            assert go_on.wait(10)
+            return [np.zeros((1, 3))]
+    net._helped, net._alone = Session("helped"), Session("alone")
+    threads = [threading.Thread(target=net.find, args=(spot(40, 150),)) for _ in range(5)]
+    for n, t in enumerate(threads):
+        t.start()
+        while len(used) <= n:
+            time.sleep(0.001)
+    go_on.set()
+    for t in threads:
+        t.join()
+    net.find(spot(40, 150))
+    assert used == 3 * ["helped"] + 2 * ["alone"] + ["helped"] and net._at_work == 0
 
 
 def test_a_network_finds_the_same_in_several_images_at_the_same_time():
