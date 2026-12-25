@@ -976,9 +976,24 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
         page.show()
         page.open(str(path))
         pump(lambda: page._checked and page._frames)
-        assert d.button.isVisible() and d.button.text() == "Deconvolve: no PSF recorded" and not d.button.isEnabled() and not d.status.isVisible()
-        measured("20", [0.35, 0.4, 2.0])  # it is found without opening the recording again
         pump(d.button.isEnabled)
+        assert d.button.isVisible() and d.button.text() == "Deconvolve" and "No PSF was measured" in d.button.toolTip() and not d.status.isVisible()
+        d.button.click()  # it asks first
+        assert d.box.isVisible() and d.box.words[0].text() == "No PSF found. Do you want to proceed with inferred PSF from the data?" and "recommend measuring the PSF" in d.box.words[1].text()
+        assert not d.box.um  # the file says it
+        assert not d.button.isChecked() and d.job.task is None
+        d.box.cancel.click()
+        assert not d.box.isVisible() and not d.button.isChecked() and d.job.task is None
+        d.button.click()
+        d.box.go.click()
+        assert d.button.isChecked()
+        pump(lambda: d.job.state == "idle" and d.job.images)
+        pump(lambda: "Measuring the PSF with beads is recommended" in d.status.text())
+        assert d.job.why[0] or "inferred from this z series" in d.status.text()
+        measured("20", [0.35, 0.4, 2.0])  # it is found without opening the recording again
+        pump(lambda: d.job.task and d.job.task.psf_name.startswith("202001"))  # and takes the place of the inferred one
+        d.button.click()
+        pump(lambda: "0.35" in d.button.toolTip())
         assert d.button.text() == "Deconvolve" and "0.35 x 0.40 x 2.00 µm" in d.button.toolTip()
         page._go(100)  # depth 9
         pump(lambda: page._frame_text[0].startswith("frame 101"))
@@ -1028,7 +1043,20 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
         pump(lambda: page._rec is not None and page._rec.base == "S1-T8" and page._checked)
         assert not d.status.isVisible()
         d.button.click()
-        assert not d.button.isChecked() and "does not say the size of a pixel" in d.status.text()
+        assert not d.button.isChecked() and d.job.task is None and "How large is a pixel" in d.box.words[0].text() and not d.box.go.isEnabled()
+        d.box.um[0].setValue(0.1)
+        assert not d.box.go.isEnabled()
+        d.box.um[1].setValue(0.2)
+        d.box.go.click()  # it is asked right there, and goes on
+        assert e.cfg["stack3d"]["um_per_px"] == [0.1, 0.2] and d._size() == (1.0, 0.2, 0.1)
+        pump(lambda: "too large for this PSF" in d.status.text())
+        d.button.click()  # it is not asked again
+        assert not d.box.isVisible()
+        d.leave()
+        d._known, d.psf, e.psf.log.entries[:] = None, None, []  # neither a PSF nor a size: both in one question
+        e.cfg["stack3d"]["um_per_px"] = [0.0, 0.0]
+        d.button.click()
+        assert "No PSF found" in d.box.words[0].text() and "does not say the size" in d.box.words[2].text() and len(d.box.um) == 2 and not d.box.go.isEnabled()
     finally:
         page.close()
         e.shutdown()
