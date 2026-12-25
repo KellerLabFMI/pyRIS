@@ -80,6 +80,11 @@ def test_it_learns_what_a_spine_looks_like_at_places_that_it_did_not_see(folders
         look.main()  # the file is there
 
 
+def test_a_few_places_do_not_decide_alone():
+    places = [{"id": k, "weight": w} for k, w in enumerate((1, 2, 2, 3, 900))]
+    assert [p["weight"] for p in look.capped(places, 5)] == [1, 2, 2, 3, 10] and look.capped(places, 0) == places and look.capped([], 5) == []
+
+
 def test_the_places_that_teach_most_are_picked_for_the_next_page(folders, tmp_path, monkeypatch, capsys):
     """Of the edges, axons and specks of made-up recordings a person could not tell some: those come seldom, and so does what is clear by now."""
     many, _ = folder_of(tmp_path / "many", ("S5-T1", "S6-T1"), 11)

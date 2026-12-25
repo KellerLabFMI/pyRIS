@@ -1,7 +1,8 @@
 """A second look at what a network marks as spines: learns from the answers of a person which of the proposed places are spines.
 
     python second_look.py --judged folder answers.json [--judged folder answers.json ...] --networks one.onnx [other.onnx]
-                          [--same 1001 1004 1009] [--same ...] [--try folder answers.json] [--into new.onnx] [--numbers numbers.npz] [--processes 4]
+                          [--same 1001 1004 1009] [--same ...] [--try folder answers.json] [--at-most 5] [--into new.onnx] [--numbers numbers.npz]
+                          [--processes 4]
 
 folder: of candidates.py, with candidates.json and the images (name.npy). For each judged place there are a few numbers: what a network says there, in the mirror
 images and in the depths above and below too (pyRIS uses the same: engine/twophoton/secondlook.py), and some that are read from the images: how much
@@ -15,8 +16,8 @@ Printed for each way to sort the marks of the networks, from surely a spine to s
   pairs: of 100 pairs of a spine and a mark that is none, so many in which the spine comes first (50: by chance)
   right: if one goes on until three of four spines are among the marks, so many of 100 marks are spines
 each with the range in which nine of ten repetitions with other places would lie, and with the difference to the first way in the same repetitions. As in
-candidates.py, a place counts for all places of its kind that were not shown. For the first network then what the 3D view marks from several limits on, with
-the second look and without.
+candidates.py, a place counts for all places of its kind that were not shown; with --at-most 5, for at most five times as many as the one in the middle, so
+that a few do not decide alone. For the first network then what the 3D view marks from several limits on, with the second look and without.
 
 --into: a copy of the first network, with what was learned from its own numbers at all places: the 3D view of pyRIS then takes a second look at each mark.
 
@@ -61,6 +62,12 @@ def judged(sets, same=(), every=False):
             out += [{**p, "yes": said[p["id"]] == "yes", "told": bool(t), "weight": float(w), "tissue": tissue, "folder": folder, "says": dict(zip(about["networks"], p["p"]))}
                     for p, t, w in zip(some, told, candidates.counts_for(some, told)) if t or every]
     return out
+
+
+def capped(places, at_most):
+    """None counts for more than so many times as many places as the one in the middle does. 0: as many as it stands for."""
+    high = at_most * float(np.median([p["weight"] for p in places])) if places and at_most else np.inf
+    return [{**p, "weight": min(p["weight"], high)} for p in places]
 
 
 def ring(far, low, high):
@@ -179,6 +186,7 @@ def main():
     p.add_argument("--try", type=Path, nargs=2, action="append", default=[], dest="tried", metavar=("folder", "answers"), help="nothing is learned from these")
     p.add_argument("--networks", type=Path, nargs="+", required=True)
     p.add_argument("--same", nargs="+", action="append", default=[], help="parts of the names of recordings of one place")
+    p.add_argument("--at-most", type=float, default=0, metavar="TIMES", help="a place counts for at most so many times as many as the one in the middle")
     p.add_argument("--into", type=Path, help="new.onnx")
     p.add_argument("--numbers", type=Path, help="name.npz")
     p.add_argument("--processes", type=int, default=4)
@@ -186,7 +194,7 @@ def main():
     if a.into and (a.into.suffix != ".onnx" or a.into.exists()):
         p.error(f"{a.into} has to be a new file that ends in .onnx")
     names = [*OF_IMAGE, *(f"{what} ({path.stem})" for path in a.networks for what in secondlook.NUMBERS)]
-    places, more = judged(a.judged, a.same), judged(a.tried, a.same)
+    places, more = (capped(judged(some, a.same), a.at_most) for some in (a.judged, a.tried))
     x = numbers(places + more, a.networks, a.numbers, a.processes)
     own = len(OF_IMAGE) + np.arange(len(secondlook.NUMBERS))  # of the first network
     every = {"image and networks": np.arange(len(names)), "networks": np.arange(len(OF_IMAGE), len(names)), f"{a.networks[0].name} alone": own}
