@@ -34,7 +34,8 @@ from pyris.engine.behaviour.small import in_the_small_image, small  # noqa: E402
 BATCH = 8  # images in one step
 STEPS = 4000  # after so many a small network does not get better any more, whatever it began with
 EPOCHS = 50, 1000  # at least and at most. In one epoch every image is seen once
-LARGEST = 448  # pixels of a side that are used in the training; of larger images, parts of this size
+LARGEST = 448  # pixels of a side that the network gets at a time in the training
+GRID = 32  # pixels: the size of its cells
 VIDEO = "clicked"  # DeepLabCut wants the name of a video for each folder with images
 
 
@@ -97,11 +98,18 @@ def project(folder: Path, images: list, parts: list[str], back: list[int], netwo
     return next(folder.glob("dlc-models-pytorch/iteration-0/*/train/pytorch_config.yaml"))
 
 
+def seen_at_a_time(side: int) -> int:
+    """How much of a side of the images the network gets at a time in the training: a multiple of GRID, and at least a cell less than there is, so that
+    each body part comes at every place within a cell. If the whole image comes, it always lies on the grid in the same way; the network then knows
+    the body parts only at that place of a cell, and is several pixels off live, where the image lies on the grid in another way."""
+    return min(LARGEST, max(2 * GRID, (side - GRID + 1) // GRID * GRID))
+
+
 def how_to_train(config: Path, epochs: int, width: int, height: int) -> dict:
     """Our settings into the pytorch_config.yaml. Gives all of it."""
     cfg = yaml.safe_load(config.read_text(encoding="utf-8"))
     how = cfg["data"]["train"]
-    how["crop_sampling"].update(width=min(LARGEST, math.ceil(width / 32) * 32), height=min(LARGEST, math.ceil(height / 32) * 32))
+    how["crop_sampling"].update(width=seen_at_a_time(width), height=seen_at_a_time(height))
     if how.get("affine"):
         how["affine"]["scaling"] = [0.8, 1.25]  # the camera is always as far away; DeepLabCut's own are 0.5 and 1.25
     run = cfg["runner"]

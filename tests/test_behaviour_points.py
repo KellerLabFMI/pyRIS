@@ -8,9 +8,9 @@ import pytest
 from test_behaviour import film, lines, make, until  # noqa: F401 (make is a fixture)
 
 from pyris.engine.behaviour import training
-from pyris.engine.behaviour.choose import different
+from pyris.engine.behaviour.choose import different, from_recording
 from pyris.engine.behaviour.clicked import Clicked, binning_for
-from pyris.engine.behaviour.eyefile import PointsWriter, join_points, read_eye
+from pyris.engine.behaviour.eyefile import EyeWriter, PointsWriter, join_points, read_eye
 from pyris.engine.behaviour.labels import TABLE, Labels, part_name
 from pyris.engine.behaviour.trackers import WithClicked
 
@@ -139,6 +139,23 @@ def test_few_images_of_a_recording_that_differ():
     assert [0 if k < 60 else 1 if k < 80 else 2 for k in chosen] == [0, 1, 2]  # one of each, although most are of the first
     assert different(images, 3) == chosen and len(different(images, 20)) == 20 and different(images[:2], 5) == [0, 1]
     assert not set(different(images, 5, without=chosen)) & set(chosen) and different(images[:0], 5) == []
+
+
+@pytest.mark.parametrize("ending, about", [(".eye", "S1-T5_eye.json"), ("_eye.eye", "S1-T5_eye_eye.json")])
+def test_images_of_a_recording_are_where_the_camera_saw_them(tmp_path, ending, about):
+    """Only a part of the image was saved in it."""
+    file = tmp_path / f"S1-T5{ending}"
+    w = EyeWriter(file)
+    for n in range(12):
+        w.write(film(n)[20:100, 30:151], n, n)
+    w.close()
+    assert [i.shape for _, i in from_recording(file, 3)] == [(80, 121)] * 3  # nothing says where the part was
+    (tmp_path / about).write_text(json.dumps({"saved": {"region": [30, 20, 121, 80]}, "camera": {"size": [160, 120]}}))
+    got = from_recording(file, 5, known=[f"{file.stem}_000000.png"])
+    assert len(got) == 5 and f"{file.stem}_000000.png" not in dict(got)
+    for name, image in got:
+        n = int(name.removesuffix(".png").rsplit("_", 1)[1])
+        assert image.shape == (120, 160) and np.array_equal(image[20:100, 30:151], film(n)[20:100, 30:151]) and image[:20].max() == 0 == image[:, :30].max()
 
 
 def test_a_points_file_with_body_parts_that_came_later(tmp_path):

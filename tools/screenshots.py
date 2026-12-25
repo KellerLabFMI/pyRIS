@@ -1207,7 +1207,7 @@ def vr(shots: Path) -> None:
 
 
 def behaviour(shots: Path) -> None:
-    """behaviour-camera: a simulated eye during its second recording, followed without a network."""
+    """behaviour-camera: a simulated eye during its second recording, followed without a network. And the window in which body parts are clicked."""
     from pyris.engine.behaviour.engine import BehaviourEngine
     from pyris.engine.config import load_config
     from pyris.gui.behaviour.window import BehaviourWindow
@@ -1216,6 +1216,7 @@ def behaviour(shots: Path) -> None:
     cfg["simulation"].update(first_s=2, high_s=8, period_s=11)
     cfg["tracking"].update(method="pupil", region=[150, 20, 450, 420])
     cfg["tracking"]["pupil"]["pad"] = [20, 290, 160, 160]
+    cfg["training"]["labels_folder"] = str(WORK / "behaviour_labels")
     w = BehaviourWindow(BehaviourEngine(cfg))
     w.show()
     try:
@@ -1223,6 +1224,12 @@ def behaviour(shots: Path) -> None:
         w.folder_edit.setText("D:/RawData")  # shown only
         pump(0.3)
         w.grab().save(str(shots / "behaviour_camera.png"))
+        w.add_btn.click()
+        until(lambda: w.points_window.still is not None and w.points_window.still.image is not None, "a still image")
+        for part, x, y in (("eye corner", 230, 226), ("fur", 150, 100)):
+            w.points_window.place(part, x, y)
+        pump(0.5)
+        w.points_window.grab().save(str(shots / "behaviour_points.png"))
     finally:
         w._may_close = True
         w.cfg["_path"] = str(WORK / "rig.yaml")  # no setting of this PC is touched

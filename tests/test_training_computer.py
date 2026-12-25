@@ -155,3 +155,11 @@ def test_every_body_part_keeps_an_image_for_the_training():
     assert len(back) == 3 and 7 not in back
     assert program.kept_back(images[:2]) in ([0], [1])
     assert program.kept_back([("a", None, {"snout": (1, 1)}), ("b", None, {"eye": (1, 1)})]) == [1]
+
+
+def test_the_network_learns_each_body_part_at_every_place_of_its_grid():
+    program = tool("train_clicked")
+    for side in range(95, 479):
+        part = program.seen_at_a_time(side)
+        assert part % program.GRID == 0 and program.GRID - 1 <= side - part < 2 * program.GRID, side
+    assert program.seen_at_a_time(960) == program.LARGEST and program.seen_at_a_time(40) == 64

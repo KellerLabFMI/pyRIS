@@ -1,8 +1,8 @@
 # Behaviour camera (experimental)
 
-One camera at the eye, the face or the body of the mouse. pyRIS records every image, and follows body parts live with a network that was
-trained in [DeepLabCut](https://www.mackenziemathislab.org/deeplabcut): pupil, whiskers, nose, ears, paws, whatever it was trained on. It
-needs no graphics card, and is meant for the computer that has the camera, most likely that of the auxiliary recorder.
+One camera at the eye, the face or the body of the mouse. pyRIS records every image, and follows body parts live: those that you
+[click in a still image](#click-a-body-part), or those of a network that was trained in [DeepLabCut](https://www.mackenziemathislab.org/deeplabcut).
+It needs no graphics card, and is meant for the computer that has the camera, most likely that of the auxiliary recorder.
 
 It takes the place of the LabVIEW program eye_monitor. **It has not run with a real camera yet**: eye_monitor stays in use until the
 [list](../rigs/behaviour-camera/TODO.md) is done.
@@ -10,7 +10,8 @@ It takes the place of the LabVIEW program eye_monitor. **It has not run with a r
 What all windows share (top bar, contrast, profiles, settings) is described in [The window](window.md).
 
 **On this page:** [Try it](#try-it) · [Recording](#recording) · [Files](#files) · [Motion JPEG or uncompressed](#motion-jpeg-or-uncompressed) ·
-[Live tracking](#live-tracking) · [Pupil](#pupil) · [Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
+[Live tracking](#live-tracking) · [Click a body part](#click-a-body-part) · [Stimulation](#stimulation) · [Pupil](#pupil) ·
+[Make a network](#make-a-network) · [How fast is it?](#how-fast-is-it)
 
 ## Try it
 
@@ -48,6 +49,7 @@ All in the save folder, for the recording with stack ID 350000. `eye` is a setti
 | `S1-T350000_eye.avi` | the images at full size, Motion JPEG |
 | `S1-T350000_eye_times.csv` | when each image of the video was taken, in ms since the start signal rose |
 | `S1-T350000_eye_points.csv` | the body parts of every image that was followed: x, y and likelihood of each |
+| `S1-T350000_eye_stim.csv` | the pulses of the [stimulation](#stimulation), if there were any |
 | `S1-T350000_eye.json` | camera, network, settings, lost images |
 | `S1-T350000.eye` | only if *Uncompressed* is chosen: images and times in one file, as from eye_monitor. It takes the place of the video and its times |
 
@@ -94,7 +96,7 @@ do not jump in it. `--repair` in place of `--to-eye` makes a copy with an index.
 
 ## Live tracking
 
-Choose the *Method*, for a network its file, then *Listen*. Every body part is a mark in the picture. The plots below the picture show the **diameter
+[Click body parts](#click-a-body-part), or choose the *Method*, for a network its file, or both. Then *Listen*. Every body part is a mark in the picture. The plots below the picture show the **diameter
 of the pupil** and the **place of every body part that is ticked** in the list beside them. A network can have up to 64 body parts, and more of them cost
 hardly any time: 18 in place of 3 took 4 % longer.
 
@@ -119,6 +121,43 @@ To follow all images after a recording, or to compare two networks on the same r
 ```
 uv run --extra behaviour python -m pyris.engine.behaviour.offline S1-T350000_eye.avi --model face.onnx --binning 2
 ```
+
+## Click a body part
+
+A body part can be followed at once, without a network and without training.
+
+1. Press **+** above the list of the body parts. A window opens with a still image; the camera and a recording go on.
+2. Click the body part in the image and choose its name (snout, whiskers, eye, ears, paws, back, tail, ...), or type one. It is followed from now on.
+3. Do the same in other images, in which the mouse sits differently: *Another from the camera*, or *From a recording*, of which pyRIS takes images that
+   differ. It proposes the places. Drag those that are wrong, then *Save, next image*. **Three images are much better than one.**
+
+The body part is found again by its look around the places that you clicked. Measured in three recordings of the side of a mouse on a wheel (3600 images,
+565 x 393 pixels), against places read by eye:
+
+| | Clicked in one image | Clicked in three images |
+|---|---|---|
+| Snout, ear, eye | | within 15 pixels in all images, 1 to 3 in the median |
+| Root of the tail | in 86 % | in all, 6 pixels in the median |
+| Front paw | mostly not | mostly not |
+
+- It works for what looks the same all the time. **For paws, and whatever turns, bends or hides, train a network** with the same clicks.
+- A place in the middle of an even edge (of the back, for example) slides along it. Take a place with a corner or a spot.
+- Five body parts take about 5 ms for an image.
+
+## Stimulation
+
+The pulses of the opto laser, TMS or whatever else is given can be shown in line with the body parts, below the plots (lightning button). They come in at
+digital inputs of this computer: **a copy of the line that the Main computer drives, through a T junction.**
+
+Enter each input with its name in *Settings*, *Stimulation*, and restart pyRIS. With the wavelength in the name (`Opto 473 nm`), its pulses have that colour.
+
+- Take lines of `port0`. Of these the NI board notes every change, so that the shortest pulse is seen. Of other lines, and with boards that
+  cannot do that, pulses shorter than about 2 ms can be missed; the log says so.
+- A digital input needs more than 2.2 V. A wave with a low voltage, as for the current of an LED, is not seen as it is.
+- **The times are good to about 2 ms**, like those of the images. The exact ones are in the files of the Main computer.
+- They are saved with every recording as `S1-T350000_eye_stim.csv`, in s since the start signal rose, with the same columns as the `_stim.csv` of an imaging
+  computer. A pulse that still lasts at the end of a recording ends there.
+- If the inputs cannot be read, the recording goes on, and says that the pulses are missing.
 
 ## Pupil
 
@@ -152,6 +191,44 @@ area), `pupil_long_axis`, `pupil_short_axis` and `pupil_angle` (of the long axis
 
 ## Make a network
 
+The training needs a computer with a graphics card, which can be anywhere. The network then runs on the processor of the computer with the camera.
+
+### With the images that were clicked
+
+The two computers share a folder, for example on the NAS. pyRIS puts the images there, the other computer trains and puts the network there.
+
+1. **Click** the body parts in 20 or more images, of several mice and sessions, and of every brightness that will occur, in the window of the **+** button
+   ([how](#click-a-body-part)). The places that are proposed only have to be corrected.
+2. **Enter the shared folder** in the same window, once: *Folder shared with the computer that trains*. It stays in your profile.
+3. ***Send for training.*** The window says how far the other computer is.
+4. ***Use the new network***, when it is there. pyRIS copies it to this computer and sets binning and tracked part to those of the training.
+
+More images can be sent at any time: a new network is trained with all of them.
+
+**On the computer with the graphics card**, once, in a copy of pyRIS:
+
+```
+uv venv --python 3.12 dlc
+uv pip install --python dlc torch torchvision --index-url https://download.pytorch.org/whl/<your CUDA version>
+uv pip install --python dlc deeplabcut onnx onnxruntime
+```
+
+<https://pytorch.org/get-started/locally/> says which CUDA version to take. Cards from before 2018 (GTX 10, for example) need an older PyTorch:
+`torch==2.14.0 torchvision==0.29.0` with `cu126`.
+
+Then this program, which goes on until Ctrl+C:
+
+```
+dlc\Scripts\python tools\deeplabcut\training_computer.py <shared folder>
+```
+
+It looks for images every few seconds, trains a `cspnext_s` with them, and gives the network back. At its start it says which graphics card it uses.
+With `--once` it ends when nothing is left to do, for example as a job of a cluster. Several computers can look at the same folder.
+
+It keeps every eighth image back from the training, and says how far the network is off in these.
+
+### With DeepLabCut
+
 On a computer with a graphics card and DeepLabCut 3 (PyTorch), in its environment. `tools/deeplabcut/` is from a copy of pyRIS.
 
 1. **Record** some minutes of several mice and sessions, by hand or with the imaging. Take images of every brightness that will occur: a network that
@@ -168,9 +245,11 @@ On a computer with a graphics card and DeepLabCut 3 (PyTorch), in its environmen
    Compare two or three snapshots (`--snapshot`): the one that DeepLabCut calls best had not always the smallest error in pixels.
 6. **Choose** `face.onnx` in the window, and the binning and part of step 2.
 
-**A network that you have already**, also one from the older DeepLabCut 2 (TensorFlow), only has to be exported: with its `train/pose_cfg.yaml` in place of
-`pytorch_config.yaml`, in the environment of that DeepLabCut, with the package `tf2onnx`. `--pupil` names the body parts on the edge of the pupil, if they do
-not have *pupil* in their names. Such networks are often a `resnet_50`: exact, but slow. `--int8` makes a second file of the first one that calculates with 8 bit
+### One that you have already
+
+It only has to be exported (step 5 above). A network of the older DeepLabCut 2 (TensorFlow) is exported in the environment of that DeepLabCut, with the
+package `tf2onnx` added, and with its `train/pose_cfg.yaml` in place of `pytorch_config.yaml`. `--pupil` names the body parts on the edge of the pupil, if they
+do not have *pupil* in their names. Such networks are often a `resnet_50`: exact, but slow. `--int8` makes a second file of the first one that calculates with 8 bit
 numbers, and as exact in our test (its points move by 0.2 pixels in the median, 1.8 at most). On a processor of the last years it is two to three times as
 fast, on one from 2014 hardly faster.
 

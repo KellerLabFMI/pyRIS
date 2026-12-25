@@ -142,6 +142,18 @@ def session(file, threads: int = 2):
     return onnxruntime.InferenceSession(str(file), o, providers=["CPUExecutionProvider"])
 
 
+def moved_on_the_grid(run, images: list, divisor: int) -> list[float]:
+    """How far the sure points move if the image lies on the grid of the network in another way: some pixels of its left and upper edge are cut off."""
+    out = []
+    for image in images[:10]:
+        before = run(fitting(image, divisor))
+        for cut in (3, 7, 11):
+            after = run(fitting(image[cut:, cut:], divisor))
+            sure = (before[:, 2] > 0.6) & (after[:, 2] > 0.6)
+            out += np.hypot(*(after[sure, :2] + cut - before[sure, :2]).T).tolist()
+    return out
+
+
 def in_8_bit(file: Path, images: list, divisor: int) -> None:
     from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_static
     from onnxruntime.quantization.shape_inference import quant_pre_process
@@ -232,6 +244,9 @@ def main():
     print(f"{out}: {', '.join(json.loads(notes['bodyparts']))}; {out.stat().st_size / 1e6:.0f} MB, from {source}")
     if far:
         print(f"Points against {source if a.config.suffix == '.onnx' else 'DeepLabCut'}: {np.median(far):.3f} px apart in the median, {max(far):.3f} px at most, in {len(images)} images")
+    if moved := moved_on_the_grid(lambda image: run.run(None, {"image": image})[0], images, divisor):
+        words = " That is much: were the images in the training larger than its crop_sampling? See docs/behaviour-camera.md" if np.median(moved) > 1.5 else ""
+        print(f"Points move by {np.median(moved):.1f} px in the median if some pixels are cut off at the edge of the image.{words}")
     h, w = images[0].shape
     print(f"{np.median(times):.0f} ms for an image of {w} x {h} with 2 cores of this computer")
 

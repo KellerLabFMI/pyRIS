@@ -171,7 +171,8 @@ def do(shared: Shared, request: dict, me: str, work: Path, command: list[str]) -
         return train(shared, request, Path(tempfile.mkdtemp(prefix=f"{request['id']}_", dir=work / shared.folder.name)), command)
     except Exception as error:  # with these images; others may do
         traceback.print_exc()
-        Line(shared, request).insist(lambda: shared.say(request, "failed", words=f"{type(error).__name__}: {error}"[:200]))
+        words = f"{type(error).__name__}: {error}"[:200]
+        Line(shared, request).insist(lambda: shared.say(request, "failed", words=words))
         return False
 
 
