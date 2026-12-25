@@ -352,7 +352,8 @@ class BehaviourWindow(BaseWindow):
         self.numbers: dict[str, QtWidgets.QAbstractSpinBox] = {}
         binning = self._number("binning", 1, 16, 0, "", "So many pixels in each direction become one for the tracking. The images are saved at full size.\n"
                                                       "More: faster, and the body parts look smaller to the network. It has to be as in the training.")
-        rate = self._number("max_rate_hz", 0, 1000, 0, " per s", "Images that are followed at most. What is reached is said above.")
+        rate = self._number("max_rate_hz", 0, 1000, 0, " per s", "Images that are followed at most. What is reached is said above.\n"
+                            "If a large network can hardly follow the camera, a lower rate makes its points known sooner.")
         rate.setSpecialValueText("No limit")
         cores = self._number("cores", 0, 128, 0, "", "Cores of the processor that the network may use at a time. All spare: all but two, as many as it needs for each image\n"
                                                      "of the camera. Other programs always go first, and during a recording the tracking gives way as soon as an image waits.")

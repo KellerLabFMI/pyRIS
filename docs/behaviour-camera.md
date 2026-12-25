@@ -110,7 +110,7 @@ hardly any time: 18 in place of 3 took 4 % longer.
 | Tracked part | draw a rectangle: only there is looked. A smaller part is faster |
 | Pupil | which body parts of the network lie on the edge of the pupil, see [Pupil](#pupil) |
 | Binning | so many pixels in x and y become one for the tracking. Twice the binning is four times fewer pixels |
-| Highest rate | images per second that are followed at most. *No limit*: every image of the camera, if the computer can |
+| Highest rate | images per second that are followed at most. *No limit*: every image of the camera, if the computer can. With a large network a lower rate makes the points known sooner |
 | Cores | how many the network may use at a time. *All spare*: all but two, as many of them as it needs |
 | Likelihood | less sure points are not drawn. They are saved all the same, with their likelihood |
 
@@ -198,7 +198,7 @@ area), `pupil_long_axis`, `pupil_short_axis` and `pupil_angle` (of the long axis
 |---|---|---|---|
 | Without a network | in 77 % | 1.1 pixels | 1.0 pixels |
 | Network (`resnet_50`) that was trained on images of the same recordings | in all | 1.5 pixels | 1.0 pixels |
-| Small network (`cspnext_s`), trained on 1180 images of the same recordings that no person had labelled | in all | 1.6 pixels | 1.3 pixels |
+| Small network (`cspnext_s`), trained on 1180 images of the same recordings that no person had labelled | in all | 1.8 pixels | 1.1 pixels |
 | Small network that has not seen the recording before | in all | 2.3 to 2.8 pixels | 2.5 to 2.7 pixels |
 
 - **Without a network it is as good or better where it finds the pupil**, and it says so where it does not: under a haze or many reflections, or if
