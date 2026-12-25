@@ -347,3 +347,34 @@ def test_a_network_for_spines_is_trained_further(tmp_path):
     new = Network(tmp_path / "new" / "network.onnx")
     assert (new.depths, new.um_per_z, new.um_per_px) == (3, 1.0, (UM, UM)) and (tmp_path / "new" / "network.pt").is_file()
     assert t.train(tmp_path / "spines", tmp_path / "old" / "network.onnx", tmp_path / "none", lambda *a: False) is None
+
+
+# ---------------------------------------------------------------------- started from the page Training
+def test_now_trains_once_with_few_answers(computer):
+    program = computer.program
+    answer(computer.folder, 0, 3)
+    trainer = program.Trainer(computer.folder, computer.work, ("spines",), [sys.executable, str(computer.work.parent / "fake.py"), "works"], lambda: False,
+                              computer.said.append, now=True)
+    assert trainer.look() is True and networks.state(computer.folder, "spines")["answers"] == 3
+    assert trainer.look() is None  # only once
+
+
+def test_a_closed_input_ends_the_training_as_ctrl_c_does(computer, monkeypatch):
+    program = computer.program
+    answer(computer.folder, 0, 20)
+    read, write = program.os.pipe()
+    monkeypatch.setattr(program.os, "read", lambda _, n, real=program.os.read: real(read, n))
+    rests = program.until_the_window_closes()
+    trainer = program.Trainer(computer.folder, computer.work, ("spines",), [sys.executable, str(computer.work.parent / "fake.py"), "slow"], rests, computer.said.append)
+    threading.Timer(0.5, program.os.close, (write,)).start()
+    with pytest.raises(KeyboardInterrupt):
+        trainer.look()
+    assert networks.state(computer.folder, "spines")["state"] == "waiting" and not any(computer.work.iterdir())
+
+
+def test_check_says_what_is_installed(computer, monkeypatch, capsys):
+    program = computer.program
+    monkeypatch.setattr(sys, "argv", ["trainer.py", "--check"])
+    program.main()
+    got = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert set(got["missing"]) == set(files.GAMES) and "deeplabcut" in got["missing"]["pose"] and not got["card"] and got["no_card"]

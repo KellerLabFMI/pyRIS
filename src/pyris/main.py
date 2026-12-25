@@ -113,6 +113,8 @@ def main(argv=None) -> int:
         if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             loader.wait()  # Python must not end in the middle of it
             return 0
+        if dialog.training:
+            return train_models(app, loader, dialog.chosen, root)
         name, path, simulate = dialog.chosen, dialog.cfg_path, dialog.simulate
         theme.wear(app, theme_of(name))
         if offered:
@@ -160,6 +162,23 @@ def main(argv=None) -> int:
         name = win.next_profile  # another profile (or theme) was chosen: the engine has closed, start it with that one
         win.deleteLater()
         theme.wear(app, theme_of(name))
+
+
+def train_models(app, loader, user: str, root: Path) -> int:
+    """Quests and the training of its networks, in a window without a setup. root: the folder of the users."""
+    from .engine import journal, users
+    from .gui import iris, theme
+    loader.wait()
+    from .gui.quests.window import TrainWindow
+    theme.wear(app, users.theme(user, root))
+    journal.write("INFO", f"Train models, user {user or 'none'}")
+    win = TrainWindow(user)
+    win.show()
+    code = app.exec()
+    users.finish()
+    if code == 0:
+        iris.play(closing=True)
+    return code
 
 
 if __name__ == "__main__":

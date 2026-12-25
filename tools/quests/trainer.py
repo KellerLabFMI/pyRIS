@@ -3,10 +3,13 @@
     python trainer.py [FOLDER] [--once] [--games spines cells pose] [--work FOLDER]
     python trainer.py [FOLDER] --begin GAME NETWORK
 
+The page Training in pyRIS (start window, Train models) starts this program with --once --now --with-window, so nothing has to be typed.
+
 FOLDER is the one that all setups share; without it, the one that is entered in pyRIS (quest_folder in rigs/lab.yaml). The program looks there every
 minute. After 20 newly answered images it trains the network of this game, later after a quarter more each time (engine/quests/networks.py). A new network
 goes into the shared folder only if it does clearly better than the one before in recordings that were kept out of the training. Every pyRIS uses it from
-then on. The page Quests says how far a training is. It goes on until Ctrl+C. With --once it ends when nothing is left to do, for example as a job of a cluster.
+then on. The page Quests says how far a training is. It goes on until Ctrl+C. With --once it ends when nothing is left to do, for example as a job of a cluster. --now trains once with the answers that there are,
+however few are new.
 
 Spines and cells are trained further from a network that is there already. --begin puts the first one into the folder: for spines a network of DeepD3 (.h5),
 for cells one of Cellpose 3 as tools/cellpose/export_model.py makes it (.onnx, with its .pth beside it). Body parts need none.
@@ -20,11 +23,13 @@ It runs in an environment with PyTorch, DeepLabCut 3 and Cellpose 3, from any fo
 import argparse
 import importlib.util
 import json
+import os
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -74,12 +79,14 @@ def train_here(game: str, place: Path) -> int:
 
 # ------------------------------------------------------------------ the program that looks for them
 class Trainer:
-    def __init__(self, folder, work, games=files.GAMES, command=None, rests=helpers.recording, say=tell):
-        """command: that trains, with the game and its folder behind it. rests: this computer has something more important to do."""
+    def __init__(self, folder, work, games=files.GAMES, command=None, rests=helpers.recording, say=tell, now=False):
+        """command: that trains, with the game and its folder behind it. rests: this computer has something more important to do. now: the first training of
+        each game needs only one answer."""
         self.folder, self.work, self.games = Path(folder), Path(work), tuple(games)
         self.command = command or [sys.executable, str(Path(__file__).resolve()), "--train"]
         self.rests, self.say = rests, say
         self.me = socket.gethostname().lower()
+        self._now = set(self.games) if now else set()
         self._said: dict = {}  # {game: words}, so that nothing is said twice
         self._others: dict = {}  # {game: (what another computer has said, when that was new)}
 
@@ -99,7 +106,7 @@ class Trainer:
             if time.monotonic() - since < SILENT_S:
                 return 0
         answered = sum(bool(e.by) for e in files.look(self.folder, game).values())
-        if answered < networks.next_at(networks.learned_from(told)):
+        if answered < (1 if game in self._now else networks.next_at(networks.learned_from(told))):
             self._once(game, "")
             return 0
         if game != "pose" and networks.newest(self.folder, game) is None:
@@ -109,6 +116,7 @@ class Trainer:
 
     def train(self, game: str, answered: int) -> bool:
         """False if it failed. Then it is tried again with more answers."""
+        self._now.discard(game)
         before = networks.learned_from(networks.state(self.folder, game))
         about = {"answers": answered, "before": before, "computer": self.me}
         networks.say(self.folder, game, state="training", done=0.0, **about)
@@ -241,6 +249,37 @@ def begin(folder: Path, game: str, file: Path) -> None:
         tell(f"{networks.put(folder, game, made, {'trained_as': file.stem, 'images': 0})} is the first network for {WHAT[game]}.")
 
 
+def card() -> tuple[str, str]:
+    """(name of the graphics card, "") or ("", why none can be used)"""
+    got = subprocess.run([sys.executable, "-c", CARD], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+    return ("", (got.stderr.strip().splitlines() or ["?"])[-1]) if got.returncode else (got.stdout.strip(), "")
+
+
+def missing(game: str) -> list[str]:
+    """Packages that a training of this game needs, and that are not installed here."""
+    return [name for name in NEEDED[game] if importlib.util.find_spec(name) is None]
+
+
+def until_the_window_closes():
+    """rests() for a Trainer that a window has started: ends the training, as Ctrl+C does, when the window closes our input, or is gone itself."""
+    gone = threading.Event()
+
+    def read():
+        try:
+            while os.read(0, 1):
+                pass
+        except OSError:
+            pass
+        gone.set()
+    threading.Thread(target=read, daemon=True).start()
+
+    def rests() -> bool:
+        if gone.is_set():
+            raise KeyboardInterrupt
+        return helpers.recording()
+    return rests
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("folder", type=Path, nargs="?")
@@ -248,10 +287,17 @@ def main():
     p.add_argument("--games", nargs="+", choices=files.GAMES, default=files.GAMES)
     p.add_argument("--work", type=Path, default=Path.home() / "pyris_training" / "quests", help="here a training has its files; those of a failed one stay")
     p.add_argument("--begin", nargs=2, metavar=("GAME", "NETWORK"))
+    p.add_argument("--now", action="store_true", help="train once with the answers that there are, however few are new")
+    p.add_argument("--with-window", action="store_true", help=argparse.SUPPRESS)  # started by pyRIS: ends when its input is closed
+    p.add_argument("--check", action="store_true", help="only say what is installed here, as JSON")
     p.add_argument("--train", nargs=2, metavar=("GAME", "PLACE"), help=argparse.SUPPRESS)  # the process that Trainer starts
     a = p.parse_args()
     if a.train:
         raise SystemExit(train_here(a.train[0], Path(a.train[1])))
+    if a.check:
+        name, why = card()
+        print(json.dumps({"missing": {game: missing(game) for game in files.GAMES}, "card": name, "no_card": why}))
+        return None
     if a.folder is None:
         from pyris.engine.quests import sources
         a.folder = sources.shared_folder()[0]
@@ -263,19 +309,16 @@ def main():
         return begin(a.folder, a.begin[0], Path(a.begin[1]))
     games = []
     for game in a.games:
-        missing = [name for name in NEEDED[game] if importlib.util.find_spec(name) is None]
-        if missing:
-            tell(f"{WHAT[game].capitalize()} cannot be trained here. Not installed: {', '.join(missing)}")
+        if gaps := missing(game):
+            tell(f"{WHAT[game].capitalize()} cannot be trained here. Not installed: {', '.join(gaps)}")
         else:
             games.append(game)
     if not games:
         raise SystemExit("Start this program in the environment for the training: docs/quests.md.")
-    got = subprocess.run([sys.executable, "-c", CARD], capture_output=True, text=True, errors="replace")
-    if got.returncode:
-        tell(f"No graphics card can be used: {(got.stderr.strip().splitlines() or ['?'])[-1]}. The training runs on the processor, which takes many times longer.")
-    else:
-        tell(f"Graphics card: {got.stdout.strip()}")
-    trainer, away, failed = Trainer(a.folder, a.work.resolve(), games), False, False
+    name, why = card()
+    tell(f"Graphics card: {name}" if name else f"No graphics card can be used: {why}. The training runs on the processor, which takes many times longer.")
+    rests = until_the_window_closes() if a.with_window else helpers.recording
+    trainer, away, failed = Trainer(a.folder, a.work.resolve(), games, rests=rests, now=a.now), False, False
     tell(f"Looking for answers in {a.folder}. Ctrl+C ends it.")
     try:
         while True:
