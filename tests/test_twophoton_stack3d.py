@@ -462,8 +462,10 @@ def test_playback_checks_and_corrects_every_z_series(tmp_path):
         page.open(str(path))
         pump(lambda: page._rec is not None and "waits until nothing is recorded" in page.stack_status.text())
         assert page.stack_row.isVisible() and page._moved is None
+        assert not page.stack_btn.isEnabled() and page.stack_btn.toolTip() == "Can be opened when nothing is recorded any more"  # loading its window takes a moment
         held[0] = False
         pump(lambda: "z series checked" in page.stack_status.text())
+        assert page.stack_btn.isEnabled() and "in 3D" in page.stack_btn.toolTip()
         assert "Corrected: the image moved by" in page.stack_status.text() and "one side with every µm in z" in page.stack_status.text()
         assert np.abs(page._moved[::16] - shifts).max() < 1.5 and len(page._moved) == 160
         page._go(159)
