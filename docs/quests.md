@@ -17,7 +17,7 @@ each kind for the whole lab.
 
 ## Play
 
-pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 10 images, and ends with confetti.
+pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 20 images, and ends with confetti.
 
 | Key | Answer |
 |---|---|
@@ -26,6 +26,7 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | Arrow down | cannot tell. It is no mistake: such a mark is left out of the training |
 | Backspace | takes the last answer back |
 | H | hides the marks |
+| 3 | *Spine by me*: between the three views and [3D](#in-3d) |
 | N | *Ring any cells?*: the picture in the middle: mean, maximum and activity together, or only the maximum |
 | S | skips this image, without an answer |
 
@@ -62,7 +63,15 @@ A spine that points straight up or down can hardly be told from a swelling of th
 - **Deconvolved:** what the microscope has blurred is put back. The PSF is found in the images themselves; hold the mouse on the box to see how large it is, or why there is none.
 - **Background removed:** what lies between the bright structures of each depth is taken away. The dendrites themselves are left out when it is measured, so they keep their light.
 
-Untick the two to see what was recorded. They are only to look at: the network learns from the images as they were recorded, averaged over the frames of each depth.
+### In 3D
+
+Choose **3D** below the pictures, or press 3, to see what is around the mark from every side: drag to turn it, wheel to zoom, right button to move it, and a double click
+goes back to the first view. The four lines point at the mark from wherever you look. Question, answers and arrow keys stay the same, and the image of one depth stays
+at the right. It shows 9 µm to each side and 12 µm up and down, with the contrast and the colours of the other pictures.
+
+**Control the z-spread** is on at first: z is drawn at 10.8 % of its length. Untick it to see how long everything really looks in z.
+
+*Deconvolved* and *Background removed* change this view too. Untick them to see what was recorded. They are only to look at: the network learns from the images as they were recorded, averaged over the frames of each depth.
 Questions that were made before have no such views, and show the depth of the mark with the one before and the one after.
 
 ## Feeling adventurous?
