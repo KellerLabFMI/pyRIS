@@ -702,6 +702,47 @@ def test_the_job_sharpens_and_keeps_the_plain_images(tmp_path):
         job.close()
 
 
+def test_a_recording_ends_the_process_and_what_was_finished_stays(tmp_path):
+    pytest.importorskip("onnxruntime")
+    path, places = recording(tmp_path / "data")
+    records, was = [False], None
+    job = reconstruct.Reconstruction(lambda: records[0])
+    try:
+        for after in ("view", "network"):
+            job.start(plan_for(path, region=(0, 0, 400, 240 if after == "view" else 239)), True)
+            until(job, lambda: job.has(after))
+            process, records[0] = job._process, True
+            begins = time.perf_counter()
+            job.poll()
+            assert time.perf_counter() - begins < 0.1 and job.state == "waits"  # the thread of the window does not wait for the end of it
+            process.join(timeout=5)
+            assert not process.is_alive()
+            files = {p.name: p.stat().st_mtime_ns for p in job.folder.iterdir()}
+            for _ in range(5):
+                job.poll()
+            assert job.state == "waits" and job._process is process and not job.has("find")
+            records[0] = False
+            until(job, lambda: job.state == "idle")
+            assert job.error == "" and job.has("find") and matched(job.result["spines"], places, 100 - 0.5) == len(places)
+            kept = ("images.npz", "scene.npz") + ("network.npz",) * (after == "network")
+            assert {k: (job.folder / k).stat().st_mtime_ns for k in kept} == {k: files[k] for k in kept}
+        records[0], was = True, job.scene_number  # nothing is begun either
+        job.start(plan_for(path, region=(0, 0, 300, 200)), False)
+        job.poll()
+        assert job.state == "waits" and job._process is None and job.scene_number == was
+    finally:
+        job.close()
+
+
+def test_nothing_is_saved_while_something_is_recorded(tmp_path):
+    import tifffile
+    data, at = np.arange(5 * 16 * 24, dtype=np.float32).reshape(5, 16, 24), []
+    spines.save_tif(tmp_path / "a.tif", data, (1.0, 0.5, 0.25), lambda: at.append((tmp_path / "a.tif").stat().st_size))
+    assert len(at) == 5 and (tifffile.imread(tmp_path / "a.tif") == data).all()
+    tifffile.imwrite(tmp_path / "b.tif", data, imagej=True, resolution=(4, 2), metadata={"axes": "ZYX", "spacing": 1.0, "unit": "um"})
+    assert (tmp_path / "a.tif").read_bytes() == (tmp_path / "b.tif").read_bytes()
+
+
 def test_errors_are_said_and_stop_ends_the_process(tmp_path):
     path, _ = recording(tmp_path, frames=1)
     job = reconstruct.Reconstruction()

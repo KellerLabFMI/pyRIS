@@ -275,8 +275,13 @@ def test_a_recording_in_this_program_ends_the_process_at_once(desk, recorded, mo
     assert d._wake not in helpers._begins
 
 
+def never_ready(*_):
+    time.sleep(120)
+
+
 def test_a_recording_ends_the_process_also_while_a_server_does_not_answer(desk, recorded, monkeypatch):
     given(desk.folder, images=2)
+    monkeypatch.setattr("pyris.engine.quests.desk.making.run", never_ready)
     d = desk()
     d.use("cells", "Anna", str(recorded))
     process = until(lambda: d._process)

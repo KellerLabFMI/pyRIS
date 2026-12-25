@@ -300,6 +300,7 @@ def centre_lines(mask: np.ndarray, size_um, grid_um: float = 0.25, shortest_um: 
 
     As in TEASAR (Sato et al. 2000): the way from one end to the other that prefers the middle, then again and again the way to the point
     that is farthest from what is there. Side branches shorter than shortest_um beyond the surface are not counted: they are bumps."""
+    from scipy.spatial import cKDTree
     size = np.asarray(size_um, float)
     extent = mask.shape * size
     grid = max(grid_um, float((mask.sum() * size.prod() / 150e3) ** (1 / 3)))  # at most so many points
@@ -310,31 +311,40 @@ def centre_lines(mask: np.ndarray, size_um, grid_um: float = 0.25, shortest_um: 
     blur = [max(0.0, 0.4 * (grid / d - 1)) for d in size]
     if max(blur) > 0:
         fine = ndimage.gaussian_filter(fine, blur, mode="constant")
-    for axis in range(3):
-        at = np.clip((np.arange(shape[axis]) + 0.5) * extent[axis] / shape[axis] / size[axis] - 0.5, 0, mask.shape[axis] - 1)
-        fine = _linear(fine, at, axis)
-    solid = np.pad(fine > 0.4, 1)
-    pieces, n = ndimage.label(solid, AROUND)
-    if not n:
+    at = [(np.arange(n) + 0.5) * e / n / d - 0.5 for n, e, d in zip(shape, extent, size)]
+    fine = _linear(_linear(fine, at[1], 1), at[2], 2)
+    # Only the voxels inside are kept: a dendrite across the image fills little of its box, which has a hundred million of them
+    places = np.concatenate([np.argwhere(_linear(fine, at[0][k:k + 8], 0) > 0.4) + (k, 0, 0) for k in range(0, shape[0], 8)])
+    if not len(places):
         return []
-    solid = pieces == np.bincount(pieces.ravel())[1:].argmax() + 1
     grid = extent / shape
-    deep = ndimage.distance_transform_edt(solid, sampling=grid)[solid]
-    places = np.argwhere(solid)
-    points = (places - 0.5) * grid
-    number = np.full(solid.shape, -1)
-    number[solid] = np.arange(len(places))
+    step = np.array([(shape[1] + 2) * (shape[2] + 2), shape[2] + 2, 1])  # with room for the neighbours of those at the edge
+
+    def beside(way):
+        """(which one of the voxels lies there, is there one)"""
+        to = rows + way @ step
+        k = np.minimum(np.searchsorted(rows, to), len(rows) - 1)
+        return k, rows[k] == to
+    rows = (places + 1) @ step
     a, b, far = [], [], []
     for way in np.argwhere(AROUND) - 1:
         if tuple(way) > (0, 0, 0):
-            to = number[tuple((places + way).T)]
-            there = to >= 0
+            to, there = beside(way)
             a.append(np.flatnonzero(there))
             b.append(to[there])
             far.append(np.full(int(there.sum()), np.sqrt(((way * grid) ** 2).sum())))
-    if not a or not sum(map(len, a)):
-        return []
     a, b, far = map(np.concatenate, (a, b, far))
+    _, piece = csgraph.connected_components(sparse.csr_matrix((far, (a, b)), (len(places),) * 2), directed=False)
+    own = piece == np.bincount(piece).argmax()  # the largest one
+    new, kept = np.cumsum(own) - 1, own[a]
+    a, b, far, places, rows = new[a[kept]], new[b[kept]], far[kept], places[own], rows[own]
+    if not len(a):
+        return []
+    points = (places + 0.5) * grid
+    ways = np.concatenate([np.eye(3, dtype=int), -np.eye(3, dtype=int)])
+    outside = np.concatenate([(places + way)[~beside(way)[1]] for way in ways])  # those that touch it: the nearest is one of them
+    nearest = outside[cKDTree(outside * grid).query(places * grid)[1]]
+    deep = np.sqrt((((places - nearest) * grid) ** 2).sum(1))
     n = len(places)
     plain = sparse.csr_matrix((far, (a, b)), (n, n))
     cost = far * (deep.max() / np.minimum(deep[a], deep[b])) ** 2  # the middle is the cheapest way
@@ -375,10 +385,16 @@ def save_tables(folder: Path, found: Found, about: dict) -> None:
     (folder / "about.json").write_text(json.dumps(about, indent=1), encoding="utf-8")
 
 
-def save_tif(path, data: np.ndarray, size_um) -> None:
-    """[depth, line, pixel] with its scale, as ImageJ reads it."""
+def save_tif(path, data: np.ndarray, size_um, wait=lambda: None) -> None:
+    """[depth, line, pixel] with its scale, as ImageJ reads it. wait() is called before each depth is written."""
     import tifffile
     dz, dy, dx = size_um
-    tifffile.imwrite(path, data, imagej=True, resolution=(1 / dx, 1 / dy), metadata={"axes": "ZYX", "spacing": dz, "unit": "um"})
+
+    def depths():
+        for image in data:
+            wait()
+            yield image
+    tifffile.imwrite(path, depths(), shape=data.shape, dtype=data.dtype, imagej=True, resolution=(1 / dx, 1 / dy),
+                     metadata={"axes": "ZYX", "spacing": dz, "unit": "um"})
 
 
