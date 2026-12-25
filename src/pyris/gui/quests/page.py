@@ -1,7 +1,7 @@
 """The page Quests: short labelling games, whose answers train the networks of the lab (engine/quests/).
 
-One question at a time: the game as a tab at the top, large pictures, below them the question with its three answers as arrow keys (keys.py), and one
-strip for the contrast of all pictures at the bottom (board.py). Everything else opens with one small button (`Options`).
+One question at a time: the game as a tab at the top, large pictures with the contrast at their right (board.py), and below them the question with its three
+answers as arrow keys (keys.py). Everything else opens with one small button (`Options`).
 
 Nothing is made, read or started before somebody opens the page (place.py). While this computer records, it does nothing at all: no thread reads, no
 process calculates (engine/quests/desk.py), and the timer here only looks whether the recording has ended.
@@ -14,7 +14,7 @@ import time
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from labstyle import SIZE
+from labstyle import SIZE, set_kind
 
 from ...engine import helpers
 from ...engine.quests import play as p
@@ -32,8 +32,10 @@ ABOUT = {"spines": "Dendritic spines in z series of the two-photon microscope",
          "cells": "Cells in time series of the two-photon microscope",
          "pose": "Pupil, paws and other body parts of the mouse, from the behaviour cameras"}
 ONE = {"spines": "spine", "cells": "cell", "pose": "body part"}
-LEAST = 900  # pixels: width of the game, if the window has them
-LOW = 800  # pixels: in a page that is not as high, the gaps, the words and the trace take less room, so that the pictures stay large
+WHERE = {"snout": "its tip", "whiskers": "the middle of the pad from which they grow", "back": "its highest point", "tail_base": "where the tail begins",
+         "tail_tip": "its end"}  # so that all people click the same place. Any other body part: its middle
+LEAST = 1100  # pixels: width of the game, if the window has them
+LOW = 800  # pixels: in a page that is not as high, the gaps and the words take less room, so that the pictures stay large
 NOTE_S = 0.4  # without an image, until the page says why: the next one is mostly there at once
 
 
@@ -144,11 +146,14 @@ class QuestsPage(QtWidgets.QWidget):
         self.bar.setRange(0, 100 * ROUND)
         self.bar.setTextVisible(False)
         self.ask = self._build_question()
-        self.board = Board(self.ask)
+        self.trace = self._build_trace()
+        self.board = Board(self.ask, self.trace)
+        for b in self.board.lut.findChildren(QtWidgets.QAbstractButton):
+            b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
         self.board.clicked.connect(self._clicked)
         self.board.drawn.connect(self._drawn)
         self.note = self._build_note()
-        for w in (self.header, self.bar, self.board, self.board.lut, self.note):
+        for w in (self.header, self.bar, self.board, self.note):
             w.setParent(self)
         self._keys()
         self.timer = QtCore.QTimer(self)
@@ -182,33 +187,24 @@ class QuestsPage(QtWidgets.QWidget):
         return w
 
     def _build_question(self):
-        g = theme.Panel("Question")
-        g.detachable = False
-        self.title = g.findChild(QtWidgets.QLabel)
+        """In the middle, below the picture in the middle: the question, the three answers, and what is needed now and then."""
+        w = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SIZE["gap"])
+        middle = QtCore.Qt.AlignmentFlag.AlignHCenter
+        lay.addStretch(1)
+        self.title = QtWidgets.QLabel()
+        self.title.setAlignment(middle)
+        lay.addWidget(self.title)
         self.help = theme.label("", wrap=True)
-        self.help.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.AlignmentFlag.AlignLeft)
+        self.help.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop | middle)
         self.help.ensurePolished()
-        g.body.addWidget(self.help)
-        self.trace = pg.PlotWidget(axisItems={"bottom": _Time("bottom")})  # cells: brightness of the one that is asked about
-        self.trace.setMouseEnabled(x=False, y=False)
-        self.trace.setMenuEnabled(False)
-        self.trace.hideButtons()
-        self.trace.getPlotItem().getAxis("left").setWidth(48)
-        self.trace.getPlotItem().layout.setContentsMargins(0, SIZE["gap"], 0, 0)  # room for the topmost number
-        for side in ("left", "bottom"):
-            self.trace.getPlotItem().getAxis(side).enableAutoSIPrefix(False)
-        self.for_trace = QtWidgets.QWidget()  # its room stays where there is none to show, so that the buttons do not move
-        room = QtWidgets.QVBoxLayout(self.for_trace)
-        room.setContentsMargins(0, 0, 0, 0)
-        room.addWidget(self.trace)
-        g.body.addWidget(self.for_trace)
-        g.body.addStretch(1)
+        lay.addWidget(self.help)
         self.answers = ArrowKeys()
         self.answers.said.connect(self.say)
-        g.body.addWidget(self.answers)
-        g.body.addStretch(1)
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(SIZE["gap"])
+        lay.addWidget(self.answers)
+        lay.addSpacing(SIZE["gap"])
         self.back_btn = QtWidgets.QPushButton("Back")
         self.back_btn.setToolTip("Takes back your last answer in this image (Backspace)")
         self.back_btn.clicked.connect(self.back)
@@ -223,13 +219,32 @@ class QuestsPage(QtWidgets.QWidget):
         self.skip_btn = QtWidgets.QPushButton("Another image")
         self.skip_btn.setToolTip("Leaves this image without an answer (S)")
         self.skip_btn.clicked.connect(self.skip)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(0)
+        row.addStretch(1)
         for b in (self.back_btn, self.hide_btn, self.draw_btn, self.skip_btn):
+            set_kind(b, "quiet")
             row.addWidget(b)
         row.addStretch(1)
-        g.body.addLayout(row)
-        for b in g.findChildren(QtWidgets.QPushButton):
+        lay.addLayout(row)
+        lay.addStretch(1)
+        for b in w.findChildren(QtWidgets.QPushButton):
             b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)  # Space and the arrow keys stay with the page
-        return g
+        return w
+
+    def _build_trace(self):
+        """Cells: brightness of the one that is asked about."""
+        w = pg.PlotWidget(axisItems={"bottom": _Time("bottom")})
+        w.setBackground(None)
+        w.setMouseEnabled(x=False, y=False)
+        w.setMenuEnabled(False)
+        w.hideButtons()
+        w.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        w.getPlotItem().getAxis("left").setWidth(48)
+        w.getPlotItem().layout.setContentsMargins(0, 0, 0, 0)
+        for name in ("left", "bottom"):
+            w.getPlotItem().getAxis(name).enableAutoSIPrefix(False)
+        return w
 
     def _build_note(self):
         """In the middle, while there is no image: the result of a round, or why there is none."""
@@ -277,23 +292,19 @@ class QuestsPage(QtWidgets.QWidget):
             return
         self._low = low
         self.board.apart = SIZE["padding"] * (1 if low else 2)
-        self.help.setFixedHeight((1 if low else 2) * self.help.fontMetrics().lineSpacing())  # lines
-        self.for_trace.setFixedHeight(64 if low else 84)
+        self.help.setFixedHeight((2 if low else 3) * self.help.fontMetrics().lineSpacing())  # lines
 
     def _place(self) -> None:
-        gap, w, h = SIZE["gap"], self.width(), self.height()
+        w, h = self.width(), self.height()
         self._make_room(h < LOW)
-        apart = self.board.apart
-        head, strip = self.header.sizeHint().height(), self.board.lut.sizeHint().height()
-        top = head + self.bar.sizeHint().height() + apart
-        free = h - top - apart - strip
-        need = self.board.need() + (self.for_trace.height() + gap) * self.for_trace.isHidden()  # so all games are equally wide
-        wide = min(w, max(3 * self.board.height_for(free, need) + 2 * apart, LEAST))
+        head = self.header.sizeHint().height()
+        top = head + self.bar.sizeHint().height() + self.board.apart
+        free = h - top
+        wide = min(w, max(self.board.width_for(self.board.room_for(w, free)), LEAST))
         x = max(0, (w - wide) // 2)
         self.header.setGeometry(x, 0, wide, head)
         self.bar.setGeometry(x, head, wide, 4)
         self.board.setGeometry(x, top, wide, free)
-        self.board.lut.setGeometry(x, h - strip, wide, strip)
         note = QtCore.QSize(min(480, w), self.note.heightForWidth(min(480, w)) if self.note.hasHeightForWidth() else self.note.sizeHint().height())
         self.note.setGeometry(QtCore.QRect(QtCore.QPoint((w - note.width()) // 2, max(top, (h - note.height()) // 3)), note))
 
@@ -354,8 +365,7 @@ class QuestsPage(QtWidgets.QWidget):
             q = self.desk.next()
             if q is not None and q.game == self.game:
                 self.hide_btn.setChecked(False)
-                self.for_trace.setVisible(q.traces.size > 0)
-                self._set_play(p.Play(q))
+                self._set_play(p.Play(q, self.desk.needless(q)))
                 self._show()
                 return
         self._show_state()
@@ -427,26 +437,30 @@ class QuestsPage(QtWidgets.QWidget):
             if play.stage == p.MARK:
                 helps = ("It is between the four lines. A swelling of a thin process without a dendrite is not a spine." if q.game == "spines" else
                          "Its outline is drawn. If this is a cell, but the outline is wrong, draw a better one.")
-                return f"Is this a {one}? {play.at + 1} of {len(play.asks)}", helps, f"Not a {one}", "Cannot tell", one.capitalize()
+                return f"<b>Is this a {one}?</b>&ensp;{theme.secondary(f'{play.at + 1} of {len(play.asks)}')}", helps, f"Not a {one}", "Cannot tell", one.capitalize()
             helps = ("Click each spine that has no mark. The wheel shows the other depths." if q.game == "spines" else
                      "Click each cell that has no outline, or draw one around it.")
             return f"Is a {one} missing?", helps, "", "Not sure", "No, all are marked"
-        what = "the edge of the pupil" if play.pupil else f"the {words_of(q.parts[play.at])}"
-        if play.stage == p.MARK:
-            return f"Is this {what}?", "If it is somewhere else, click the right place.", "No", "Cannot be seen", "Yes"
         if play.pupil:
             more = max(0, p.EDGE - len(play.edge))
+            if play.stage == p.MARK:
+                return "Is this the edge of the pupil?", "If it is somewhere else, click the edge all around.", "No", "Cannot be seen", "Yes"
             return "Where is the edge of the pupil?", f"Click it all around, at least {more} more times." if more else "Say yes when the line lies on the edge, or click more.", \
                 "", "Cannot be seen", "Yes, here"
-        return f"Where is {what}?", "Click it in one of the pictures.", "", "Cannot be seen", ""
+        part = q.parts[play.at]
+        name, at = f"the {words_of(part)}", WHERE.get(part, "its middle")
+        side = " Left and right are those of the mouse." if part.startswith(("left_", "right_")) else ""
+        many = part.endswith("s")  # whiskers
+        if play.stage == p.MARK:
+            return f"{'Are these' if many else 'Is this'} {name}?", f"If not, click {at}.{side}", "No", "Cannot be seen", "Yes"
+        return f"Where {'are' if many else 'is'} {name}?", f"Click {at}, in one of the pictures.{side}", "", "Cannot be seen", ""
 
     def _show(self) -> None:
         play = self.play
         self.board.setVisible(play is not None)
-        self.board.lut.setVisible(play is not None)
         if play is not None:
             title, helps, *answers = self._question()
-            self.title.setText(title)
+            self.title.setText(title if title.startswith("<b>") else f"<b>{title}</b>")
             self.help.setText(helps)
             self.draw_btn.setVisible(self.game == "cells")
             self.back_btn.setEnabled(bool(play._before))
@@ -479,13 +493,13 @@ class QuestsPage(QtWidgets.QWidget):
         if not self.options.isVisible():
             return
         self.options.shares.set_shares(self.desk.shares())
-        network = self.desk.network
-        words = f"Proposals by the network of {network[1].get('at', '') or 'the lab'}" if network else "No network yet: the first labels train one"
-        self.options.network.setText(f"{words}\n{self._best()}".strip())
+        self.options.network.setText("\n".join(filter(None, (self.desk.proposed_by(), self._how_far()))))
 
-    def _best(self) -> str:
+    def _how_far(self) -> str:
+        """Who has answered most, and when the next network comes."""
         people = self.desk.people()
-        return "Images answered: " + ", ".join(f"{who} {n}" for who, n in people.most_common(3)) if people else ""
+        best = "Images answered: " + ", ".join(f"{who} {n}" for who, n in people.most_common(3)) if people else ""
+        return "\n".join(filter(None, (best, self.desk.training)))
 
     def _show_note(self, kind: str, words: str) -> None:
         on = self.play is None and (self.over or time.monotonic() - self._without > NOTE_S)
@@ -500,7 +514,7 @@ class QuestsPage(QtWidgets.QWidget):
             yes, no, unsure = self.counted.values()
             self.result.setText(f"You found {yes} {one}{'s' * (yes != 1)} in {self.done} images. "
                                 + (f"{unsure} could not be seen." if self.game == "pose" else f"{no} mark{'s were' if no != 1 else ' was'} wrong, {unsure} not clear."))
-            self.best.setText(self._best())
+            self.best.setText(self._how_far())
         if on != self.note.isVisibleTo(self):
             self.note.setVisible(on)
             self._place()

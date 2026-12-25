@@ -1,13 +1,14 @@
 """The pictures of a question with its marks, and what is clicked in them.
 
-Three pictures of the same size stand side by side, a smaller one below the left one shows what is around, and beside that is the question (`ask`).
-While a mark is asked about, the three are close-ups of it, always in the middle:
+Three pictures of the same size stand side by side, and at their right, as in the other windows, the contrast and the colours of all of them (`lut`). Below
+them, in the same three columns: a small one that shows what is around, the question (`ask`), and the trace. While a mark is asked about, the three are
+close-ups of it, always in the middle:
 
   spines      the depth before, that of the mark, the one after
   cells       mean, maximum projection of the time series, activity
-  body parts  only two: the image of the camera, and a close-up
+  body parts  only two, as wide as the three: the image of the camera, and a close-up
 
-Is one missing? Then the three show the whole image with all marks. One strip (`lut`) sets the contrast and the colours of all pictures.
+Is one missing? Then the three show the whole image with all marks. How bright they are drawn at first: engine/quests/look.py.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from labstyle import SIZE, set_kind
 
+from ...engine.quests import look
 from ...engine.quests import play as p
 from ...engine.quests.files import NO, UNSURE, YES
 from .. import theme
@@ -25,43 +27,49 @@ from ..behaviour.marks import mark_of, words_of
 from ..image_panel import ImagePanel, _DrawBox
 
 WORDS = 22  # pixels: the line below a picture
-LOW = 0.75  # height of the small picture, as a share of a large one
 CLOSE_UM = 8.0  # width of the close-up of a spine
 CLOSE_PX = 60  # the same if the size of a pixel is not known
 KINDS = {"mean": "Mean", "max": "Maximum projection of the time series", "activity": "Activity"}
 Rect = QtCore.QRectF
 
 
-def on_scale(images: np.ndarray) -> np.ndarray:
-    """What the strip for the contrast takes: 8 bit as it is, all else so that it fills most of the scale, whatever its values were. So pictures of
-    another kind (a mean, an activity) can share one contrast."""
-    if images.dtype == np.uint8:
-        return images
-    steps = images.dtype.kind in "iu"
-    images = np.nan_to_num(np.asarray(images, np.float32))
-    low, high = np.percentile(images, (0.1, 99.95))
-    if steps:  # whole numbers, which lie apart on the new scale: spread evenly between them, or the histogram would be a comb
-        images = images + np.random.default_rng(0).random(images.shape, np.float32) - 0.5
-    return np.clip((images - low) * (24000 / max(high - low, 1e-9)), -4000, 32767).astype(np.int16)
-
-
 class Contrast(ImagePanel):
-    """The strip with histogram, colour and buttons. Its own image is lent to the middle picture."""
+    """The column with histogram, colours and buttons, as in the other windows. Its own image is lent to the middle picture."""
 
     changed = QtCore.Signal()  # contrast or colours
     detachable = False
 
     def __init__(self):
-        self.whole = None  # Auto contrast follows this, not only the picture that is shown: the depths of a z series keep one contrast
-        super().__init__("", (100, 100), kind="int16")
+        self.own: dict[str, float] = {}  # {game: gamma that the person chose}
+        super().__init__("", (100, 100), kind="int16", vertical_lut=True)
         self.title.hide()
         self.info.hide()
         self.sensor_rect.hide()
+        self.hist.axis.hide()  # the values of the common scale mean nothing to anybody
+        bar = self.hist.gradient
+        bar.setMaxDim(bar.rectSize)  # without the room for its handles, which are not used
+        for w in (self.hist.vb, self.hist_view):  # as wide as the buttons
+            w.setMinimumWidth(0)
+            w.setMaximumWidth(16777215)
+        self.hist_view.ci.layout.setContentsMargins(0, 0, 0, 0)
+        self.hist_view.setBackground(None)  # as the window: it is not one more picture
+        self.full_btn.setToolTip("Darker: the brightest places are not plain white either")
+        self.auto.setToolTip("Each picture is so bright that what is asked about can be seen. Off: the limits stay where you put them")
+        self.game = ""
+        self.curve.changed.connect(lambda gamma: self.own.update({self.game: gamma}))
+        self.auto.clicked.connect(lambda on: on and self.own.pop(self.game, None))
         self.color_chosen.connect(lambda _channel, name: self.set_color(name))
         self.hist.sigLookupTableChanged.connect(lambda *_: self.changed.emit())
 
-    def _aim_at(self, frame):
-        super()._aim_at(frame if self.whole is None else self.whole)
+    def offer(self, game: str, gamma: float) -> None:
+        """A gamma for this picture, unless the person has chosen one in this game."""
+        self.game = game
+        self.set_gamma(self.own.get(game, gamma))
+
+    def _aim_at(self, _frame):
+        """Auto contrast: the pictures have been put on a scale on which these are the best limits."""
+        self._follower.start(0.0, look.WHITE)
+        self._set_levels(0.0, look.WHITE)
 
     def _set_levels(self, lo, hi, drawn=None):
         super()._set_levels(lo, hi, drawn)
@@ -75,7 +83,7 @@ class Contrast(ImagePanel):
 class _Scale(QtWidgets.QWidget):
     """At the right end of the line below a picture, so that it covers nothing of it: a line as long as some µm are in the picture."""
 
-    LENGTHS, MOST = (1, 2, 5, 10, 20, 50, 100, 200, 500), 110  # µm; pixels of the screen
+    LENGTHS, MOST = (1, 2, 5, 10, 20, 50, 100, 200, 500), 110  # µm; pixels of the screen, and not more than a third of the picture
 
     def __init__(self):
         super().__init__()
@@ -84,7 +92,8 @@ class _Scale(QtWidgets.QWidget):
 
     def set(self, px_per_um: float) -> None:
         """Pixels of the screen for one µm. 0: not known."""
-        um = max((v for v in self.LENGTHS if v * px_per_um <= self.MOST), default=0) if px_per_um > 0 else 0
+        most = min(self.MOST, self.parentWidget().width() / 3)
+        um = max((v for v in self.LENGTHS if v * px_per_um <= most), default=0) if px_per_um > 0 else 0
         self.words, self.long = f"{um} µm" if um else "", round(um * px_per_um)
         self.setFixedWidth(self.fontMetrics().horizontalAdvance(self.words) + SIZE["gap"] + self.long if um else 0)
         self.update()
@@ -122,6 +131,7 @@ class View(QtWidgets.QWidget):
             self.vb.invertY(True)
             self.vb.scene().sigMouseMoved.connect(self.vb.mouse_moved)
             lay.addWidget(self.glw, 1)
+        self.glw.setBackground(None)  # beside the image, at its edge: as the window, not black
         self.vb.setMouseEnabled(False, False)
         self.vb.setMenuEnabled(False)
         self.glw.ci.layout.setContentsMargins(0, 0, 0, 0)
@@ -193,14 +203,13 @@ class Board(QtWidgets.QWidget):
     clicked = QtCore.Signal(int, float, float)  # picture, line, pixel, all as in the question
     drawn = QtCore.Signal(object)  # mask [line, pixel]
 
-    def __init__(self, ask: QtWidgets.QWidget):
+    def __init__(self, ask: QtWidgets.QWidget, trace: QtWidgets.QWidget):
         super().__init__()
         self.play: p.Play | None = None
         self.hidden = False  # the marks
-        self.ask = ask
-        self.lut = Contrast()  # the page puts it below
+        self.lut, self.ask, self.trace = Contrast(), ask, trace
         self.left, self.middle, self.right, self.around = self.views = View(), View(self.lut), View(), View()
-        for w in (*self.views, ask):
+        for w in (*self.views, self.lut, ask, trace):
             w.setParent(self)
         for v in self.views:
             v.clicked.connect(lambda x, y, v=v: self._clicked(v, x, y))
@@ -210,14 +219,16 @@ class Board(QtWidgets.QWidget):
         self.lut.changed.connect(self._recolor)
         self._items: list = []
         self.apart = 2 * SIZE["padding"]  # pixels between two pictures
-        self._images = None  # of this question, on one scale
+        self._images = self._seen = None  # of this question, on one scale; for which mark
         self._depth = 0  # spines: the one in the middle
 
     # ------------------------------------------------------------------ places
-    def height_for(self, height: int, need: int) -> int:
-        """Of a large picture, so that all has room. need: height of the question."""
-        rest = height - 2 * WORDS - self.apart
-        return max(80, int(min(rest / (1 + LOW), rest - need)))
+    def room_for(self, width: int, height: int) -> int:
+        """Side of a large picture, so that all has room."""
+        return max(80, min((width - self.lut.minimumSizeHint().width() - 3 * self.apart) // 3, height - 2 * WORDS - self.apart - self.need()))
+
+    def width_for(self, side: int) -> int:
+        return 3 * (side + self.apart) + self.lut.minimumSizeHint().width()
 
     def need(self) -> int:
         """Height of the question, with what is in it now."""
@@ -229,23 +240,26 @@ class Board(QtWidgets.QWidget):
         self.lay_out()
 
     def lay_out(self) -> None:
-        w, h, need, apart = self.width(), self.height(), self.need(), self.apart
+        h, apart, lut = self.height(), self.apart, self.lut.minimumSizeHint().width()
+        w = self.width() - lut - apart  # of the pictures
+        column = (w - 2 * apart) // 3
         if self.play is not None and self.play.pose:
             q = self.play.q
             wide = (w - apart) // 2
-            high = max(60, min(int(wide * q.image.shape[1] / (q.image.shape[2] * q.aspect)), h - WORDS - apart - need))
+            high = max(60, min(int(wide * q.image.shape[1] / (q.image.shape[2] * q.aspect)), h - WORDS - apart - self.need()))
             self.middle.setGeometry(0, 0, wide, high + WORDS)
-            self.right.setGeometry(wide + apart, 0, w - wide - apart, high + WORDS)
-            self.ask.setGeometry(0, high + WORDS + apart, w, need)
-            return
-        wide = (w - 2 * apart) // 3
-        high = min(wide, self.height_for(h, need))  # squares, or wider ones in a low window
-        for k, v in enumerate((self.left, self.middle, self.right)):
-            v.setGeometry(k * (wide + apart), 0, wide, high + WORDS)
+            self.right.setGeometry(w - wide, 0, wide, high + WORDS)
+        else:
+            high = min(column, max(80, h - 2 * WORDS - apart - self.need()))  # squares, or wider in a low window
+            for k, v in enumerate((self.left, self.middle, self.right)):
+                v.setGeometry(k * (column + apart), 0, column, high + WORDS)
+        self.lut.setGeometry(self.width() - lut, 0, lut, high)
         top = high + WORDS + apart
-        small = max(int(LOW * high), min(need, wide))
-        self.around.setGeometry(0, top, small, small + WORDS)
-        self.ask.setGeometry(small + apart, top, w - small - apart, max(need, small))
+        low = min(column, h - top - WORDS)
+        self.around.setGeometry(0, top, low, low + WORDS)
+        ask = max(column, self.ask.minimumSizeHint().width())  # in a small window its buttons need more: beside the small picture there is room
+        self.ask.setGeometry(column + apart + (column - ask) // 2, top, ask, low)
+        self.trace.setGeometry(2 * (column + apart), top, column, low)
 
     # ------------------------------------------------------------------ the pictures
     def set_play(self, play: p.Play | None) -> None:
@@ -255,16 +269,22 @@ class Board(QtWidgets.QWidget):
             self._clear()
             return
         q = play.q
-        self._images = on_scale(q.image) if q.game != "cells" else np.stack([on_scale(a) for a in q.image])
+        self._images = self._seen = None
         self._depth = len(q.image) // 2
-        self.lut.whole = self._images.reshape(-1, q.image.shape[2]) if q.game == "spines" else None
-        self.lut._follower.reset()  # its contrast does not come from the image before
         for v in (self.left, self.around):
             v.setVisible(not play.pose)
         for v in self.views:
             v.um_per_px = q.um[1] if min(q.um) > 0 else 0.0
         self.lay_out()
         self.show_marks()
+
+    def _put_on_scale(self) -> None:
+        now = None if self.play.pose else (self.play.stage, self.play.at)
+        if self._images is None or now != self._seen:
+            self._seen = now
+            ends, gamma = look.limits(self.play)
+            self._images = look.on_scale(self.play.q.image, ends)
+            self.lut.offer(self.play.q.game, gamma)
 
     def _recolor(self) -> None:
         for v in self.views:
@@ -379,6 +399,7 @@ class Board(QtWidgets.QWidget):
         if play is None or play.stage == p.DONE:
             return
         self._clear()
+        self._put_on_scale()
         self._lay_pictures()
         for v in self.views:
             v.glw.setCursor(QtCore.Qt.CursorShape.CrossCursor if play.pose or play.stage != p.MARK else QtCore.Qt.CursorShape.ArrowCursor)
@@ -400,7 +421,13 @@ class Board(QtWidgets.QWidget):
         """Four short lines that point at a place and leave it free. inner, outer: their ends, in pixels of the image."""
         k = self.play.q.aspect  # as long up and down as to the sides
         a = np.array([[-outer, 0], [-inner, 0], [inner, 0], [outer, 0], [0, -outer * k], [0, -inner * k], [0, inner * k], [0, outer * k]], float)
-        self._add(view, pg.PlotDataItem(x + a[:, 0], y + a[:, 1], connect="pairs", pen=pg.mkPen(color, width=width)))
+        self._line(view, x + a[:, 0], y + a[:, 1], color, width, "pairs")
+
+    def _line(self, view: View, x, y, color: str, width: float, connect: str = "all") -> None:
+        """With a dark edge, so that it is seen on bright images too."""
+        item = pg.PlotDataItem(x, y, connect=connect, pen=pg.mkPen(color, width=width))
+        item.setShadowPen(pg.mkPen(theme.current().window, width=width + 2))
+        self._add(view, item)
 
     def _mark_spines(self) -> None:
         play, q = self.play, self.play.q
@@ -482,7 +509,7 @@ class Board(QtWidgets.QWidget):
             ring = np.vstack([ring, ring[:1]])
         for v in (self.middle, self.right):
             if ring is not None:
-                self._add(v, pg.PlotDataItem(ring[:, 0], ring[:, 1], pen=pg.mkPen(color, width=2 if now else 1.5)))
+                self._line(v, ring[:, 0], ring[:, 1], color, 2 if now else 1.5)
             if len(at) and now:
                 self._add(v, pg.ScatterPlotItem(at[:, 1], at[:, 0], size=6, symbol="o", pen=pg.mkPen(color), brush=pg.mkBrush(color)))
 
