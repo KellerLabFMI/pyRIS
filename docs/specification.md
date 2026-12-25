@@ -1470,6 +1470,8 @@ to use it: `quests.md`.
   network that finds 9 of 14, with 5 wrong marks instead of 4. That is not more than chance gives yet, so the one before stays.
 - **The newest network, everywhere** (`newest.py`, `networks.fetch`): its `.json` comes last and makes it count. Each computer keeps a copy, renewed by a thread while nothing is recorded: a
   server that hangs holds up nothing. Deleting the `.json` takes a network back on all computers.
+- **After how many images** (`networks.enough`): one number for all games and computers, in `settings.json` in the shared folder, 100 if there is none. So the pages on all setups say the
+  same, whichever computer trains. It was 20 at first: with 84 images the network was still no better, and each training keeps a graphics card busy for a quarter of an hour.
 - **The training** (`trainer.py`) runs each time in a process of its own, which is ended when its computer records. How far it is stands in `training.json`, which the page reads. DeepD3 is
   trained in PyTorch (`tools/deepd3/network.py`), because its TensorFlow version does not run with the other two in one environment. Doubtful places are left out, not learned as "none".
 - Cells and body parts were trained with made-up answers only, body parts not on a graphics card yet.

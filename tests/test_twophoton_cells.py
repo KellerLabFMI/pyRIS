@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,7 +16,7 @@ from scipy import ndimage
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from pyris.engine.playback import Region, open_movie
+from pyris.engine.playback import Player, Region, open_movie
 from pyris.engine.twophoton import cellactivity, cellimages, celljob, cells
 from pyris.engine.twophoton.binfile import BinWriter, write_ini
 from pyris.engine.twophoton.settings import TWOPHOTON
@@ -37,8 +38,8 @@ def drawn(shape=(120, 200), um=UM, across=12.0, seed=2, most=14):
     return labels
 
 
-def recording(folder, frames=1200, shake=6, seed=2, name="S1-T1", um=True):
-    """(file, labels, which cells are dim at rest). Each frame is moved by whole pixels; a third of the cells is silent, a third dim until it is active."""
+def recording(folder, frames=1200, shake=6, seed=2, name="S1-T1", um=True, way=None):
+    """(file, labels, which cells are dim at rest, way). Each frame is moved by whole pixels; a third of the cells is silent, a third dim until it is active."""
     labels = drawn(seed=seed)
     rng = np.random.default_rng(seed)
     n = labels.max()
@@ -49,7 +50,7 @@ def recording(folder, frames=1200, shake=6, seed=2, name="S1-T1", um=True):
     for k in range(1, n + 1):
         if kind[k] != 1:
             active[:, k] = np.convolve(rng.random(frames) < 0.01, np.exp(-np.arange(80) / 20))[:frames] * 9
-    way = np.round(shake * np.stack([np.sin(np.arange(frames) / 90), np.cos(np.arange(frames) / 61)], 1)).astype(int)
+    way = np.round(shake * np.stack([np.sin(np.arange(frames) / 90), np.cos(np.arange(frames) / 61)], 1) if way is None else way).astype(int)
     folder.mkdir(exist_ok=True)
     w = BinWriter(folder / f"{name}_ch525.bin", labels.shape)
     for t in range(frames):
@@ -123,6 +124,80 @@ def test_a_short_or_empty_recording(tmp_path):
     w.close()
     found = cellimages.read(open_movie(tmp_path / "S1-T2_ch525.bin"))  # noise only: nothing is moved
     assert found.unclear > 0.5 and not found.shifts.any() and found.activity.mean() < 0.15
+
+
+# ---------------------------------------------------------------------- how the animal moves
+def test_the_movement_within_a_second_is_followed(tmp_path, monkeypatch):
+    monkeypatch.setattr(cellimages, "PIECES", 20)  # of a second each, as in a long recording
+    t = np.arange(800) / 40.0
+    path, labels, _, way = recording(tmp_path, frames=len(t), way=np.stack([3 * np.sin(2 * np.pi * 1.1 * t), 4 * np.cos(2 * np.pi * 0.9 * t) + t / 5], 1))
+    movie, seen = open_movie(path), []
+    images = cellimages.read(movie)
+    found = cellimages.follow(movie, images.mean, images.shifts, images.top, step=lambda done, of: seen.append(done / of))
+
+    def beside(shifts):
+        off = np.round(shifts) + way
+        return np.hypot(*(off - np.median(off, 0)).T)
+    assert found.shape == way.shape and found.dtype.kind == "i" and seen == sorted(seen) and max(seen) < 1
+    assert np.percentile(beside(found), 95) < 1.5 and np.percentile(beside(images.shifts), 50) > 2  # a pixel each way because of the whole numbers
+    # only some of the frames are wanted: those are exact, and hardly more of the file is read
+    read, rows = [], movie.rows
+    movie.rows = lambda frames, y0, y1: read.extend(frames) or rows(frames, y0, y1)
+    monkeypatch.setattr(cellimages, "TRIED", 10)
+    found = cellimages.follow(movie, images.mean, images.shifts, images.top, every=20)
+    assert len(found) == len(way) and np.percentile(beside(found)[::20], 90) < 1.5 and len(read) < 550
+    movie.rows = rows
+    # frames without an image, and those that show nothing: the animal is where it was before and after them
+    dark = open_movie(path)
+    dark.blank = np.isin(np.arange(movie.n) // 10, (0, 30, 79))
+    found = cellimages.follow(dark, images.mean, images.shifts, images.top)
+    assert np.isfinite(found).all() and np.percentile(beside(found)[~dark.blank], 95) <= 1.5
+    empty = np.random.default_rng(1).normal(100, 20, images.mean.shape).astype(np.float32)
+    assert (cellimages.follow(movie, empty, images.shifts, images.top) == np.round(images.shifts)).all()
+
+
+def test_a_dim_recording_is_followed_with_more_frames_at_once(monkeypatch):
+    movie, rng = SimpleNamespace(n=5000, fps=60.0), np.random.default_rng(0)
+
+    def long(noise, clear=lambda frames: True):
+        """How many frames are looked at together, if a single one says the place of the animal, which moves on evenly, with this noise."""
+        def places(movie, starts, frames, *more):
+            at = np.stack([starts / 90, starts / 50], 1) + rng.normal(0, noise / np.sqrt(frames), (len(starts), 2))
+            return np.where(clear(frames), at, np.nan), None
+        monkeypatch.setattr(cellimages, "_places", places)
+        return cellimages._long(movie, None, None, 0, lambda: None)
+    assert [long(noise) for noise in (0.05, 0.2, 0.33, 0.45, 3.0)] == [1, 1, 2, 4, 8]  # at most 1/8 s
+    assert long(0.05, clear=lambda frames: frames >= 4) == 4 and long(0.05, clear=lambda frames: False) == 8
+    movie.fps = 5.0
+    assert long(3.0) == 1
+
+
+def test_the_trace_of_a_cell_follows_the_movement(series):
+    path, labels, dim, way = series
+    cell = int(np.flatnonzero(~dim[1:])[0]) + 1
+    corners = cells.outline(labels == cell)
+    stays, follows = Region.polygon("R1", corners), Region.polygon("C1", corners)
+    follows.moved = -way
+    assert follows.key != stays.key == Region.polygon("R2", corners).key and follows.beside(3) == tuple(way[3]) and stays.beside(3) == (0, 0)
+    y0, y1, inside = stays.mask(*labels.shape, 0)
+    here = np.zeros(labels.shape, bool)
+    here[y0:y1] = inside
+    p, frames = Player(), np.stack(list(open_movie(path).rows(range(len(way)), 0, labels.shape[0])))
+    try:
+        p.open(str(path))
+        end = time.time() + 60
+        while p.recording is None:
+            assert time.time() < end
+            time.sleep(0.01)
+        p.set_regions([follows, stays])
+        while not all((t := p.trace(0, r)) is not None and t.complete for r in (follows, stays)):
+            assert time.time() < end, p.take_errors()
+            time.sleep(0.01)
+        moved, still = (p.trace(0, r).values for r in (follows, stays))
+    finally:
+        p.shutdown()
+    assert np.allclose(moved, [f[np.roll(here, tuple(by), (0, 1))].mean() for f, by in zip(frames, way)])
+    assert np.allclose(still, [f[here].mean() for f in frames])
 
 
 # ---------------------------------------------------------------------- cells out of directions
@@ -350,6 +425,36 @@ def test_the_process_ends_while_something_is_recorded(series):
     assert not folder.exists() and {p.name: p.stat().st_mtime_ns for p in path.parent.iterdir()} == before
 
 
+def test_the_cells_are_known_before_their_movement(series):
+    path, labels, _, way = series
+    job = celljob.CellJob()
+    plan = celljob.Plan(str(path), "", "", UM, follow=True)  # without a network
+    try:
+        job.start(plan)
+        until(job, lambda: job.result is not None)
+        assert job.movement() is None or job.state == "idle"
+        until(job, lambda: job.state == "idle")
+        moved, found = job.movement(), job.result
+        off = moved + way
+        assert job.error == "" and moved.shape == way.shape and np.percentile(np.abs(off - np.median(off, 0)), 95) <= 1
+        job.start(replace(plan, follow=False))  # nothing is left to do
+        assert job.state == "idle" and job.movement() is None and job.result is found
+        job.start(plan)
+        assert job.state == "idle" and (job.movement() == moved).all() and job.result is found
+        job.start(replace(plan, settings=replace(plan.settings, likely=0.9)))  # other cells, but the same movement
+        assert job.state == "working" and job.result is None
+        until(job, lambda: job.state == "idle")
+        assert (job.movement() == moved).all() and job.result is not found
+        job.start(replace(job.plan, every=50))  # among those that are known
+        assert job.state == "idle" and (job.movement() == moved).all()
+        job.start(replace(plan, layer=1, follow=False))
+        assert job.result is None
+        job.stop()
+        assert job.movement() is None
+    finally:
+        job.close()
+
+
 def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     pytest.importorskip("onnxruntime")
     path, labels, _, way = series
@@ -364,7 +469,7 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     assert celljob.plan_for(Iris, str(NETWORK), TWOPHOTON["cells"], um=UM).settings == cells.Settings()
     seen = []
     images, found, certain, by = celljob.at_once(plan, lambda name, done, of: seen.append(name))
-    assert list(dict.fromkeys(seen)) == list(celljob.STEPS) and found.max() == len(certain)
+    assert list(dict.fromkeys(seen)) == [k for k in celljob.STEPS if k != "follow"] and found.max() == len(certain)
     assert set(images) == {"mean", "activity", "highest", "shifts", "hints", "across"} and np.allclose(images["across"] * UM, 12)
     assert by.shape == (len(certain), 4) and by.any(1).all() and by.all(1).any() and np.allclose(by.mean(1), certain)  # mean, activity, maximum, over time
     assert {images[k].shape for k in ("mean", "activity", "highest")} == {labels.shape} == {found.shape} and not found[:3].any()
@@ -470,7 +575,11 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         w.find_btn.click()
         pump(lambda: w.job.state == "idle" and w._told is w.job.result is not None)
         assert [r.name for r in page.regions if r.name[0] == "R"] == ["R1"] and len({r.name for r in page.regions}) == len(page.regions)
+        some = [page.regions.pop()]  # with the same settings nothing is calculated again, but what was deleted is back
+        w.find_btn.click()
+        assert w.job.state == "idle" and page.regions[-1].corners == some[0].corners
         free, e.player.busy = e.player.busy, lambda: True  # a recording has started
+        w.likely.setValue(0.8)
         w.find_btn.click()
         app.processEvents()
         assert w.job.state == "waits" and w.job._process is None and "being recorded" in w.status.text()
@@ -478,6 +587,8 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         assert w.job.state == "idle" and not w.working.isVisible()
         e.player.busy = free
         w.likely.setValue(0.5)
+        assert not w.auto.isChecked()
+        w.auto.setChecked(True)
         w.close()
         # by itself, with the window closed
         page.open(str(plain))
@@ -486,7 +597,7 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         assert [r.name for r in page.regions] == ["R1"] and w.job.state == "working" and page.cells_btn.text().startswith("Auto ROIs: ")
         page.open(str(path))  # what was being looked for is given up
         assert w.job.state == "idle" and w._rec is None
-        pump(lambda: len(page.regions) > 1)
+        pump(lambda: len(page.regions) > 1 and w.job.state == "idle")
         assert len(page.regions) == n + 1 and not w.isVisible() and not w.timer.isActive() and "(experimental)" in page.cells_btn.text()
         assert w.job.plan.movie == str(path)
         # of many ROIs only the selected one has an item and curves of its own
@@ -512,6 +623,84 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
     assert not folder.exists()
 
 
+def test_the_rois_of_cells_go_with_the_animal_and_the_images_stay_as_recorded(series, tmp_path):
+    pytest.importorskip("onnxruntime")
+    from PySide6 import QtWidgets
+
+    from pyris.engine.twophoton.engine import TwoPhotonEngine
+    from pyris.gui.playback_page import PlaybackPage
+    from test_twophoton_engine import make
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    path, labels, _, way = series
+    e = TwoPhotonEngine(make(tmp_path))
+    e.cfg["cells"]["network"] = str(NETWORK)
+
+    def pump(done, seconds=90):
+        end = time.time() + seconds
+        while not done():
+            assert time.time() < end, (w.job.state, w.job.error, w.status.text()) if w else "nothing opened"
+            app.processEvents()
+            time.sleep(0.01)
+    w, page = None, PlaybackPage(e)
+    try:
+        page.resize(1200, 800)
+        page.show()
+        page.open(str(path))
+        pump(lambda: page._rec is not None)
+        page._add_region(Region("R1", "rect", 50, 50, width=10, height=10))
+        assert page.cells_window is None  # only the recording is shown until somebody asks for the cells
+        page.cells_btn.click()
+        w, at_first = page.cells_window, []
+
+        def cells_shown(regions):
+            page._drawn_state = None
+            page._draw_traces()
+            at_first.append((w.follows_later, len(page.regions) == len(regions) + 1, [r.name for r in e.player.regions], page.trace_status.text() if page.trace_status.busy() else ""))
+        w.found.connect(cells_shown)
+        assert w.job.state == "idle" and len(page.regions) == 1
+        w.find_btn.click()
+        pump(lambda: at_first and w.job.state == "idle" and not w.follows_later)
+        (later, shown, with_traces, words), = at_first
+        assert later and shown and with_traces == ["R1"] and "how the animal has moved" in words  # the traces of the cells wait
+        assert w.job.plan.every == page._step > 1
+        page.keep.setCurrentIndex(0)  # every frame: how the animal moves in each of them has to be known first
+        assert w.follows_later and w.job.state == "working" and [r.name for r in e.player.regions] == ["R1"]
+        pump(lambda: w.job.state == "idle" and not w.follows_later)
+        drawn_, found = page.regions[0], page.regions[1:]
+        assert w.job.error == "" and drawn_.moved is None and len({id(r.moved) for r in found}) == 1 and len(e.player.regions) == len(page.regions)
+        off = found[0].moved + way
+        assert np.percentile(np.abs(off - np.median(off, 0)), 95) <= 1 and "ROIs follow it" in w.words.text()
+        pump(lambda: all((t := e.player.trace(0, r)) is not None and t.complete for r in page.regions))
+        here = found[0].mask(*labels.shape, 0)
+        for k in (0, 400, 900):
+            page._go(k)
+            pump(lambda: page.panels[0].followed == k)
+            image = page._frames[0]
+            assert (image == open_movie(path).frame(k)).all()  # as recorded
+            down, across = found[0].beside(k)
+            assert e.player.trace(0, found[0]).values[k] == pytest.approx(image[here[0] + down:here[1] + down][np.roll(here[2], across, 1)].mean())
+            if len(page.regions) <= 40:  # each has an item of its own
+                item, label, first = [i for i, _ in page.panels[0]._following[:2]] + [page.panels[0].overlays[0]]
+                assert (item.transform().dy(), item.transform().dx()) == (down, across) == tuple(label.off) and first.transform().isIdentity()
+            page.hands._clicked(page.panels[0], found[0].x + across, found[0].y + down)
+            app.processEvents()
+            pump(lambda: page.chosen == 1)
+        page._region_moved(1, 0, 0, [(x + 2, y) for x, y in found[0].corners])  # it goes on with the animal when it was dragged
+        pump(lambda: page.regions[1].corners != found[0].corners)
+        assert page.regions[1].moved is found[0].moved and page.regions[1].x == pytest.approx(found[0].x + 2)
+        w.follow.setChecked(False)
+        assert not e.cfg["cells"]["follow"] and all(r.moved is None for r in page.regions) and page.regions[1].x == pytest.approx(found[0].x + 2)
+        assert w.job.state == "idle" and "stay at one place" in w.words.text()
+        w.follow.setChecked(True)  # known already
+        assert w.job.state == "idle" and np.array_equal(page.regions[1].moved, found[0].moved) and page.regions[0].moved is None
+        assert page.regions[1].x == pytest.approx(found[0].x + 2)
+        page.keep.setCurrentIndex(2)  # fewer frames: known, too
+        assert w.job.state == "idle" and not w.follows_later and len(e.player.regions) == len(page.regions)
+    finally:
+        page.close()
+        e.shutdown()
+
+
 def test_the_window_is_not_loaded_while_something_is_recorded(series, tmp_path):
     """That takes a moment, in which the thread of the program's window would not look after the devices."""
     pytest.importorskip("onnxruntime")
@@ -522,7 +711,8 @@ def test_the_window_is_not_loaded_while_something_is_recorded(series, tmp_path):
     from test_twophoton_engine import make
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     e, records = TwoPhotonEngine(make(tmp_path)), [True]
-    e.cfg["cells"]["network"], e.player.gentle = str(NETWORK), lambda: records[0]
+    e.cfg["cells"].update(network=str(NETWORK), auto=True)
+    e.player.gentle = lambda: records[0]
     page = PlaybackPage(e)
 
     def pump(done, seconds=30):
@@ -827,7 +1017,8 @@ def test_the_newest_network_of_quests_is_used_by_itself(series, tmp_path, own_qu
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     path, labels, *_ = series
     e = TwoPhotonEngine(make(tmp_path))
-    assert e.cfg["cells"]["network"] == "" and e.cfg["cells"]["auto"]
+    assert e.cfg["cells"]["network"] == "" and not e.cfg["cells"]["auto"]  # raw data first: nothing is looked for until somebody asks
+    e.cfg["cells"]["auto"] = True
     networks.put(own_quests / "shared", "cells", NETWORK, {})
     page = PlaybackPage(e)
 
