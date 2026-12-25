@@ -79,8 +79,8 @@ class CellsWindow(QtWidgets.QWidget):
         for key, words in cells.FOUND_BY.items():
             self.found_by.addItem(words, key)
         self.found_by.setCurrentIndex(max(0, self.found_by.findData(self.cfg["found_by"])))
-        self.found_by.setToolTip("Each image is searched by itself, and the activity over time. What only one search finds is wrong more often, "
-                                 "above all if it was not the first image")
+        self.found_by.setToolTip("Each image is searched by itself, and the activity over time. What only the maximum or the search over time shows is mostly no cell, "
+                                 "nor is what is small and only in the image of the activity")
         self.found_by.currentIndexChanged.connect(lambda _i: self.cfg.__setitem__("found_by", self.found_by.currentData()))
         form.addRow("Found by", self.found_by)
         self.auto = QtWidgets.QCheckBox("By itself, when a time series is opened")
