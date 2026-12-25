@@ -52,7 +52,7 @@ class CellsWindow(QtWidgets.QWidget):
         panel = theme.Panel("Cells")
         form = theme.body_layout(panel, QtWidgets.QFormLayout)
         self.network = theme.PathEdit(self.cfg["network"])
-        self.network.setPlaceholderText("Cellpose network (.onnx)")
+        self.network.setPlaceholderText("Cellpose network (.onnx). Without one: only cells that are active")
         self.network.textChanged.connect(lambda t: self.cfg.__setitem__("network", t.strip()))
         form.addRow("Network", theme.folder_row(self.network, self._choose_network))
         self.network.browse.setToolTip("Choose the network. tools/cellpose/export_model.py makes the file from a network of Cellpose")
@@ -76,9 +76,21 @@ class CellsWindow(QtWidgets.QWidget):
         self.likely.setSingleStep(0.05)
         self.likely.setKeyboardTracking(False)
         self.likely.setValue(float(self.cfg["likely"]))
-        self.likely.setToolTip("Lower: more and larger cells, and more that are none")
+        self.likely.setToolTip("Of a cell. Lower: more and larger cells, and more that are none")
         self.likely.valueChanged.connect(lambda v: self.cfg.__setitem__("likely", v))
         form.addRow("From probability", self.likely)
+        self.over_time = QtWidgets.QCheckBox("Also look for pixels that are active together")
+        self.over_time.setToolTip("Over the whole recording, without the network: it finds active cells that hardly show in an image")
+        self.over_time.setChecked(bool(self.cfg["over_time"]))
+        self.over_time.toggled.connect(lambda on: self.cfg.__setitem__("over_time", on))
+        form.addRow("", self.over_time)
+        self.agree = QtWidgets.QSpinBox()
+        self.agree.setRange(1, 4)
+        self.agree.setSuffix(" of the searches")
+        self.agree.setValue(int(self.cfg["agree"]))
+        self.agree.setToolTip("Each image is searched by itself, and the activity over time: 1 shows all cells, 2 only those on which two of these agree, which are more often right")
+        self.agree.valueChanged.connect(lambda v: self.cfg.__setitem__("agree", v))
+        form.addRow("Found by at least", self.agree)
         self.auto = QtWidgets.QCheckBox("By itself, when a time series is opened")
         self.auto.setToolTip("Then the ROIs that were found in another recording do not stay either. It waits while something is recorded")
         self.auto.setChecked(bool(self.cfg["auto"]))
@@ -146,15 +158,16 @@ class CellsWindow(QtWidgets.QWidget):
 
     def _start(self):
         path = self.network.text().strip()
-        if text := cells.missing() or ("" if path else "Choose a network first."):
+        if path and (text := cells.missing()):
             self._note = "warning", text
-        elif not Path(path).is_file():
+        elif path and not Path(path).is_file():
             self._note = "error", "The file of the network was not found."
         else:
             m = self._rec.movies[self.channel.currentIndex()]
             self._note, self._told = ("", ""), None
             self.job.start(celljob.Plan(str(m.path), str(m.records or ""), path, scale_of(m)[0], self._rec.layer, cells.Settings(
-                diameter=self.diameter.value(), likely=self.likely.value(), misfit=float(self.cfg["misfit"]), picture=self.picture.currentData())))
+                diameter=self.diameter.value(), likely=self.likely.value(), misfit=float(self.cfg["misfit"]), picture=self.picture.currentData(),
+                over_time=self.over_time.isChecked(), agree=self.agree.value())))
             self.timer.start(50)
         self._tick()
 
@@ -185,7 +198,7 @@ class CellsWindow(QtWidgets.QWidget):
             self.status.set(*self._note)
         elif job.result is not None:
             n = len(job.result["outlines"])
-            self.status.set("ok" if n else "warning", f"{n} cell{'s' * (n != 1)}. Found by a network: check them against the images." if n else
+            self.status.set("ok" if n else "warning", f"{n} cell{'s' * (n != 1)}. Check them against the images." if n else
                             "No cells. Try another diameter or a lower probability.")
         else:
             self.status.set("idle", "Cells become ROIs in the data viewer. The recording is only read.")

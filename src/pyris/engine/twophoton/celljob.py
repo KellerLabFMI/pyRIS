@@ -4,8 +4,11 @@ Everything is calculated in a process at low priority. As soon as anything is re
 memory, and starts again afterwards. What it has finished is in a temporary folder, so that other limits do not need the images or the network again:
 
   read     the mean image, that of the activity and the brightest moment (cellimages.py)
-  network  directions, and how likely each pixel belongs to a cell (cells.py)
-  find     the cells and their outlines
+  time     pixels that are active together (cellactivity.py)
+  network  in each image: directions, and how likely each pixel belongs to a cell (cells.py)
+  find     the cells on which these searches agree, and their outlines
+
+Without a network, only what is active over time is found.
 
 Recordings are only read.
 """
@@ -21,17 +24,19 @@ from pathlib import Path
 
 import numpy as np
 
-from . import cellimages, cells
+from . import cellactivity, cellimages, cells
 
-STEPS = ("read", "network", "find")
-WORDS = {"read": "Reading the images", "network": "Looking for cells", "find": "Dividing them"}
+STEPS = ("read", "time", "network", "find")
+WEAKEST = 0.2  # how clear a cell has to be over time to be kept for other limits
+MANY = 400  # things that are looked at over time, mostly: for how far it is
+WORDS = {"read": "Reading the images", "time": "Looking for what is active together", "network": "Looking for cells in the images", "find": "Dividing them"}
 
 
 @dataclass(frozen=True)
 class Plan:
     movie: str  # .bin of the channel
     records: str  # folder with its frame list
-    network: str
+    network: str  # empty: none
     um_per_px: tuple  # y, x; or how much higher than wide a pixel is, and 1
     layer: int = 0
     settings: cells.Settings = field(default_factory=cells.Settings)
@@ -39,10 +44,14 @@ class Plan:
     def same_images(self, other) -> bool:
         return other is not None and (self.movie, self.layer, self.records) == (other.movie, other.layer, other.records)
 
-    def same_network(self, other) -> bool:
+    def same(self, step: str, other) -> bool:
+        """What the other plan has calculated in this step can be used."""
         def seen(p):
-            return p.network, p.um_per_px, p.settings.diameter, p.settings.picture
+            return (p.um_per_px, p.settings.diameter, *((p.network, p.settings.picture) if step == "network" else ()))
         return self.same_images(other) and seen(self) == seen(other)
+
+    def needs(self, step: str) -> bool:
+        return {"time": self.settings.over_time or not self.network, "network": bool(self.network)}.get(step, True)
 
 
 # ---------------------------------------------------------------------- in the process
@@ -60,6 +69,9 @@ def _work(plan: Plan, steps: tuple, folder: str, say) -> None:
     try:
         if "read" in steps:
             say.put(("ready", "read", _read(plan, folder, waiting("read"))))
+        if "time" in steps:
+            _over_time(plan, folder, waiting("time"))
+            say.put(("ready", "time", None))
         if "network" in steps:
             _ask(plan, folder, waiting("network"))
             say.put(("ready", "network", None))
@@ -71,7 +83,9 @@ def _work(plan: Plan, steps: tuple, folder: str, say) -> None:
 
 def _read(plan: Plan, folder: Path, step) -> dict:
     from ..playback import open_movie
-    found = cellimages.read(open_movie(plan.movie, plan.layer, plan.records or None), step)
+    found = cellimages.read(open_movie(plan.movie, plan.layer, plan.records or None), step, keep=True)
+    small, um = cellactivity.packed(found.pieces, plan.um_per_px, plan.settings.diameter)
+    np.savez(folder / "pieces.npz", pieces=small.astype(np.float32), um=um)
     np.savez(folder / "images.npz", mean=found.mean, highest=found.highest, shifts=found.shifts, **({} if found.activity is None else {"activity": found.activity}))
     return {"frames": found.frames, "moved": found.moved, "unclear": found.unclear, "activity": found.activity is not None}
 
@@ -88,11 +102,25 @@ def _ask(plan: Plan, folder: Path, step) -> None:
     np.save(folder / "network.npy", cells.ask(mean, activity, plan.um_per_px, cells.Network(plan.network), plan.settings, step, highest))
 
 
+def _over_time(plan: Plan, folder: Path, step) -> None:
+    step(0, 1)
+    with np.load(folder / "pieces.npz") as f:
+        pieces, um = f["pieces"], tuple(f["um"])
+    found = cellactivity.find(pieces, um, plan.settings.diameter, WEAKEST, step=lambda k: step(min(k, MANY), MANY))
+    found = cellactivity.unpacked(found, images_in(folder)[0].shape)
+    np.savez(folder / "time.npz", labels=found.labels, certain=found.certain)
+
+
 def _find(plan: Plan, folder: Path, step) -> dict:
     step(0, 1)
-    found = cells.cells_in(np.load(folder / "network.npy"), images_in(folder)[0].shape, plan.um_per_px, plan.settings)
-    np.save(folder / "labels.npy", found.labels)
-    return {"outlines": [cells.outline(found.labels == k) for k in range(1, found.count + 1)], "certain": found.certain.tolist(), "left_out": found.left_out}
+    s, um, shape = plan.settings, plan.um_per_px, images_in(folder)[0].shape
+    found = cells.searched(np.load(folder / "network.npy"), shape, um, s) if plan.needs("network") else []
+    if plan.needs("time"):
+        with np.load(folder / "time.npz") as f:
+            found.append(cells.clearer(cells.Found(f["labels"], f["certain"]), s.likely))
+    out = cells.agreed(found, cells.smallest_of(um, s), s.agree)
+    np.save(folder / "labels.npy", out.labels)
+    return {"outlines": [cells.outline(out.labels == k) for k in range(1, out.count + 1)], "certain": out.certain.tolist(), "searches": len(found), "left_out": out.left_out}
 
 
 # ---------------------------------------------------------------------- in the program
@@ -118,13 +146,12 @@ class CellJob:
         if not plan.same_images(self.plan):
             self._has.clear()
             self.about = None
-        elif not plan.same_network(self.plan):
-            self._has.discard("network")
+        self._has -= {k for k in ("time", "network") if not plan.same(k, self.plan)}
         self.result, self.error, self.plan = None, "", plan
         self._go_on()
 
     def _go_on(self) -> None:
-        steps = tuple(k for k in STEPS if k not in self._has)
+        steps = tuple(k for k in STEPS if k not in self._has and self.plan.needs(k))
         self.state, self.step, self.part = "waits" if self.waits() else "working", steps[0], 0.0
         if self.state == "waits":
             return

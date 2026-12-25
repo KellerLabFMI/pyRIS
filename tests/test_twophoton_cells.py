@@ -256,11 +256,16 @@ def test_the_process_ends_while_something_is_recorded(series):
         until(job, lambda: job.state == "idle")
         assert job.error == "" and len(job.result["outlines"]) >= 0.6 * labels.max()
         assert (job.folder / "images.npz").stat().st_mtime_ns == images  # what was finished is not done again
-        network = (job.folder / "network.npy").stat().st_mtime_ns
+        done = [(job.folder / k).stat().st_mtime_ns for k in ("network.npy", "time.npz")]
         many = len(job.result["outlines"])
-        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(likely=0.95)))
+        assert job.result["searches"] == 2  # the network, and what is active over time
+        job.start(celljob.Plan(str(path), "", str(NETWORK), UM, settings=cells.Settings(agree=2)))
         until(job, lambda: job.state == "idle")
-        assert (job.folder / "network.npy").stat().st_mtime_ns == network and len(job.result["outlines"]) <= many
+        both = len(job.result["outlines"])
+        assert [(job.folder / k).stat().st_mtime_ns for k in ("network.npy", "time.npz")] == done and 3 <= both < many and min(job.result["certain"]) == 1
+        job.start(celljob.Plan(str(path), "", "", UM))  # no network: only what is active
+        until(job, lambda: job.state == "idle")
+        assert job.error == "" and job.result["searches"] == 1 and both <= len(job.result["outlines"]) < many
         job.start(celljob.Plan(str(path), "", str(NETWORK.with_name("nothing.onnx")), UM))
         until(job, lambda: job.state == "idle")
         assert job.error and job.result is None
@@ -301,14 +306,26 @@ def test_the_window_in_the_data_viewer(series, tmp_path):
         page.cells_btn.click()
         w = page.cells_window
         assert w.diameter.value() == 12 and w.diameter.suffix() == " µm"
+        w.network.setText(str(NETWORK.with_name("nothing.onnx")))
         w.find_btn.click()
-        assert w.job.state == "idle" and "Choose a network" in w.status.text()
+        assert w.job.state == "idle" and "not found" in w.status.text()
+        w.network.setText("")  # without one, the cells that are active
+        w.find_btn.click()
+        pump(lambda: w.job.state == "idle" and len(page.regions) > 1)
+        active = len(page.regions) - 1
+        assert w.job.result["searches"] == 1
         w.network.setText(str(NETWORK))
         assert e.cfg["cells"]["network"] == str(NETWORK)
         w.find_btn.click()
         assert w.stop_btn.isEnabled() and not w.find_btn.isEnabled()
-        pump(lambda: w.job.state == "idle" and len(page.regions) > 1)
+        pump(lambda: w.job.state == "idle" and w._told is w.job.result is not None)
         n = len(w.job.result["outlines"])
+        assert n > active
+        w.agree.setValue(2)
+        w.over_time.setChecked(False)
+        assert e.cfg["cells"]["agree"] == 2 and not e.cfg["cells"]["over_time"]
+        w.agree.setValue(1)
+        w.over_time.setChecked(True)
         assert n >= 0.6 * labels.max() and [r.name for r in page.regions] == ["R1", *(f"C{k}" for k in range(1, n + 1))]
         assert f"{n} cells" in w.status.text() and page._next_name() == "R2" and "movement of the animal" in w.words.text()
         w.likely.setValue(0.9)

@@ -21,10 +21,11 @@ from __future__ import annotations
 import numpy as np
 from scipy import ndimage, sparse
 
-from .cellimages import SLOW
+from .cellimages import FEWEST, SLOW
 from .cells import Found, tidied
 
 ACROSS = 12  # pixels of a cell, after pixels have been put together
+ROOM = 1.5  # times as many pixels are kept, for a search with smaller cells
 AROUND = 2  # cells: what is brighter over so wide a field is the tissue
 SCALES = 3  # squares of 3, 6 and 12 pixels, in which something is looked for
 EVEN = 2 ** (SCALES - 1)
@@ -43,10 +44,10 @@ RING = 0.65, 1.4  # cells: what is so far from the middle of a cell is the tissu
 PLACES, TRIES, FREE = 300, 40, 0.05  # places without a cell, with which cells are compared: less than this share of them lies on a cell
 
 
-def _of_one_size(pieces: np.ndarray, um_per_px, diameter: float) -> tuple[np.ndarray, list]:
-    """(the pieces with cells ACROSS pixels wide, for each line and pixel of the recording: where it is there)"""
+def _of_one_size(pieces: np.ndarray, um_per_px, diameter: float, across: float = ACROSS, most: float = np.inf) -> tuple[np.ndarray, list]:
+    """(the pieces with cells `across` pixels wide, for each line and pixel of the recording: where it is there). most: they are not made larger than this."""
     n, h, w = pieces.shape
-    by = [d * ACROSS / diameter for d in um_per_px]
+    by = [min(most, d * across / diameter) for d in um_per_px]
     size = [max(EVEN, int(np.ceil(k * b / EVEN)) * EVEN) for k, b in zip((h, w), by)]
     back = [np.minimum(((np.arange(k) + 0.5) * b).astype(int), m - 1) for k, b, m in zip((h, w), by, size)]
     lines, cols = (_shares(k, b, m) for k, b, m in zip((h, w), by, size))
@@ -251,6 +252,8 @@ def _compact(y: np.ndarray, x: np.ndarray) -> float:
 
 def find(pieces: np.ndarray, um_per_px, diameter: float, likely: float = LIKELY, strong: float = 1.0, step=lambda k: None) -> Found:
     """likely: 0 to 1, how clear a cell has to be; strong: lower than 1 to find weaker ones too. certain: how clear each is."""
+    if len(pieces) < FEWEST:
+        return Found(np.zeros(pieces.shape[1:], np.int32), left_out={"the recording is too short": 1})
     m, back = _of_one_size(pieces, um_per_px, diameter)
     n, h, w = m.shape
     limit = STRONG * strong
@@ -270,6 +273,18 @@ def find(pieces: np.ndarray, um_per_px, diameter: float, likely: float = LIKELY,
         left["too small"] = left.get("too small", 0) + small
     numbers = np.array([np.bincount(big[out == k]).argmax() for k in range(1, out.max() + 1)], int)
     return Found(out, np.array(certain)[numbers - 1] if len(numbers) else np.zeros(0), left)
+
+
+def packed(pieces: np.ndarray, um_per_px, diameter: float) -> tuple[np.ndarray, tuple]:
+    """(the pieces with fewer pixels, the size of these): enough for find() with cells of up to a third less, and much less to keep."""
+    small, _back = _of_one_size(pieces, um_per_px, diameter, ROOM * ACROSS, 1.0)
+    return small, tuple(d * n / m for d, n, m in zip(um_per_px, pieces.shape[1:], small.shape[1:]))
+
+
+def unpacked(found: Found, shape) -> Found:
+    """The cells in the pixels of the recording."""
+    at = np.ix_(*(((np.arange(n) + 0.5) * m / n).astype(int) for n, m in zip(shape, found.labels.shape)))
+    return Found(found.labels[at], found.certain, found.left_out)
 
 
 # ---------------------------------------------------------------------- is it a cell?
