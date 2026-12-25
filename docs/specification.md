@@ -436,7 +436,9 @@ that wrap) and `StatusList`. A user can choose a theme for the colours (`gui/the
 Two habits of PySide6 (it replaced PyQt6 on 2026-12-23):
 
 - Python must not look for unused objects while Qt makes a graphics item, or the program crashes now and then while ROIs are
-  drawn. `free_memory_between_events()` (gui/base_window.py) turns the automatic search off and does it from a timer.
+  drawn. `free_memory_between_events()` (gui/base_window.py) turns the automatic search off and does it from a timer. While something is recorded, only
+  what was made lately is looked through: the search through everything holds all threads of the program for 20 to 30 ms (measured on Linux, 100,000 to
+  150,000 objects), up to a third longer with *Quests* open.
 - A closed window stays in memory for ever if a signal is connected to a `lambda` or `partial` that uses it. Call `deleteLater()`
   on every window that is closed while the program goes on; `tests/conftest.py` does it for the tests.
 
