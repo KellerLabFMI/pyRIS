@@ -118,7 +118,7 @@ Each channel has a tick at the top right, such as "Record ch525". Only ticked ch
   the time.
 - **Copy button** beside every stack ID (top bar, overview of several setups, lists of recordings, open recording in the data viewer): copies the
   number alone, for your notes. For a recording in several files the top bar copies all of them, "350012, 350013".
-- **Recordings page:** today's recordings with their status.
+- **Recordings page:** today's recordings with their status, and their [backup](files.md#backup).
 - **Data viewer:** plays a finished recording and plots the mean of the ROIs you draw (rectangle, circle, polygon). *Images*, "ΔF/F" shows
   every pixel divided by its median over the recording (baseline 1). Settings, Display can open it whenever a recording has ended (off by
   default). Everything else that was recorded with the same stack ID is shown in line with the images: EEG, LFP, patch clamp, the traces of fibers and of

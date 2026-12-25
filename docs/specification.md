@@ -246,6 +246,16 @@ to arrival order and says so.
 - Simulated devices never touch the lab's folder or the file for the auxiliary program.
 - Left for later: spare numbers on the computer for when the NAS is down.
 
+## 4b. Backup (engine/backup.py, gui/backup_panel.py)
+
+- After `primary_backup` and `check_backup` of the lab's MATLAB code. The experiment database that they ask for user and animal is replaced by the file of the
+  stack ID (`experimenter`, `mouse`): all computers read the same, so their files come into one folder. If that folder cannot be reached, nothing is copied.
+- One thread for each job. `Job._wait` is called before every piece of 4 MB: it waits while `helpers.recording()`, and ends the job after *Stop*.
+- Copied as `<name>.<computer>.part`, compared by BLAKE2b, then renamed. Never written over, except a combined `.h5` by a newer one.
+- Left out of the MATLAB code: the confirmation of the folders in a dialog, emails, data that should have been deleted, folders that are not in the
+  database, the archive, and the comparison of the sizes of `.bin` and `.lvd`. "Three copies" is only told if they are in the same backup folder.
+- `COMBINED_IN_USE` unlocks the combined files (`S1-T<number>.h5`). They are copied beside the original files, never in their place.
+
 ## 5. Compression
 
 The `.wid` is always written. Online compression (off by default, switched on in Settings, *Storage*; the Imaging page only says that it is on) is a separate low-priority process that reads the
