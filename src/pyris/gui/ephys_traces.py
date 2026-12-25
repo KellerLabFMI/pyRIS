@@ -142,7 +142,7 @@ class EphysTraces(QtCore.QObject):
 
     def _folders(self, rec) -> list:
         beside = [rec.entry["beside"]] if "beside" in rec.entry else []
-        return [*self.others(), rec.folder, *beside, *self.places(), rec.records]
+        return [*self.others(), rec.folder, *beside, *rec.entry.get("places", ()), *self.places(), rec.records]
 
     def of_recording(self, rec) -> Found:
         """For a recording without images, called in the thread of the player: its length is that of its signals."""
@@ -211,6 +211,12 @@ class EphysTraces(QtCore.QObject):
         for r in self.readers:
             r.close()
         self.sources, self.readers, self.names, self.images, self.data, self.scales, self.look = [], [], {}, {}, {}, {}, None
+
+    def leave(self) -> None:
+        """No recording is open any more."""
+        self.close()
+        self._use([])
+        self.page.cameras.use([])
 
     # ------------------------------------------------------------------ what the user does
     def _switched(self, key: str, on: bool) -> None:

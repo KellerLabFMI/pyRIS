@@ -5,7 +5,7 @@ What the two-photon and the widefield window have in common. The auxiliary recor
 **On this page:** [Parts of the window](#parts-of-the-window) · [Starting and closing](#starting-and-closing) · [Profiles](#profiles) ·
 [Images and contrast](#images-and-contrast) · [Which channels are saved](#which-channels-are-saved) · [Recording](#recording) ·
 [Mouse ID and notes](#mouse-id-and-notes) · [Devices and test outputs](#devices-and-test-outputs) · [Settings](#settings) ·
-[Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
+[Data viewer for any folder](#data-viewer-for-any-folder) · [Borders between panels](#borders-between-panels) · [Windows of their own](#windows-of-their-own) · [Look](#look)
 
 ## Parts of the window
 
@@ -165,6 +165,23 @@ page or start Live or a recording.
 - A grey setting belongs to a device: change it in `devices/`.
 
 ![Settings](screenshots/settings_1_cameras.png)
+
+## Data viewer for any folder
+
+Start pyRIS, choose who you are, and press **Data viewer** in place of *Next*. No setup is needed, and no device is used, so it also works on a computer
+that belongs to no setup.
+
+- **Choose folder,** or paste a path into the field. The list shows its recordings and those in all folders below it, newest first, with the folder that each
+  is in. *With subfolders* leaves the ones below out. A large folder fills the list while it is looked through; the newest 1,000 are shown.
+- Click a recording to open it. Everything else is as on the page *Data viewer* of the imaging programs: images, ROIs, traces, signals and stimulation, z series
+  in 3D, windows of their own.
+- What belongs to one stack ID is put together, also when images, auxiliary recorder and records are in different folders below the chosen one. Choose a folder
+  above all of them. A copy of a recording is listed as a recording of its own.
+- Files that only end like a recording are left out of the list: masks of cells, results of DeepLabCut, videos without the files of the behaviour camera.
+  *Open file* tries to open any file.
+- The folder is only read. Folder, colours and the other choices are kept for each user on this computer.
+- Images are shown as in the files: flips that are set on a setup are not known here.
+- While a program on the same computer records, the viewer waits.
 
 ## Borders between panels
 

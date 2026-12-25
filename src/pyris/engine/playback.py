@@ -166,7 +166,10 @@ class Movie:
             import h5py
             import hdf5plugin  # noqa: F401  registers the zstd filter
             with h5py.File(self.path, "r") as f:
-                self.n, self.height, self.width = f["frames"].shape
+                frames = f.get("frames")
+                if len(getattr(frames, "shape", ())) != 3:
+                    raise ValueError(f"{self.path.name} holds no images of a recording.")
+                self.n, self.height, self.width = frames.shape
                 self.info = {k: str(v) for k, v in f.attrs.items()}
             self._wid = None
         else:
@@ -389,7 +392,7 @@ class Recording:
         self.folder = Path(entry["folder"])
         self.layer = int(entry.get("layer", 0))
         meta = Path(entry.get("meta") or self.folder / f"{self.base}_acq.json")
-        self.records = record_folder(records, self.base) if records else self.folder  # its frame lists and ROIs
+        self.records = Path(entry["records"]) if entry.get("records") else record_folder(records, self.base) if records else self.folder  # its frame lists and ROIs
         self.movies = [open_movie(p, self.layer, self.records) for p in entry["channels"].values()]
         self.layers = max((getattr(m, "layers", 1) for m in self.movies), default=1)
         self.entry = entry
