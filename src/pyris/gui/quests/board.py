@@ -1,8 +1,8 @@
 """The pictures of a question with its marks, and what is clicked in them.
 
-Three pictures of the same size stand side by side, and at their right, as in the other windows, the contrast and the colours of all of them (`lut`). Below
-them, in the same three columns: a small one that shows what is around, the question (`ask`), and the trace. While a mark is asked about, the three are
-close-ups of it, always in the middle:
+Everything stands in three columns of the same width. Above three pictures of the same size; below them a smaller one that shows what is around, the question
+(`ask`), and under the picture on the right the trace and the contrast and colours of all pictures (`lut`), exactly as wide as that picture. While a mark is
+asked about, the three are close-ups of it, always in the middle:
 
   spines      the depth before, that of the mark, the one after
   cells       mean; these three pictures in one, or the maximum projection of the time series, as one chooses in the line below it (`Middle`); activity
@@ -29,6 +29,10 @@ from ..behaviour.marks import mark_of, words_of
 from ..image_panel import ImagePanel, _DrawBox
 
 WORDS = 22  # pixels: the line below a picture
+LOW = 0.75  # height of what is below the pictures, in heights of a picture
+ASK = 310  # pixels: so wide are the buttons of the question
+TRACE = 0.4  # its largest height, in widths of a column
+STRIP = 66  # pixels: height of the histogram with the bar of colours
 CLOSE_UM = 8.0  # width of the close-up of a spine
 CLOSE_PX = 60  # the same if the size of a pixel is not known
 CLOSE, WIDER = 2.6, 3.4  # width of the close-up of a cell, in widths of its outline; with the tools, so that there is room to draw
@@ -38,25 +42,30 @@ Rect = QtCore.QRectF
 
 
 class Contrast(ImagePanel):
-    """The column with histogram, colours and buttons, as in the other windows. Its own image is lent to the middle picture."""
+    """The strip with the histogram and the colours, here with the buttons in one row below it. Its own image is lent to the middle picture."""
 
     changed = QtCore.Signal()  # contrast or colours
     detachable = False
 
     def __init__(self):
         self.own: dict[str, float] = {}  # {game: gamma that the person chose}
-        super().__init__("", (100, 100), kind="int16", vertical_lut=True)
+        super().__init__("", (100, 100), kind="int16")
         self.title.hide()
         self.info.hide()
         self.sensor_rect.hide()
         self.hist.axis.hide()  # the values of the common scale mean nothing to anybody
-        bar = self.hist.gradient
-        bar.setMaxDim(bar.rectSize)  # without the room for its handles, which are not used
-        for w in (self.hist.vb, self.hist_view):  # as wide as the buttons
-            w.setMinimumWidth(0)
-            w.setMaximumWidth(16777215)
         self.hist_view.ci.layout.setContentsMargins(0, 0, 0, 0)
         self.hist_view.setBackground(None)  # as the window: it is not one more picture
+        self.hist_view.setFixedHeight(STRIP)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        row.addWidget(self.auto)
+        row.addStretch(1)
+        for w in (self.color_btn, self.full_btn, self.zoom_btn):
+            row.addWidget(w)
+        self.layout().setSpacing(SIZE["gap"])
+        self.layout().addWidget(self.hist_view)
+        self.layout().addLayout(row)
         self.full_btn.setToolTip("Darker: the brightest places are not plain white either")
         self.auto.setToolTip("Each picture is so bright that what is asked about can be seen. Off: the limits stay where you put them")
         self.game = ""
@@ -64,6 +73,12 @@ class Contrast(ImagePanel):
         self.auto.clicked.connect(lambda on: on and self.own.pop(self.game, None))
         self.color_chosen.connect(lambda _channel, name: self.set_color(name))
         self.hist.sigLookupTableChanged.connect(lambda *_: self.changed.emit())
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        room = self.width() >= 302
+        self.auto.setText("Auto contrast" if room else "Auto")
+        self.full_btn.setText("Full range" if room else "Full")
 
     def offer(self, game: str, gamma: float) -> None:
         """A gamma for this picture, unless the person has chosen one in this game."""
@@ -295,41 +310,45 @@ class Board(QtWidgets.QWidget):
     # ------------------------------------------------------------------ places
     def room_for(self, width: int, height: int) -> int:
         """Side of a large picture, so that all has room."""
-        return max(80, min((width - self.lut.minimumSizeHint().width() - 3 * self.apart) // 3, height - 2 * WORDS - self.apart - self.need()))
+        rest = height - 2 * WORDS - self.apart
+        return max(80, min((width - 2 * self.apart) // 3, int(rest / (1 + LOW)), rest - self.need()))
 
     def width_for(self, side: int) -> int:
-        return 3 * (side + self.apart) + self.lut.minimumSizeHint().width()
+        return 3 * side + 2 * self.apart
 
     def need(self) -> int:
-        """Height of the question, with what is in it now."""
+        """Height of the question, with what is in it now, and at least what the trace and the contrast beside it need."""
         self.ask.layout().activate()  # Qt does it later, and gives the height of the question before until then
-        return self.ask.sizeHint().height()
+        return max(self.ask.sizeHint().height(), self.trace.minimumHeight() + self.apart + self.lut.sizeHint().height())
 
     def resizeEvent(self, ev) -> None:
         super().resizeEvent(ev)
         self.lay_out()
 
     def lay_out(self) -> None:
-        h, apart, lut = self.height(), self.apart, self.lut.minimumSizeHint().width()
-        w = self.width() - lut - apart  # of the pictures
+        w, h, apart = self.width(), self.height(), self.apart
         column = (w - 2 * apart) // 3
+        rest, need = h - 2 * WORDS - apart, self.need()
         if self.play is not None and self.play.pose:
             q = self.play.q
             wide = (w - apart) // 2
-            high = max(60, min(int(wide * q.image.shape[1] / (q.image.shape[2] * q.aspect)), h - WORDS - apart - self.need()))
+            high = max(60, min(int(wide * q.image.shape[1] / (q.image.shape[2] * q.aspect)), h - WORDS - apart - need))
             self.middle.setGeometry(0, 0, wide, high + WORDS)
             self.right.setGeometry(w - wide, 0, wide, high + WORDS)
         else:
-            high = min(column, max(80, h - 2 * WORDS - apart - self.need()))  # squares, or wider in a low window
+            high = min(column, max(80, min(int(rest / (1 + LOW)), rest - need)))  # squares, or wider in a low window
             for k, v in enumerate((self.left, self.middle, self.right)):
                 v.setGeometry(k * (column + apart), 0, column, high + WORDS)
-        self.lut.setGeometry(self.width() - lut, 0, lut, high)
         top = high + WORDS + apart
-        low = min(column, h - top - WORDS)
-        self.around.setGeometry(0, top, low, low + WORDS)
-        ask = max(column, self.ask.minimumSizeHint().width())  # in a small window its buttons need more: beside the small picture there is room
-        self.ask.setGeometry(column + apart + (column - ask) // 2, top, ask, low)
-        self.trace.setGeometry(2 * (column + apart), top, column, low)
+        low = max(need, min(column, h - top - WORDS, round(LOW * high)))
+        small = min(column, low)
+        self.around.setGeometry(0, top, small, small + WORDS)
+        more = max(0, ASK - column + 1) // 2  # in a small window: beside the small picture there is room, and the contrast gives some
+        self.ask.setGeometry(column + apart - more, top, column + 2 * more, low)
+        lut = self.lut.sizeHint().height()
+        x = 2 * (column + apart) + max(0, more - apart)
+        self.lut.setGeometry(x, top + low - lut, w - x, lut)
+        self.trace.setGeometry(x, top, w - x, min(low - lut - apart, round(TRACE * column)))
         if self.which.isVisible():
             self.middle.words.setText(self.which.words(column))
 

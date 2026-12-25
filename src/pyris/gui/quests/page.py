@@ -1,8 +1,8 @@
 """The page Quests: short labelling games, whose answers train the networks of the lab (engine/quests/).
 
-One question at a time: the game as a tab at the top, large pictures with the contrast at their right (board.py), and below them the question with its three
-answers as arrow keys (keys.py). Who wants to can put outlines and places right as well: "Feeling adventurous?" above the answers opens what is needed for
-it (`Tools`). Everything else opens with one small button (`Options`).
+One question at a time: the game as a tab at the top, large pictures, and below them, in the same three columns, what is around, the question with its three
+answers as arrow keys (keys.py), and the contrast (board.py). Who wants to can put outlines and places right as well: "Feeling adventurous?" above the
+answers opens what is needed for it (`Tools`). Everything else opens with one small button (`Options`).
 
 Nothing is made, read or started before somebody opens the page (place.py). While this computer records, it does nothing at all: no thread reads, no
 process calculates (engine/quests/desk.py), nothing is drawn or answered, and the timer here only looks whether the recording has ended. Then the same
@@ -313,12 +313,13 @@ class QuestsPage(QtWidgets.QWidget):
         """Cells: brightness of the one that is asked about."""
         w = pg.PlotWidget(axisItems={"bottom": _Time("bottom")})
         w.setBackground(None)
+        w.setMinimumHeight(64)
         w.setMouseEnabled(x=False, y=False)
         w.setMenuEnabled(False)
         w.hideButtons()
         w.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         w.getPlotItem().getAxis("left").setWidth(48)
-        w.getPlotItem().layout.setContentsMargins(0, 0, 0, 0)
+        w.getPlotItem().layout.setContentsMargins(0, SIZE["gap"], 0, 0)  # room for the topmost number
         for name in ("left", "bottom"):
             w.getPlotItem().getAxis(name).enableAutoSIPrefix(False)
         return w
@@ -555,7 +556,7 @@ class QuestsPage(QtWidgets.QWidget):
             helps = (f"Click each cell that has no outline{more}." if cells else "Click each spine that has no mark. The wheel shows the other depths.")
             if tools:
                 helps += " One that has an outline can be put right after a click on it." if cells else " Drag a mark to put it right."
-            return f"Is a {one} missing?", DRAWING if self.board.drawing else helps, "", "Not sure", "No, all are marked"
+            return f"Is a {one} missing?", DRAWING if self.board.drawing else helps, "", "Not sure", "No"
         if play.pupil:
             more = max(0, p.EDGE - len(play.edge))
             if play.stage == p.MARK:

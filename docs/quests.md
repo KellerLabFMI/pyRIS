@@ -29,11 +29,11 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | N | *Ring any cells?*: the picture in the middle: mean, maximum and activity together, or only the maximum |
 | S | skips this image, without an answer |
 
-After the last mark it asks whether one is missing. Click it. In *Spine by me* the mouse wheel turns through the depths.
+After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* the mouse wheel turns through the depths.
 
 In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clearest, and some of the others. The rest has a dashed outline at the end: click those that are cells.
 
-- **Contrast:** every picture is as bright as what is asked about needs it. *Auto* and the two limits are those of all images in pyRIS.
+- **Contrast:** every picture is as bright as what is asked about needs it. *Auto* and the two limits, below the right picture, are those of all images in pyRIS.
 - **The pictures:** a spine in its own depth, with the one before and the one after beside it; a cell in the mean image, in the image of the activity, and between them in a
   picture of mean, maximum projection and activity together, with its ΔF/F over time. A small picture shows what is around.
 - **Mean, maximum and activity together** (*Ring any cells?*, in the middle): each of the three is made even first, which means: how far a pixel is above what is around it, in units of how

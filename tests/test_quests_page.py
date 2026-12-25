@@ -150,7 +150,7 @@ def test_the_words_beside_the_keys_are_answers_too(opened):
     for answer in (YES, NO, UNSURE):
         QTest.mouseClick(page.answers.words[answer], QtCore.Qt.MouseButton.LeftButton)
     assert page.play.said == [YES, NO, UNSURE]
-    assert [page.answers.text(a) for a in (NO, UNSURE, YES)] == ["", "Not sure", "No, all are marked"] and page.answers.keys[NO].isHidden()
+    assert [page.answers.text(a) for a in (NO, UNSURE, YES)] == ["", "Not sure", "No"] and page.answers.keys[NO].isHidden()
     QTest.keyClick(page, Key.Key_Left)  # says nothing now
     assert page.play.stage == "missing"
 
@@ -498,7 +498,18 @@ def test_everything_has_room_in_large_and_small_windows(opened, game, size):
         for k, r in enumerate(found):
             assert not any(r.intersects(other) for other in found[k + 1:]), (r, found)
         assert min(r.width() for r in found[:2]) > 100
+        words = [*page.answers.words.values(), page.board.lut.auto, page.board.lut.full_btn]
+        assert all(b.width() >= b.minimumSizeHint().width() for b in words if b.isVisible()), size
         page.say(what)
+
+
+def test_the_contrast_stands_below_the_right_picture_and_is_as_wide(opened):
+    page = opened("cells", 1, (1876, 960))
+    b = page.board
+    left, middle, right, around, lut, trace, ask = (w.geometry() for w in (b.left, b.middle, b.right, b.around, b.lut, b.trace, b.ask))
+    assert left.width() == middle.width() == ask.width() and abs(right.width() - left.width()) < 3
+    assert lut.left() == right.left() == trace.left() and abs(lut.width() - right.width()) < 3 and lut.top() > trace.bottom() > right.bottom()
+    assert around.left() == left.left() and 0.6 < around.width() / left.width() < 0.9 and around.top() == ask.top() == trace.top()
 
 
 def test_nothing_moves_while_the_marks_of_an_image_are_asked(opened):
