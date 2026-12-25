@@ -203,10 +203,11 @@ says what was found:
 - **The image moves with z:** evenly to one side if the axis of the stage is not exactly that of the light, in jumps if the animal or the stage moves.
   This is **corrected**: the images of all depths are shown in line with each other, the ROIs stay on what they were drawn on, and the 3D view uses it too.
   Untick *Depths in line* to see the images as recorded. The files are never changed.
-- **The first frames of a depth still show the one before,** because the stage was not at rest yet: they are left out in 3D. Wait that long after each
-  step in the next recording.
-- **To look at** (orange): depths with hardly any light, depths with the same image as the one before, lost frames, an animal that moves a lot, or
-  depths whose movement cannot be measured because there is too little to see.
+- **Some frames show the depth beside their own,** because the stage had not arrived yet, or the brain moved up or down. In 3D they are used at the depth
+  that they show, and a depth that hardly any frame shows gets what is between its neighbours. If it is more than a tenth of the frames, the line is
+  orange: check how firmly the head and the window are held.
+- **To look at** (orange): depths with hardly any light, depths with nearly the same image as the one before, lost frames, an animal that moves a lot,
+  or depths whose movement cannot be measured because there is too little to see.
 
 An even movement is taken out only if all parts of the field show it. What the check cannot know: if most dendrites of a field run obliquely the same
 way, they look like a tilted axis and would be made upright. Compare with other recordings of the setup: a tilted axis is the same in all of them. Shifts

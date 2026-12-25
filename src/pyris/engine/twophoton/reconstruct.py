@@ -109,7 +109,7 @@ def _read(plan: Plan, folder: Path, waiting) -> stackcheck.Found:
     movie = open_movie(plan.movie, plan.layer, plan.records or None)
     found = plan.found or stackcheck.look([movie], plan.layout, plan.stack, waiting("check"))
     shifts = (found.shifts if plan.even_shift else found.without_even()) if plan.depths_in_line and found.moves else None
-    s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, shifts, found.first, found.dark, step=waiting("read"))
+    s = zstack.read_stack(movie, plan.layout, plan.stack, plan.region, plan.frames_in_line, shifts, found.elsewhere, found.dark, step=waiting("read"))
     np.savez(folder / "images.npz", images=s.images, z_um=s.z_um, size_um=s.size_um, left_out=s.left_out,
              shifts=s.shifts if s.shifts is not None else np.zeros((len(s.images), 2)))
     return found

@@ -13,6 +13,7 @@ import numpy as np
 from scipy import fft, ndimage
 
 CLEAR = 10.0  # a shift counts if its peak is so many times the spread of all others
+FEW = 0.1  # of the frames of a depth: if no more show it, its image is taken from its neighbours
 MAX_VOXELS = 400e6  # of one stack: more does not fit into the memory of an ordinary PC beside everything else
 
 
@@ -180,11 +181,26 @@ class Stack:
     shifts: np.ndarray | None = None  # [depth, (lines, pixels)] by which the depths were moved
 
 
-def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_line: bool = True, shifts=None, first: int = 0, without=(),
+def _showing(there: list, layout: Layout, elsewhere) -> dict[int, list]:
+    """{number of the depth: [(depth at which they were recorded, frames that show it)]}, each frame of the file once."""
+    out = {d: [] for d, _ in there}
+    for d, frames in there:
+        shown = np.full(layout.frames, d)
+        for depth, a, b, other in elsewhere:
+            if depth == d and other in out:
+                shown[a:b] = other
+        shown = shown[(np.array(frames) + layout.first) % layout.frames]
+        for k in np.unique(shown):
+            out[int(k)].append((d, np.array(frames)[shown == k]))
+    return out
+
+
+def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_line: bool = True, shifts=None, elsewhere=(), without=(),
                most_um: float = 5.0, step=lambda done, of: None) -> Stack:
     """region: x0, y0, x1, y1 in pixels. What the check has found (stackcheck.py): shifts, (lines, pixels) by which each depth of the recording is moved, in
-    parts of a pixel; first, so many frames at the start of a depth are not used; without, numbers of depths that are not used, they get what is between
-    their neighbours. most_um: the animal moves by no more than this. step() is called before every depth, and may wait."""
+    parts of a pixel; elsewhere, frames that show another depth and are used there; without, numbers of depths that are not used. These, and depths that
+    hardly any frame shows, get what is between their neighbours. most_um: the animal moves by no more than this. step() is called before every depth, and
+    may wait."""
     x0, y0, x1, y1 = region or (0, 0, movie.width, movie.height)
     x0, y0, x1, y1 = max(0, int(x0)), max(0, int(y0)), min(movie.width, int(x1)), min(movie.height, int(y1))
     if min(x1 - x0, y1 - y0) < 16:
@@ -200,18 +216,21 @@ def read_stack(movie, layout: Layout, stack: int = 0, region=None, frames_in_lin
     ways = np.zeros((len(layout.z_um), 2)) if shifts is None else np.array(shifts, float)
     edge = [int(np.ceil(v)) + 2 if v else 0 for v in np.abs(ways).max(0)]  # what lies beside the region is read too: it can move in
     a0, a1, b0, b1 = max(0, y0 - edge[0]), min(movie.height, y1 + edge[0]), max(0, x0 - edge[1]), min(movie.width, x1 + edge[1])
-    images, numbers, lost = [], [], 0
-    for k, (depth, frames) in enumerate(there):
+    images, numbers = [], []
+    lost = sum(bool(movie.blank[i]) for _, frames in there for i in frames)
+    for k, (depth, frames) in enumerate(_showing(there, layout, [e for e in elsewhere if e[0] not in without]).items()):
         step(k, len(there))
-        good = [i for i in frames if not movie.blank[i]]
-        lost += len(frames) - len(good)
-        good = [i for i in good if i - frames[0] >= first] or good
-        if not good or depth in without:
+        frames = [(d, good) for d, some in frames if d not in without and len(good := [i for i in some if not movie.blank[i]])]
+        many = sum(len(good) for _, good in frames)
+        if not many or many < layout.frames * FEW and elsewhere:
             continue
-        image = _mean([f[:, b0:b1].astype(np.float32) for f in movie.rows(good, a0, a1)], frames_in_line, most)
-        if np.abs(ways[depth]).max() > 0.02:
-            image = ndimage.shift(image, ways[depth], order=3, mode="constant", cval=float(np.median(image)))
-        images.append(image[y0 - a0:y1 - a0, x0 - b0:x1 - b0])
+        total = 0.0
+        for d, good in frames:
+            image = _mean([f[:, b0:b1].astype(np.float32) for f in movie.rows(good, a0, a1)], frames_in_line, most)
+            if np.abs(ways[d]).max() > 0.02:
+                image = ndimage.shift(image, ways[d], order=3, mode="constant", cval=float(np.median(image)))
+            total = total + image[y0 - a0:y1 - a0, x0 - b0:x1 - b0] * (len(good) / many)
+        images.append(total)
         numbers.append(depth)
     if len(images) < 2:
         raise ValueError("Nearly all frames of this stack were lost.")

@@ -127,20 +127,32 @@ def test_the_depths_are_moved_and_what_shows_nothing_is_left_out(tmp_path):
     cells = ndimage.gaussian_filter(rng.random((6, 160, 200)), (1.5, 2, 2)) * 5000
     shifts = np.array([(0, 0), (4, -3), (-3, 5), (2.5, 2), (-4, -4), (1, 0)], float)
     w = BinWriter(tmp_path / "S1-T8_ch525.bin", (160, 200))
-    for k, (a, by) in enumerate(zip(cells, shifts)):
-        w.write(cells[max(0, k - 1)].astype(np.int16))  # the first frame of a depth still shows the one before
-        w.write((ndimage.shift(a, -by, order=3, mode="wrap") * (k != 2)).astype(np.int16))
+    for k, by in enumerate(shifts):
+        for a in (cells[max(0, k - 1)], cells[k]):  # the first frame of a depth still shows the one before
+            w.write((ndimage.shift(a, -by, order=3, mode="wrap") * (k != 2)).astype(np.int16))
     w.close()
     movie, lay = open_movie(tmp_path / "S1-T8_ch525.bin"), zstack.Layout(2, tuple(range(6)), um_per_px=(0.5, 0.5))
-    s = zstack.read_stack(movie, lay, shifts=shifts, first=1, without=(2,))
+    late = [(d, 0, 1, d - 1) for d in range(1, 6)]
+    s = zstack.read_stack(movie, lay, shifts=shifts, elsewhere=late, without=(2,))
     inside = (slice(None), slice(8, -8), slice(8, -8))
     want = cells.copy()
     want[2] = (cells[1] + cells[3]) / 2  # a depth without light: between its neighbours
     assert np.abs(s.images[inside] - want[inside]).max() < 0.02 * cells.max() and np.array_equal(s.shifts, shifts) and len(s.z_um) == 6
-    part = zstack.read_stack(movie, lay, region=(30, 20, 90, 70), shifts=shifts, first=1, without=(2,))
+    part = zstack.read_stack(movie, lay, region=(30, 20, 90, 70), shifts=shifts, elsewhere=late, without=(2,))
     assert np.abs(part.images - want[:, 20:70, 30:90]).max() < 0.02 * cells.max()  # with what was recorded beside the region
-    s = zstack.read_stack(movie, lay, shifts=shifts, first=1, without=(0, 5))
+    s = zstack.read_stack(movie, lay, shifts=shifts, without=(0, 5))
     assert s.z_um.tolist() == [1, 2, 3, 4]  # nothing is made up at the ends
+
+
+def test_frames_are_used_at_the_depth_that_they_show():
+    movie = SimpleNamespace(n=40, width=30, height=20, blank=np.zeros(40, bool), rows=lambda frames, a, b: [np.full((b - a, 30), i) for i in frames])
+    movie.blank[[3, 12]] = True
+    lay = zstack.Layout(10, (0.0, 1.0, 2.0, 3.0), um_per_px=(1.0, 1.0))
+    s = zstack.read_stack(movie, lay, elsewhere=((1, 0, 4, 0), (2, 0, 10, 1), (3, 0, 5, 9)), frames_in_line=False)
+    assert s.left_out == 2 and s.z_um.tolist() == [0, 1, 2, 3]
+    want = [np.mean([0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 13]), np.mean(range(14, 30)), 0, np.mean(range(30, 40))]
+    want[2] = (want[1] + want[3]) / 2  # no frame shows it; and depth 9 is not in this file
+    assert np.allclose(s.images.mean((1, 2)), want)
 
 
 # ---------------------------------------------------------------------- the check
@@ -169,9 +181,9 @@ class Frames:
 
     path, blank = Path("S1-T9_ch525.bin"), None
 
-    def __init__(self, cells, shifts, per_depth=40, late=0, dark=(), stuck=(), light=1.0, seed=0):
+    def __init__(self, cells, shifts, per_depth=40, late=0, dark=(), stuck=(), light=1.0, seed=0, shows=None):
         self.n, (_, self.height, self.width) = len(cells) * per_depth, cells.shape
-        self.per_depth, self.late, self.dark = per_depth, late, dark
+        self.per_depth, self.late, self.dark, self.shows = per_depth, late, dark, shows or {}  # {(depth, frame of it): depth that it shows}
         self.blank = np.zeros(self.n, bool)
         self.rng = np.random.default_rng(seed)
         self.noise = self.rng.standard_normal((2 * self.height, 2 * self.width), np.float32)
@@ -182,7 +194,7 @@ class Frames:
     def rows(self, indices, y0, y1):
         for i in indices:
             d, k = divmod(int(i), self.per_depth)
-            a = self.seen[max(0, d - 1) if k < self.late else d] * (d not in self.dark)
+            a = self.seen[self.shows.get((d, k), max(0, d - 1) if k < self.late else d)] * (d not in self.dark)
             y, x = self.rng.integers(0, self.height), self.rng.integers(0, self.width)
             noise = self.noise[y:y + self.height, x:x + self.width]
             yield (np.clip(a + np.sqrt(a) * noise, 0, None) * 52 + 3 * noise[::-1]).astype(np.int16)[y0:y1]
@@ -197,7 +209,7 @@ def checked(cells, shifts, **how):
 
 def test_what_is_in_order_is_left_alone():
     found, kind, text = checked(tissue(), np.zeros((12, 2)))
-    assert not found.moves and not found.even_out and found.first == found.lost == 0 and not found.late and not found.dark + found.same + found.unclear
+    assert not found.moves and not found.even_out and found.lost == 0 and not found.elsewhere + found.dark + found.same + found.unclear
     assert kind == "ok" and text == "z series checked, 12 depths. The depths lie in line."
 
 
@@ -213,15 +225,23 @@ def test_an_even_shift_and_jumps_are_measured():
         assert np.hypot(*((left - np.median(left, axis=0)) * UM[::-1]).T).max() < 0.6
 
 
-def test_late_dark_and_stuck_depths_are_said():
+@pytest.mark.parametrize("light", (1.0, 0.15))
+def test_frames_that_show_another_depth_are_found(light):
     shifts = np.arange(12)[:, None] * np.array([0.0, 0.9])
-    found, kind, text = checked(tissue(seed=2), shifts, late=9)
-    assert 9 <= found.first <= 11 and not found.late and kind == "ok" and "still show the one before and are left out" in text
-    found, kind, text = checked(tissue(seed=2), shifts, late=18)
-    assert found.late and kind == "warning" and "still changes after many frames" in text
+    found, kind, text = checked(tissue(seed=2), shifts, late=9, light=light)  # the stage arrives late
+    assert found.elsewhere == tuple((d, 0, 10, d - 1) for d in range(1, 12)) and kind == "warning"
+    assert "In 3D, 23 % of the frames, from depths 2 to 12, are used at the depth beside it, which they show" in text
+    shows = {(3, k): 2 for k in range(24)} | {(7, k): 8 for k in range(10, 22)}  # the brain moves: most frames of a depth, and there and back
+    found, kind, text = checked(tissue(seed=3), shifts, shows=shows, light=light)
+    assert [(d, other) for d, _, _, other in found.elsewhere] == [(3, 2), (7, 8)] and "from depths 4 and 8," in text and kind == "ok" and not found.same
+    assert max(abs(v - w) for (_, *a, _), b in zip(found.elsewhere, ((0, 24), (10, 22))) for v, w in zip(a, b)) <= 3
+
+
+def test_dark_and_stuck_depths_are_said():
+    shifts = np.arange(12)[:, None] * np.array([0.0, 0.9])
     found, kind, text = checked(tissue(seed=2), shifts, dark=(6,), stuck=(3,))
     assert found.dark == (6,) and found.same == (3,) and kind == "warning" and found.even_out
-    assert "hardly any light at depth 7" in text and "depth 4 shows the same image" in text
+    assert "hardly any light at depth 7" in text and "depth 4 shows nearly the same image" in text and not found.elsewhere
     found, _, text = checked(tissue(seed=2), shifts, dark=range(8, 12))
     assert found.dark == (8, 9, 10, 11) and "depths 9 to 12" in text
     movie = Frames(tissue(), shifts)
@@ -231,7 +251,7 @@ def test_late_dark_and_stuck_depths_are_said():
 
 def test_nothing_is_made_up_from_noise():
     found, kind, text = checked(np.zeros((12, 200, 300), np.float32), np.zeros((12, 2)))
-    assert not found.moves and not found.dark + found.same and kind == "warning" and "cannot be measured" in text
+    assert not found.moves and not found.elsewhere + found.dark + found.same and kind == "warning" and "cannot be measured" in text
 
 
 def test_the_channel_with_most_to_see_is_taken():
