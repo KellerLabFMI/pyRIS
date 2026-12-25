@@ -582,8 +582,30 @@ class _Drawing(pg.GraphicsObject):
             p.rotate(-math.degrees(math.atan2(towards[1], towards[0])) if flat > 1e-3 else 0)
             body.setAlpha(120)
             p.setBrush(body)
-            p.drawEllipse(QtCore.QPointF(0, 0), r * math.sqrt(1 - min(flat, 1) ** 2), r)
-            return _around(c, r, r)
+            wide = max(r * math.sqrt(1 - min(flat, 1) ** 2), 2)
+            if kind in ("led", "laser"):  # its housing with the light in it
+                p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+                half = r + 4
+                p.drawRect(QtCore.QRectF(-half * wide / r, -half, 2 * half * wide / r, 2 * half))
+                p.setPen(QtCore.Qt.PenStyle.NoPen)
+                light = QtGui.QColor(wavelength_color(e["nm"]))
+                light.setAlpha(150)
+                p.setBrush(light)
+                r, wide = 0.7 * r, 0.7 * wide
+            elif kind == "filter":
+                glass = QtGui.QColor(wavelength_color((e["low"] + e["high"]) / 2))
+                glass.setAlpha(110)
+                p.setBrush(glass)
+            disc = QtGui.QPainterPath()
+            disc.addEllipse(QtCore.QPointF(0, 0), wide, r)
+            p.drawPath(disc)
+            if kind in ("mirror", "scanner"):
+                self._paint_mirror_face(p, disc, wide, r, color, float(np.dot(e["dir"], self.seen_from)) > 0)
+                if kind == "scanner":  # it turns
+                    p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+                    p.setPen(QtGui.QPen(color, 1, QtCore.Qt.PenStyle.DashLine))
+                    p.drawEllipse(QtCore.QPointF(0, 0), wide + 4, r + 4)
+            return _around(c, r + 4, r + 4)
         angle = math.atan2(towards[1], towards[0])
         p.rotate(-math.degrees(angle))  # x: where it looks
         path = QtGui.QPainterPath()
@@ -668,6 +690,17 @@ class _Drawing(pg.GraphicsObject):
         along = (front + depth) / 2
         middle = c + QtCore.QPointF(math.cos(angle), -math.sin(angle)) * (front - along)
         return _around(middle, cos * along + sin * r, sin * along + cos * r)
+
+    @staticmethod
+    def _paint_mirror_face(p, disc, wide, r, color, front):
+        """A mirror seen at an angle: two strokes of reflection on its front, hatched on its back as when seen from the edge."""
+        p.save()
+        p.setClipPath(disc, QtCore.Qt.ClipOperation.IntersectClip)
+        p.setPen(QtGui.QPen(color, 1.5 if front else 1))
+        for y in (-0.35 * r, 0.15 * r) if front else np.arange(-r - 2 * wide, r + 2 * wide, 5):
+            reach = 0.55 * wide if front else wide
+            p.drawLine(QtCore.QPointF(-reach, y + reach), QtCore.QPointF(reach, y - reach))
+        p.restore()
 
     def _paint_planes(self, p, at, t, words):
         for plane in self.planes:
