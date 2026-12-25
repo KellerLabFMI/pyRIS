@@ -105,8 +105,9 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 - **At the end of the range:** the window names each electrode that reached the largest number that the file can hold within the last 2 s. Its signal is cut
   off there, in the file, too.
 - **Band and offset filter** are set in the headstage, which only knows certain steps. The page shows what it really is.
-- **Reference:** the mean of all or some electrodes can be taken off, for the display and the detectors. **The file always has what the headstage
-  gives.**
+- **Reference:** the mean of all electrodes, or of those that you enter, can be taken off, for the display, the detectors and the closed loop. **The file
+  always has what the headstage gives,** so another reference can be chosen later, too. *Headstage reference (as recorded)* is each electrode against the
+  reference input of its headstage: a ground reference only if this input is connected to ground.
 - **Impedances** have a tab beside *Electrodes*. *Measure* sends a small current through one electrode after the other, some seconds for 32 of them, with
   both boards. Listening stops meanwhile. They are written into the details of the recordings after that. *Upper limit* is the highest impedance that you
   want: the names of the electrodes below it are green, and the others come first. It is kept with your settings and changes nothing else.
@@ -270,6 +271,21 @@ for electrodes 1 to 4, one for 5 to 8, and so on. If yours are wired in another 
 take two electrodes together, or more than four, too. *Spikes*, below the signals, shows the mean of each unit on its electrodes side by side. To see the spikes in the live view, set
 *Drawn from* to 300 Hz and *to* to 6000 Hz.
 
+**One spike, one unit:** *Spikes* has a dot for every spike, and spikes that look alike lie together. Click on a dot: you see the waveform of that spike over the mean of its
+unit, with a band of one standard deviation (of about the last 200 spikes of the unit) around the mean, the signal half a second before and after it on the electrode where the unit is largest, with all spikes of the unit in its colour, and the intervals between its spikes. The
+mouse wheel zooms into the signal. A click on a line of the table does the same for the newest spike of that unit, and a click beside the dots ends it. The signal is kept
+for about a minute, the waveforms of the last 2000 spikes. For an older spike you see the signal around the newest one of its unit, and the plot says so.
+
+**Numbers of each unit**, in the table and, for each recording, in `_units.csv`:
+
+| Number | What it is |
+|---|---|
+| Spikes, Rate | since the units are known, or since the last *Listen*. In the file: of the recording, from the moment on at which the units were known, or were learned again |
+| Last 10 s | the rate of the last 10 s, only in the window |
+| Peak | how low the unit goes on the electrode where it is largest. In the window that of the mean waveform, in the file the mean of all its spikes. Of the filtered signal |
+| Width | from the lowest value of the mean waveform to the highest one after it. Empty if that comes later than the waveform ends (1 ms, *after_ms*). The filter changes it a little |
+| < 2 ms | how many of the intervals between its spikes are shorter than 2 ms. Many mean that the unit has the spikes of several cells. The detector finds no second spike within 1.5 ms (*timeout_ms*), so this number is low also for a bad unit: look at the shortest intervals of the plot, too |
+
 ## Closed loop
 
 A rule says: when this detector finds something, give these pulses, on an output for light, as a command to the cell, or as current through an electrode.
@@ -371,8 +387,11 @@ recordings, photometry or images of the behaviour camera enter *Folders with ePh
 scale, which the line beside them says, all others each on a scale of its own. **A recording without images of a microscope** begins with all signals; of the
 behaviour camera with the diameter of the pupil and the places of the body parts.
 
-*Filter* draws the signals of electrodes and of a cell filtered. Only the view changes, never a file:
+*Reference and filter* draws the electrodes less another reference, and the signals of electrodes and of a cell filtered. Only the view changes, never a file:
 
+- **Reference** of the electrodes, as on the page *Electrophysiology*: as recorded, less the mean of all electrodes of the board, or less the mean of those
+  that you enter, for example `CH3, CH4`. One alone is the reference itself, and flat then. Leave out electrodes with a bad contact: what they pick up would
+  be in all others. The reference is taken off before the filter.
 - **Low-pass, high-pass or band-pass,** with the frequencies that you enter, or ready-made for *LFP* (1 to 300 Hz) and *Spikes* (300 to 6000 Hz).
   *50 Hz notch* takes out the hum of the mains, 49 to 51 Hz; its overtones (100, 150 Hz and so on) stay.
 - **Each kind of signal has its own:** all electrodes of a board together, the potential of a cell, and its current. The choice is kept for the next recordings.
@@ -412,6 +431,7 @@ electrodes are recorded:
 | `S1-T350012_DIs.npy`, `S1-T350012_DIt.npy` | only with electrodes: which digital input changed (1 on, -1 off) and when, in s. Without `EEG` in the name, as before; for others `S1-T350012_LFP_DIs.npy` |
 | `S1-T350012_patch_events.csv` | every event, spike, pulse and protocol: sample in the file, time, what it was. For a `rule`, `value` is the sample of the event that it answers |
 | `S1-T350012_patch_estim.csv` | every pulse that was given: by which electrode, protocol or rule, its first and last sample from the start trigger on, and its size: `current_ua` in µA, `volts` in voltage clamp, neither for light. Of an electrode it is the first phase. Without the holding value |
+| `S1-T350012_LFP_units.csv` | only if spikes were sorted: a line for each unit with its [numbers](#spike-sorting). They can be computed again from `_events.csv`, which has every spike with its unit: leave out those with a negative sample, which came a moment before the file begins |
 | `S1-T350012_patch_ephys.json` | all settings, the start trigger, the protocols with the sample at which each really began, `step_us` of the command and `samples_per_sweep`, which has a fraction if a sweep is no whole number of samples |
 
 All but the last three have the format of Open Ephys and the names that the lab gives them, so `load_EEG.m` and other readers of that format can

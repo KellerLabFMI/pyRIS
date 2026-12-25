@@ -118,6 +118,18 @@ def test_a_filtered_signal_has_a_filtered_response(tmp_path):
     assert np.ptp(take(r)[0, 2].mean[calm]) > 600
 
 
+def test_the_response_of_a_signal_less_its_reference(tmp_path):
+    """As the trace beside it."""
+    lfp(tmp_path)
+    (s,), _ = trace.find("S1-T5", [tmp_path])
+    r, one, both = SignalResponses(), Filter(less=(0,)), Filter(less=(0, 2))
+    r.want([s], [(0, 0), (0, 2)], {(0, 0): one, (0, 2): both}, TRAINS, W)
+    got = take(r)
+    r.want([s], [(0, 0), (0, 2)], {}, TRAINS, W)
+    raw = take(r)
+    assert np.allclose(got[0, 0].mean, 0) and np.allclose(got[0, 2].mean, (raw[0, 2].mean - raw[0, 0].mean) / 2, atol=0.01) and np.ptp(raw[0, 2].mean) > 1
+
+
 def test_nothing_is_read_while_something_is_recorded(tmp_path):
     lfp(tmp_path)
     (s,), _ = trace.find("S1-T5", [tmp_path])

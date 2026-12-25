@@ -154,7 +154,7 @@ class _Cut:
             return None
         lead = int(np.ceil(f.lead_s * s.rate)) if f else 0
         a, b = max(0, first - lead), min(s.samples, first + self.n + lead)
-        x = np.take(data[a:b], channels, axis=1).T.astype(np.float32 if f else float)
+        x = f.taken(s, data, a, b, channels) if f else np.take(data[a:b], channels, axis=1).T.astype(float)
         if f:  # beyond the ends of the file it goes on as if mirrored there, as in trace.Reader
             x = np.pad(x, ((0, 0), (a - first + lead, first + self.n + lead - b)), "reflect", reflect_type="odd")
             x = f(x, s.rate)[:, lead:lead + self.n].astype(float)

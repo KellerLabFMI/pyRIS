@@ -4,8 +4,8 @@ photometry, the channels of the auxiliary recorder, the body parts and the pupil
 The chosen signals are drawn below the image traces: one alone with its axis, several under each other. The first of them can also go over the image
 traces. Over a signal that is alone goes either the image traces or another signal, for example the injected current over the membrane potential. An icon
 button for each of these three; what is chosen is kept in display.ephys_traces, separately for recordings without images, where all signals are drawn at
-first. The signals of electrodes and of a cell can be drawn filtered (signal_filter.py). What there is, is looked for by engine/recorded.py, and the samples are
-read by engine/ephys/trace.py, each in threads of their own.
+first. The signals of electrodes and of a cell can be drawn filtered, those of electrodes less a reference, too (signal_filter.py). What there is, is looked
+for by engine/recorded.py, and the samples are read by engine/ephys/trace.py, each in threads of their own.
 """
 
 from __future__ import annotations
@@ -110,12 +110,12 @@ class EphysTraces(QtCore.QObject):
         self.other.setAccessibleName("Over the signal")
         self.other.setMaximumWidth(220)
         self.other.activated.connect(lambda _i: self._chosen("other", self.other.currentData()))
-        self.filter, self.filter_words = FilterChoice(self.state["filters"]), theme.label("Filter")
+        self.filter = FilterChoice(self.state["filters"])
         self.filter.changed.connect(self._filtered)
         self.filter_keys: dict = {}  # (source, channel): the kind of signal that has one filter
         self.status = theme.Status()
         self.keep = Downsample(self.cfg["display"], self._want)
-        self.row = Row((theme.label("Signals"), self.channel, self.filter_words, self.filter, self.keep, theme.label("Over it"), self.other,
+        self.row = Row((theme.label("Signals"), self.channel, self.filter, self.keep, theme.label("Over it"), self.other,
                         self.back_btn), self.status)
         self.row.hide()
 
@@ -203,11 +203,11 @@ class EphysTraces(QtCore.QObject):
                 key, of = f"{s.kind} {unit}", name_of(s)
                 alone = len(channels) == 1 and not s.together(channels[0])
                 words = s.channels[channels[0]][0] if alone else of if s.together(channels[0]) else f"{of} ({unit})"
-                kinds.append((key, words, s.rate))
+                electrodes = {s.channels[c][0]: c for c in channels} if s.together(channels[0]) and len(channels) > 1 else {}
+                kinds.append((key, words, s.rate, electrodes))
                 self.filter_keys.update({(k, c): key for c in channels})
         self.filter.set_groups(kinds)
-        for w in (self.filter_words, self.filter):
-            w.setVisible(bool(kinds))
+        self.filter.setVisible(bool(kinds))
 
     def _wanted(self) -> list:
         """Those that were chosen last. If this recording has none of them: the first one, or if there are no images all that a device shows at first."""

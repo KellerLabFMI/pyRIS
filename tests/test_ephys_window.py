@@ -212,7 +212,7 @@ def test_spikes_are_shown(make):
     w.answers.tabs.setCurrentIndex(2)
     w.until(lambda: "unit" in w.answers.words.text() and "learning" not in w.answers.words.text())
     assert w.answers.sorter.currentText() == "Cells"
-    w.until(lambda: w.answers.left.getPlotItem().listDataItems())
+    w.until(lambda: w.answers.units.table.rowCount())
     w.answers.learn_btn.click()
     w.until(lambda: "learning" in w.answers.words.text())
 

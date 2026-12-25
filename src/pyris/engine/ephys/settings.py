@@ -168,8 +168,8 @@ ELECTRODES: dict = {
         "library": "",  # folder with the maker's libraries. Empty: where their own program puts them
         "impedance_hz": 1000.0,
     },
-    # Taken off the electrodes for the detectors and the display, never in the file. Empty: nothing; all: the mean of all electrodes;
-    # or the mean of some, names with commas between them
+    # Taken off the electrodes for the detectors and the display, never in the file. Empty: nothing, they are as the headstage gives them, against its
+    # own reference input; all: the mean of all electrodes; or the mean of some, names with commas between them
     "reference": "",
     # In the order in which they are in the file. input: headstage, dash, number of the electrode (A1-7), with dc at its end for the
     # unfiltered signal of a headstage for stimulation (1-7dc), or ADC1 to ADC8 for the analog inputs of the board.
@@ -239,12 +239,18 @@ def electrodes(cfg: dict) -> list[str]:
     return [c["name"] for c in cfg["channels"] if input_of(c)[0] == "amp"] if kind(cfg) == "electrodes" else []
 
 
+REFERENCES = {"": "Headstage reference (as recorded)", "all": "Mean of all electrodes", "some": "Mean of these"}  # to choose from, live and later
+
+
+def named(text, all_: list[str]) -> list[str]:
+    """The electrodes that a reference is made of. text: as "reference" in the settings, all_: names of all electrodes."""
+    text = str(text or "").strip()
+    return list(all_) if text.lower() == "all" else [n for n in (x.strip() for x in text.split(",")) if n]
+
+
 def reference(cfg: dict) -> list[str]:
     """Names of the channels whose mean is taken off the electrodes."""
-    text = str(cfg.get("reference") or "").strip()
-    if text.lower() == "all":
-        return electrodes(cfg)
-    return [n for n in (x.strip() for x in text.split(",")) if n]
+    return named(cfg.get("reference"), electrodes(cfg))
 
 
 STARTED_BY = ("trigger", "here")
