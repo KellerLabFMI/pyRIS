@@ -178,11 +178,25 @@ class XDAQ:
                 thread.join()
         return Stream()
 
-    def measure_impedance(self, frequency, progress):
+    def send_ztest_signals(self, frequency, progress):
+        """[scale, electrode with the current, chip, electrode, sample]"""
         assert frequency.target == 1000.0 and not progress
-        size = np.arange(len(self.enabled_streams) * 16, dtype=float).reshape(-1, 16) * 1e5
-        size[0, 1] = np.nan
-        return size, -size / 1e5
+        volts = np.zeros((3, 16, len(self.enabled_streams), 16))
+        for scale in range(3):
+            for chip in range(volts.shape[2]):
+                for e in range(16):
+                    volts[scale, e, chip, e] = 10.0 ** scale * (chip * 16 + e)
+        volts[:, 3, 2, 0] = 0.9 * volts[:, 3, 2, 3]  # 3-17 and 3-20 are connected
+        sine = np.sin(2 * np.pi * np.arange(300) / 30)
+        return np.round(32768 + volts[..., None] * sine / 0.195).astype(np.uint16)
+
+
+def calculate_impedance(signals, rate, rhs, frequency):
+    """As that of pyxdaq is called. The numbers are made up: 1e5 Ohm for each uV with the largest current, and one that could not be measured."""
+    assert signals.shape[0] == 3 and rate == 30000 and rhs and frequency == 1000
+    size = np.round((signals[2].max(axis=-1) - 32768.0) * 0.195 / 100 / np.sin(2 * np.pi * 7 / 30)) * 1e5
+    size[1] = np.nan
+    return size, -size / 1e5
 
 
 @pytest.fixture
@@ -190,7 +204,8 @@ def make(monkeypatch):
     def of(inputs, ports={0: 1, 2: 2}, **electrodes):
         device = XDAQ(ports)
         modules = {"pyxdaq": {}, "pyxdaq.constants": {"SampleRate": Rate, "StimRegister": Register, "StimStepSize": Step}, "pyxdaq.xdaq": {"get_XDAQ": lambda rhs: device},
-                   "pyxdaq.impedance": {"Frequency": lambda hz: types.SimpleNamespace(target=hz)}}
+                   "pyxdaq.impedance": {"Frequency": lambda hz: types.SimpleNamespace(target=hz, get_actual=lambda rate: rate / round(rate / hz)),
+                                        "calculate_impedance": calculate_impedance}}
         for name, content in modules.items():
             m = types.ModuleType(name)
             m.__dict__.update(content)
@@ -224,10 +239,12 @@ def test_samples_of_the_headstage(make):
 
 
 def test_impedances(make):
-    b = make(["1-1", "1-2", "1-4", "3-17", "ADC1"])
+    b = make(["1-1", "1-2", "1-4", "3-20", "3-17", "3-4", "ADC1"])
     b.open()
     before = len(b.device.uploaded)
-    assert b.impedances(1000) == {"1-1": (0.0, 0.0), "1-4": (3e5, -3.0), "3-17": (32e5, -32.0)}  # the second one could not be measured
+    found, shunts = b.impedances(1000)
+    assert found == {"1-1": (0.0, 0.0), "1-4": (3e5, -3.0), "3-17": (32e5, -32.0), "3-20": (35e5, -35.0), "3-4": (19e5, -19.0)}  # 1-2 could not be measured
+    assert shunts == [("1-1", "ground", 1.0), ("3-20", "3-17", 0.9)]
     assert len(b.device.uploaded) == before + 1  # the filters are set again
 
 

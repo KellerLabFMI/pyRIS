@@ -54,6 +54,13 @@ def panel():
     app.processEvents()
 
 
+def test_the_stop_is_red_also_while_nothing_moves(panel):
+    p = panel
+    p.press(p.control)
+    p.until(lambda: not p.m.busy)
+    assert p.stop.isEnabled() and p.stop.property("kind") == "danger"
+
+
 def test_nothing_can_be_pressed_before_control_is_taken(panel):
     p = panel
     assert p.state.text() == "Moved by the hand control" and p.values["x"].text() == "–"
