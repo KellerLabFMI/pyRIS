@@ -1357,7 +1357,8 @@ to use it: `quests.md`.
 
 - **While this computer records, nothing of it runs.** Whether it does is one question for all of pyRIS, `helpers.recording()`: here, or in another pyRIS on this computer.
   The process that makes questions is ended, not paused: a paused one keeps its memory and its open files, and what it had written is whole anyway. The threads rest, the game
-  pauses, and the page is not even loaded, because loading it holds the window for 0.4 s. Answers wait in memory until the recording is over.
+  pauses, and the page is not even loaded, because loading it holds the window for 0.4 s (for the same reason the data viewer does not load its windows for cells and for 3D).
+  Answers wait in memory until the recording is over.
 - **Behind another page it rests, too** (`Desk.pause`): the process is ended, and the shared folder is not looked through any more. So nothing calculates beside a live view.
 - **Record says it first** (`BaseWindow._recording_begins`), before the recording is prepared: the window wakes the thread that ends the process (`helpers.when_one_begins`).
   Another pyRIS on this computer sees it within a tenth of a second. A recording at several locations counts as one, also while the stage moves.
@@ -1365,7 +1366,8 @@ to use it: `quests.md`.
   compares missing frames, frames that waited, and how late the control signals came. On 2026-12-25, on Linux with 4 cores: 104 recordings of 8 s, widefield,
   two-photon and fiber, 42,000 frames, none missing. The signals came 0.1 to 0.8 ms after their time (median), 99.9 % of them within 3 to 16 ms, with somebody who plays as without.
   The process was gone 0.01 to 0.02 s after Record in the same window, and at most 0.09 s after it if somebody played in another pyRIS. One two-photon recording beside a second
-  pyRIS stood still for 0.24 s, long after the game had paused; 19 more did not show that again, and the cause is not known. Not measured yet on Windows or with real devices.
+  pyRIS stood still for 0.24 s, long after the game had paused; 19 more did not show that again, and the cause is not known. On Windows with 16 cores, 36 more recordings: 13,000 frames, none missing,
+  signals 0.3 to 0.7 ms late (median), 99.9 % within 1 to 10 ms, with somebody who plays as without, and the process gone after 0.13 s at most. Not measured yet with real devices.
 - **Files, no server program** (`files.py`): one file for a question, one for the answers of each person to it. Each file has one writer and is written as a whole, so nobody has
   to lock anything, and the names alone say which setup, which recording and who. The programs that train read the same files, so only numpy is needed for them.
 - **No answer is lost** if the shared folder is away: it is tried again, and what is left at the end of the program is written on this computer (`sources.KEPT`). The desk hands
