@@ -106,10 +106,10 @@ def compared(found: list, e: Example) -> dict:
     return {"right": what.count(YES), "missed": missed, "wrong": what.count(NO) + what.count(TWICE)}
 
 
-def marks(net: spines.Network, e: Example, again=None, **limits) -> list:
+def marks(net: spines.Network, e: Example, again=None) -> list:
     """[(depth, y, x)] of the spines that pyRIS finds with this network in this image."""
     dendrite, spine = (np.stack(p) for p in zip(*net.planes(e.image, e.size_um[0])))
-    limits = spines.Settings(min_dendrite_um3=1.0, **limits)  # only a piece of the dendrite is in the image
+    limits = spines.Settings(min_dendrite_um3=1.0)  # only a piece of the dendrite is in the image
     got, order = spines.find(dendrite, spine, e.image, e.size_um, e.z_um, limits, again=again), np.argsort(e.z_um)
     return [(float(np.interp(s.z_um, e.z_um[order], order)), s.y_um / e.size_um[1] - 0.5, s.x_um / e.size_um[2] - 0.5) for s in got.spines]
 
@@ -131,7 +131,7 @@ def _asked(net: spines.Network, e: Example) -> tuple[list, list]:
     def yes(voxel):
         voxels.append(voxel)
         return 1.0
-    return marks(net, e, yes, spine_peak=secondlook.LOW), voxels
+    return marks(net, e, yes), voxels
 
 
 def look_again(net: spines.Network, examples: list[Example]) -> secondlook.Look | None:
