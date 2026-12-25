@@ -66,6 +66,24 @@ def test_spines_are_added_to_real_images_and_marked(folder, monkeypatch, capsys)
     assert np.mean(np.array(more) > 0.05) > 0.9  # there is light where it says that a spine is
 
 
+def test_what_is_there_on_several_days_is_a_spine(folder, monkeypatch):
+    """The real dot beside the shaft is known to be a spine, and another place to be none. Nothing is added here."""
+    np.save(folder / "one_days.npy", np.array([(4, 133, 118, 1, 0.8, 0.9), (4, 105, 60, 0, 0.6, 0.0)]))
+    r = implant.Recording(folder, folder, "one", "a", "b", days=True)
+    assert len(r.real) == 1 and not r.doubt[4, 105, 60] and r.doubt[4, 133, 118]
+    monkeypatch.setattr(implant, "shafts", lambda rng, r, corner: [])
+    rng, shown = np.random.default_rng(0), 0
+    for _ in range(20):
+        image, plain, masks, rows = implant.scene(rng, r, (3.7, 0.95), 200 / 52)
+        assert not rows and np.array_equal(image, plain)
+        yes = np.argwhere(masks[:, 1] == 1)
+        if len(yes):
+            shown += 1
+            assert np.ptp(yes[:, 1]) <= 5 and np.ptp(yes[:, 2]) <= 5 and np.ptp(yes[:, 0]) == 0  # one spine, in the one depth that shows it
+            assert image[tuple(np.round(yes.mean(0)).astype(int))] > 0.3
+    assert shown >= 10
+
+
 def test_the_simulated_masks_say_what_nobody_can_tell():
     images, masks, rows = simulate.scene(5, STEP, (2.8, 4.5, 0.6, 1.05), (300, 2000))
     assert images.shape == (7, 128, 128) and masks.shape == (7, 2, 128, 128) and set(np.unique(masks)) <= {0, 1, 2}

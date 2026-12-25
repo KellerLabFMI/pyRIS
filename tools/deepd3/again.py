@@ -1,6 +1,6 @@
 """The same place on several days: is a mark of a network there again? What is there on both days is real, noise is not. Nobody has to label anything.
 
-    python again.py stacks_folder marks_folder first other [third ...] --networks one.onnx [other.onnx]
+    python again.py stacks_folder marks_folder first other [third ...] --networks one.onnx [other.onnx] [--labels]
 
 stacks_folder: where `candidates.py read` has put the z series (name.stack). first, other, ...: names of recordings of one place. marks_folder: what the
 networks give for the whole field, name_network.npz with dendrite and spine, [depth, y, x] as 0 to 255 at 0.135 µm; what is missing is made first.
@@ -10,6 +10,10 @@ the field, then around each mark. For each limit it says how many marks there ar
 day within 0.8 µm and one and a half depths. `by chance`: the same for places 3 µm beside the marks, where there is as much dendrite around.
 real = (again - chance) / (1 - chance): at least this share of the marks is something in the tissue. More can be: a spine may be missed on the other
 day. And not all of it has to be a spine: boutons and crossings come back too. The range: nine of ten repetitions with other parts of the field.
+
+--labels: writes name_days.npy for the training (implant.py), from the marks of the first network: one row for each place (depth, y, x in pixels of
+0.135 µm, state, probability here, highest on another day). State 1: marked on two days or more, and at least on one of them from 0.5 on; if this day
+is not one of them, its image has to show a dot there. 0: marked here, and nothing on any other day. 2: nobody can tell.
 """
 
 import argparse
@@ -160,22 +164,72 @@ def marks(folder, name, path, images, size):
     return np.array([(s.z_um, s.y_um / FINE - 0.5, s.x_um / FINE - 0.5, s.probability) for s in found.spines]).reshape(-1, 4)
 
 
-def share(at, others):
+def share(at, others, near_um=NEAR_UM):
     """Of the places, those with one of the others nearby."""
     if not len(others) or not len(at):
         return np.zeros(len(at), bool)
-    near = (np.abs(at[:, None, 0] - others[None, :, 0]) <= NEAR_Z) & (np.hypot(at[:, None, 1] - others[None, :, 1], at[:, None, 2] - others[None, :, 2]) * FINE <= NEAR_UM)
+    near = (np.abs(at[:, None, 0] - others[None, :, 0]) <= NEAR_Z) & (np.hypot(at[:, None, 1] - others[None, :, 1], at[:, None, 2] - others[None, :, 2]) * FINE <= near_um)
     return near.any(1)
 
 
-def back(mine, others, there, shape, rng):
-    """For each mark that lies inside of the other day: probability, is it there again, the share of places beside it that would be, part of the field."""
-    to = there(mine[:, :3])
+def back(mine, to, others, shape, rng, near_um=NEAR_UM):
+    """to: where the marks are on the other day. For each that lies inside of it: probability, is it there again, the share of places beside it that would
+    be, part of the field."""
     inside = (to[:, 0] >= 0) & (to[:, 0] <= shape[0] - 1) & (to[:, 1:] > 4).all(1) & (to[:, 1:] < np.array(shape[1:]) - 5).all(1)
     angle = rng.uniform(0, 2 * np.pi, (8, len(to)))
-    chance = np.mean([share(to + np.stack([np.zeros(len(to)), np.sin(v) * 3 / FINE, np.cos(v) * 3 / FINE], 1), others[:, :3]) for v in angle], 0)
+    chance = np.mean([share(to + np.stack([np.zeros(len(to)), np.sin(v) * 3 / FINE, np.cos(v) * 3 / FINE], 1), others[:, :3], near_um) for v in angle], 0)
     part = (mine[:, 1] * FINE // 25) * 1000 + mine[:, 2] * FINE // 25
-    return np.stack([mine[:, 3], share(to, others[:, :3]), chance, part], 1)[inside]
+    return np.stack([mine[:, 3], share(to, others[:, :3], near_um), chance, part], 1)[inside]
+
+
+class Day:
+    """What the first network says about one day. marks: of marks(); spine: its probabilities; images: at PX."""
+
+    def __init__(self, marks, spine, images):
+        self.marks = marks
+        self.near = ndimage.maximum_filter(spine, (3, 9, 9)) / 255  # within half a µm and one depth
+        dots = ndimage.gaussian_filter(images, (0, 1.5, 1.5)) - ndimage.gaussian_filter(images, (0, 5, 5))
+        self.dots = dots / (1.4826 * np.median(np.abs(dots), (1, 2), keepdims=True) + 1e-9)
+
+    def voxels(self, places):
+        """[depth, y, x] of places in pixels of FINE, and which of them lie inside."""
+        at = np.round(np.column_stack([places[:, 0], (places[:, 1:3] + 0.5) * FINE / PX - 0.5])).astype(int).reshape(-1, 3)
+        good = ((at >= 0) & (at < self.near.shape)).all(1)
+        return np.clip(at, 0, np.array(self.near.shape) - 1), good
+
+    def says(self, places):
+        """The highest probability at each place; nan beside the field."""
+        at, good = self.voxels(places)
+        return np.where(good, self.near[tuple(at.T)], np.nan)
+
+
+def labels(days, maps, me, high=0.5, none=0.1):
+    """Rows (depth, y, x in pixels of PX, state, probability here, highest on another day) for the day `me`. days: {name: Day}; maps: {(one, other): there()}."""
+    here, others, rows = days[me], [n for n in days if n != me], []
+    mine = here.marks
+    elsewhere = np.array([days[o].says(maps[me, o](mine[:, :3])) for o in others]).reshape(len(others), len(mine))
+    for mark, p in zip(mine, elsewhere.T):
+        best = np.nanmax(p) if np.isfinite(p).any() else np.nan
+        state = 1 if best >= LOW and max(best, mark[3]) >= high else 0 if np.isfinite(p).all() and best < none else 2
+        rows.append((*mark[:3], state, mark[3], np.nan_to_num(best)))
+    taken = mine[:, :3]
+    for o in others:  # what two other days show, and this one not
+        theirs = days[o].marks
+        to = maps[o, me](theirs[:, :3])
+        third = np.array([days[c].says(maps[o, c](theirs[:, :3])) for c in others if c != o]).reshape(-1, len(theirs))
+        for k in np.flatnonzero((np.nan_to_num(third).max(0, initial=0) >= LOW) & ~share(to, taken)):
+            at, good = here.voxels(to[k:k + 1])
+            if good[0] and max(theirs[k, 3], np.nanmax(third[:, k])) >= high and not share(to[k:k + 1], taken)[0]:
+                z, y, x = at[0]
+                y0, x0 = max(0, y - 3), max(0, x - 3)
+                spot = here.dots[z, y0:y + 4, x0:x + 4]  # the days fit to about 0.3 µm
+                top = np.unravel_index(spot.argmax(), spot.shape)
+                place = np.array([z, (y0 + top[0] + 0.5) * PX / FINE - 0.5, (x0 + top[1] + 0.5) * PX / FINE - 0.5])
+                rows.append((*place, 1 if spot.max() > 3 else 2, here.near[z, y, x], theirs[k, 3]))
+                taken = np.vstack([taken, place])
+    rows = np.array(rows, float).reshape(-1, 6)
+    rows[:, 1:3] = (rows[:, 1:3] + 0.5) * FINE / PX - 0.5
+    return rows
 
 
 def said(rows, limit, rng):
@@ -197,8 +251,9 @@ def main():
     p.add_argument("marks", type=Path)
     p.add_argument("recordings", nargs="+")
     p.add_argument("--networks", nargs="+", type=Path, required=True)
+    p.add_argument("--labels", action="store_true", help="write name_days.npy into the folder of the marks")
     a = p.parse_args()
-    lines, found = {}, {}
+    lines, found, days, maps = {}, {}, {}, {}
     for n in a.recordings:
         s = pickle.loads((a.stacks / f"{n}.stack").read_bytes())
         lines[n] = structures(s.images, s.size_um)
@@ -206,17 +261,28 @@ def main():
         for w in a.networks:
             found[n, w] = marks(a.marks, n, w, images, size)
             print(f"{n}, {w.stem}: {len(found[n, w])} marks from {LOW}", flush=True)
-    rows, rng = {w: [] for w in a.networks}, np.random.default_rng(0)
+        if a.labels:
+            with np.load(a.marks / f"{n}_{a.networks[0].stem}.npz") as f:
+                days[n] = Day(found[n, a.networks[0]], f["spine"], images)
+    rows, rng = {(w, near): [] for w in a.networks for near in (0.5, NEAR_UM, 1.2)}, np.random.default_rng(0)
     for one, other in permutations(a.recordings, 2):
         print(f"{one} on {other}", flush=True)
-        there = onto(lines[one], lines[other])
+        there = maps[one, other] = onto(lines[one], lines[other])
         for w in a.networks:
-            rows[w].append(back(found[one, w], found[other, w], there, lines[other].shape, rng))
+            to = there(found[one, w][:, :3])
+            for near in (0.5, NEAR_UM, 1.2):
+                rows[w, near].append(back(found[one, w], to, found[other, w], lines[other].shape, rng, near))
     for w in a.networks:
         print(f"\n{w.stem}\nlimit  marks  again  by chance  real (range)")
         for limit in np.arange(LOW, 0.95, 0.1):
-            if got := said(rows[w], limit, rng):
+            if got := said(rows[w, NEAR_UM], limit, rng):
                 print("{:.1f}  {:5.0f}  {:4.0f} %  {:4.0f} %  {:4.0f} % ({:.0f} to {:.0f})".format(limit, *got))
+        print("real from 0.5 on, if they may be farther from each other:", ", ".join(f"{near} µm: {got[3]:.0f} %" for near in (0.5, NEAR_UM, 1.2) if (got := said(rows[w, near], 0.5, rng))))
+    for n in days:
+        some = labels(days, maps, n)
+        np.save(a.marks / f"{n}_days.npy", some)
+        new = int(((some[:, 3] == 1) & (some[:, 4] < LOW)).sum())
+        print(f"{n}: {int((some[:, 3] == 1).sum())} places are there on several days ({new} of them not marked on this one), {int((some[:, 3] == 0).sum())} only here")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """Made-up spines in real z series: images and masks for training and for testing, where only the spines are not real.
 
-    python implant.py out_folder stacks_folder marks_folder name [name ...] --dendrites three --spines DeepD3_32F [--scenes 8000]
+    python implant.py out_folder stacks_folder marks_folder name [name ...] --dendrites three --spines DeepD3_32F [--scenes 8000] [--days]
 
 A network that has learned from simulate.py alone takes the uneven shafts of real dendrites for rows of spines. Here everything is as the microscope
 shows it, and spines are added beside the shafts: their light, with its own noise, in the pixels of the recording. So the network sees the texture of
@@ -9,6 +9,8 @@ dendrite), nobody can tell, and it counts neither way.
 
 stacks_folder: where `candidates.py read` has put the z series (name.stack). marks_folder: name_network.npz with dendrite and spine, [depth, y, x] as 0 to
 255 at 0.135 µm, of the network that finds the dendrites (--dendrites) and of the one for the spines (--spines).
+--days: recordings of which again.py has written name_days.npy also teach their real spines: what is there on several days is a spine, what is marked on
+this day alone is none. Half of the scenes of such a recording are around them.
 --focus: length and width of the focus in the images, µm. --photons: of a pixel for each count in the averaged image (frames / counts of a photon).
 Written: the files of simulate.py, and plain.npy: the same images without the added spines, where every further mark is a wrong one.
 """
@@ -33,7 +35,7 @@ DRAWS = 10
 class Recording:
     """What is needed of a z series. shaft, doubt: [depth, y, x] in fine pixels."""
 
-    def __init__(self, stacks: Path, marks: Path, name: str, dendrites: str, spine: str):
+    def __init__(self, stacks: Path, marks: Path, name: str, dendrites: str, spine: str, days: bool = False):
         stack = pickle.loads((stacks / f"{name}.stack").read_bytes())
         self.raw, self.step = stack.images, np.array(stack.size_um, float)
         fine, self.fine = spines.resampled(stack.images, stack.size_um, (PX, PX))
@@ -50,6 +52,12 @@ class Recording:
         for z, y, x in dots(fine, self.shaft, self.fine):
             doubt[z, max(0, y - 3):y + 4, max(0, x - 3):x + 4] = True
         self.doubt = ndimage.binary_dilation(doubt, np.ones((3, 5, 5), bool))
+        file, self.real = marks / f"{name}_days.npy", np.empty((0, 3))
+        if days and file.exists():
+            told = np.load(file)
+            self.real = told[told[:, 3] == 1, :3]
+            for z, y, x in np.round(told[told[:, 3] == 0, :3]).astype(int):
+                self.doubt[max(0, z - 1):z + 2, max(0, y - 4):y + 5, max(0, x - 4):x + 5] = False
         # the light without the noise, and what is behind everything
         self.calm = ndimage.gaussian_filter(self.raw, (0, 0.25 / self.step[1], 0.25 / self.step[2]))
         wide = [1, *(2 * int(2.5 / d) + 1 for d in self.step[1:])]
@@ -96,7 +104,8 @@ def spine(rng, r, wide, k, centre, way, thick):
 
 def scene(rng, r, focus, photons):
     """Images with and without the added spines, masks, and the rows of the spines."""
-    k, y, x = r.edges[rng.integers(len(r.edges))]
+    some = r.real if len(r.real) and rng.random() < 0.5 else r.edges
+    k, y, x = np.round(some[rng.integers(len(some))]).astype(int)
     low, high = np.array([0, *r.margin]), np.array(r.shaft.shape) - [DEPTHS, SIDE + r.margin[0], SIDE + r.margin[1]]
     corner = np.clip([k - rng.integers(DEPTHS), *((y, x) - rng.integers(16, SIDE - 16, 2))], low, np.maximum(low, high))
     k0, y0, x0 = corner
@@ -109,6 +118,7 @@ def scene(rng, r, focus, photons):
     raw = r.raw[block[0], max(0, a):int(lines[-1]) + 3, max(0, b):int(pixels[-1]) + 3]
     y, x = (np.arange(raw.shape[1]) + max(0, a) + 0.5) * r.step[1], (np.arange(raw.shape[2]) + max(0, b) + 0.5) * r.step[2]
     more, marked = np.zeros(raw.shape), []
+    real = [((d + 0.5) * r.step[0], (v + 0.5) * PX, (u + 0.5) * PX) for d, v, u in r.real[((r.real > corner - 1) & (r.real < corner + (DEPTHS, SIDE, SIDE))).all(1)]]
     for shaft in shafts(rng, r, corner):
         for tried in range(DRAWS):  # most spines cannot be seen: up to so many are drawn, until one is clear
             q = spine(rng, r, wide, *shaft)
@@ -117,7 +127,7 @@ def scene(rng, r, focus, photons):
             voxel = tuple(np.round([plane + k0, *(at[1:] / PX - 0.5)]).astype(int))
             if abs(z[plane] - at[0]) > SEEN or (at[1:] < corner[1:] * PX + 0.3).any() or (at[1:] > (corner[1:] + SIDE) * PX - 0.3).any():
                 continue
-            if r.shaft[voxel] or r.doubt[voxel] or any(np.hypot(*(at[1:] - o[1:3])) < 1.0 and abs(at[0] - o[0]) < 4 for o in marked):
+            if r.shaft[voxel] or r.doubt[voxel] or any(np.hypot(*(at[1:] - o[1:3])) < 1.0 and abs(at[0] - o[0]) < 4 for o in [*marked, *real]):
                 continue
             own = q[5] * np.exp(-0.5 * ((z[plane] - at[0]) / wide[0]) ** 2)
             there = [r.light(image[voxel[0]], *(at[1:] + AROUND).T) for image in (r.calm, r.behind)]
@@ -135,7 +145,8 @@ def scene(rng, r, focus, photons):
     masks = np.zeros((DEPTHS, 2, SIDE, SIDE), np.uint8)
     masks[:, 0] = np.select([r.dendrite[block] > 127, r.dendrite[block] > 50], [1, 2], 0)
     masks[:, 1] = 2 * r.doubt[block]
-    mark_spines(masks[:, 1], z - k0 * r.step[0], [(*q[:4], q[9]) for q in marked])
+    corner_um = np.array([k0 * r.step[0], y0 * PX, x0 * PX])
+    mark_spines(masks[:, 1], z - corner_um[0], [(*(np.array(q) - corner_um), 0.3, 1) for q in real] + [(*q[:4], q[9]) for q in marked])
     masks[:, 0][masks[:, 1] == YES] = 0
     return seen[1].astype(np.float16), seen[0].astype(np.float16), masks, marked
 
@@ -143,7 +154,7 @@ def scene(rng, r, focus, photons):
 def some(job, a):
     """The scenes of one recording."""
     number, name, first, last = job
-    r, rows = Recording(a.stacks, a.marks, name, a.dendrites, a.spines), []
+    r, rows = Recording(a.stacks, a.marks, name, a.dendrites, a.spines, a.days), []
     if not len(r.edges) or len(r.raw) < DEPTHS:
         raise SystemExit(f"{name}: no dendrite, or fewer than {DEPTHS} depths")
     images, plain, masks = (np.load(a.out / f"{n}.npy", mmap_mode="r+") for n in ("images", "plain", "masks"))
@@ -163,6 +174,7 @@ def main():
     p.add_argument("--dendrites", required=True, help="name of a network, as in the names of the files")
     p.add_argument("--spines", required=True)
     p.add_argument("--scenes", type=int, default=8000)
+    p.add_argument("--days", action="store_true")
     p.add_argument("--focus", type=float, nargs=2, default=(3.7, 0.95))
     p.add_argument("--photons", type=float, default=200 / 52)
     p.add_argument("--seed", type=int, default=1)

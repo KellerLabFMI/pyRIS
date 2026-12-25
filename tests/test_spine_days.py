@@ -47,8 +47,31 @@ def test_the_share_of_real_marks_comes_out():
         real = rng.uniform((0, 10, 10), (30, 390, 370), (600, 3))
         one, other = (np.concatenate([real[rng.random(600) < 0.9], rng.uniform((0, 10, 10), (30, 390, 370), (231, 3))]) for _ in range(2))
         one, other = (np.column_stack([v + rng.normal(0, 0.3, v.shape) * (0.5, 1, 1), np.full(len(v), 0.8)]) for v in (one, other))
-        rows.append(again.back(one, other, lambda at: at, (30, 400, 380), rng))
+        rows.append(again.back(one, one[:, :3], other, (30, 400, 380), rng))
     number, _, chance, share, low, high = again.said(rows, 0.5, rng)
     assert 600 < number < 800 and chance < 5
     assert share == pytest.approx(63, abs=5) and low < 63 < high  # 0.7 of them are real, and 0.9 of these are found on the other day too
     assert again.said(rows, 0.9, rng) is None
+
+
+def test_labels_come_from_the_other_days():
+    """Four places: marked on all days; on two, and here only a dot; on two, and here nothing; only here."""
+    y, x = np.mgrid[:400, :400]
+    at = {"all": (100, 100), "dot": (100, 300), "gone": (300, 100), "here": (300, 300)}
+
+    def spot(where, high):
+        return high * np.exp(-0.5 * ((y - where[0]) ** 2 + (x - where[1]) ** 2) / 9)
+
+    def day(images, marks):
+        spine = np.zeros((5, 400, 400), np.uint8)
+        for k, high in marks.items():
+            spine[2] = np.maximum(spine[2], spot(at[k], 255 * high).astype(np.uint8))
+        light = np.random.default_rng(len(images)).normal(0, 1, (5, 400, 400)).astype(np.float32)
+        light[2] += sum(spot(at[k], 15.0) for k in images)
+        return again.Day(np.array([(2, *((np.array(at[k]) + 0.5) * again.PX / again.FINE - 0.5), high) for k, high in marks.items()]), spine, light)
+    days = {"me": day(["all", "dot", "here"], {"all": 0.4, "here": 0.9}), "b": day(["all", "dot"], {"all": 0.8, "dot": 0.7, "gone": 0.7}), "c": day(["all"], {"dot": 0.4, "gone": 0.6})}
+    maps = {(one, other): (lambda places: np.asarray(places, float)) for one in days for other in days if one != other}
+    rows = again.labels(days, maps, "me")
+    got = {k: rows[np.hypot(*(rows[:, 1:3] - v).T) < 5] for k, v in at.items()}
+    assert {k: v[:, 3].tolist() for k, v in got.items()} == {"all": [1], "dot": [1], "gone": [2], "here": [0]}
+    assert np.hypot(*(got["dot"][0, 1:3] - at["dot"])) < 2 and got["dot"][0, 4] < 0.1 and got["all"][0, 5] == pytest.approx(0.8, abs=0.02)
