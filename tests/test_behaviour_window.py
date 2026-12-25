@@ -245,6 +245,21 @@ def test_the_format_counts_from_the_next_recording_on(make, tmp_path):
     assert file.stat().st_size == 72 + 744 * 480
 
 
+def test_only_the_values_can_be_chosen_and_the_window_says_so(make, tmp_path):
+    w = make(first_s=60)
+    w.until(lambda: w.engine.listening and w.engine.tracking_status == "ready")
+    w.what.setCurrentIndex(w.what.findData("none"))
+    w.what.activated.emit(w.what.currentIndex())
+    assert w.few_note.isVisibleTo(w) and "No images are saved" in w.few_note.text() and not w.every_field.isVisibleTo(w)
+    w.follow.click()  # nothing would be left
+    assert w.follow.isChecked() and w.cfg["tracking"]["on"] and "Without images" in w.state_label.text()
+    w.engine.record_by_hand(True)
+    w.until(lambda: "only values" in w.counter.text())
+    w.engine.record_by_hand(False)
+    w.until(lambda: w.engine.recordings)
+    assert not list((tmp_path / "data").glob("*.avi")) and list((tmp_path / "data").glob("*_eye_points.csv"))
+
+
 def test_the_marks_of_many_body_parts_differ():
     from pyris.gui.behaviour.marks import mark_of
     assert len({mark_of(k) for k in range(25)}) == 25
