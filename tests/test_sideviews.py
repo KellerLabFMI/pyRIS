@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 from pyris.engine.quests import files
-from pyris.engine.twophoton import sideviews
+from pyris.engine.twophoton import render, sideviews
 from pyris.engine.twophoton.render import Z_DRAWN
 
 SIZE = 2.0, 0.5, 0.25
@@ -68,3 +68,15 @@ def test_a_question_has_them_and_older_ones_do_not(images, tmp_path):
     q = files.read(files.write(tmp_path, q))
     assert q.sides_um == SIZE and q.sides_from == (20, 11, 11) and set(q.look_from_the_side().images) == {"averaged", "deconvolved"} and q.look_from_the_side() is q.views
     assert files.read(files.write(tmp_path, files.Question("spines", "rig-a", "S2", np.zeros((5, 128, 128), np.int16), name="S2__000"))).look_from_the_side() is None
+
+
+@pytest.mark.parametrize("short", (True, False))
+def test_what_is_around_a_place_in_3d(images, short):
+    sides, at = sideviews.Sides({"averaged": images}, SIZE), place(*SPINE)
+    scene, corner = sides.scene(at, "averaged", True, short, (0.0, 600.0))
+    assert scene.z_drawn == (Z_DRAWN if short else 1.0) and scene.deep_um <= 26 and scene.extent_um[1:].max() < 19.1
+    x, y, z = render.place_of(scene, *(at - corner))
+    near = np.linalg.norm(scene.points - (x, y, z), axis=1) < 3
+    assert scene.values[near].max() > 80  # the spine: 250 of 600
+    far = np.hypot(scene.points[:, 0] - x, scene.points[:, 1] - y) * scene.cube_um > 9.3
+    assert not far.any() or scene.values[far].max() <= 2
