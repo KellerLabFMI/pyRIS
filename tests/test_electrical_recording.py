@@ -271,7 +271,8 @@ def test_events_start_the_current_and_the_file_tells_how_late(make, tmp_path, st
     on = np.array([int(r["on_sample"]) for r in listed(tmp_path)]) + rise
     begun = rules_of(tmp_path)
     assert {what for *_, what in begun} == {"started"}  # also nothing in the time that the file goes on after the end
-    assert len(on) >= 40 and len(begun) == int(np.ceil(len(on) / 4))
+    trains, problems = int(np.ceil(len(on) / 4)), e.recordings[0]["problems"]
+    assert len(on) >= 40 and (len(begun) == trains or len(begun) == trains + 1 and problems)  # the recording can end before the last one gives current
     assert (np.diff(on)[np.arange(len(on) - 1) % 4 != 3] == 150).all()  # exact to the sample within each train
     late = np.array([first - event for first, (_, event, _) in zip(on[::4], begun)]) - 30 * delay_ms
     assert told_how_late(e, "answers", late), late
