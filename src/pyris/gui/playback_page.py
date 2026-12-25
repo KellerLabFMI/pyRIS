@@ -11,6 +11,7 @@ import datetime
 import threading
 import time
 from dataclasses import replace
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -20,7 +21,6 @@ from PySide6 import QtCore, QtWidgets
 from ..engine.config import resolve_path
 from ..engine.files import recording_folders, stack_id_of
 from ..engine.playback import MEDIAN_FRAMES, Region, divide_by_median, find_recordings
-from ..engine.quests.newest import Newest
 from ..engine.twophoton import stackcheck
 from ..engine.twophoton.settings import channel_words
 from ..engine.twophoton.zlayout import layout_of
@@ -90,7 +90,6 @@ class PlaybackPage(QtWidgets.QWidget):
         gentle = self.player.gentle
         self.player.gentle = lambda: gentle() or any(g.engine.state == "recording" for g in guests)
         self._elsewhere, self._far = _Elsewhere(), []  # recordings in folders of other computers
-        self.newest_cells = Newest("cells", lambda: self.player.busy() or self.player.gentle())  # network of the page Quests
         self.regions: list[Region] = []
         self._other_layers: dict[int, list] = {}  # ROIs on the piezo layers that are not on screen
         self._step = 100  # every step-th frame is played and used for the traces
@@ -341,6 +340,12 @@ class PlaybackPage(QtWidgets.QWidget):
         self.name.set(base, () if number is None else (number,))
         self.name.setVisible(bool(base))
         self.status.set(kind, text)
+
+    @cached_property
+    def newest_cells(self):
+        """The network of the page Quests that finds cells. Loaded only when the page is shown."""
+        from ..engine.quests.newest import Newest
+        return Newest("cells", lambda: self.player.busy() or self.player.gentle())
 
     # ------------------------------------------------------------------ recordings
     def showEvent(self, ev):

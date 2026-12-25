@@ -10,9 +10,9 @@ position of the stage is then not written either).
 from __future__ import annotations
 
 import argparse
+import tempfile
 import threading
 import zlib
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +25,7 @@ from .sources import Source
 EACH = 6  # questions from a recording at a time: there are others
 TILE, UM = 128, 0.135  # spines: pixels of an image and their size in µm, as the networks of DeepD3 get them
 CELLS_UM, CELLS_PX = 110.0, 200  # cells: width of an image in µm, or in pixels if their size is not known. On the screen it is a square
+FROM = {"max": "highest", "mean": "mean", "activity": "activity"}  # names of the images: in a question, and in celljob.py
 SAMPLES = 900  # of the brightness of a cell over time
 AROUND = 2  # depths before and after the one in the middle. The first and the last are only there to look at
 LOW = 0.3  # how sure a network has to be of a spine to ask about it: the ones that it doubts teach the most
@@ -151,7 +152,9 @@ def _renumbered(labels: np.ndarray, asked) -> np.ndarray:
 def cells(source: Source, networks: tuple, known: set, step, layer: int | None = None):
     """Of one layer: the one with the fewest questions so far. The numbers of its questions begin with 100 times that of the layer."""
     from ..playback import open_movie
-    from ..twophoton import cellimages
+    from ..twophoton import celljob
+    from ..twophoton import cells as finder
+    from ..twophoton.settings import TWOPHOTON
     movie = open_movie(source.path, 0, source.records or None)
     if layer is None:
         layer = min(range(movie.layers), key=lambda k: (sum(n // 100 == k for n in known), k))
@@ -159,17 +162,17 @@ def cells(source: Source, networks: tuple, known: set, step, layer: int | None =
 
     def part(words):
         return lambda done, of: step(f"{words}, {100 * done / max(1, of):.0f} %")
-    images = cellimages.read(movie, part("Reading the recording"), keep=True)
-    um = _um_of(movie, source)
-    as_seen = um if min(um) > 0 else (1 / movie.aspect, 1.0)  # as gui/twophoton/cells_window.scale_of
-    found, made = _searched(images, as_seen, min(um) > 0, networks, part("Looking for cells"))
-    labels, sure = found.labels, found.certain
-    kinds = ("max", "mean") + (("activity",) if images.activity is not None else ())
-    pictures = np.concatenate([_whole_numbers(np.asarray(a, np.float64)[None]) for a in (images.highest, images.mean, images.activity) if a is not None])
-    traces, hz = _over_time(movie, labels, images.shifts, part("Brightness over time")) if labels.any() else (np.zeros((0, 0), np.float16), 0.0)
+    network = networks[0] if networks and not finder.missing() else ""
+    plan = celljob.plan_for(movie, network, TWOPHOTON["cells"], layer, source.um)  # the same cells that the data viewer finds
+    images, labels, sure = celljob.at_once(plan, lambda name, done, of: part(celljob.WORDS[name])(done, of))
+    size, in_um = celljob.scale_of(movie, source.um)
+    um = size if in_um else (0.0, 0.0)
+    kinds = tuple(k for k in ("max", "mean", "activity") if FROM[k] in images)
+    pictures = np.concatenate([_whole_numbers(np.asarray(images[FROM[k]], np.float64)[None]) for k in kinds])
+    traces, hz = _over_time(movie, labels, images["shifts"], part("Brightness over time")) if labels.any() else (np.zeros((0, 0), np.float16), 0.0)
     sizes = np.bincount(labels.ravel(), minlength=len(sure) + 1)
     middles = np.array(ndimage.center_of_mass(labels > 0, labels, np.arange(1, len(sure) + 1))).reshape(-1, 2)
-    for number, (y0, x0, h, w) in enumerate(_tiles(labels.shape, as_seen[1] / as_seen[0], CELLS_UM / um[1] if min(um) > 0 else CELLS_PX, _chance(source), _first_line(movie))):
+    for number, (y0, x0, h, w) in enumerate(_tiles(labels.shape, size[1] / size[0], CELLS_UM / um[1] if in_um else CELLS_PX, _chance(source), _first_line(movie))):
         if (number := 100 * layer + number) in known:
             continue
         box = slice(y0, y0 + h), slice(x0, x0 + w)
@@ -178,41 +181,8 @@ def cells(source: Source, networks: tuple, known: set, step, layer: int | None =
         asked = np.array(sorted(asked, key=lambda k: (middles[k - 1][0] // 40, middles[k - 1][1])), int)
         places = np.column_stack([np.zeros(len(asked)), middles[asked - 1] - (y0, x0)]) if len(asked) else np.zeros((0, 3))
         yield Question("cells", source.setup, source.base, pictures[:, *box], kinds, um, movie.aspect, marks=_renumbered(labels[box], asked), places=places.astype(np.float32),
-                       sure=sure[asked - 1].astype(np.float32), traces=traces[asked - 1] if len(asked) else np.zeros((0, 0), np.float16), trace_hz=hz, made=made,
-                       name=files.name_for(source.base, number))
-
-
-def _searched(images, um_per_px, known: bool, networks: tuple, step):
-    """(cells, what found them), as the data viewer shows them with its first settings (celljob.py): each image is searched by the network, and the whole
-    recording for what is active together, also without a network. certain: the share of these searches that found a cell. known: um_per_px is in µm."""
-    from ..twophoton import cellactivity, spines
-    from ..twophoton import cells as finder
-    from ..twophoton.settings import TWOPHOTON
-    d, shape = TWOPHOTON["cells"], images.mean.shape
-    s = finder.Settings(d["diameter_um" if known else "diameter_px"], finder.Settings.guess if known else finder.GUESS_PX, d["likely"], d["misfit"], picture=d["picture"])
-    network = finder.Network(networks[0]) if networks and not spines.missing() else None
-    pieces, um = cellactivity.packed(images.pieces, um_per_px, s.diameter or s.guess)
-    images.pieces = None  # up to a GB
-
-    def over_time(diameter):
-        return cellactivity.unpacked(cellactivity.find(pieces, um, diameter, d["likely"]), shape)
-    step(0, 1)
-    if not s.diameter:
-        first = finder.find(images.mean, None, um_per_px, network, replace(s, diameter=s.guess, picture="mean")) if network else over_time(s.guess)
-        s = finder.sized(first.labels, um_per_px, s)
-    found = [over_time(s.diameter)]
-    if network:
-        found += finder.searched(finder.ask(images.mean, images.activity, um_per_px, network, s, step, images.highest), shape, um_per_px, s)
-    return finder.agreed(found, finder.smallest_of(um_per_px, s)), Path(networks[0]).name if network else "without a network"
-
-
-def _um_of(movie, source: Source) -> tuple[float, float]:
-    """(height, width) of a pixel in µm; 0: not known."""
-    try:
-        x, y = (float(v) for v in str(movie.info.get("pyris.scan.um_per_px", "")).split())
-        return (y, x) if min(x, y) > 0 else source.um
-    except ValueError:
-        return source.um
+                       sure=sure[asked - 1].astype(np.float32), traces=traces[asked - 1] if len(asked) else np.zeros((0, 0), np.float16), trace_hz=hz,
+                       made=Path(network).name or "without a network", name=files.name_for(source.base, number))
 
 
 def _tiles(shape, aspect: float, width: float, chance, top: int = 0) -> list[tuple]:
@@ -305,10 +275,12 @@ def _place(folder, source: Source) -> tuple[str, tuple]:
     return files.recording_of(files.name_for(source.base, 0)), at
 
 
-def run(source: Source, folder: str, networks: tuple, news) -> None:
+def run(source: Source, folder: str, networks: tuple, news, scratch: str | None = None) -> None:
+    """scratch: folder for what is only needed meanwhile. The desk deletes it, also after it has ended this process in the middle."""
     from ..compression import _set_low_priority
     from ..helpers import _end_with_program
     _set_low_priority()
+    tempfile.tempdir = scratch
     threading.Thread(target=_end_with_program, daemon=True).start()
     n = 0
     try:

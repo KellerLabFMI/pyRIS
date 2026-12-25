@@ -10,6 +10,8 @@ from __future__ import annotations
 import multiprocessing as mp
 import queue
 import random
+import shutil
+import tempfile
 import threading
 import time
 from collections import Counter
@@ -58,6 +60,7 @@ class Desk:
         self._over = False
         self._thread: threading.Thread | None = None
         self._process = self._news = None
+        self._scratch: list[str] = []  # folders of these processes; the last one may be in use
         self._looked = 0.0
         self.looked = False  # the folder was looked through at least once for this game
 
@@ -148,10 +151,10 @@ class Desk:
     def close(self) -> None:
         """At the end of the program: what was answered is saved first."""
         self._over = True
-        self._end_making()
         self._tasks.put(None)
         if self._thread is not None:
             self._thread.join(timeout=5)
+        self._end_making()  # the thread did it, if it does not wait for a server
 
     # ------------------------------------------------------------------ the thread
     def _work(self) -> None:
@@ -169,6 +172,9 @@ class Desk:
                 time.sleep(0.05)
                 continue
             self.resting = False
+            if self._over:
+                self._end_making()
+            self._tidy()
             try:
                 while waiting:
                     if self.folder is None:
@@ -277,8 +283,10 @@ class Desk:
         context = mp.get_context("spawn")
         self._news = context.Queue()
         self._source = s
-        self._process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news), name="new questions", daemon=True)
-        self._process.start()
+        self._scratch.append(tempfile.mkdtemp(prefix="pyris_quests_"))
+        process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news, self._scratch[-1]), name="new questions", daemon=True)
+        process.start()
+        self._process = process
         self.making = f"Making questions from {s.base}"
 
     def _hear(self) -> None:
@@ -311,3 +319,8 @@ class Desk:
             process.kill()  # what it has written is whole
             process.join(timeout=2)
             self._news.close()
+
+    def _tidy(self) -> None:
+        """What such a process has left behind. Later, if something is recorded now."""
+        while len(self._scratch) > (self._process is not None):
+            shutil.rmtree(self._scratch.pop(0), ignore_errors=True)

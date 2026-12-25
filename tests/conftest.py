@@ -1,9 +1,12 @@
 """For all tests."""
 
 import gc
+import os
 import sys
 
 import pytest
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # as in pyris/main.py: numpy is not loaded yet
 
 
 @pytest.fixture(autouse=True)

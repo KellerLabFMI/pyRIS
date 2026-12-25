@@ -81,22 +81,23 @@ def test_spines_are_asked_about_where_a_network_sees_them(recorded):
     assert contents(recorded) == before
 
 
-def test_without_a_network_bright_places_are_shown(recorded):
-    made = list(making.spines(source(recorded, "spines"), (), set(), nothing))
-    assert made and not any(len(q.places) or q.marks.any() for q in made) and made[0].made == "without a network"
-    q, = making.cells(source(recorded, "cells"), (), set(), nothing)
-    assert q.kinds == ("max", "mean", "activity") and not len(q.places) and Play(q).stage == "missing"
+def test_without_a_network_bright_places_and_active_cells_are_shown(recorded):
+    q = next(making.spines(source(recorded, "spines"), (), set(), nothing))
+    assert not len(q.places) and q.made == "without a network" and Play(q).stage == "missing"
+    (q,) = making.cells(source(recorded, "cells"), (), set(), nothing)
+    assert q.kinds == ("max", "mean", "activity") and len(q.places) >= 5 and q.made == "without a network" and Play(q).stage == "mark"
 
 
 def test_cells_are_asked_about_with_their_brightness_over_time(recorded):
     before = contents(recorded)
-    path, truth = Path(source(recorded, "cells").path), drawn()
+    path, truth = Path(source(recorded, "cells").path), drawn()[14:]  # the file does not say in how many lines the mirror goes back
     (q,) = making.cells(source(recorded, "cells"), (str(CELLS),), set(), nothing)
     assert q.image.shape == (3, *truth.shape) and q.image.dtype == np.int16 and np.allclose(q.um, (0.8, 0.5)) and q.traces.shape[0] == len(q.places) > 5
-    assert q.trace_hz == pytest.approx(40) and q.name.startswith(path.stem)
-    right, wrong = score(q.marks.astype(int), truth)
-    assert right >= truth.max() - 4 and wrong <= 2, (right, wrong, truth.max())
-    assert (q.picture("max") >= 0).mean() > 0.9 and contents(recorded) == before
+    assert q.trace_hz == pytest.approx(40) and q.name.startswith(path.stem) and q.made == CELLS.name
+    whole = [k for k in np.unique(truth) if k and (truth == k).sum() > 0.8 * (drawn() == k).sum()]
+    right, wrong = score(np.where(q.marks <= len(q.places), q.marks, 0).astype(int), truth)  # what is cut by the edge is not asked about
+    assert right >= len(whole) - 4 and wrong <= 2, (right, wrong, len(whole))
+    assert 0 < q.sure.min() and q.sure.max() == 1 and (q.picture("max") >= 0).mean() > 0.9 and contents(recorded) == before
 
 
 def test_body_parts_get_the_places_that_the_networks_propose(recorded, private_settings):
@@ -205,12 +206,13 @@ def test_nothing_runs_while_something_is_recorded(desk, recorded):
     d = desk()
     given(desk.folder, images=2)
     d.use("cells", "Anna", str(recorded))
-    until(lambda: d._process)
     q = until(d.next)
-    process = d._process
+    process = until(lambda: d._process)
+    scratch = Path(d._scratch[-1])
+    (scratch / "images.npz").write_bytes(b"half of it")
     desk.records[0] = True
-    until(lambda: d._process is None, 5)
-    assert not process.is_alive() and d.state() == ("idle", "This computer records: Quests waits until it has ended.")
+    until(lambda: d._process is None and not process.is_alive(), 5)
+    assert d.state() == ("idle", "This computer records: Quests waits until it has ended.")
     d.give(q, all_answered(q))
     for _ in range(READY):
         d.next()
@@ -219,7 +221,7 @@ def test_nothing_runs_while_something_is_recorded(desk, recorded):
     assert d.unsaved == 1 and sorted(desk.folder.rglob("*")) == before and d._process is None and not d._ready
     desk.records[0] = False
     until(lambda: not d.unsaved, 10)
-    assert len(list(desk.folder.rglob("*.Anna.npz"))) == 1
+    assert len(list(desk.folder.rglob("*.Anna.npz"))) == 1 and not scratch.exists()  # nothing is left of what it was at
 
 
 def test_at_the_end_answers_are_saved_even_during_a_recording(desk):

@@ -56,32 +56,66 @@ class Plan:
         return {"time": self.settings.over_time or not self.network, "network": bool(self.network)}.get(step, True)
 
 
+def scale_of(movie, um=(0.0, 0.0)) -> tuple[tuple[float, float], bool]:
+    """((y, x) of a pixel, whether that is in µm). um: the same, if the file does not say it but somebody else does. Nobody: 1 for x, and for y how much higher
+    than wide a pixel is shown."""
+    try:
+        x, y = (float(v) for v in str(movie.info.get("pyris.scan.um_per_px", "")).split())
+        um = (y, x) if min(x, y) > 0 else um
+    except ValueError:
+        pass
+    return (tuple(um), True) if min(um) > 0 else ((1 / movie.aspect, 1.0), False)
+
+
+def plan_for(movie, network: str, wanted: dict, layer: int = 0, um=(0.0, 0.0)) -> Plan:
+    """wanted: "cells" of the settings."""
+    size, known = scale_of(movie, um)
+    return Plan(str(movie.path), str(movie.records or ""), str(network), size, layer, cells.Settings(
+        diameter=float(wanted["diameter_um" if known else "diameter_px"]), guess=cells.Settings.guess if known else cells.GUESS_PX, likely=float(wanted["likely"]),
+        misfit=float(wanted["misfit"]), picture=wanted["picture"], over_time=bool(wanted["over_time"]), agree=int(wanted["agree"])))
+
+
 # ---------------------------------------------------------------------- in the process
+def _steps(plan: Plan, steps, folder: Path, step):
+    """step(name, done, of). Gives (step, result) after each one."""
+    def part(name):
+        return lambda done, of: step(name, done, of)
+    if "read" in steps:
+        yield "read", _read(plan, folder, part("read"))
+    if "size" in steps:
+        _size(plan, folder, part("size"))
+        yield "size", None
+    plan = replace(plan, settings=replace(plan.settings, diameter=float(np.load(folder / "size.npy"))))
+    if "network" in steps:
+        _ask(plan, folder, part("network"))
+        yield "network", None
+    if "time" in steps:
+        _over_time(plan, folder, part("time"))
+        yield "time", None
+    yield "find", _find(plan, folder, part("find"))
+
+
+def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndarray, np.ndarray]:
+    """All of it in this process, for programs without a window. (images: mean, activity, highest, shifts; numbers of the cells; how certain each one is)"""
+    with tempfile.TemporaryDirectory(prefix="pyris_cells_") as folder:
+        results = dict(_steps(plan, [k for k in STEPS if plan.needs(k)], Path(folder), step))
+        with np.load(Path(folder) / "images.npz") as f:
+            images = {k: f[k] for k in f.files}
+        return images, np.load(Path(folder) / "labels.npy"), np.array(results["find"]["certain"])
+
+
 def _work(plan: Plan, steps: tuple, folder: str, say) -> None:
     from ..compression import _set_low_priority
     _set_low_priority()
-    folder, parent = Path(folder), mp.parent_process()
+    parent = mp.parent_process()
 
-    def waiting(name):
-        def step(done, of):
-            if not parent.is_alive():
-                raise SystemExit
-            say.put(("step", name, done / max(1, of)))
-        return step
+    def waiting(name, done, of):
+        if not parent.is_alive():
+            raise SystemExit
+        say.put(("step", name, done / max(1, of)))
     try:
-        if "read" in steps:
-            say.put(("ready", "read", _read(plan, folder, waiting("read"))))
-        if "size" in steps:
-            _size(plan, folder, waiting("size"))
-            say.put(("ready", "size", None))
-        plan = replace(plan, settings=replace(plan.settings, diameter=float(np.load(folder / "size.npy"))))
-        if "network" in steps:
-            _ask(plan, folder, waiting("network"))
-            say.put(("ready", "network", None))
-        if "time" in steps:
-            _over_time(plan, folder, waiting("time"))
-            say.put(("ready", "time", None))
-        say.put(("ready", "find", _find(plan, folder, waiting("find"))))
+        for name, result in _steps(plan, steps, Path(folder), waiting):
+            say.put(("ready", name, result))
         say.put(("done", "", None))
     except (Exception, MemoryError) as error:  # said in the window, never more
         say.put(("failed", "", "There is not enough memory." if isinstance(error, MemoryError) else str(error) or repr(error)))
