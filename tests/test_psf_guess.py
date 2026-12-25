@@ -116,3 +116,8 @@ def test_what_the_data_viewer_says_of_each_channel():
     (kind, text), = said
     assert kind == "warning" and text.startswith("Deconvolved with a PSF inferred from this z series (ch525: 1.00 µm sideways, 3.0 µm in z)")
     assert "ch610: No PSF could be inferred, because it is dark" in text and "ch525: Not in z: 2 µm" in text and text.endswith("Measuring the PSF with beads is recommended.")
+
+
+def test_an_inferred_psf_is_used_for_fewer_rounds():
+    images, size = tissue(2.0)
+    assert sharpen.sharpen(images, size, (PSF[0], PSF[1], PSF[1]), at_most=2)[1] == 2 and 2 < sharpen.MOST_GUESSED < sharpen.MOST

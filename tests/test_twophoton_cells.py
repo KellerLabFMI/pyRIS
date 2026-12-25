@@ -924,6 +924,10 @@ def test_one_image_shows_all_cells_and_a_double_click_plots_one_alone(series, tm
         page.picture_btn.click()
         page.show_images.setCurrentIndex(1)
         assert not page.picture_btn.isChecked()
+        page.picture_btn.click()
+        page.average.setValue(5)
+        assert not page.picture_btn.isChecked()
+        pump(lambda: "mean of frames" in page._frame_text.get(1, ""))
         page.open(str(series[0]))  # another recording
         pump(lambda: page._rec is not None and len(page._rec.movies) == 1 and page._frames)
         assert not page.picture_btn.isVisible() and page.picture is None and not page.picture_btn.isChecked()
