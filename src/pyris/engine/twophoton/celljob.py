@@ -97,9 +97,9 @@ def _steps(plan: Plan, steps, folder: Path, step):
 
 
 def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndarray, np.ndarray, np.ndarray]:
-    """All of it in this process, for programs without a window. (images: mean, activity, highest, shifts, and hints, see cells.py; numbers of the cells; how
-    certain each one is; which searches found it [cell, search]: the network in one image after the other, mean first, and then over time, as far as they were
-    made)"""
+    """All of it in this process, for programs without a window. (images: mean, activity, highest, and with them shifts, hints, see cells.py, and across: lines
+    and pixels of a cell; numbers of the cells; how certain each one is; which searches found it [cell, search]: the network in one image after the other, mean
+    first, and then over time, as far as they were made)"""
     with tempfile.TemporaryDirectory(prefix="pyris_cells_") as folder:
         results = dict(_steps(plan, [k for k in STEPS if plan.needs(k)], Path(folder), step))
         with np.load(Path(folder) / "images.npz") as f:
@@ -110,6 +110,7 @@ def at_once(plan: Plan, step=lambda name, done, of: None) -> tuple[dict, np.ndar
                 lines, pixels = images["mean"].shape
                 images["hints"] = np.pad(cells.hints(f["raw"], (lines - top, pixels)), ((0, 0), (top, 0), (0, 0)))
         found = results["find"]
+        images["across"] = found["diameter"] / np.array(plan.um_per_px)
         return images, np.load(Path(folder) / "labels.npy"), np.array(found["certain"]), np.array(found["by"], bool).reshape(-1, found["searches"])
 
 
