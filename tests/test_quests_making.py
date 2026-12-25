@@ -72,8 +72,11 @@ def test_spines_are_asked_about_where_a_network_sees_them(recorded):
     for q in made:
         assert q.image.shape == (5, 128, 128) == q.marks.shape and q.image.dtype == np.int16 and np.allclose(q.um, 0.135, rtol=0.01) and np.allclose(np.diff(q.z_um), 1)
         assert (q.setup, q.recording, q.made) == ("rig-a", "S1-T1_ch525", SPINES.name)
+        assert len(q.sides) == 2 and q.sides_made.startswith("PSF found in the images") and q.sides.dtype == np.int16 and np.allclose(q.sides_um, (1, 0.2, 0.2), rtol=0.01)
         for k, (d, y, x) in enumerate(q.places):
             here = np.argwhere(q.marks == k + 1)
+            shown = q.sides[0][tuple(int((v + 0.5) * d / n + f / n) for v, d, f, n in zip((d, y, x), (1, *q.um), q.sides_from, q.sides_um))]
+            assert shown > np.percentile(q.sides[0], 90)  # the same place in what is around it
             assert np.abs(here.mean(0)[1:] - (y, x)).max() < 4 and 1 <= d <= 3 and min(y, x) >= making.AT_EDGE and max(y, x) <= 123 and q.sure[k] >= making.LOW
         asked |= {(q.name, k) for k in range(len(q.places))}
     assert len(asked) >= len(places) - 3 and len({q.name for q in made}) == len(made)
@@ -87,7 +90,7 @@ def test_without_a_network_bright_places_and_active_cells_are_shown(recorded):
     q = next(making.spines(source(recorded, "spines"), (), set(), nothing))
     assert not len(q.places) and q.made == "without a network" and Play(q).stage == "missing"
     (q,) = making.cells(source(recorded, "cells"), (), set(), nothing)
-    assert q.kinds == ("max", "mean", "activity", "even_0.5", "even_1.5") and len(q.places) >= 5 and q.made == "without a network" and Play(q).stage == "mark"
+    assert q.kinds == ("max", "mean", "activity", "sum") and len(q.places) >= 5 and q.made == "without a network" and Play(q).stage == "mark"
 
 
 def test_cells_are_asked_about_with_their_brightness_over_time(recorded, monkeypatch):
@@ -95,7 +98,7 @@ def test_cells_are_asked_about_with_their_brightness_over_time(recorded, monkeyp
     monkeypatch.setattr(making, "CLEAREST", 99)
     path, truth = Path(source(recorded, "cells").path), drawn()[14:]  # the file does not say in how many lines the mirror goes back
     (q,) = making.cells(source(recorded, "cells"), (str(CELLS),), set(), nothing)
-    assert q.image.shape == (5, *truth.shape) and q.image.dtype == np.int16 and np.allclose(q.um, (0.8, 0.5)) and q.traces.shape[0] == len(q.places) > 5
+    assert q.image.shape == (4, *truth.shape) and q.image.dtype == np.int16 and np.allclose(q.um, (0.8, 0.5)) and q.traces.shape[0] == len(q.places) > 5
     assert q.trace_hz == pytest.approx(40) and q.name.startswith(path.stem) and q.made == CELLS.name
     whole = [k for k in np.unique(truth) if k and (truth == k).sum() > 0.8 * (drawn() == k).sum()]
     right, wrong = score(np.where(q.marks <= len(q.places), q.marks, 0).astype(int), truth)  # what is cut by the edge is not asked about
@@ -141,7 +144,7 @@ def test_body_parts_get_the_places_that_the_networks_propose(recorded, private_s
     assert contents(recorded) == before
 
 
-def test_what_cannot_be_used_is_said(tmp_path, recorded):
+def test_what_cannot_be_used_is_said(tmp_path, recorded, monkeypatch):
     said = []
 
     class News:
@@ -149,6 +152,12 @@ def test_what_cannot_be_used_is_said(tmp_path, recorded):
     file = Path(source(recorded, "cells").path)
     making.run(Source("spines", "rig-b", file.stem, str(file), str(file.parent)), str(tmp_path), (), News)
     assert said[-1] == ("failed", "it is no z series") and not list(tmp_path.rglob("*.npz"))
+    # a z series that does not say the size of a pixel: it is taken from the settings
+    asked = []
+    monkeypatch.setitem(making.MAKE, "spines", lambda s, *_: asked.append(s.um) or iter(()))
+    for scales in (None, {"um_per_px": [0.2, 0.4]}):
+        making.run(Source("spines", "rig-b", file.stem, str(file), str(file.parent)), str(tmp_path), (), News, None, scales)
+    assert asked == [(0.0, 0.0), (0.4, 0.2)]
 
 
 def test_recordings_of_the_same_place_are_known_by_the_stage(tmp_path, monkeypatch):

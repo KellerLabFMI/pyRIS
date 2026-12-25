@@ -12,12 +12,12 @@ each kind for the whole lab.
 *Quests* is in the list of pages of the widefield, the two-photon and the fiber window. It needs no hardware: any computer with pyRIS will do.
 **Train models** in the start window opens it without a setup, together with a page to [train the networks](#train-from-pyris).
 
-**On this page:** [Play](#play) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
+**On this page:** [Play](#play) · [A spine from three sides](#a-spine-from-three-sides) · [Feeling adventurous?](#feeling-adventurous) · [Whose images](#whose-images) · [While something is recorded](#while-something-is-recorded) · [The shared folder](#the-shared-folder) ·
 [Train from pyRIS](#train-from-pyris) · [The networks learn](#the-networks-learn) · [Who uses the networks](#who-uses-the-networks)
 
 ## Play
 
-pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 10 images, and ends with confetti.
+pyRIS marks what it believes to be a spine, a cell or a body part, and asks about one mark after the other. A round has 20 images, and ends with confetti.
 
 | Key | Answer |
 |---|---|
@@ -26,23 +26,53 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | Arrow down | cannot tell. It is no mistake: such a mark is left out of the training |
 | Backspace | takes the last answer back |
 | H | hides the marks |
-| N | *Ring any cells?*: the next local normalisation: none, 0.5 cell, 1.5 cells |
+| 3 | *Spine by me*: between the three views and [3D](#in-3d) |
+| N | *Ring any cells?*: the picture in the middle: mean, maximum and activity together, or only the maximum |
 | S | skips this image, without an answer |
 
-After the last mark it asks whether one is missing. Click it. In *Spine by me* the mouse wheel turns through the depths.
+After the last mark it asks whether one is missing. If so, click it; the arrow to the right says that none is. In *Spine by me* the mouse wheel turns through the depths.
 
 In *Ring any cells?* you are asked about at most 8 cells of an image: the 5 clearest, and some of the others. The rest has a dashed outline at the end: click those that are cells.
 
-- **Contrast:** every picture is as bright as what is asked about needs it. *Auto* and the two limits are those of all images in pyRIS.
-- **The pictures:** a spine in its own depth, with the one before and the one after beside it; a cell in the mean image, the maximum projection and the image of the
-  activity, with its ΔF/F over time. A small picture shows what is around.
-- **Local normalisation** (*Ring any cells?*, below the maximum projection, or N): each pixel divided by how bright it is around there, so that dim cells are easier to see, above
-  all where the field is dark. With *1.5 cells* the whole field gets evenly bright. *0.5 cell* shows edges more clearly, but puts dark rings around bright cells. *None* is the
-  maximum projection as it is.
+- **Contrast:** every picture is as bright as what is asked about needs it. *Auto* and the two limits, below the right picture, are those of all images in pyRIS.
+- **The pictures:** a spine [from three sides](#a-spine-from-three-sides); a cell in the mean image, in the image of the activity, and between them in a
+  picture of mean, maximum projection and activity together, with its ΔF/F over time. A small picture shows what is around.
+- **Mean, maximum and activity together** (*Ring any cells?*, in the middle): each of the three is made even first, which means: how far a pixel is above what is around it, in units of how
+  much the brightness varies there. So a dim cell is seen beside a bright one, and a silent one beside an active one. The search for cells in the Data viewer uses the same picture.
+  *Only maximum* below it, or N, shows the maximum projection of the time series as it is.
 - **The gear** opens the rest: your name, whose images you see, how many images of each setup are answered, and when the next network comes.
 
 Your name stands in the names of your answers. You see each image once, first those that nobody has answered; every eighth is one that somebody else has answered, to see
 how often two people say the same.
+
+## A spine from three sides
+
+While *Spine by me* asks about a mark, four short lines point at it in each picture:
+
+| Picture | What it shows |
+|---|---|
+| **From above, all depths** | the brightest of all depths. The dendrite runs from left to right |
+| **Along the dendrite**, below it | z from top to bottom: a cut parallel to the dendrite, about 4 times as wide as it is |
+| **Across**, beside it | z from left to right: a cut across the dendrite at the mark |
+| **This depth**, at the right | the image of one depth. The mouse wheel shows the others |
+
+A spine that points straight up or down can hardly be told from a swelling of the dendrite from above. In the two cuts it stands out from it. That needs small steps in z:
+1 µm or less is better than 2 µm.
+
+- **z is drawn at 10.8 % of its length** in the two cuts, because the microscope blurs so much more in z: a dendrite looks about round then. The bar gives real µm in z.
+- **Deconvolved:** what the microscope has blurred is put back. The PSF is found in the images themselves; hold the mouse on the box to see how large it is, or why there is none.
+- **Background removed:** what lies between the bright structures of each depth is taken away. The dendrites themselves are left out when it is measured, so they keep their light.
+
+### In 3D
+
+Choose **3D** below the pictures, or press 3, to see what is around the mark from every side: drag to turn it, wheel to zoom, right button to move it, and a double click
+goes back to the first view. The four lines point at the mark from wherever you look. Question, answers and arrow keys stay the same, and the image of one depth stays
+at the right. It shows 9 µm to each side and 12 µm up and down, with the contrast and the colours of the other pictures.
+
+**Control the z-spread** is on at first: z is drawn at 10.8 % of its length. Untick it to see how long everything really looks in z.
+
+*Deconvolved* and *Background removed* change this view too. Untick them to see what was recorded. They are only to look at: the network learns from the images as they were recorded, averaged over the frames of each depth.
+Questions that were made before have no such views, and show the depth of the mark with the one before and the one after.
 
 ## Feeling adventurous?
 
@@ -51,7 +81,7 @@ outline as it is drawn.
 
 | | Ring any cells? | Spine by me |
 |---|---|---|
-| Click | draws the outline from there | the spine is there, in the depth of the clicked picture |
+| Click | draws the outline from there | the spine is there: from above, or in the depth of the picture at the right |
 | Drag, or Shift and an arrow key | moves the outline | moves the four lines |
 | Mouse wheel, + and − | enlarges and shrinks it | |
 | **Draw** (D) | a new outline by hand: in one stroke, or corner by corner. A double click ends it, the right mouse button takes the last corner back, Esc gives up | |
@@ -101,6 +131,7 @@ computer. `quest_parts` in the same file are the body parts that *Say cheese* as
 | `<game>/<setup>/<question>.<person>.npz` | what this person has answered |
 | `<game>/networks/` | the networks, with how good each one is (`.json`) |
 | `<game>/training.json` | how far the training is |
+| `dendrites/<setup>/` | dendrites that were chosen and corrected in the 3D window: images (`.npz`) and the lines of each person (`.json`), see `src/pyris/engine/twophoton/corrected.py` |
 | `settings.json` | how many new images it takes until a network learns |
 
 `<game>` is `spines`, `cells` or `pose`. What is in the files: `src/pyris/engine/quests/files.py`.
