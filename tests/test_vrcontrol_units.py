@@ -14,6 +14,7 @@ import pytest
 
 from pyris import rigs
 from pyris.engine.config import load_config
+from pyris.engine.savefile import read_bytes
 from pyris.engine.vrcontrol import status
 from pyris.engine.vrcontrol.calibration import FORWARD, measure
 from pyris.engine.vrcontrol.process import CRASHED, VRControlProcess
@@ -143,7 +144,7 @@ if __name__ == "__main__":
 """, encoding="utf-8")
     subprocess.run([sys.executable, str(program)], check=True, timeout=60)
     file = status.file_for(file, True)
-    until(lambda: not json.loads(file.read_text(encoding="utf-8"))["running"])  # written after the outputs were set to 0 V
+    until(lambda: not json.loads(read_bytes(file))["running"])  # written after the outputs were set to 0 V; it may just be written anew
 
 
 def test_closing_tells_each_step(make):
