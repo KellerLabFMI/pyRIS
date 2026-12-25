@@ -202,7 +202,7 @@ way, they look like a tilted axis and would be made upright. Compare with other 
 below about 0.3 µm during a depth or from one depth to the next, or 0.5 µm through the whole stack, are left as they are, and larger ones too if the images
 are so dim that it could be nothing but noise.
 
-Files of Iris do not say the size of a pixel. Until it was entered once in the 3D window, the check counts in pixels.
+Files of Iris do not say the size of a pixel. Until it is known, the check counts in pixels; the button *Size of a pixel* beside it [finds it](#size-of-a-pixel).
 
 ## Deconvolving a z series
 
@@ -219,7 +219,7 @@ of its depth, in all channels; *Show as recorded*, the same button, goes back. *
 - It takes the PSF that the recording names, else the newest one of this setup from before the recording at about its wavelength, else a later one. The tooltip says which.
   To choose another one or to enter the widths, use the 3D window.
 - Most of the time goes into reading and lining up all frames: 37 s for 30 depths of 200 frames (750 x 400 pixels) on a computer with 4 cores, of which 2 s for the deconvolution.
-- Files of Iris do not say the size of a pixel: the button asks for it once. It can be changed in the 3D window.
+- Files of Iris do not say the size of a pixel: the button asks for it once, and can [find it](#size-of-a-pixel). It can be changed in the 3D window.
 - Nothing is calculated while anything is recorded; it goes on by itself afterwards.
 
 What it can and cannot do is the same as in [the 3D window](#sharpening-with-the-psf).
@@ -254,6 +254,19 @@ It shows the mean image of each depth, deconvolved if *Deconvolve* is on in the 
 what is nearer looks larger. Files of Iris do not say the size of a pixel: enter it on the left. Recordings are only read, and while anything is recorded nothing is
 calculated or drawn.
 
+## Size of a pixel
+
+For a microscope that nobody has measured, or files that do not say the size of a pixel. The window opens with *Size of a pixel* beside the check of a z series, and with *Find the size of
+a pixel* in the 3D window, the hologram and the question of *Deconvolve*. It says what is known and which recordings would help most, step by step.
+
+- **From this z series:** an estimate, right within about 20 %. Only the step in z has to be right. The thinnest dendrites and axons show how long the focus is in z. Optics says how wide a
+  focus of this length is, and the same dendrites show how many pixels that is, along x and along y. It needs at least 12 thin, bright pieces that run in several directions.
+- **From a known move of the stage:** exact to a few per cent. Record the same place, then again after a move along x, and after one along y. If the stage was moved along one axis only, the shape
+  of a pixel is taken from the estimate, or from what was entered.
+- **Use this size** enters it. It is kept for all files that do not say it, so find it again after a change of the zoom.
+
+Only beads tell the PSF exactly: page *PSF*.
+
 ## z series in 3D (experimental)
 
 The data viewer shows the button **3D (experimental)** above the images when the open recording is a z series. It opens a window of its own.
@@ -262,7 +275,7 @@ The data viewer shows the button **3D (experimental)** above the images when the
    way of the animal is found from many frames together. Drag to turn, right button to move, wheel to zoom. This needs nothing else.
    *Control the z-spread* below the picture is on at first: z is drawn at 10.8 % of its length, which takes away how much longer everything looks in z
    ([more](#hologram-of-a-z-series)). It works for the whole field of view and for a region. Lengths and volumes in the table and the saved files do not change. Files of Iris do
-   not say the size of a pixel: enter it, and check the frames per depth (`FPGA.framesperlayer`) and the step.
+   not say the size of a pixel: enter it or [find it](#size-of-a-pixel), and check the frames per depth (`FPGA.framesperlayer`) and the step.
 2. **Movement with z:** *Move the depths into line* takes out what the [check](#check-of-every-z-series) has found, in parts of a pixel. Untick *Also an
    even shift* if most dendrites run obliquely the same way: then only the jumps are taken out. By how much each depth was moved is in `about.json`.
 3. **Everything or chosen dendrites:** choose *Chosen dendrites*, then click on a dendrite in the view from above. It is followed from there to both ends, through all depths:

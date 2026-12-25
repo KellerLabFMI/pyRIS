@@ -1255,6 +1255,10 @@ that thread for the first z series, and the 3D window when it is first opened: s
 - **Lines for training** (`engine/twophoton/corrected.py`): with *Show them* a thread writes the chosen lines, each with the click or stroke that began it and the way that was
   proposed from it, and once the images (16 bit, about 10 MB for 25 depths of 400 x 750 pixels). It holds between two depths while anything is recorded. Without the shared folder the files wait
   in `data/quest_answers`.
+- **Size of a pixel** (`engine/twophoton/infer.py`, in a process of its own: `scale_job.py`): from a z series, the length of the focus is measured on the thinnest lines, its width follows from optics, and
+  the width of lines of all directions in pixels gives the size along x and y, in up to 6 rounds, because what counts as thin depends on the size. From moves of the stage, the shift between two averaged
+  images; what stays within 3 pixels of its place is left out, because dirt does not move with the stage. The image may be turned against the stage. Each value has its error and what it came from, and
+  `infer.RECORD` has the words on what to record, for all windows.
 - **Model** (`engine/twophoton/solid.py`): the middle of each run of voxels along z gives the depth, the distance to the edge within the plane the thickness; balls along these
   middles, smoothed over 0.8 µm, are drawn for the place, zoom and size of the window in the thread that draws the pictures (`View.asked`). While the view turns, with a quarter
   of a million pixels at most, 0.25 s after it stood still with all. The balls are made in the process that finds the spines, and nothing of them is saved.

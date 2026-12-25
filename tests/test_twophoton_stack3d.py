@@ -881,6 +881,9 @@ def test_the_window_in_playback(tmp_path):
         assert "z series checked, 16 depths" in w.checked.text() and own.unclear == of_page.unclear and np.allclose(own.shifts, of_page.shifts, atol=0.002)
         assert all(np.allclose(a, b, atol=0.002) for a, b in zip(own.during, of_page.during, strict=True))
         assert w.job.plan.psf_um == (2.0, 0.4, 0.35) and w.job.plan.psf_name == "20200120_100000" and not w.job.plan.sharp_network
+        w.scale_btn.click()  # what is entered now goes there, and what was found comes back
+        assert "0.1 × 0.1" in w.scale_window.known.text() and w.scale_window.isVisible() and not page.scale_btn.isVisible()
+        w.scale_window.close()
         w.step.setValue(5.0)
         assert "Not in z" in w.psf_words.text() and "simulated" in w.psf_words.text()
         w.step.setValue(1.0)
@@ -1203,9 +1206,19 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
         assert not d.button.isChecked() and "too large for this PSF" in d.status.text()
         page.open(str(other))
         pump(lambda: page._rec is not None and page._rec.base == "S1-T8" and page._checked)
-        assert not d.status.isVisible()
+        assert not d.status.isVisible() and page.scale_btn.isVisible()
+        page.scale_btn.click()  # beside the check of the z series
+        assert "does not say the size" in page.scale_window.known.text() and page.scale_window.step.value() == 1
+        page.scale_window.found.emit(0.3, 0.6)
+        page.scale_window.close()
+        assert e.cfg["stack3d"]["um_per_px"] == [0.3, 0.6] and d._size() == (1.0, 0.6, 0.3)
+        e.cfg["stack3d"]["um_per_px"] = [0.0, 0.0]
         d.button.click()
         assert not d.button.isChecked() and d.job.task is None and "How large is a pixel" in d.box.words[0].text() and not d.box.go.isEnabled()
+        d.box.help.click()
+        d.scale_window.found.emit(0.3, 0.6)
+        assert d.scale_window.isVisible() and [b.value() for b in d.box.um] == [0.3, 0.6] and d.box.go.isEnabled()
+        d.box.um[1].setValue(0)
         d.box.um[0].setValue(0.1)
         assert not d.box.go.isEnabled()
         d.box.um[1].setValue(0.2)

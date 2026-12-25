@@ -17,7 +17,7 @@ import numpy as np
 from scipy import ndimage, optimize
 
 from . import psf_guess
-from .sharpen import FWHM, noise_of
+from .sharpen import noise_of
 
 NM, WATER = 920.0, 1.333  # wavelength and refractive index, if they are not known
 THICK_UM2 = 0.087  # square of the width that the thin processes add to the focus: a cylinder of 0.5 µm
@@ -28,6 +28,7 @@ OPTICS = 0.2  # error of a size that comes from the length of the focus: how the
 SHAPE = 0.08  # of the shape of a pixel
 SMALLEST, LARGEST = 0.02, 5.0  # µm of a pixel
 MOVE = 0.02  # error of a size that comes from a move of the stage, at least
+STILL = 3  # pixels: an image that has moved by no more than this has not moved
 CLEAR = 1.5  # the place where two images agree, against the next best one
 
 
@@ -45,7 +46,8 @@ class Scale:
 
 
 def focus(na: float, nm: float = NM, index: float = WATER) -> tuple:
-    """(length in z, width) of the two-photon focus in µm, for an objective that the light fills. After Zipfel et al., Nat. Biotechnol. 21, 1369 (2003)."""
+    """(length in z, width) of the two-photon focus in µm, for an objective that the light fills: the usual
+    approximation (Zipfel et al., Nat. Biotechnol. 21, 1369, 2003). The diffraction integral of Richards and Wolf gives the same within 3 % (NA 0.3 to 1.2, water, 920 nm)."""
     lam = nm / 1000
     wide = 0.32 * lam / (2 ** 0.5 * na) if na <= 0.7 else 0.325 * lam / (2 ** 0.5 * na ** 0.91)
     long_ = 0.532 * lam / 2 ** 0.5 / (index - np.sqrt(index ** 2 - na ** 2))
@@ -136,6 +138,8 @@ def shift_between(before: np.ndarray, after: np.ndarray) -> tuple[float, float]:
     fa, fb = (np.fft.rfft2(v * window / (v.std() or 1), [2 * n for n in v.shape]) for v in (a, b))
     cross = np.conj(fa) * fb
     like = np.fft.irfft2(cross / np.maximum(np.abs(cross), 1e-3 * np.abs(cross).max()) ** 0.5, [2 * n for n in a.shape])
+    for y in range(-STILL, STILL + 1):  # what does not move with the stage: dirt, the pattern of a detector
+        like[y, np.arange(-STILL, STILL + 1)] = -np.inf
     y, x = np.unravel_index(like.argmax(), like.shape)
     peak = like[y, x]
     far = np.ones_like(like, bool)
@@ -145,7 +149,7 @@ def shift_between(before: np.ndarray, after: np.ndarray) -> tuple[float, float]:
 
     def fine(low, middle, high):
         bend = low - 2 * middle + high
-        return 0.5 * (low - high) / bend if bend < 0 else 0.0
+        return 0.5 * (low - high) / bend if np.isfinite(bend) and bend < 0 else 0.0
     dy = y + fine(like[y - 1, x], peak, like[(y + 1) % like.shape[0], x])
     dx = x + fine(like[y, x - 1], peak, like[y, (x + 1) % like.shape[1]])
     return tuple(float(v - 2 * n if v > n else v) for v, n in ((dx, a.shape[1]), (dy, a.shape[0])))
@@ -174,3 +178,45 @@ def from_moves(along_x: tuple | None, along_y: tuple | None, x_um: float, y_um: 
         um = np.array(shape_xy) * far / np.hypot(px[0] * shape_xy[0], px[1] * shape_xy[1])
         moved = np.abs(px).max()
     return Scale(tuple(float(v) for v in um), max(MOVE, 1.0 / max(moved, 1e-6)), how="stage")
+
+
+# ------------------------------------------------------------------ what to record
+RECORD = {  # what is wanted: (words, steps)
+    "stage": ("The size of a pixel, exactly: move the stage by a known distance", (
+        "Choose a field with many cell bodies or dendrites. The animal has to be quiet: best is anaesthesia or a fixed slice.",
+        "Record about 200 frames at one depth.",
+        "Move the stage by a known distance along x, between a tenth and a third of the width of the image, for example 20 µm. Record 200 frames at the same depth.",
+        "Go back, then do the same along y. Always arrive from the same side: then the play of the stage does not count.",
+        "Do this for each zoom that you use.")),
+    "series": ("The focus, and an estimate of the size of a pixel: a z series of thin dendrites", (
+        "Choose a place with thin, bright dendrites or axons that run in all directions, away from cell bodies.",
+        "Record at least 30 µm in steps of 1 µm or finer, with about 100 frames for each depth.",
+        "Record a second one elsewhere: if both give the same values, you can rely on them more.")),
+    "beads": ("The PSF, exactly: fluorescent beads", (
+        "Use beads of 0.1 to 0.2 µm in agarose, below a cover glass as thick as the one that you image through.",
+        "Record a z series in steps of 0.5 µm or finer, with pixels of 0.1 to 0.2 µm, at the wavelength and with the objective of your recordings.",
+        "Record beads in the middle of the field and near its corners: the PSF is often longer and tilted there.",
+        "On a setup with pyRIS, the page PSF does all this step by step.")),
+}
+
+
+def advice(scale: Scale | None, psf_measured: bool = False) -> list[str]:
+    """The keys of RECORD that would help most, the first one first."""
+    exact = scale is not None and bool(scale) and scale.how == "stage"
+    out = [] if exact else ["stage"]
+    if scale is None or not scale or scale.focus_um[0] <= 0:
+        out.append("series")
+    return out + ([] if psf_measured else ["beads"])
+
+
+def words(scale: Scale) -> str:
+    """What was found, how sure it is, and from what."""
+    if not scale:
+        return scale.why
+    x, y = scale.um_per_px
+    out = f"A pixel is {x:.3g} µm wide and {y:.3g} µm high, right within about {100 * scale.error:.0f} %"
+    if scale.how == "stage":
+        return f"{out}. It comes from how far the image moved with the stage."
+    long_, wide = scale.focus_um
+    return (f"{out}. This is an estimate: the thinnest dendrites are {long_:.1f} µm long in z, a focus of this length is about {wide:.2g} µm wide by the laws of optics, "
+            "and the size of a pixel follows from how many pixels that is.")

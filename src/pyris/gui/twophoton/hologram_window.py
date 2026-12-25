@@ -19,10 +19,12 @@ from labstyle import SIZE, SliderWithBox, icon
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
 from ...engine.twophoton import hologram, reconstruct, render, stackcheck
+from ...engine.twophoton.deconvolve import with_scale
 from ...engine.twophoton.settings import channel_words
 from .. import theme
 from ..borders import SIDE, Borders
 from ..detach import fit
+from . import scale_window
 from .stack_window import SEEN, SHORT_Z, SHORT_Z_TIP, View, _Painter, layout_of
 
 Qt = QtCore.Qt
@@ -196,6 +198,11 @@ class HologramWindow(QtWidgets.QWidget):
         self.um_btn = QtWidgets.QPushButton("Show with these pixels")
         self.um_btn.clicked.connect(self._um_entered)
         form.addRow(self.um_row)
+        self.scale_btn = QtWidgets.QPushButton(scale_window.BUTTON)
+        self.scale_btn.setToolTip(scale_window.TIP)
+        self.scale_btn.clicked.connect(self._find_scale)
+        self.scale_window = None
+        form.addRow(self.scale_btn)
         form.addRow(self.um_btn)
         return p
 
@@ -316,7 +323,7 @@ class HologramWindow(QtWidgets.QWidget):
         self.form.setRowVisible(self.stack, self.stack.count() > 1)
         for w, v in zip(self.um, lay.um_per_px):
             w.setValue(v)
-        for w in (self.um_row, self.um_btn):
+        for w in (self.um_row, self.scale_btn, self.um_btn):
             self.form.setRowVisible(w, not lay.known)
         self._uncut()
 
@@ -327,6 +334,19 @@ class HologramWindow(QtWidgets.QWidget):
     def _quick_chosen(self, *_):
         if self._rec is not None and self._plan is not None:
             self._start()  # the other picture stays until this one is there
+
+    def _find_scale(self):
+        if self.stack.count() == 0:
+            return
+        m = self.movies[0]
+        lay = with_scale(layout_of(m, self.engine.cfg), [w.value() for w in self.um])
+        self.scale_window = scale_window.show(self, self.scale_window, m, self._rec.layer, lay, int(self.stack.currentData()), self.waits, self.page.deconvolve.psf is not None)
+        self.scale_window.found.connect(self._scale_found)
+
+    def _scale_found(self, x, y):
+        for w, v in zip(self.um, (x, y)):
+            w.setValue(v)
+        self._um_entered()
 
     def _um_entered(self):
         """Kept for the next file that does not say it, as in the 3D window."""
@@ -626,10 +646,14 @@ class HologramWindow(QtWidgets.QWidget):
     def closeEvent(self, ev):
         super().closeEvent(ev)
         self.timer.stop()
+        if self.scale_window is not None:
+            self.scale_window.close()
         self._forget()
 
     def shutdown(self):
         """With the program: no process and no folder is left behind. Called from another thread: nothing of the window is touched."""
         self._close_jobs()
+        if self.scale_window is not None:
+            self.scale_window.job.stop()
         if self.painter is not None:
             self.painter.close()

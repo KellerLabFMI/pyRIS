@@ -32,6 +32,7 @@ from ...engine.twophoton.settings import channel_words
 from .. import tables, theme
 from ..borders import SIDE, UP, Borders
 from ..detach import fit
+from . import scale_window
 
 Qt = QtCore.Qt
 COLUMNS = {"No.": "number", "z (µm)": "z_um", "y (µm)": "y_um", "x (µm)": "x_um", "Length (µm)": "length_um", "Volume (µm³)": "volume_um3",
@@ -401,6 +402,7 @@ class StackWindow(QtWidgets.QWidget):
         self._next = False  # dendrites and spines come next, by themselves
         self._chosen, self._rows, self._saving, self._note = 0, [], None, ("", "")
         self._ends = False  # the program
+        self.scale_window = None
         self._asked = self._opened = self._answer = None  # path of the network that is being opened, of the last one that could be used, what came out
         self._drawn = None  # ROIs in the list
         self._turned = 0.0  # when the view was changed
@@ -557,6 +559,10 @@ class StackWindow(QtWidgets.QWidget):
         cells = theme.side_by_side(theme.form_field("Frames per depth", self.frames), theme.form_field("Step in z", self.step))
         form.addRow(cells)
         form.addRow(theme.side_by_side(theme.form_field("Pixel x", self.um_x), theme.form_field("Pixel y", self.um_y)))
+        self.scale_btn = QtWidgets.QPushButton(scale_window.BUTTON)
+        self.scale_btn.setToolTip(scale_window.TIP)
+        self.scale_btn.clicked.connect(self._find_scale)
+        form.addRow(self.scale_btn)
         self.frames_line = self._tick_box("Move the frames of a depth into line", "frames_in_line",
                                           "Takes out the movement of the animal in the plane before the frames are averaged")
         self.depths_line = self._tick_box("Move the depths into line", "depths_in_line",
@@ -933,6 +939,20 @@ class StackWindow(QtWidgets.QWidget):
             self.region.addItem(f"Around {r.name}", tuple(int(round(v)) for v in (r.x - hx, r.y - hy, r.x + hx, r.y + hy)))
         self.region.setCurrentIndex(max(0, self.region.findText(before)))
 
+    def _find_scale(self):
+        if self.stack.count() == 0:
+            return
+        m = self.movies[self.channel.currentIndex()]
+        lay = self.layout_.changed(m.n, self.frames.value(), self.step.value(), (self.um_x.value(), self.um_y.value()))
+        self.scale_window = scale_window.show(self, self.scale_window, m, self._rec.layer, lay, int(self.stack.currentData()), self.waits, self.psf.count() > 3)
+        self.scale_window.found.connect(self._scale_found)
+
+    def _scale_found(self, x, y):
+        self.um_x.setValue(x)
+        self.um_y.setValue(y)
+        if self.job.state == "idle" and not self.missing():
+            self._start(self.job.has("find"))
+
     def _keep_um(self, *_):
         """For the next file that does not say it."""
         if not self.layout_.known:
@@ -1262,6 +1282,8 @@ class StackWindow(QtWidgets.QWidget):
     def closeEvent(self, ev):
         super().closeEvent(ev)
         self.timer.stop()
+        if self.scale_window is not None:
+            self.scale_window.close()
         self._rec = None
         self._forget()
 
@@ -1269,6 +1291,8 @@ class StackWindow(QtWidgets.QWidget):
         """With the program: no process and no folder is left behind. Called from another thread: nothing of the window is touched."""
         self._ends = True
         self.keeper.close()
+        if self.scale_window is not None:
+            self.scale_window.job.stop()
         if self._saving is not None:
             self._saving.join(timeout=20)
         self.whole.close()
