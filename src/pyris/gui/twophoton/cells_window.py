@@ -52,8 +52,7 @@ class CellsWindow(QtWidgets.QWidget):
         for key, words in {"": "As the network was trained", **cells.PICTURES}.items():
             self.picture.addItem(words, key)
         self.picture.setCurrentIndex(max(0, self.picture.findData(self.cfg["picture"])))
-        self.picture.setToolTip("What the network sees. Cells that are silent are in the mean image only, cells that are dim at rest in that of the activity. "
-                                "A network that was trained to see all images at once always does so")
+        self.picture.setToolTip("What the network sees. Cells that are silent are in the mean image only, cells that are dim at rest in that of the activity")
         self.picture.currentIndexChanged.connect(lambda _i: self.cfg.__setitem__("picture", self.picture.currentData()))
         form.addRow("Image", self.picture)
         self.diameter = QtWidgets.QDoubleSpinBox()
