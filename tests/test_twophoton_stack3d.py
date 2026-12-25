@@ -990,6 +990,20 @@ def test_the_window_in_playback(tmp_path):
         assert w._clicks == [[]] and not w.view.lines and not len(w.view.dots)
         w.everything.click()
         pump(lambda: w.find_btn.isEnabled())
+        assert w._there is None and w.short_z.isEnabled()
+        w.as_model.click()  # what was found, as solid shapes
+        pump(lambda: w.job.has("find") and w.job.state == "idle" and w._there is not None and not w._coarse)
+        assert e.cfg["stack3d"]["solid"] and not w.short_z.isEnabled() and w.view.turn[2, 2] < 0.9  # the grey picture is seen below
+        w.view.look(render.turned(0, 0))
+        pump(lambda: w._there is not None and np.allclose(w.view._drawn, np.eye(3)) and not w._coarse)
+        w.grab()
+        s = w.job.result["spines"][0]
+        seen = np.argwhere(w._there == -s.number)
+        assert len(seen)
+        w.view.clicked.emit(*seen[len(seen) // 2][::-1])
+        assert w._chosen == s.number
+        w.as_images.click()
+        pump(lambda: w._there is None and w.short_z.isEnabled())
         e.player.busy = lambda: True  # a recording has started
         w.find_btn.click()
         app.processEvents()

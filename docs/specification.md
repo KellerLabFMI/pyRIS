@@ -1251,6 +1251,9 @@ that thread for the first z series, and the 3D window when it is first opened: s
   again. The way between two clicks is the cheapest one through all depths, where a µm in the dark costs 20 times as much as one in the light of the dimmer end; a µm in z costs
   0.3, because the focus is long. They are sharpened with 6 µm of what is around them, whose light reaches into them. The mask (3 µm to the sides, 4 µm more in z) is laid over the picture and
   over the probabilities of the network, never over the saved images.
+- **Model** (`engine/twophoton/solid.py`): the middle of each run of voxels along z gives the depth, the distance to the edge within the plane the thickness; balls along these
+  middles, smoothed over 0.8 µm, are drawn for the place, zoom and size of the window in the thread that draws the pictures (`View.asked`). While the view turns, with a quarter
+  of a million pixels at most, 0.25 s after it stood still with all. The balls are made in the process that finds the spines, and nothing of them is saved.
 - The background (`sideviews.background`) is taken away only for the picture. If only this is changed, nothing is sharpened or searched for again.
 - *Hologram* (`engine/twophoton/hologram.py`, `gui/twophoton/hologram_window.py`) runs the same first two steps for each channel, one after the other, then draws the
   points in a thread. No graphics card is used, because the computers of the setups have none of their own. Two channels with 1.8 million points each took 0.03 to 0.06 s
