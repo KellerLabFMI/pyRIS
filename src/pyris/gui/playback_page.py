@@ -1022,7 +1022,7 @@ class PlaybackPage(QtWidgets.QWidget):
         elif any(t.error for t in known):
             self.trace_status.set("error", next(t.error for t in known if t.error))
         elif any(self._waits(self.regions[i]) for i in some):
-            self.trace_status.set("active", "The traces of the cells that were found are read as soon as it is known how the animal has moved.")
+            self.trace_status.set("active", "The traces of the cells that were found are read as soon as it is known how the animal has moved.", busy=True)
         elif len(known) == len(traces) and not any(t.missing(self._step) for t in known):
             blank = sum(int(m.blank.sum()) for m in rec.movies)
             which = "every frame" if self._step == 1 else f"1 of every {self._step} frames"

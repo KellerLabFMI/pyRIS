@@ -746,7 +746,7 @@ def test_the_rois_of_cells_go_with_the_animal_and_the_images_stay_as_recorded(se
         def cells_shown(regions):
             page._drawn_state = None
             page._draw_traces()
-            at_first.append((w.follows_later, len(page.regions) == len(regions) + 1, [r.name for r in e.player.regions], page.trace_status.text()))
+            at_first.append((w.follows_later, len(page.regions) == len(regions) + 1, [r.name for r in e.player.regions], page.trace_status.text() if page.trace_status.busy() else ""))
         w.found.connect(cells_shown)
         assert w.job.state == "idle" and len(page.regions) == 1
         w.find_btn.click()
