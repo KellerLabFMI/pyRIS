@@ -20,10 +20,12 @@ import queue
 import threading
 import time
 from collections import deque
+from pathlib import Path
 
 import numpy as np
 
 from ... import drivers
+from .. import savefile
 from ..lostframes import LostFrames
 from ..workers import Preview, _high_priority, _keep_awake, _program_gone, _queue_bytes
 from .binfile import BinWriter, ini_time, write_frames_csv, write_ini
@@ -38,11 +40,14 @@ class Writer(threading.Thread):
     """Writes the frames one after the other into the files of the recording. Each frame: [channel, line, pixel], with all
     channels; part["channels"] are the numbers of those that have a file."""
 
-    PART_WAIT_S = 60  # for the stack ID of the next file
+    WAIT_S = 10  # for the engine to say how it goes on
 
-    def __init__(self, plan, tell):
+    def __init__(self, plan, tell, sizes=()):
+        """sizes: frames of each file as planned. At each of these changes the engine sends the next file, or, if there is no stack ID, that the present one
+        goes on ("goes_on"). The writer asks if it knows nothing, and if no answer comes it goes on in the same file and says so."""
         super().__init__(name="writer", daemon=True)
-        self.plan, self.tell = plan, tell
+        self.plan, self.tell, self.sizes = plan, tell, list(sizes)
+        self.unit, self._said = 0, None  # which of the sizes is being written; what the engine said about the next one
         self.q, self.parts, self.ending = queue.Queue(), queue.Queue(), threading.Event()
         self.error, self.written, self.max_waiting = "", 0, 0
         self.limit = max(20, int(_queue_bytes() / (plan.frame_bytes * plan.channels)))
@@ -63,28 +68,83 @@ class Writer(threading.Thread):
             self.join(0.5)
             waiting()
 
-    def _next_part(self) -> dict:
-        end = time.monotonic() + self.PART_WAIT_S
+    def _first_part(self) -> dict | None:
         while True:
             try:
                 return self.parts.get(timeout=0.2)
             except queue.Empty:
-                if self.ending.is_set() or time.monotonic() > end:
-                    raise RuntimeError("no stack ID for the next file") from None
+                if self.ending.is_set():
+                    return None
+
+    def _heard(self, unit: int) -> dict | None:
+        """What the engine has said about this one of the sizes, without waiting."""
+        while self._said is None or self._said["unit"] < unit:
+            try:
+                self._said = self.parts.get_nowait()
+            except queue.Empty:
+                return None
+        return self._said if self._said["unit"] == unit else None
+
+    def _take(self) -> dict | None:
+        said, self._said = self._said, None
+        return said
+
+    def _next_part(self) -> dict | None:
+        """The next file, or that the present one goes on. None: nothing was heard, so it goes on."""
+        unit = self.unit + 1
+        if self._heard(unit) is None:
+            self.tell("part_wanted", {"unit": unit})
+            end = time.monotonic() + self.WAIT_S
+            while self._heard(unit) is None and not self.ending.is_set() and time.monotonic() < end and self.q.qsize() < self.limit / 2:
+                time.sleep(0.02)
+        self.unit = unit
+        if self._heard(unit) is None:
+            self.tell("part_kept", {"unit": unit})
+            return None
+        return self._take()
+
+    def _longer(self, part: dict, more: int) -> dict:
+        """What the engine would say about a file that gets so many more frames. It cannot answer any more once the last frame was read."""
+        (a, b), ini = part["mean_of"], [{**i, "values": dict(i["values"])} for i in part["ini"]]
+        for values in (i["values"] for i in ini):
+            if "pyris.frames_planned" in values:
+                file, _, of = values["pyris.file_of_recording"].partition(" of ")
+                values.update({"pyris.frames_planned": (part["frames"] + more) // self.plan.layers, "pyris.file_of_recording": f"{file} of {int(of) - 1}"})
+        return {"mean_of": (a, b + more if (a, b) == (0, part["frames"]) else b), "ini": ini}
 
     def run(self):
-        part, files, n, lost, total, count = None, [], 0, None, None, None  # count: frames in the mean of each layer
+        part, files, n, lost, total, count = self._first_part(), [], 0, None, None, None  # count: frames in the mean of each layer
+        is_open = False
+
+        def change(new):
+            """More of this file than planned. new: what its details have to say now."""
+            a, b = new["mean_of"]
+            if a >= n:  # its reference image comes from what follows
+                total[:], count[:] = 0, 0
+            for old, ini in zip(part["ini"], new["ini"]):
+                if old["time_now"]:
+                    ini["values"]["time"] = old["values"]["time"]
+            part.update(mean_of=(a, b), ini=new["ini"], changed=True)
 
         def close():
             for f in files:
                 f.close()
-            if part is None:
+            if not is_open:
                 return
+            problem = self.error
+            if part.get("changed"):
+                for ini in part["ini"]:
+                    try:
+                        Path(ini["path"] + ".new").unlink(missing_ok=True)
+                        write_ini(ini["path"] + ".new", ini["values"])
+                        savefile.replace(ini["path"] + ".new", ini["path"])
+                    except OSError as error:
+                        problem = problem or f"{Path(ini['path']).name} has the number of frames that was planned first: {error}"
             write_frames_csv([f.path for f in files], lost.numbers, n, part["records"])
             lost.delete()
             mean = None if total is None else np.clip(total / np.maximum(count, 1)[:, None, None, None], -32768, 32767).astype(np.int16)
             self.tell("part_done", {"index": part["index"], "written": n, "lost": len(lost.numbers), "mean": mean,
-                                    "error": self.error})
+                                    "error": problem})
         try:
             while True:
                 kind, frame = self.q.get()
@@ -92,8 +152,19 @@ class Writer(threading.Thread):
                     break
                 if self.error:
                     continue  # empties the queue; what is on the disk stays valid
-                if part is None:
-                    part = self._next_part()
+                if is_open and n == part["frames"]:
+                    new = self._next_part()
+                    if new is None or new.get("goes_on"):
+                        change(new or self._longer(part, self.sizes[self.unit]))
+                        part["frames"] += self.sizes[self.unit]
+                    else:
+                        close()
+                        part, is_open = new, False
+                elif is_open and self._heard(self.unit) is not None:  # late: it goes on in this file already
+                    said = self._take()
+                    if said.get("goes_on"):
+                        change(said)
+                if not is_open:
                     n, lost, files = 0, LostFrames(part["lost_file"]), []
                     total = np.zeros((self.plan.layers, self.plan.channels, *self.plan.shape), np.int64)
                     count = np.zeros(self.plan.layers, int)
@@ -102,6 +173,7 @@ class Writer(threading.Thread):
                         if ini["time_now"]:  # of a z series: when its frames come is not known before
                             ini["values"]["time"] = ini_time(time.time())
                         write_ini(ini["path"], ini["values"])
+                    is_open = True
                     self.tell("part_started", {"index": part["index"]})
                 if frame is None:
                     lost.add(n)
@@ -113,9 +185,9 @@ class Writer(threading.Thread):
                     f.write(frame[k])
                 n += 1
                 self.written += 1
-                if n == part["frames"]:
-                    close()
-                    part, files = None, []
+                if n == part["frames"] and self.unit + 1 < len(self.sizes) and not (self._heard(self.unit + 1) or {"goes_on": 1}).get("goes_on"):
+                    close()  # the next frame can be a while away
+                    part, files, is_open = self._next_part(), [], False
         except Exception as error:
             self.error = str(error) or type(error).__name__
             self.tell("error", f"The recording could not be written: {self.error}")
@@ -269,7 +341,7 @@ class Run:
         self.display = Display(self.plan, previews, lambda text: tell("display_failed", text))
         self.display.set(job.get("display", {}))
         self.total = job.get("rounds")  # to be saved; None: live view
-        self.writer = Writer(self.plan, tell) if self.total else None
+        self.writer = Writer(self.plan, tell, job.get("sizes") or [self.total]) if self.total else None
         self.segment, self.next, self.lost, self.saved, self.ended = None, 0, 0, 0, False
         self._t = 0.0
         # the first frames of the card, which do not count

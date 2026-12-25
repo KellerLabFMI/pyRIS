@@ -116,6 +116,12 @@ class Task:
         self.closed = True
 
 
+@pytest.fixture(scope="module", autouse=True)
+def threads_before():
+    """Files that ran earlier in the same process may have left some."""
+    return threading.active_count()
+
+
 @pytest.fixture
 def board(monkeypatch, still):  # noqa: F811
     pytest.importorskip("nidaqmx")
@@ -128,11 +134,19 @@ def board(monkeypatch, still):  # noqa: F811
         b.tasks.append(Task(b, b.low))
         return b.tasks[-1]
     b._ni = types.SimpleNamespace()
+    b._last_resort = mock.Mock()
     monkeypatch.setattr(b, "_digital", make)
     monkeypatch.setattr(b, "_analog", make)
     monkeypatch.setattr(b, "_low", lambda: b.low.append(b._lines))
     yield b
     b.end()
+
+
+def test_the_lines_are_watched_while_the_board_is_in_use(board):
+    board.load([tms()])
+    board._last_resort.watch.assert_called_once_with((["Dev2/port0/line8"], []))
+    board.close()
+    board._last_resort.close.assert_called_once()
 
 
 def test_a_long_pattern_is_given_in_pieces_without_a_gap(board):
@@ -364,6 +378,6 @@ def test_a_two_photon_pulse_is_counted_in_lines_of_the_scanner():
     assert s.precision("tms").refused()
 
 
-def test_words():
+def test_words(threads_before):
     assert [in_words(us) for us in (10.0, 100.0, 1e6 / 30000, 1000.0)] == ["10 µs", "0.1 ms", "33.3 µs", "1 ms"]
-    assert threading.active_count() < 50
+    assert threading.active_count() < threads_before + 10  # the boards and engines of this file have ended theirs

@@ -35,7 +35,7 @@ All files of one recording share the name `S1-T<stackID>`.
 | `.h5` | optional: a lossless compressed copy beside the `.wid`, verified against it. The Imaging page says when it is on |
 | `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps are lost frames), arrival time, and whether it is a blank one in the place of a lost frame |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
-| `_estim.csv` | pulses of ECT, TMS, DBS, transcranial stimulation and your own modules: module, line, begin and end, shape, volts (µA through an electrode), frame. See [Stimulation](stimulation.md#what-is-saved) |
+| `_estim.csv` | pulses of ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation and your own modules: module, line, begin and end, shape, volts (µA through an electrode), frame. See [Stimulation](stimulation.md#what-is-saved) |
 | `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and the calibration used |
 
 ## Two-photon
@@ -60,6 +60,11 @@ One pair of `.bin` and `.ini` per channel, in the format of the present program.
   and gain at each
 
 In MATLAB: `ini = readini(file); ini.pyris.scan`
+
+**z series in calliope.** With `FPGA.framesperzstep` above 0 calliope takes a file as a z series and divides it into depths of
+`FPGA.framesperlayer` frames. With piezo layers that number includes the frames of all layers, because calliope then reads the file as if it
+had one layer: its mean images mix the layers. It needs at least 5 depths. Files of pyRIS from before this key was added need the line `FPGA.framesperlayer="..."` with the
+number of `FPGA.framesperzstep` (times `piezo.nbrlayers`) in a copy of their `.ini`.
 
 ## Lost frames
 

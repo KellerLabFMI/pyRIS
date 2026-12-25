@@ -80,7 +80,7 @@ class Sound(Module):
         Field("level_db", "Level", " dB SPL", hi=130, decimals=1, start=0.0, tip="At the ear, as measured with these volts. pyRIS only writes it down. 0: not measured"),
         Field("volts", "Peak volts of each", text=True, start="", tip="As many as there are frequencies, or one for all. Those of the calibration at the wanted level"),
         Field("start_delay_s", "First sound after", " s", start=1.0, tip="Counted from the start of the recording (its start trigger)"),
-        Field("pulse_ms", "Length of a sound", " ms", start=500.0),
+        Field("pulse_ms", "Length of a sound", " ms", start=500.0, empty="Not entered"),
         Field("ramp_ms", "Rise and fall", " ms", start=5.0, tip="The sound begins and ends softly, without a click"),
         Field("gap_s", "Time between sounds", " s", lo=0.001, start=2.0, tip="From the start of one to the start of the next"),
         Field("repeats", "Repetitions", lo=1, hi=10000, decimals=0, start=10, tip="Of the whole list"),

@@ -31,11 +31,11 @@ class Photoconversion(Module):
     signals = {"trigger": "Laser trigger line", "galvo_x": "Mirror X line", "galvo_y": "Mirror Y line"}
     fields = (
         Field("when", "Light", choices=WHEN, start=TIMES, tip="What starts a stimulus. Events are found in the inputs of the auxiliary recorder"),
-        Field("pulse_ms", "Light on", " ms", start=1000.0, tip="Length of one stimulus"),
+        Field("pulse_ms", "Light on", " ms", start=1000.0, tip="Length of one stimulus", empty="Not entered"),
         Field("number", "Number of stimuli", lo=1, hi=10000, decimals=0, start=50, tip="In one recording. With events: not more than these"),
         Field("start_delay_s", "First stimulus after", " s", start=10.0, tip="Counted from the start of the recording. Events before it get no light"),
         Field("gap_s", "Time between stimuli", " s", lo=0.001, start=5.0, tip="From the start of one to the start of the next. With events: at least this"),
-        Field("cm_per_v", "Running signal", " cm/V", start=0.0, tip="Way of the ball for one volt of the running channel (of a speed signal: cm/s for one "
+        Field("cm_per_v", "Running signal", " cm/V", start=0.0, empty="Not entered", tip="Way of the ball for one volt of the running channel (of a speed signal: cm/s for one "
               "volt). 0: taken from the VR controller, if its ball is calibrated"),
         Field("rise_cm_s", "Speed rises by", " cm/s", lo=0.01, start=1.4, tip="Within 500 ms"),
         Field("rest_cm_s", "After rest below", " cm/s", start=1.0, tip="Speed from 1500 to 500 ms before"),
