@@ -156,6 +156,25 @@ def test_what_is_left_out():
     assert nothing.count == 0 and nothing.left_out == {} and not nothing.labels.any()
 
 
+def test_a_person_sees_dim_cells_beside_bright_ones():
+    """A field that gets darker to the right, with cells that are half as bright again as what is around them, and one that is far brighter than all others."""
+    yy, xx = np.mgrid[:120, :400].astype(float)
+    light = np.interp(xx, (0, 400), (1000, 60))
+    at = [(60, x) for x in range(40, 400, 60)]
+    inside = [np.hypot((yy - y) * 2, xx - x) < 12 for y, x in at]  # lines are twice as far from each other as pixels
+    image = light * (1 + 0.5 * np.any(inside, 0) + 8 * inside[0]) + np.random.default_rng(0).normal(0, 8, xx.shape) + 300
+
+    def seen(a):
+        a = (a - np.percentile(a, 1)) / np.ptp(np.percentile(a, (1, 99.8)))
+        beside = [(np.hypot((yy - y) * 2, xx - x) < 24) & ~cell for (y, x), cell in zip(at, inside)]
+        return [a[cell].mean() - a[ring].mean() for cell, ring in zip(inside, beside)]
+    shown = cells.for_the_eye(image, np.full(image.shape, 300.0), (12, 24))
+    assert shown.shape == image.shape and shown.min() == 0 and shown.max() == 1
+    plain, even = seen(image), seen(shown)
+    assert plain[-1] < 0.3 * plain[1] and np.ptp(even[1:]) < 0.1 * even[1] and min(even[1:]) > 1.5 * max(plain[1:])
+    assert np.isfinite(cells.for_the_eye(np.zeros((30, 30)), np.zeros((30, 30)), (12, 24))).all()
+
+
 def test_a_cell_is_one_piece_without_holes():
     labels = np.zeros((40, 40), np.int32)
     labels[5:20, 5:20] = 3
@@ -342,7 +361,7 @@ def test_quests_and_tools_find_what_the_data_viewer_finds(series):
     seen = []
     images, found, certain, by = celljob.at_once(plan, lambda name, done, of: seen.append(name))
     assert list(dict.fromkeys(seen)) == list(celljob.STEPS) and found.max() == len(certain)
-    assert set(images) == {"mean", "activity", "highest", "shifts", "hints"}
+    assert set(images) == {"mean", "activity", "highest", "shifts", "hints", "across"} and np.allclose(images["across"] * UM, 12)
     assert by.shape == (len(certain), 4) and by.any(1).all() and by.all(1).any() and np.allclose(by.mean(1), certain)  # mean, activity, maximum, over time
     assert {images[k].shape for k in ("mean", "activity", "highest")} == {labels.shape} == {found.shape} and not found[:3].any()
     truth = np.roll(labels, tuple(np.round(np.median(images["shifts"] + way, 0)).astype(int)), (0, 1))  # the places are those of the recording

@@ -87,15 +87,15 @@ def test_without_a_network_bright_places_and_active_cells_are_shown(recorded):
     q = next(making.spines(source(recorded, "spines"), (), set(), nothing))
     assert not len(q.places) and q.made == "without a network" and Play(q).stage == "missing"
     (q,) = making.cells(source(recorded, "cells"), (), set(), nothing)
-    assert q.kinds == ("max", "mean", "activity") and len(q.places) >= 5 and q.made == "without a network" and Play(q).stage == "mark"
+    assert q.kinds == ("max", "mean", "activity", "even") and len(q.places) >= 5 and q.made == "without a network" and Play(q).stage == "mark"
 
 
 def test_cells_are_asked_about_with_their_brightness_over_time(recorded, monkeypatch):
     before = contents(recorded)
-    monkeypatch.setattr(making, "MANY", 99), monkeypatch.setattr(making, "WEAK", 99)
+    monkeypatch.setattr(making, "CLEAREST", 99)
     path, truth = Path(source(recorded, "cells").path), drawn()[14:]  # the file does not say in how many lines the mirror goes back
     (q,) = making.cells(source(recorded, "cells"), (str(CELLS),), set(), nothing)
-    assert q.image.shape == (3, *truth.shape) and q.image.dtype == np.int16 and np.allclose(q.um, (0.8, 0.5)) and q.traces.shape[0] == len(q.places) > 5
+    assert q.image.shape == (4, *truth.shape) and q.image.dtype == np.int16 and np.allclose(q.um, (0.8, 0.5)) and q.traces.shape[0] == len(q.places) > 5
     assert q.trace_hz == pytest.approx(40) and q.name.startswith(path.stem) and q.made == CELLS.name
     whole = [k for k in np.unique(truth) if k and (truth == k).sum() > 0.8 * (drawn() == k).sum()]
     right, wrong = score(np.where(q.marks <= len(q.places), q.marks, 0).astype(int), truth)  # what is cut by the edge is not asked about
@@ -104,20 +104,23 @@ def test_cells_are_asked_about_with_their_brightness_over_time(recorded, monkeyp
 
 
 def test_of_many_cells_only_some_are_asked_about(recorded, monkeypatch):
-    """Three clear ones, and one of the others: but all of them have a mark, except those that only the search over time has found."""
+    """The three clearest, and one of the others: but all of them have a mark, except those that only the search over time has found."""
     from pyris.engine.twophoton import celljob
     labels = np.zeros(drawn().shape, np.int32)
     for k in range(20):
         labels[20 + 30 * (k // 5):30 + 30 * (k // 5), 10 + 35 * (k % 5):20 + 35 * (k % 5)] = k + 1
-    movie_images = {k: np.random.default_rng(0).normal(100, 9, labels.shape) for k in ("mean", "activity", "highest")}
+    labels[np.isin(labels, (15, 16)) & (np.arange(labels.shape[1]) % 35 > 12)] = 0  # the network is sure of these two, but they are smaller than cells
+    images = {k: np.random.default_rng(0).normal(100, 9, labels.shape) for k in ("mean", "activity", "highest")}
+    images |= {"shifts": np.zeros((600, 2)), "across": np.array([10.0, 10.0]), "hints": np.stack([0 * labels, 0 * labels, labels / 20])}
     by = np.zeros((20, 4), bool)  # mean, activity, maximum, over time
     by[:3, 0], by[3:6, 1:3], by[6:12, 1], by[12:16, 2], by[16:, 3] = [True] * 5
-    monkeypatch.setattr(celljob, "at_once", lambda plan, step: ({**movie_images, "shifts": np.zeros((600, 2))}, labels, np.arange(1, 21) / 20, by))
-    monkeypatch.setattr(making, "MANY", 3), monkeypatch.setattr(making, "WEAK", 1)
+    monkeypatch.setattr(celljob, "at_once", lambda plan, step: (images, labels, np.arange(1, 21) / 20, by))
+    monkeypatch.setattr(making, "CLEAREST", 3), monkeypatch.setattr(making, "OTHERS", 1)
     monkeypatch.setattr(making, "CELLS_UM", 1e4)
     q, again = (next(making.cells(source(recorded, "cells"), (str(CELLS),), set(), nothing)) for _ in range(2))
-    assert sorted(q.sure <= 0.3) == [False, True, True, True] and q.sure.max() <= 0.8 and len(q.traces) == 4 and len(np.unique(q.marks)) == 17
-    assert np.array_equal(q.marks, again.marks) and np.all(np.diff([y // 40 * 1000 + x for _, y, x in q.places]) > 0)
+    assert sorted(np.rint(20 * q.sure))[1:] == [12, 13, 14] and len(q.traces) == 4 and len(np.unique(q.marks)) == 17
+    first = labels.shape[0] - q.marks.shape[0]  # line of the recording: the mirror goes back in those before
+    assert np.array_equal(q.marks, again.marks) and np.all(np.diff([(y + first) // 40 * 1000 + x for _, y, x in q.places]) > 0)
     for k, (_, y, x) in enumerate(q.places):
         assert q.marks[round(float(y)), round(float(x))] == k + 1
 

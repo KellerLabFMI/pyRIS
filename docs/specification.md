@@ -1405,9 +1405,16 @@ to use it: `quests.md`.
 - **One network for each game**, for all setups. The cameras see the mouse from different sides; a network that has learned all views also works for a camera that was moved.
 - **The same proposals as elsewhere** (`making.py`): spines come from the code of the 3D view, cells from that of the data viewer (`celljob.plan_for`), body parts from the trackers of
   the behaviour camera. So what people correct is what they would get there. Without a network, spines are looked for by eye, and active cells are proposed.
-- **Not every faint spot** (`making.MANY`, `WEAK`): of an image with cells, at most 6 are asked about that are clear (the network sees them in the mean, or two searches found them),
-  and 2 others. With all of them, about two of three answers would be "no" (by eye, in images of the lab). The others are drawn with a dashed outline at the end: a click takes them.
-  Nothing is learned from a mark that nobody was asked about. What only the search over time finds, and the network nowhere, gets no mark: by eye, none of 30 such places was a cell.
+- **Not every faint spot** (`making.CLEAREST`, `OTHERS`): of an image with cells, the 5 clearest are asked about, and 3 of the others by chance. With all of them, about two of three
+  answers would be "no" (by eye, in images of the lab). The others are drawn with a dashed outline at the end: a click takes them. Nothing is learned from a mark that nobody was asked
+  about. What only the search over time finds, and the network nowhere, gets no mark: by eye, none of 30 such places was a cell.
+- **How clear a mark is:** how likely the network finds its pixels (the mean of the three images that it looks at), added up, of the area of a usual cell or its own, if that is larger.
+  Compared on 19 public recordings with outlines of people (Neurofinder, mean over its five sets), where 65 % of all marks are cells: a cell is clearer than a mark that is none in
+  81 of 100 pairs, and 73 % of what is asked is a cell. Before, marks came first that were found in the mean or by two searches: 64 of 100 pairs, and 64 %, no better than by chance. How
+  bright a mark is beside what is around it says nothing (52 to 55 of 100). Not yet counted in images of the lab.
+- **The maximum projection for the eye** (`cells.for_the_eye`): a little smoother (0.115 of a cell), and in units of the mean around each pixel (1.5 by 1.2 cells), as the lab does it for
+  figures. So a dim cell is seen beside a bright one, and where the field is dark. It takes the place of the plain one on the page. The question keeps that one too, because the
+  training reads it. Noise stays noise: where few photons are counted, the mean image shows more.
 - **Outlines are put right only by who wants to** ("Feeling adventurous?", `gui/quests/page.py::Tools`): yes, no and cannot tell stay the whole game for everybody else, because many
   simple answers are worth more than a few perfect ones. What a person has done to an outline is saved with it (`Answer.how`, `clicks`), and the question still has the one that was
   proposed. So a training can use either, and other ways to find an outline can be tried with the same clicks.

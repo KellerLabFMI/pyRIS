@@ -45,7 +45,7 @@ class Question:
     setup: str
     recording: str  # its name, without its folder
     image: np.ndarray  # [picture, line, pixel]. spines: the depths, one after the other; cells: see kinds; pose: one image of the camera
-    kinds: tuple = ()  # what each picture is. cells: mean, max, activity
+    kinds: tuple = ()  # what each picture is. cells: max, mean, activity; even: max, as a person sees cells best (cells.for_the_eye), not to be learned from
     um: tuple = (0.0, 0.0)  # height and width of a pixel; 0: not known
     aspect: float = 1.0  # width / height of a pixel on the screen
     z_um: np.ndarray = _none(0)  # spines: the depth of each picture
