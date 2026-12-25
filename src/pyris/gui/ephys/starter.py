@@ -21,6 +21,7 @@ from labstyle import set_kind
 
 from ...engine.ephys.host import called
 from ...engine.ephys.waiting import Waiting
+from ...engine.renamed import new_name
 
 
 def ask_to_end(parent, what: str, consequence: str = "") -> bool:
@@ -48,6 +49,7 @@ class Starter(QtWidgets.QComboBox):
         self.places = page.places
         for words, name in self._names():
             self.addItem(words, name)
+        self.cfg["started_by"] = new_name(self.cfg.get("started_by", ""))  # chosen when the ePhys setup had another name
         self._as_choice(self)
         self.setVisible(bool(self.places))
         for g in self.page.guests:

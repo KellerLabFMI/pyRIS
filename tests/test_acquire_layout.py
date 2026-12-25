@@ -386,4 +386,4 @@ def test_light_has_the_colour_of_its_wavelength(window):
         explorer.show_key(key)
     shown = {name: color for name, _, color in explorer._visible}
     assert shown["GCaMP6s / 6f (Ca-bound) em"] == wavelength_color(515) and shown["GCaMP6s / 6f (Ca-bound) ex"] == wavelength_color(497)
-    assert shown["LED 470 at the sample"] == wavelength_color(470)
+    assert shown["LED 470 at the sample"] == wavelength_color(595)  # as set above, not as it is called

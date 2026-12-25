@@ -104,3 +104,13 @@ def test_profiles_of_the_old_names_go_on(monkeypatch, tmp_path):
 def test_the_last_choice_of_this_computer(tmp_path):
     (tmp_path / "this_computer.yaml").write_text(yaml.safe_dump({"rig": "rig4-vrcontrol", "simulate": True}), encoding="utf-8")
     assert rigs.preselect(rigs.rigs(), tmp_path, "nowhere")[1:] == ("rig4-2p-aux", True)
+
+
+def test_the_eeg_is_a_part_of_its_imaging_setup():
+    known = rigs.rigs()
+    cfg = load_config(known["rig2-wf-1c"].path)
+    assert "rig2-eeg" not in known and known["rig2-wf-1c eeg"].is_part and known["rig2-wf-1c"].units == {}
+    assert streams.places(cfg, "ephys") == {"rig2-wf-1c eeg": "imaging"} and streams.places(cfg, "vr") == {"rig2-wf-1c-aux": "aux"}
+    assert not streams.lock_reasons({**cfg, "_simulate": True}, "imaging")["ePhys"]
+    assert streams.places({"ephys": {"rig2-eeg": "aux"}}, "ephys") == {"rig2-wf-1c eeg": "aux"}  # settings from before
+    assert "rig2-wf-1c eeg" not in [r.id for r in rigs.preselect(known)[0]]

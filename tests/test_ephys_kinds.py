@@ -17,8 +17,8 @@ from pyris.engine.ephys.settings import ELECTRODES
 
 def test_what_each_setup_records_in_a_word():
     known = host.setups()
-    assert {n: host.called(load_config(known[n].path)) for n in ("rig2-eeg", "rig4-ephys", "xdaq-lfp")} == {
-        "rig2-eeg": "EEG", "rig4-ephys": "Patch clamp", "xdaq-lfp": "LFP"}
+    assert {n: host.called(load_config(known[n].path)) for n in ("rig2-wf-1c eeg", "rig4-ephys", "xdaq-lfp")} == {
+        "rig2-wf-1c eeg": "EEG", "rig4-ephys": "Patch clamp", "xdaq-lfp": "LFP"}
     cfg = copy.deepcopy(ELECTRODES)
     for ending, words in (("tetrode", "Tetrodes"), ("eeg", "EEG"), ("ECoG", "ECoG")):
         assert host.called({**cfg, "file_ending": ending}) == words
@@ -45,7 +45,7 @@ def test_the_same_board_records_tetrodes_from_the_next_recording_on(make_engine,
 
 
 def test_a_button_for_each_board_and_where_the_others_are(start):  # noqa: F811
-    w = start(ephys={"rig2-eeg": "imaging", "rig4-ephys": "aux", "xdaq-lfp": "imaging"})
+    w = start(ephys={"rig2-wf-1c eeg": "imaging", "rig4-ephys": "aux", "xdaq-lfp": "imaging"})
     page, (eeg, lfp) = w.ephys, w.guests
     assert [b.text() for b in page.rows[0].buttons.values()] == ["EEG", "Patch clamp", "LFP"]
     assert [b.isEnabled() for b in page.rows[0].buttons.values()] == [True, False, True]
@@ -66,7 +66,7 @@ def test_a_button_for_each_board_and_where_the_others_are(start):  # noqa: F811
 
 
 def test_images_eeg_patch_clamp_and_lfp_in_one_recording(start, tmp_path):  # noqa: F811
-    w = start(ephys={"rig2-eeg": "imaging", "rig4-ephys": "imaging", "xdaq-lfp": "imaging"})
+    w = start(ephys={"rig2-wf-1c eeg": "imaging", "rig4-ephys": "imaging", "xdaq-lfp": "imaging"})
     for g in w.guests:
         g._change({"recorder": {**g.cfg["recorder"], "pre_s": 0.2, "post_s": 0.2}})
     w.duration.setValue(1.5)
