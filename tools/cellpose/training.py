@@ -9,7 +9,7 @@ labels: a folder with questions, <question>.npz, and answers, <question>.<person
 <question>.program.npz is an answer of firstlabels.py: it counts as long as no person has answered
 old: the .onnx file of the network that is in use, with its .pth beside it (export_model.py); new: folder for the new one, network.onnx and network.pth
 
-One of five places is never trained with. On these the old and the new network are compared, by the same code with which pyRIS finds cells.
+One of five places of each setup is never trained with. On these the old and the new network are compared, by the same code with which pyRIS finds cells.
 It needs Cellpose 3, onnx, onnxruntime and onnxscript; a graphics card is used if there is one. By hand: python training.py LABELS OLD.onnx NEW_FOLDER
 """
 
@@ -21,7 +21,7 @@ import json
 import os
 import sys
 import tempfile
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +52,7 @@ class Example:
     marks: np.ndarray
     whole: bool
     left_out: np.ndarray
+    setup: str = ""
     diameter: float = 0.0
 
 
@@ -69,6 +70,7 @@ def read(folder) -> tuple[list[Example], list[float]]:
             pictures = dict(zip(map(str, q["kinds"]), q["image"]))
             um, recording = tuple(float(v) for v in q["um"]), next((str(q[k]) for k in ("place", "recording") if k in q and str(q[k])), path.stem)
             um = um if min(um) > 0 else (1 / float(q["aspect"]) if "aspect" in q else 1.0, 1.0)
+            setup = str(q["setup"]) if "setup" in q else ""
         if "mean" not in pictures:
             continue
         given = []
@@ -81,7 +83,7 @@ def read(folder) -> tuple[list[Example], list[float]]:
         marks, whole, left_out = given[-1]
         if marks.shape != pictures["mean"].shape or not (whole or marks.any()):
             continue
-        out.append(Example(path.stem, recording, pictures["mean"], pictures.get("activity"), pictures.get("max"), um, marks, whole, left_out))
+        out.append(Example(path.stem, recording, pictures["mean"], pictures.get("activity"), pictures.get("max"), um, marks, whole, left_out, setup))
     sizes = {id(e): 2 * np.sqrt(np.bincount(e.marks.ravel())[1:] * e.um[0] * e.um[1] / np.pi) for e in out}
     for e in out:
         own = sizes[id(e)][sizes[id(e)] > 0]
@@ -111,15 +113,17 @@ def compared(found: np.ndarray, marks: np.ndarray, left_out: np.ndarray) -> dict
 
 
 def measured(network: Path, examples: list[Example]) -> dict:
-    """What pyRIS would find with this network."""
-    net, total = cells.Network(network), dict.fromkeys(("right", "missed", "wrong"), 0)
+    """What pyRIS would find with this network, in all images and in those of each setup."""
+    net, some = cells.Network(network), []
     for e in examples:
         found = cells.find(e.mean, e.activity, e.um, net, cells.Settings(diameter=e.diameter, picture=net.picture), highest=e.highest)
-        one = compared(found.labels, e.marks, e.left_out)
-        for k in total:
-            total[k] += one[k]
-    many = 2 * total["right"] + total["missed"] + total["wrong"]
-    return {**total, "f1": round(2 * total["right"] / many, 4) if many else 1.0}
+        some.append((e.setup, compared(found.labels, e.marks, e.left_out)))
+
+    def together(those):
+        n = {k: sum(one[k] for one in those) for k in ("right", "missed", "wrong")}
+        many = 2 * n["right"] + n["missed"] + n["wrong"]
+        return {**n, "f1": round(2 * n["right"] / many, 4) if many else 1.0}
+    return {**together([one for _, one in some]), "setups": {setup: together([one for s, one in some if s == setup]) for setup in sorted({s for s, _ in some})}}
 
 
 def kept_apart(names) -> set:
@@ -128,6 +132,13 @@ def kept_apart(names) -> set:
     if len(names) < 2:
         raise ValueError("Labels of at least two recordings are needed: one of them is kept apart for the comparison.")
     return {n for n in names if int(hashlib.md5(n.encode()).hexdigest(), 16) % 5 == 0 and n != names[-1]} or {names[0]}
+
+
+def apart_of(examples: list[Example]) -> set:
+    """Of each setup, so that the comparison says something about all of them."""
+    places = {setup: {e.recording for e in examples if e.setup == setup} for setup in {e.setup for e in examples}}
+    some = [kept_apart(names) for names in places.values() if len(names) > 1]
+    return set().union(*some) if some else kept_apart(set().union(*places.values()))
 
 
 def _picture(e: Example, picture: str) -> np.ndarray:
@@ -148,22 +159,20 @@ def _hidden(e: Example, picture: str) -> np.ndarray:
     return out
 
 
-def _prepared_all(e: Example, diameter: float, picture: str) -> list:
-    """An image for each that the network will be asked about."""
-    if picture not in cells.SERIES:
-        return [_prepared(e, diameter, picture)]
-    return [_prepared(replace(e, left_out=e.left_out | _hidden(e, one)), diameter, one) for one in cells.pictures_of(picture, e.activity, e.highest)]
-
-
-def _prepared(e: Example, diameter: float, picture: str):
-    """(image, [what is a cell, directions]) at the size at which the network knows cells."""
+def _prepared(e: Example, diameter: float, picture: str) -> list:
+    """(image, [what is a cell, directions]) at the size at which the network knows cells, for each image that it will be asked about."""
     by = tuple(d * diameter / e.diameter for d in e.um)
-    image = cells._scaled(_picture(e, picture), by)
-    at = np.ix_(*(np.minimum((np.arange(n) + 0.5) * m / n, m - 1).astype(int) for n, m in zip(image.shape, e.marks.shape)))
+    some = cells.pictures_of(picture, e.activity, e.highest)
+    images = [cells._scaled(_picture(e, one), by).astype(np.float16) for one in some]
+    at = np.ix_(*(np.minimum((np.arange(n) + 0.5) * m / n, m - 1).astype(int) for n, m in zip(images[0].shape, e.marks.shape)))
     marks = e.marks[at]
-    kind = np.where(marks > 0, 1, 0 if e.whole else UNKNOWN)
-    kind[e.left_out[at]] = UNKNOWN
-    return image, np.concatenate([kind[None], cells.directions(marks)]).astype(np.float32)
+    ways = cells.directions(marks)
+    out = []
+    for one, image in zip(some, images):
+        kind = np.where(marks > 0, 1, 0 if e.whole else UNKNOWN)
+        kind[(e.left_out | _hidden(e, one) if len(some) > 1 else e.left_out)[at]] = UNKNOWN
+        out.append((image, np.concatenate([kind[None], ways]).astype(np.float16)))
+    return out
 
 
 def _varied(images: np.ndarray, rng) -> np.ndarray:
@@ -188,13 +197,13 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
     if not old.with_suffix(".pth").is_file():
         raise ValueError(f"{old.with_suffix('.pth').name} is missing beside {old.name}: without it the network cannot be trained further.")
     examples, agree = read(labels)
-    apart = kept_apart(e.recording for e in examples)
+    apart = apart_of(examples)
     test = [e for e in examples if e.recording in apart and e.whole]  # otherwise nobody knows what is wrong
     if not test:
         raise ValueError("None of the recordings that are kept apart has an image in which all cells are marked.")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     net, picture = network_of(old.with_suffix(".pth"), device), cells.Network(old, 1).picture or cells.UNKNOWN_PICTURE
-    data = [one for e in examples if e.recording not in apart for one in _prepared_all(e, float(net.diam_mean), picture)]
+    data = [one for e in examples if e.recording not in apart for one in _prepared(e, float(net.diam_mean), picture)]
     rng = np.random.default_rng(0)
     np.random.seed(0)  # Cellpose turns and flips the images with this one
     weights = [p for name, p in net.named_parameters() if not name.startswith("diam_")]
@@ -210,7 +219,7 @@ def train(labels, old, new, say=lambda epoch, epochs, words: None, epochs: int =
         order = np.concatenate([rng.permutation(cuts) for _ in range(-(-BATCH // len(cuts)))])[:EPOCH]
         losses = []
         for k in range(0, len(order) - len(order) % BATCH, BATCH):
-            some = [data[i] for i in order[k:k + BATCH]]
+            some = [[a.astype(np.float32) for a in data[i]] for i in order[k:k + BATCH]]
             x, y = random_rotate_and_resize([np.stack([a, *[np.zeros_like(a)] * (net.nchan - 1)]) for a, _ in some], Y=[b for _, b in some], scale_range=0.5)[:2]
             x[:, 0] = _varied(x[:, 0], rng)
             x, y = torch.from_numpy(x).to(device), torch.from_numpy(y).to(device)

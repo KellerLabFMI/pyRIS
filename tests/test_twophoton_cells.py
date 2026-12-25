@@ -2,6 +2,7 @@
 made up, and the network of the tests (tests/data/cells_small.onnx) was trained with such drawings only: it says nothing about real images."""
 
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -431,6 +432,13 @@ def test_where_the_stage_was_says_what_is_the_same_place(series):
     assert [(a, b) for a, b, *_ in compare.pairs(data)] == [("a", "b"), ("a", "d"), ("b", "d"), ("c", "d")]  # not known: alike
 
 
+@pytest.mark.parametrize("tool", sorted(p.name for p in (Path(__file__).parents[1] / "tools" / "cellpose").glob("*.py")))
+def test_the_tools_start(tool):
+    """Those that train are not run here: at least their words and choices are right."""
+    out = subprocess.run([sys.executable, str(Path(__file__).parents[1] / "tools" / "cellpose" / tool), "--help"], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0 and "usage" in out.stdout, out.stderr
+
+
 # ---------------------------------------------------------------------- training with labels
 @pytest.fixture
 def training():
@@ -465,7 +473,7 @@ def test_labels_are_read_and_compared(training, tmp_path):
     n = labels.max()
     e = examples[1]
     e.mean[e.marks == 1] = e.mean[e.marks == 0].mean()  # one that only the activity shows
-    pair = training._prepared_all(e, 30.0, "each")
+    pair = training._prepared(e, 30.0, "each")
     assert np.array_equal(np.unique(e.marks[training._hidden(e, "mean")]), [1]) and not training._hidden(e, "activity").any()
     assert len(pair) == 2 and (pair[0][1][0] == training.UNKNOWN).any() and not (pair[1][1][0] == training.UNKNOWN).any()
     left_out = labels == 2
@@ -477,6 +485,10 @@ def test_labels_are_read_and_compared(training, tmp_path):
     assert 2 <= len(apart) <= 16 and apart == training.kept_apart(names[::-1]) and apart & set(names[:30]) <= training.kept_apart(names[:30]) | {"r0"}
     with pytest.raises(ValueError, match="at least two"):
         training.kept_apart(["r1", "r1"])
+    for k, e in enumerate(examples):
+        e.setup = "rig4" if k < 2 else "rig2"
+    assert len(training.apart_of(examples) & {"r0", "r1"}) == 1 and training.apart_of(examples) - {"r0", "r1"}
+    assert len(training.apart_of([examples[0], examples[2]])) == 1  # one place of each setup
 
 
 def test_what_searches_agree_on_becomes_a_label(series, tmp_path):
@@ -534,6 +546,7 @@ def test_a_network_is_trained_further(training, tmp_path):
     said = []
     result = training.train(tmp_path / "labels", NETWORK, tmp_path / "new", lambda *a: said.append(a), epochs=3)
     assert (tmp_path / "new" / "network.onnx").is_file() and (tmp_path / "new" / "network.pth").is_file() and len(said) == 4
-    assert result["images"] + result["images_apart"] == 6 and 0 <= result["new"]["f1"] <= 1 and result["old"]["f1"] > 0.7, result
+    assert result["images"] == 3 * (6 - result["images_apart"]) and 0 <= result["new"]["f1"] <= 1 and result["old"]["f1"] > 0.7, result  # three images of each
+    assert result["new"]["setups"][""]["right"] == result["new"]["right"]
     cells.Network(tmp_path / "new" / "network.onnx")
     assert training.train(tmp_path / "labels", NETWORK, tmp_path / "none", lambda *a: a[0] < 1, epochs=3) is None and not (tmp_path / "none").exists()

@@ -18,6 +18,10 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+
+from pyris.engine.twophoton.cells import PICTURES
+
 TILE = 224  # as Cellpose 3 does it
 
 

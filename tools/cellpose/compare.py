@@ -88,7 +88,7 @@ def pairs(data: dict) -> list[tuple]:
         by = aligner.find(aligner.waves(two))
         if by is None:
             continue
-        by = tuple(int(round(v)) for v in by)
+        by = tuple(round(float(v)) for v in by)
         inside = moved(np.ones(one.shape, bool), by)
         alike = float(np.corrcoef(one[inside], moved(two, by)[inside])[0, 1])
         if known or alike >= ALIKE:
