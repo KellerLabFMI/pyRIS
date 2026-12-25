@@ -84,7 +84,7 @@ def told(number, rise, **more):
 def test_each_recording_gets_its_pulses_and_they_are_read_like_those_of_other_programs(make, tmp_path):
     e, folder = make(listen=False), tmp_path / "data"
     hear = e._from_camera
-    now = {"fps": 30, "lost": 0, "high": False, "by_hand": True, "images": 9, "bytes": 0, "waiting": 0}
+    now = {"fps": 30, "lost": 0, "high": False, "by_hand": True, "images": 9, "bytes": 0, "waiting": 0, "late": 0.0}
     hear("live", 100.0)
     for t, states in ((100.5, [(False, False)]), (101, [(True, False)]), (102, [(False, False)]), (109.9, [(True, False)])):
         hear("pulses", (t, states))

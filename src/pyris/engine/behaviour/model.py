@@ -8,14 +8,16 @@ neither DeepLabCut nor PyTorch is needed here, only ONNX Runtime:
 and as notes in the file: bodyparts (JSON list), divisor (rows and columns must be a multiple of it), trained_on (JSON [width,
 height] of the images of the training), network, and pupil (JSON list of the body parts on the edge of the pupil), if somebody told it.
 
-With more than two cores it works on several images at the same time: they share the threads of the network. So a single image is found as fast
-as these threads can, and when the images come faster than that, none of the cores waits for another.
+It works on as many images at the same time as it may use cores. The first few have threads that help them, so that their points are known soon. If
+the images come faster than that, the others get one thread each: then none of the cores waits for another, and a third more images are found in
+the same time (cspnext_s and resnet_50 with 14 cores).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -42,15 +44,19 @@ class PoseModel:
         file = Path(__file__).with_name("example.onnx") if path == EXAMPLE else Path(path)
         if not file.is_file():
             raise RuntimeError(f"There is no file {file}.")
-        cores = cores_for(cores)
-        self.at_a_time = cores - cores // 2  # images that it works on at the same time, each in the thread that calls find()
-        o = onnxruntime.SessionOptions()
-        o.intra_op_num_threads, o.inter_op_num_threads = 1 + cores // 2, 1  # that thread and those that help all of them
-        o.add_session_config_entry("session.intra_op.allow_spinning", "0")  # waiting threads give the processor to other programs
-        o.log_severity_level = 3
+        self.at_a_time = cores = cores_for(cores)  # images that it works on at the same time, each in the thread that calls find()
+        self._few = cores - cores // 2  # so many of them share the helping threads
+        self._at_work, self._lock = 0, threading.Lock()
+
+        def session(threads: int):
+            o = onnxruntime.SessionOptions()
+            o.intra_op_num_threads, o.inter_op_num_threads, o.log_severity_level = threads, 1, 3
+            o.add_session_config_entry("session.intra_op.allow_spinning", "0")  # waiting threads give the processor to other programs
+            return onnxruntime.InferenceSession(str(file), o, providers=["CPUExecutionProvider"])
         try:
-            self._session = onnxruntime.InferenceSession(str(file), o, providers=["CPUExecutionProvider"])
-            notes = self._session.get_modelmeta().custom_metadata_map
+            self._helped = session(1 + cores // 2)  # the thread that calls find(), and those that help
+            self._alone = session(1) if cores > 1 else self._helped
+            notes = self._helped.get_modelmeta().custom_metadata_map
             self.parts = [str(p) for p in json.loads(notes["bodyparts"])]
         except Exception as error:
             raise RuntimeError(f"{file.name} cannot be used. It has to be made with tools/deeplabcut/export_model.py: {error}") from None
@@ -70,4 +76,11 @@ class PoseModel:
             image = np.pad(image, ((0, -h % d), (0, -w % d)))
         elif not image.flags.c_contiguous:
             image = np.ascontiguousarray(image)
-        return self._session.run(None, {"image": image})[0]
+        with self._lock:
+            self._at_work += 1
+            session = self._helped if self._at_work <= self._few else self._alone
+        try:
+            return session.run(None, {"image": image})[0]
+        finally:
+            with self._lock:
+                self._at_work -= 1

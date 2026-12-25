@@ -1273,8 +1273,10 @@ pupil and the whisker pad (`pupil.py`), the driver for NI-IMAQdx and the way rec
 - **The recording goes first** (`room.py`): the camera process says how long images waited until they were saved. If they are late for half a second, window and
   tracking go one step down (smaller and rarer picture and one image at a time in the network, 5 images per second, pause), and up again after a quiet time.
 - **Several images at the same time** (`tracking.py`): a method has two halves (`trackers.py`), `look()` for what does not depend on other images, in threads
-  of their own, and `place()` for one image after the other. The threads of a network's session are shared by its images (`model.py`), so one image alone
-  has all of them, and many images leave none of them without work.
+  of their own, and `place()` for one image after the other. A network (`model.py`) works on as many images as it may use cores: the first half of them
+  share threads that help, so that one image alone is found soon; the others get one thread each. The network alone with 14 cores: 280 to 290 images per second in
+  place of 180 to 210 with helping threads for all (`cspnext_s`), and 70 to 75 in place of 51 to 55 (`resnet_50` in 8 bit). In the whole program on a PC in use, with 76
+  images per second: 64 and 69 in place of 47 for `resnet_50`, but each point after 170 ms in place of 126 ms; no difference for `cspnext_s`, nor at 30 per second.
 - **Which images belong to a recording**: those that arrived after the signal rose and before it fell. The writer waits until the signal was read
   after the image arrived. Start signal, names and stack ID as in the auxiliary recorder (`engine/auxrec/follower.py`).
 - **Networks** (`model.py`): one `.onnx` file, run by ONNX Runtime (MIT). It takes one grey image of any size and gives x, y and likelihood of
