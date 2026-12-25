@@ -371,6 +371,17 @@ their save folders, and the folder of the ePhys program for events and settings,
 scale, which the line beside them says, all others each on a scale of its own. **A recording without images of a microscope** begins with all signals; of the
 behaviour camera with the diameter of the pupil and the places of the body parts.
 
+*Filter* draws the signals of electrodes and of a cell filtered. Only the view changes, never a file:
+
+- **Low-pass, high-pass or band-pass,** with the frequencies that you enter, or ready-made for *LFP* (1 to 300 Hz) and *Spikes* (300 to 6000 Hz).
+  *50 Hz notch* takes out the hum of the mains, 49 to 51 Hz; its overtones (100, 150 Hz and so on) stay.
+- **Each kind of signal has its own:** all electrodes of a board together, the potential of a cell, and its current. The choice is kept for the next recordings.
+  Other inputs in volts, fibers, photometry, the auxiliary recorder and the behaviour camera are drawn as they were recorded.
+- **It is the filter `filtfilt(butter(2, ...))` of MATLAB.** Half of the amplitude is left at the limits, and nothing is shifted in time, so the signals stay
+  in line with the images. For that it looks backwards from later samples too: a sharp event can begin to show a little before it happened. Measure delays
+  without a filter.
+- The part of a long recording that is on the screen is computed first. 32 signals of five minutes need some seconds, one alone less than one.
+
 What lies over a plot has its axis at the right. Drag and turn the wheel to zoom: from the whole recording down to single samples.
 
 **How the times are lined up:** 0 s is the start trigger of the images, which the ePhys board records, also if the ePhys has started the recording and the
