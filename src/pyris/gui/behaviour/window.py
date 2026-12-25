@@ -376,11 +376,6 @@ class BehaviourWindow(BaseWindow):
         g.body.addWidget(self.edge_field)
         self.pad_field = self._region_row("pad")
         g.body.addWidget(self.pad_field)
-        self.reference_btn = QtWidgets.QPushButton("Take the pad's present place as reference")
-        self.reference_btn.setToolTip("The shift of the whisker pad is measured from here, for example for the next mouse. Also done when its region is drawn\n"
-                                      "and when listening starts. Not possible during a recording.")
-        self.reference_btn.clicked.connect(self._take_reference)
-        g.body.addWidget(self.reference_btn)
         self.looks = QtWidgets.QComboBox()
         for key, words in LOOKS.items():
             self.looks.addItem(words, key)
@@ -620,7 +615,6 @@ class BehaviourWindow(BaseWindow):
         self.sure_field.setVisible(network or bool(t["clicked"]))
         for w in (self.pad_field, self.pupil_row):
             w.setVisible(not network)
-        self.reference_btn.setVisible(not network and t["pupil"]["pad"] is not None)
         for key, box in self.numbers.items():
             box.blockSignals(True)
             v = (t["pupil"] if key in t["pupil"] else t)[key]
@@ -628,10 +622,6 @@ class BehaviourWindow(BaseWindow):
             box.blockSignals(False)
         self._show_edge()
         self._show_size()
-
-    def _take_reference(self):
-        if self._try(self.engine.take_pad_reference):
-            self._flash("The shift of the whisker pad is measured from its present place now.")
 
     def _click_parts(self):
         """Beside this window, which goes on."""
@@ -763,7 +753,7 @@ class BehaviourWindow(BaseWindow):
         else:
             self._try(self.engine.set_tracking, **({"region": region} if key == "look" else {"pupil": {"pad": region}}))
         self._show_regions()
-        self._show_method()
+        self._show_size()
 
     def _show_regions(self):
         network = self.cfg["tracking"]["method"] == "network"
@@ -835,7 +825,6 @@ class BehaviourWindow(BaseWindow):
             clear.setEnabled(not recording)
         for w in (self.format, self.what, self.every, self.method, self.looks, self.model_field, *(box for key, box in self.numbers.items() if key not in FREE)):
             w.setEnabled(not recording)
-        self.reference_btn.setEnabled(busy and not recording)
         if e.tracker and (e.tracker["parts"], e.tracker["others"]) != (self._parts, self._others):
             self._make_plots(e.tracker["parts"], e.tracker["others"])
         self._show_edge()

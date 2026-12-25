@@ -140,7 +140,7 @@ def test_the_shift_of_the_whisker_pad_goes_on_from_the_same_reference(follow):
     use(on=False)  # as during a recording, where nothing else can be changed
     use()
     assert place(skin(right=5, down=2)) == pytest.approx(moved, abs=0.1)
-    t.new_reference()  # the button
+    t.new_reference()  # Listen
     assert place(skin(right=5, down=2)) == pytest.approx(zero, abs=0.01)
     assert place(skin()) == pytest.approx((zero[0] - 5, zero[1] - 2), abs=0.1)
     use(pad=[100, 100, 80, 64])  # another place

@@ -230,7 +230,8 @@ bright only while the laser is on.
 **The whisker pad** is a rectangle that you draw. Its columns:
 
 - `whisker_pad_x`, `whisker_pad_y`: where the middle of the rectangle has moved to, compared with a reference image. That is the first image after *Listen*, or after the
-  rectangle was drawn. *Take the pad's present place as reference* takes a new one, for example for the next mouse. It is the same for all recordings until then.
+  rectangle was drawn, and it is the same for all recordings until then. So press *Stop* and *Listen* for the next mouse. A network needs no reference: it finds the place
+  of the pad in each image.
 - `whisker_pad_likelihood`: how much it looks like the reference, 1 if it is the same.
 - `whisker_pad_motion`: how much its grey values changed since the image that was followed before (mean). This needs no reference.
 

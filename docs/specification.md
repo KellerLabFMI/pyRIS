@@ -1314,7 +1314,7 @@ this took. How to use it: `behaviour-camera.md`.
   missed. Weak points: a lid over half of the pupil, and a large reflection inside it. The old tracking of eye_monitor (circular edge, template) was not taken over.
 - **Whisker pad** (`pupil.py`): the shift of its rectangle against a reference image (normalised correlation, parts of a pixel), and the mean change of brightness between
   two images. The reference stays when the tracker is made anew (`tracking.py`), so that a changed setting, or the tracking switched off and on in a recording, does
-  not move the pad in the files. Listening, another rectangle and the button take a new one.
+  not move the pad in the files. Listening and another rectangle take a new one.
 - **Labels without handwork** (`tools/deeplabcut/label_pupil.py`): the same trackers mark the pupil in images for the training, only where they are sure.
 - **Clicked body parts** (`clicked.py`) need no network: the place that looks most like one of the clicked places (normalized correlation of 25 x 25 pixels of an
   image of about 350), near the last place, and in turns in the whole image. They are followed beside the chosen method; what its network knows, the network follows.
