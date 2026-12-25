@@ -123,7 +123,7 @@ def test_the_numbers_begin_again_with_listen_and_the_units_stay(make):  # noqa: 
     e.stop()
     e.listen()
     assert sum(n.spikes for n in e.numbers_of_units("Cells")) < 20
-    until(lambda: e.now.get("detectors") and len(e.numbers_of_units("Cells")) >= 3)
+    until(lambda: e.now.get("detectors") and (p := e.now["detectors"][0]["sorting"]["points"])[p[:, 2] == 1][-1, 3] > 0)  # one of unit 1 after Listen
     s = e.now["detectors"][0]["sorting"]
     assert s["since"] == -1 and np.abs(s["means"][1] - mean).max() < 30
     at = int(s["points"][s["points"][:, 2] == 1][-1, 3])
