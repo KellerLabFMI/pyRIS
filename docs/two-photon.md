@@ -96,7 +96,8 @@ for each PMT. The FPGA card of the present setups cannot read such a scan, and p
 - **Size:** the size above the images and in the data viewer is that of the raw frames as acquired, with the lines of the flyback, for example
   750 x 400 px.
 - **ROIs** drawn on the images (Imaging and Data viewer) show the activity of cells. They are not saved. Click one to select it, move it
-  with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key.
+  with the mouse or the arrow keys (Shift: by 10 pixels), and delete it with the button or the Delete key. In the data viewer, a double
+  click plots its trace alone.
 
 ## Stage and saved locations
 
@@ -385,7 +386,15 @@ The settings:
 - **By itself, when a time series is opened:** once this is ticked, the search starts as soon as a recording is shown, if there is a network.
 
 A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. Not every ROI is a cell: check them against the images before you use
-their traces. Click one to select it: then its corners can be dragged, and Delete removes it.
+their traces.
+
+- **Show ROI image:** as soon as the cells are found, one image of the whole recording takes the place of the frame, in the channel that was searched: mean,
+  maximum and activity together, the image in which cells stand out best. The movement of the animal is corrected in it, and lines that were not searched are
+  black. The button hides it and shows it again; it also goes when you press *Play*, go to another frame or change *Average*.
+- **Hide outlines:** this image, or the recording, without the ROIs on it. Their traces stay.
+- **Click** an ROI to select it: then its corners can be dragged, and Delete removes it.
+- **Double click** an ROI to plot its trace alone. While one is plotted alone, a click on another one shows that one. A second double click on it, or a click
+  beside the ROIs, brings the other traces back (of more than 40 ROIs, the first 20).
 
 All frames are used for these images, up to 15 GB of a file; of a larger one, as many as that, evenly spread. With fewer frames, cells are missed.
 
