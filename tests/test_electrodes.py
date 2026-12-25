@@ -36,7 +36,7 @@ def make(tmp_path, monkeypatch):
                    min_free_disk_gb=0, _path=str(tmp_path / "rig.yaml"), _simulate=True)
         cfg["hardware"]["lines"] = "simulated"
         cfg["simulation"].update(first_s=1.0, high_s=3.0, period_s=50.0)
-        cfg["recorder"].update(pre_s=0.5, post_s=0.25)
+        cfg["recorder"].update(pre_s=0.5, post_s=0.25, late_ms=1e9)  # a slow computer is no fault here, see test_ephys_timing.py
         for k, v in changes.items():
             cfg[k] = {**cfg[k], **v} if isinstance(v, dict) else v
         e = EphysEngine(cfg)
