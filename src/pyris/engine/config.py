@@ -465,6 +465,7 @@ SESSION_KEYS = ("save_folder", "camera_folders", "acquisition", "zseries", "stor
 
 
 SESSION_KEYS += ("save_folders",  # of the sources with a folder of their own, see files.raw_folder
+                 "lick_training",
                  "file_ending")  # what a board for electrodes records
 
 

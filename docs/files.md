@@ -35,6 +35,7 @@ All files of one recording share the name `S1-T<stackID>`.
 | `.h5` | optional: a lossless compressed copy beside the `.wid`, verified against it. The Imaging page says when it is on |
 | `_chXXX_frames.csv` | only when frames were lost. Per frame: camera counter (gaps are lost frames), arrival time, and whether it is a blank one in the place of a lost frame |
 | `_stim.csv` | every laser pulse: time, target, galvo volts, power, and the frame of each camera |
+| `_training.csv` | events of the [training](training.md#files) during a recording of the auxiliary recorder: trials, licks, water, air puffs |
 | `_estim.csv` | pulses of ECT, TMS, DBS, transcranial, tTIS and tDCS stimulation and your own modules: module, line, begin and end, shape, volts (µA through an electrode), frame. See [Stimulation](stimulation.md#what-is-saved) |
 | `_opto.yaml`, `_galvo_calibration.yaml` | the stimulation plan and the calibration used |
 

@@ -1383,6 +1383,27 @@ main program; files as before (`.lvd`). Song detection, playback, error handling
   keeps the shutter open, so it has one auxiliary file, under the number of its first file.
 - Not run on a real board: `rigs/rig4-2p-aux/TODO.md`.
 
+### Training with licks (engine/licks/, gui/auxrec/training_page.py, drivers/valves/)
+
+One general module in place of the many LabVIEW programs for licks, water and air puffs. [Training](training.md) says which settings stand for which program.
+
+- **Rules** (`task.py`): samples go in, events come out. The only clock are the samples of the recorder, so the result does not depend on the size of the blocks, and a test plays an hour
+  in a second. A signal has to stay in its voltages for 5 ms, so a level that is only passed on the way to a higher one starts no trial. What is there already at the start starts nothing.
+  Two licks are at least 50 ms apart.
+- **Way of an event** (`control.py`): reader thread of the recorder → rules → queue → valve thread, and → queue → file thread. The reader never waits for a valve or a disk, and an error in
+  the rules or at the valves ends the training, not the recording. Lines that a disk does not take are kept and written later.
+- **Delay**: a lick is seen at the end of its block (`analog_in.block_ms`, 50 ms), so water comes up to about 0.1 s after it. A lower value is possible.
+- **Valves** (`valves.py`, `drivers/valves/ni.py`): the board times each opening, with a counter or with port0 and its sample clock, so a program that stands still leaves no valve open.
+  If the program is ended by force, `last_resort.py` sets the lines low. *Stop*, an error, the end of listening and closing the program close all of them at once. An opening longer than
+  `valves.*.longest_ms` is refused, not made shorter. By hand a valve is open for 30 s at most.
+- **Lines** (`valves`) belong to the setup, the rules (`lick_training`) to the user. No line is preset in the program or in a setup, and nothing is opened before one is entered. A line belongs to
+  one part of the program: one that the Stimulation page or another output has is refused. port0 has one clock for all its lines, so its openings come one after the other, and a
+  stimulation that is armed on port0 of the same board excludes the training there.
+- **Files**: `training_<date>_<time>.csv` for the whole training, `<recording>_training.csv` for the part in a recording, with times from its start trigger, and the rule in the `.ach` file
+  (`pyris.training`). The first lines of the whole file have all settings.
+- **Left out**: the tones and beeps of the LabVIEW programs, which their computers played, and the switch that counts rewards while the valve stays closed.
+- **Not run on a board**: what to check is in `rigs/rig4-2p-aux/TODO.md`.
+
 ### Pages by device (engine/streams.py, engine/auxrec/host.py, gui/base_window.py)
 
 - **Which page is open** is asked per stream of data (`STREAMS`: imaging, ephys, auxrec, behaviour, vr). A stream is on this computer if the private settings name it
