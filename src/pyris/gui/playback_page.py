@@ -11,6 +11,7 @@ import datetime
 import threading
 import time
 from dataclasses import replace
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -65,7 +66,7 @@ class _Elsewhere:
         return new
 
 
-CELLS = "Auto ROIs (experimental)"
+CELLS, CELLS_TIP = "Auto ROIs (experimental)", "Let a network look for the cells of this time series and make ROIs of them"
 
 
 def _was_found(region) -> bool:
@@ -326,9 +327,9 @@ class PlaybackPage(QtWidgets.QWidget):
         self.hands = RoiHands(self, lambda: self.regions, lambda: self.chosen, self._select, self._change_region, self._delete_region)
         for w in (*self.shape_btns.values(), self.delete_btn, self.delete_all_btn):
             row.addWidget(w)
-        self.cells_window = None
+        self.cells_window, self._cells_later = None, False
         self.cells_btn = QtWidgets.QPushButton(CELLS)
-        self.cells_btn.setToolTip("Let a network look for the cells of this time series and make ROIs of them")
+        self.cells_btn.setToolTip(CELLS_TIP)
         self.cells_btn.clicked.connect(self._show_cells)
         self.cells_btn.hide()
         row.addWidget(self.cells_btn)
@@ -347,6 +348,12 @@ class PlaybackPage(QtWidgets.QWidget):
         self.name.setVisible(bool(base))
         self.status.set(kind, text)
 
+    @cached_property
+    def newest_cells(self):
+        """The network of the page Quests that finds cells. Loaded only when the page is shown."""
+        from ..engine.quests.newest import Newest
+        return Newest("cells", lambda: self.player.busy() or self.player.gentle())
+
     # ------------------------------------------------------------------ recordings
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -356,6 +363,8 @@ class PlaybackPage(QtWidgets.QWidget):
     def look(self):
         """The page was chosen: the list as it is now, and a new recording."""
         self.refresh()
+        if self.engine.cfg.get("cells", {}).get("auto"):
+            self.newest_cells.look()
         if self.engine.state not in ("recording", "calibrating"):
             self._open_newest()
 
@@ -555,7 +564,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _find_cells(self, rec):
         """Of a time series that is shown now, by itself; None: this is none."""
-        cfg = self.engine.cfg.get("cells", {})
+        self._cells_later, cfg = False, self.engine.cfg.get("cells", {})
         if cfg.get("auto") and not self._same_file:
             self.regions = [r for r in self.regions if not _was_found(r)]  # cells of another recording
         if rec is None:
@@ -563,13 +572,17 @@ class PlaybackPage(QtWidgets.QWidget):
                 self.cells_window.close()
             return
         if self.cells_window is None:
-            if not (cfg["auto"] and cfg["network"]):
+            wanted = cfg["auto"] and bool(cfg["network"] or self.newest_cells.file)
+            self._cells_later = wanted and (self.player.busy() or self.player.gentle())  # as in _offer
+            self.cells_btn.setText("Auto ROIs: waits" if self._cells_later else CELLS)
+            if self._cells_later or not wanted:
                 return
             self._make_cells_window()
         self.cells_window.take(rec, look=not any(_was_found(r) for r in self.regions))  # there may be some of when this layer was shown before
 
     def _make_cells_window(self):
-        from .twophoton.cells_window import CellsWindow  # only now: scipy, which it needs, would make the start of the program slower
+        with stackcheck.LOADING:  # only now: with scipy, which it needs, the program would start more slowly
+            from .twophoton.cells_window import CellsWindow
         self.cells_window = CellsWindow(self)
         self.cells_window.found.connect(self._cells_found)
         self.cells_window.said.connect(lambda words: self.cells_btn.setText(f"Auto ROIs: {words}" if words else CELLS))
@@ -1049,6 +1062,10 @@ class PlaybackPage(QtWidgets.QWidget):
         if self._rec is not None and self._layout is not None:
             self._check_stack()
             self._offer(self.stack_btn, self.stack_window, STACK_TIP)
+        if self._rec is not None and self._layout is None:
+            self._offer(self.cells_btn, self.cells_window, CELLS_TIP)
+            if self._cells_later and self.cells_btn.isEnabled():
+                self._find_cells(self._rec)
         if self._rec is None or busy:
             return
         if self._play_from is not None:

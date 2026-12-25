@@ -215,7 +215,9 @@ The data viewer shows the button **3D (experimental)** above the images when the
    even shift* if most dendrites run obliquely the same way: then only the jumps are taken out. By how much each depth was moved is in `about.json`.
 3. **Region:** to look for spines choose a small region: draw an ROI in the data viewer, then choose it here. A whole field at the fine pixels that the
    network needs is too much.
-4. **Dendrites and spines:** choose a network that was trained in DeepD3 (see below) and press *Find dendrites and spines*. Click a spine, or its
+4. **Dendrites and spines** are looked for by themselves as soon as the images are there, if there is a network: the one that you choose, or, while the
+   field is empty, the newest one that was trained with the answers of the page [Quests](quests.md). Untick *By itself, when a z series is shown* if
+   you do not want that; then *Find dendrites and spines* starts it. Click a spine, or its
    row in the table, to see which one it is. Other probabilities can be tried without waiting for the network again.
 5. **Save results** writes a new folder `<recording>_<channel>_3d` beside the other records of the recording: `stack.tif` (never sharpened),
    `stack_sharpened.tif` if the PSF was used, the tables `spines.csv` and
@@ -266,8 +268,8 @@ what has no dendrite within 2 µm or does not stick out of it is left out and co
 ## ROIs of cells, found by themselves (experimental)
 
 When a time series is open in the data viewer, pyRIS looks for its cells, and they become ROIs named C1, C2, ... with traces like all others. This happens
-by itself as soon as the recording is shown, once a network was chosen; the button **Auto ROIs (experimental)** beside the ROI tools says how far it is,
-and opens the window with the settings.
+by itself as soon as the recording is shown, once there is a network: the one that you choose, or the newest one that was trained with the answers of the
+page [Quests](quests.md). The button **Auto ROIs (experimental)** beside the ROI tools says how far it is, and opens the window with the settings.
 
 Several searches follow each other, because no single one finds all cells:
 
@@ -278,7 +280,8 @@ Several searches follow each other, because no single one finds all cells:
 
 The settings:
 
-- **Network:** the `.onnx` file, see below. Without one, only active cells are found, with *Find cells*.
+- **Network:** the `.onnx` file, see below. While the field is empty, the newest one of Quests is used. If there is none either, only active cells are found, with
+  *Find cells*.
 - **Image:** what the network looks at: all three, one after the other, unless its file says something else (`--picture` below).
 - **Diameter of a cell:** in µm, or in pixels along a line if the file does not say how large they are (Iris). *Automatic*: as large as most cells that a
   first look finds.

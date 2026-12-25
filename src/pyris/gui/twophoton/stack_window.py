@@ -2,6 +2,9 @@
 
 The pictures are calculated in a thread and the reconstruction in a process, so nothing slow runs in the thread of the window. Both wait
 while anything is recorded.
+
+First come the images. Then dendrites and spines are looked for by themselves, if that is ticked and there is a network: the one that was chosen, or
+the newest one that was trained with the answers of the page Quests.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from labstyle import SIZE, SliderWithBox, icon
 
 from ...engine.config import resolve_path
 from ...engine.files import record_folder
+from ...engine.quests.newest import Newest
 from ...engine.twophoton import reconstruct, render, sharpen, spines, stackcheck, zlayout
 from ...engine.twophoton.psf import SAME_NM
 from ...engine.twophoton.settings import channel_words
@@ -199,10 +203,13 @@ class StackWindow(QtWidgets.QWidget):
         self.job = reconstruct.Reconstruction(self.waits)
         self.player.beside.append(self)
         self.painter = None
+        self.newest = Newest("spines", self.waits)
         self._rec, self._shown, self._stale = None, 0, False
+        self._next = False  # dendrites and spines come next, by themselves
         self._chosen, self._rows, self._saving, self._note = 0, [], None, ("", "")
         self._ends = False  # the program
-        self._asked = self._answer = self._drawn = None  # path of the network that is being opened, what came out, ROIs in the list
+        self._asked = self._opened = self._answer = None  # path of the network that is being opened, of the last one that could be used, what came out
+        self._drawn = None  # ROIs in the list
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(*[SIZE["padding"]] * 4)
         columns = Borders(SIDE, "columns")
@@ -337,7 +344,6 @@ class StackWindow(QtWidgets.QWidget):
         p = theme.Panel("Dendrites and spines")
         form = theme.body_layout(p, QtWidgets.QFormLayout)
         self.network = theme.PathEdit(self.cfg["network"])
-        self.network.setPlaceholderText("DeepD3 network (.onnx)")
         self.network.textChanged.connect(lambda t: self.cfg.__setitem__("network", t.strip()))
         self.network.editingFinished.connect(self._network_chosen)
         form.addRow("Network", theme.folder_row(self.network, self._choose_network))
@@ -364,6 +370,9 @@ class StackWindow(QtWidgets.QWidget):
         w.setValue(float(self.cfg["max_spine_um3"]))
         w.valueChanged.connect(lambda v: self.cfg.__setitem__("max_spine_um3", v))
         form.addRow("Largest spine", w)
+        self.auto = self._tick_box("By itself, when a z series is shown", "auto", "As soon as its images are there. It waits while something is recorded")
+        self.auto.toggled.connect(self._auto_changed)
+        form.addRow(self.auto)
         self.find_btn = QtWidgets.QPushButton("Find dendrites and spines")
         self.find_btn.clicked.connect(lambda: self._start(True))
         form.addRow(self.find_btn)
@@ -439,6 +448,7 @@ class StackWindow(QtWidgets.QWidget):
             self._fill_psf()
         self._fill_regions()
         if new:
+            self.newest.look()
             self._network_chosen()
             if self.missing():
                 self._note = "idle", self.missing()
@@ -557,14 +567,19 @@ class StackWindow(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ the network
     def _choose_network(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose the network", str(Path(self.network.text()).parent), "DeepD3 for pyRIS (*.onnx)")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose the network", str(Path(self._path()).parent), "DeepD3 for pyRIS (*.onnx)")
         if path:
             self.network.setText(path)
             self._network_chosen()
 
+    def _path(self) -> str:
+        """Of the network that was chosen, or of the newest one. Empty: there is none."""
+        return self.network.text().strip() or str(self.newest.file or "")
+
     def _network_chosen(self):
         """The size of a pixel comes with the file. Loading a large network takes a second or more, so it is done in a thread."""
-        path = self.network.text().strip()
+        self.network.setPlaceholderText("The newest one of Quests" if self.newest.file else "DeepD3 network (.onnx)")
+        path = self._path()
         if path == self._asked or not path or self.waits():
             return
         self._asked = path
@@ -577,11 +592,12 @@ class StackWindow(QtWidgets.QWidget):
         threading.Thread(target=run, name="open network", daemon=True).start()
 
     def _network_opened(self, path, found):
-        if path != self.network.text().strip():
+        if path != self._path():
             return
         if isinstance(found, str):
-            self._note = "error", found
+            self._note = "error" if self.network.text().strip() else "idle", found
         else:
+            self._opened = path
             for w, v in zip(self.network_um, found):
                 w.setValue(v or w.value())  # a file that does not say it changes nothing
 
@@ -594,10 +610,10 @@ class StackWindow(QtWidgets.QWidget):
             self._note = "warning", text
             return
         if find:
-            if text := spines.missing() or ("" if self.network.text().strip() else "Choose a network first."):
+            if text := spines.missing() or ("" if self._path() else "Choose a network first."):
                 self._note = "warning", text
                 return
-            if not Path(self.network.text().strip()).is_file():
+            if not Path(self._path()).is_file():
                 self._note = "error", "The file of the network was not found."
                 return
         m = self.movies[self.channel.currentIndex()]
@@ -606,16 +622,28 @@ class StackWindow(QtWidgets.QWidget):
         same = self.page._rec is self._rec and lay == self.page._layout
         plan = reconstruct.Plan(
             str(m.path), str(m.records or ""), lay, self._rec.layer, int(self.stack.currentData()), self.region.currentData(),
-            self.frames_line.isChecked(), self.depths_line.isChecked(), self.even_shift.isChecked(), psf_um, psf_name, self.sharp_network.isChecked(), self.network.text().strip(), tuple(w.value() for w in self.network_um),
+            self.frames_line.isChecked(), self.depths_line.isChecked(), self.even_shift.isChecked(), psf_um, psf_name, self.sharp_network.isChecked(),
+            self._path(), tuple(w.value() for w in self.network_um),
             spines.Settings(dendrite=self.limits["dendrite"].value(), spine_peak=self.limits["spine_peak"].value(),
                             max_spine_um3=self.limits["max_spine_um3"].value()),
             self.page._checked.get(int(self.stack.currentData())) if same else None)
-        self._note, self._chosen = ("", ""), 0
+        self._note, self._chosen, self._next = ("", ""), 0, not find
         self.job.start(plan, find)
 
     def job_stop(self):
         self.job.stop()
-        self._note = "idle", "Stopped."
+        self._note, self._next = ("idle", "Stopped."), False
+
+    def _auto_changed(self, on):
+        self._next = on and not self.job.has("find")
+
+    def _go_on(self):
+        """Dendrites and spines, once the images are there and the network was opened: its file says which pixels it wants."""
+        path = self._path()
+        if path != self._asked:
+            self._network_chosen()  # a newer one has come meanwhile, or something was recorded when it should have been opened
+        elif path and path == self._opened and self.auto.isChecked() and self.job.has("view") and not self.job.error:
+            self._start(True)
 
     def _stale_now(self, *_):
         self._stale = True
@@ -632,6 +660,8 @@ class StackWindow(QtWidgets.QWidget):
             self.painter.load(self.job.folder, self.job.has("find"))
             self._stale = True
             self._fill_table()
+        if self._next and self.job.state == "idle" and not waits:
+            self._go_on()
         if self._stale and not waits and self.job.has("view"):
             self._stale = False
             colors = {k: QtGui.QColor(c).getRgb()[:3] for k, c in zip(render.SURFACES, theme.SET2) if self.show_parts[k].isChecked()}
