@@ -67,6 +67,7 @@ set at the amplifier. A [MultiClamp 700B](#multiclamp-700b) tells them itself.
   shows it only as well as the inputs are fast; `S1-T350012_patch_estim.csv` has its times, with fractions of a sample.
 - **The start of a protocol** is given by the program. With simulated boards it came 0.4 ms after the start trigger (slowest 0.55 ms), and within 0.15 ms of its time if it
   begins later. The bar *Timing* shows what your computer reaches, and the details of the recording have the sample at which the protocol really began.
+  If it begins more than 10 ms after its time, a message says so.
 - **Limits:** a command beyond the limit (Settings, *Amplifier*) is refused, never cut off.
 - **Not known yet:** a sensitivity that is empty is not guessed. A real board is only used once all are entered.
 
@@ -107,7 +108,8 @@ wired to. In the Commander, membrane potential and membrane current have to be a
 - **Reference:** the mean of all or some electrodes can be taken off, for the display and the detectors. **The file always has what the headstage
   gives.**
 - **Impedances** have a tab beside *Electrodes*. *Measure* sends a small current through one electrode after the other, some seconds for 32 of them, with
-  both boards. Listening stops meanwhile. They are written into the details of the recordings after that.
+  both boards. Listening stops meanwhile. They are written into the details of the recordings after that. *Upper limit* is the highest impedance that you
+  want: the names of the electrodes below it are green, and the others come first. It is kept with your settings and changes nothing else.
 - **Sync pulse:** a line of an NI board goes high and low for random times (0.5 to 1 s each) while the program listens. Recorded by this board
   and by the [auxiliary recorder](auxiliary-and-vr.md#auxiliary-recorder), it tells afterwards which sample of one belongs to which of the other.
 - **Lost samples:** the boards number their samples. If some got lost, their place is filled with the last value and a message says how many, so the
@@ -147,6 +149,8 @@ With an XDAQ and a headstage for stimulation, any electrode can give current whi
 - **Times:** within a train every pulse is exact to one sample of the recording, 33.3 µs at 30 kHz. This is the shortest step that the headstage has. The start of a
   train is given by the program: with a simulated board it came 0.4 ms after the start trigger (slowest 0.5 ms), and within 0.1 ms of its time if it begins later. For this
   the start trigger has to be at an input of the XDAQ, not at an NI board beside it. The bar *Timing* of the page shows what your computer reaches.
+- **Late starts are told:** if something else keeps the computer busy just when a train is due, it begins later. More than 10 ms (`late_ms` under `recorder` in the
+  settings) are told at the end of the recording and in its details, with the longest delay; `_estim.csv` has the true times in any case.
 - **What was given** is read back from the stimulator, not taken from the plan: *Given* counts the pulses, and `S1-T350012_LFP_estim.csv` lists them.
 - **It is watched:** a pulse that is missing, too many or at another time ends all current. A train that the headstage plays in one go (up to 256 pulses)
   begins with the edge of its trigger, so that no second one follows, whatever the program does. If the electrode needs more voltage than the headstage has,
@@ -416,6 +420,7 @@ The raw data come first. Each of these was tried with simulated boards:
 | The computer went off | The files of that recording are completed at the next Listen |
 | The cable of a headstage is out | The recording goes on, with a message after half a second and in the details |
 | A call to the board does not come back | A message says where the program stands. A command that comes too late is not done any more |
+| Something else keeps the computer busy when a protocol or a train is due | It begins later. More than 10 ms are told, with a message and in the details |
 
 ## What comes from Open Ephys
 
