@@ -263,7 +263,7 @@ class StackWindow(QtWidgets.QWidget):
         w.setRange(low, high)
         if decimals:
             w.setDecimals(decimals)
-            w.setSpecialValueText(unknown)
+            theme.word_at_lowest(w, unknown)
         w.setSingleStep(step)
         w.setSuffix(unit)
         w.setToolTip(tip)
@@ -358,14 +358,12 @@ class StackWindow(QtWidgets.QWidget):
         self.limits = {}
         for key, words, tip in (("dendrite", "Dendrites from probability", "Lower: more and thicker dendrites"),
                                 ("spine_peak", "Spines from probability", "Of the brightest point of a spine. Lower: more spines, and more that are none")):
-            w = self.limits[key] = self._spin(0.05, 0.99, 2, 0.05, "", tip)
-            w.setSpecialValueText("")
+            w = self.limits[key] = self._spin(0.05, 0.99, 2, 0.05, "", tip, unknown="")
             w.setValue(float(self.cfg[key]))
             w.valueChanged.connect(lambda v, k=key: self.cfg.__setitem__(k, v))
             form.addRow(words, w)
         w = self.limits["max_spine_um3"] = self._spin(0.5, 500, 1, 5, " µm³", "Of the image of a spine, which is several times longer in z than the spine. Larger "
-                                                      "ones are left out and counted")
-        w.setSpecialValueText("")
+                                                      "ones are left out and counted", unknown="")
         w.setValue(float(self.cfg["max_spine_um3"]))
         w.valueChanged.connect(lambda v: self.cfg.__setitem__("max_spine_um3", v))
         form.addRow("Largest spine", w)

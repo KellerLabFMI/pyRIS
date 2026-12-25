@@ -1059,3 +1059,52 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
         page.close()
         e.shutdown()
     assert {p: p.read_bytes() for p in path.parent.iterdir()} == before
+
+
+def test_several_processes_find_the_same_and_stop_for_a_recording(tmp_path, monkeypatch):
+    path, _ = recording(tmp_path, frames=12, shake=2)
+    movie = open_movie(path)
+    lay = zlayout.layout_of(movie)
+    alone = stacklook.look([movie], lay)
+    made = []
+
+    class Two(stacklook.Together):
+        def __init__(self, *args):
+            monkeypatch.setattr(stacklook, "cores", lambda: 4)
+            super().__init__(*args)
+            made.append(self)
+    assert stacklook.look([movie], lay, by=Two) == alone and alone.within is not None
+
+    # something is recorded in this program: the others see its mark, and do nothing until it has ended
+    from pyris.engine import helpers
+    me, asked = object(), []
+
+    def step(k, of):
+        asked.append(k)
+        if k == 3 and asked.count(3) < 15:
+            helpers.tell(me, True)
+            if asked.count(3) > 4:
+                assert made[-1].under_way[4].done() and made[-1].under_way[4].result() is None or 4 not in made[-1].under_way
+        else:
+            helpers.tell(me, False)
+    try:
+        assert stacklook.look([movie], lay, step=step, by=Two) == alone
+    finally:
+        helpers.tell(me, False)
+
+    def ends(k, of):  # another recording was opened
+        if k == 2:
+            raise stackcheck._Dropped
+    with pytest.raises(stackcheck._Dropped):
+        stacklook.look([movie], lay, step=ends, by=Two)
+    with pytest.raises(RuntimeError):
+        made[-1].pool._pool.submit(len, ())  # it was closed
+
+    class Broken(Two):  # one of them is ended from outside
+        def get(self, k, again):
+            if k == 5:
+                [f.result() for f in self.under_way.values()]
+                for p in list(self.pool._pool._processes.values()):
+                    p.kill()
+            return super().get(k, again)
+    assert stacklook.look([movie], lay, by=Broken) == alone

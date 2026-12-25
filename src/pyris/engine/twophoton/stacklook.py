@@ -3,11 +3,15 @@ found, and how it is said: stackcheck.py, which needs no scipy, for that takes a
 
 from __future__ import annotations
 
+import time as clock
+from concurrent.futures.process import BrokenProcessPool
+from dataclasses import dataclass
 from types import SimpleNamespace
 
 import numpy as np
 from scipy import fft, ndimage
 
+from ..helpers import Pool, cores, recording, stopped
 from .stackcheck import SMALL, SMALL_PX, Found
 from .zlayout import Layout
 from .zstack import PIECES, Aligner, Fineness, follow
@@ -78,8 +82,120 @@ def _clearest(movies, layout: Layout, stack: int):
     return best
 
 
-def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None) -> Found:
-    """movies: the channels of a recording. The one with most to see is taken, for they all move alike. step() is called before every depth, and may wait."""
+@dataclass(frozen=True)
+class _How:
+    """What is the same for all depths."""
+    parts: _Parts
+    um: np.ndarray
+    known: bool  # the size of a pixel is
+    small: float  # µm, or pixels: a movement within a depth that is told
+    most: int  # pixels
+    pieces: int  # of a depth
+    frames: int  # of a depth
+
+
+def _seen(movie, how: _How, d: int, good: list, time: np.ndarray, ends=lambda: False) -> SimpleNamespace | None:
+    """What one depth shows, without the others. good: its frames, time: the number of each in its depth. None: ends() became True."""
+    pieces = how.pieces
+    piece = time * pieces // how.frames
+    chosen = np.concatenate([_middle(np.flatnonzero(piece == p), PIECES * EACH // pieces) for p in range(pieces)])
+    images = []
+    for image in movie.rows([good[i] for i in chosen], 0, movie.height):
+        if ends():
+            return None
+        images.append(image)
+    numbers, piece = np.unique(piece[chosen] if pieces >= 4 else chosen, return_inverse=True)
+    means = [np.mean([images[i] for i in np.flatnonzero(piece == p)], axis=0, dtype=np.float32) for p in range(len(numbers))]
+    ways, within, during = follow(means, how.most, how.um if how.known else None), None, None
+    if ends():
+        return None
+    if ways is None:  # they show too little
+        ways = np.zeros((len(numbers), 2))
+    else:
+        within = np.hypot(*((ways - np.median(ways, axis=0)) * how.um).T)
+        if np.percentile(within, 90) > how.small:
+            during = tuple((float(time[chosen[piece == p]].mean()), *(round(float(v), 3) for v in way)) for p, way in enumerate(ways))
+        images = [np.roll(a, np.round(ways[p]).astype(int), (0, 1)) for a, p in zip(images, piece)]
+    halves = [np.mean(images[i::2] or images, axis=0, dtype=np.float32) for i in (0, 1)]  # with a noise of their own
+    mean = (halves[0] + halves[1]) / 2
+    # its square root: the noise is the same everywhere, and bright dendrites do not outweigh the dim ones
+    zero = np.percentile(mean, 1)
+    waves = how.parts.waves([np.sqrt(np.clip(a - zero, 0, None)) for a in halves])
+    noise = float(np.mean((halves[0] - halves[1]) ** 2))  # of the difference of two halves, for each pixel
+    structure = ndimage.gaussian_filter(halves[0] - halves[0].mean(), 1.0)
+    return SimpleNamespace(number=d, halves=halves, waves=waves, many=len(images), pieces=dict(zip(numbers, zip(means, ways))), within=within, during=during,
+                           noise=noise, structure=_product(structure, halves[1] - halves[1].mean(), noise / 2))
+
+
+class Alone:
+    """Looks at one depth after the other. depths: what _seen() needs of each."""
+
+    def __init__(self, movie, how: _How, depths: list):
+        self.movie, self.how, self.depths = movie, how, depths
+
+    def get(self, k: int, again) -> SimpleNamespace:
+        return _seen(self.movie, self.how, *self.depths[k])
+
+    def close(self) -> None:
+        pass
+
+
+class Together(Alone):
+    """Looks at several depths at once, in processes with a low priority: on half of the processor, and no more than MOST, for each holds the frames of a depth.
+    They give up by themselves as soon as something is recorded."""
+
+    MOST = 4
+
+    def __init__(self, movie, how: _How, depths: list):
+        super().__init__(movie, how, depths)
+        self.pool = Pool(_keep, ((movie.path, getattr(movie, "layer", 0), movie.records), how), max(1, min(self.MOST, cores() // 2)))
+        self.job, self.under_way = self.pool.job(), {}
+
+    def get(self, k: int, again) -> SimpleNamespace:
+        """again() is called while this one is not there yet. It may wait, or raise."""
+        while True:
+            try:
+                for n in range(k, min(len(self.depths), k + self.pool.size + 1)):
+                    if n not in self.under_way:
+                        self.under_way[n] = self.job.submit(_seen_there, *self.depths[n])
+                got = self.under_way[k].result(timeout=0.1)
+            except TimeoutError:
+                if self.under_way[k].done():  # it was a file server that did not answer
+                    raise
+                again()
+                continue
+            except BrokenProcessPool:  # one was ended, or found no memory
+                return super().get(k, again)
+            del self.under_way[k]
+            if got is not None:
+                return got
+            clock.sleep(0.1)
+            again()
+
+    def close(self) -> None:
+        self.job.cancel()
+        self.pool.close()
+
+
+# ------------------------------------------------------------------ in one of these processes
+_movie = _how = None
+
+
+def _keep(movie: tuple, how: _How) -> None:
+    global _movie, _how
+    from ..playback import open_movie
+    _movie, _how = open_movie(*movie), how
+
+
+def _seen_there(*depth) -> SimpleNamespace | None:
+    def ends():
+        return stopped() or recording()
+    return None if ends() else _seen(_movie, _how, *depth, ends)
+
+
+def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None, by=Alone) -> Found:
+    """movies: the channels of a recording. The one with most to see is taken, for they all move alike. step() is called before every depth, and may wait.
+    by: who looks at the depths, Alone or Together."""
     movie = movies[0] if len(movies) == 1 else _clearest(movies, layout, stack)
     there, depths = layout.numbers(movie.n, stack), len(layout.z_um)
     if len(there) < 2:
@@ -94,51 +210,42 @@ def look(movies, layout: Layout, stack: int = 0, step=lambda done, of: None) -> 
     shown = _Shown(depths, pieces)
     at, against, unclear = {}, [], []  # {depth: (the one before it that it was compared with, by how much it moved)}; what the parts moved more than the whole
     last, seen, within, during, lost, so_far = [], {}, {}, {}, 0, np.zeros(2)
-    for k, (d, frames) in enumerate(there):
-        step(k, len(there))
+    lit = []
+    for d, frames in there:
         good = [i for i in frames if not movie.blank[i]]
         lost += len(frames) - len(good)
-        if not good:
-            continue
-        time = (np.array(good) + layout.first) % layout.frames
-        piece = time * pieces // layout.frames
-        chosen = np.concatenate([_middle(np.flatnonzero(piece == p), PIECES * EACH // pieces) for p in range(pieces)])
-        images = list(movie.rows([good[i] for i in chosen], 0, movie.height))
-        numbers, piece = np.unique(piece[chosen] if pieces >= 4 else chosen, return_inverse=True)
-        means = [np.mean([images[i] for i in np.flatnonzero(piece == p)], axis=0, dtype=np.float32) for p in range(len(numbers))]
-        ways = follow(means, most, um if known else None)
-        if ways is None:  # they show too little
-            ways = np.zeros((len(numbers), 2))
-        else:
-            within[d] = np.hypot(*((ways - np.median(ways, axis=0)) * um).T)
-            if np.percentile(within[d], 90) > small[1]:
-                during[d] = tuple((float(time[chosen[piece == p]].mean()), *(round(float(v), 3) for v in way)) for p, way in enumerate(ways))
-            images = [np.roll(a, np.round(ways[p]).astype(int), (0, 1)) for a, p in zip(images, piece)]
-        halves = [np.mean(images[i::2] or images, axis=0, dtype=np.float32) for i in (0, 1)]  # with a noise of their own
-        mean = (halves[0] + halves[1]) / 2
-        # its square root: the noise is the same everywhere, and bright dendrites do not outweigh the dim ones
-        zero = np.percentile(mean, 1)
-        this = SimpleNamespace(number=d, halves=halves, waves=parts.waves([np.sqrt(np.clip(a - zero, 0, None)) for a in halves]))
-        noise = float(np.mean((halves[0] - halves[1]) ** 2))  # of the difference of two halves, for each pixel
-        structure = ndimage.gaussian_filter(halves[0] - halves[0].mean(), 1.0)
-        seen[d] = about = SimpleNamespace(noise=noise, structure=_product(structure, halves[1] - halves[1].mean(), noise / 2), change=None)
-        for other in last[::-1]:  # the nearest before it with which it can be compared
-            got = parts.step(this.waves, other.waves)
-            if got is not None:
-                at[d], so_far = (other.number, got[0]), other.so_far + got[0]
-                break
-        this.so_far = so_far
-        shown.add(d, dict(zip(numbers, zip(means, ways + so_far))))
-        if last and last[-1].number == d - 1:
-            before = last[-1]
-            if at.get(d, (None,))[0] == d - 1:
-                against.append(got[1] - got[0])
-            else:
-                unclear.append(d)
-            if len(images) > 1:  # what is new in this depth, without the noise of the means
-                new = ndimage.gaussian_filter(halves[0] - before.halves[0], 1.0)
-                about.change = _product(new - new.mean(), halves[1] - before.halves[1], (noise + seen[d - 1].noise) / 2)
-        last = [*last[-2:], this]
+        if good:
+            lit.append((d, good, (np.array(good) + layout.first) % layout.frames))
+    looks = by(movie, _How(parts, um, known, small[1], most, pieces, layout.frames), lit)
+    try:
+        for k, (d, *_) in enumerate(lit):
+            step(k, len(lit))
+            this = looks.get(k, lambda: step(k, len(lit)))
+            if this.within is not None:
+                within[d] = this.within
+            if this.during is not None:
+                during[d] = this.during
+            seen[d] = about = SimpleNamespace(noise=this.noise, structure=this.structure, change=None)
+            for other in last[::-1]:  # the nearest before it with which it can be compared
+                got = parts.step(this.waves, other.waves)
+                if got is not None:
+                    at[d], so_far = (other.number, got[0]), other.so_far + got[0]
+                    break
+            this.so_far = so_far
+            shown.add(d, {p: (mean, way + so_far) for p, (mean, way) in this.pieces.items()})
+            this.pieces = None  # large
+            if last and last[-1].number == d - 1:
+                before = last[-1]
+                if at.get(d, (None,))[0] == d - 1:
+                    against.append(got[1] - got[0])
+                else:
+                    unclear.append(d)
+                if this.many > 1:  # what is new in this depth, without the noise of the means
+                    new = ndimage.gaussian_filter(this.halves[0] - before.halves[0], 1.0)
+                    about.change = _product(new - new.mean(), this.halves[1] - before.halves[1], (this.noise + before.noise) / 2)
+            last = [*last[-2:], this]
+    finally:
+        looks.close()
     dark = _dark(seen, depths)
     at = {d: (other, by) for d, (other, by) in at.items() if d not in dark and other not in dark}
     beside = [by for d, (other, by) in at.items() if other == d - 1]

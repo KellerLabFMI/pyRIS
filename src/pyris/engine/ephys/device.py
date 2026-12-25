@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from ..device import Driver
@@ -13,6 +15,13 @@ from .settings import input_of
 
 CATCH_UP_S = 0.02  # at most so much is read at once by a program that is late
 SIMULATED_SCALE = {"mV": 100.0, "pA": 1000.0}  # units per V at the inputs
+GROUND = "ground"  # in a shunt, in place of another electrode: the ground of the headstage, or the reference
+OPEN_F = 30e-12  # farad: with nothing at an input only wires are left, a smaller capacitor. The chip itself has 12 pF (data sheet of the RHD2000)
+
+
+def is_open(ohm: float, hz: float) -> bool:
+    """Is this impedance as high as that of an input without an electrode?"""
+    return 2 * math.pi * hz * OPEN_F * ohm > 1
 
 
 class EphysBoard(Driver):
@@ -160,8 +169,9 @@ class ElectrodeBoard(EphysBoard):
         """What the board has set and found: {"headstages": [words], "low_hz", "high_hz", "dsp_hz"}, for the window and the settings file."""
         raise NotImplementedError
 
-    def impedances(self, hz: float) -> dict:
-        """{input: (ohm, degrees)}. Only while not sampling."""
+    def impedances(self, hz: float) -> tuple[dict, list]:
+        """{input: (ohm, degrees)}, and the shunts: [(input, the other input or GROUND, how much of the voltage of one is also at the other, 0 to 1)].
+        Only while not sampling."""
         raise RuntimeError("This board cannot measure impedances.")
 
     def load(self, programs: list) -> None:

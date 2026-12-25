@@ -315,7 +315,7 @@ class BehaviourWindow(BaseWindow):
         self.exposure = QtWidgets.QDoubleSpinBox()
         self.exposure.setRange(0, 10000)
         self.exposure.setSuffix(" ms")
-        self.exposure.setSpecialValueText("As in the camera")
+        theme.word_at_lowest(self.exposure, "As in the camera")
         self.exposure.setKeyboardTracking(False)
         self.exposure.setValue(float(self.cfg["exposure_ms"]))
         self.exposure.valueChanged.connect(self._exposure_changed)
@@ -390,10 +390,10 @@ class BehaviourWindow(BaseWindow):
                                                       "More: faster, and the body parts look smaller to the network. It has to be as in the training.")
         rate = self._number("max_rate_hz", 0, 1000, 0, " per s", "Images that are followed at most. What is reached is said above.\n"
                             "If a large network can hardly follow the camera, a lower rate makes its points known sooner.")
-        rate.setSpecialValueText("No limit")
+        theme.word_at_lowest(rate, "No limit")
         cores = self._number("cores", 0, 128, 0, "", "Cores of the processor that the network may use at a time. All spare: all but two, as many as it needs for each image\n"
                                                      "of the camera. Other programs always go first, and during a recording the tracking gives way as soon as an image waits.")
-        cores.setSpecialValueText("All spare")
+        theme.word_at_lowest(cores, "All spare")
         sure = self._number("min_likelihood", 0, 1, 2, "", "Points that are less likely are not drawn, and not used for the pupil.\n"
                                                            "They are saved all the same, with their likelihood.")
         sure.setSingleStep(0.05)

@@ -38,7 +38,7 @@ def number_box(f):
     box.setRange(int(f.lo) if f.decimals == 0 else f.lo, int(f.hi) if f.decimals == 0 else f.hi)
     box.setSuffix(f.suffix)
     box.setToolTip(f.tip)
-    box.setSpecialValueText(f.empty)
+    theme.word_at_lowest(box, f.empty)
     box.setKeyboardTracking(False)
     return box
 
