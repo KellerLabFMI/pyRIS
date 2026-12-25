@@ -285,7 +285,7 @@ class EphysTraces(QtCore.QObject):
         elif self._waited and (reading or self.look and not self.look.done):
             self.status.set("idle", "The signals are read when the recording that runs has ended.")
         elif self.look and not self.look.done and not self.names:
-            self.status.set("active", "Looking for signals with this stack ID")
+            self.status.set("busy", "Looking for signals with this stack ID")
         elif not self.names:
             base = self.page._rec.base if self.page._rec else "this recording"
             where = " or ".join(dict.fromkeys(map(str, self.searched)))
@@ -293,7 +293,7 @@ class EphysTraces(QtCore.QObject):
         elif not used:
             self.status.set("idle", "No signal is chosen.")
         elif reading:
-            self.status.set("active", f"Reading the signals: {100 * min(reading):.0f} %")
+            self.status.set("busy", f"Reading the signals: {100 * min(reading):.0f} %")
         else:
             said: dict = {}
             for k in used:

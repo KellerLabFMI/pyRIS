@@ -183,7 +183,7 @@ class Deconvolve:
     # ------------------------------------------------------------------ what is said
     def _say(self, kind: str = "", text: str = "") -> None:
         if text != self.status.text():
-            self.status.set(kind, text)
+            self.status.set(kind, text, busy=kind == "active")
             self.status.setVisible(bool(text))
 
     def _tell(self, waits: bool) -> None:

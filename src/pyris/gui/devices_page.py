@@ -28,7 +28,7 @@ class _Card(QtWidgets.QWidget):
         self.title = QtWidgets.QLabel(title)
         self.address = theme.label(address, "numbers")
         self.detail = theme.label("", "secondary", wrap=True)
-        self.status = StatusDot("idle", "Not connected")
+        self.status = theme.StateDot("idle", "Not connected")
         g.addWidget(self.title, 0, 0)
         g.addWidget(self.address, 1, 0)
         g.addWidget(self.detail, 2, 0, 1, 2)
@@ -286,7 +286,7 @@ class DevicesPage(QtWidgets.QWidget):
                       .get("live" if shown else e.job["kind"], "Busy") if busy else "Connected",
                       info.get("model", "") + self._timing(i))
             elif e.state == "starting":
-                c.set("idle", "Starting")
+                c.set("busy", "Starting")
             else:
                 c.set("error", "Not found", e.cam_error.get(i, ""))
         if e.board_ok:
@@ -299,7 +299,7 @@ class DevicesPage(QtWidgets.QWidget):
         else:
             for k in ("board", "galvo"):
                 if k in self.cards:
-                    self.cards[k].set("idle" if e.state == "starting" else "error",
+                    self.cards[k].set("busy" if e.state == "starting" else "error",
                                       "Starting" if e.state == "starting" else "Not found",
                                       e.board_error if k == "board" else "")
         ls = e.laser.status()
