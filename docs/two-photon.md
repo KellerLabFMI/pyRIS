@@ -290,10 +290,17 @@ The settings:
 - **Found by:** which finds count. What the network sees in the mean image needs no other search, nor does what it sees in that of the activity, if it is as
   large as a cell. All else that only one search shows is mostly something else (a bouton, a piece of a dendrite, noise), so a second one has to find it
   too. *Two searches*: fewer, but more of them are right. *Any search*: all that was found.
+- **ROIs follow the movement of the animal:** see below. Switched off, they stay at one place, like drawn ones.
 - **By itself, when a time series is opened** can be switched off; then *Find cells* starts it.
 
-A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. The movement of the animal is corrected in the images for the
-search, not in the recording or the traces: the ROIs stay at one place. Not every ROI is a cell: check them against the images before you use their traces.
+A search replaces the ROIs of the one before (C...); those that were drawn (R...) stay. Not every ROI is a cell: check them against the images before you use
+their traces.
+
+The movement of the animal is corrected for the search and for the traces of the cells that were found, never in the images on screen: the data viewer shows
+the recording as it is. How far each frame lies beside the mean image is found out from the frames themselves (about 70 ms of them at a time, in whole
+pixels, for all channels alike), and the pixels of a cell are taken from where it was in that frame. On the images, the outlines of these ROIs go with the
+animal, so you can see whether they stay on their cells. Drawn ROIs stay where they were drawn. The cells are shown as soon as they are found, and their
+traces a little later, when the movement is known. With *Downsample to* 100 % that takes longest, because every frame is read for it.
 The first lines of a file of Iris, in which the y galvo is on its way back, are not searched.
 
 Recording comes first: the search runs at low priority in a process of its own, which is ended as soon as anything is recorded and starts again afterwards.

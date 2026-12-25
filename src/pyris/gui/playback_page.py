@@ -466,7 +466,7 @@ class PlaybackPage(QtWidgets.QWidget):
             self.regions = self._other_layers.pop(rec.layer, [])
         elif not same:
             self._other_layers = {}
-            self.regions = [replace(r, layer=rec.layer) for r in self.regions]
+            self.regions = [replace(r, layer=rec.layer, moved=None) for r in self.regions]
         self._shown = ((str(rec.folder), rec.base), rec.layer)
         self.layer.blockSignals(True)
         self.layer.clear()
@@ -585,6 +585,7 @@ class PlaybackPage(QtWidgets.QWidget):
             from .twophoton.cells_window import CellsWindow
         self.cells_window = CellsWindow(self)
         self.cells_window.found.connect(self._cells_found)
+        self.cells_window.followed.connect(self._cells_follow)
         self.cells_window.said.connect(lambda words: self.cells_btn.setText(f"Auto ROIs: {words}" if words else CELLS))
 
     def _show_cells(self):
@@ -596,6 +597,15 @@ class PlaybackPage(QtWidgets.QWidget):
         """In place of those that were found before; drawn ones stay."""
         self.regions = [r for r in self.regions if not _was_found(r)] + regions
         self._regions_changed()
+
+    def _cells_follow(self, moved):
+        """The ROIs that were found follow this movement of the animal (Region.moved), or stay at one place: None. Their traces can be read now."""
+        self.regions = [replace(r, moved=moved) if _was_found(r) else r for r in self.regions]
+        self._regions_changed(select=self.chosen)
+
+    def _waits(self, region) -> bool:
+        """With its trace, until it is known how the animal has moved."""
+        return self.cells_window is not None and self.cells_window.follows_later and _was_found(region)
 
     def _check_stack(self):
         """Every z series is looked at as soon as it is shown. What the check finds is taken out of its images and traces."""
@@ -817,6 +827,8 @@ class PlaybackPage(QtWidgets.QWidget):
         self.slider.setPageStep(10 * self._step)
         self.frame_box.setSingleStep(self._step)
         self.player.set_step(self._step)
+        if self.cells_window is not None:
+            self.cells_window.other_frames()
         self._drawn_state = None
         if self._rec is not None:
             self._go(self._snap(self._index), by_hand=True)
@@ -945,7 +957,7 @@ class PlaybackPage(QtWidgets.QWidget):
 
     def _regions_changed(self, select=None):
         self._select(select)
-        self.player.set_regions([Region(**vars(r)) for r in self.regions])
+        self.player.set_regions([Region(**vars(r)) for r in self.regions if not self._waits(r)])
         self._drawn_state = None
         self._draw_traces()
 
@@ -987,6 +999,8 @@ class PlaybackPage(QtWidgets.QWidget):
             self.trace_status.set("idle", "Draw an ROI on the image to plot its activity.")
         elif any(t.error for t in known):
             self.trace_status.set("error", next(t.error for t in known if t.error))
+        elif any(self._waits(self.regions[i]) for i in some):
+            self.trace_status.set("active", "The traces of the cells that were found are read as soon as it is known how the animal has moved.")
         elif len(known) == len(traces) and not any(t.missing(self._step) for t in known):
             blank = sum(int(m.blank.sum()) for m in rec.movies)
             which = "every frame" if self._step == 1 else f"1 of every {self._step} frames"
@@ -1085,6 +1099,7 @@ class PlaybackPage(QtWidgets.QWidget):
                 skip = len(frame) - m.height  # lines of the flyback, if they are shown
                 y, x = (0, 0) if self._moved is None else self._moved[index]
                 self.panels[k].show_frame(frame, [x, y - skip, m.width, len(frame)], 1, skip=skip)
+                self.panels[k].follow(index)
                 self._frame_text[k] = f"frame {index + 1}" + self._depth_text(index) + ("  blank" if m.blank[index] else "")
         part = self.player.median_progress()
         waiting = "" if part is None else f"  ΔF/F: median image {100 * part:.0f}%"

@@ -4,12 +4,17 @@ By itself: as soon as a time series is shown, if there is a network: the one tha
 page Quests. The window does not have to be open for that.
 
 Everything is calculated in a process of its own, which is ended as soon as anything is recorded and starts again afterwards.
+
+The ROIs are shown as soon as the cells are found. Where the animal has moved them to in each frame is known a little later, and their traces are read then.
+The images stay as they were recorded.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 from PySide6 import QtCore, QtWidgets
 
 from labstyle import SIZE, icon
@@ -24,6 +29,7 @@ NAME = "C"  # C1, C2, ...: ROIs that were found; drawn ones are R1, R2, ... The 
 
 class CellsWindow(QtWidgets.QWidget):
     found = QtCore.Signal(list)  # the ROIs
+    followed = QtCore.Signal(object)  # how the animal has moved, see Region.moved; or None: they stay at one place
     said = QtCore.Signal(str)  # how far it is, or an empty text
 
     def __init__(self, page):
@@ -34,6 +40,7 @@ class CellsWindow(QtWidgets.QWidget):
         self.job = celljob.CellJob(lambda: self.player.busy() or self.player.gentle())
         self.player.beside.append(self.job)
         self._rec, self._note, self._told = None, ("", ""), None
+        self.follows_later = False  # the ROIs are there, but not yet how the animal has moved them
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(*[SIZE["padding"]] * 4)
         lay.setSpacing(SIZE["gap"])
@@ -83,6 +90,11 @@ class CellsWindow(QtWidgets.QWidget):
                                  "nor is what is small and only in the image of the activity")
         self.found_by.currentIndexChanged.connect(lambda _i: self.cfg.__setitem__("found_by", self.found_by.currentData()))
         form.addRow("Found by", self.found_by)
+        self.follow = QtWidgets.QCheckBox("ROIs follow the movement of the animal")
+        self.follow.setToolTip("Their traces are read where the cells are in each frame. Off: at one place, like those of drawn ROIs. The images are shown as recorded")
+        self.follow.setChecked(bool(self.cfg["follow"]))
+        self.follow.toggled.connect(self._follow_changed)
+        form.addRow("", self.follow)
         self.auto = QtWidgets.QCheckBox("By itself, when a time series is opened")
         self.auto.setToolTip("Then the ROIs that were found in another recording do not stay either. It waits while something is recorded")
         self.auto.setChecked(bool(self.cfg["auto"]))
@@ -117,7 +129,7 @@ class CellsWindow(QtWidgets.QWidget):
     def leave(self):
         """Another recording is being opened."""
         self.job.stop()
-        self._rec, self._note, self.job.result, self._told = None, ("", ""), None, None
+        self._rec, self._note, self.job.result, self._told, self.follows_later = None, ("", ""), None, None, False
         self._say()
 
     def take(self, rec, look=False):
@@ -159,21 +171,49 @@ class CellsWindow(QtWidgets.QWidget):
             self._note = "error", "The file of the network was not found."
         else:
             self._note, self._told = ("", ""), None
-            self.job.start(celljob.plan_for(self._rec.movies[self.channel.currentIndex()], path, self.cfg, self._rec.layer))
-            self.timer.start(50)
+            self._go_on(celljob.plan_for(self._rec.movies[self.channel.currentIndex()], path, self.cfg, self._rec.layer))
         self._tick()
+
+    def _go_on(self, plan):
+        """With what is missing for it, and for traces that follow the movement in the frames that are used."""
+        self.job.start(replace(plan, follow=self.follow.isChecked(), every=self.player.step))
+        self.follows_later = self.follow.isChecked()
+        self.timer.start(50)
+
+    def _follow_changed(self, on):
+        """Holds for the ROIs that are there, too."""
+        self.cfg["follow"] = on
+        if self.job.state != "idle" or self.job.result is not None:
+            self._go_on(self.job.plan)
+            if not on:
+                self.followed.emit(None)
+            self._tick()
+
+    def other_frames(self):
+        """The traces use other frames now. Where the cells are in those has to be known first; while it works, _tick() sees to that."""
+        job = self.job
+        if self.follow.isChecked() and job.state == "idle" and job.result is not None and not replace(job.plan, every=self.player.step).same("follow", job.plan):
+            self._go_on(job.plan)
+            self.followed.emit(None)
 
     def _stop(self):
         self.job.stop()
         self._note = "idle", "Stopped."
-        self._say()
+        self._tick()
 
     def _tick(self):
         job = self.job
         job.poll()
-        if job.state == "idle" and job.result is not None and job.result is not self._told:
+        if job.result is not None and job.result is not self._told:
             self._told = job.result
             self.found.emit([Region.polygon(f"{NAME}{k}", corners, self._rec.layer) for k, corners in enumerate(job.result["outlines"], 1)])
+        if job.state == "idle" and self.follows_later:  # known, given up, or failed
+            self.follows_later = False
+            moved = job.movement()
+            if moved is not None:  # another channel can have a frame more
+                moved = np.pad(moved, ((0, max(0, self._rec.n - len(moved))), (0, 0)), mode="edge")
+            self.followed.emit(moved)
+            self.other_frames()  # if that has changed since it began
         self._say()
         if job.state == "idle" and not self.isVisible():
             self.timer.stop()
@@ -209,7 +249,8 @@ class CellsWindow(QtWidgets.QWidget):
         if about.get("unclear", 0) > 0.5:
             out.append("The images show too little to correct the movement of the animal.")
         elif about.get("moved", 0) >= 1:
-            out.append(f"The movement of the animal, mostly up to {about['moved']:.0f} pixels, was corrected in the images for the search. The ROIs stay at one place.")
+            follow = "The ROIs follow it" if self.follow.isChecked() else "The ROIs stay at one place"
+            out.append(f"The movement of the animal, mostly up to {about['moved']:.0f} pixels, was corrected for the search. {follow}; the images are shown as recorded.")
         if about and not about["activity"]:
             out.append("The recording is too short for an image of the activity.")
         if self.job.result["outlines"] and not self.diameter.value():

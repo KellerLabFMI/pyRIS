@@ -273,6 +273,7 @@ TWOPHOTON: dict = {
         "diameter_um": 12.0,  # of a cell
         "diameter_px": 0.0,  # the same for files that do not say the size of a pixel (Iris). 0: as large as most cells are that a first look finds
         "likely": 0.5, "misfit": 0.4, "picture": "", "over_time": True, "found_by": "first",  # see cells.Settings
+        "follow": True,  # their traces are read where the animal has moved the cells to in each frame
     },
     "storage": {
         "limit_file": True,  # off: a recording is one file, however long it is
