@@ -2,7 +2,8 @@
 
 The page asks and is answered at once; everything that touches a disk, a server or a network runs in a thread (`_work`) or in a process of its own
 (making.py). While `rests()` is true, because this computer records or a loop with the animal is closed, none of it runs: the thread waits, the
-process is ended, not only held, so that its memory is free, too. Answers that were given before are kept until then and saved afterwards. No answer is
+process is ended, not only held, so that its memory is free, too. A second thread does that (`_guard`), because the first one may just then wait for a
+server that does not answer. Answers that were given before are kept until then and saved afterwards. No answer is
 lost if the shared folder cannot be used: it is tried again, and what is left when the program closes waits on this computer (`sources.KEPT`).
 """
 
@@ -67,6 +68,8 @@ class Desk:
         self._over = False
         self._thread: threading.Thread | None = None
         self._process = self._news = None
+        self._begins = threading.Event()  # set if a recording in this program may have begun
+        self._stopped = False  # the process was ended because of a recording
         self._scratch: list[str] = []  # folders of these processes; the last one may be in use
         self._looked = 0.0
         self.looked = False  # the folder was looked through at least once for this game
@@ -95,6 +98,7 @@ class Desk:
         self._wake()
 
     def _wake(self) -> None:
+        self._begins.set()
         self._tasks.put(None)
 
     def next(self) -> Question | None:
@@ -316,7 +320,7 @@ class Desk:
         for (setup, _), n in count.items():
             of_setup[setup] += n
         found = [s for s in self._recordings() if s not in self._no_more]
-        if not found:
+        if not found or self.rests():  # to look them up may have taken long
             return
         s = min(reversed(found), key=lambda s: (count[s.setup, files.recording_of(files.name_for(s.base, 0))], of_setup[s.setup]))
         proposing = networks.with_those_of_pyris(self.network[0] if self.network else networks.here(self.networks_here, self.game), self.game)
@@ -325,9 +329,21 @@ class Desk:
         self._source = s
         self._scratch.append(tempfile.mkdtemp(prefix="pyris_quests_"))
         process = context.Process(target=making.run, args=(s, str(self.folder), proposing, self._news, self._scratch[-1]), name="new questions", daemon=True)
+        self._stopped = False
         process.start()
         self._process = process
+        threading.Thread(target=self._guard, args=(process,), name="quests give way", daemon=True).start()
         self.making = f"Making questions from {s.base}"
+
+    def _guard(self, process) -> None:
+        """Ends it when a recording begins, whatever the other thread waits for."""
+        while process.is_alive():
+            if self.rests():
+                self._stopped = True
+                process.kill()
+                return
+            self._begins.wait(LOOKS_S)
+            self._begins.clear()
 
     def _hear(self) -> None:
         gone = not self._process.is_alive()  # asked first: then nothing more can come
@@ -348,7 +364,9 @@ class Desk:
                     self.say(f"No questions from {self._source.base}: {what}", "WARN")
                 self._end_making()
                 return
-        if gone:
+        if gone and self._stopped:  # by a recording that is over already: it is made again
+            self._end_making()
+        elif gone:
             self._no_more.add(self._source)
             self.say(f"No questions from {self._source.base}: the calculation ended unexpectedly", "WARN")
             self._end_making()

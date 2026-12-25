@@ -275,6 +275,29 @@ def test_a_recording_in_this_program_ends_the_process_at_once(desk, recorded, mo
     assert d._wake not in helpers._begins
 
 
+def test_a_recording_ends_the_process_also_while_a_server_does_not_answer(desk, recorded, monkeypatch):
+    given(desk.folder, images=2)
+    d = desk()
+    d.use("cells", "Anna", str(recorded))
+    process = until(lambda: d._process)
+    look, hangs, answers = files.look, threading.Event(), threading.Event()
+
+    def looks(*a):
+        hangs.set()
+        answers.wait(30)
+        return look(*a)
+    monkeypatch.setattr(files, "look", looks)
+    d._looked = 0.0
+    until(hangs.is_set)
+    assert process.is_alive()
+    desk.records[0] = True
+    until(lambda: not process.is_alive(), 5)
+    desk.records[0] = False  # over before the server answers
+    answers.set()
+    again = until(lambda: d._process if d._process is not process else None)  # these images are made anew, and it is no error
+    assert again.is_alive() and not d._no_more and len(desk.records) == 1
+
+
 def test_at_the_end_answers_are_saved_even_during_a_recording(desk):
     given(desk.folder)
     d = desk()
