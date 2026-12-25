@@ -202,6 +202,23 @@ def look(folder, game: str) -> dict[tuple[str, str], Entry]:
     return out
 
 
+def hand_in(kept, folder, rests=lambda: False) -> None:
+    """Answers that were kept in a folder of this computer, because the shared one could not be used, go there now. rests(): not at this moment."""
+    for game in GAMES:
+        for e in look(kept, game).values():
+            if rests():
+                return
+            try:
+                q, answers = read(e.file), {file: read_answer(file) for file in map(e.answer_of, e.by)}
+            except ValueError:  # damaged: it stays where it is
+                continue
+            q.setup = e.setup
+            for file, answer in answers.items():
+                write_answer(folder, q, answer)
+                file.unlink()
+            e.file.unlink()
+
+
 def answered(folder, game: str):
     """For a training: (question, [answers, the newest first]) of all that were answered. A program's answer comes only if there is none of a person. A
     file that cannot be read is left out."""

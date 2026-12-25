@@ -89,10 +89,14 @@ class Options(QtWidgets.QFrame):
         self.who.setToolTip("Stands in the names of your answers, so that they can be compared with those of others")
         self.who.editingFinished.connect(self.changed)
         lay.addWidget(theme.form_field("Who plays", self.who))
-        self.where = QtWidgets.QComboBox()
-        self.where.addItems(["All setups of the lab, in turn", "A folder of my own"])
-        self.where.currentIndexChanged.connect(self._where_changed)
-        lay.addWidget(theme.form_field("Images from", self.where))
+        self.of_all, self.of_mine = QtWidgets.QRadioButton("All setups of the lab, in turn"), QtWidgets.QRadioButton("A folder of my own")
+        self.of_all.setChecked(True)
+        self.of_mine.toggled.connect(self._where_changed)
+        both = QtWidgets.QVBoxLayout()
+        both.setSpacing(SIZE["gap"])
+        for b in (self.of_all, self.of_mine):
+            both.addWidget(b)
+        lay.addWidget(theme.form_field("Images from", both))
         self.folder = theme.PathEdit()
         self.folder.setPlaceholderText("A folder with recordings")
         self.folder.editingFinished.connect(self.changed)
@@ -109,10 +113,10 @@ class Options(QtWidgets.QFrame):
 
     @property
     def own_folder(self) -> str:
-        return self.folder.text().strip().strip('"') if self.where.currentIndex() == 1 else ""
+        return self.folder.text().strip().strip('"') if self.of_mine.isChecked() else ""
 
-    def _where_changed(self, k: int) -> None:
-        self.folder_field.setVisible(k == 1)
+    def _where_changed(self, mine: bool) -> None:
+        self.folder_field.setVisible(mine)
         self.changed.emit()
 
     def _choose_folder(self) -> None:
@@ -180,7 +184,7 @@ class QuestsPage(QtWidgets.QWidget):
         row.addWidget(self.tabs, 1)
         self.state = theme.Status(short=True)
         row.addWidget(self.state)
-        self.count = QtWidgets.QLabel("")
+        self.count = theme.label("", "numbers")
         row.addWidget(self.count)
         self.options_btn = theme.icon_button("gear", "Who plays, whose images, and how far all setups are", lambda: self.options.open_below(self.options_btn), own=False)
         self.options_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
@@ -195,9 +199,14 @@ class QuestsPage(QtWidgets.QWidget):
         lay.setSpacing(SIZE["gap"])
         middle = QtCore.Qt.AlignmentFlag.AlignHCenter
         lay.addStretch(1)
-        self.title = QtWidgets.QLabel()
-        self.title.setAlignment(middle)
-        lay.addWidget(self.title)
+        self.title, self.which = QtWidgets.QLabel(), theme.label("", "numbers")
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(SIZE["gap"])
+        row.addStretch(1)
+        row.addWidget(self.title)
+        row.addWidget(self.which)
+        row.addStretch(1)
+        lay.addLayout(row)
         self.help = theme.label("", wrap=True)
         self.help.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop | middle)
         self.help.ensurePolished()
@@ -206,8 +215,8 @@ class QuestsPage(QtWidgets.QWidget):
         self.answers.said.connect(self.say)
         lay.addWidget(self.answers)
         lay.addSpacing(SIZE["gap"])
-        self.back_btn = QtWidgets.QPushButton("Back")
-        self.back_btn.setToolTip("Takes back your last answer in this image (Backspace)")
+        self.back_btn = QtWidgets.QPushButton("Take back")
+        self.back_btn.setToolTip("Your last answer in this image (Backspace)")
         self.back_btn.clicked.connect(self.back)
         self.hide_btn = QtWidgets.QPushButton("Hide marks")
         self.hide_btn.setCheckable(True)
@@ -217,7 +226,7 @@ class QuestsPage(QtWidgets.QWidget):
         self.draw_btn.setCheckable(True)
         self.draw_btn.setToolTip("Click corner by corner around the cell, and end with a double click. The right button takes the last corner back (D)")
         self.draw_btn.clicked.connect(self._draw)
-        self.skip_btn = QtWidgets.QPushButton("Another image")
+        self.skip_btn = QtWidgets.QPushButton("Skip image")
         self.skip_btn.setToolTip("Leaves this image without an answer (S)")
         self.skip_btn.clicked.connect(self.skip)
         row = QtWidgets.QHBoxLayout()
@@ -259,7 +268,7 @@ class QuestsPage(QtWidgets.QWidget):
         g.body.addWidget(self.result)
         self.best = theme.label("", wrap=True)
         g.body.addWidget(self.best)
-        self.again_btn = QtWidgets.QPushButton("Another round")
+        self.again_btn = QtWidgets.QPushButton("Play another round")
         self.again_btn.setToolTip("Key: Enter")
         self.again_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         self.again_btn.clicked.connect(self.another_round)
@@ -448,7 +457,7 @@ class QuestsPage(QtWidgets.QWidget):
             if play.stage == p.MARK:
                 helps = ("It is between the four lines. A swelling of a thin process without a dendrite is not a spine." if q.game == "spines" else
                          "Its outline is drawn. If this is a cell, but the outline is wrong, draw a better one.")
-                return f"<b>Is this a {one}?</b>&ensp;{theme.secondary(f'{play.at + 1} of {len(play.asks)}')}", helps, f"Not a {one}", "Cannot tell", one.capitalize()
+                return f"Is this a {one}?", helps, f"Not a {one}", "Cannot tell", one.capitalize()
             more = " or only a dashed one" if (q.marks > len(q.places)).any() else ""  # those were not asked about
             helps = ("Click each spine that has no mark. The wheel shows the other depths." if q.game == "spines" else
                      f"Click each cell that has no outline{more}, or draw one around it.")
@@ -472,7 +481,10 @@ class QuestsPage(QtWidgets.QWidget):
         self.board.setVisible(play is not None and not self.resting)
         if play is not None:
             title, helps, *answers = self._question()
-            self.title.setText(title if title.startswith("<b>") else f"<b>{title}</b>")
+            self.title.setText(f"<b>{title}</b>")
+            asked = play.stage == p.MARK and not play.pose
+            self.which.setText(f"{play.at + 1} of {len(play.asks)}" if asked else "")
+            self.which.setVisible(asked)
             self.help.setText(helps)
             self.draw_btn.setVisible(self.game == "cells")
             self.back_btn.setEnabled(bool(play._before))

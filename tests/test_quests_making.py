@@ -291,6 +291,35 @@ def test_a_folder_that_is_away_keeps_the_answers(desk, monkeypatch):
     until(lambda: not d.error, 10)
 
 
+@pytest.mark.parametrize("hangs", (False, True))
+def test_answers_wait_on_this_computer_if_the_folder_is_away_at_the_end(desk, monkeypatch, tmp_path, hangs):
+    given(desk.folder)
+    d = desk(kept=tmp_path / "kept")
+    d.use("cells", "Anna")
+    q, other = until(d.next), until(d.next)
+    write, held = files.write_answer, threading.Event()
+
+    def writes(folder, *a):
+        if folder == desk.folder:
+            if hangs:
+                held.wait(20)
+            raise OSError("the server is away")
+        return write(folder, *a)
+    monkeypatch.setattr(files, "write_answer", writes)
+    for asked in (q, other):
+        d.give(asked, all_answered(asked))
+    d.close()
+    held.set()
+    assert {f.name for f in (tmp_path / "kept").rglob("*.Anna.npz")} == {f"{name}.Anna.npz" for name in (q.name, other.name)}
+    assert any("until the page is open again: 2" in str(words) for words in desk.records)
+    monkeypatch.setattr(files, "write_answer", write)
+    again = desk(kept=tmp_path / "kept")
+    again.use("cells", "Anna")
+    until(lambda: len(list(desk.folder.rglob("*.Anna.npz"))) == 2)
+    until(lambda: not list((tmp_path / "kept").rglob("*.npz")))
+    assert {(e.setup, e.name) for e in files.look(desk.folder, "cells").values() if "Anna" in e.by} == {(asked.setup, asked.name) for asked in (q, other)}
+
+
 def test_all_setups_come_in_turn_and_nobody_gets_an_image_twice(desk):
     given(desk.folder, images=6)
     d = desk()

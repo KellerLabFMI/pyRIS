@@ -2,7 +2,8 @@
 
 The page asks and is answered at once; everything that touches a disk, a server or a network runs in a thread (`_work`) or in a process of its own
 (making.py). While `rests()` is true, because this computer records or a loop with the animal is closed, none of it runs: the thread waits, the
-process is ended, not only held, so that its memory is free, too. Answers that were given before are kept until then and saved afterwards.
+process is ended, not only held, so that its memory is free, too. Answers that were given before are kept until then and saved afterwards. No answer is
+lost if the shared folder cannot be used: it is tried again, and what is left when the program closes waits on this computer (`sources.KEPT`).
 """
 
 from __future__ import annotations
@@ -35,13 +36,15 @@ RESTS = "This computer records: Quests waits until it has ended."
 
 
 class Desk:
-    def __init__(self, folder=None, start=START, rests=helpers.recording, say=lambda text, level="INFO": None, networks_here=networks.COPIES):
-        """folder: that all setups share. rests: this computer has something more important to do. say(text, level): into the log."""
+    def __init__(self, folder=None, start=START, rests=helpers.recording, say=lambda text, level="INFO": None, networks_here=None, kept=None):
+        """folder: that all setups share. rests: this computer has something more important to do. say(text, level): into the log. networks_here, kept: other
+        folders of this computer for the copies of the networks, and for answers that cannot be saved."""
         dummy = False
         if folder is None:
             folder, dummy = sources.shared_folder()
         self.folder, self.dummy = folder, dummy
-        self.start_folder, self.rests, self.say, self.networks_here = Path(start), rests, say, Path(networks_here)
+        self.start_folder, self.rests, self.say, self.networks_here = Path(start), rests, say, Path(networks_here or networks.COPIES)
+        self.kept = Path(kept or sources.KEPT)
         self.game, self.me, self.own_folder = "spines", "", ""
         self.error = ""
         self.resting = False
@@ -58,6 +61,7 @@ class Desk:
         self._taken: set = set()  # (setup, question) that this person has got or answered since the start
         self._wants = 0
         self._unsaved = 0
+        self._waiting: list[tuple] = []  # (question, answer) that the thread has taken, but not saved yet
         self._lock = threading.Lock()
         self._over = False
         self._thread: threading.Thread | None = None
@@ -163,17 +167,35 @@ class Desk:
         if self._thread is not None:
             self._thread.join(timeout=5)
         self._end_making()  # the thread did it, if it does not wait for a server
+        if self._unsaved:
+            self._keep()
+
+    def _keep(self) -> None:
+        """The shared folder cannot be used now: what was answered waits on this computer until the page is used again."""
+        self._take()
+        n = len(self._waiting)
+        try:
+            for q, answer in tuple(self._waiting):
+                files.write_answer(self.kept, q, answer)
+            self.say(f"Quests: the shared folder cannot be used. Answers that wait on this computer until the page is open again: {n}", "WARN")
+        except OSError as error:
+            self.say(f"Quests: {n} answers are lost. Neither the shared folder nor this computer could save them: {error}", "ERROR")
 
     # ------------------------------------------------------------------ the thread
+    def _take(self, wait_s: float = 0.0) -> None:
+        """What was answered, out of the queue. It waits so long for the first entry, which may be a mere call to look again (None)."""
+        try:
+            while True:
+                if (task := self._tasks.get(timeout=wait_s)) is not None:
+                    self._waiting.append(task)
+                wait_s = 0.0
+        except queue.Empty:
+            pass
+
     def _work(self) -> None:
-        waiting: list = []  # answers
+        waiting = self._waiting
         while True:
-            try:
-                task = self._tasks.get(timeout=LOOKS_S if self._process else 1.0)
-            except queue.Empty:
-                task = None
-            if task is not None:
-                waiting.append(task)
+            self._take(LOOKS_S if self._process else 1.0)
             if self.rests() and not self._over:
                 self.resting = True
                 self._end_making()
@@ -192,6 +214,8 @@ class Desk:
                     self._unsaved -= 1
                 if self._over:
                     return
+                if self.folder is not None:
+                    files.hand_in(self.kept, self.folder, self.rests)
                 self._look()
                 self._read_ahead()
                 self._make()

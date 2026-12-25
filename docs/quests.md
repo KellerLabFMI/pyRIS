@@ -25,7 +25,7 @@ pyRIS marks what it believes to be a spine, a cell or a body part, and asks abou
 | Arrow down | cannot tell. It is no mistake: such a mark is left out of the training |
 | Backspace | takes the last answer back |
 | H | hides the marks |
-| S | another image, without an answer |
+| S | skips this image, without an answer |
 
 After the last mark it asks whether one is missing. Click it. In *Ring any cells?* you can also draw an outline (D): corner by corner, a double click ends it, the
 right mouse button takes the last corner back. In *Spine by me* the mouse wheel turns through the depths.
@@ -70,6 +70,9 @@ computer. `quest_parts` in the same file are the body parts that *Say cheese* as
 | `<game>/training.json` | how far the training is |
 
 `<game>` is `spines`, `cells` or `pose`. What is in the files: `src/pyris/engine/quests/files.py`.
+
+If the folder cannot be reached, the page says so and keeps the answers. Those that are left when pyRIS is closed wait on this computer (`data/quest_answers`) and go to the
+folder the next time the page is open.
 
 ## The networks learn
 

@@ -23,6 +23,7 @@ from ..savefile import write_bytes
 from ..users import LAB_FILE
 
 FOLDER = "recordings"
+KEPT = REPO_ROOT / "data" / "quest_answers"  # on this computer: answers for which the shared folder could not be used
 DEEP = 3  # folders in each other that are looked through
 VIDEOS = (".avi", ".eye", ".eyer")
 

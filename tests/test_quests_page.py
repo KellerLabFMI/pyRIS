@@ -81,10 +81,10 @@ def test_a_round_with_the_keyboard(opened):
         page.wait(lambda: page.play is not None)
         assert page.count.text() == f"Image {k + 1} of {ROUND}" and page.note.isHidden()
         name, two = page.play.q.name, [said[k % 3], said[(k + 1) % 3]]
-        for what in two:
-            assert "Is this a cell?" in page.title.text()
+        for n, what in enumerate(two):
+            assert "Is this a cell?" in page.title.text() and page.which.text() == f"{n + 1} of 2"
             QTest.keyClick(page, key[what])
-        assert "missing" in page.title.text()
+        assert "missing" in page.title.text() and page.which.isHidden()
         QTest.keyClick(page, key[YES])
         expected[name] = two
     assert page.over and page.note.isVisible() and page.board.isHidden() and page.bar.value() == page.bar.maximum()
@@ -282,7 +282,7 @@ def test_the_edge_of_the_pupil_is_clicked(app, opened):
 def places(page):
     app = QtWidgets.QApplication.instance()
     app.processEvents()
-    shown = (*page.board.views[:3], page.board.lut, *page.answers.keys.values(), page.title, page.back_btn, page.skip_btn)
+    shown = (*page.board.views[:3], page.board.lut, *page.answers.keys.values(), page.title, page.which, page.back_btn, page.skip_btn)
     return [QtCore.QRect(w.mapTo(page, QtCore.QPoint(0, 0)), w.size()) for w in shown if w.isVisible()]
 
 
@@ -347,7 +347,7 @@ def test_who_plays_and_whose_images(opened, tmp_path):
     page.wait(lambda: page.desk.shares())
     page.options.shares.set_shares(page.desk.shares())
     assert page.options.shares.rowCount() == 2
-    page.options.where.setCurrentIndex(1)
+    page.options.of_mine.click()
     page.options.folder.setText(str(tmp_path / "mine"))
     page.options.changed.emit()
     assert page.desk.own_folder == str(tmp_path / "mine") and not page.options.folder_field.isHidden()

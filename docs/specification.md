@@ -1364,6 +1364,8 @@ to use it: `quests.md`.
   show that again, and the cause is not known. Not measured yet on Windows or with real devices.
 - **Files, no server program** (`files.py`): one file for a question, one for the answers of each person to it. Each file has one writer and is written as a whole, so nobody has
   to lock anything, and the names alone say which setup, which recording and who. The programs that train read the same files, so only numpy is needed for them.
+- **No answer is lost** if the shared folder is away: it is tried again, and what is left at the end of the program is written on this computer (`sources.KEPT`). The desk hands
+  it in as soon as the page is open and the folder is back.
 - **Whose turn it is** (`turns.py`): the setup with the fewest answered images, then its recording with the fewest. Not the oldest one first: then a setup that records much would
   fill the training.
 - **One network for each game**, for all setups. The cameras see the mouse from different sides; a network that has learned all views also works for a camera that was moved.
