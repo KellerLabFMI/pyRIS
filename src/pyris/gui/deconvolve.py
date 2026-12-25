@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtWidgets
 from ..engine.twophoton.deconvolve import Deconvolution, Task, with_scale
 from . import theme
 
-WORDS = "Deconvolve"
+WORDS, BACK = "Deconvolve", "Show as recorded"  # the style of the lab does not show that a button is pressed: its words do
 NO_PSF = f"{WORDS}: no PSF recorded"
 NO_PSF_TIP = "Measure the PSF with fluorescent beads on the page PSF. Recordings that were made before can then be deconvolved, too."
 WAITS_TIP = "Can be used when nothing is recorded any more"
@@ -53,7 +53,12 @@ class Deconvolve:
         """While a z series is on screen."""
         self._choose_psf()
         waits = self._waits()
-        words, tip, on = (NO_PSF, NO_PSF_TIP, False) if self.psf is None else (WORDS, WAITS_TIP, self.button.isChecked()) if waits else (WORDS, self._tip(), True)
+        if self.button.isChecked():
+            words, tip, on = BACK, "End the deconvolution and show the images of the file again", True
+        elif self.psf is None:
+            words, tip, on = NO_PSF, NO_PSF_TIP, False
+        else:
+            words, tip, on = (WORDS, WAITS_TIP, False) if waits else (WORDS, self._tip(), True)
         if (words, tip, on) != (self.button.text(), self.button.toolTip(), self.button.isEnabled()):
             self.button.setText(words)
             self.button.setToolTip(tip)

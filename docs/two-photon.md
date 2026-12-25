@@ -207,7 +207,7 @@ Files of Iris do not say the size of a pixel. Until it was entered once in the 3
 ## Deconvolving a z series
 
 Press **Deconvolve** above the images in the data viewer to see a z series sharpened with the measured [PSF](#psf). Each frame is then shown as the deconvolved mean image
-of its depth, in all channels; press again for the images as recorded. **The file, the traces and ΔF/F do not change.**
+of its depth, in all channels; *Show as recorded*, the same button, goes back. **The file, the traces and ΔF/F do not change.**
 
 - Without a measurement the button says *no PSF recorded*. Measure the PSF once with beads: z series that were recorded before can then be deconvolved, too.
 - It takes the PSF that the recording names, else the newest one of this setup from before the recording at about its wavelength, else a later one. The tooltip says which.

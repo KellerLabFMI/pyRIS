@@ -930,7 +930,7 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
         plain, moved = page._frames[0], page._moved
         d.button.click()
         pump(lambda: "deconvolved" in page._frame_text[0])
-        assert "PSF of 2020-01-20" in d.status.text() and "simulated" in d.status.text() and "file and the traces are not changed" in d.status.text()
+        assert d.button.text() == "Show as recorded" and "PSF of 2020-01-20" in d.status.text() and "simulated" in d.status.text() and "file and the traces are not changed" in d.status.text()
         shown = page.panels[0]._frame
         assert shown.shape == (240, 400) and shown.dtype == plain.dtype and page._frames[0] is not None and page.panels[0]._rect.topLeft().isNull()
         light = ndimage.gaussian_filter(neuron()[0] * 400.0 + neuron()[1] * 330.0, (0.6, 1.5, 1.5))
@@ -962,6 +962,7 @@ def test_the_deconvolve_button_of_the_data_viewer(tmp_path):
         assert not d.job.task.in_line and d.job._job.folder is None and not d.timer.isActive()
         d.button.click()
         pump(lambda: "deconvolved" not in page._frame_text[0])
+        pump(lambda: d.button.text() == "Deconvolve")
         assert not d.status.isVisible() and not d.job.images
 
         measured("21", [0.1, 0.1, 0.5])
