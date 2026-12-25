@@ -146,6 +146,7 @@ class Job:
     error: str = ""
 
 
+MANY = 150e6  # pixels that are looked at: with fewer it is done before other processes have started
 LOADING = threading.Lock()  # held while scipy is loaded: two threads must not load the same modules in another order
 
 
@@ -203,8 +204,9 @@ class StackCheck:
         key = *((str(m.path), m.path.stat().st_mtime_ns) for m in movies), job.rec.layer, job.layout, job.stack
         if key not in self._known:
             with LOADING:
-                from .stacklook import look
-            self._known[key] = look(movies, job.layout, job.stack, step)
+                from .stacklook import Alone, Together, look
+            many = len(job.layout.z_um) * min(job.layout.frames, 48) * movies[0].width * movies[0].height
+            self._known[key] = look(movies, job.layout, job.stack, step, Together if many > MANY else Alone)
         return self._known[key]
 
     def shutdown(self) -> None:
