@@ -30,9 +30,13 @@ from ..detach import fit
 Qt = QtCore.Qt
 COLUMNS = {"No.": "number", "z (µm)": "z_um", "y (µm)": "y_um", "x (µm)": "x_um", "Length (µm)": "length_um", "Volume (µm³)": "volume_um3",
            "Probability": "probability", "Dendrite": "dendrite"}
+SHORT_Z = "Control the z-spread"
+SHORT_Z_TIP = (f"The microscope blurs about ten times more in z than in the plane, so everything looks stretched along z. Ticked: z is drawn at {100 * render.Z_DRAWN:.3g} % of "
+               "its length, so that dendrites look round. Only the picture changes")
 # rotations of (x, y, z): the depth goes down on the screen in the two from the edge
 SEEN = {"Look from above": render.turned(0, 0), "Look from the front": render.turned(0, -90),
         "Look from the side": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)}
+BARS = (0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500)  # µm
 
 
 def layout_of(movie, cfg) -> zlayout.Layout | None:
@@ -83,7 +87,7 @@ class _Painter:
                 if want is not None and self.scene is not None:
                     picture = self._draws(self.scene, want[0], **want[1])
                     with self._lock:
-                        self._got = (picture, want[0])
+                        self._got = (picture, *want)
             except Exception as error:  # a file that another start has just replaced
                 self.error = str(error)
 
@@ -102,6 +106,7 @@ class View(QtWidgets.QWidget):
         self.setAccessibleName("3D view")
         self._image = None
         self.um_per_px, self.extent = 1.0, (1.0, 1.0)  # µm of a pixel of the picture; width and height of the stack
+        self.z_drawn = 1.0  # part of its length with which z is drawn
         self._press = None
         self._numbers = theme.label("", "numbers")  # never seen: what is painted here has its font
         self._numbers.setParent(self)
@@ -145,7 +150,7 @@ class View(QtWidgets.QWidget):
         side = self._image.width() * s
         p.drawImage(QtCore.QRectF(self._corner(), QtCore.QSizeF(side, side)), self._image)
         px = s / self.um_per_px  # of the screen, for 1 µm
-        bar = max((v for v in (0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500) if v * px <= self.width() / 4), default=0.5)
+        bar = max((v for v in BARS if v * px <= self.width() / 4), default=BARS[0])
         x, y = SIZE["padding"], self.height() - SIZE["padding"]
         p.fillRect(QtCore.QRectF(x, y - 3, bar * px, 3), QtGui.QColor(t.text))
         p.setPen(QtGui.QColor(t.text))
@@ -153,12 +158,27 @@ class View(QtWidgets.QWidget):
         p.setFont(self._numbers.font())
         p.drawText(QtCore.QPointF(x, y - 8), f"{bar:g} µm")
         p.setFont(self.font())
+        if self.z_drawn != 1:
+            self._draw_z(p, QtCore.QPointF(x + max(bar * px, 60) + 3 * SIZE["padding"], y), px)
         axes = QtCore.QPointF(self.width() - 40, self.height() - 40)
         for k, name in enumerate("xyz"):
             way = QtCore.QPointF(float(self.turn[0, k]), float(self.turn[1, k])) * 24
             p.drawLine(axes, axes + way)
             if np.hypot(way.x(), way.y()) > 6:
                 p.drawText(axes + way * 1.4 + QtCore.QPointF(-3, 4), name)
+
+    def _draw_z(self, p, at, px):
+        """That it is drawn shorter, and a bar in real µm along it if it is seen from the side."""
+        words, way = f"z is drawn at {100 * self.z_drawn:.3g} % of its length", self.turn[:2, 2]
+        if np.hypot(*way) > 0.3:
+            long = [v * px * self.z_drawn * np.hypot(*way) for v in BARS]
+            k = next((k for k, v in enumerate(long) if v >= 24), len(BARS) - 1)
+            end = QtCore.QPointF(*(-np.sign(way[1] or 1) * way * BARS[k] * px * self.z_drawn))  # upwards
+            p.setPen(QtGui.QPen(p.pen().color(), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+            p.drawLine(at - QtCore.QPointF(min(0.0, end.x()), 0), at - QtCore.QPointF(min(0.0, end.x()), 0) + end)
+            p.setPen(QtGui.QPen(p.pen().color()))
+            at, words = at + QtCore.QPointF(abs(end.x()) + SIZE["gap"], 0), f"{BARS[k]:g} µm in z, which{words[1:]}"
+        p.drawText(at, words)
 
     def mousePressEvent(self, ev):
         self._press = self._start = ev.position()
@@ -408,6 +428,9 @@ class StackWindow(QtWidgets.QWidget):
             b = QtWidgets.QPushButton(words)
             b.clicked.connect(lambda _on=False, t=turn: self.view.look(t))
             row.addWidget(b)
+        self.short_z = self._tick_box(SHORT_Z, "short_z", SHORT_Z_TIP + ". Lengths and volumes in the table stay those of the images")
+        self.short_z.toggled.connect(self._stale_now)
+        row.addWidget(self.short_z)
         row.addStretch(1)
         self.save_btn = QtWidgets.QPushButton("Save results")
         self.save_btn.setIcon(icon("floppy-disk"))
@@ -424,7 +447,7 @@ class StackWindow(QtWidgets.QWidget):
     def open(self, rec):
         """A finished recording, as the data viewer shows it."""
         if self.painter is None:
-            self.painter = _Painter()
+            self.painter = _Painter(draws=lambda scene, turn, short, **how: render.draw(scene.seen(short), turn, **how))
         new = self._rec is not rec
         self._rec = rec
         self.show()
@@ -650,12 +673,12 @@ class StackWindow(QtWidgets.QWidget):
             colors = {k: QtGui.QColor(c).getRgb()[:3] for k, c in zip(render.SURFACES, theme.SET2) if self.show_parts[k].isChecked()}
             own = theme.rgb(theme.channel_color(self.engine.cfg, self.movies[self.channel.currentIndex()].suffix)) or (255, 255, 255)
             colors["volume"] = own if not self.job.has("find") else (255, 255, 255)  # beside the colours of the surfaces: grey
-            self.painter.draw(self.view.turn.copy(), colors=colors, volume=self.show_parts["volume"].isChecked(), high=1 - self.bright.value() / 100,
+            self.painter.draw(self.view.turn.copy(), short=self.short_z.isChecked(), colors=colors, volume=self.show_parts["volume"].isChecked(), high=1 - self.bright.value() / 100,
                               chosen=self._chosen, chosen_color=QtGui.QColor(theme.current().text).getRgb()[:3])
         got = self.painter.take()
         if got is not None and self.job.has("view"):
-            scene = self.painter.scene
-            self.view.um_per_px, self.view.extent = scene.cube_um, (scene.extent_um[2], scene.extent_um[1])
+            scene = self.painter.scene.seen(got[2]["short"])
+            self.view.um_per_px, self.view.extent, self.view.z_drawn = scene.cube_um, (scene.extent_um[2], scene.extent_um[1]), scene.z_drawn
             self.view.set_picture(got[0])
         if self._saving is not None and not self._saving.is_alive():
             self._saving = None
@@ -720,7 +743,7 @@ class StackWindow(QtWidgets.QWidget):
 
     def _clicked(self, x, y):
         if self.job.has("find") and self.painter.scene is not None and self.show_parts["spines"].isChecked():
-            number = render.spine_at(self.painter.scene, self.view.turn, x, y)
+            number = render.spine_at(self.painter.scene.seen(self.view.z_drawn != 1), self.view.turn, x, y)
             if number:
                 self.table.selectRow(number - 1)
             else:
